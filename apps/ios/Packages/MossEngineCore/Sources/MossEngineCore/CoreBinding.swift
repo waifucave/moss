@@ -887,6 +887,7 @@ final class TabWatchImpl: TabWatching, @unchecked Sendable {
     func ack(timestamp: Int64) { try? w.ack(timestampUs: timestamp) }
     func requestKeyframe() { w.requestKeyframe() }
     var relayed: Bool { w.relayed() }
+    var stream: String { w.stream() }
     func take() async throws { try await mapped { try await w.take() } }
     func giveBack() async throws { try await mapped { try await w.giveBack() } }
     func sendInput(_ event: MossPhoneKit.TabInput) throws {

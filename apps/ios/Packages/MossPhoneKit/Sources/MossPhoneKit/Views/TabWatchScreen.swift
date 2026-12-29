@@ -12,11 +12,14 @@ public struct TabWatchScreen: View {
     var within = false
     /// That page has the window: the picture runs from edge to edge, and the page's head says what it shows.
     var filled = false
+    /// What the person pointed at is in their message: back to it.
+    var added: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
     public init(model: TabWatchModel) { self.model = model }
     init(model: TabWatchModel, within: Bool, filled: Bool = false) { self.model = model; self.within = within; self.filled = filled }
+    init(model: TabWatchModel, added: @escaping () -> Void) { self.model = model; self.added = added }
 
     public var body: some View {
         VStack(spacing: 12) {
@@ -50,12 +53,21 @@ public struct TabWatchScreen: View {
                 .background(Theme.softButton, in: RoundedRectangle(cornerRadius: filled ? 0 : 10, style: .continuous))
                 .clipShape(RoundedRectangle(cornerRadius: filled ? 0 : 10, style: .continuous))
                 // Touches and typing reach the tab only while the person holds it.
-                .overlay { TabTouchSurface(active: model.held) { g, size in model.handle(g, in: size) } }
-                .background { TabKeyboard(active: model.held, onText: { model.type($0) }, onReturn: { model.pressReturn() }, onBackspace: { model.pressBackspace() }).frame(width: 1, height: 1).accessibilityHidden(true) }
-                .accessibilityIdentifier("tab-picture")
+                .overlay { if model.pointing == nil { TabTouchSurface(active: model.held) { g, size in model.handle(g, in: size) } } }
+                // Where a page of a size of its own ends, also one as light as the sheet.
+                .overlay {
+                    if model.device != nil || model.pointing != nil {
+                        RoundedRectangle(cornerRadius: filled ? 0 : 10, style: .continuous).strokeBorder(Color.primary.opacity(0.15)).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
+                .background { TabKeyboard(active: model.held && model.pointing == nil, onText: { model.type($0) }, onReturn: { model.pressReturn() }, onBackspace: { model.pressBackspace() }).frame(width: 1, height: 1).accessibilityHidden(true) }
+                .accessibilityIdentifier(model.pointing == nil ? "tab-picture" : "page-pointer")
 
-            if !filled || model.state != .live { status }
-            control
+            if let page = model.pointing { PointControls(model: model, page: page) { if let added { added() } else { dismiss() } } }
+            else {
+                if !filled || model.state != .live { status }
+                control
+            }
             if model.tab.heldByUser {
                 Text("You are using this tab on your environment.").font(.footnote).foregroundStyle(Theme.subtle)
             }
@@ -69,11 +81,14 @@ public struct TabWatchScreen: View {
     }
 
     private var aspect: CGFloat {
-        guard let s = model.size, s.width > 0, s.height > 0 else { return 1280.0 / 800.0 }
+        guard let s = model.pointing?.size ?? model.size, s.width > 0, s.height > 0 else { return 1280.0 / 800.0 }
         return s.width / s.height
     }
 
     @ViewBuilder private var screen: some View {
+        if let page = model.pointing { PagePointer(model: model, page: page) } else { live }
+    }
+    @ViewBuilder private var live: some View {
         switch model.state {
         case .failed(let words), .ended(let words):
             if model.seen { picture } else {
@@ -105,14 +120,15 @@ public struct TabWatchScreen: View {
             if model.held {
                 Text(phoneText(TabWatchModel.holdingWords)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
                     .accessibilityIdentifier("tab-holding-note")
-                Button("Give back") { Task { await model.giveBack() } }
-                    .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
-                    .accessibilityIdentifier("tab-give-back")
-            } else if model.canTakeOver {
-                Button("Take over") { Task { await model.takeOver() } }
-                    .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
-                    .accessibilityIdentifier("tab-take-over")
             }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { point; hold; resize }
+                VStack(spacing: 8) {
+                    hold
+                    HStack(spacing: 12) { point; resize }
+                }
+            }
+            if let note = model.pointNote { Text(phoneText(note)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center) }
             if let said = model.inputNote {
                 Text(phoneText(said)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
                     .accessibilityIdentifier("tab-input-note")
@@ -122,6 +138,26 @@ public struct TabWatchScreen: View {
             }
         }
     }
+
+    @ViewBuilder private var point: some View {
+        if model.canPoint {
+            Button { Task { await model.startPointing() } } label: { MossGlyph(.pointer, size: 20) }
+                .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44).disabled(model.pointBusy)
+                .accessibilityLabel(phoneText("Point at a part of the page")).accessibilityIdentifier("tab-point")
+        }
+    }
+    @ViewBuilder private var hold: some View {
+        if model.held {
+            Button { Task { await model.giveBack() } } label: { Text("Give back").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
+                .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
+                .accessibilityIdentifier("tab-give-back")
+        } else if model.canTakeOver {
+            Button { Task { await model.takeOver() } } label: { Text("Take over").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
+                .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
+                .accessibilityIdentifier("tab-take-over")
+        }
+    }
+    @ViewBuilder private var resize: some View { if model.canResize, !within { PageSizeMenu(model: model) } }
 
     @ViewBuilder private var status: some View {
         switch model.state {

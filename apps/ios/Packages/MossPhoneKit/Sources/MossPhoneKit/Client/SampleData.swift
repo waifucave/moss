@@ -800,6 +800,17 @@ public enum SampleData {
         }
     }
 
+    /// A sample page as it lays out at a size: a heading, a section and its button.
+    static func pageJPEG(_ size: CGSize) -> Data {
+        UIGraphicsImageRenderer(size: size).jpegData(withCompressionQuality: 0.8) { ctx in
+            UIColor.white.setFill(); ctx.fill(CGRect(origin: .zero, size: size))
+            ("Quarterly report" as NSString).draw(at: CGPoint(x: 16, y: 34), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 40), .foregroundColor: UIColor.black])
+            UIColor(white: 0.93, alpha: 1).setFill(); ctx.fill(CGRect(x: 16, y: 120, width: size.width - 40, height: 200))
+            UIColor(white: 0.2, alpha: 1).setFill(); UIBezierPath(roundedRect: CGRect(x: 40, y: 240, width: 160, height: 48), cornerRadius: 10).fill()
+            ("Download" as NSString).draw(at: CGPoint(x: 74, y: 252), withAttributes: [.font: UIFont.systemFont(ofSize: 20), .foregroundColor: UIColor.white])
+        }
+    }
+
     /// A JPEG stream: its config, then three pictures, each a keyframe.
     public static var tabPieces: [TabPiece] {
         [.config(codec: .jpeg, width: 640, height: 400, codecString: "jpeg"),

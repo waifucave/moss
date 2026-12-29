@@ -12,10 +12,7 @@
           {
             "method": "api-key",
             "secret": "api-key",
-            "help": "Your Xiaomi MiMo Token Plan China (Anthropic dialect) API key. MOSS keeps it in your credential store and adds it to Xiaomi MiMo Token Plan China (Anthropic dialect)'s requests itself.",
-            "placement": {
-              "header": "x-api-key"
-            }
+            "help": "Your Xiaomi MiMo Token Plan China (Anthropic dialect) API key. MOSS keeps it in your credential store and adds it to Xiaomi MiMo Token Plan China (Anthropic dialect)'s requests itself."
           }
         ],
         "endpoint": {
