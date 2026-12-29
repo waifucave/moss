@@ -182,6 +182,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const waiting = data.connectors?.items?.filter((c) => c.canSignIn).map((c) => c.plugin).join(" ");
   useEffect(() => setSigningIn(undefined), [props.session, waiting]);
   useEffect(() => { setCreating(false); setProblem(undefined); setUnopened(undefined); }, [props.session, data.changes?.label]);
+  const refused = useRefused(props.session);
   const plain = rowsOf(beside, nameOf);
   const rows = withLabels(plain, useWorkLabels(core, props.session, kind === "coding" ? rawOnes(plain.filter((t) => !isOver(t)).slice(0, FEW_TASKS)) : []));
   const s = data.session;
@@ -206,7 +207,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const environment: SessionViewProps["environment"] = {
     computer: s.computer,
     here: computer?.link === "self",
-    ...(core && kind === "coding" ? { awake: { on: s.awake === true, onSwitch: (on: boolean) => void core.call("session.keepAwake", { id: s.id, on }).catch(() => undefined) } } : {}),
+    ...(core && kind === "coding" ? { awake: { on: s.awake === true, onSwitch: (on: boolean) => void refused.watch("awake", core.call("session.keepAwake", { id: s.id, on })), ...refused.line("awake") } } : {}),
     // A chat's own folder is MOSS's, under a name that says nothing.
     folders: s.root && s.chat === undefined ? [folder(s.root)] : [],
     ...(repositories.length > 0 ? { repositories } : {}),
@@ -236,13 +237,14 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
       kind={kind}
       order={order} onOrder={setOrder}
       agents={panel ? rows.filter((t) => !isOver(t)) : rows}
-      {...(core && (panel || kind === "bot") ? { onStopTask: (t: SessionTaskRow) => void core.call("session.stopTask", { id: s.id, task: t.task ?? t.id }).catch(() => undefined).then(beside.again) } : {})}
+      {...(core && (panel || kind === "bot") ? { onStopTask: (t: SessionTaskRow) => void refused.watch("stop", core.call("session.stopTask", { id: s.id, task: t.task ?? t.id })).then(beside.again) } : {})}
+      {...(refused.line("stop").problem !== undefined ? { stopProblem: refused.line("stop").problem } : {})}
       {...(panel ? { finishedTasks: Math.max(beside.tasks?.finished ?? 0, rows.filter(isOver).length), failedTasks: rows.filter((t) => isOver(t) && t.status !== "completed").length, onOpenTasks: () => props.onOpenPanel!("tasks") } : {})}
       {...(props.onOpenAddress ? { onOpenAddress: props.onOpenAddress } : {})}
       {...(props.onOpenAgent ? { onOpenAgent: props.onOpenAgent } : {})}
       environment={environment}
-      {...(core && pins.length > 0 ? { pins: { items: pins, ...(props.onShowMessage ? { onShow: props.onShowMessage } : {}), onUnpin: (seq: number) => void core.call("session.pin", { id: s.id, seq, on: false }).catch(() => undefined) } } : {})}
-      {...(data.connectors ? { connectors: { ...data.connectors, onPage: setPageId, ...(core && kind === "coding" ? { onSwitch: (plugin: string, on: boolean) => void core.call("session.setPlugin", { id: s.id, plugin, on }).catch(() => undefined).then(reconnect) } : {}), ...(props.navigate ? { onOpen: (id?: string) => props.navigate!({ route: "plugins", params: id === undefined ? {} : { id } }) } : {}),
+      {...(core && pins.length > 0 ? { pins: { items: pins, ...(props.onShowMessage ? { onShow: props.onShowMessage } : {}), onUnpin: (seq: number) => void refused.watch("pins", core.call("session.pin", { id: s.id, seq, on: false })), ...refused.line("pins") } } : {})}
+      {...(data.connectors ? { connectors: { ...data.connectors, onPage: setPageId, ...(core && kind === "coding" ? { onSwitch: (plugin: string, on: boolean) => void refused.watch("connectors", core.call("session.setPlugin", { id: s.id, plugin, on })).then(reconnect), ...refused.line("connectors") } : {}), ...(props.navigate ? { onOpen: (id?: string) => props.navigate!({ route: "plugins", params: id === undefined ? {} : { id } }) } : {}),
         ...(core ? { onSignIn: (plugin: string) => { setSigningIn(S.signInRuns); core.call("session.connectorSignIn", { id: s.id, plugin }).catch((err: unknown) => setSigningIn(errorWords(err))); } } : {}),
         ...(signingIn !== undefined ? { note: signingIn } : {}) } } : {})}
       {...(data.outputs && data.outputs.items.length > 0 ? {
@@ -271,6 +273,18 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   );
 }
 
+/** A press the engine refused: why, under the rows it was made in, until the next press there or anywhere in this session's panel. */
+function useRefused(session: string | undefined) {
+  const [last, setLast] = useState<{ of: string | undefined; at: string; why: string }>();
+  return {
+    watch: (at: string, call: Promise<unknown>): Promise<void> => {
+      setLast(undefined);
+      return call.then(() => undefined, (err: unknown) => setLast({ of: session, at, why: err instanceof Error ? err.message : String(err) }));
+    },
+    line: (at: string): { problem?: string } => (last !== undefined && last.of === session && last.at === at ? { problem: last.why } : {}),
+  };
+}
+
 /** A coding session's background tasks: `panel` keyed `tasks`. */
 export function SessionTasks({ props }: { props: { session?: string; away?: string; tools?: HTMLElement | null; onTranscript?: TasksPanelProps["onTranscript"]; onOpenAddress?: (url: string) => void; openTask?: TasksPanelProps["openTask"] } }) {
   const api = usePluginApi();
@@ -280,13 +294,15 @@ export function SessionTasks({ props }: { props: { session?: string; away?: stri
   const beside = useTasks(api, core, id, !props.away);
   const plain = rowsOf(beside, nameOf);
   const rows = withLabels(plain, useWorkLabels(core, id, rawOnes(plain)));
+  const refused = useRefused(id);
   if (id === undefined || core === undefined || (beside.turn === 0 && !props.away)) return null;
-  const act = (call: Promise<unknown>) => void call.catch(() => undefined).then(beside.again);
+  const act = (call: Promise<unknown>) => void refused.watch("stop", call).then(beside.again);
   return (
     <TasksPanel
       key={id} tasks={rows} turn={beside.turn} away={props.away}
       {...(beside.tasks ? { running: beside.tasks.running, finished: beside.tasks.finished } : {})}
       read={(t: SessionTaskRow) => readInside(core, id, t)}
+      {...refused.line("stop")}
       onStop={(t, session) => act(core.call("session.stopTask", { id: session ?? id, task: t.task ?? t.id }))}
       {...(rows.filter((t) => t.canStop).length > 1 ? { onStopAll: () => act(core.call("session.stopTask", { id })) } : {})}
       {...((beside.tasks?.finished ?? 0) > 0 ? { onClear: () => act(core.call("session.clearTasks", { id })) } : {})}
