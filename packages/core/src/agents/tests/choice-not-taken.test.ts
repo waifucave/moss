@@ -32,6 +32,15 @@ test("a model that is gone: the turn says to choose another, and one that is the
   expect(o.ends()[1]).toMatchObject({ reason: "end_turn", text: "on two" });
 });
 
+test("an effort the agent reports is set at the start and later, where its plugin names no option for it (Claude Code, DeepSeek)", async () => {
+  const o = (odd = await oddWorld(LISTS.replace('["low"]', '["low", "high"]'), { model: "two", effort: "high", odd: { config: { ...QUIRKS.config, effortOption: null } } }));
+  await o.send("hello");
+  await o.ended(1);
+  expect(o.ends()[0]).toMatchObject({ reason: "end_turn", text: "on two" });
+  await o.world.manager.setModel(o.id, "one", "low");
+  expect(o.asked("session/set_config_option").map((p) => [p["configId"], p["value"]])).toEqual([["model", "two"], ["effort", "high"], ["model", "one"], ["effort", "low"]]);
+});
+
 test("a model with an effort it doesn't have is refused whole: the agent stays on the model it had", async () => {
   const o = (odd = await oddWorld(LISTS, { odd: QUIRKS }));
   await o.send("hello");
