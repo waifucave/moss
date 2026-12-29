@@ -330,6 +330,9 @@ class SettingsUiTest {
 class SettingsTypedChoiceUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    private fun nodes(node: androidx.compose.ui.semantics.SemanticsNode): List<String> =
+        listOf(node.boundsInRoot.toString() + " " + node.config.toString().take(200)) + node.children.flatMap { nodes(it) }
+
     private fun typed(name: String, dark: Boolean, font: Float = 1f) {
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
         val client = FakeEngineClient().apply { openLists += "models" }
@@ -340,8 +343,9 @@ class SettingsTypedChoiceUiTest {
         compose.onNodeWithTag("settings-tab-${model.tabs.first { t -> t.entries.any { it.id == entry.id } }.id}").performScrollTo().performClick()
         compose.onNodeWithTag("settings-choices-${entry.id}").performScrollTo().performClick()
         compose.waitForIdle()
-        fun screen(): String { fun all(x: androidx.compose.ui.semantics.SemanticsNode): List<String> = listOf("${x.boundsInRoot} ${x.config}".take(220)) + x.children.flatMap(::all); return compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().flatMap(::all).joinToString("\n") }
-        System.err.println("STATE $name calls=${client.settingsChoicesCalls} choices=${model.choices(entry).size} err=${model.choicesError(entry)} loading=${model.isLoadingChoices(entry)}\n${screen()}\nSTATE-END")
+        val screen = compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().flatMap { nodes(it) }.joinToString("\n")
+        System.err.println("STATE " + name + " calls=" + client.settingsChoicesCalls + " choices=" + model.choices(entry).size + " err=" + model.choicesError(entry) + " loading=" + model.isLoadingChoices(entry))
+        System.err.println(screen)
         if (client.settingsChoicesCalls.isEmpty()) compose.onNodeWithTag("settings-choices-${entry.id}").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.waitUntil(10_000) { model.choices(entry).isNotEmpty() }
         compose.onNodeWithText("Search").performTextInput("gpt")
