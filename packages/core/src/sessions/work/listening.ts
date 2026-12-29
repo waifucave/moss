@@ -111,7 +111,7 @@ async function onLinux(folder: string): Promise<Listening[]> {
 }
 
 // (PowerShell writes a pipe in the console's code page unless told UTF-8: a folder named outside that page read back as "?" and matched nothing.)
-async function onWindows(folder: string, ask: Run): Promise<Listening[]> {
+async function onWindows(folders: readonly string[], ask: Run): Promise<Listening[]> {
   const all = listenersOfNetstat(await ask("netstat", ["-ano", "-p", "TCP"]).catch(() => ""));
   if (all.length === 0) return [];
   const pids = [...new Set(all.map((l) => l.pid))].filter((p) => Number.isInteger(p) && p > 4);
@@ -120,8 +120,10 @@ async function onWindows(folder: string, ask: Run): Promise<Listening[]> {
   let rows: { ProcessId?: number; Name?: string; CommandLine?: string | null }[] = [];
   try { rows = [JSON.parse(said)].flat() as typeof rows; } catch { /* nothing to go by */ }
   const plain = (s: string) => s.replace(/\//g, "\\").toLowerCase();
-  const wanted = plain(folder).replace(/\\+$/, "");
-  const of = new Map(rows.filter((r) => { const c = plain(r.CommandLine ?? ""), i = c.indexOf(wanted); return i >= 0 && /^(?:[\\"' ]|$)/.test(c.slice(i + wanted.length)); }).map((r) => [r.ProcessId, r.Name ?? ""]));
+  // A command line names the folder as the program was started: a short 8.3 name or a junction stays as typed, where the real path spells it out.
+  const wanted = folders.map((f) => plain(f).replace(/\\+$/, ""));
+  const names = (line: string) => wanted.some((w) => { const i = line.indexOf(w); return i >= 0 && /^(?:[\\"' ]|$)/.test(line.slice(i + w.length)); });
+  const of = new Map(rows.filter((r) => names(plain(r.CommandLine ?? ""))).map((r) => [r.ProcessId, r.Name ?? ""]));
   return all.flatMap((l) => (of.has(l.pid) ? [{ ...l, program: of.get(l.pid)! }] : []));
 }
 
@@ -156,7 +158,7 @@ export async function speaks(port: number): Promise<"http" | "https" | undefined
 export async function serversIn(folder: string, deps: ListeningDeps = {}): Promise<FolderServer[]> {
   const platform = deps.platform ?? process.platform, ask = deps.run ?? run;
   const real = await realpath(folder).catch(() => folder);
-  const all = await (platform === "darwin" ? onMac(real, ask) : platform === "win32" ? onWindows(real, ask) : onLinux(real));
+  const all = await (platform === "darwin" ? onMac(real, ask) : platform === "win32" ? onWindows([real, folder], ask) : onLinux(real));
   const byPort = new Map<number, Listening>();
   for (const l of all) if (l.pid !== (deps.own ?? process.pid) && !byPort.has(l.port)) byPort.set(l.port, l);
   const asked = await Promise.all([...byPort.values()].slice(0, ASKED_MAX).map(async (l) => ({ l, scheme: await (deps.speaks ?? speaks)(l.port) })));
