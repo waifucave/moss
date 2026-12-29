@@ -536,9 +536,12 @@ public struct SettingsScreen: View {
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     // One of all that came by one pairing isn't removed alone: the phone leaves them all, below.
                     if !host.joined {
-                        Button("Remove", role: .destructive) {
+                        // Red, and not the destructive role: that tells the list its row is gone, while this only asks. Asked, thought
+                        // better of and asked again, the app stopped.
+                        Button("Remove") {
                             model.requestRemoveHost(host)
                         }
+                        .tint(.red)
                     }
                 }
             }

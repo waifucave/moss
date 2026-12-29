@@ -63,6 +63,8 @@ final class EnvironmentsWalkUITests: XCTestCase {
         let removing = words(app, holding: "will stay connected")
         func askToRemove() {
             other.swipeLeft()
+            XCTAssertTrue(app.buttons["Remove"].firstMatch.waitForExistence(timeout: 10))
+            picture("swipe-remove")
             answer(app, "Remove")
             XCTAssertTrue(removing.waitForExistence(timeout: 10))
         }
