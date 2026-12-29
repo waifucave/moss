@@ -32,6 +32,10 @@ describe("SettingsAction says why nothing was done", () => {
     const bad = await action(deps())("plugin.setEnabled", { id: "moss/slack" });
     expect(bad).toMatchObject({ isError: true, text: "Check enabled. Never include secret values." });
   });
+  test("params the engine turns away are answered with what the action takes", async () => {
+    const r = await action(deps({ dispatch: throws(Object.assign(new Error("invalid params for plugin.auth.list"), { code: ERR.INVALID_PARAMS })) }))("plugin.auth.list");
+    expect(r).toMatchObject({ isError: true, text: "No change made. Check params. plugin.auth.list takes: id to discover provider sign-in methods and indexes." });
+  });
   test("a routine run by hand has started, not finished", async () => {
     const r = await action(deps({ dispatch: async () => ({ session: "s_run" }) }))("routine.runNow", { id: "r_1" });
     expect(r).toEqual({ isError: false, text: "A run of it has started (session s_run). It isn't finished: how it goes isn't known yet." });

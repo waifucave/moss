@@ -2940,7 +2940,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const wait = pluginMcp?.waitsFor(pluginId);
     if (wait === undefined) return undefined;
     const card = ask && wait.why === "sign-in" && session !== undefined && connectorCards.offer(session, pluginId, wait.server);
-    return waitingLine(pluginNameOf(pluginId), wait, card);
+    // A key or a setting by the title the person reads on its page, where the plugin gives it one.
+    const title = wait.why === "value" ? (partsRegistry?.registry.get(pluginId)?.manifest?.settings?.[wait.name] as { title?: string | { en: string } } | undefined)?.title : undefined;
+    return waitingLine(pluginNameOf(pluginId), wait.why === "value" && title !== undefined ? { ...wait, name: plainText(title) } : wait, card);
   };
   /** A page in the person's browser, by the program they are in: a bot's conversation is MOSS's, a session MOSS Code's; else whichever of the two is open. */
   const programOf = (session: string): "code" | "moss" => (offlineParts?.side()?.host.get(session)?.bot === undefined ? "code" : "moss");

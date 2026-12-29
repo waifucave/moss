@@ -12,7 +12,6 @@ import { BY_HAND, type ByHand } from "./by-hand";
 import { z } from "zod";
 import type { ApprovalRequest } from "../contracts/approval-broker";
 import { isContractError } from "../contracts/common";
-import { MethodError } from "../rpc/handler";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { SettingsList } from "./service";
 import type { RoutineEngine } from "../routines/engine";
@@ -135,11 +134,13 @@ const actions = SETTINGS_ACTIONS;
 type Action = keyof typeof actions;
 /** The way back, in the words of the action's own line; none where the line names none. */
 const undoOf = (a: Action) => actions[a].split(/(?<=\.)\s+/).find((s) => /undo|restore|reverse/i.test(s))?.replace(/\.$/, "");
-/** A failure in the words of whoever refused: the engine's own sentences, which never hold a secret (`MethodError`, `ContractError`).
- *  Anything else stays unsaid. */
+/** A failure in the words of whoever refused: the engine's own sentences, which never hold a secret (a `ContractError`, or an RPC
+ *  error, whose code is below zero; an internal one only where a contract's refusal is behind it). Anything else stays unsaid. */
 export function refusalOf(err: unknown): string | undefined {
-  const said = isContractError(err) || (err instanceof MethodError && (err.code !== ERR.INTERNAL || err.data?.code !== undefined));
-  return said ? (err as Error).message.slice(0, 600) : undefined;
+  if (!(err instanceof Error)) return undefined;
+  const { code, data } = err as { code?: unknown; data?: { code?: unknown } };
+  const said = isContractError(err) || (typeof code === "number" && code < 0 && (code !== ERR.INTERNAL || data?.code !== undefined));
+  return said ? err.message.slice(0, 600) : undefined;
 }
 /** The fields' names alone: what stood in them may be a secret. */
 const wrongFields = (error: z.ZodError) => ({ text: `Check ${[...new Set(error.issues.map((i) => i.path.join(".") || "the fields"))].join(", ").slice(0, 200)}. Never include secret values.`, isError: true });
@@ -515,6 +516,10 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
         entry.title + " is now " + JSON.stringify(entry.value) + ". Undo by setting " + e.id + " to " + JSON.stringify(e.value) + ".");
     }),
     tool("SettingsAction", "Use a named action and its params object. Never send a secret. The person answers cards. Only you have these tools: no other bot can be given them, and say so when asked.\n" +
-      Object.entries(actions).map(([a, hint]) => a + " " + hint).join("\n"), action, (p, signal) => runAction(d, p.action, p.params, signal)),
+      Object.entries(actions).map(([a, hint]) => a + " " + hint).join("\n"), action, (p, signal) => runAction(d, p.action, p.params, signal).catch((err: unknown) => {
+      // Params the engine's own check turned away name the method alone: the action's line says what it takes.
+      if ((err as { code?: unknown } | null)?.code !== ERR.INVALID_PARAMS || (err as { data?: unknown }).data !== undefined) throw err;
+      return unchanged(`Check params. ${p.action} takes: ${actions[p.action]}.`);
+    })),
   ];
 }
