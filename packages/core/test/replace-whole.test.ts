@@ -5,7 +5,9 @@ import * as fs from "node:fs";
 import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { saveAnswerInProject } from "../src/agent/saved-answers";
 import { TrustStore } from "../src/agent/trust";
+import { authorityRevision } from "../src/authority-revision";
 import { bootstrapMossDir } from "../src/moss-dir";
 import { saveJsonFile } from "../src/sessions/atomic-file";
 import { addLocalDir, loadSettings, saveSettings, setProviderModel } from "../src/settings";
@@ -260,4 +262,17 @@ test("a disk with no room to note the save leaves the file and no note", () => {
   const spy = spyOn(fs, "writeSync").mockImplementation((() => { throw Object.assign(new Error("no room"), { code: "ENOSPC" }); }) as typeof fs.writeSync);
   try { expect(() => addLocalDir(p.at, "/more", at)).toThrow("no room"); } finally { spy.mockRestore(); }
   expect([readFileSync(p.path, "utf8"), notes(at)]).toEqual([p.before, []]);
+});
+
+test.skipIf(process.platform === "win32")("\"Allow in this project\" saves into the file itself with the permissions it had, and leaves a read-only one", () => {
+  const at = home(), p = project();
+  chmodSync(p.path, 0o644);
+  const file = statSync(p.path).ino;
+  const revision = authorityRevision(p.path);
+  saveAnswerInProject({ root: p.at, mossHome: at, trusted: true, engine: true }, "Bash(make:*)");
+  expect([statSync(p.path).ino, mode(p.path), authorityRevision(p.path) > revision]).toEqual([file, 0o644, true]);
+  expect(JSON.parse(readFileSync(p.path, "utf8")).permissions.allow).toEqual(["Bash(make:*)"]);
+  if (process.getuid?.() === 0) return;
+  chmodSync(p.path, 0o400);
+  expect(() => saveAnswerInProject({ root: p.at, mossHome: at, trusted: true, engine: true }, "Bash(git:*)")).toThrow("read-only");
 });
