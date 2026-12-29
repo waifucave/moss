@@ -173,6 +173,13 @@ class HandedTest {
         assertNull(reader.picture(other("sized/notes.txt"), 100_000))
     }
 
+    /** A model on a Windows or Linux environment reads no HEIC or BMP: such a picture is written again, never sent as it is. */
+    @Test fun aPictureGoesAsItIsOnlyInAKindEveryEnvironmentShows() {
+        for (kind in listOf("image/jpeg", "image/png", "image/gif", "image/webp")) assertTrue(kind, HandedReader.goesAsItIs(kind, 100))
+        for (kind in listOf("image/heic", "image/heif", "image/bmp", "image/avif", null)) assertFalse("$kind", HandedReader.goesAsItIs(kind, 100))
+        assertFalse(HandedReader.goesAsItIs("image/png", com.waifucave.moss.phone.vm.BoxPicture.MAX_BYTES + 1))
+    }
+
     @Test fun aTallPictureFitsTheChipAndAnOversizePictureIsScaledForSending() {
         val picture = com.waifucave.moss.phone.vm.BoxPicture.of(Bitmap.createBitmap(60, 3000, Bitmap.Config.ARGB_8888))
         fun height(bytes: ByteArray) = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size).height

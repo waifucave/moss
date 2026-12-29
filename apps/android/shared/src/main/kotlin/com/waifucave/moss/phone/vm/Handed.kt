@@ -94,7 +94,7 @@ class HandedReader(private val resolver: ContentResolver) {
         return off {
             val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(data, 0, data.size, size)
-            val original = data.takeIf { it.size <= BoxPicture.MAX_BYTES && size.outMimeType in originalTypes }
+            val original = data.takeIf { goesAsItIs(size.outMimeType, it.size) }
             // When the original goes as it is, only decode enough pixels for the chip.
             val side = if (original != null) BoxPicture.THUMB else BoxPicture.LONG_EDGE
             decoded(data, size, side)?.let { BoxPicture.of(it, original) }
@@ -161,7 +161,9 @@ class HandedReader(private val resolver: ContentResolver) {
     }
 
     companion object {
-        private val originalTypes = setOf("image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/bmp")
+        /** The kinds every environment can show a model. A Mac alone can turn a HEIC or a BMP into one: those are written again as JPEG. */
+        private val originalTypes = setOf("image/jpeg", "image/png", "image/gif", "image/webp")
+        internal fun goesAsItIs(type: String?, size: Int): Boolean = size <= BoxPicture.MAX_BYTES && type in originalTypes
         internal fun sample(width: Int, height: Int, longestSide: Int = 4096): Int {
             var by = 1
             while (maxOf(width, height) / by > longestSide) by *= 2
