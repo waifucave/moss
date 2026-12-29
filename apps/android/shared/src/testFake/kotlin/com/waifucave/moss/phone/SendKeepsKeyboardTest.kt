@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.*
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
@@ -69,7 +70,40 @@ class SendKeepsKeyboardTest {
         assertEquals("nothing puts the keyboard away", 0, hidden)
     }
     @Test fun aBotsComposerStaysOpen() = theFocusStays(code = false)
+
+    @Test fun aFollowUpCanGoWhileTheBotIsStillAnswering() {
+        val client = show(code = false)
+        field.performClick(); field.performTextInput("First")
+        send()
+        compose.waitUntil(10_000) { model.isRunning }
+        field.performTextInput("One more detail")
+        send()
+        assertEquals(listOf("First", "One more detail"), client.sent.map { it.second })
+        compose.onNodeWithContentDescription("Stop").assertExists()
+    }
     @Test fun aSessionsComposerStaysOpen() = theFocusStays(code = true)
+
+    @Test fun controlEnterOnATabletSendsOnceAndKeepsFocus() {
+        val client = show(code = true)
+        field.performClick(); field.performTextInput("From the keyboard")
+        field.performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.Enter); keyUp(Key.Enter)
+            keyUp(Key.CtrlLeft)
+        }
+        compose.waitUntil(10_000) { model.draft.isEmpty() }
+        assertEquals(listOf("From the keyboard"), client.sent.map { it.second })
+        field.assertIsFocused()
+    }
+
+    @Test fun aFileAloneOffersSendAndGoesWithoutACaption() {
+        val client = show(code = true)
+        compose.runOnIdle { kotlinx.coroutines.runBlocking { model.stageFile("notes.txt", 1) { byteArrayOf(1) } } }
+        send()
+        compose.waitUntil(10_000) { model.stagedFiles.isEmpty() }
+        assertEquals("", client.sent.single().second)
+        assertFalse(model.canSend)
+    }
 
     @Test fun anAnswerKeepsTheReadingPositionAndSendingGoesToTheEnd() {
         val client = show(code = true, scenario = Scenario.newRepliesDone, reading = true)

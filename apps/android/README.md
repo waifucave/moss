@@ -60,6 +60,10 @@ MOSS Code also declares the foreground-service permissions and the notification 
 
 ## Sharing and the icon's shortcuts
 
+On a hardware keyboard in either composer, Ctrl+Enter sends and Enter adds a line. While a coding agent takes
+messages during a turn, Ctrl+Shift+Enter queues the message for the end of the turn. The Meta key works in place of Ctrl.
+Photos takes multiple pictures and, where the conversation accepts files, videos. A picture or file can go without a caption.
+
 "Share" in any app offers MOSS and MOSS Code (`DoorActivity`, SEND and SEND_MULTIPLE). What is shared goes into the message box of the
 bot or session chosen last and waits there unsent; "Choose another" over the box takes it to another one. It goes in as a picked file
 does, with the same limits, and is only ever data: shared words are no command and choose no setting. MOSS's bots stand in the share

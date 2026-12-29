@@ -115,6 +115,11 @@ internal fun builtLine(at: Long?, commit: String?): String? = listOfNotNull(
     at?.let { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it * 1000)) },
     commit?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { null }
 
+/** A notification or a shortcut can change the destination while a finger is still on the edge. */
+internal fun <T : Any> finishBack(stack: MutableList<T>, start: List<T>) {
+    if (start.size > 1 && stack.size == start.size && stack.indices.all { stack[it] === start[it] }) stack.removeAt(stack.lastIndex)
+}
+
 /**
  * A plain back stack with the system's predictive back: while the person drags back, the screen in front shrinks and slides
  * with the finger and the one under it shows; letting go goes back, cancelling restores it.
@@ -124,9 +129,10 @@ fun <T : Any> BackStack(stack: SnapshotStateList<T>, content: @Composable (T) ->
     var progress by remember { mutableFloatStateOf(0f) }
     var fromLeft by remember { mutableStateOf(true) }
     PredictiveBackHandler(enabled = stack.size > 1) { events ->
+        val start = stack.toList()
         try {
             events.collect { progress = it.progress; fromLeft = it.swipeEdge == androidx.activity.BackEventCompat.EDGE_LEFT }
-            if (stack.size > 1) stack.removeAt(stack.lastIndex)
+            finishBack(stack, start)
         } catch (e: CancellationException) {
             throw e
         } finally {

@@ -290,9 +290,13 @@ class TabBarModel(
         m.link = link
         // Each kept conversation hears the events in order, on its own, so a slow call of one (a tab read) holds up no other.
         val ch = Channel<EngineEvent>(Channel.UNLIMITED)
-        val job = scope.launch { for (e in ch) m.apply(e) }
+        // A live answer can arrive after history was captured but before its page reaches the phone.
+        // Queue it behind that page. Dropping this session also cancels its unfinished first read.
+        val job = scope.launch {
+            m.prepare()
+            for (e in ch) m.hears(e)
+        }
         kept[row.id] = Kept(m, ch, job)
-        scope.launch { m.prepare() }
         return m
     }
 
