@@ -45,14 +45,27 @@ final class AppEndingTests: XCTestCase {
         await backend.abandon(tabs: [tab.id])
     }
 
-    func testASliderOfAMillionStepsIsDrawnAtOnce() async {
+    /// The system's own slider, given these steps, held the whole test run still (a CI run of 29 December): a reply's slider doesn't give them to it.
+    func testAReplysSliderOfAMillionStepsIsDrawnAtOnce() async throws {
+        let code = "root = Slider(\"v\", 0, 1000000, 1)"
+        XCTAssertTrue(VisualLibrary.drawable(code))
+        let block = try XCTUnwrap(Markdown.blocks("```openui-lang\n" + code + "\n```").first)
+        let context = ReplyInterfaceContext(turn: ReplyTurn(), send: { _ in true })
         let began = Date()
-        let window = page(Slider(value: .constant(5), in: 0...1_000_000, step: 1) { Text("v") }, size: CGSize(width: 390, height: 120))
+        let window = page(visualSlot(code: code, block: block, messageID: "m1", context: context))
         defer { close(window) }
-        for _ in 0..<4 { window.layoutIfNeeded(); try? await Task.sleep(for: .milliseconds(50)) }
+        func slider(in view: UIView) -> Bool { view is UISlider || String(describing: type(of: view)).contains("Slider") || view.subviews.contains { slider(in: $0) } }
+        await until("the slider drawn") { window.layoutIfNeeded(); return slider(in: window) }
         let took = Date().timeIntervalSince(began)
-        print("IW slider: a million steps drawn in \(Int(took * 1000)) ms")
+        print("IW slider: a reply's million steps drawn in \(Int(took * 1000)) ms")
         XCTAssertLessThan(took, 5)
+    }
+
+    /// Past the marks the system would draw, the value is still put on the reply's step.
+    func testAValueFromAFreeSliderIsPutOnItsStep() {
+        XCTAssertEqual(StepSlider<EmptyView>.onStep(1234.4, in: 0...1_000_000, by: 1), 1234)
+        XCTAssertEqual(StepSlider<EmptyView>.onStep(1260, in: 1000...100_000, by: 250), 1250)
+        XCTAssertEqual(StepSlider<EmptyView>.onStep(999_999.9, in: 0...999_999.9, by: 1), 999_999.9)
     }
 
     // MARK: The keyboard of a watched screen and tab
