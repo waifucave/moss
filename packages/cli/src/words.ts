@@ -49,6 +49,8 @@ export function wordsOf<K extends string>(english: Readonly<Record<K, string>>, 
  *  them for its help is a person. */
 export function readByPrograms(argv: readonly string[], terminal: boolean): boolean {
   const [command, sub] = argv;
+  // The engine's own children, started from this binary under a name with two underscores.
+  if (command?.startsWith("__") === true) return true;
   if (command === "mcp" && sub === "serve") return true;
   if (argv.includes("--json")) return true;
   if (!terminal && ["-p", "init", "resume"].includes(command ?? "")) return true;
