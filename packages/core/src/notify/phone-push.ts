@@ -17,16 +17,27 @@ const prefix = "phone-push:";
 const ref = (id: string) => ({ owner: { kind: "device" as const }, name: prefix + id });
 const path = (id: string) => "/v1/targets/phone/" + id;
 
-function seal(pair: Pair, notice: Notice, preview: string, by?: string) {
+/** The most things a quiet push or an answer names: past it the phone hears the number alone and leaves its notifications as they are. */
+const WAITS_MAX = 40;
+const about = (n: Notice): string => n.bot ?? n.session ?? "";
+
+/** What waits for the person in one app: how many things, and what they are about (a bot's id, else a session's). */
+interface Stand { badge: number; waits?: string[] }
+
+function sealed(pair: Pair, content: object) {
+  const data = JSON.stringify(content);
+  if (Buffer.byteLength(data) > 2200) return undefined;
   const nonce = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", Buffer.from(pair.key, "base64url"), nonce);
+  const ciphertext = Buffer.concat([cipher.update(data), cipher.final(), cipher.getAuthTag()]).toString("base64url");
+  return { kid: pair.kid, nonce: nonce.toString("base64url"), ciphertext };
+}
+
+function alertOf(pair: Pair, notice: Notice, preview: string, by?: string) {
   const title = by ?? (pair.app === "moss" ? "MOSS" : "MOSS Code");
   const fallback = notice.kind === "message" ? "New reply" : notice.kind === "agent-finished" ? "Agent finished" : "Your answer is needed";
   const body = Array.from(preview.trim()).slice(0, 240).join("") || fallback;
-  const data = JSON.stringify({ title, body, bot: notice.bot, session: notice.session });
-  if (Buffer.byteLength(data) > 2200) return undefined;
-  const ciphertext = Buffer.concat([cipher.update(data), cipher.final(), cipher.getAuthTag()]).toString("base64url");
-  return { kid: pair.kid, nonce: nonce.toString("base64url"), ciphertext };
+  return { title, body, bot: notice.bot, session: notice.session };
 }
 
 interface Options {
@@ -41,6 +52,10 @@ interface Options {
   changed?: () => void;
   /** What this computer's desktop tells the person of while they are at it (`DeskNotices.telling`), for the other environments. */
   desk?: () => Promise<DeskLevel | undefined>;
+  /** Everything that waits for the person now, one entry for each thing (`CoreNotices.waiting`). */
+  waiting?: () => readonly Notice[];
+  /** How long several things that end together are taken as one. */
+  settleMs?: number;
 }
 
 export class PhoneAlerts {
@@ -50,6 +65,9 @@ export class PhoneAlerts {
   private readonly leftAt = new Map<PhoneApp, number>();
   private readonly registered = new Set<string>();
   private readonly peers = new Map<string, { moss: boolean; code: boolean; until: number; desk?: DeskLevel }>();
+  /** What each phone last heard of what waits, so it hears it again only when it changed. */
+  private readonly told = new Map<string, string>();
+  private settling: ReturnType<typeof setTimeout> | undefined;
   private desk: DeskLevel | undefined;
   private publish?: () => void;
   ready() { return this.registered.size > 0; }
@@ -141,7 +159,17 @@ export class PhoneAlerts {
     return stored ? JSON.parse(stored.value.reveal()) as Pair : undefined;
   }
 
+  /** The app says whether it is in front. It clears its number as it opens; the answer says what still waits, for its number and its notifications. */
   async state(id: string, input: PhonePush) {
+    const answer = await this.#state(id, input);
+    const app = this.paired(id)?.app;
+    if (input.front === undefined || input.off === true || app === undefined || answer.status === "off") return answer;
+    const stand = this.stand(app);
+    this.told.set(id, JSON.stringify(stand));
+    return { ...answer, ...stand };
+  }
+
+  async #state(id: string, input: PhonePush): Promise<{ v: 1; status: "off" | "setup" | "ready" | "registered"; account?: string; device?: string; phone?: string; kid?: string; key?: string }> {
     if (!this.paired(id) || input.v !== 1) return { v: 1, status: "off" };
     if (input.front !== undefined) {
       this.fronts.set(id, this.now() + (input.front ? 20_000 : 0));
@@ -176,6 +204,7 @@ export class PhoneAlerts {
   }
 
   async remove(id: string, retry = false) {
+    this.told.delete(id);
     if (!retry) {
       this.fronts.delete(id);
       this.presenceChanged();
@@ -243,6 +272,48 @@ export class PhoneAlerts {
     return [...this.registered].some((id) => this.paired(id)?.app === app) ? "ready" : "none";
   }
 
+  /** What waits in `app` now, less what the person's switches keep quiet; `also`: what is being told of just now. */
+  private stand(app: PhoneApp, also?: Notice): Stand {
+    const items = (this.o.waiting?.() ?? []).filter((n) => appForPush(n) === app && this.wanted(n));
+    if (also !== undefined && !items.some((n) => about(n) === about(also))) items.push(also);
+    const waits = [...new Set(items.map(about))].filter((x) => x !== "");
+    return { badge: items.length, ...(waits.length > WAITS_MAX ? {} : { waits }) };
+  }
+
+  /** Something is over: it was answered or read, here or on another device, or it was deleted. The phones that aren't in front hear the new number, and
+   *  take away the notifications of what doesn't wait any more: a quiet push, with no words in it. */
+  settle(): void {
+    if (this.registered.size === 0 || this.settling !== undefined) return;
+    this.settling = setTimeout(() => { this.settling = undefined; void this.quiet().catch(() => {}); }, this.o.settleMs ?? 1_500);
+    this.settling.unref?.();
+  }
+
+  private async quiet(): Promise<void> {
+    const account = await this.o.account()?.accountId();
+    if (!account) return;
+    for (const app of ["moss", "code"] as const) {
+      const stand = this.stand(app), said = JSON.stringify(stand);
+      const blobs = await this.sealedFor(account, app, (pair) => ({ waits: stand.waits }), (id) => this.told.get(id) !== said && !((this.fronts.get(id) ?? 0) > this.now()));
+      const ids = Object.keys(blobs);
+      // (An address of its own: a push service that doesn't know it refuses it, where the one for alerts would show it.)
+      if (ids.length > 0 && await this.request(account, "POST", "/v1/quiet", { badge: stand.badge, sealed: blobs })) for (const id of ids) this.told.set(id, said);
+    }
+  }
+
+  /** One sealed content for each phone of `app` that is registered with this account. */
+  private async sealedFor(account: string, app: PhoneApp, content: (pair: Pair) => object, take: (id: string) => boolean = () => true): Promise<Record<string, unknown>> {
+    const out: Record<string, unknown> = {};
+    for (const { id } of this.o.registry()?.list().filter((d) => d.kind === "phone" && d.app === app) ?? []) {
+      if (!this.registered.has(id) || !take(id)) continue;
+      const pair = await this.read(id);
+      if (!pair?.key || pair.account !== account || pair.app !== app || !this.paired(id)) continue;
+      const value = sealed(pair, content(pair));
+      if (value) out[id] = value;
+    }
+    for (const id of Object.keys(out)) if (!this.paired(id) || !this.registered.has(id)) delete out[id];
+    return out;
+  }
+
   /** `title`: whose words the preview is, for an agent's own (`CoreNotices.say`); the app's name without it. */
   async notify(notice: Notice, preview = "", title?: string): Promise<void> {
     if (!this.wanted(notice)) return;
@@ -259,19 +330,11 @@ export class PhoneAlerts {
         return this.notify(notice, preview, title);
       }
     }
-    const phones = this.o.registry()?.list().filter(d => d.kind === "phone" && d.app === app) ?? [];
-    if (!phones.length) return;
     const account = await this.o.account()?.accountId();
     if (!account) return;
-    const sealed: Record<string, unknown> = {};
-    for (const { id } of phones) {
-      if (!this.registered.has(id)) continue;
-      const pair = await this.read(id);
-      if (!pair?.key || pair.account !== account || pair.app !== app || !this.paired(id)) continue;
-      const value = seal(pair, notice, preview, title);
-      if (value) sealed[id] = value;
-    }
-    for (const id of Object.keys(sealed)) if (!this.paired(id) || !this.registered.has(id)) delete sealed[id];
-    if (Object.keys(sealed).length && !this.inFront(app)) await this.request(account, "POST", "/v1/notify", { badge: 1, sealed });
+    const blobs = await this.sealedFor(account, app, (pair) => alertOf(pair, notice, preview, title)), ids = Object.keys(blobs);
+    if (ids.length === 0 || this.inFront(app)) return;
+    const stand = this.stand(app, notice);
+    if (await this.request(account, "POST", "/v1/notify", { badge: stand.badge, sealed: blobs })) for (const id of ids) this.told.set(id, JSON.stringify(stand));
   }
 }
