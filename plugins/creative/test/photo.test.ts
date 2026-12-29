@@ -224,6 +224,16 @@ describe("saves (row c)", () => {
     expect(s.files.store.has("home/p.jpg")).toBe(false);
   });
 
+  test("a program that ends well and leaves no file is said, and nothing is changed or written", async () => {
+    const s = setup({ ready: true, files: { "home/p.png": png(3) }, run: async () => ({ code: 0, stdout: "Done", stderr: "" }) });
+    await runTool(s.d, "PhotoOpen", { path: "home/p.png" });
+    for (const [tool, args] of [["PhotoExecute", { command: "image.adjustments.invert" }], ["PhotoSave", { path: "home/p.jpg" }]] as const) {
+      const r = await runTool(s.d, tool, args);
+      expect([r.isError, textOf(r)]).toEqual([true, expect.stringContaining("ended without leaving a file, so nothing was changed")]);
+    }
+    expect([...s.files.store.keys()]).toEqual(["home/p.png"]);
+  });
+
   test("a .psd is saved over itself as a .psd; the magic bytes are told", async () => {
     const s = setup({ ready: true, files: { "home/l.psd": psd() } });
     await runTool(s.d, "PhotoOpen", { path: "home/l.psd" });
