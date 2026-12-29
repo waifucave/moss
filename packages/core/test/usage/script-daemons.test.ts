@@ -60,6 +60,7 @@ const NO_DAEMON_OF_ITS_OWN: Record<string, string> = {
   "scripts/acceptance/setup-step.ts": "the setup unit's rows over DevTools; names MOSS Code's `moss-core://app/` page, starts no daemon (run.ts starts the unit's)",
   "scripts/acceptance/canvas-app-step.ts": "the canvas-app unit's rows over DevTools; names MOSS Code's `moss-core://app/` page, starts no daemon (run.ts starts the unit's)",
   "scripts/acceptance/code-settings-step.ts": "the Settings window's row over DevTools; names MOSS Code's `moss-core://app/` page, starts no daemon (run.ts starts the unit's)",
+  "scripts/acceptance/code-walk-step.ts": "a walk through MOSS Code's window over DevTools; names MOSS Code's `moss-core://app/` page, starts no daemon (run.ts starts the unit's)",
   "scripts/acceptance/text-size-step.ts": "the text size's row over DevTools; names MOSS Code's `moss-core://app/` page, starts no daemon (run.ts starts the unit's)",
   "scripts/acceptance/scene-step.ts": "the 3D panel row over DevTools; names MOSS Code's `moss-core://app/` page, starts no daemon (run.ts starts the unit's)",
   "scripts/acceptance/card-under-dialog-step.ts": "the row of what waits under a window over the window, over DevTools; names MOSS Code's `moss-core://app/` page (where the app's own bell is), starts no daemon (run.ts starts the run's, usage-inert)",

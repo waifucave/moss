@@ -15,6 +15,7 @@ import { EYES, faceCss, makeBot, NEUTRAL, PALETTE, SHAPES, TEMPERS, type Eyes, t
 import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
 import { SettingsFrame, type SettingsTab } from "../../../../../plugins/moss/plugins/settings/client/SettingsFrame";
 import { AttachRow } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
+import { unsaved } from "../../../../../plugins/moss/plugins/settings/client/unsaved";
 import { BOT_TAB_ICONS, IconPlugin } from "../../../../../plugins/moss/plugins/settings/client/icons";
 import { Card, Pending, Waiting } from "../settings/card";
 import { OwnWork } from "./OwnWork";
@@ -87,7 +88,9 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
     return ok;
   };
   const setSetting = async (r: BotSetting, value: unknown): Promise<void> => {
-    if (await bridge().setBotSetting(id, r.pluginId, r.key, value)) loadRows();
+    const ok = await bridge().setBotSetting(id, r.pluginId, r.key, value);
+    setNote(ok ? undefined : windowText("moss.bots.theEngineDidnTTakeTheChange"));
+    if (ok) loadRows();
   };
   const groups = rows === undefined || rows === "waiting" ? [] : pluginGroups(rows);
   const tabs: SettingsTab[] = [
@@ -342,7 +345,7 @@ function Instructions(props: { name: string; bytes: number; state: InstructionsS
   if (now !== "waiting" && now !== undefined) {
     return (
       <>
-        <textarea className="ma2-field ma2-instructions" rows={8} value={v} onChange={(e) => setV(e.target.value)} placeholder={windowText("moss.bots.named.instructionsHint", { name: props.name })} aria-label={windowText("moss.bots.named.instructionsFor", { name: props.name })} data-instructions-text />
+        <textarea className="ma2-field ma2-instructions" rows={8} value={v} onChange={(e) => setV(e.target.value)} {...unsaved(v !== now)} placeholder={windowText("moss.bots.named.instructionsHint", { name: props.name })} aria-label={windowText("moss.bots.named.instructionsFor", { name: props.name })} data-instructions-text />
         <div className="ma2-inline ma2-inline--end">
           <button type="button" className="text-button" disabled={v === now} onClick={() => setV(now)}>{windowText("moss.bots.undoChanges")}</button>
           <button type="button" className="text-button text-button--solid" disabled={v === now} onClick={() => void save()}>{windowText("moss.bots.saveInstructions")}</button>
@@ -520,7 +523,7 @@ function Typed(props: { row: BotSetting; onSet: (value: unknown) => void }) {
         className="ma2-field" type={secret ? "password" : r.type === "number" ? "number" : r.type === "color" ? "color" : "text"} value={v}
         {...(r.type === "number" && r.min !== undefined ? { min: r.min } : {})} {...(r.type === "number" && r.max !== undefined ? { max: r.max } : {})}
         {...(secret ? { autoComplete: "off", placeholder: r.set ? windowText("moss.bots.setTypeToReplace") : windowText("moss.bots.notSet") } : {})}
-        onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }} aria-label={r.title} aria-invalid={!valid}
+        onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); commit(); } }} aria-label={r.title} aria-invalid={!valid}
       />
       <button type="button" className="text-button" disabled={!dirty} onClick={commit}>{windowText("moss.bots.set")}</button>
     </span>

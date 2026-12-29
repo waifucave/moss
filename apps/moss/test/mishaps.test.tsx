@@ -2,7 +2,7 @@
 // they are in the middle of.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
-import type { MossBridge, ProviderRow, SettingsView } from "../src/shared/view";
+import type { BotRow, BotSetting, MossBridge, ProviderRow, SettingsView } from "../src/shared/view";
 
 GlobalRegistrator.register();
 const noop = new Proxy({}, { get: (_, key) => (key === "createRadialGradient" || key === "createLinearGradient") ? () => ({ addColorStop() {} }) : () => undefined });
@@ -15,6 +15,8 @@ const { PluginsPage } = await import("../src/window/plugins/PluginsPage");
 const { PairDevice } = await import("../src/window/settings/PairDevice");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 const { SetupGuide } = await import("../src/window/setup/SetupGuide");
+const { BotPanel } = await import("../src/window/bots/BotPanel");
+const { SideStrip } = await import("../src/window/SideStrip");
 afterEach(cleanup);
 
 const settle = async (ms = 30): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
@@ -123,4 +125,59 @@ test("the setup guide keeps a key being typed when the providers can't be read a
   r.rerender(guide(["elsewhere"]));
   await settle();
   expect(r.container.querySelector<HTMLInputElement>("[data-key-field]")?.value).toBe("half a key");
+});
+
+/** A bot's settings, on its plugin's tab or on one of MOSS's own. */
+async function botPanel(tab: string, stub: Partial<MossBridge>, onClose: () => void = () => {}) {
+  bridge({ botRecord: async () => ({ id: "juniper", name: "Juniper", instructionsBytes: 9 }), botSettings: async () => [], ...stub });
+  const r = render(h(BotPanel, { bot: { id: "juniper", name: "Juniper", mood: "idle" } as unknown as BotRow, onClose, tab }));
+  await settle();
+  return r;
+}
+const setting = (row: Pick<BotSetting, "key" | "type" | "title"> & Partial<BotSetting>): BotSetting => ({ pluginId: "moss/tides", pluginName: "Tides", set: false, ...row });
+
+test("a plugin's setting the engine didn't take says so", async () => {
+  const r = await botPanel("plugin:moss/tides", { botSettings: async () => [setting({ key: "loud", type: "boolean", title: "Loud", value: false })], setBotSetting: async () => false });
+  await press(r.container.querySelector("[role=switch]"));
+  await settle();
+  expect(r.container.querySelector(".add__note")?.textContent).toBe("MOSS couldn’t confirm the change. Check the current setting.");
+});
+
+test("the Return that takes a word from an input method sets no plugin setting", async () => {
+  const sent: unknown[] = [];
+  const r = await botPanel("plugin:moss/tides", { botSettings: async () => [setting({ key: "harbour", type: "string", title: "Harbour", value: "" })], setBotSetting: async (_b, _p, _k, v) => { sent.push(v); return true; } });
+  const field = r.container.querySelector<HTMLInputElement>(".ma2-setting__control input")!;
+  await act(async () => { fireEvent.change(field, { target: { value: "みなと" } }); });
+  await act(async () => { fireEvent.keyDown(field, { key: "Enter", isComposing: true }); });
+  await act(async () => { fireEvent.keyDown(field, { key: "Enter", keyCode: 229 }); });
+  expect(sent).toEqual([]);
+  await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); });
+  expect(sent).toEqual(["みなと"]);
+});
+
+test("Escape keeps a bot's settings open over instructions typed and not saved", async () => {
+  let closed = 0;
+  const r = await botPanel("instructions", { botInstructions: async () => ({ text: "Be brief." }) }, () => { closed++; });
+  const field = r.container.querySelector<HTMLTextAreaElement>("[data-instructions-text]")!;
+  await act(async () => { fireEvent.change(field, { target: { value: "Be brief and kind." } }); });
+  await act(async () => { fireEvent.keyDown(field, { key: "Escape" }); });
+  expect(closed).toBe(0);
+  await act(async () => { fireEvent.change(field, { target: { value: "Be brief." } }); });
+  await act(async () => { fireEvent.keyDown(field, { key: "Escape" }); });
+  expect(closed).toBe(1);
+});
+
+test("the Escape that only cancels a conversion leaves the routines search as typed", async () => {
+  bridge({});
+  const bot = { id: "juniper", name: "Juniper", mood: "idle" } as unknown as BotRow;
+  const none = () => {};
+  const r = render(h(SideStrip, { open: true, at: "routines", bot, bots: [bot], environment: {} as never, wide: false, onAt: none, onFile: none, onWide: none, onSettings: none, onPlugin: none, onBot: none }));
+  await settle();
+  const field = r.container.querySelector<HTMLInputElement>(".library__foot input")!;
+  await act(async () => { fireEvent.change(field, { target: { value: "あさ" } }); });
+  await act(async () => { fireEvent.keyDown(field, { key: "Escape", isComposing: true }); });
+  await act(async () => { fireEvent.keyDown(field, { key: "Escape", keyCode: 229 }); });
+  expect(field.value).toBe("あさ");
+  await act(async () => { fireEvent.keyDown(field, { key: "Escape" }); });
+  expect(field.value).toBe("");
 });
