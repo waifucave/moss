@@ -5,9 +5,10 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fitPictures, PICTURE_MAX_BYTES, PickedAttachments, STORE_FILES_MAX, STORE_IMAGES_MAX } from "../src/main/attachments";
+import { fitPictures, PICTURE_MAX_BYTES, PickedAttachments, smallerCopy, STORE_FILES_MAX, STORE_IMAGES_MAX } from "../src/main/attachments";
+import { jpegTurn } from "@waifucave/moss-protocol/raster-picture";
 import { PASTE_MAX_BYTES, readDrop } from "../src/main/dropped";
-import { STAGE_IMAGE_MAX_BYTES } from "@waifucave/moss-protocol";
+import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES } from "@waifucave/moss-protocol";
 
 const dir = mkdtempSync(join(tmpdir(), "moss-attach-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -27,6 +28,20 @@ describe("the store of picked attachments", () => {
     expect(got.map(t => t.name)).toEqual(files.slice(0, 8).map(f => f.name));
     expect(a.images.size).toBe(8);
     expect(await readDrop(files, () => "")).toEqual({ why: "Paste up to 8 pictures at a time." });
+  });
+
+  test("one paste reads a bounded weight of pictures: each is held whole on the way to main", async () => {
+    let read = 0;
+    const heavy = (n: number): File => {
+      const file = new File([PNG], n + ".png", { type: "image/png" });
+      Object.defineProperty(file, "size", { value: PASTE_MAX_BYTES });
+      file.arrayBuffer = async () => { read++; return new Uint8Array(PNG).buffer; };
+      return file;
+    };
+    expect(await readDrop([heavy(1), heavy(2)], () => "")).toHaveLength(2);
+    read = 0;
+    expect(await readDrop([heavy(1), heavy(2), heavy(3)], () => "")).toMatchObject({ why: "Try attaching fewer files at once." });
+    expect(read).toBe(2);
   });
 
   test("a screenshot without a path keeps its bytes in main, beside a file with a path", async () => {
@@ -136,8 +151,33 @@ describe("the store of picked attachments", () => {
     const sent = fitPictures(pasted, 10, small);
     expect(sent?.files).toEqual([]);
     expect(sent?.images.map((i) => i.mediaType).sort()).toEqual(["image/jpeg", "image/png"]);
+    // Four see-through window shots that stay PNGs and don't shrink: as JPEGs they fit, and none is refused.
+    const shots = [1, 2, 3, 4].map((n) => ({ name: `window ${n}.png`, mediaType: "image/png" as const, data: Buffer.alloc(1.8 * 1024 * 1024, n).toString("base64") }));
+    const flattened = fitPictures(shots, 10, (bytes, flat) => (flat ? small() : Buffer.concat([PNG, bytes.subarray(8)])));
+    expect(flattened?.images.map((i) => i.mediaType).sort()).toEqual(["image/jpeg", "image/png", "image/png", "image/png"]);
+    // The words travel in the same request: beside many of them, one more is made smaller.
+    expect(fitPictures(sent!.images, 10, small, "x".repeat(STAGE_IMAGE_B64_MAX_LENGTH - 1024))?.images.map((i) => i.mediaType)).toEqual(["image/jpeg", "image/jpeg"]);
     // Nothing left to try: said, not sent.
     expect(fitPictures(pasted, 10, () => undefined)).toBeUndefined();
+  });
+
+  test("a picture made smaller keeps its see-through parts and says again how it lies", async () => {
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]), png = Buffer.from(PNG);
+    const made = (seeThrough: boolean) => ({ seeThrough: () => seeThrough, png: () => png, jpeg: () => jpeg });
+    expect(smallerCopy(png, made(true))).toBe(png);
+    expect(smallerCopy(png, made(false))).toBe(jpeg);
+    // Held upright: its tag says to turn it a quarter.
+    const held = smallerCopy(jpeg, made(false));
+    expect(held).toBe(jpeg);
+    const turned = Buffer.from("ffd8ffe1002245786966" + "00004d4d002a000000080001" + "011200030000000100060000" + "00000000ffd9", "hex");
+    const out = smallerCopy(turned, made(false));
+    expect([jpegTurn(turned), jpegTurn(out), out.subarray(-2).toString("hex")]).toEqual([6, 6, "ffd9"]);
+    // What comes out of a paste is named by its bytes.
+    const a = new PickedAttachments();
+    const big = Buffer.alloc(PICTURE_MAX_BYTES + 1); PNG.copy(big);
+    const got = await a.takeDrop([{ name: "cut out.png", mediaType: "image/png", bytes: big }], async () => undefined, () => "preview", () => png);
+    if (!Array.isArray(got)) throw new Error(got.why);
+    expect(a.images.get(got[0]!.id)?.mediaType).toBe("image/png");
   });
 
   test("what a picture is comes from its bytes: a wrong ending or none is sent as what it is", () => {

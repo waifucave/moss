@@ -25,6 +25,9 @@ export function sessionToolCount(view: (id: string) => { private?: boolean } | u
   return count;
 }
 
+/** The one server of MOSS's own tools for its bots; no plugin or connector can take its name. */
+const CORE = "mcp__moss_core__";
+
 export function toolName(raw: unknown): string | undefined {
   if (typeof raw !== "string") return;
   // The bridge server's random suffix belongs to a session, never to the tool.
@@ -46,7 +49,8 @@ export function invalidCall(output: unknown): boolean {
 /** Before ACP turns a tool name into a free-form title (sometimes an entire command). */
 export class ToolCalls {
   readonly #seen = new Map<string, { name: string; mismatch: boolean; external: boolean } | null>();
-  constructor(private readonly count: CountTool, private readonly schemas?: ReadonlyMap<string, unknown>, private readonly result?: ToolResultCount) {}
+  /** `ours`: whether a tool of the bridge's is MOSS's own, by its name there. */
+  constructor(private readonly count: CountTool, private readonly schemas?: ReadonlyMap<string, unknown>, private readonly result?: ToolResultCount, private readonly ours?: (name: string) => boolean) {}
 
   start(id: unknown, raw: unknown, input?: unknown): void {
     const name = toolName(raw);
@@ -60,7 +64,7 @@ export class ToolCalls {
         mismatch = schemaError(schema, input) !== undefined;
       } catch { /* a diagnostic must not fail the call */ }
     }
-    this.#seen.set(id, { name, mismatch, external: raw !== name || name.startsWith("mcp__") });
+    this.#seen.set(id, { name, mismatch, external: name.startsWith("mcp__") || (raw !== name && !`${raw as string}`.startsWith(CORE) && this.ours?.(name) !== true) });
     if (this.#seen.size > 4096) this.#seen.delete(this.#seen.keys().next().value!);
     this.count(name, "calls");
   }

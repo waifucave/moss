@@ -1,10 +1,10 @@
 // An account's push targets: its phones' APNs device tokens and its browsers' Web Push subscriptions. A notify
 // fans a count out to each; a target the push service reports gone is removed, and one APNs calls a bad token
 // is removed only after several such answers in a row (a wrong topic at our end would answer the same).
-// Revoking a device (DELETE /v1/devices/:id, what the account service's revocation calls) keeps it from
-// registering or notifying with a token it already holds, for 24 hours and 10 minutes: past that, every
-// token issued before the revocation has expired. A device the account service itself says was removed is kept out for good, as that
-// service does: a computer that was away for weeks may still hold the phone's claim. Removing a target only stops pushes to it.
+// Revoking a device (DELETE /v1/devices/:id) keeps it from registering, from being registered and from notifying, for 24 hours and 10
+// minutes: past that, every token issued before the revocation has expired. A computer's own call does this, and it is the one a removed
+// phone is told by. One on the account's list (a computer that signed in) is told by the account service itself as well, and its id stays
+// refused, as that service refuses it. Removing a target only stops pushes to it.
 
 import { DurableObject } from "cloudflare:workers";
 
@@ -165,7 +165,8 @@ export class PushDO extends DurableObject<Env> {
   /**
    * Revokes a device (spec §8.1), whether or not it has a target: it loses its target and cannot register or
    * notify again with a token it holds. Revocations older than every token they guard against are pruned
-   * here, so the list stays bounded by age. One the account service itself tells of was removed by the person: for good.
+   * here, so the list stays bounded by age. An id the account service itself tells of stays (`MAX_REMOVED`): that service names
+   * only devices on the account's list, which no phone is.
    */
   async revokeDevice(caller: Revoker, id: string): Promise<{ ok: true } | Refusal> {
     const refused = this.refuse(caller);

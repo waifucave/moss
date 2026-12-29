@@ -444,6 +444,64 @@ describe("the library", () => {
     expect([w.of("library.remove"), names()]).toEqual([[{ files: ["file_a", "file_b"] }], ["plan.md"]]);
   });
 
+  test("while the environment that keeps the files is off, what lies here isn't called what is kept there", async () => {
+    let away = true;
+    const real = AGAIN.open;
+    AGAIN.open = 5;
+    try {
+      mount({ "library.space": () => (away ? { on: "Studio", bytes: 3_000_000, files: 1, waiting: [], away: true } : { on: "Studio", bytes: 1_240_000_000, files: 2, waiting: [] }) });
+      await ready();
+      expect(document.querySelector(".cl-library__space")).toBeNull();
+      away = false;
+      await act(() => settle(40));
+      expect(document.querySelector(".cl-library__space")!.textContent).toBe("1.2 GB kept on Studio");
+      // What it said last stands while it is off again.
+      away = true;
+      await act(() => settle(40));
+      expect(document.querySelector(".cl-library__space")!.textContent).toBe("1.2 GB kept on Studio");
+    } finally { AGAIN.open = real; }
+  });
+
+  test("after a word was searched and taken out again, the rest of the files still come", async () => {
+    const all = Array.from({ length: 150 }, (_, n) => item(n, `file ${n}.txt`));
+    mount({ "library.list": (p: { query?: string; limit: number; cursor?: string }) => {
+      const kept = all.filter((i) => p.query === undefined || i.name.includes(p.query)), from = p.cursor === undefined ? 0 : Number(p.cursor), more = from + p.limit < kept.length;
+      return { items: kept.slice(from, from + p.limit), more, ...(more ? { cursor: String(from + p.limit) } : {}), asking: false };
+    } });
+    await ready();
+    await press("Show more");
+    expect(names()).toHaveLength(120);
+    const field = screen.getByRole("searchbox");
+    await act(async () => void fireEvent.change(field, { target: { value: "file 149" } }));
+    await ready();
+    expect(names()).toEqual(["file 149.txt"]);
+    await act(async () => void fireEvent.change(field, { target: { value: "" } }));
+    await ready();
+    expect(names()).toHaveLength(60);
+    await press("Show more");
+    expect(names()).toHaveLength(120);
+    await press("Show more");
+    expect(names()).toHaveLength(150);
+  });
+
+  test("files deleted elsewhere leave the list also where the person had scrolled further", async () => {
+    let all = Array.from({ length: 80 }, (_, n) => item(n, `file ${n}.txt`));
+    const real = AGAIN.open;
+    AGAIN.open = 5;
+    try {
+      mount({ "library.list": (p: { limit: number; cursor?: string }) => {
+        const from = p.cursor === undefined ? 0 : Number(p.cursor), more = from + p.limit < all.length;
+        return { items: all.slice(from, from + p.limit), more, ...(more ? { cursor: String(from + p.limit) } : {}), asking: false };
+      } });
+      await ready();
+      await press("Show more");
+      expect(names()).toHaveLength(80);
+      all = all.slice(0, 50);
+      await act(() => settle(40));
+      expect(names()).toHaveLength(50);
+    } finally { AGAIN.open = real; }
+  });
+
   test("an engine that keeps no files: no line, no Delete", async () => {
     mount({ "library.space": () => { throw new Error("no such method"); } });
     await ready();

@@ -79,6 +79,36 @@ describe("session.diff's folder read", () => {
     expect(by["new.md"]!.hunks![0]!.lines.map((l) => l.text)).toEqual(["# New", "hello"]);
   });
 
+  test("each file has its own lines beside one that became a link, one in a conflict and names with quotes and blanks; whatever the repository's config says of patches", async () => {
+    const dir = temp("kinds");
+    git(dir, "init", "-q", "-b", "main");
+    for (const [k, v] of [["diff.noprefix", "true"], ["diff.suppressBlankEmpty", "true"], ["diff.submodule", "log"]] as const) git(dir, "config", k, v);
+    const odd = process.platform === "win32" ? "日本 語 😀.txt" : '日本 "語"\t😀.txt';
+    for (const f of ["a", "both", "c", odd, "z b/z"]) { mkdirSync(join(dir, f, ".."), { recursive: true }); writeFileSync(join(dir, f), `${f}\n\nend\n`); }
+    git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "first");
+    git(dir, "switch", "-qc", "other"); writeFileSync(join(dir, "both"), "theirs\n"); git(dir, "commit", "-qam", "theirs");
+    git(dir, "switch", "-q", "main"); writeFileSync(join(dir, "both"), "ours\n"); git(dir, "commit", "-qam", "ours");
+    expect(() => git(dir, "merge", "other")).toThrow();
+    rmSync(join(dir, "a"));
+    symlinkSync("c", join(dir, "a"));
+    for (const f of ["c", odd, "z b/z"]) writeFileSync(join(dir, f), `${f} new\n\nend\n`);
+    const files = (await folderDiff(dir)).files, of = (path: string) => { const f = files.find((x) => x.path === path)!; return [f.status, f.hunks?.flatMap((h) => h.lines.map((l) => `${l.kind} ${l.old ?? "-"} ${l.new ?? "-"} ${l.text}`))]; };
+    expect(files.map((f) => f.path).sort()).toEqual(["a", "both", "c", odd, "z b/z"].sort());
+    for (const f of ["c", odd, "z b/z"]) expect(of(f)).toEqual(["modified", [`del 1 - ${f}`, `add - 1 ${f} new`, "context 2 2 ", "context 3 3 end"]]);
+    expect(of("a")).toEqual(["modified", ["del 1 - a", "del 2 - ", "del 3 - end", "add - 1 c"]]);
+    expect(of("both")[1]).toContain("add - 4 theirs");
+  });
+  test("a renamed file keeps to its own lines beside another whose name is the end of its new one", async () => {
+    const dir = temp("renamed"), text = Array.from({ length: 12 }, (_, i) => `line ${i}\n`).join("");
+    git(dir, "init", "-q", "-b", "main");
+    mkdirSync(join(dir, "src")); mkdirSync(join(dir, "web", "src"), { recursive: true });
+    writeFileSync(join(dir, "util.ts"), text); writeFileSync(join(dir, "src", "util.ts"), "one\n");
+    git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "first");
+    git(dir, "mv", "util.ts", "web/src/util.ts");
+    writeFileSync(join(dir, "web", "src", "util.ts"), text.replace("line 0", "first")); writeFileSync(join(dir, "src", "util.ts"), "two\n");
+    const files = (await folderDiff(dir)).files.map((f) => [f.path, f.status, f.hunks?.flatMap((h) => h.lines.filter((l) => l.kind !== "context").map((l) => l.text))]);
+    expect(files).toEqual([["src/util.ts", "modified", ["one", "two"]], ["web/src/util.ts", "renamed", ["line 0", "first"]]]);
+  });
   test("a new symlink is shown as its target's path, never followed; a file past the bound is listed without lines and said", async () => {
     const dir = repo();
     const secret = join(temp("outside"), "secret.txt");
@@ -93,6 +123,18 @@ describe("session.diff's folder read", () => {
     expect(d.notice).toContain("too big to show here");
   });
 
+  test("a folder that was deleted, and a computer without git, are said as such", async () => {
+    const dir = temp("gone");
+    git(dir, "init", "-q", "-b", "main");
+    // (On a Mac MOSS finds Apple's git beside the PATH.)
+    if (process.platform !== "darwin") {
+      const path = process.env.PATH;
+      process.env.PATH = temp("nothing");
+      try { expect((await folderDiff(dir)).notice).toBe("git isn't installed on this environment. Install it there first."); } finally { process.env.PATH = path; }
+    }
+    rmSync(dir, { recursive: true, force: true });
+    expect(await folderDiff(dir)).toMatchObject({ files: [], notice: "This folder isn't there any more." });
+  });
   test("a folder that isn't a git repository answers no files and says why; a repository with no commits shows its files as added", async () => {
     const plain = temp("plain");
     writeFileSync(join(plain, "a.txt"), "x\n");

@@ -540,8 +540,13 @@ describe("ios.yml", () => {
     expect(run).not.toContain("-skip-testing");
     const gate = jobs.ios!;
     expect(gate.if).toBe("${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}");
-    expect(gate.needs).toEqual(["build", "package", "release", "ui", "quick-ui", "tall-card"]);
-    expect(gate.steps[0]!.env!.WANTED).toBe("build package release ${{ inputs.quick && (inputs.only_tests != '' && 'quick-ui' || 'build') || (inputs.tall_card_repeat && 'tall-card' || 'ui') }}");
+    expect(gate.needs).toEqual(["build", "package", "release", "ui", "smallest", "quick-ui", "tall-card"]);
+    expect(gate.steps[0]!.env!.WANTED).toBe("build package release ${{ inputs.quick && (inputs.only_tests != '' && 'quick-ui' || 'build') || (inputs.tall_card_repeat && 'tall-card' || 'ui smallest') }} ${{ contains(inputs.only_tests, 'SmallestPhoneUITests') && !inputs.tall_card_repeat && 'smallest' || '' }}");
+    // What ui-parts.py leaves out of the parts runs in the job of its own, on every full run, and for both apps.
+    const smallest = jobs.smallest!;
+    expect(smallest.if).toBe("${{ !inputs.tall_card_repeat && (!inputs.quick || contains(inputs.only_tests, 'SmallestPhoneUITests')) }}");
+    expect(smallest.strategy!.matrix.app).toEqual(["MOSS", "MOSSCode"]);
+    expect(smallest.steps.map((s) => s.run ?? "").join("\n")).toContain('"-only-testing:${APP}UITests/SmallestPhoneUITests"');
   });
 
   test("quick runs the builds, the package tests, the Release check and the only_tests UI classes, and no other UI test; the default run and the pictures are unchanged", () => {

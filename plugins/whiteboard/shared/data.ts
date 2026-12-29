@@ -1,7 +1,8 @@
 // A data page keeps its last complete table. Only an explicit refresh reads a source again.
 export type Cell = string | number | boolean | null;
 export interface Table { columns: string[]; rows: Cell[][] }
-export interface Source { name: string; path?: string; table?: string; tables?: string[] }
+/** `behind`: the program that keeps this database may have rows in a file beside it that weren't read. */
+export interface Source { name: string; path?: string; table?: string; tables?: string[]; behind?: true }
 export const charts = ["bar", "line", "none"] as const;
 export const comparisons = ["contains", "equals", "above", "below"] as const;
 export interface Options {
@@ -74,8 +75,32 @@ export function records(input: unknown): Table {
   return { columns, rows: input.map(v => columns.map(k => !Object.hasOwn(v, k) ? null : cell(v[k]) ? v[k] : JSON.stringify(v[k]))) };
 }
 
+/** A page read from a database that writes ahead: nothing is missing where no such file lies beside it. One that can't be asked about stays told. */
+export async function whetherBehind(page: DataPage, stat: ((path: string) => Promise<{ size: number } | null>) | undefined): Promise<DataPage> {
+  const { behind, ...source } = page.source ?? { name: "" };
+  if (behind === undefined || source.path === undefined || stat === undefined) return page;
+  const log = await stat(source.path + "-wal").catch(() => undefined);
+  return log === null || log?.size === 0 ? { ...page, source } : page;
+}
+
+/** A text source's words. One saved in another way than UTF-8 is said: guessed at, its letters could be read as others. */
+export function textOf(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error("This file isn't saved as UTF-8 text. Save it as UTF-8 and choose it again.");
+  }
+}
+const parsed = (text: string): unknown => {
+  try {
+    return JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch {
+    throw new Error("This isn't valid JSON.");
+  }
+};
+
 export function fromText(source: Source, text: string): DataPage {
-  return fromTable(source.name.toLowerCase().endsWith(".csv") ? csv(text) : records(JSON.parse(text.replace(/^\uFEFF/, ""))), source);
+  return fromTable(source.name.toLowerCase().endsWith(".csv") ? csv(text) : records(parsed(text)), source);
 }
 
 export function fromTable(table: Table, source?: Source): DataPage {

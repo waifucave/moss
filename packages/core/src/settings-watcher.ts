@@ -75,12 +75,7 @@ export class SettingsWatcher<T = Settings> {
     this.apply = deps.apply;
     this.debounceMs = deps.debounceMs ?? 150;
     this.onChangeObserved = deps.onChangeObserved;
-    this.watchFn =
-      deps.watch ??
-      ((p, cb) => {
-        const w = fs.watch(p, () => cb());
-        return { close: () => w.close() };
-      });
+    this.watchFn = deps.watch ?? watchSettingsFile;
     this.log = deps.log ?? (() => {});
     this.pollMs = deps.pollMs ?? (deps.watch === undefined ? SETTINGS_POLL_MS : 0);
   }
@@ -248,4 +243,14 @@ export function watchViaParentDir(path: string, cb: () => void): { close(): void
     if (namesWatchedFile(filename, name)) cb();
   });
   return { close: () => w.close() };
+}
+
+/** `settings.json`: a save replaces it on macOS and Windows (`saveJsonFile`), as the person's editor may anywhere, after which a watch on
+ *  the file itself can be deaf, so its folder is watched; where the person linked it elsewhere, the folder of the file it leads to as well. */
+export function watchSettingsFile(path: string, cb: () => void): { close(): void } {
+  const watches = [watchViaParentDir(path, cb)];
+  try {
+    if (fs.lstatSync(path).isSymbolicLink()) watches.push(watchViaParentDir(fs.realpathSync(path), cb));
+  } catch { /* not there yet: the folder's watch names it when it comes */ }
+  return { close: () => { for (const w of watches) w.close(); } };
 }

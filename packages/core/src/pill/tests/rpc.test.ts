@@ -284,10 +284,12 @@ describe("user.send with files", () => {
   test("a copy of a file outside the home keeps its name's ending, however long the name, and a joined emoji in it", async () => {
     const { userHome, home } = await setup();
     const elsewhere = tempDir("moss-usb-");
-    const names = [`${"report ".repeat(30)}.pdf`, "\u{1F468}\u200D\u{1F467}.txt"];
+    const names = [`${"report ".repeat(30)}.pdf`, "\u{1F468}\u200D\u{1F467}.txt", ".gitignore"];
     for (const name of names) writeFileSync(join(elsewhere, name), "x");
     await attachFilesForBot({ home, userHome, computer: "Studio" }, { bot: "alpha", clientMessageId: "f-long", files: names.map((name) => ({ path: join(elsewhere, name) })) });
-    const [long, emoji] = readdirSync(join(home, "scratch", "alpha", "attachments", "f-long")).sort();
+    const [long, emoji, dotted] = readdirSync(join(home, "scratch", "alpha", "attachments", "f-long")).sort();
+    // A name that begins with a dot stays that file's name: behind the number it hides nothing.
+    expect(dotted).toBe("3-.gitignore");
     expect(long).toStartWith("1-report report");
     expect(long).toEndWith(".pdf");
     expect(emoji).toBe(`2-${names[1]}`);

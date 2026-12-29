@@ -14,7 +14,8 @@
 //
 // All but /v1/vapid take the device's waifucave account token; DELETE /v1/account takes only the account service's erase
 // token (services/accounts PROTOCOL.md, "Deleting the account"), which nothing else takes. DELETE /v1/devices/:id also takes the
-// account service's revoke token for that device: it tells this service itself when the person removes one, which then stays out for good.
+// account service's revoke token for that device: it tells this service itself when the person removes one on the account's list, whose id is
+// then refused from there on. No phone is on that list: a computer's own call removes it, for 24 h 10 min.
 
 import { bearerToken } from "../../shared/account-token";
 import { verifyAccountTokenFrom, verifyEraseTokenFrom, verifyRevokeTokenFrom } from "../../shared/jwks";

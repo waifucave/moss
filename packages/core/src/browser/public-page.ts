@@ -48,6 +48,8 @@ interface PageOptions {
   clock?: WaitClock;
   app(): AppTabPort | undefined;
   newId(): string;
+  /** What a program that runs pages is told before one opens there (the network settings). */
+  before?(app: AppTabPort): Promise<void>;
   battery?(): Promise<boolean>;
   limitMs?: number;
 }
@@ -68,7 +70,7 @@ export class PublicPages {
       const app = this.opts.app();
       if (!app || this.stopped) return "unavailable" as const;
       if (await (this.opts.battery ?? onBattery)()) return "battery" as const;
-      if (this.stopped) return "unavailable" as const;
+      if (!await (this.opts.before?.(app) ?? Promise.resolve()).then(() => true, () => false) || this.stopped) return "unavailable" as const;
       const blocked = [...SHIPPED_DANGEROUS_DOMAINS, ...entries].map((e) => asciiDomain(normalizeDangerousDomain(e))).filter(Boolean);
       return this.one(app, bot ? { kind: "bot", bot } : { kind: "plugin", plugin }, url, blocked);
     });

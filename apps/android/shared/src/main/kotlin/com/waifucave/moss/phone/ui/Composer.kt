@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.AskQuestion
 import com.waifucave.moss.phone.model.BoxPanel
@@ -144,7 +145,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     val offers = model.offers ?: ComposerOffers()
     // None for a message written anew: files are put into the chat it is sent to, which isn't there yet.
     val hasRows = if (model.anew != null) false else if (twoRow) model.opensSessions || offers.pictures || offers.files || offers.modes.isNotEmpty() || offers.commands.isNotEmpty() else ComposerRules.rows(offers, true).isNotEmpty()
-    val attached = model.attached
+    val attached = model.attached || model.coming.isNotEmpty()
     val primary = ComposerRules.primary(model.isRunning, model.draft, takes = model.box != null, attached = attached, bot = !twoRow)
     val dictation = rememberDictation(model, covered = pickerOpen || voicePanel)
     // Spoken words in the box: the microphone stays beside Send until it is empty again.
@@ -325,14 +326,17 @@ private fun AttachedSquares(model: ConversationModel) {
             .clickable(role = Role.Button) { zoom.show(file, ZoomRow({ attachedWhole(model) })) }.semantics { contentDescription = phoneText("Show {0}", name) }
         Box(Modifier.size(56.dp)) {
             Box(Modifier.fillMaxSize().then(opens).clip(shape).background(c.cardGround).bubbleRim(shape), contentAlignment = Alignment.Center) { content() }
-            Box(Modifier.align(Alignment.TopEnd).size(28.dp).clip(CircleShape).clickable(role = Role.Button, onClick = remove).semantics { contentDescription = phoneText("Remove {0}", name) }, contentAlignment = Alignment.Center) {
-                Box(Modifier.size(20.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.85f), CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(MossIcon.Close.vector, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(14.dp))
-                }
-            }
+            SquareCross(phoneText("Remove {0}", name), Modifier.align(Alignment.TopEnd), remove)
         }
     }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 8.dp).testTag("attachments"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (one in model.coming) Box(Modifier.size(56.dp)) {
+            val name = one.name ?: phoneText("Picture")
+            Box(Modifier.fillMaxSize().clip(shape).background(c.fileGround).bubbleRim(shape).semantics { contentDescription = phoneText("{0}, on its way", name) }, contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(22.dp), color = c.secondary, strokeWidth = 2.dp)
+            }
+            SquareCross(phoneText("Stop {0}", name), Modifier.align(Alignment.TopEnd)) { model.stopComing(one) }
+        }
         for (image in model.staged) {
             val picture = remember(image.path) { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size) }
             square("picture", image.path, { model.unstage(image) }) {
@@ -348,12 +352,35 @@ private fun AttachedSquares(model: ConversationModel) {
     }
 }
 
+/** The cross in a square's corner. */
+@Composable
+private fun SquareCross(label: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(modifier.size(28.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(20.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.85f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(MossIcon.Close.vector, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(14.dp))
+        }
+    }
+}
+
+/** A coding session's picked file or picture that isn't there yet. */
+@Composable
+private fun ComingChip(name: String, onStop: () -> Unit) {
+    val c = MossTheme.colors
+    Row(Modifier.background(c.softButton, RoundedCornerShape(18.dp)).border(0.5.dp, c.stroke, RoundedCornerShape(18.dp)).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(Modifier.size(18.dp), color = c.secondary, strokeWidth = 2.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(name, Modifier.widthIn(max = 200.dp).semantics { contentDescription = phoneText("{0}, on its way", name) }, style = MossType.line, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+        SquareCross(phoneText("Stop {0}", name), Modifier.padding(horizontal = 8.dp, vertical = 8.dp), onStop)
+    }
+}
+
 @Composable
 private fun StagedStrip(model: ConversationModel) {
     val c = MossTheme.colors
     val zoom = LocalFileZoom.current
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 40.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (one in model.coming) ComingChip(one.name ?: phoneText("Picture")) { model.stopComing(one) }
         for (image in model.staged) {
             Box {
                 val bmp = remember(image.path) { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size) }

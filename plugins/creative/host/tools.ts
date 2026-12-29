@@ -116,6 +116,10 @@ async function chosen(d: Served, app: CreativeApp): Promise<Frame | undefined> {
 /** Whether `path` names the file a panel's document is. */
 const opened = async (d: ToolDeps, f: Frame, path: string): Promise<boolean> => (f.state?.target !== undefined && samePath(f.state.target, path)) || (await isPicked(d.files, f.state?.picked, path));
 
+/** Whether a file is at `path`. A place that can't be asked about is refused as that: nothing is written over a file nobody saw. */
+const there = (d: ToolDeps, path: string): Promise<boolean> =>
+  d.files.stat(path).then((s) => s !== null, (e) => refuse(`Not saved: it couldn't be checked whether ${baseName(path)} is already there (${message(e)}). Give a path that can be reached.`));
+
 /** A copy is never written over a file a panel has open or a picture it keeps, and over any other file that is there only when the call says so. */
 async function mayWrite(d: Served, path: string, replace: boolean): Promise<void> {
   for (const app of APPS) {
@@ -124,7 +128,7 @@ async function mayWrite(d: Served, path: string, replace: boolean): Promise<void
       if (f.state?.kept !== undefined && samePath(f.state.kept, path)) refuse(`Not saved: ${baseName(path)} is the picture that was opened in ${panelOf(d, app, f)}, and it stays as it is. Give another path.`);
     }
   }
-  if (!replace && (await d.files.stat(path).catch(() => null)) !== null) refuse(`Not saved: ${baseName(path)} is already there and isn't the open document. Pass replace: true to write over it, or give another path.`);
+  if (!replace && (await there(d, path))) refuse(`Not saved: ${baseName(path)} is already there and isn't the open document. Pass replace: true to write over it, or give another path.`);
 }
 
 const button = (app: CreativeApp) => `its "${app.title}" button in the session's bar`;
@@ -374,6 +378,8 @@ async function save(d: Served, args: Record<string, unknown>): Promise<string> {
   const got = await relay(d, frame, { op: "copy", format: f.format, name: baseName(path) }, d.saveTimeoutMs ?? SAVE_RELAY_MS);
   if (got.bytes === undefined || got.bytes.length === 0) refuse("the editor gave no file to save");
   if (!looksLike(f.format, got.bytes!)) refuse(`the editor's file isn't a .${f.format} file, so nothing was written`);
+  // Making the file takes a while: what came to `path` meanwhile is not written over either.
+  if (!itself) await mayWrite(d, path, replace);
   // Vector's own .svg: its save is a copy over the file that was opened.
   const since = itself && !replace ? await changedSince(d.files, path, (got.msg as { was?: string } | null)?.was) : undefined;
   if (since !== undefined) return refuse(changed(since));

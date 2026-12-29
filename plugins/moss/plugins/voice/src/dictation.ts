@@ -68,6 +68,8 @@ export class Dictation {
       this.#handle = handle;
       this.#limit = setTimeout(() => this.stop(this.w.words.long), DICTATION_LIMIT_MS);
     } catch {
+      // He had stopped it before.
+      if (this.#over) return;
       this.#over = true;
       this.#close();
       this.w.changed("idle", this.w.words.refused);
