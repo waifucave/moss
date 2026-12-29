@@ -358,7 +358,8 @@
             "enum": [
               "account",
               "device",
-              "bot"
+              "bot",
+              "bot-device"
             ]
           },
           "required": {
@@ -374,17 +375,11 @@
               "portrait"
             ]
           },
-          "here": {
-            "type": "boolean"
-          },
-          "needs": {
+          "dependsOn": {
             "$ref": "#/$defs/__schema27"
           },
-          "byHand": {
+          "userOnly": {
             "type": "boolean"
-          },
-          "turnsOn": {
-            "$ref": "#/$defs/__schema27"
           }
         },
         "required": [

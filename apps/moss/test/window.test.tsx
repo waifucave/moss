@@ -137,6 +137,25 @@ test("a bot with a portrait is shown by it wherever it is small, and one without
   r.unmount();
 });
 
+test("a bot whose character has no portrait yet gets one drawn out of sight, one bot at a time, and never the one whose chat makes its own", async () => {
+  const { PortraitMaker } = await import("../src/window/faces/PortraitMaker");
+  const { render } = await import("@testing-library/react");
+  const asked: unknown[][] = [], closed: string[] = [], had = (window as unknown as { moss: unknown }).moss;
+  (window as unknown as { moss: unknown }).moss = { figureOpen: async (...a: unknown[]) => { asked.push(a); return a[0] === "kite" ? undefined : { src: `about:blank#${String(a[0])}`, size: "small" }; }, figureClose: (s: string) => { closed.push(s); } };
+  const bot = (id: string, portrait?: string) => ({ id, name: id, mood: "idle" as const, ...(portrait !== undefined ? { portrait } : {}) });
+  const rows = [bot("juniper"), bot("kite"), bot("luna"), bot("nova")] as never[];
+  const settle = () => act(async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 2)); });
+  const r = render(<PortraitMaker bots={rows} open="juniper" rev={1} after={0} />);
+  await settle();
+  const frames = () => [...document.querySelectorAll("iframe.portrait-maker")].map((f) => f.getAttribute("src"));
+  expect([asked, frames()]).toEqual([[["kite", undefined, true], ["luna", undefined, true]], ["about:blank#luna"]]);
+  r.rerender(<PortraitMaker bots={[rows[0]!, rows[1]!, bot("luna", "data:image/webp;base64,UklGRg==") as never, rows[3]!]} open="juniper" rev={1} after={0} />);
+  await settle();
+  expect([closed, frames(), asked.length]).toEqual([["about:blank#luna"], ["about:blank#nova"], 3]);
+  r.unmount();
+  (window as unknown as { moss: unknown }).moss = had;
+});
+
 test("a bot's character stands in the place of its face once it can be drawn, and the face comes back when it can't; a bot without one keeps its face", async () => {
   const asked: string[] = [], closed: string[] = [];
   const src = "moss-figure://one/";

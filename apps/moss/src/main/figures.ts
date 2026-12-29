@@ -78,15 +78,15 @@ export class Figures {
   clear(): void { this.disconnect(); this.frames.clear(); }
 
   /** The document of a bot's character, or undefined where the bot has none (its face stays). `have`: the one the page shows already,
-   *  answered again while it still is what it would be. */
-  async open(bot: unknown, have: unknown, language: string): Promise<{ src: string; size: FigureSize } | undefined> {
+   *  answered again while it still is what it would be. `still`: one that isn't shown and only makes the bot's portrait. */
+  async open(bot: unknown, have: unknown, language: string, still = false): Promise<{ src: string; size: FigureSize } | undefined> {
     const client = this.deps.client();
     if (client === undefined || typeof bot !== "string") return;
     const settings = (await client.request<{ plugins: Settings }>("bot.pluginSettings", { id: bot })).plugins;
     const plugins = (await client.request<{ plugins: UiPluginView[] }>("plugin.ui", {})).plugins;
     const found = headOf(plugins, settings, language);
     if (found === undefined) return;
-    const { head, parts, size } = found, key = JSON.stringify([bot, language, [head, ...parts].map((x) => [x.plugin, x.spot, x.key, x.module])]);
+    const { head, parts, size } = found, key = JSON.stringify([bot, still, language, [head, ...parts].map((x) => [x.plugin, x.spot, x.key, x.module])]);
     const was = typeof have === "string" ? this.frames.get(have) : undefined;
     if (was !== undefined && was.stale !== true && was.key === key) {
       was.plugins = plugins;
@@ -101,7 +101,7 @@ export class Figures {
       },
     });
     links.closeGone(new Set([head.plugin, ...parts.map((p) => p.plugin)]));
-    this.frames.set(src, { info: { id, bot, head, parts }, key, plugins, links });
+    this.frames.set(src, { info: { id, bot, ...(still ? { still: true as const } : {}), head, parts }, key, plugins, links });
     return { src, size };
   }
 

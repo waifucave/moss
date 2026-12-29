@@ -2,6 +2,7 @@ import { showLanguage, windowText } from "./window-text";
 // MOSS's window (spec §6.10, the owner's picture of 2026-11-16): the bots on the left, the selected bot's one
 // conversation in the middle, its screen and routines on the right when asked for. Built in and fixed: no plugin part is
 // mounted in the chat document. Editors are separate frames on their own origins.
+import { PortraitMaker } from "./faces/PortraitMaker";
 import { MenuPreview } from "./MenuPreview";
 import { MenuPanel } from "./MenuPanel";
 import { startConnection, startStill, type StartState } from "@waifucave/moss-plugin-sdk/start";
@@ -396,6 +397,7 @@ export function App() {
         environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }}
         onAt={(at) => { setSide((s) => ({ open: true, ...(at !== undefined ? { at, wide: s.wide } : {}) })); setEnvironment((e) => at === "environment" ? { ...e, open: true, front: true } : { open: false, front: false, asked: e.asked }); }} /> : null}
       </OpenEditor.Provider>
+      {view.connection.kind === "connected" ? <PortraitMaker bots={view.bots} {...(bot !== undefined ? { open: bot.id } : {})} rev={view.settingsRev ?? 0} /> : null}
       {/* Settings and a bot's panel are dialogs over the window, as in MOSS Code. A card waiting in the window comes first: they step
           aside (kept as they are) and are back once no card waits. */}
       {settings !== undefined ? (

@@ -9,7 +9,7 @@ import { partsOf, SCREEN_SIZE, SCREEN_WIDEST, whoStands, windowSize } from "../c
 import { shapeOfBox, cleanFigureShape } from "../client/figure-cues";
 import type { ActivityView } from "../client/mood";
 import { ui } from "../server/index";
-import { portraitOf } from "../shared/none";
+import { failureOf, portraitOf, seenPortrait } from "../shared/none";
 
 afterEach(cleanup);
 
@@ -25,7 +25,7 @@ async function mount(o: { bots?: Record<string, Record<string, unknown>>; settin
   const packs: PointEntry[] = ["fox", "owl"].map((id) => ({ pluginId: "acme", entryId: id, value: { id, name: id, file: `/_t/${id}.vrm`, format: "vrm", ...(id === "owl" ? { stands: "anywhere" } : {}) } }));
   const formats: PointEntry[] = [{ pluginId: "moss/vrm", entryId: "vrm", value: { id: "vrm", format: "vrm", name: "vrm", capabilities: ["expressions", "outfits"] } }];
   const api = fakeApi({ pluginId: "moss/character", points: { "moss.character.packs": packs, "moss.character.formats": formats }, activity: { list: async (k: string) => o.activity.filter((a) => a.subject.kind === k), watch: (_k: string, l: (a: ActivityView) => void) => { watchers.push(l); return () => undefined; } } } as never);
-  const defaults: Record<string, unknown> = { onScreen: false, followBots: true, botFigure: "none", botOnScreen: false, botStays: false, botPortrait: "", botPortraitOf: "", botFigureFailed: "", overFullScreen: false, inPictures: false, parts: "", figure: "", ownModels: "" };
+  const defaults: Record<string, unknown> = { onScreen: false, followBots: true, botFigure: "none", botOnScreen: false, botStays: false, botPortrait: "", botPortraitSeen: "", botFigureFailed: "", overFullScreen: false, inPictures: false, parts: "", figure: "", ownModels: "" };
   (api as unknown as { settings: unknown }).settings = {
     get: async (key: string, at?: { bot?: string }) => (at?.bot !== undefined ? own.get(at.bot)?.[key] : general.get(key)) ?? defaults[key],
     set: async (key: string, value: unknown, at?: { bot?: string }) => { if (at?.bot !== undefined) own.set(at.bot, { ...own.get(at.bot), [key]: value }); else general.set(key, value); for (const l of [...settingListeners]) l(key); },
@@ -204,7 +204,22 @@ describe("at the top of its bot's chat", () => {
     const again = await mount({ bots: { juniper: { botFigure: FOX } }, activity: [bot("juniper", "idle", 1)], part: <BotFigure bot="juniper" stands={() => {}} /> });
     await again.say({ names });
     await act(async () => { again.api.deliver(RENDERER, "moss/vrm", { mount: draws().find((d) => d.picture !== undefined)!.mount, picture: "data:image/webp;base64,UklGRg==" }); await settle(8); });
-    expect([again.own.get("juniper")!.botPortrait, (again.own.get("juniper")!.botPortraitOf as string).startsWith(portraitOf(FOX, "")), draws().length]).toEqual(["data:image/webp;base64,UklGRg==", true, 1]);
+    const PICTURE = "data:image/webp;base64,UklGRg==";
+    expect([again.own.get("juniper")!.botPortrait, draws().length]).toEqual([portraitOf(FOX, PICTURE), 1]);
+    const again_ = again.own.get("juniper")!.botPortraitSeen as string;
+    expect(again_.startsWith(seenPortrait(FOX, ""))).toBe(true);
+    // One that came with the pick from another environment is taken as it is; files of the character that changed here since draw it again.
+    for (const [seen, drawn] of [["", 1], [again_, 1], [seenPortrait(FOX, "older files"), 2]] as const) {
+      cleanup();
+      const m = await mount({ bots: { juniper: { botFigure: FOX, botPortrait: portraitOf(FOX, PICTURE), botPortraitSeen: seen } }, activity: [bot("juniper", "idle", 1)], part: <BotFigure bot="juniper" stands={() => {}} /> });
+      await m.say({ names });
+      expect([seen, draws().length]).toEqual([seen, drawn]);
+      if (drawn === 1) expect(m.own.get("juniper")!.botPortraitSeen).toBe(again_);
+    }
+    // For a bot whose chat isn't open only the portrait is drawn.
+    cleanup();
+    await mount({ bots: { juniper: { botFigure: OWL } }, activity: [], part: <BotFigure bot="juniper" stands={() => {}} still /> });
+    expect(draws().map((d) => d.picture)).toEqual([256]);
   });
   test("a bot that is removed takes its character along; one only switched off here stands nowhere here", async () => {
     const m = await mount({ bots: { juniper: { botFigure: FOX } }, activity: [bot("juniper", "idle", 1)] });
@@ -218,7 +233,7 @@ describe("at the top of its bot's chat", () => {
   test("a model that can't be drawn isn't shown on the screen, and why is kept for the look page", async () => {
     const m = await mount({ bots: { juniper: { botFigure: FOX } }, activity: [bot("juniper", "idle", 1)] });
     await m.say({ failed: "The file is damaged." });
-    expect([m.last("visible"), m.own.get("juniper")!.botFigureFailed]).toEqual([false, "The file is damaged."]);
+    expect([m.last("visible"), m.own.get("juniper")!.botFigureFailed]).toEqual([false, failureOf(FOX, "The file is damaged.")]);
     await m.say({ names: { expressions: [], motions: [], outfits: [] } });
     expect([m.last("visible"), m.own.get("juniper")!.botFigureFailed]).toEqual([true, ""]);
   });
@@ -235,7 +250,7 @@ describe("a bot's look page", () => {
     const ctx = { api: { points: { entries: async () => [{ pluginId: "acme", entryId: "fox", value: { name: { en: "Fox" }, file: "fox.vrm", license: "By Ada, CC BY" } }] }, settings: { get: async (k: string) => (k === "ownModels" ? JSON.stringify([{ name: "Hero", format: "live2d", file: "own/h.model3.json" }]) : kept[k]) } } };
     expect(await ui.figureChoices({ bot: "juniper" }, ctx as never)).toEqual([{ value: "none", title: "None" }, { value: FOX, title: "Fox", help: "By Ada, CC BY" }, { value: "own:live2d:own/h.model3.json", title: "Hero" }]);
     // One that can't be shown says why beside the pick; nothing floats on the screen.
-    Object.assign(kept, { botFigure: FOX, botFigureFailed: "The file is damaged." });
+    Object.assign(kept, { botFigure: FOX, botFigureFailed: failureOf(FOX, "The file is damaged.") });
     expect((await ui.figureChoices({ bot: "juniper" }, ctx as never))[1]!.help).toBe("The file is damaged. By Ada, CC BY");
   });
 });

@@ -285,7 +285,7 @@ test("ex-timeline: an effect plugin fills its point; the timeline sees it once i
     // Not OK'd yet: no entry.
     expect(seen()).toEqual([]);
     await o.registry.approve("ex-sepia", o.registry.get("ex-sepia")!.treeHash!);
-    expect(seen()).toEqual([{ pluginId: "ex-sepia", entryId: "sepia", value: { id: "sepia", title: "Sepia", apply: "sepia" } }]);
+    expect(seen()).toEqual([{ pluginId: "ex-sepia", entryId: "sepia", version: o.registry.get("ex-sepia")!.treeHash!, value: { id: "sepia", title: "Sepia", apply: "sepia" } }]);
   } finally {
     o.close();
   }

@@ -89,7 +89,7 @@ export function platformPointFor(point: string, granted: readonly string[]): Reg
 const PLATFORM_POINTS: ReadonlyMap<string, (typeof DATA_POINTS)[number]> = new Map(DATA_POINTS.filter((p) => p.declaredBy === "core").map((p) => [p.name, p]));
 
 /** A contribution as a declarer sees it, its `path` fields as asset URLs. */
-export function pointEntryOf(c: Contribution, decl: RegisteredPoint["decl"], assetUrl: (pluginId: string, path: string) => string): PointEntry {
+export function pointEntryOf(c: Contribution, decl: RegisteredPoint["decl"], assetUrl: (pluginId: string, path: string) => string, version?: string): PointEntry {
   // A path that could leave the contributor's folder or name another origin becomes null (#332's review); `assetUrl`
   // gets the rest with each segment percent-encoded (`assetPath`), whoever serves it.
   const value = mapFormat(decl?.fields as Schema | undefined, c.value, "path", (v) => {
@@ -105,6 +105,7 @@ export function pointEntryOf(c: Contribution, decl: RegisteredPoint["decl"], ass
     pluginId: c.pluginId,
     entryId: c.entryId ?? c.ref.slice(c.ref.lastIndexOf("/") + 1),
     ...(c.key === undefined ? {} : { key: c.key }),
+    ...(version === undefined ? {} : { version }),
     value: (isObject(shown) ? shown : { value: shown }) as Record<string, unknown>,
   };
 }
@@ -117,9 +118,11 @@ export function contributorRuns(registry: Partial<Pick<PluginRegistry, "get">>, 
   return r !== undefined && r.enabled && RUNNING_STATES.has(r.state);
 }
 
+const versionOf = (registry: Partial<Pick<PluginRegistry, "get">>, pluginId: string): string | undefined => registry.get?.(pluginId)?.treeHash;
+
 /** The point entries a declarer sees now (active, from contributors that run), for its host half and its layer. */
 export function visibleEntries(o: Pick<PointsApiOptions, "registry" | "assetUrl">, point: RegisteredPoint): PointEntry[] {
-  return o.registry.entries(point.name).filter((c) => c.state === "active" && contributorRuns(o.registry, c.pluginId)).map((c) => pointEntryOf(c, point.decl, o.assetUrl));
+  return o.registry.entries(point.name).filter((c) => c.state === "active" && contributorRuns(o.registry, c.pluginId)).map((c) => pointEntryOf(c, point.decl, o.assetUrl, versionOf(o.registry, c.pluginId)));
 }
 
 /** Watches every point a plugin declares and calls `changed(pluginId, point)` for each running plugin of the declaring

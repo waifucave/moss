@@ -276,7 +276,7 @@ function checkInterpolated(f: Findings, path: Seg[], value: unknown, secrets: bo
   return true;
 }
 
-function checkSetting(f: Findings, key: string, s: Record<string, unknown>, hasHost: boolean): void {
+function checkSetting(f: Findings, key: string, s: Record<string, unknown>, hasHost: boolean, all: Record<string, unknown>): void {
   const at = ["settings", key];
   const type = s.type as string;
   const options = Array.isArray(s.options) ? s.options.map((o) => (typeof o === "string" ? o : isObject(o) && (typeof o.value === "string" || typeof o.value === "number") ? String(o.value) : "")) : undefined;
@@ -286,9 +286,11 @@ function checkSetting(f: Findings, key: string, s: Record<string, unknown>, hasH
   if (s.choices !== undefined && type !== "string") f.warn("setting_options", at, "`choices` applies only to a `string` setting");
   if (s.choices !== undefined && !hasHost) f.error("plugin", "handler_needs_host", [...at, "choices"], "`choices` names a handler of `host.entry`, and the plugin has no `host`");
   if (type !== "number" && (s.min !== undefined || s.max !== undefined)) f.warn("setting_range", at, "`min` and `max` apply only to a `number` setting");
-  if (s.about !== undefined && s.scope !== "bot") f.warn("setting_about", at, "`about` applies only to a setting of scope `bot`");
-  if (s.scope !== "bot" && (s.here === true || s.needs !== undefined || s.turnsOn !== undefined)) f.warn("setting_bot_only", at, "`here`, `needs` and `turnsOn` apply only to a setting of scope `bot`");
-  if (s.byHand === true && type !== "boolean") f.warn("setting_by_hand", at, "`byHand` applies only to a `boolean` setting");
+  const perBot = (x: unknown) => isObject(x) && (x.scope === "bot" || x.scope === "bot-device");
+  if (s.about !== undefined && !perBot(s)) f.warn("setting_about", at, "`about` applies only to a setting of scope `bot` or `bot-device`");
+  if (s.about === "portrait" && !(type === "string" && s.scope === "bot" && s.hidden === true && s.dependsOn !== undefined)) f.warn("setting_portrait", at, "`about: \"portrait\"` applies only to a `hidden` `string` of scope `bot` that names in `dependsOn` what it is a picture of");
+  if (s.dependsOn !== undefined && !(perBot(s) && perBot(all[s.dependsOn as string]))) f.warn("setting_depends_on", at, "`dependsOn` names another setting of this plugin, and both are of scope `bot` or `bot-device`");
+  if (s.userOnly === true && type !== "boolean") f.warn("setting_user_only", at, "`userOnly` applies only to a `boolean` setting");
   if (s.default === undefined) return;
   if (type === "secret") {
     f.error("plugin", "setting_secret_default", [...at, "default"], "a secret has no default: secrets go to the credential store only");
@@ -608,7 +610,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     else if (capabilities.indexOf(c) !== i) f.warn("capability_duplicate", ["capabilities", i], `"${c}" is listed twice`);
   });
 
-  if (isObject(top.settings)) for (const [k, s] of Object.entries(top.settings)) if (isObject(s)) checkSetting(f, k, s, isObject(top.host));
+  if (isObject(top.settings)) for (const [k, s] of Object.entries(top.settings)) if (isObject(s)) checkSetting(f, k, s, isObject(top.host), top.settings);
   // A helper (§5.2): a macOS app in the plugin's tree that the engine starts through Launch Services and supervises,
   // which holds the OS permissions its plugin's programs need. macOS only, top-level only, and spoken to over the socket
   // the engine names (`--socket`): an app Launch Services starts has no pipes to anyone.
@@ -1344,6 +1346,7 @@ function checkUi(f: Findings, e: Record<string, unknown>, at: Seg[], ctx: CoreCt
     f.error("entry", "ui_background_component", [...at, "component"], "a background part is a `component` of the plugin's client: it has no page of its own to show");
     return false;
   }
+  if (isObject(e.when) && e.when.anySetting !== undefined && spotName !== "app.surface") f.warn("ui_any_setting", [...at, "when", "anySetting"], "`when.anySetting` applies only to an `app.surface` entry");
   if (e.window !== undefined && spotName !== "app.surface") {
     f.error("entry", "ui_window_not_surface", [...at, "window"], "`window` is for `app.surface` entries");
     return false;

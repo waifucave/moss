@@ -20,6 +20,8 @@ export interface FigurePart {
 export interface FigureInfo {
   id: string;
   bot: string;
+  /** Not to be shown: it only makes the bot's portrait. */
+  still?: true;
   head: FigurePart;
   /** What fills the spots the head declares. */
   parts: FigurePart[];

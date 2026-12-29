@@ -12,10 +12,10 @@ const PICTURE = "data:image/webp;base64,UklGRg==";
 const manifest = {
   manifest: 1, id: "acme", name: "Acme", engines: { moss: "^1.0.0" },
   settings: {
-    figure: { type: "string", title: "Figure", scope: "bot", default: "none", about: "look", turnsOn: "shows" },
-    shows: { type: "boolean", title: "On the screen", scope: "bot", default: false, here: true, byHand: true, needs: "figure" },
-    stays: { type: "boolean", title: "Stays", scope: "bot", default: false, here: true, needs: "shows" },
-    picture: { type: "string", title: "Picture", scope: "bot", default: "", hidden: true, here: true, about: "portrait", needs: "figure" },
+    figure: { type: "string", title: "Figure", scope: "bot", default: "none", about: "look" },
+    shows: { type: "boolean", title: "On the screen", scope: "bot-device", default: false, userOnly: true, dependsOn: "figure" },
+    stays: { type: "boolean", title: "Stays", scope: "bot-device", default: false, dependsOn: "shows" },
+    picture: { type: "string", title: "Picture", scope: "bot", default: "", hidden: true, about: "portrait", dependsOn: "figure" },
     general: { type: "boolean", title: "General", default: false, scope: "device" },
   },
 } as unknown as Manifest;
@@ -72,30 +72,38 @@ describe("on the screen", () => {
     await m.hand("figure", "none");
     expect([await idle(), await m.some()]).toEqual([["shows", "stays", "picture"], false]);
   });
-  test("which figure syncs; whether it is on the screen, and its picture, stay here", async () => {
-    const m = make(), source = pluginSettingsSource({ registry: m.registry, backend: m.backend, settings: () => m.settings } as never);
+  test("which figure a bot has syncs, and its picture; whether it is on the screen stays here", async () => {
+    const m = make(), other = make();
+    const source = (x: typeof m) => pluginSettingsSource({ registry: x.registry, backend: x.backend, settings: () => x.settings } as never);
     await m.hand("figure", "fox");
-    m.settings.set("acme", "picture", PICTURE, "juniper");
-    expect(source.list().map((id) => id.includes("figure"))).toEqual([true]);
+    const big = `fox\n${PICTURE.slice(0, 23)}${"A".repeat(12_000)}`;
+    m.settings.set("acme", "picture", big, "juniper");
+    const ids = source(m).list();
+    expect(ids.map((id) => (JSON.parse(id) as string[]).includes("shows"))).toEqual([false, false]);
+    // In whichever order they come.
+    for (const id of ids.toReversed()) source(other).apply(id, source(m).read(id), "Studio");
+    expect([other.port.portrait!("juniper"), await other.some()]).toEqual([big.slice(4), false]);
   });
 });
 
 describe("a bot's picture", () => {
-  test("is one of its settings, read for its record, and goes with the figure it was drawn of", async () => {
+  test("is one of its settings, read for its record, and is the bot's only while it has the figure it was drawn of", async () => {
     const m = make();
     await m.hand("figure", "fox");
     expect(m.port.portrait!("juniper")).toBeUndefined();
-    m.settings.layerSet("acme", "picture", PICTURE, "juniper");
-    expect(m.port.portrait!("juniper")).toBe(PICTURE);
-    await m.hand("figure", "fox");
-    expect(m.port.portrait!("juniper")).toBe(PICTURE);
+    m.settings.layerSet("acme", "picture", `fox\n${PICTURE}`, "juniper");
+    expect([m.port.portrait!("juniper"), await m.settings.layerView("acme", "picture", "juniper")]).toEqual([PICTURE, `fox\n${PICTURE}`]);
     await m.hand("figure", "owl");
     expect(m.port.portrait!("juniper")).toBeUndefined();
+    await m.hand("figure", "none");
+    expect(m.port.portrait!("juniper")).toBeUndefined();
+    await m.hand("figure", "fox");
+    expect(m.port.portrait!("juniper")).toBe(PICTURE);
   });
   test("is a small WebP or PNG and nothing else", () => {
     const m = make(), set = (v: unknown) => m.settings.set("acme", "picture", v, "juniper");
-    for (const v of ["https://example.com/a.webp", "data:text/html;base64,AAAA", `data:image/webp;base64,${"A".repeat(BOT_PORTRAIT_MAX)}`, 4]) expect(() => set(v)).toThrow();
-    set(`data:image/webp;base64,${"A".repeat(BOT_PORTRAIT_MAX - 23)}`);
+    for (const v of ["fox\nhttps://example.com/a.webp", "fox\ndata:text/html;base64,AAAA", `fox\ndata:image/webp;base64,${"A".repeat(BOT_PORTRAIT_MAX)}`, PICTURE, 4]) expect(() => set(v)).toThrow();
+    set(`fox\ndata:image/webp;base64,${"A".repeat(BOT_PORTRAIT_MAX - 23)}`);
     set("");
   });
 });

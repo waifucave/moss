@@ -27,6 +27,8 @@ export interface FigureChoice {
   src: string;
   format: string;
   portrait?: string;
+  /** What its pack's files are now: another one once any of them changed. */
+  version?: string;
   /** The plugin it comes from (a pack), or "own". */
   from: string;
   license?: string;
@@ -76,7 +78,7 @@ export function choicesOf(packs: readonly PointEntry[], own: readonly OwnModel[]
     const v = e.value as Record<string, unknown>;
     if (typeof v.file !== "string" || v.file === "" || typeof v.format !== "string") continue;
     out.push({
-      id: `pack:${e.pluginId}#${e.entryId}`, name: text(v.name) ?? e.entryId, src: v.file, format: v.format, from: e.pluginId,
+      id: `pack:${e.pluginId}#${e.entryId}`, name: text(v.name) ?? e.entryId, src: v.file, format: v.format, from: e.pluginId, ...(e.version !== undefined ? { version: e.version } : {}),
       ...(typeof v.portrait === "string" && v.portrait !== "" ? { portrait: v.portrait } : {}),
       ...(typeof v.license === "string" && v.license !== "" ? { license: v.license } : {}), ...(v.stands === "anywhere" ? { whole: true as const } : {}), ...(typeof v.face === "object" && v.face !== null ? { face: v.face as NonNullable<FigureChoice["face"]> } : {}),
     });

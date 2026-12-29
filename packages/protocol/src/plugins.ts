@@ -274,7 +274,7 @@ export const PluginSettingView = z.object({
   choices: z.literal(true).optional(),
   /** A bot's value about how it looks: shown on its look page. */
   about: z.enum(["look"]).optional(),
-  /** Another of the bot's settings, which this one needs, is at its default: this one means nothing now, and isn't shown. */
+  /** Another of the bot's settings, which this one depends on, is at its default: this one means nothing now, and isn't shown. */
   idle: z.literal(true).optional(),
   /** Read with no bot named, a bot's `boolean`: it is on for a bot that is there. */
   someBot: z.literal(true).optional(),
