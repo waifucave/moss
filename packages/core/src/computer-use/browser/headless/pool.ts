@@ -15,7 +15,8 @@
 //     at every command and every 10 s);
 //   - a crash loses every tab (`tabGone(crashed)`; the next `browsers.open` starts a fresh helper). 3 commands in a
 //     row that time out: the helper is asked `tabs.live`, which its main thread answers without any page — answered,
-//     only the tabs those commands named are lost (a page busy-looping in its renderer); not answered within 3 s, the
+//     only the tabs those commands named are lost (a page busy-looping in its renderer); not answered within 3 s (of this
+//     computer's running time: a sleep doesn't count), the
 //     helper is wedged and killed, every tab with it;
 //   - `<home>/run/headless.pid` names the running helper (pid + start time) and `<home>/cache/headless-cef/<random>`
 //     is its own cache root, so the next daemon's boot sweep (`sweepHeadless`) can clear what a dead one left;
@@ -469,6 +470,7 @@ export class HeadlessPool implements CdpTransport {
     const streak = this.timeoutStreak;
     const suspects = [...this.streakTabs];
     const probeMs = this.deps.timeouts?.probe ?? HEADLESS_TIMEOUTS.probe;
+    const asked = Date.now(), heard = proc.lastHeard;
     let answered = true;
     try {
       await proc.command("tabs.live", {}, probeMs);
@@ -480,7 +482,7 @@ export class HeadlessPool implements CdpTransport {
     }
     if (this.proc !== proc || !proc.alive) return;
     if (!answered) {
-      this.deps.log?.(`computer-use: MOSS's headless browser stopped answering (${streak} commands in a row timed out, and it did not answer a check of itself) — restarting it`);
+      this.deps.log?.(`computer-use: MOSS's headless browser stopped answering (${streak} commands in a row timed out, and it did not answer a check of itself) — restarting it; ${[...this.tabs.values()].filter((t) => t.proc === proc).length} tab(s) go with it (the check waited ${Date.now() - asked} ms of ${probeMs}, and the browser last said something ${heard === undefined ? "never" : `${asked - heard} ms before it`})`);
       proc.kill();
       return;
     }

@@ -4636,7 +4636,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
           throw new RpcFailure(added.kind === "not_found" ? ERR.NOT_FOUND : ERR.INVALID_PARAMS, added.error);
         }
         const persisted = p.persist && meta.cwd !== null;
-        if (persisted) addLocalDir(meta.cwd!, p.path);
+        if (persisted) addLocalDir(meta.cwd!, p.path, opts.mossHome);
         hub.append(p.sessionId, { type: "directory_added", sessionId: p.sessionId, threadId: "main", path: p.path, persisted });
         return { ok: true, roots: opts.dirs?.roots(p.sessionId) ?? [] };
       }

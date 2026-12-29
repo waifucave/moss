@@ -22,7 +22,7 @@
 //
 // The old Claude-plugin manager (WS-21: install, marketplace, …) is now `moss plugin claude …`.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { PLUGIN_TEMPLATES, templateFiles, templateIdProblem } from "@waifucave/moss-plugin-sdk/templates";
 
 /** One request to the daemon's MOSS server, as the CLI. Rejects with the JSON-RPC error (`code`, `message`). */
@@ -297,12 +297,16 @@ async function runInstall(args: readonly string[], call: MossPluginCall, io: Cli
   const pos: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
-    if (a === "--index") index = args[++i];
-    else if (a === "--version") version = args[++i];
+    if (a === "--index" || a === "--version") {
+      const v = args[++i];
+      if (v === undefined || v === "" || v.startsWith("-")) return fail(`${a} needs a value\n${usage}`, 2);
+      if (a === "--index") index = v;
+      else version = v;
+    }
     else if (a.startsWith("-")) return fail(`unknown option ${a}\n${usage}`, 2);
     else pos.push(a);
   }
-  if (pos.length !== 1 || (index !== undefined && index === "") || (version !== undefined && version === "")) return fail(usage, 2);
+  if (pos.length !== 1) return fail(usage, 2);
   const what = pos[0]!;
   let source: Record<string, unknown>;
   if (what.startsWith("npm:")) {
@@ -315,6 +319,9 @@ async function runInstall(args: readonly string[], call: MossPluginCall, io: Cli
     source = { from: "npm", name, ...(v ? { version: v } : {}) };
   } else if (existsAt(io.cwd, what) !== undefined && (what.includes("/") || what.startsWith(".") || (process.platform === "win32" && (what.includes("\\") || /^[A-Za-z]:/.test(what))))) {
     source = { from: "folder", path: existsAt(io.cwd, what) };
+  } else if (what.startsWith(".") || isAbsolute(what)) {
+    // Written as a path, so never an id: an index would answer that it has no such plugin.
+    return fail(`${resolve(io.cwd, what)} doesn't exist`);
   } else {
     source = { from: "index", id: what, ...(index ? { index } : {}), ...(version ? { version } : {}) };
   }
@@ -413,6 +420,7 @@ async function runIndex(args: readonly string[], call: MossPluginCall): Promise<
     }
     if (sub === "add" && rest.length === 1) {
       const [url] = rest as [string];
+      if (!URL.canParse(url)) return fail(`${url} isn't an index's address: it starts with https://`, 2);
       await call("plugin.index.add", { url });
       return { code: 0, output: `added ${url}: each plugin from it asks for your OK before it runs` };
     }

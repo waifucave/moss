@@ -156,8 +156,18 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T09:52:37Z"
       },
-      "unsupportedParameters": [],
-      "status": "candidate",
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
+      "status": "deprecated",
+      "successor": {
+        "value": "mimo-v2.6-flash",
+        "source": "official-doc",
+        "sourceRef": "https://mimo.mi.com/docs/zh-CN/updates/deprecate (read 2026-12-29): offline since 2026-10-21 10:00 (UTC+8); mimo-v2.6-flash takes its place",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
       "canonicalModelId": "mimo-v2.5",
       "modelFamily": "mimo",
       "strength": "medium"
@@ -283,8 +293,18 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T09:52:37Z"
       },
-      "unsupportedParameters": [],
-      "status": "candidate",
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
+      "status": "deprecated",
+      "successor": {
+        "value": "mimo-v2.6-pro",
+        "source": "official-doc",
+        "sourceRef": "https://mimo.mi.com/docs/zh-CN/updates/deprecate (read 2026-12-29): offline since 2026-10-21 10:00 (UTC+8); mimo-v2.6-pro takes its place",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
       "canonicalModelId": "mimo-v2.5-pro",
       "modelFamily": "mimo",
       "strength": "medium"
@@ -413,7 +433,10 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T09:52:37Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "mimo-v2.6-flash",
       "modelFamily": "mimo",
@@ -543,7 +566,10 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T09:52:37Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "mimo-v2.6-pro",
       "modelFamily": "mimo",
@@ -673,7 +699,10 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T09:52:37Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "mimo-v2.6-pro-ultraspeed",
       "modelFamily": "mimo",

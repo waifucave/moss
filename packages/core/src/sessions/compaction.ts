@@ -183,7 +183,8 @@ export class CacheTimedCompaction {
       t.contextTokens = contextTokensOf(record.end.usage) ?? t.turnContext ?? 0;
       delete t.turnContext;
     } else if (isCompactionEnd(record) && record.event["outcome"] === "compacted") {
-      // A compaction is a model call on the short context that follows it.
+      // A manual or forced compaction can finish before the long context's timer fires.
+      this.#disarm(record.sessionId);
       const t = this.#track(record.sessionId, record.ts);
       t.lastCallAt = record.ts;
       t.contextTokens = 0;

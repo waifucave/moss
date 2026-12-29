@@ -942,7 +942,9 @@ export class BotService {
       else if (ending !== undefined && ending.report !== "") end = { ...end, text: ending.report };
     }
     readOver?.(end.reason === "end_turn");
-    const text = sideThreadResult(end), said = sideThreadSaid(end);
+    // A look consumes the summary as its next task. Keep silence empty there.
+    const text = run.quiet === true && end.reason === "end_turn" && !end.text?.trim() ? "" : sideThreadResult(end);
+    const said = sideThreadSaid(end);
     // Only a turn that ended on its own went well; a refusal, a failure (a timeout among them), a stop or a cut-off
     // didn't.
     const failed = end.reason !== "end_turn";

@@ -5,6 +5,7 @@
 // * A key is never taken from the command line: `moss settings set <key entry>` reads it masked (or from stdin).
 // * On this environment the terminal may raise the level to Fully automatic as it is; on another environment the
 //   terminal asks first and sends `confirmed: true` only after a yes.
+import { answered } from "./command-failure";
 import { SETTINGS_LIST_METHODS, type SettingsComputerList, type SettingsEntry, type SettingValue } from "@waifucave/moss-protocol";
 
 type Call = (method: string, params: unknown) => Promise<unknown>;
@@ -78,7 +79,7 @@ export async function runSettings(argv: readonly string[], call: Call, io: Setti
   const verb = first === undefined || first === "--on" ? "list" : first;
   const { on, rest } = takeOn(first === "--on" ? [first, ...more] : more);
   const list = async (computer?: string) =>
-    M.settingsList.result.parse(await call("settings.list", computer === undefined ? {} : { computer })).computers;
+    answered(M.settingsList.result, await call("settings.list", computer === undefined ? {} : { computer })).computers;
   const target = async (): Promise<{ c: SettingsComputerList; all: SettingsComputerList[] }> => {
     const all = await list(on);
     const c = on === undefined ? all.find((x) => x.self) : all[0];
@@ -92,7 +93,7 @@ export async function runSettings(argv: readonly string[], call: Call, io: Setti
   if (verb === "choices") {
     if (rest.length !== 1) throw new Error(SETTINGS_USAGE);
     const { c } = await target();
-    const r = M.settingsChoices.result.parse(await call("settings.choices", { computer: c.computer, list: rest[0] }));
+    const r = answered(M.settingsChoices.result, await call("settings.choices", { computer: c.computer, list: rest[0] }));
     if (rest[0] === "telemetry.preview") return r.choices.map(x => x.title).join("");
     return r.choices.map((x) => `${String(x.value)}  ${x.title}`).join("\n") || "No choices.";
   }
@@ -134,12 +135,12 @@ export async function runSettings(argv: readonly string[], call: Call, io: Setti
     const chosen = e.choices?.find((x) => x.value === value);
     let confirmed: boolean | undefined;
     if (!c.self && chosen?.confirm === true && e.value !== value) {
-      if (!(await io.ask(`${e.title}: change it to ${chosen.title} on ${c.computer}? Its agents will act without asking. [y/N] `))) return "Nothing changed.";
+      if (!(await io.ask(`${e.title}: change it to ${chosen.title} on ${c.computer}? Its agents will act without asking. [y/N] `))) throw new Error("Nothing changed.");
       confirmed = true;
     }
     let r;
     try {
-      r = M.settingsSet.result.parse(await call("settings.set", { computer: c.computer, id: e.id, value, ...(confirmed ? { confirmed } : {}) }));
+      r = answered(M.settingsSet.result, await call("settings.set", { computer: c.computer, id: e.id, value, ...(confirmed ? { confirmed } : {}) }));
     } catch (error) {
       // Never pass on an error that could hold the key typed.
       if (e.kind === "secret") throw new Error("MOSS could not save the key. Check the key and try again.");

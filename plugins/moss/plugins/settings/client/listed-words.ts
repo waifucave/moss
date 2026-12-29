@@ -39,11 +39,19 @@ export function sentence(text: string): string {
 }
 
 /** Whose words an entry has: the engine's or a bundled plugin's. Another plugin's are its own. */
-const OURS = /^(?:ui|model|coding|devices|sandbox|push|computer|computers|screen|links|talks|bots|telemetry|key|tools|opensky|bot)[.:]|^plugin:(?:moss\/|alpha\.|office\.)/;
+const OURS = /^(?:ui|model|coding|devices|sandbox|push|computer|computers|screen|links|talks|bots|browser|telemetry|key|tools|opensky|bot)[.:]|^plugin:(?:moss\/|alpha\.|office\.)/;
 /** Titles that are a name: an app's, a provider's, a plugin's. OpenSky's own rows and the two that stand for the person's things are said. */
 const NAMED = /^(?:key|tools):|^opensky:(?!(?:connect|connect\.state|locked|unlock|foreground|browser-extension)$)/;
 /** Choices that are names. */
 const NAMED_CHOICES = new Set(["ui.language", "model.default"]);
+
+/** The engine's own sentences on a value it didn't take, said where the value was typed. Any other failure keeps the row's own words. */
+const REFUSALS = ["moss.settings.list.proxySignIn", "moss.settings.list.proxyAddressWrong"] as const;
+export function refusal(err: unknown): string | undefined {
+  const said = err instanceof Error ? err.message : "";
+  const key = REFUSALS.find((k) => said.includes(en.strings[k]));
+  return key === undefined ? undefined : windowText(key);
+}
 
 export function listedWords(entry: ListedSetting, computer?: string): ListedSetting {
   const { id } = entry;

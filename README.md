@@ -76,7 +76,7 @@ You can also do much of this from a terminal with [the `moss` command](services/
 
 Each desktop, laptop or server running MOSS is an *environment*. Your environments and phones are one group: [pair a new device](services/site/content/docs/pairing.md) with any of them, compare four words, and it belongs to all. You need no account. A device you remove is out everywhere.
 
-- A bot can [work on any of your environments](services/site/content/docs/computers.md), and coding sessions show on all of them. A session of MOSS's own agent, Claude Code or Codex can [move to another one](services/site/content/docs/sessions.md#move-a-session-to-another-environment), with its folder and its conversation. One main environment runs the bots; if it goes off, another takes over.
+- A bot can [work on any of your environments](services/site/content/docs/computers.md), and coding sessions show on all of them. A session of MOSS's own agent, Claude Code, Codex or OpenCode can [move to another one](services/site/content/docs/sessions.md#move-a-session-to-another-environment), with its folder and its conversation. One main environment runs the bots; if it goes off, another takes over.
 - Files sent in a conversation are kept in a [library](services/site/content/docs/reply-files.md#the-library) on the main environment, so your other devices can open them too.
 - On [iPhone and Android](services/site/content/docs/phones.md), the work still runs on your environments. Keep one awake and connected. You can also watch an environment's screen from the phone, and control it.
 

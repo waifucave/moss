@@ -73,6 +73,18 @@ export function setTalkLimit(ms: number | undefined): void {
 let count = 0;
 const nextId = (): string => `talk_${Date.now().toString(36)}_${(++count).toString(36)}`;
 
+/** The microphone is somebody else's when its turn doesn't come within this: who waited longer would speak to nobody. */
+export const TAKE_MS = 2_000;
+
+/** The microphone's turn, or a refusal when it doesn't come soon; one that comes later is let go at once. */
+async function soon<T extends { done(): Promise<void> | void }>(take: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const turn = await Promise.race([take, new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), TAKE_MS); })]).finally(() => clearTimeout(timer));
+  if (turn !== undefined) return turn;
+  void take.then((late) => late.done()).catch(() => undefined);
+  throw new Error("something else has the microphone");
+}
+
 /** Pressed for longer than this, the button is held (talking); shorter, it was a click (dictation). */
 export const HOLD_MS = 250;
 
@@ -305,7 +317,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     mark({ voiceTalkBytes: 0 });
     try {
       // One recording at a time on this device.
-      rec.turn = await api.turns.take(DEVICE_MICROPHONE, { limitMs: 70_000, note: bot ?? "a coding session" });
+      rec.turn = await soon(api.turns.take(DEVICE_MICROPHONE, { limitMs: 70_000, note: bot ?? "a coding session" }));
       if (gone(rec)) return void rec.turn.done();
       if (rec.released) return void finish(rec);
       const writable = await api.streams.open("talk", { meta: { ...whom, utterance: rec.id } });
@@ -338,6 +350,8 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
       void rec.writer?.abort(err instanceof Error ? err.message : "the recording didn't start").catch(() => undefined);
       await Promise.resolve(rec.turn?.done()).catch(() => undefined);
       if (current.current === rec) current.current = undefined;
+      // Dropped before: that was told, and another may be on by now.
+      if (gone(rec)) return;
       setPhase("idle");
       setNote(S.talkRefused);
     }
@@ -368,7 +382,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     const d: Dictation = new Dictation({
       source: (sink) => source({ chunk: (pcm) => { mark({ voiceTalkBytes: (bytes += pcm.length) }); sink.chunk(pcm); }, end: () => sink.end() }),
       take: async () => {
-        const turn = await api.turns.take(DEVICE_MICROPHONE, { limitMs: 600_000, note: "dictation" });
+        const turn = await soon(api.turns.take(DEVICE_MICROPHONE, { limitMs: 600_000, note: "dictation" }));
         // No voice speaks into the microphone: an open stream says so to the host half, and ends by itself should this window go.
         const still = await api.streams.open("talk", { meta: { utterance: nextId(), dictating: true } }).then((s) => s.getWriter(), () => undefined);
         return { lost: turn.lost, done: () => { void still?.close().catch(() => undefined); return turn.done(); } };
@@ -438,6 +452,15 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     letGo();
     setNote(undefined);
   }, [session, letGo]);
+
+  // Nobody writes it down any more (a key taken away, a provider turned off): the button that would end it goes, so what is on ends now, a dictation with its last
+  // words, a hold dropped.
+  const hears = listens === true;
+  useEffect(() => {
+    if (hears) return;
+    dictation.current?.stop();
+    letGo();
+  }, [hears, letGo]);
 
   // Escape stops a dictation wherever the focus is, and nothing else then: the composer's own Escape would stop the session's work.
   const dictating = mode === "dictate" && phase === "listening";
