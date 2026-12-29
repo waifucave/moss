@@ -1985,8 +1985,8 @@ function keepLate(name: string, say: () => void): void {
 /** The app's own parts only (main takes it from no other): what this window had open, and the words and files that stand in its boxes and were not sent, kept on this
  *  computer for the next time a window opens. A box is a session's by its id, or `new`. Where nothing is kept (a test, an older app) it reads as nothing. */
 export function useKeptHere(): {
-  /** What is kept now, with what this document said last. */
-  read(): KeptHere;
+  /** What is kept now, with what this document said last. `kept`: the app keeps it, so what isn't there is empty. */
+  read(): KeptHere & { kept?: true };
   window(state: unknown): void;
   /** For the new box only, the selected folder token, or null when the choice is cleared. */
   box(name: string, words: string, files: readonly string[], folder?: string | null): void;
@@ -2000,7 +2000,7 @@ export function useKeptHere(): {
     const bridge = mount === undefined ? undefined : runtime?.bridge;
     const nothing = Promise.resolve(undefined);
     return {
-      read: () => { keepNow(); try { return bridge?.kept?.(mount!) ?? { boxes: {} }; } catch { return { boxes: {} }; } },
+      read: () => { keepNow(); try { const got = bridge?.kept?.(mount!); return got ? { ...got, kept: true as const } : { boxes: {} }; } catch { return { boxes: {} }; } },
       window: (state) => { if (bridge?.keep !== undefined) keepLate("window", () => bridge.keep!(mount!, { window: state })); },
       box: (name, words, files, folder) => { if (bridge?.keep !== undefined) keepLate(`box:${name}`, () => bridge.keep!(mount!, { box: name, words, files: [...files], ...(folder === undefined ? {} : { folder }) })); },
       file: (file) => bridge?.keepFile?.(mount!, file).catch(() => undefined) ?? nothing,

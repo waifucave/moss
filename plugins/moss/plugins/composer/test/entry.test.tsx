@@ -1861,6 +1861,25 @@ describe("what stood in the box when the window closed", () => {
     expect(told.at(-1)).toEqual({ box: "s_code", words: "", files: [] });
   });
 
+  test("written on or sent in another window, this window shows that, not the words it had", async () => {
+    const boxes: Record<string, { words: string; files: number }> = {};
+    const { stands } = store(boxes);
+    const app = { ...stands, keep: (w: unknown) => { const k = w as Kept; if ("box" in k) boxes[k.box] = { words: k.words, files: k.files.length }; } };
+    await mount(CODE, { stands: app });
+    fireEvent.change(box(), { target: { value: "first half" } });
+    await later();
+    cleanup(); // the session goes to a window of its own, where more is written
+    boxes.s_code = { words: "first half, and the second", files: 0 };
+    await mount(CODE, { stands: app });
+    await later();
+    expect([box().value, boxes.s_code!.words]).toEqual(["first half, and the second", "first half, and the second"]);
+    cleanup(); // and there it is sent
+    delete boxes.s_code;
+    await mount(CODE, { stands: app });
+    expect(box().value).toBe("");
+    await later();
+  });
+
   test("a private chat's words are told to nobody", async () => {
     const { stands, told } = store({});
     await mount({ ...CODE, private: true } as SessionView, { stands });

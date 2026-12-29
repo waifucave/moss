@@ -43,7 +43,7 @@ import { useHint, type HintId } from "./hints";
 import { S } from "./strings";
 import { useOwn } from "./own";
 import { useTalkHere } from "./talk-now";
-import { bringBack, bringFiles, carryUnsent, keepUnsent, nextFileId, takeUnsent, unsentOf, type CarriedUnsent, type HeldFile } from "./unsent";
+import { bringBack, bringFiles, carryUnsent, keepUnsent, nextFileId, takeUnsent, unsentOf, wroteBox, type CarriedUnsent, type HeldFile } from "./unsent";
 import type { ComposerActionId, ComposerBranches, ComposerFolders, ComposerGoBack, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting, ContextFill } from "./types";
 
 /** An environment's folders as one-use tokens and names (`agent.folders`): inside one, or its home with the ones used last. */
@@ -356,9 +356,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const stands = useKeptHere();
   const broughtTo = useRef<{ id: string; files: number } | undefined>(undefined);
   if (broughtTo.current?.id !== id) {
-    const box = stands.read().boxes[id];
-    broughtTo.current = { id, files: unsentOf(id).files.length > 0 ? 0 : box?.files ?? 0 };
-    bringBack(id, box?.words);
+    const here = stands.read(), box = here.boxes[id];
+    bringBack(id, box, here.kept === true);
+    broughtTo.current = { id, files: unsentOf(id).files.some((f) => f.at !== undefined) ? 0 : box?.files ?? 0 };
   }
   const [draft, keepDraft] = useKept<string>(`composer.draft:${id}`, () => unsentOf(id).draft);
   const drawnFor = useRef<string | undefined>(undefined);
@@ -411,7 +411,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   useEffect(() => {
     if (leavesNothing || coming) return;
     let on = true;
-    const say = () => { if (on) stands.box(id, draft, heldFiles.flatMap((f) => f.at ?? [])); };
+    const say = () => {
+      if (!on) return;
+      const at = heldFiles.flatMap((f) => f.at ?? []);
+      stands.box(id, draft, at);
+      wroteBox(id, draft, at.length);
+    };
     say();
     const later = heldFiles.filter((f) => f.lies !== undefined && f.at === undefined);
     if (later.length > 0) void Promise.all(later.map((f) => f.lies!.then((at) => { if (at !== undefined) f.at = at; }))).then(say);
@@ -1068,7 +1073,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
             const left = unsentOf(id);
             const saved = stands.read().boxes[id];
             if (saved?.words === message.text && saved.files === going.filter((f) => f.at !== undefined).length) {
-              stands.box(id, left.draft, left.files.flatMap((f) => f.at ?? []));
+              const at = left.files.flatMap((f) => f.at ?? []);
+              stands.box(id, left.draft, at);
+              wroteBox(id, left.draft, at.length);
             }
           }
         }, (err: unknown) => {
