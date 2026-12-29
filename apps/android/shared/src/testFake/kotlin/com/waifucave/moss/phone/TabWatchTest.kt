@@ -36,7 +36,7 @@ private fun jpegScript(vararg stamps: Long): List<TabPiece> = listOf<TabPiece>(j
 
 /** A fake client in the browser scenario with a scripted watch, and the model over it (pictures are not decoded: each frame is `TabPicture(null)`). */
 private class Rig(scope: CoroutineScope, script: List<TabPiece>, val video: StubVideo = StubVideo(), setup: FakeEngineClient.() -> Unit = {}) {
-    val client = FakeEngineClient(Scenario.browserTab).also { it.setTabScript(script); it.setup() }
+    val client = FakeEngineClient(Scenario.browserTab).also { it.setTabScript(script); it.tabStill = { byteArrayOf(1) }; it.setup() }
     val model = TabWatchModel(SampleData.alphaTab, client, video, { TabPicture(null) }, scope)
     val watch: FakeTabWatch get() = client.watches.last()
 }
@@ -98,27 +98,115 @@ class TabWatchTest {
         assertEquals("Browser tab", tab.copy(title = "", url = "").name)
     }
 
-    // The states of a watch
+    // Watching: pictures, and no stream
 
-    @Test fun watchingShowsEachPictureAndAnswersIt() = runTest {
-        val r = Rig(backgroundScope, jpegScript(1000, 2000))
+    @Test fun openingTheViewShowsTheNewestPictureAndStartsNoStream() = runTest {
+        val r = Rig(backgroundScope, jpegScript(1000))
         assertEquals(TabWatchModel.State.Starting, r.model.state)
-        r.model.start()
-        testScheduler.runCurrent()
+        r.model.start(); testScheduler.runCurrent()
+        assertEquals(TabWatchModel.State.Pictures, r.model.state)
+        assertNotNull(r.model.picture)
+        assertTrue(r.model.canTakeOver)
+        testScheduler.advanceTimeBy(3_100)
+        // Once a second, and the one that is here isn't sent again.
+        assertEquals(listOf(null, 1L, 1L, 1L), r.client.pictureAsks)
+        assertTrue("nothing is streamed for a tab that is only watched", r.client.watches.isEmpty())
+    }
+
+    @Test fun aNewPictureOfTheAgentsArrivesInTheView() = runTest {
+        val r = Rig(backgroundScope, jpegScript(1000))
+        r.model.start(); testScheduler.runCurrent()
+        val first = r.model.picture
+        r.client.setTabPicture(byteArrayOf(2))
+        testScheduler.advanceTimeBy(1_100)
+        assertNotSame(first, r.model.picture)
+        assertEquals(TabWatchModel.State.Pictures, r.model.state)
+        // Left, nothing is asked for any more.
+        r.model.stop()
+        val asks = r.client.pictureAsks.size
+        testScheduler.advanceTimeBy(5_000)
+        assertEquals(asks, r.client.pictureAsks.size)
+        assertTrue(r.client.watches.isEmpty())
+    }
+
+    @Test fun aTabWithNoPictureYetCanBeTakenOverAndShowsItsFirstWhenItComes() = runTest {
+        val r = Rig(backgroundScope, jpegScript(1000)) { setTabPicture(null) }
+        r.model.start(); testScheduler.runCurrent()
+        assertFalse(r.model.seen)
+        assertTrue(r.model.canTakeOver)
+        r.client.setTabPicture(byteArrayOf(2))
+        testScheduler.advanceTimeBy(1_100)
+        assertTrue(r.model.seen)
+    }
+
+    @Test fun theAppAwayFromTheFrontAsksForNothing() = runTest {
+        val r = Rig(backgroundScope, jpegScript(1000))
+        r.model.start(); testScheduler.runCurrent()
+        r.model.inFront(false)
+        testScheduler.advanceTimeBy(5_000)
+        assertEquals(1, r.client.pictureAsks.size)
+        r.model.inFront(true)
+        testScheduler.advanceTimeBy(1_100)
+        assertTrue(r.client.pictureAsks.size > 1)
+    }
+
+    @Test fun aClosedTabEndsTheViewAndOneOutOfReachComesBackByItself() = runTest {
+        val r = Rig(backgroundScope, jpegScript(1000))
+        r.model.start(); testScheduler.runCurrent()
+        r.client.tabProblem = Exception("unreachable")
+        testScheduler.advanceTimeBy(1_100)
+        assertEquals(TabWatchModel.State.Ended("The connection to your environment was lost."), r.model.state)
+        assertNotNull("what was seen stays", r.model.picture)
+        r.client.tabProblem = null
+        testScheduler.advanceTimeBy(4_100)
+        assertEquals(TabWatchModel.State.Pictures, r.model.state)
+        r.client.tabProblem = TabGone()
+        testScheduler.advanceTimeBy(1_100)
+        assertEquals(TabWatchModel.State.Ended("The tab was closed."), r.model.state)
+        assertFalse(r.model.canTakeOver)
+    }
+
+    @Test fun anOlderEnvironmentsTabIsStreamedAsBefore() = runTest {
+        val r = Rig(backgroundScope, jpegScript(1000)) { offersPictures = false }
+        r.model.start(); testScheduler.runCurrent()
+        assertEquals(TabWatchModel.State.Live, r.model.state)
+        assertEquals(1, r.model.framesShown)
+        r.model.takeOver()
+        assertTrue(r.model.held)
+        r.model.giveBack(); testScheduler.runCurrent()
+        assertEquals(listOf(1, 1, 1), listOf(r.client.watches.size, r.watch.takes, r.watch.giveBacks))
+        assertFalse("it goes on showing the tab", r.watch.stopped)
+        assertTrue(r.model.canTakeOver)
+        r.model.stop()
+        assertTrue(r.watch.stopped)
+    }
+
+    // The stream, once the tab is taken over
+
+    private suspend fun kotlinx.coroutines.test.TestScope.taken(r: Rig): Rig {
+        r.model.start(); testScheduler.runCurrent()
+        r.model.takeOver(); testScheduler.runCurrent()
+        return r
+    }
+
+    @Test fun theStreamShowsEachFrameAndAnswersIt() = runTest {
+        val r = taken(Rig(backgroundScope, jpegScript(1000, 2000)))
         assertEquals(TabWatchModel.State.Live, r.model.state)
         assertEquals(2, r.model.framesShown)
         assertEquals(listOf(1000L, 2000L), r.watch.acked)
         assertNotNull(r.model.picture)
         assertFalse(r.model.showsVideo)
         assertEquals(Size(640f, 400f), r.model.size)
+        // While it is live, no single picture is asked for.
+        testScheduler.advanceTimeBy(5_000)
+        assertEquals(1, r.client.pictureAsks.size)
+        assertEquals(1, r.client.watches.size)
     }
 
     @Test fun aWatchOverASlowRelayIsToldSo() = runTest {
-        val plain = Rig(backgroundScope, jpegScript(1000))
-        plain.model.start(); testScheduler.runCurrent()
+        val plain = taken(Rig(backgroundScope, jpegScript(1000)))
         assertFalse(plain.model.relayed)
-        val relayed = Rig(backgroundScope, jpegScript(1000)) { setRelayed(true) }
-        relayed.model.start(); testScheduler.runCurrent()
+        val relayed = taken(Rig(backgroundScope, jpegScript(1000)) { setRelayed(true) })
         assertTrue(relayed.model.relayed)
         assertEquals("Connected through a slow relay: video is not available", TabWatchModel.relayWords)
     }
@@ -126,8 +214,7 @@ class TabWatchTest {
     @Test fun videoGoesToTheDecoderAndALostFrameAsksForAKeyframe() = runTest {
         val script = listOf<TabPiece>(TabPiece.Config(TabVideoCodec.h264, 800, 500, "avc1.42001f")) + frames(true, 1) + frames(false, 2, 3)
         val video = StubVideo(mutableListOf(DecodeResult.shown, DecodeResult.lost, DecodeResult.waiting))
-        val r = Rig(backgroundScope, script, video)
-        r.model.start(); testScheduler.runCurrent()
+        val r = taken(Rig(backgroundScope, script, video))
         assertTrue(r.model.showsVideo)
         assertEquals(800 to 500, video.configured)
         assertEquals(Size(800f, 500f), r.model.size)
@@ -140,43 +227,46 @@ class TabWatchTest {
 
     @Test fun aPhoneWithNoH264DecoderGetsPicturesInstead() = runTest {
         val script = listOf<TabPiece>(TabPiece.Config(TabVideoCodec.h264, 800, 500, "avc1.42001f")) + frames(true, 1)
-        val r = Rig(backgroundScope, script, StubVideo(mutableListOf(DecodeResult.unsupported))) { pictureScript = jpegScript(1000, 2000, 3000) }
-        r.model.start(); testScheduler.runCurrent()
+        val r = taken(Rig(backgroundScope, script, StubVideo(mutableListOf(DecodeResult.unsupported))) { pictureScript = jpegScript(1000, 2000, 3000) })
         assertEquals(1, r.client.pictureWatches)
         assertTrue("the video is let go", r.client.watches.first().stopped)
         assertEquals(TabWatchModel.State.Live, r.model.state)
         assertTrue(r.model.pictures); assertFalse(r.model.showsVideo)
         assertEquals(3, r.model.framesShown)
         assertFalse(r.watch.stopped)
+        assertTrue("the tab is held through the pictures' stream", r.model.held && r.watch.held && !r.client.watches.first().held)
     }
 
     @Test fun anOlderMossThatSendsVp8IsNamedWithAWayOn() = runTest {
         val r = Rig(backgroundScope, listOf(TabPiece.Config(TabVideoCodec.vp8, 640, 400, "vp8")) + frames(true, 1))
-        r.model.start(); testScheduler.runCurrent()
-        assertEquals(TabWatchModel.State.Failed("Update MOSS on ${SampleData.alphaTab.computer} to watch this here."), r.model.state)
+        taken(r)
+        assertEquals("Update MOSS on ${SampleData.alphaTab.computer} to watch this here.", r.model.controlNote)
+        assertEquals(TabWatchModel.State.Pictures, r.model.state)
+        assertFalse(r.model.held)
         assertTrue(r.watch.stopped)
         assertEquals(0, r.model.framesShown)
     }
 
     @Test fun aWatchThatCannotStartSaysSo() = runTest {
-        val r = Rig(backgroundScope, jpegScript(1000)) { failNext = Exception("no") }
+        val r = Rig(backgroundScope, jpegScript(1000)) { tabProblem = Exception("no") }
         r.model.start(); testScheduler.runCurrent()
         assertEquals(TabWatchModel.State.Failed("This tab can't be watched right now."), r.model.state)
     }
 
     @Test fun theTabClosingEndsTheWatchInPlainWords() = runTest {
-        val r = Rig(backgroundScope, jpegScript(1000))
-        r.model.start(); testScheduler.runCurrent()
+        val r = taken(Rig(backgroundScope, jpegScript(1000)))
         r.watch.end(TabEndReason.closed); testScheduler.runCurrent()
         assertEquals(TabWatchModel.State.Ended("The tab was closed."), r.model.state)
-        assertEquals(1, r.model.framesShown)   // the last picture stays on screen
+        assertFalse(r.model.held)
+        assertTrue(r.model.seen)   // the last picture stays on screen
     }
 
-    @Test fun aLostLinkEndsTheWatchToo() = runTest {
-        val r = Rig(backgroundScope, jpegScript(1000))
-        r.model.start(); testScheduler.runCurrent()
+    @Test fun aStreamThatIsLostIsPicturesAgainAndSaysWhy() = runTest {
+        val r = taken(Rig(backgroundScope, jpegScript(1000)))
         r.watch.linkDrops(); testScheduler.runCurrent()
-        assertEquals(TabWatchModel.State.Ended("The connection to your environment was lost."), r.model.state)
+        assertEquals(TabWatchModel.State.Pictures, r.model.state)
+        assertFalse(r.model.held)
+        assertEquals("The connection to your environment was lost.", r.model.controlNote)
     }
 
     @Test fun everyEndHasItsOwnWords() {
@@ -185,19 +275,18 @@ class TabWatchTest {
         assertTrue(said.all { it.isNotBlank() })
     }
 
-    @Test fun watchAgainStartsASecondWatch() = runTest {
-        val r = Rig(backgroundScope, jpegScript(1000))
+    @Test fun watchAgainLooksAtTheTabAgain() = runTest {
+        val r = Rig(backgroundScope, jpegScript(1000)) { tabProblem = TabGone() }
         r.model.start(); testScheduler.runCurrent()
-        r.watch.end(TabEndReason.stopped); testScheduler.runCurrent()
+        assertEquals(TabWatchModel.State.Ended("The tab was closed."), r.model.state)
+        r.client.tabProblem = null
         r.model.retry(); testScheduler.runCurrent()
-        assertEquals(2, r.client.watches.size)
-        assertEquals(TabWatchModel.State.Live, r.model.state)
-        assertEquals(1, r.model.framesShown)
+        assertEquals(TabWatchModel.State.Pictures, r.model.state)
+        assertTrue(r.model.seen)
     }
 
     @Test fun resumingDropsTheDecoderAndAsksForAKeyframe() = runTest {
-        val r = Rig(backgroundScope, jpegScript(1000))
-        r.model.start(); testScheduler.runCurrent()
+        val r = held()
         r.model.resume()
         assertEquals(1, r.video.resets)
         assertEquals(1, r.watch.keyframeRequests)
@@ -205,12 +294,7 @@ class TabWatchTest {
 
     // Taking over and giving back
 
-    private suspend fun kotlinx.coroutines.test.TestScope.held(): Rig {
-        val r = Rig(backgroundScope, jpegScript(1000))
-        r.model.start(); testScheduler.runCurrent()
-        r.model.takeOver()
-        return r
-    }
+    private suspend fun kotlinx.coroutines.test.TestScope.held(): Rig = taken(Rig(backgroundScope, jpegScript(1000)))
 
     @Test fun takingOverHoldsTheTab() = runTest {
         val r = Rig(backgroundScope, jpegScript(1000))
@@ -218,6 +302,7 @@ class TabWatchTest {
         assertTrue(r.model.canTakeOver)
         r.model.takeOver()
         assertTrue(r.model.held)
+        assertEquals(TabWatchModel.State.Live, r.model.state)
         assertEquals(1, r.watch.takes)
         assertFalse(r.model.canTakeOver)
     }
@@ -229,14 +314,16 @@ class TabWatchTest {
         assertFalse(r.model.held)
         assertEquals("This tab can't be taken over right now.", r.model.controlNote)
         assertTrue(r.model.canTakeOver)   // it can be tried again
+        assertTrue("nothing is streamed for nobody", r.watch.stopped)
+        assertEquals(TabWatchModel.State.Pictures, r.model.state)
     }
 
-    @Test fun nothingCanBeTakenBeforeThePictureIsLive() = runTest {
-        val r = Rig(backgroundScope, emptyList())
-        r.model.start(); testScheduler.runCurrent()
+    @Test fun nothingCanBeTakenBeforeTheTabIsShown() = runTest {
+        val r = Rig(backgroundScope, jpegScript(1000))
         assertFalse(r.model.canTakeOver)
         r.model.takeOver()
         assertFalse(r.model.held)
+        assertTrue(r.client.watches.isEmpty())
     }
 
     @Test fun givingBackLetsTheBotGoOn() = runTest {
@@ -246,6 +333,16 @@ class TabWatchTest {
         assertEquals(1, r.watch.giveBacks)
         assertFalse(r.watch.held)
         assertTrue(r.model.canTakeOver)
+        // Nothing is streamed any more; what was live stays until the newest picture is here, whatever its number.
+        assertTrue(r.watch.stopped)
+        assertEquals(TabWatchModel.State.Pictures, r.model.state)
+        val live = r.model.picture
+        testScheduler.advanceTimeBy(1_100)
+        assertEquals(listOf(null, null), r.client.pictureAsks)
+        assertNotSame(live, r.model.picture)
+        // Taken again, it has a stream of its own.
+        r.model.takeOver()
+        assertTrue(r.model.held); assertEquals(2, r.client.watches.size)
     }
 
     @Test fun touchesAndTypingAreRefusedWhileTheTabIsNotHeld() = runTest {
@@ -255,6 +352,8 @@ class TabWatchTest {
         r.model.type("hello")
         r.model.pressReturn()
         r.model.pressBackspace()
+        assertTrue(r.client.watches.isEmpty())
+        r.model.takeOver()
         assertEquals(emptyList<TabInput>(), r.watch.inputs)
     }
 
@@ -351,22 +450,21 @@ class TabWatchTest {
         assertNull(r.model.inputNote)
     }
 
-    @Test fun theSentenceIsNotShownWhileTheTabIsNotHeld() = runTest {
-        val r = Rig(backgroundScope, jpegScript(1000))
-        r.model.start(); testScheduler.runCurrent()
-        r.watch.failInput("The page isn't taking input right now.")
-        testScheduler.runCurrent()
+    @Test fun theSentenceGoesWithTheHold() = runTest {
+        val r = held()
+        r.watch.failInput("The page isn't taking input right now."); testScheduler.runCurrent()
+        assertNotNull(r.model.inputNote)
+        r.model.giveBack()
         assertNull(r.model.inputNote)
     }
 
     // Leaving
 
-    @Test fun leavingTheScreenStopsTheWatch() = runTest {
+    @Test fun leavingTheScreenWhileOnlyWatchingHasNothingToEnd() = runTest {
         val r = Rig(backgroundScope, jpegScript(1000))
         r.model.start(); testScheduler.runCurrent()
         r.model.stop(); testScheduler.runCurrent()
-        assertTrue(r.watch.stopped)
-        assertEquals(0, r.watch.giveBacks)
+        assertTrue(r.client.watches.isEmpty())
     }
 
     @Test fun leavingWhileHeldGivesTheTabBackBeforeStopping() = runTest {
@@ -379,9 +477,8 @@ class TabWatchTest {
     }
 
     @Test fun aTakeAnsweredAfterTheScreenWasLeftIsGivenBackAtOnce() = runTest {
-        val r = Rig(backgroundScope, jpegScript(1000))
+        val r = Rig(backgroundScope, jpegScript(1000)) { gatesTakes = true }
         r.model.start(); testScheduler.runCurrent()
-        r.watch.gateTake()
         launch { r.model.takeOver() }
         testScheduler.runCurrent()
         r.model.stop()
@@ -397,14 +494,15 @@ class TabWatchTest {
         val r = held()
         r.watch.end(TabEndReason.failed); testScheduler.runCurrent()
         assertFalse(r.model.held)
-        assertEquals(TabWatchModel.State.Ended("Your environment couldn't keep showing this tab."), r.model.state)
+        assertEquals("Your environment couldn't keep showing this tab.", r.model.controlNote)
+        assertEquals(TabWatchModel.State.Pictures, r.model.state)
     }
 
     // Pointing at a part of the page, and the page's size
 
     private val box = mutableListOf<PointedPart>()
     private fun kotlinx.coroutines.test.TestScope.pointing(room: Boolean = true): Triple<TabWatchModel, FakeEngineClient, StubVideo> {
-        val client = FakeEngineClient(Scenario.browserTab).also { it.setTabScript(jpegScript(1000)); it.code.pagePicture = { byteArrayOf(1) } }
+        val client = FakeEngineClient(Scenario.browserTab).also { it.setTabScript(jpegScript(1000)); it.code.pagePicture = { byteArrayOf(1) }; it.tabStill = { byteArrayOf(1) } }
         val video = StubVideo()
         val m = TabWatchModel(SampleData.alphaTab, client, video, { TabPicture(null) }, backgroundScope, into = { if (room) box += it; room },
             cut = { _, at -> com.waifucave.moss.phone.vm.BoxPicture("${at.width.toInt()}x${at.height.toInt()}".toByteArray(), byteArrayOf(1)) })
@@ -426,7 +524,7 @@ class TabWatchTest {
         assertEquals("What the page says.txt", box.single().file)
         assertTrue(box.single().words.endsWith("Its words:\n> Download\n> as a table\n"))
         assertEquals(listOf<PageChoice>(PageChoice.Part(2)), client.code.pointedAt)
-        assertFalse(m.held); assertEquals(0, client.watches.last().takes)
+        assertFalse(m.held); assertTrue(client.watches.isEmpty())
     }
 
     @Test fun aMarkedAreaGoesAsItIs() = runTest {
@@ -465,6 +563,9 @@ class TabWatchTest {
 
     @Test fun anEnvironmentThatOffersNeitherShowsNeither() = runTest {
         val (m, client) = pointing()
+        // (Its size is chosen while it is streamed here.)
+        assertTrue(m.canPoint); assertFalse(m.canResize)
+        m.takeOver(); testScheduler.runCurrent()
         assertTrue(m.canPoint && m.canResize)
         client.code.controls.value = PhoneControls(setOf("private"))
         assertFalse(m.canPoint || m.canResize)
@@ -474,17 +575,19 @@ class TabWatchTest {
     @Test fun thePageIsShownAsAPhonesAndAgainAfterAnotherWatch() = runTest {
         val (m, client) = pointing()
         val phone = PageDevice.of(PageDevice.Kind.phone)
+        m.takeOver(); testScheduler.runCurrent()
         m.show(phone); testScheduler.runCurrent()
         assertEquals(phone, m.device)
         client.watches.last().resize(390, 844, byteArrayOf(1)); testScheduler.runCurrent()
         assertEquals(Size(390f, 844f), m.size)
-        m.retry(); testScheduler.runCurrent()
+        m.giveBack(); m.takeOver(); testScheduler.runCurrent()
         m.show(null); testScheduler.runCurrent()
         assertEquals(listOf(phone, phone, null), client.code.shownAs)
     }
 
     @Test fun aSizeThatIsRefusedStaysAsItWas() = runTest {
         val (m, client) = pointing()
+        m.takeOver(); testScheduler.runCurrent()
         client.code.pageAway = true
         m.show(PageDevice.of(PageDevice.Kind.tablet)); testScheduler.runCurrent()
         assertNull(m.device); assertEquals("Couldn't change the page's size.", m.deviceNote)

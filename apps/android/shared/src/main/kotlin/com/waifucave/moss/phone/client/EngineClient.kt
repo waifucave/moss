@@ -217,7 +217,12 @@ interface EngineClient {
      * its name; it is shown through that one, and never another one's in its place ([com.waifucave.moss.phone.model.ScreenRefused] says why it can't be).
      */
     suspend fun watchableTabs(on: String? = null): List<ViewableTab>
-    /** Starts watching a tab (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time. */
+    /**
+     * The newest picture of a tab (`browser.picture`), `null` where it is the one numbered [after] or there is none yet: what is seen of a tab that is only
+     * watched. Nothing is streamed for it. Throws [TabGone], or [TabPicturesNotOffered] for an older engine.
+     */
+    suspend fun tabPicture(id: String, after: Long? = null, on: String? = null): TabStill? = throw TabPicturesNotOffered()
+    /** Starts the stream of a tab the person takes over (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time. */
     suspend fun watchTab(id: String, on: String? = null): TabWatching
     /** The same as whole pictures, never video: for a phone with no decoder for the video. */
     suspend fun watchTabPictures(id: String, on: String? = null): TabWatching = watchTab(id, on)

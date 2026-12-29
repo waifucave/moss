@@ -1773,15 +1773,40 @@ class FakeEngineClient(
         if (connection is ConnectionState.Unreachable) throw Failure("unreachable")
         return if (scenario == Scenario.browserTab) listOf(SampleData.alphaTab) else emptyList()
     }
+    private var stills = 1L
+    private var still: TabStill? = null
+    private var stillSet = false
+    /** The agent takes a picture of its tab; null: there is none. */
+    fun setTabPicture(jpeg: ByteArray?) { stills += 1; stillSet = true; still = jpeg?.let { TabStill(stills, it) } }
+    /** An older engine: no single pictures of a tab. */
+    var offersPictures = true
+    /** The next calls for a picture find the tab closed, or the environment out of reach. */
+    var tabProblem: Exception? = null
+    /** What each call for a picture said it had, in order. */
+    val pictureAsks = mutableListOf<Long?>()
+    override suspend fun tabPicture(id: String, after: Long?, on: String?): TabStill? {
+        reaches(on)
+        pictureAsks.add(after)
+        tabProblem?.let { throw it }
+        if (!offersPictures) throw TabPicturesNotOffered()
+        if (scenario != Scenario.browserTab || id != SampleData.alphaTab.id) throw Failure("no such tab")
+        if (!stillSet) { stillSet = true; still = TabStill(1, tabStill()) }
+        return still?.takeIf { it.number != after }
+    }
+    /** The tab's first picture; a test without the platform's graphics gives its own. */
+    var tabStill: () -> ByteArray = { SampleData.tabJPEG(242, "Quarterly report") }
     override suspend fun watchTab(id: String, on: String?): TabWatching {
         reaches(on)
         maybeFail()
         if (scenario != Scenario.browserTab || id != SampleData.alphaTab.id) throw Failure("no such tab")
         val w = FakeTabWatch(tabScript ?: SampleData.tabPieces(), relayedWatches)
         w.refusesTake = takeRefused
+        if (gatesTakes) w.gateTake()
         watches.add(w)
         return w
     }
+    /** The next watches answer a take-over only once `releaseTake()` is called on them. */
+    var gatesTakes = false
     /** How often a tab was asked for as pictures alone. */
     var pictureWatches = 0
         private set

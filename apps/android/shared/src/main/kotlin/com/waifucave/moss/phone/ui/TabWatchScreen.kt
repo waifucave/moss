@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -51,19 +52,13 @@ import com.waifucave.moss.phone.model.TabGesture
 import com.waifucave.moss.phone.vm.TabWatchModel
 
 /**
- * The live view of a tab a bot or a coding session is driving on the person's computer. It watches; "Take over" holds the tab
- * (the bot waits): touches and typing then go to the tab, and "Give back" (or leaving the screen) lets the bot go on.
+ * A tab a bot or a coding session works in on the person's computer, in its pictures. "Take over" shows it live and holds it (the bot waits): touches and
+ * typing then go to the tab, and "Give back" (or leaving the screen) lets the bot go on and shows pictures again.
  */
 @Composable
 fun TabWatchScreen(model: TabWatchModel, onDone: () -> Unit) {
     val c = MossTheme.colors
-    DisposableEffect(model) {
-        model.start()
-        onDispose {
-            model.stop()
-            model.video.release()
-        }
-    }
+    WhileShown(model)
     Column(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp)) {
             Box(Modifier.align(Alignment.CenterStart)) { RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back"), onClick = onDone) }
@@ -74,7 +69,9 @@ fun TabWatchScreen(model: TabWatchModel, onDone: () -> Unit) {
                 Text(model.tab.name, style = MossType.title, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 model.tab.host?.let { Text(it, style = MossType.footnote, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
-            if (model.relayed) {
+            if (model.state != TabWatchModel.State.Live) {
+                // (What is said of a stream is said of one.)
+            } else if (model.relayed) {
                 Text(phoneText(TabWatchModel.relayWords), style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("tab-relay-note"))
             } else if (model.pictures) {
                 Text(phoneText(TabWatchModel.picturesWords), style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("tab-pictures-note"))
@@ -84,7 +81,7 @@ fun TabWatchScreen(model: TabWatchModel, onDone: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier.aspectRatio(aspect).clip(RoundedCornerShape(10.dp))
-                        .background(if (model.showsVideo) Color.Transparent else c.softButton)
+                        .background(if (model.videoSeen) Color.Transparent else c.softButton)
                         .testTag("tab-picture"),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -105,19 +102,16 @@ fun TabWatchScreen(model: TabWatchModel, onDone: () -> Unit) {
     }
 }
 
-/** The tab on a page of its bot's: its picture as wide as the page, what it is under it, and Take over as on its own screen. */
+/** The tab on a page of its bot's: its picture as wide as the page, and what it is under it. */
 @Composable
 internal fun TabWatchInPlace(model: TabWatchModel) {
     val c = MossTheme.colors
-    DisposableEffect(model) {
-        model.start()
-        onDispose { model.stop(); model.video.release() }
-    }
+    WhileShown(model)
     val size = model.size
     val shape = RoundedCornerShape(24.dp)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(if (size != null && size.width > 0f && size.height > 0f) size.width / size.height else 1280f / 800f).clip(shape)
-            .background(if (model.showsVideo) Color.Transparent else c.softButton).bubbleRim(shape).testTag("tab-picture"), contentAlignment = Alignment.Center) {
+            .background(if (model.videoSeen) Color.Transparent else c.softButton).bubbleRim(shape).testTag("tab-picture"), contentAlignment = Alignment.Center) {
             TabPictureArea(model)
             TabTouchSurface(model.held && model.pointing == null, Modifier.fillMaxSize()) { g, surface -> model.handle(g, surface) }
             TabKeyboard(model.held && model.pointing == null, onText = { model.type(it) }, onReturn = { model.pressReturn() }, onBackspace = { model.pressBackspace() })
@@ -134,8 +128,9 @@ internal fun TabWatchInPlace(model: TabWatchModel) {
             }
         }
         if (model.state != TabWatchModel.State.Live) TabStatus(model)
-        if (model.relayed) Text(phoneText(TabWatchModel.relayWords), style = MossType.footnote, color = c.quiet) else if (model.pictures) Text(phoneText(TabWatchModel.picturesWords), style = MossType.footnote, color = c.quiet)
-        TabControl(model)
+        else if (model.relayed) Text(phoneText(TabWatchModel.relayWords), style = MossType.footnote, color = c.quiet) else if (model.pictures) Text(phoneText(TabWatchModel.picturesWords), style = MossType.footnote, color = c.quiet)
+        // (Take over stands at the page's foot.)
+        TabControl(model, barred = true)
         if (model.tab.heldByUser) Text(phoneText("You are using this tab on your environment."), style = MossType.footnote, color = c.quiet)
     }
 }
@@ -148,23 +143,38 @@ private fun TabPictureArea(model: TabWatchModel) {
     }
     val s = model.state
     // A video is decoded onto its surface: that is there before the first picture, or none would ever come, and stays the same one when it has come.
-    if (model.framesShown > 0 || s == TabWatchModel.State.Live || s == TabWatchModel.State.Starting && model.showsVideo) TabPictureView(model)
-    if (model.framesShown == 0) when (s) {
+    if (model.seen || model.showsVideo) TabPictureView(model)
+    if (!model.seen) when (s) {
         is TabWatchModel.State.Failed -> said(s.words)
         is TabWatchModel.State.Ended -> said(s.words)
         TabWatchModel.State.Starting -> Box(Modifier.fillMaxSize().background(c.background), contentAlignment = Alignment.Center) { Connecting(loading = phoneText("Opening the tab"), retry = { model.retry() }) }
+        // Its page can't be pictured now (a tab that draws nothing): its room.
+        TabWatchModel.State.Pictures -> Icon(MossIcon.Globe.vector, null, Modifier.size(40.dp), tint = c.quiet)
         TabWatchModel.State.Live -> {}
+    }
+}
+
+/** The tab is watched while its page is shown, and asked for new pictures while the app is in front. */
+@Composable
+private fun WhileShown(model: TabWatchModel) {
+    val front = inFront()
+    LaunchedEffect(model, front) { model.inFront(front) }
+    DisposableEffect(model) {
+        model.start()
+        onDispose {
+            model.stop()
+            model.video.release()
+        }
     }
 }
 
 @Composable
 private fun TabPictureView(model: TabWatchModel) {
-    if (model.showsVideo) {
-        TabSurface(model)
-    } else {
-        model.picture?.image?.let { image ->
-            Image(bitmap = image, contentDescription = phoneText("Live view of {0}", model.tab.name), contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-        }
+    if (model.showsVideo) TabSurface(model)
+    // The last picture stays until the video under it has its first.
+    if (!(model.showsVideo && model.videoSeen)) model.picture?.image?.let { image ->
+        val named = if (model.state == TabWatchModel.State.Live) phoneText("Live view of {0}", model.tab.name) else model.tab.name
+        Image(bitmap = image, contentDescription = named, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
     }
 }
 
@@ -193,6 +203,7 @@ private fun TabStatus(model: TabWatchModel) {
     val c = MossTheme.colors
     when (val s = model.state) {
         TabWatchModel.State.Starting -> Text(phoneText("Connecting to your environment…"), style = MossType.footnote, color = c.secondary)
+        TabWatchModel.State.Pictures -> {}
         TabWatchModel.State.Live -> Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(c.secondary, CircleShape))
             Spacer(Modifier.width(6.dp))
@@ -207,14 +218,14 @@ private fun TabStatus(model: TabWatchModel) {
 private fun EndedRow(model: TabWatchModel, words: String) {
     val c = MossTheme.colors
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (model.framesShown > 0) Text(phoneText(words), style = MossType.footnote, color = c.secondary)
+        if (model.seen) Text(phoneText(words), style = MossType.footnote, color = c.secondary)
         OutlinedButton(onClick = { model.retry() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(phoneText("Watch again"), color = c.text) }
     }
 }
 
 /** Take over, and while it is held the line that says so and Give back. */
 @Composable
-private fun TabControl(model: TabWatchModel, added: () -> Unit = {}) {
+private fun TabControl(model: TabWatchModel, barred: Boolean = false, added: () -> Unit = {}) {
     val c = MossTheme.colors
     model.pointing?.let { PointControls(model, it, added); return }
     var sizes by remember { mutableStateOf(false) }
@@ -227,10 +238,10 @@ private fun TabControl(model: TabWatchModel, added: () -> Unit = {}) {
         if (model.held) {
             Text(phoneText(TabWatchModel.holdingWords), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("tab-holding-note"))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.widthIn(max = 420.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (points) RoundButton(MossIcon.Pointer.vector, phoneText("Point at a part of the page")) { model.startPointing() }
             if (model.held) OutlinedButton(onClick = { model.giveBackNow() }, modifier = Modifier.heightIn(min = 48.dp).testTag("tab-give-back")) { Text(phoneText("Give back"), color = c.text) }
-            else if (model.canTakeOver) OutlinedButton(onClick = { model.takeOverNow() }, modifier = Modifier.heightIn(min = 48.dp).testTag("tab-take-over")) { Text(phoneText("Take over"), color = c.text) }
+            else if (model.canTakeOver && !barred) TakeOver(Modifier.weight(1f), "tab-take-over") { model.takeOverNow() }
             if (sized) RoundButton((if (model.device?.kind == PageDevice.Kind.tablet) MossIcon.Tablet else MossIcon.Phone).vector, phoneText("Device")) { sizes = true }
         }
         model.pointNote?.let { Text(phoneText(it), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("point-note")) }

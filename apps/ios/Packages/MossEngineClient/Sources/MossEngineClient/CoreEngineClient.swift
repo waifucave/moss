@@ -2429,6 +2429,19 @@ public actor CoreEngineClient: EngineClient {
     public func watchableTabs(on: String?) async throws -> [ViewableTab] {
         try await notOfferedMapped("browser.watchable") { try await link().watchable(on: on) }
     }
+    public func tabPicture(id: String, after: UInt64?, on: String?) async throws -> TabPicture? {
+        struct Answer: Decodable { struct Image: Decodable { let number: UInt64; let data: Data }; let image: Image? }
+        var params: [String: Any] = ["id": id]
+        if let after { params["after"] = after }
+        if let on { params["computer"] = on }
+        let body = String(decoding: try JSONSerialization.data(withJSONObject: params), as: UTF8.self)
+        do {
+            let image = try JSONDecoder().decode(Answer.self, from: Data(try await link().hostCall(method: "browser.picture", params: body).utf8)).image
+            return image.map { TabPicture(number: $0.number, jpeg: $0.data) }
+        } catch LinkError.rpc(let code, _, _) where code == -32004 { throw TabGone() }
+        // An internal or parse error passes; any other refusal is an engine's that has no such call.
+        catch LinkError.rpc(let code, _, _) where code != -32603 && code != -32700 { throw TabPicturesNotOffered() }
+    }
     public func watchTab(id: String, on: String?) async throws -> TabWatching {
         try await notOfferedMapped("browser.stream") { try await link().watchTab(id: id, maxKbps: nil, on: on) }
     }

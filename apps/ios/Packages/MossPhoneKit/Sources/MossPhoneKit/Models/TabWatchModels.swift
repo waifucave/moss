@@ -32,6 +32,17 @@ public struct ViewableTab: Identifiable, Hashable, Sendable {
     }
 }
 
+/// One picture of a tab, a JPEG; `number` only grows.
+public struct TabPicture: Equatable, Sendable {
+    public let number: UInt64
+    public let jpeg: Data
+    public init(number: UInt64, jpeg: Data) { self.number = number; self.jpeg = jpeg }
+}
+/// The tab isn't there any more.
+public struct TabGone: Error, Equatable, Sendable { public init() {} }
+/// An older engine, which gives a phone no single pictures of a tab.
+public struct TabPicturesNotOffered: Error, Equatable, Sendable { public init() {} }
+
 /// How the computer encoded a watched tab (`TabCodec`).
 public enum TabVideoCodec: String, Sendable, Equatable {
     /// Annex B, the SPS and PPS in band before each keyframe.
