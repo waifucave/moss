@@ -171,10 +171,12 @@ export class SessionRecordSync {
           if (this.#apart(v.id) || !this.#follows(from, v.id)) continue;
           const stream = `${PREFIX}${v.id}`;
           if (names && !names.has(stream)) continue;
-          const n = this.#told(v.id);
-          if (n === 0) continue;
-          const last = o.host.history(v.id, { afterSeq: n - 2, limit: 1 })[0];
-          heads[stream] = { seq: n - 1, epoch: last?.epoch ?? 0 };
+          try {
+            const n = this.#told(v.id);
+            if (n === 0) continue;
+            const last = o.host.history(v.id, { afterSeq: n - 2, limit: 1 })[0];
+            heads[stream] = { seq: n - 1, epoch: last?.epoch ?? 0 };
+          } catch (e) { this.#heldUp(v.id, e); }
         }
         return heads;
       },
@@ -320,30 +322,52 @@ export class SessionRecordSync {
       // Older peers advertised these alongside ordinary sessions. Skip the entire stream before
       // any overlap comparison, fork recovery or ingest, even when it has more than one page.
       if (this.#apart(id)) { skipped++; continue; }
-      // This computer holds more than the writer: the record at the writer's head tells whether it's the same log
-      // (the epoch first, then the record itself); what follows it here is this computer's own, a fork.
-      const have = this.#o.host.head(id);
-      if (have > 0 && head.seq < have - 1) {
-        if (this.#writerView(id, peer) === undefined) continue;
-        const mine = this.#o.host.history(id, { afterSeq: head.seq - 1, limit: 1, written: true })[0];
-        let same = mine !== undefined && (mine.epoch ?? 0) === head.epoch;
-        if (same) {
-          const theirs = await link.request<{ entries: Entry[] }>("sync.pull", { stream, after: head.seq - 1, limit: 1 });
-          same = sameRecord(mine, theirs.entries[0]?.payload?.record);
-        }
-        await this.#resolveFork(peer, id, same ? head.seq + 1 : head.seq, same);
-        continue;
-      }
-      taken += await this.#pullRest(link, peer, id, head.seq);
+      taken += await this.#one(peer, id, () => this.#catchUpSession(link, peer, id, head));
     }
     // Listed sessions whose conversation is here: that computer names only those it was asked for since it started, so it is asked again.
     for (const v of this.#o.host.list()) {
       const k = heads[`${PREFIX}${v.id}`] === undefined && AGENT_STREAM_ID.test(v.id) && !this.#apart(v.id) ? this.#o.host.handed?.(v.id) : undefined;
       if (k === undefined || k.by.toLowerCase() !== this.#o.registry.get(peer)?.computer?.toLowerCase()) continue;
-      taken += await this.#pullRest(link, peer, v.id);
+      taken += await this.#one(peer, v.id, () => this.#pullRest(link, peer, v.id));
     }
     if (skipped) this.#log(`skipped ${skipped} agent transcript(s) during catch-up from ${peer}`);
     return taken;
+  }
+
+  /** One session of a catch-up: what fails for it is said, and the others go on. A link that went ends the catch-up. */
+  async #one(peer: string, id: string, run: () => Promise<number>): Promise<number> {
+    try { return await run(); } catch (e) {
+      if (!this.#up.has(peer) || !this.#isComputer(peer)) throw e;
+      this.#heldUp(id, e);
+      return 0;
+    }
+  }
+
+  readonly #heldUpLast = new Map<string, string>();
+  /** A session that doesn't sync now, said again only when why changes. */
+  #heldUp(id: string, e: unknown): void {
+    const why = errText(e);
+    if (this.#heldUpLast.get(id) === why) return;
+    this.#heldUpLast.set(id, why);
+    this.#log(`session ${id} isn't kept alike now: ${why}; the others are`);
+  }
+
+  async #catchUpSession(link: Link, peer: string, id: string, head: { seq: number; epoch: number }): Promise<number> {
+    // This computer holds more than the writer: the record at the writer's head tells whether it's the same log
+    // (the epoch first, then the record itself); what follows it here is this computer's own, a fork.
+    const have = this.#o.host.head(id);
+    if (have > 0 && head.seq < have - 1) {
+      if (this.#writerView(id, peer) === undefined) return 0;
+      const mine = this.#o.host.history(id, { afterSeq: head.seq - 1, limit: 1, written: true })[0];
+      let same = mine !== undefined && (mine.epoch ?? 0) === head.epoch;
+      if (same) {
+        const theirs = await link.request<{ entries: Entry[] }>("sync.pull", { stream: `${PREFIX}${id}`, after: head.seq - 1, limit: 1 });
+        same = sameRecord(mine, theirs.entries[0]?.payload?.record);
+      }
+      await this.#resolveFork(peer, id, same ? head.seq + 1 : head.seq, same);
+      return 0;
+    }
+    return this.#pullRest(link, peer, id, head.seq);
   }
 
   /** What `peer` holds of a session beyond this computer's copy, up to `head` where it is known. */
@@ -464,7 +488,7 @@ export class SessionRecordSync {
       for (;;) {
         const records = this.#o.host.history(id, { afterSeq: Math.max(-1, after), limit: BATCH });
         if (records.length === 0) break;
-        const page = overlapping(records).next().value!;
+        const page: SessionRecord[] = overlapping(records).next().value!;
         const r = await link.request<{ ok: boolean }>("sync.push", { stream, base: Math.max(-1, after), head: last, entries: page.map((rec, i) => this.#entry(rec, i === 0 ? view : undefined)) });
         if (!r.ok) break;
         const sent = page.at(-1)!.seq;

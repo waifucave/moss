@@ -287,6 +287,22 @@ describe("sessions' records across environments", () => {
     expect(w.h("Laptop").bodies("b_alpha")).toEqual(studio.bodies("b_alpha"));
   }, 30_000);
 
+  for (const where of ["Studio", "Laptop"]) test(`a conversation that can't be read on the ${where} keeps none of the others from syncing`, async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.h("Studio"), broken = w.h(where);
+    for (const bot of ["alpha", "beta"]) {
+      studio.open({ ...view("Studio"), id: `b_${bot}`, bot } as SessionView);
+      studio.record(`b_${bot}`, { type: "driver", event: { type: "assistant_message", text: bot } });
+    }
+    for (const name of ["head", "history"] as const) {
+      const real = broken[name].bind(broken) as (id: string, ...more: never[]) => unknown;
+      (broken as unknown as Record<string, unknown>)[name] = (id: string, ...more: never[]) => { if (id === "b_alpha") throw new Error("EIO: i/o error, read"); return real(id, ...more); };
+    }
+    await w.c.devices.get("Laptop")!.transport.connect(w.c.devices.get("Studio")!.id);
+    await waitFor(() => w.h("Laptop").sessions.get("b_beta")?.records.length === 1);
+    expect(syncLogs.some((l) => l.startsWith(`${where} [sync] session b_alpha isn't kept alike now: EIO`))).toBe(true);
+  });
+
   test("the link is up before the sessions are, as an engine starts: it catches up at once, not when the link next drops", async () => {
     const w = await world(["Studio", "Laptop"], { later: ["Laptop"] });
     const studio = w.h("Studio");
