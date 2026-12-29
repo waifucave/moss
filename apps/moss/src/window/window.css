@@ -634,9 +634,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
    once more, lighter, seen only where the light is. Both have a box of their own that nothing outside depends on; the bubble is cut to its
    width on the way. */
 .step__gone, .step__letters { display: none; }
-.status-line [data-step] { transform-origin: left center; }
 .status-line :is([data-written], [data-shines]) { position: relative; }
-.status-line :is([data-written] > .step__gone, [data-shines] > .step__letters) { display: block; position: absolute; inset: 0; padding: var(--bubble-y, 9px) var(--bubble-x, 13px); contain: strict; transform-origin: left center; }
+.status-line :is([data-written] > .step__gone, [data-shines] > .step__letters) { display: block; position: absolute; inset: 0; padding: var(--bubble-y, 9px) var(--bubble-x, 13px); contain: strict; }
 .status-line [data-written] > .step { overflow: visible; animation: none; mask: none; }
 .status-line [data-shines] > .step__letters {
   color: var(--step-light); animation: none; mask-composite: intersect; mask-repeat: no-repeat;

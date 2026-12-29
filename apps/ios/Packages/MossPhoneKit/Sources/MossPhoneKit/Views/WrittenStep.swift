@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// How a bot's step takes the place of the one before: the old words blur away while the new ones come into focus (Apple's Blur Replace),
-/// and the bubble goes to their width in the same movement. Then they stand, and a soft light runs through them while the bot is still at
+/// How a bot's step takes the place of the one before: the old words blur away while the new ones come into focus, each
+/// where it stands (Apple's own Blur Replace also shrinks and grows them), and the bubble goes to their width in the same movement. Then they stand, and a soft light runs through them while the bot is still at
 /// it. The desktop's `writtenStep.ts` holds the same times.
 enum WrittenStep {
     /// How long the change takes (ms).
@@ -10,6 +10,13 @@ enum WrittenStep {
     static var animation: Animation { .smooth(duration: change / 1000) }
     /// The light: how long it takes through the words, how long it is away (s), and how wide it is, as a part of the words.
     enum Light { static let sweep = 1.7, rest = 0.9, band: CGFloat = 0.5 }
+}
+
+/// Out of focus and gone, or in focus and there.
+struct BlurFade: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.blur(radius: phase.isIdentity ? 0 : 7).opacity(phase.isIdentity ? 1 : 0)
+    }
 }
 
 /// The soft light that runs through a step's words. The system moves it by itself: the app draws nothing for it, and there is none while

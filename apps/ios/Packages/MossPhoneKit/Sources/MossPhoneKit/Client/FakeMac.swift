@@ -67,7 +67,7 @@ import UIKit
     /// What the bot's page shows of it: a new picture each time it is asked.
     var now: BotScreenNow {
         begin()
-        return BotScreenNow(picture: frame(scale: 1, marked: true).base64EncodedString(), title: doing, display: display)
+        return BotScreenNow(picture: frame(scale: 1, marked: true).base64EncodedString(), title: doing, display: display, computer: SampleData.computerName)
     }
     private var work: Task<Void, Never>?
 

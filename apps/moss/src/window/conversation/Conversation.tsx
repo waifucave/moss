@@ -484,8 +484,9 @@ export function Conversation(props: { /** Opens the bot's screen beside the chat
         <OpenThread.Provider value={openThread}><Before take={take}>{timeline}</Before></OpenThread.Provider>
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.compact ? props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />) : null}
-        {computer !== undefined && props.onScreen !== undefined ? <ComputerCard name={bot.name} picture={computer} onOpen={props.onScreen} /> : null}
         {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
+        {/* The last thing in the chat for as long as it is there: what is said meanwhile comes in over it. */}
+        {computer !== undefined && props.onScreen !== undefined ? <ComputerCard name={bot.name} picture={computer} onOpen={props.onScreen} /> : null}
         <div />
       </div>
       {!props.compact && <><SoftEdge at="top" /><SoftEdge at="foot" /><ConversationEdge /></>}
@@ -897,7 +898,7 @@ function WrittenStep({ words }: { words: string }) {
       old.textContent = was.words;
       el.setAttribute("data-written", "");
       const how = { duration: CHANGE.ms, easing: CHANGE.curve, fill: "both" as const }, edge = (at: number): string => `inset(0px ${room - at}px 0px 0px round ${round})`;
-      const away = { opacity: 0, filter: `blur(${CHANGE.blur}px)`, transform: `scale(${CHANGE.small})` }, there = { opacity: 1, filter: "blur(0px)", transform: "scale(1)" };
+      const away = { opacity: 0, filter: `blur(${CHANGE.blur}px)` }, there = { opacity: 1, filter: "blur(0px)" };
       moves = [el.animate([{ clipPath: edge(was.wide) }, { clipPath: edge(wide) }], how), old.animate([there, away], how), el.querySelector("[data-step]")!.animate([away, there], how)];
       stood.current = { words, wide };
       timer = setTimeout(() => { stop(); stand(); light(); }, CHANGE.ms);

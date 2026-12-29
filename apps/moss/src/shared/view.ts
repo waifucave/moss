@@ -378,6 +378,12 @@ export interface PictureRow {
   width: number;
   height: number;
   screen: boolean;
+  /** The computer it is of, by name, where that isn't this one. */
+  computer?: string;
+  /** The bot has a browser of its own there, no desktop. */
+  browser?: true;
+  /** Another of the person's devices has taken it over, by its name. */
+  held?: string;
 }
 
 /** One frame of a live picture: inert pixels, a data URL of an image the engine checked. */

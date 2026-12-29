@@ -781,7 +781,19 @@ public actor FakeEngineClient: EngineClient {
     public func memory(bot: String) async throws -> [BotMemoryFile] { scenario == .everything ? SampleData.memory(for: bot) : [] }
     public func screenNow(bot: String) async throws -> BotScreenNow? {
         guard scenario == .everything || scenario == .computer, let b = botList.first(where: { $0.id == bot }) else { return nil }
-        return await MainActor.run { FakeMac.of(bot: b).now }
+        return Self.used(await MainActor.run { FakeMac.of(bot: b).now })
+    }
+    /// `-use waiting|browser|held|other`: the card's other states.
+    private static func used(_ now: BotScreenNow) -> BotScreenNow {
+        var now = now
+        switch UserDefaults.standard.string(forKey: "use") {
+        case "waiting": now.picture = ""
+        case "browser": now.browser = true
+        case "held": now.held = ""
+        case "other": now.held = "Your iPad"
+        default: break
+        }
+        return now
     }
     public func screenNow(session: String) async throws -> BotScreenNow? {
         guard scenario == .computer, let s = sessionList.first(where: { $0.id == session }) else { return nil }

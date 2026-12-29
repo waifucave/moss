@@ -7,12 +7,24 @@ public struct BotMemoryFile: Identifiable, Hashable, Sendable {
     public var id: String { name }
     public init(name: String, text: String, at: Int64) { self.name = name; self.text = text; self.at = at }
 }
-/// What a bot is looking at now: the picture (base64), and in a few words what it does there.
+/// What a bot is looking at now: the picture (base64; empty: it hasn't looked yet), and in a few words what it does there.
 public struct BotScreenNow: Hashable, Sendable {
     public var picture: String, title: String
     /// The screen the person can take over; nil: it can only be looked at.
     public var display: ComputerDisplay?
-    public init(picture: String, title: String, display: ComputerDisplay? = nil) { self.picture = picture; self.title = title; self.display = display }
+    /// The computer it works on, by name; nil: the one in the person's hands.
+    public var computer: String?
+    /// It has a browser of its own there, no desktop.
+    public var browser = false
+    /// Who has taken over: this device (`""`), or another of the person's by its name.
+    public var held: String?
+    public init(picture: String, title: String, display: ComputerDisplay? = nil, computer: String? = nil) { self.picture = picture; self.title = title; self.display = display; self.computer = computer }
+    /// What the card's bar says.
+    public func words(_ name: String) -> String {
+        let place = computer ?? "your computer"
+        if let held { return held.isEmpty ? "You have control of \(place)" : "\(held) has control of \(place)" }
+        return "\(name) is using \(browser ? "a browser" : place)"
+    }
 }
 
 /// Something in every tab, for looking at the whole app (`-scenario everything`).

@@ -144,7 +144,11 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
                 {frame !== undefined ? <img src={frame} alt="" draggable={false} /> : <span className="screen__wait">Connecting…</span>}
               </div>
             )}
-            {port !== undefined && tab !== undefined ? null : <ScreenFoot doing={doing} />}
+            {port !== undefined && tab !== undefined ? null : <>
+              <ScreenFoot doing={doing} />
+              {/* On the computer the bot works on there is nothing to take over: the person is there. */}
+              {picture.computer === undefined ? <button type="button" className="screen__take" data-screen-stop onClick={() => void bridge().stop(id)}>Stop</button> : null}
+            </>}
           </>
         ) : (
           <div className="screen__view screen__view--empty ma2-screen__none" data-screen-state={pictures === "waiting" ? "waiting" : pictures === undefined ? "loading" : "none"}>

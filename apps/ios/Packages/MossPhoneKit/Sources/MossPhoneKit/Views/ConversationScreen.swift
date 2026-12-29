@@ -205,14 +205,6 @@ public struct ConversationScreen: View {
                     if let topBot {
                         PrivateEntryCards(bot: topBot, entries: cards.privateEntries)
                     }
-                    if busy, model.computer.on {
-                        ComputerCard(name: speaker, computer: model.computer) {
-                            if docked, let show = botControls?.showScreen { show() } else { showsScreen = true }
-                        }
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured("computer", $0) }
-                        .padding(.top, ChatRhythm.extra(after: model.messages.last?.stands, before: .bot))
-                        .transition(.opacity)
-                    }
                     if writing {
                         HStack {
                             if topBot != nil {
@@ -234,8 +226,17 @@ public struct ConversationScreen: View {
                             Spacer(minLength: 0)
                         }
                         .transition(.identity)
-                        .padding(.top, busy && model.computer.on ? 0 : ChatRhythm.extra(after: model.messages.last?.stands, before: .bot))
+                        .padding(.top, ChatRhythm.extra(after: model.messages.last?.stands, before: .bot))
                         .id("status")
+                    }
+                    // The last thing in the chat for as long as it is there: what is said meanwhile comes in over it.
+                    if busy, model.computer.on {
+                        ComputerCard(name: speaker, computer: model.computer) {
+                            if docked, let show = botControls?.showScreen { show() } else { showsScreen = true }
+                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured("computer", $0) }
+                        .padding(.top, writing ? 0 : ChatRhythm.extra(after: model.messages.last?.stands, before: .bot))
+                        .transition(.opacity)
                     }
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
                     Color.clear.frame(height: ChatRhythm.endGap - ChatRhythm.sameSpeaker).id("end")

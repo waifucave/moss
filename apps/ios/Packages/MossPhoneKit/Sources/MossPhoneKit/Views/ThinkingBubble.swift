@@ -52,7 +52,7 @@ struct ThinkingBubble: View {
             Text(verbatim: there).fadesWhenLong(alwaysFade: true)
                 // The light is a cover over brighter words; without it they are simply grey.
                 .foregroundStyle(moves ? Theme.stepUnderLight : Theme.subtle)
-                .id(there).transition(.blurReplace)
+                .id(there).transition(BlurFade())
         }
         .font(.body)
         .overlay { if moves { StepLight().padding(.trailing, -ChatRhythm.horizontal) } }

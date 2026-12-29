@@ -19,17 +19,24 @@ export function useComputer(bot: BotRow, live: boolean): PictureRow | undefined 
   return live ? picture : undefined;
 }
 
+/** What the card's bar says. */
+export function computerWords(name: string, { computer, browser, held }: Pick<PictureRow, "computer" | "browser" | "held">): string {
+  const place = computer ?? "your computer";
+  return held !== undefined ? `${held} has control of ${place}` : `${name} is using ${browser === true ? "a browser" : place}`;
+}
+
 export function ComputerCard({ name, picture, onOpen }: { name: string; picture: PictureRow; onOpen: () => void }) {
-  const [frame, setFrame] = useState<string>();
+  const [frame, setFrame] = useState<string>(), words = computerWords(name, picture);
   useEffect(() => {
     const off = bridge().onPictureFrame((f) => { const url = f.id === picture.id ? inertFrame(f.url) : undefined; if (url !== undefined) setFrame(url); });
     void bridge().openPicture(picture.id);
     return () => { off(); bridge().closePicture(picture.id); };
   }, [picture.id]);
   return (
-    <button type="button" className="computer-card" data-bubble="card" aria-label={`${name} is using your computer. Open its screen`} onClick={onOpen}>
-      <span className="computer-card__view" style={{ aspectRatio: `${picture.width} / ${picture.height}` }}>{frame !== undefined ? <img src={frame} alt="" draggable={false} /> : null}</span>
-      <span className="computer-card__foot"><span>{name} is using your computer</span><img src={OPENSKY_LOGO} alt="OpenSky" width={24} height={24} draggable={false} /></span>
+    <button type="button" className="computer-card" data-bubble="card" aria-label={`${words}. Open its screen`} onClick={onOpen}>
+      {/* Before it has looked there is the bar alone. */}
+      {frame !== undefined ? <span className="computer-card__view" style={{ aspectRatio: `${picture.width} / ${picture.height}` }}><img src={frame} alt="" draggable={false} /></span> : null}
+      <span className="computer-card__foot"><span>{words}</span><img src={OPENSKY_LOGO} alt="OpenSky" width={24} height={24} draggable={false} /></span>
     </button>
   );
 }

@@ -67,11 +67,7 @@ function connect(): Promise<void> {
             : (...args: unknown[]) => call(name, args);
         }
         bridge.onShow = (fn: (what: ShowWhat) => void) => { shows.add(fn); return () => shows.delete(fn); };
-        // The bot's screen can be taken over; the picture stands still while the person has it.
-        const held = new Set<(tab: string, on: boolean) => void>();
-        const takeOver: MossBridge["takeOver"] = { tab: async (id) => ({ tab: id, title: "Coast Railway", held: false }), onHeld: (fn) => { held.add(fn); return () => held.delete(fn); },
-          input: () => undefined, take: async (id) => { for (const fn of held) fn(id, true); return true; }, giveBack: async () => true };
-        window.moss = Object.assign(bridge as object, { takeOver }) as unknown as MossBridge;
+        window.moss = bridge as unknown as MossBridge;
         ready();
       } else if ("styles" in m) { version = m.styles; void styles(); }
       else if ("event" in m) for (const fn of heard.get(m.event) ?? []) fn(...m.args);
