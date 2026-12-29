@@ -79,8 +79,8 @@ export type Os = (typeof OSES)[number];
 export const DEVICE_ID_RE = /^[a-z2-7]{32}$/;
 /** A Supabase user id (the account): what the services accept as `sub`. */
 export const ACCOUNT_RE = /^[\x21-\x7e]{1,128}$/;
-/** An Ed25519 signature, 64 bytes, base64url. */
-export const SIG_RE = /^[A-Za-z0-9_-]{86}$/;
+/** An Ed25519 signature, 64 bytes, base64url. Canonical: the last character carries 2 bits and four zero bits. */
+export const SIG_RE = /^[A-Za-z0-9_-]{85}[AQgw]$/;
 
 export const LIMITS = {
   /** How far a statement's `t` (ms) may be from the service's clock. */
