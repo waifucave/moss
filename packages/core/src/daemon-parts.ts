@@ -864,7 +864,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (main) closers.push(followMain(n, main, links));
       // Lane J's computers methods for the app (`computer.*`, `hold.list`), over the node's registry.
       Object.assign(input.handlers, laneMethodHandlers(computerMethods({
-        registry: n.registry, fromThere: (raw, from) => n.peers.levelAsked(raw, from),
+        registry: n.registry, approvals: input.approvals ?? lateApprovals, fromThere: (raw, from) => n.peers.levelAsked(raw, from),
         ...(winPeer === undefined ? {} : { peerFolders: winPeer.roots }),
         ...(winPeer === undefined || !input.notices ? {} : { review: { notices: input.notices, approvals: input.approvals ?? lateApprovals } }),
       })));

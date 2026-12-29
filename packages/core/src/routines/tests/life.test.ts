@@ -65,26 +65,26 @@ describe("the routine tools and the engine on the bot side", () => {
   });
 
   test("a routine has its environment's level; one made inside a run that works lower is held to that run's", async () => {
-    const { b, clock, as, call, make } = await side();
+    const { b, clock, as, call, make } = await side({ levelOf: () => "automatic" });
     const at = (name: string) => { const v = b.side.routines!.list("alpha").find((x) => x.name === name)!; return [v.level, v.state, /level: (\S+)/.exec(readFileSync(routineFilePath(b.home, "alpha", name.toLowerCase()), "utf8"))?.[1]]; };
     await make({ name: "Plain", schedule: "0 9 * * *" });
-    expect(at("Plain")).toEqual(["ask-risky", "active", undefined]);
+    expect(at("Plain")).toEqual(["automatic", "active", undefined]);
     // (One from before, with a level below its environment's.)
-    writeFileSync(routineFilePath(b.home, "alpha", "careful"), "---\nid: r_7k2m9q4x1c8v\nname: Careful\nlevel: ask\ntriggers:\n  - schedule: \"0 8 * * *\"\n---\nLook.\n");
+    writeFileSync(routineFilePath(b.home, "alpha", "careful"), "---\nid: r_7k2m9q4x1c8v\nname: Careful\nlevel: ask-risky\ntriggers:\n  - schedule: \"0 8 * * *\"\n---\nLook.\n");
     await b.side.routines!.rescan();
     clock.advance(60_000);
     await flush();
     const inside = as(b.host.list({ kind: "side-thread" }).find((t) => t.title === "Careful")!.id);
     await make({ name: "Child", schedule: "0 9 * * *" }, inside);
-    expect(at("Child")).toEqual(["ask", "active", "ask"]);
+    expect(at("Child")).toEqual(["ask-risky", "active", "ask-risky"]);
     // Its own words it makes better from in there, and it stays at that level; what the bot changes in its conversation goes by its environment's again.
     const child = b.side.routines!.list("alpha").find((x) => x.name === "Child")!.id;
     expect((await inside("EditRoutine", { id: child, instructions: "Look at the plants, by the window." })).isError).toBe(false);
-    expect(at("Child")).toEqual(["ask", "active", "ask"]);
+    expect(at("Child")).toEqual(["ask-risky", "active", "ask-risky"]);
     expect((await call("EditRoutine", { id: child, instructions: "Look at the plants." })).isError).toBe(false);
-    expect(at("Child")).toEqual(["ask-risky", "active", undefined]);
+    expect(at("Child")).toEqual(["automatic", "active", undefined]);
     const higher = b.side.routines!.list("alpha").find((x) => x.name === "Plain")!.id;
-    expect(await inside("EditRoutine", { id: higher, instructions: "Do more." })).toEqual({ text: "Not changed: the routine works at ask-risky, above the level you work at now (ask).", isError: true });
+    expect(await inside("EditRoutine", { id: higher, instructions: "Do more." })).toEqual({ text: "Not changed: the routine works at automatic, above the level you work at now (ask-risky).", isError: true });
     expect((await inside("ListRoutines", { id: higher })).isError).toBe(false);
     await b.shutdown();
   });

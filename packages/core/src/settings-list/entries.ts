@@ -10,7 +10,7 @@
 // and cards); a plugin's on/off switch and the keys of providers with no key stored yet (hundreds of each: the Plugins
 // and Keys pages keep their own calls); a bot's instructions (the bot's page keeps them).
 import type { AppAccessAnswer, BotRecordView, Level, ModelListing, Os, PluginSettingView, RelayView, SettingChoice, SettingValue, SettingsApp, SettingsRecordEntry, UiSettings } from "@waifucave/moss-protocol";
-import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_ID_PREFIX, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
+import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_ID_PREFIX, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS } from "@waifucave/moss-protocol";
 import { categories, switches } from "@waifucave/moss-service-shared/telemetry";
 import type { Reporting } from "../telemetry";
 import { parseProxyUrl, type BrowserProxySetting } from "../browser/proxy";
@@ -22,6 +22,7 @@ import { scriptWorkerAvailable } from "../runtime-sdk/script-worker";
 import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE } from "../settings";
 import { bytesText } from "../computers/copy-room";
 import type { ModelFilesState } from "../local-model/files";
+import { botLevel, BOT_LEVELS } from "../bots/level";
 import { DESK_LEVELS, type DeskLevel } from "../notify/desk-notices";
 import { LOCAL_MODEL_LIMIT } from "../local-model/model";
 import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "../local-model/offline";
@@ -164,13 +165,16 @@ export interface SettingsSources {
   botsHere(): Promise<BotRecordView[]>;
 }
 
-export const LEVEL_TITLES: Record<Level, string> = {
-  "read-only": "Read only",
-  ask: "Ask before every action",
-  "ask-risky": "Ask before risky actions",
-  "accept-edits": "Ask before risky actions, edits allowed",
-  automatic: "Fully automatic",
-};
+/** Also used when reading a settings record published by an older environment. */
+export function botLevelSetting(saved: unknown) {
+  const value = botLevel(saved);
+  const help = saved === value ? "What bots and agents on this environment may do without asking you."
+    : "The previous level is no longer available for bots. They now use Ask if risky.";
+  const choices = BOT_LEVELS.map((level) => level === "automatic"
+    ? { value: level, title: "Fully automatic", confirm: true as const }
+    : { value: level, title: "Ask if risky" });
+  return { value, choices, help };
+}
 
 /** The language names Settings shows, by tag. */
 const LANGUAGE_NAMES: Record<string, string> = {
@@ -705,9 +709,8 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
 
   // ---- Approval level.
   put({
-    id: "computer.level", section: "levels", title: `${self.name}'s level`, help: "What bots and agents on this environment may do without asking you.", apps: BOTH, kind: "choice",
-    choices: LEVELS.map((l) => ({ value: l, title: LEVEL_TITLES[l], ...(l === "automatic" ? { confirm: true as const } : {}) })),
-    value: self.level, belongs: "computer", rule: "level",
+    id: "computer.level", section: "levels", title: `${self.name}'s level`, apps: BOTH, kind: "choice",
+    ...botLevelSetting(self.level), belongs: "computer", rule: "level",
   }, async (value, how) => {
     const level = value as Level;
     // The list has judged this change for its caller (who.ts: Fully automatic only with `confirmed`, or from the terminal

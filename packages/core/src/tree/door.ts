@@ -10,6 +10,7 @@ import { isPictureName, writtenPlace, type Keeping, type ReplyFilesDeps, type Se
 import { checkFiles, sendFileTool, showFiles, type Given, type SendFileToolDeps, type Shown } from "../sessions/send-file-tool";
 import type { TurnOrigin } from "@waifucave/moss-protocol";
 import { strictestLevel } from "../contracts/approval-broker";
+import { botLevel } from "../bots/level";
 import { opensAt } from "../fence/open-level";
 import type { BotSessionContext } from "../bots/service";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
@@ -193,7 +194,9 @@ export class TreeDoor {
    *  session's own (a side thread's or a routine's), the bot's level on the computer it runs on, the holder's. */
   #levelFor(computers: readonly string[]): Level {
     const dir = this.#tree.directory;
-    const levels = [this.#h.level, dir.get(this.#h.computer)?.level, ...computers.map((c) => dir.get(c)?.level)].filter((l): l is Level => l !== undefined);
+    const local = dir.get(this.#h.computer)?.level;
+    const isBot = this.#h.sessionKind === "bot" || this.#h.sessionKind === "side-thread";
+    const levels = [this.#h.level, isBot && local !== undefined ? botLevel(local) : local, ...computers.map((c) => dir.get(c)?.level)].filter((l): l is Level => l !== undefined);
     return strictestLevel(levels) ?? "read-only";
   }
 

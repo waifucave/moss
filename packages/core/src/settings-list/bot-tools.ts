@@ -547,6 +547,7 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       if (e.change === "here") return { text: "No change made. " + (e.hereLine ?? `The person changes this on ${c.computer}, in Settings.`), isError: true };
       if (e.change === "no") return { text: "No change made. " + (d.bot === undefined && (e.id === "devices.main" || (e.id.startsWith("plugin:") && e.kind !== "state")) ? "The person changes this in Settings." : e.id.startsWith("plugin:") && e.kind !== "state" ? "This field has its own card: use plugin.field." : e.id === "devices.main" ? "Use main.set." : "It only shows a state: " + JSON.stringify(e.value) + "."), isError: true };
       if (PERSONS_TURN_ONLY.has(e.id) && d.origin() !== "user") return { text: `No change made. ${e.title} changes only when the person asks for it in a message of their own.`, isError: true };
+      if (e.id === "computer.level" && p.value !== "ask-risky" && p.value !== "automatic") return unchanged("Choose Ask if risky or Fully automatic.");
       const policy = e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : e.id.startsWith("opensky:") ? changePolicy["opensky:"] : isBotLan(e.id) ? changePolicy["bot.lan"] : isProxy(e.id) ? changePolicy["browser.proxy"] : undefined;
       // Said before a card: there is nothing to say yes to, and no card shows a password.
       const refused = e.id === "browser.proxyAddress" && typeof p.value === "string" ? proxyAddressRefused(p.value) : undefined;

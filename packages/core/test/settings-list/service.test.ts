@@ -380,6 +380,7 @@ describe("this environment's list", () => {
     const w = world();
     const [here] = await w.list.list(app, "Studio");
     const level = here!.entries.find((e) => e.id === "computer.level")!;
+    expect(level.choices!.map((c) => [c.value, c.title])).toEqual([["ask-risky", "Ask if risky"], ["automatic", "Fully automatic"]]);
     expect(level.choices!.filter((c) => c.confirm === true).map((c) => c.value)).toEqual(["automatic"]);
   });
 
@@ -649,14 +650,25 @@ describe("settings.set on this environment", () => {
     expect([w.level, w.levelProofs]).toEqual(["automatic", ["terminal"]]);
   });
 
-  test("lowering, or a raise below Fully automatic, needs nothing, from the app, a phone and another environment", async () => {
+  test("a bot uses Ask if risky for an old choice without changing the saved level", async () => {
+    for (const old of ["ask", "read-only", "accept-edits"] as const) {
+      const w = world();
+      await w.registry.setLevel("Studio", old, { via: "terminal" });
+      const entry = async () => (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "computer.level")!;
+      expect(await entry()).toMatchObject({ value: "ask-risky", help: expect.stringContaining("previous level") });
+      expect(w.level).toBe(old);
+      await expect(w.list.set(app, { computer: "Studio", id: "computer.level", value: old })).rejects.toThrow();
+      await w.list.set(app, { computer: "Studio", id: "computer.level", value: "automatic", confirmed: true });
+      expect((await entry()).help).not.toContain("previous level");
+    }
+  });
+
+  test("lowering needs no confirmation on desktop, phone or another environment", async () => {
     for (const c of [app, phone, { kind: "peer", device: BETA } as SettingsCaller]) {
       const w = world();
-      await w.list.set(c, { computer: "Studio", id: "computer.level", value: "read-only" });
-      expect(w.level).toBe("read-only");
-      // A raise the list lets through reaches the registry with the list's proof, and the registry takes it.
-      await w.list.set(c, { computer: "Studio", id: "computer.level", value: "accept-edits" });
-      expect(w.level).toBe("accept-edits");
+      await w.list.set(cli, { computer: "Studio", id: "computer.level", value: "automatic" });
+      await w.list.set(c, { computer: "Studio", id: "computer.level", value: "ask-risky" });
+      expect(w.level).toBe("ask-risky");
     }
   });
 
@@ -924,7 +936,8 @@ describe("Settings from the conversation", () => {
     expect((await call("SettingsSearch", { query: "speak replies" })).text).toContain("plugin:moss/voice.speakReplies");
     expect((await call("SettingsGet", { id: "model.default" })).text).toContain("Claude X");
     expect((await set("ui.appearance", "dark")).text).toContain("system");
-    expect((await set("computer.level", "ask")).isError).toBe(false);
+    expect((await set("computer.level", "ask")).isError).toBe(true);
+    expect((await set("computer.level", "ask-risky")).isError).toBe(false);
     expect(cards).toHaveLength(0);
   });
   test("what happens with no internet is MOSS's to change when asked: both settings, each read back, with no card", async () => {
@@ -962,7 +975,7 @@ describe("Settings from the conversation", () => {
   });
   test("raises and always allow wait for a change card, a bot cannot answer its own card", async () => {
     const { w, cards, set, act, approve } = conversation();
-    expect((await set("computer.level", "accept-edits")).isError).toBe(true);
+    expect((await set("computer.level", "automatic")).isError).toBe(true);
     expect(w.level).toBe("ask-risky");
     expect((await act("card.answer")).isError).toBe(true);
     expect(w.calls.some(c => c.method === "card.answer")).toBe(false);

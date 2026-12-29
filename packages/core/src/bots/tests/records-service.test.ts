@@ -570,17 +570,34 @@ describe("the instructions file is the bot's to write, so the core reads it as u
   });
 });
 
-describe("read-only is absolute", () => {
-  test("at the read-only level neither MakeBot nor EditBot runs, and no card is raised", async () => {
+describe("bot changes", () => {
+  test("an open bot follows the environment without changing the saved choice", async () => {
+    let saved: import("@waifucave/moss-protocol").Level = "ask";
+    const b = await boot({ home: tempDir(), plugins: [], botSource: "records", levelOf: () => saved });
+    try {
+      await b.bots.createBot({ name: "Alpha" }, { kind: "user" });
+      const ctx = b.drivers.made.find((m) => m.ctx.sessionId === "b_alpha")!.ctx;
+      for (const old of ["ask", "read-only", "accept-edits", "ask-risky", "automatic"] as const) {
+        saved = old;
+        expect(ctx.level).toBe(old === "automatic" ? "automatic" : "ask-risky");
+        expect(saved).toBe(old);
+      }
+    } finally { await b.shutdown(); }
+  });
+
+  test("a former read-only choice uses the ordinary MakeBot and EditBot cards", async () => {
     const clock = new FakeClock();
     const broker = new FakeApprovalBroker({ clock });
     const b = await boot({ home: tempDir(), clock, plugins: [], botSource: "records", approvals: broker, levelOf: () => "read-only" });
     await b.bots.createBot({ name: "Alpha" }, { kind: "user" });
     await b.bots.createBot({ name: "Luna", instructions: "l1" }, { kind: "user" });
     const tools = b.side.tools("b_alpha");
-    expect(await tools.find((t) => t.name === MAKE_BOT_TOOL)!.run({ name: "Scout" })).toMatchObject({ isError: true, text: expect.stringContaining("read-only") });
-    expect(await tools.find((t) => t.name === EDIT_BOT_TOOL)!.run({ bot: "luna", instructions: "l2" })).toMatchObject({ isError: true, text: expect.stringContaining("read-only") });
-    expect(broker.cards()).toEqual([]);
+    const make = tools.find((t) => t.name === MAKE_BOT_TOOL)!.run({ name: "Scout" });
+    await press(broker, clock, "deny");
+    expect(await make).toMatchObject({ isError: true });
+    const edit = tools.find((t) => t.name === EDIT_BOT_TOOL)!.run({ bot: "luna", instructions: "l2" });
+    await press(broker, clock, "deny");
+    expect(await edit).toMatchObject({ isError: true });
     expect(b.bots.records!.instructions("luna")).toBe("l1");
     await b.shutdown();
   });

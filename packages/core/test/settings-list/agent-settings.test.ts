@@ -39,8 +39,8 @@ test("it finds, reads and changes one, and says how to undo it; what narrows nee
   expect(JSON.parse((await w.call({ do: "get", id: APP })).text)).toMatchObject({ value: "ask" });
   const set = await w.call({ do: "set", id: APP, value: "refuse" });
   expect([set.isError, set.text, w.box.app]).toEqual([false, expect.stringContaining("Undo by setting"), "refuse"]);
-  expect((await w.call({ do: "set", id: "computer.level", value: "read-only" })).isError).toBe(false);
-  expect([w.box.level, w.asked.length]).toEqual(["read-only", 0]);
+  expect((await w.call({ do: "set", id: "computer.level", value: "read-only" })).isError).toBe(true);
+  expect([w.box.level, w.asked.length]).toEqual(["ask-risky", 0]);
 });
 
 test("what lets agents do more waits for the person's yes; a level never goes up from here, yes or not", async () => {

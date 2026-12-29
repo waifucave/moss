@@ -1,4 +1,5 @@
 import { missing, type TellsMissing } from "../sessions/missing";
+import { botLevel } from "../bots/level";
 import { attachFirst } from "../tree/attach-first";
 // The agent manager: what the `Agent` and `TaskStop` tools, lane D's session hooks, the bridge and the `agent.*` methods do
 // (spec §9.3, plan §4 K-M1). It owns no session state of its own beyond each agent's wiring; the session host keeps
@@ -2251,6 +2252,11 @@ export class AgentManager {
   /** The level in force: the session's own (a raise still waiting for its turn's end is not yet), else its computer's now, else
    *  read-only; a bot's agent is never above what its bot asked. */
   #levelOf(e: Entry): Level {
+    if (e.bot !== undefined && e.level !== undefined) {
+      // A delegated task carries its bot’s level. An unknown environment keeps the session fallback.
+      const saved = this.#o.levelOf?.(e.computer);
+      if (saved !== undefined) return botLevel(saved, e.level);
+    }
     const own = e.heldBack ?? this.#chosenOf(e) ?? this.#o.levelOf?.(e.computer) ?? "read-only";
     return peerLevel(e.level, own);
   }

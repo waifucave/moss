@@ -1149,7 +1149,7 @@ export class BotSessionDriver implements SessionDriver {
       deps.pagesAgain?.set(ctx.sessionId, (callId, call) => this.#pageAgain(callId, call));
     }
     this.#fileFence = deps.fileFence?.(ctx);
-    this.#stoppedWrites = deps.stoppedWrites?.(ctx, () => this.#origin);
+    this.#stoppedWrites = this.#openNow() ? undefined : deps.stoppedWrites?.(ctx, () => this.#origin);
     const shell = deps.tree === undefined ? undefined : (deps.tree.shell ?? shellModeOf(ctx.shellMode));
     // Where an attached session starts: the computer recorded for it (its device is looked up again, so a rename of the
     // computer changes nothing); else its parent's current one (a side thread from its bot's conversation, but for a run that knows nothing of it); else its own. A

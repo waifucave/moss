@@ -123,7 +123,7 @@ export interface BotSessionContext {
   readonly computer: string;
   /** The bot's memory, agents' transcripts and scratch, which the system prompt names (§6.5). */
   readonly paths: BotPaths;
-  /** A side thread's level (its routine's, once its card was answered, §7); undefined: the computer's. */
+  /** The current level of this bot, capped by the routine for a side thread. */
   readonly level?: Level;
   /** How this session's calls pick their computer, as recorded for it (`shellMode` of its meta): `attached` or `by-folder`.
    *  Absent, or any value this version doesn't know, is `by-folder`. */
@@ -297,6 +297,8 @@ export interface BotServiceOptions {
    *  `AgentManager.reattach`, which gives each its driver again). */
   reattach?(sessions: SessionView[]): Promise<void> | void;
   drivers: DriverFactory;
+  /** A conversation follows its environment across handovers. */
+  botLevel?(computer: string, routine?: Level): Level;
   /** Asks before a bot spends a provider its plugin chose (provider-consent.ts); without it, no turn asks. */
   providerConsent?: BotProviderConsent;
   clock: Clock;
@@ -1846,8 +1848,9 @@ export class BotService {
     // A bot's conversation moves with the environment that runs the bots, and its context lives on: read now, never as it was when it
     // opened (a card then named the environment that ran it before).
     const runsOn = (): string => (kind === "bot" ? this.#runner() : computer);
+    const currentLevel = this.#o.botLevel;
     return {
-      ...(level === undefined ? {} : { level }),
+      get level() { return currentLevel?.(runsOn(), level) ?? level ?? "ask-risky"; },
       ...(shellMode === undefined ? {} : { shellMode }),
       ...(attachedComputer === undefined ? {} : { attachedComputer }),
       attachedChanged: (device: string) => {

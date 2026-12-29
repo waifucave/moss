@@ -11,6 +11,7 @@ import { setWindowsMountLeaser, windowsLeaser, windowsMountPieceAsync, windowsMo
 import { MountStatusTracker, mountStatusSource } from "./mount/mount-status";
 import { installWinFspWithPrompt, runLinesOf } from "./mount/winfsp-setup";
 import { strictestLevel } from "./contracts/approval-broker";
+import { botLevel } from "./bots/level";
 import { ownWorkOn } from "./bots/own-work";
 import type { MountManager, SessionMounts } from "./mount/manager";
 import { MountInvalidators } from "./mount/invalidators";
@@ -6843,7 +6844,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const approvedCtxOf = (job: { sessionId: string; bot: string | undefined }): BotSessionContext => {
           const bot = job.bot ?? "";
           return {
-            sessionId: job.sessionId, botId: bot, kind: "bot", computer: main.self, paths: botPaths(mossHome, bot),
+            sessionId: job.sessionId, botId: bot, kind: "bot", computer: main.self, level: botLevel(node?.registry.get(main.self)?.level), paths: botPaths(mossHome, bot),
             caller: { kind: "session", sessionId: job.sessionId, sessionKind: "bot", bot },
           } as unknown as BotSessionContext;
         };
@@ -6869,7 +6870,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             ...(winSpawner === undefined ? {} : { windows: (job: { sessionId: string; bot: string | undefined }) => ({ sandbox: approvedReach(job) }) }),
           }),
           here: () => main.self,
-          levelOf: (computer) => node?.registry.get(computer)?.level,
+          levelOf: (computer) => {
+            const saved = node?.registry.get(computer)?.level;
+            return saved === undefined ? undefined : botLevel(saved);
+          },
           gate: {
             get paused() { return side()?.gate.paused ?? false; },
             main: { runsHere: () => side()?.gate.main.runsHere() ?? false },
@@ -6928,9 +6932,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             },
           })].map((def) => settingsAtAttachment(deps, def));
         };
-        // The core's Agent and TaskStop too, once lane K's agents are up (`botCoreTools`): never taken for the runtime's own;
-        // and lane C's RequestAccess.
-        const ownTools = (ctx: BotSessionContext): string[] => [...setupTools(ctx, () => "bot").map(t => t.name), ...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, GET_FILE_TOOL, ...(likeChat(ctx) ? [...Object.keys(TALKING_NAMES), UPLOAD_TOOL] : []), ...COMPUTER_TOOL_NAMES, ...(suggestions === undefined ? [] : [SUGGEST_NAME]), RESOURCES_NAME, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])];
+        // Only a sandboxed session can ask for more folders.
+        const ownTools = (ctx: BotSessionContext): string[] => [...setupTools(ctx, () => "bot").map(t => t.name), ...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, ...(!openSession(ctx) ? [REQUEST_ACCESS_TOOL] : []), GET_FILE_TOOL, ...(likeChat(ctx) ? [...Object.keys(TALKING_NAMES), UPLOAD_TOOL] : []), ...COMPUTER_TOOL_NAMES, ...(suggestions === undefined ? [] : [SUGGEST_NAME]), RESOURCES_NAME, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])];
         ownToolsOf = ownTools;
         const checkOpts: Parameters<typeof botApprovalCheck>[1] = {
           // The card of a command outside the sandbox says the person's read rules won't hold for it, when they have some.
@@ -7067,7 +7070,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             grant: (ctx, folder) => editFolderGrants.grant(ctx.sessionId, ctx.botId, folder),
           },
         };
+        // Bot conversations read the same two choices for file tools as for commands.
+        // The agent bridge keeps the unmodified session policy and all five levels.
+        const botCheckOpts = { ...checkOpts, levelOf: (computer: string) => {
+          const saved = checkOpts.levelOf?.(computer);
+          return saved === undefined ? undefined : botLevel(saved);
+        } };
         const check = broker === undefined ? undefined : botApprovalCheck(broker, checkOpts);
+        const checkBot = broker === undefined ? undefined : botApprovalCheck(broker, botCheckOpts);
         const baseTools = botCoreTools({
           side: { tools: (id) => side()?.tools(id) ?? [], stopFork: async (session, id) => await side()?.bots.stopFork(session, id) ?? false },
           agents: { manager: () => agents()?.manager, backends: agentBackendIds, levelOf: (ctx) => { const at = judgedLevel(ctx); return at === levelOfSession(ctx) ? ctx.level : at; }, definition: definitionOf, modelsOf: agentModels, opened: (ctx) => agentStarts.opened(ctx.sessionId), keyShown: (ctx, start) => agentStarts.keyShown(ctx.sessionId, { ...start, computer: start.computer === "" ? ctx.computer : start.computer }), settled: (ctx, start, end) => agentStarts.settled(ctx.sessionId, { ...start, computer: start.computer === "" ? ctx.computer : start.computer }, end) },
@@ -7217,7 +7227,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             if (ctx === undefined) return undefined;
             // As the tree hand-off's (driver.ts): the strictest of the session's own level and this computer's (the
             // target computer's is added by the tree's reach itself).
-            const level = strictestLevel([judgedLevel(ctx), node?.registry.get(ctx.computer)?.level].filter((l): l is Level => l !== undefined));
+            const level = strictestLevel([judgedLevel(ctx), botLevel(node?.registry.get(ctx.computer)?.level)].filter((l): l is Level => l !== undefined));
             return { as: ctx.caller, ...(level === undefined ? {} : { level }) };
           },
         });
@@ -7277,7 +7287,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         })(),
         ...(mountWired === undefined ? {} : { mountWrites: mountWired.writes }),
         canUseTool: (ctx, origin) => {
-          const own = check ? check(ctx, origin) : refuseUntilApprovals;
+          const own = checkBot ? checkBot(ctx, origin) : refuseUntilApprovals;
           return side()?.questions.canUseTool(ctx.sessionId, own) ?? own;
         },
         // What the conversation saw, for a fetch of an address already seen (the user's messages and the web search's
@@ -7307,7 +7317,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           ...baseTools(ctx, origin),
           ...setupTools(ctx, () => origin() ?? "bot", started),
           // Where the runtime names the place the sandbox stopped a command at (macOS), MOSS asks for it itself (`stoppedWrites`) and no bot has the tool.
-          ...(accessDeps === undefined || hostOs() === "macos" ? [] : [requestAccessTool(accessDeps, ctx, origin)]),
+          ...(accessDeps === undefined || hostOs() === "macos" || openSession(ctx) ? [] : [requestAccessTool(accessDeps, ctx, origin)]),
           ...winShellTools(ctx),
           ...((servers) => (withResources(mcp, servers()).length === 0 ? [] : [{
             name: RESOURCES_NAME, description: RESOURCES_DESCRIPTION, inputSchema: RESOURCES_SCHEMA as unknown as Record<string, unknown>, readOnly: true,
@@ -7407,7 +7417,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             },
             // What a cp or mv through the tree reads or writes on THIS disk (lane XC's C): judged as the session's own Read or
             // Write of each path, by the same check with the same options, its one card from this broker.
-            ...(broker === undefined ? {} : { judgeHere: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => botPathsJudge(broker, checkOpts)(ctx, origin, signal) }),
+            ...(broker === undefined ? {} : { judgeHere: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => botPathsJudge(broker, botCheckOpts)(ctx, origin, signal) }),
             remoteFloor: (tool: string, input: unknown, cwd?: string) => {
               const i = input as { file_path?: unknown; notebook_path?: unknown } | null;
               const given = tool === "NotebookEdit" ? i?.notebook_path : tool === "Write" || tool === "Edit" ? i?.file_path : undefined;

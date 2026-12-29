@@ -24,7 +24,7 @@ import { z } from "zod";
 import { ContractError } from "../contracts/common";
 import { blocking, during } from "../loop-watch";
 import type { RecordFrom, RecordSource } from "../sync/record-stream";
-import { gatherSettings, readSettingsState, settingsEntries, checkValue, plainText, pluginOfChoiceList, type OwnSetting, type SettingsParts, type SettingsSources } from "./entries";
+import { botLevelSetting, gatherSettings, readSettingsState, settingsEntries, checkValue, plainText, pluginOfChoiceList, type OwnSetting, type SettingsParts, type SettingsSources } from "./entries";
 import { changeFor, refusalOf, type EntryClass, type SettingsCaller } from "./who";
 
 /** One environment as the list knows it: from the device list and the environments' registry. */
@@ -96,6 +96,9 @@ export function recordEntries(text: string): SettingsRecordEntry[] {
 export function entryFor(e: SettingsRecordEntry, caller: SettingsCaller, asOf: number): SettingsEntry {
   const { rule, ...rest } = e;
   const change: SettingChange = changeFor(toRule(rule), caller);
+  if (e.id === "computer.level" && (e.choices?.length !== 2 || (e.value !== "automatic" && e.value !== "ask-risky"))) {
+    return { ...rest, ...botLevelSetting(e.value), change, asOf };
+  }
   return { ...rest, change, asOf };
 }
 
@@ -280,6 +283,7 @@ export class SettingsList {
 
   /** One change, for this caller, on the environment that owns the setting. */
   async set(caller: SettingsCaller, p: { computer: string; id: string; value: SettingValue; confirmed?: boolean; byBot?: boolean; secretOnly?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
+    if (p.id === "computer.level" && p.value !== "ask-risky" && p.value !== "automatic") throw new ContractError("invalid", "Choose Ask if risky or Fully automatic.");
     const c = this.#find(p.computer);
     if (c.self) return this.setHere(caller, p);
     this.#reachable(c);
