@@ -280,6 +280,8 @@
 "Ask about this in a side chat" = "Ask about this in a side chat";
 "Ask before every action" = "Ask before every action";
 "Ask before every tool" = "Ask before every tool";
+"New coding sessions start at" = "New coding sessions start at";
+"Applies to new coding sessions on this environment. Existing sessions keep their own level." = "Applies to new coding sessions on this environment. Existing sessions keep their own level.";
 "Ask if risky" = "Ask if risky";
 "The previous level is no longer available for bots. They now use Ask if risky." = "The previous level is no longer available for bots. They now use Ask if risky.";
 "Ask before risky actions" = "Ask before risky actions";

@@ -93,8 +93,8 @@ data class SettingsEntry(
         if (id != "computer.level" || kind != "choice") return this
         val risky = SettingValue.Text("ask-risky")
         val automatic = SettingValue.Text("automatic")
-        val old = value != risky && value != automatic
-        return copy(value = if (old) risky else value, help = if (old) previousBotLevel else help,
+        if (value != risky && value != automatic) return this
+        return copy(
             choices = choices?.mapNotNull { choice ->
                 when (choice.value) {
                     risky -> choice.copy(title = "Ask if risky")

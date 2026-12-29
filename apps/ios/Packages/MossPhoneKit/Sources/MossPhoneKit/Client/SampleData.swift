@@ -835,6 +835,14 @@ public enum SampleData {
         SettingChoice(value: .text("automatic"), title: "Fully automatic", confirm: true),
     ]
 
+    public static let codingStartChoices: [SettingChoice] = [
+        SettingChoice(value: .text("read-only"), title: "Read only"),
+        SettingChoice(value: .text("ask"), title: "Ask before every action"),
+        SettingChoice(value: .text("ask-risky"), title: "Ask before risky actions"),
+        SettingChoice(value: .text("accept-edits"), title: "Ask before risky actions, edits allowed", confirm: true),
+        SettingChoice(value: .text("automatic"), title: "Fully automatic", confirm: true),
+    ]
+
     public static let settingsModelChoices: [SettingChoice] = [
         SettingChoice(value: .text("fireworks/kimi-k3"), title: "Kimi K3 · Fireworks"),
         SettingChoice(value: .text("anthropic/claude-sonnet"), title: "Claude Sonnet · Anthropic"),
@@ -949,6 +957,11 @@ public enum SampleData {
                         help: "What bots and agents on this environment may do without asking you.",
                         apps: ["moss", "moss-code"], kind: "choice", choices: settingsLevelChoices,
                         value: .text("automatic"), belongs: .computer, change: .confirm, asOf: studioAt),
+                    SettingsEntry(
+                        id: "coding.startLevel", section: "levels", title: "New coding sessions start at",
+                        help: "Applies to new coding sessions on this environment. Existing sessions keep their own level.",
+                        apps: ["moss-code"], kind: "choice", choices: codingStartChoices,
+                        value: .text("ask-risky"), belongs: .computer, change: .confirm, asOf: studioAt),
                     SettingsEntry(
                         id: "computers.mode", section: "levels", title: "Where agents run",
                         help: "Attached: an agent works on one environment at a time. By folder: each command runs on the environment whose folder it names.",

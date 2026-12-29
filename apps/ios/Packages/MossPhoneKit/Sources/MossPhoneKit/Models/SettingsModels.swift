@@ -115,10 +115,8 @@ public struct SettingsEntry: Identifiable, Hashable, Sendable {
     var forBotSettings: Self {
         guard id == "computer.level", kind == "choice" else { return self }
         var result = self
-        if value != .text("automatic") && value != .text("ask-risky") {
-            result.value = .text("ask-risky")
-            result.help = Self.previousBotLevel
-        }
+        // An older engine still enforces the value it sent. Leave that row intact.
+        guard value == .text("automatic") || value == .text("ask-risky") else { return self }
         result.choices = choices?.compactMap { choice in
             var shown = choice
             switch choice.value {

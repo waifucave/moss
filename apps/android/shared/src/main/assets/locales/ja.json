@@ -210,6 +210,8 @@
   "Ask about this in a side chat": "サイドチャットでこれについて質問",
   "Ask before every action": "操作ごとに確認",
   "Ask before every tool": "ツールごとに確認",
+  "New coding sessions start at": "新しいコーディングセッションの開始レベル",
+  "Applies to new coding sessions on this environment. Existing sessions keep their own level.": "この環境で新しく始めるコーディングセッションに適用されます。既存のセッションのレベルは変わりません。",
   "Ask if risky": "リスクがある場合に確認",
   "The previous level is no longer available for bots. They now use Ask if risky.": "以前の承認レベルはボットでは使えなくなりました。現在は「リスクがある場合に確認」が適用されています。",
   "Ask before risky actions": "リスクのある操作の前に確認",

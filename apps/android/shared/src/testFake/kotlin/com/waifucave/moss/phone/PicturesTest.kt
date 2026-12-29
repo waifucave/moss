@@ -439,6 +439,8 @@ val PICTURES = listOf(
     moss("43-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Notifications"),
     moss("notifications", FakeLaunch.of(Screen.notices), waitFor = "Notifications"),
     moss("notifications-largest", FakeLaunch.of(Screen.notices), fontScale = 2f, waitFor = "Notifications"),
+    host("coding-levels", "tab-levels", code = true),
+    host("coding-levels-largest", "tab-levels", code = true).copy(fontScale = 2f),
     host("bot-levels", "tab-levels"),
     host("bot-levels-largest", "tab-levels").copy(fontScale = 2f),
     moss("settings-largest", FakeLaunch.of(Screen.settings), fontScale = 2f),
@@ -1045,6 +1047,9 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 else if (!picture.show || tag != picture.path.last()) compose.onNodeWithTag(tag).performClick()
             }
             compose.waitForIdle()
+        }
+        if (picture.name.startsWith("code-host-coding-levels")) {
+            compose.onNodeWithText("New coding sessions start at").assertIsDisplayed()
         }
         if (picture.name.startsWith("moss-host-bot-levels")) {
             compose.onNodeWithContentDescription("Approval level: Fully automatic").assertIsDisplayed().performClick()

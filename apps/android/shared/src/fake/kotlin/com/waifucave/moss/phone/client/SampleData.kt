@@ -852,6 +852,19 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
                     asOf = ago(10),
                 ),
                 SettingsEntry(
+                    id = "coding.startLevel", section = "levels", title = "New coding sessions start at",
+                    help = "Applies to new coding sessions on this environment. Existing sessions keep their own level.",
+                    apps = listOf("moss-code"), kind = "choice",
+                    choices = listOf(
+                        SettingChoice(SettingValue.Text("read-only"), "Read only"),
+                        SettingChoice(SettingValue.Text("ask"), "Ask before every action"),
+                        SettingChoice(SettingValue.Text("ask-risky"), "Ask before risky actions"),
+                        SettingChoice(SettingValue.Text("accept-edits"), "Ask before risky actions, edits allowed", confirm = true),
+                        SettingChoice(SettingValue.Text("automatic"), "Fully automatic", confirm = true),
+                    ),
+                    value = SettingValue.Text("ask-risky"), change = SettingChange.confirm, asOf = ago(10),
+                ),
+                SettingsEntry(
                     id = "keys.defaultModel",
                     section = "keys",
                     title = "Default model",
