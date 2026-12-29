@@ -437,7 +437,7 @@ import { mintPanelTab } from "./panel/open-tab";
 import { openRoutineStore } from "./routines/store";
 import { RoutineAuditLog } from "./routines/audit";
 import { makeApply } from "./settings-apply";
-import { SettingsWatcher, watchViaParentDir } from "./settings-watcher";
+import { SETTINGS_POLL_MS, SettingsWatcher, watchViaParentDir, watchWhereItIs } from "./settings-watcher";
 import { advanceAuthorityRevision, authorityRevision } from "./authority-revision";
 import { startRuntimeState, runtimeStateOnline, type DaemonRuntimeState } from "./runtime-state/wiring";
 import { restampStep } from "./runtime-state/recovery";
@@ -976,7 +976,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
    *  unless `MOSS_LOGIN_SHELL_PATH=off` (both test preloads set it). `false`: skipped. An object:
    *  the test seam (a fake runner and/or env to update). */
   loginShellPath?: LoginShellPathDeps | false;
-  /** Test seam: how `settings.json` is watched (default `fs.watch`). A test passes a stream that never fires to
+  /** Test seam: how `settings.json` is watched (default: by its folder). A test passes a stream that never fires to
    *  stand in for one macOS hasn't armed yet, and so proves the watcher's catch-up re-read. */
   settingsWatch?: (path: string, cb: () => void) => { close(): void };
   /** TEST ONLY (WS-21 ordering contract): stands in for the router's `reconcileRootForRecovery` in the boot
@@ -3809,7 +3809,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         await apply(prev, next);
         for (const fn of [...settingsChangeListeners]) fn();
       },
-      ...(opts.settingsWatch ? { watch: opts.settingsWatch } : {}),
+      // By its folder: the engine and most editors save by putting a new file over the name, and a watch on the old one hears nothing more.
+      ...(opts.settingsWatch ? { watch: opts.settingsWatch } : { watch: watchWhereItIs, pollMs: SETTINGS_POLL_MS }),
       log: (msg) => console.error(`settings-watcher: ${msg}`),
     });
     settingsWatcher.start(settings);

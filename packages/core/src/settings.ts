@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULT_HELPERS, MAX_HELPERS } from "./agents/moss-code/helper-limit";
 import { advanceAuthorityRevision } from "./authority-revision";
+import { writeJsonAtomic } from "./sessions/atomic-file";
 import { legacyImportOn } from "./migration/legacy-imports";
 import { z } from "zod";
 import { MODEL_FILES_CHOICES, type ModelFilesChoice } from "./local-model/files-choice";
@@ -1959,6 +1960,14 @@ function renderSettingsIssues(issues: readonly { path: PropertyKey[]; code?: str
     .join(", ");
 }
 
+/** Writes a settings file whole or not at all: beside it first, then over its name, so a full disk or a stop halfway leaves the file as it was.
+ *  A file the person keeps elsewhere and links here is written where it is, with the permissions it has. */
+function writeSettingsFile(path: string, value: unknown): void {
+  let at = path, mode = 0o600;
+  try { at = realpathSync(path); mode = statSync(at).mode & 0o777; } catch { /* not there yet */ }
+  writeJsonAtomic(at, value, { mode });
+}
+
 /** A settings file's text. A leading UTF-8 byte-order mark is dropped: Windows PowerShell 5's `Set-Content -Encoding UTF8`
  *  and Notepad's "UTF-8 with BOM" write one, and `JSON.parse` refuses it. */
 export function readSettingsText(path: string): string {
@@ -2064,7 +2073,7 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
     // like every other write this function makes.
     if (persistMigration) {
       backupPreWs20Once(path, raw);
-      writeFileSync(path, JSON.stringify(migrated, null, 2) + "\n");
+      writeSettingsFile(path, migrated);
     }
     return parsed.data;
   }
@@ -2078,7 +2087,7 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
   // zod v4 z.object() strips unknown keys by default (does NOT throw) — safe to parse migrated.
   // Validated BEFORE writing, same discipline as the v2 branch above.
   const result = Settings.parse(migrated);
-  if (persistMigration) writeFileSync(path, JSON.stringify(migrated, null, 2) + "\n");
+  if (persistMigration) writeSettingsFile(path, migrated);
   return result;
 }
 
@@ -2191,7 +2200,7 @@ export function writeStoredSettings(path: string, merged: Record<string, unknown
   // Validate again after merging, before any write.
   const mergedParsed = storedSettings(typeof merged.schemaVersion === "number" && Number.isSafeInteger(merged.schemaVersion) && merged.schemaVersion > 3 ? { ...merged, schemaVersion: 3 } : merged);
   if (!mergedParsed.success) throw readableSettingsParseError(path, mergedParsed.error, "write refused after merging with the on-disk file");
-  writeFileSync(path, JSON.stringify(merged, null, 2) + "\n");
+  writeSettingsFile(path, merged);
   advanceAuthorityRevision(path);
 }
 
@@ -3489,6 +3498,6 @@ export function addLocalDir(projectDir: string, dir: string): void {
   obj.permissions ??= {};
   obj.permissions.additionalDirectories ??= [];
   if (!obj.permissions.additionalDirectories.includes(dir)) obj.permissions.additionalDirectories.push(dir);
-  writeFileSync(path, JSON.stringify(obj, null, 2) + "\n");
+  writeSettingsFile(path, obj);
   ensureGlobalGitignore(MOSS_PERSONAL_IGNORES);
 }

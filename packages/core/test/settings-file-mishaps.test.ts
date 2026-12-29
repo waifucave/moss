@@ -1,11 +1,13 @@
 // The settings file as a person can leave it: empty, half written, one wrong value in it, removed. The engine starts, says what is wrong
 // with it, and never makes it worse.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, lstatSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FileSecretStore } from "../src/auth/secret-store";
 import { startDaemon, type RunningDaemon } from "../src/daemon";
+import { addLocalDir, loadSettings, saveSettings } from "../src/settings";
+import { SettingsWatcher, watchWhereItIs } from "../src/settings-watcher";
 
 setDefaultTimeout(60_000);
 
@@ -26,4 +28,52 @@ describe("an engine starts on a settings file that can't be read", () => {
       expect(readFileSync(file, "utf8")).toBe(text);
     });
   }
+});
+
+describe("a change is written whole or not at all", () => {
+  const GOOD = '{"schemaVersion":3,"talks":{"enabled":true}}';
+
+  test("the file from before is never cut or half written: it stays whole under another name of it, and nothing else is left in the folder", () => {
+    const { dir, file } = home(GOOD);
+    linkSync(file, join(dir, "before"));
+    saveSettings(file, { ...loadSettings(file), smallWindow: false });
+    expect(readFileSync(join(dir, "before"), "utf8")).toBe(GOOD);
+    expect(loadSettings(file)).toMatchObject({ talks: { enabled: true }, smallWindow: false });
+    expect(readdirSync(dir).sort()).toEqual(["before", "settings.json"]);
+  });
+
+  test("a project's own settings file too", () => {
+    const { dir } = home();
+    addLocalDir(dir, "/one");
+    const file = join(dir, ".moss", "settings.local.json"), was = readFileSync(file, "utf8");
+    linkSync(file, join(dir, "before"));
+    addLocalDir(dir, "/two");
+    expect(readFileSync(join(dir, "before"), "utf8")).toBe(was);
+    expect(JSON.parse(readFileSync(file, "utf8")).permissions.additionalDirectories).toEqual(["/one", "/two"]);
+  });
+
+  test.skipIf(process.platform === "win32")("a file kept elsewhere and linked here stays a link, and its permissions stay", () => {
+    const kept = home(GOOD), { file } = home();
+    chmodSync(kept.file, 0o640);
+    symlinkSync(kept.file, file);
+    saveSettings(file, { ...loadSettings(file), smallWindow: false });
+    expect(lstatSync(file).isSymbolicLink()).toBe(true);
+    expect(loadSettings(kept.file).smallWindow).toBe(false);
+    expect(statSync(kept.file).mode & 0o777).toBe(0o640);
+  });
+
+  test("an edit by hand is heard after a file was put over the name, without waiting for the look by the clock", async () => {
+    const { file } = home(GOOD);
+    let heard: unknown;
+    const watcher = new SettingsWatcher({ path: file, load: (p) => loadSettings(p), apply: (_was, now) => { heard = now.smallWindow; }, watch: watchWhereItIs, debounceMs: 5, pollMs: 0 });
+    const until = async (v: boolean) => { for (let i = 0; i < 400 && heard !== v; i++) await Bun.sleep(10); expect(heard).toBe(v); };
+    watcher.start(loadSettings(file));
+    try {
+      writeFileSync(`${file}.new`, '{"schemaVersion":3,"smallWindow":false}');
+      renameSync(`${file}.new`, file);
+      await until(false);
+      writeFileSync(file, '{"schemaVersion":3,"smallWindow":true}');
+      await until(true);
+    } finally { watcher.stop(); }
+  });
 });

@@ -236,6 +236,13 @@ export function namesWatchedFile(filename: string | Buffer | null | undefined, n
   return f === name || f.startsWith(`${name}.`) || f.startsWith(`${name}~`);
 }
 
+/** The same for a file the person may keep elsewhere and link here: the folder it is really in is the one watched. */
+export function watchWhereItIs(path: string, cb: () => void): { close(): void } {
+  let at = path;
+  try { at = fs.realpathSync(path); } catch { /* not there yet */ }
+  return watchViaParentDir(at, cb);
+}
+
 /**
  * WS-21: a `watch` seam for a file that may not exist yet and is replaced by atomic rename (both are
  * true of `sdk/settings.json` and `sdk/.moss.json`): watch its PARENT directory and fire on events
