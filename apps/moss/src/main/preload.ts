@@ -213,9 +213,16 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
       input: (tab, events) => ipcRenderer.send("moss:take-input", { tab, events }),
       giveBack: (tab) => ipcRenderer.invoke("moss:take-give-back", { tab }),
     },
+    work: {
+      works: () => ipcRenderer.invoke("moss:work-list", {}),
+      picture: (who, computer, after) => ipcRenderer.invoke("moss:work-picture", { who, computer, after }),
+      changed: (fn) => listen("moss:work-changed", fn),
+      take: (who, computer, stream) => ipcRenderer.invoke("moss:work-take", { who, computer, stream }),
+      giveBack: (who, computer) => ipcRenderer.invoke("moss:work-give-back", { who, computer }),
+    },
     remoteScreen: {
       environments: () => ipcRenderer.invoke("moss:screen-environments", {}),
-      watch: (computer, display) => ipcRenderer.invoke("moss:screen-watch", { computer, display }),
+      watch: (computer, display, main) => ipcRenderer.invoke("moss:screen-watch", { computer, display, main }),
       write: (session, bytes) => ipcRenderer.invoke("moss:screen-write", { session, bytes }),
       consumed: (session, bytes) => ipcRenderer.send("moss:screen-consumed", { session, bytes }),
       stop: (session) => ipcRenderer.invoke("moss:screen-stop", { session }),

@@ -1425,6 +1425,12 @@ function wireBridge(): void {
     if (tab === undefined || !personPressed(w, "giving a tab back")) return false;
     return takeOver.giveBack(tab);
   });
+  // A bot at a computer: the card in its chat and its Screen page. Taking its screen over goes through a watch, which only the person's own press began (below).
+  const worker = (v: unknown): { bot: string } | undefined => { const bot = str((v as { bot?: unknown } | undefined)?.bot, 64); return bot === undefined ? undefined : { bot }; };
+  handle("moss:work-list", () => engine.work.works());
+  handle("moss:work-picture", (_w, a) => { const who = worker(a.who), computer = str(a.computer, 200); return who === undefined || computer === undefined ? undefined : engine.work.picture(who, computer, typeof a.after === "number" ? a.after : 0); });
+  handle("moss:work-take", (_w, a) => { const who = worker(a.who), computer = str(a.computer, 200), stream = str(a.stream, 128); return who === undefined || computer === undefined || stream === undefined ? false : engine.work.take(who, computer, stream); });
+  handle("moss:work-give-back", (_w, a) => { const who = worker(a.who), computer = str(a.computer, 200); return who === undefined || computer === undefined ? false : engine.work.giveBack(who, computer); });
   // Another computer's screen (remote-screen.ts): the person's own press on "Watch" starts it, the engine's window door carries it.
   handle("moss:screen-environments", () => remoteScreens.environments());
   handle("moss:screen-watch", (w, a) => {
@@ -1432,7 +1438,7 @@ function wireBridge(): void {
     const display = typeof a.display === "number" && Number.isInteger(a.display) && a.display >= 0 ? a.display : undefined;
     if (computer === undefined || (display === undefined && a.display !== undefined)) return { ok: false, why: windowText("moss.bots.engine.noDisplay") };
     if (!personPressed(w, "watching another environment's screen")) return { ok: false, why: windowText("moss.bots.engine.screenPress") };
-    return remoteScreens.watch(computer, display);
+    return remoteScreens.watch(computer, display, ...(a.main === true ? [true] as const : []));
   });
   on("moss:screen-consumed", (_w, a) => { const s = str(a.session, 128); if (s !== undefined && typeof a.bytes === "number") remoteScreens.consumed(s, a.bytes); });
   handle("moss:screen-write", (_w, a) => { const s = str(a.session, 128); return s !== undefined && a.bytes instanceof Uint8Array ? remoteScreens.write(s, a.bytes) : undefined; });
@@ -1847,6 +1853,7 @@ function wireBridge(): void {
     void ownChange.notify({ id, ...(notice !== undefined ? { notice } : {}) });
   });
   engine.onPictureFrame((f) => mainWindow?.webContents.send("moss:picture-frame", f));
+  engine.work.changed((e) => { if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send("moss:work-changed", e); });
 }
 
 // -------------------------------------------------------------------------------------------------

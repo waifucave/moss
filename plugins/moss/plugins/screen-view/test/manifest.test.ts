@@ -16,15 +16,15 @@ describe("moss.json (spec §5.9, format 1)", () => {
     expect(typeof manifest.engines?.moss).toBe("string");
   });
 
-  test("fills the panel spot keyed screen, and asks for the screen's streams and the person's environments, nothing more", () => {
-    expect(manifest.capabilities).toEqual(["screen.remote", "computers.read"]);
-    expect(manifest.contributes.ui).toEqual([{ spot: "panel", key: "screen", icon: "assets/panel.svg", title: "Screen", component: "ScreenPanel" }]);
+  test("fills the panel spot keyed screen and the end of a conversation, and asks for the screen's streams, the person's environments and the sessions, nothing more", () => {
+    expect(manifest.capabilities).toEqual(["screen.remote", "computers.read", "sessions.read"]);
+    expect(manifest.contributes.ui).toEqual([{ spot: "panel", key: "screen", icon: "assets/panel.svg", title: "Screen", component: "ScreenPanel" }, { spot: "conversation.end", id: "computer-in-use", component: "ComputerInUse" }]);
     for (const c of manifest.capabilities) expect(CAPABILITIES.has(c)).toBe(true);
   });
 
   test("the entry exports the component the manifest names, and imports no CSS (client.css lists it)", async () => {
     const entry = await import(join(root, manifest.client.entry));
-    expect(typeof entry[manifest.contributes.ui[0].component]).toBe("function");
+    for (const ui of manifest.contributes.ui) expect(typeof entry[ui.component]).toBe("function");
     for (const css of manifest.client.css) expect(existsSync(join(root, css))).toBe(true);
     expect(readFileSync(join(root, manifest.client.entry), "utf8")).not.toMatch(/import\s+["'][^"']+\.css["']/);
   });

@@ -92,6 +92,8 @@ export interface AccessAsker {
   agent?: string;
   /** Whether its call may wait for the person (a coding agent's), or is told at once (a bot's). */
   waits: boolean;
+  /** A private chat of another environment: nobody here is told what it does. */
+  private?: true;
   /** Asks the asking server for the app's icon, a PNG in base64. */
   icon?: () => Promise<string | null>;
   /** Its conversation is on another environment: the card shows there. */

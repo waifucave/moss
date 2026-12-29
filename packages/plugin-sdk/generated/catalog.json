@@ -1940,6 +1940,36 @@
       }
     },
     {
+      "name": "conversation.end",
+      "shape": "list",
+      "declaredBy": "conversation",
+      "botsOffer": false,
+      "needs": [
+        "sessions.read"
+      ],
+      "doc": "The last thing in a conversation, under the line that says the agent works: for what is there only while it works (MOSS's own card of a computer in use). An entry with nothing to say draws nothing. `agent` is the agent's name, as the conversation shows it.",
+      "fields": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "props": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    {
       "name": "file.preview",
       "shape": "keyed",
       "declaredBy": "file-view",

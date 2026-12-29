@@ -1,5 +1,7 @@
 import { saidWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { joinWords } from "./needs-you";
+import { workPort } from "../../../../plugins/moss/plugins/screen-view/client/work/port";
+import type { WorkPort } from "../../../../plugins/moss/plugins/screen-view/client/work/work";
 import { sessionStates, windowText } from "../shared/window-words";
 import { readMadePage } from "../../../desktop/src/main/ui/app-page";
 // MOSS's seam to the engine (spec §3.6 "What the engine gives MOSS as plain data", §6.10): every piece the window shows,
@@ -78,7 +80,7 @@ export function leaseOf(raw: unknown): LeaseNow | undefined {
 }
 
 /** The areas whose events MOSS follows (of `sessions`, the routines' list alone: `routines_changed`). */
-export const MOSS_EVENT_AREAS = ["bots", "sessions", "activity", "approvals", "surfaces", "plugins", "host", "release", "devices", "computers", "app", "browser"] as const;
+export const MOSS_EVENT_AREAS = ["bots", "sessions", "activity", "approvals", "surfaces", "plugins", "host", "release", "devices", "computers", "app", "browser", "screen"] as const;
 
 /** Whether an error is the engine's "not served yet" (a method with no handler). */
 export function notServed(err: unknown): boolean {
@@ -1279,6 +1281,7 @@ export class MossEngine {
         if (Array.isArray(e.list)) { this.atWork = e.list as AtWork[]; this.heardAtWork = true; }
         break;
       case "computers_screen_use_changed": this.screenUse(e); this.heardScreenUse = true; break;
+      case "screen_work_changed": for (const fn of this.workListeners) fn(e as unknown as Parameters<typeof fn>[0]); break;
       case "secret_prompts_changed": void this.refreshPrompts(); break;
       case "pairing_changed":
         this.pairingStep(e);
@@ -1764,6 +1767,13 @@ export class MossEngine {
     }
     return r.pictures.map((p) => ({ id: p.id, publisher: p.publisher, ...(names.has(p.publisher) ? { publisherName: names.get(p.publisher)! } : {}), ...(p.tool !== undefined ? { tool: p.tool } : {}), width: p.width, height: p.height, screen: p.screen }));
   }
+
+  /** Who uses a computer now, for the card in the chat and the Screen page (the screen-view plugin's `WorkPort`, the window's half of it). */
+  private readonly workListeners = new Set<Parameters<WorkPort["changed"]>[0]>();
+  readonly work: WorkPort = workPort({
+    call: (method, params) => this.client === undefined ? Promise.reject(new Error("MOSS's engine isn't running")) : this.client.request(method, params, 10_000),
+    on: (_event, fn) => { const hear = fn as unknown as Parameters<WorkPort["changed"]>[0]; this.workListeners.add(hear); return () => this.workListeners.delete(hear); },
+  });
 
   async openPicture(id: string): Promise<boolean> {
     const request = {}, client = this.client;

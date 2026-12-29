@@ -6,6 +6,7 @@ import type { ActivityState, AtWork, BotFace, ChatReach, ToolAvailability } from
 import type { AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
 import { modelEnds } from "@waifucave/moss-plugin-sdk/session-words";
 import type { RemoteScreenPort } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import type { WorkPort } from "../../../../plugins/moss/plugins/screen-view/client/work/work";
 import type { TabTakeOver } from "./take-over";
 
 /** A face's pinned traits (§6.9, lane BT's record): shape, colour, eyes and temper, each optional, the rest from the name. */
@@ -828,6 +829,8 @@ export interface MossBridge {
   takeOver?: TabTakeOver;
   /** Watching and driving another of the person's computers from the side panel. Absent: the panel offers no remote screen. */
   remoteScreen?: RemoteScreenPort;
+  /** Who uses a computer now: the card in a bot's chat and its Screen page. */
+  work?: WorkPort;
   models(): Promise<ModelRow[] | { waiting: true }>;
   /** The setup guide: the home's setup as the engine has it now, the model providers to add, a provider's terms opened in
    *  the person's browser by main, the default model picked, and the guide skipped (the engine's, for both apps). */
@@ -967,6 +970,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   pictureInput: "none",
   takeOver: "none",
   remoteScreen: "none",
+  work: "none",
   models: "none",
   setup: "none",
   setupProviders: "none",

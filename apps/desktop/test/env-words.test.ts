@@ -42,6 +42,9 @@ describe("MOSS Code says environment, not computer", () => {
   });
 });
 
+// The card of a bot or a session at a computer says "your computer" on that computer itself (the owner's words for it, 2026-12-29). These sentences alone, and only so.
+const YOUR_COMPUTER = new Set(["here", "youHere", "byHere", "otherHere"].map((k) => `moss.screen-view.work.${k}`));
+
 test("every built-in plugin's English labels and sentences say environment", () => {
   const root = join(import.meta.dir, "../../../plugins/moss/plugins");
   const found: string[] = [];
@@ -49,7 +52,7 @@ test("every built-in plugin's English labels and sentences say environment", () 
     const { strings } = JSON.parse(readFileSync(join(root, file), "utf8"));
     for (const [key, value] of Object.entries(strings)) {
       if (typeof value !== "string") continue;
-      const words = value.replace(/\{[\w.]+\}/g, "").replace(/\bcomputer[- ]use\b/gi, "");
+      const words = value.replace(/\{[\w.]+\}/g, "").replace(/\bcomputer[- ]use\b/gi, "").replace(YOUR_COMPUTER.has(key) ? /\byour computer$/ : /$^/, "");
       if (/\bcomputers?\b/i.test(words)) found.push(file + " " + key);
     }
   }
