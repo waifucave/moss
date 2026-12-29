@@ -291,6 +291,21 @@ describe("MOSS's window", () => {
     again.unmount();
   });
 
+  test("Escape leaves the side panel open over a half written routine, and closes it once nothing is typed", async () => {
+    const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
+    const wait = async (fn: () => void) => act(async () => { fn(); await new Promise((res) => setTimeout(res, 30)); });
+    await wait(() => fireEvent.click(r.container.querySelector('.side__rail button[aria-label="Routines"]')!));
+    await wait(() => fireEvent.click(r.container.querySelector(".side [data-routine-new]")!));
+    const what = () => r.container.querySelector<HTMLTextAreaElement>(".side [data-routine-instructions]");
+    await wait(() => fireEvent.change(what()!, { target: { value: "Tell me what came in overnight." } }));
+    await wait(() => fireEvent.keyDown(what()!, { key: "Escape" }));
+    expect([what()?.value, r.container.querySelector(".window")!.getAttribute("data-side")]).toEqual(["Tell me what came in overnight.", "wide"]);
+    await wait(() => fireEvent.change(what()!, { target: { value: "" } }));
+    await wait(() => fireEvent.keyDown(what()!, { key: "Escape" }));
+    expect(r.container.querySelector(".window")!.getAttribute("data-side")).toBeNull();
+    r.unmount();
+  });
+
   test("a routine written while the bot panel is open is listed in the side panel after the panel closes", async () => {
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
     const bridgeNow = (window as unknown as { moss: MossBridge }).moss;

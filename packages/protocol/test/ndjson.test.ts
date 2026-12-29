@@ -45,6 +45,15 @@ describe("NDJSON framing", () => {
     expect(d.push(new TextEncoder().encode('{"a":1}\n\n{"b":2}\n'))).toEqual(['{"a":1}', '{"b":2}']);
   });
 
+  test("a blank line that ends in CRLF is skipped, whole or in two chunks", () => {
+    const bytes = (t: string) => new TextEncoder().encode(t);
+    const d = new LineDecoder();
+    expect(d.push(bytes('{"a":1}\r\n\r\n{"b":2}\r\n')).map((l) => JSON.parse(l))).toEqual([{ a: 1 }, { b: 2 }]);
+    expect(d.push(bytes("\r"))).toEqual([]);
+    expect(d.push(bytes("\n"))).toEqual([]);
+    expect(d.push(bytes("1\n"))).toEqual(["1"]);
+  });
+
   test("decoder is reset (not poisoned) after oversized-line throw", () => {
     const d = new LineDecoder(8);
     expect(() => d.push(new TextEncoder().encode("x".repeat(20)))).toThrow(/line too long/);

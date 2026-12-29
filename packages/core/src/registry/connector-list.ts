@@ -31,6 +31,9 @@ const everyday = (id: string, name: string, address: string, about: string, docs
 const building = (id: string, name: string, address: string, about: string, docs: string, limit?: string, more: Pick<Entry, "registers" | "heldBack" | "finds"> = {}): Entry =>
   ({ ...signIn(id, name, address, about, docs, limit === undefined ? {} : { limit }), read: "2026-12-25", ...more });
 
+/** An entry whose maker's page, and whose server, were read again, and what stood here changed with it. */
+const again = (e: Entry): Entry => ({ ...e, read: "2026-12-29" });
+
 export const CONNECTORS: readonly Entry[] = [
   signIn("notion", "Notion", "https://mcp.notion.com/mcp", "Reads and changes the pages of your Notion workspace.", "https://developers.notion.com/docs/get-started-with-mcp"),
   signIn("linear", "Linear", "https://mcp.linear.app/mcp", "Finds, writes and updates your Linear issues, projects and comments.", "https://linear.app/docs/mcp", { finds: "issues issue" }),
@@ -39,7 +42,7 @@ export const CONNECTORS: readonly Entry[] = [
   signIn("sentry", "Sentry", "https://mcp.sentry.dev/mcp", "Looks up the errors of your apps in Sentry and helps you sort them.", "https://mcp.sentry.dev/"),
   signIn("intercom", "Intercom", "https://mcp.intercom.com/mcp", "Reads and answers your customers' conversations, contacts and help articles in Intercom.", "https://developers.intercom.com/docs/guides/mcp",
     { limit: "For workspaces hosted in the US. One hosted in the EU has another address." }),
-  signIn("vercel", "Vercel", "https://mcp.vercel.com", "Shows your Vercel projects, their deployments and logs.", "https://vercel.com/docs/mcp/vercel-mcp", { finds: "hosting deploy deployments" }),
+  again(signIn("vercel", "Vercel", "https://mcp.vercel.com", "Shows your Vercel projects, their deployments and logs.", "https://vercel.com/docs/agent-resources/vercel-mcp", { finds: "hosting deploy deployments" })),
   signIn("cloudflare", "Cloudflare", "https://mcp.cloudflare.com/mcp", "Looks after what you run on Cloudflare and searches its documentation.",
     "https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/"),
   signIn("supabase", "Supabase", "https://mcp.supabase.com/mcp", "Queries and manages your Supabase projects and their databases.", "https://supabase.com/docs/guides/getting-started/mcp"),
@@ -50,8 +53,8 @@ export const CONNECTORS: readonly Entry[] = [
     { limit: "An administrator of your monday.com account may have to allow it first.", finds: "boards board" }),
   signIn("webflow", "Webflow", "https://mcp.webflow.com/mcp", "Works on the sites in your Webflow account.", "https://developers.webflow.com/mcp/reference/getting-started",
     { limit: "A workspace hosted in the EU has another address." }),
-  signIn("gitlab", "GitLab", "https://gitlab.com/api/v4/mcp", "Works with your projects, issues and merge requests on GitLab.com.", "https://docs.gitlab.com/user/gitlab_duo/model_context_protocol/mcp_server/",
-    { limit: "An owner of your group on GitLab has to allow it first.", finds: "issues merge requests" }),
+  again(signIn("gitlab", "GitLab", "https://gitlab.com/api/v4/mcp", "Works with your projects, issues and merge requests on GitLab.com.", "https://docs.gitlab.com/user/gitlab_duo/model_context_protocol/mcp_server/",
+    { limit: "You need to be in a group on GitLab that allows it. Groups do, unless an owner turned it off.", finds: "issues merge requests" })),
   signIn("neon", "Neon", "https://mcp.neon.tech/mcp", "Manages your Neon databases and runs queries in them.", "https://neon.com/docs/ai/neon-mcp-server"),
   signIn("clickup", "ClickUp", "https://mcp.clickup.com/mcp", "Finds, adds and updates tasks and documents in ClickUp.", "https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server", { finds: "tasks" }),
   everyday("fastmail", "Fastmail", "https://api.fastmail.com/mcp", "Finds, reads and writes your mail in Fastmail, with its calendars and contacts.", "https://www.fastmail.com/help/articles/15869557281295", undefined, { finds: "mail email e-mail calendar inbox" }),
@@ -75,8 +78,10 @@ export const CONNECTORS: readonly Entry[] = [
     { finds: "payments payment invoices refunds", heldBack: "The address PayPal's page names answers \"not found\"; this one works, but only PayPal's sign-in service names it, no page of PayPal's." }),
   building("revenuecat", "RevenueCat", "https://mcp.revenuecat.ai/mcp", "Looks up your app's subscriptions, purchases and customers in RevenueCat, and changes its products and offers.", "https://www.revenuecat.com/docs/tools/mcp/setup",
     "What it changes reaches the people who pay for your app.", { finds: "in-app purchases subscriptions paywall" }),
-  building("aws", "AWS", "https://aws-mcp.us-east-1.api.aws/mcp", "Looks after your servers, S3 storage and everything else you run on Amazon Web Services.",
-    "https://docs.aws.amazon.com/agent-toolkit/latest/userguide/getting-started-aws-mcp-server.html", "What it starts there costs money. Your AWS user first needs the policy AWSMCPSignInOAuthAccessPolicy.", { finds: "amazon s3 ec2 lambda dynamodb cloudfront bucket" }),
+  // `?oauth=initialize` is the maker's for an app that signs in when the server asks at the first answer: without it this server greets and
+  // lists for anybody and asks only at a call, and "Connect" opened no sign-in.
+  again(building("aws", "AWS", "https://aws-mcp.us-east-1.api.aws/mcp?oauth=initialize", "Looks after your servers, S3 storage and everything else you run on Amazon Web Services.",
+    "https://docs.aws.amazon.com/agent-toolkit/latest/userguide/getting-started-aws-mcp-server.html", "What it starts there costs money. Your AWS user first needs the policy AWSMCPSignInOAuthAccessPolicy.", { finds: "amazon s3 ec2 lambda dynamodb cloudfront bucket" })),
   building("runpod", "Runpod", "https://mcp.runpod.io/", "Starts, stops and looks after your GPU machines on Runpod.", "https://docs.runpod.io/get-started/mcp-servers", "A machine it starts costs money until it is stopped.", { finds: "gpu gpus pod pods" }),
   building("railway", "Railway", "https://mcp.railway.com", "Deploys and looks after your apps and databases on Railway.", "https://docs.railway.com/ai/mcp-server", "What it starts there costs money, and what it deploys is live.", { finds: "hosting deploy" }),
   building("netlify", "Netlify", "https://mcp.netlify.com/mcp", "Deploys and looks after your websites on Netlify.", "https://docs.netlify.com/build/build-with-ai/agent-setup-guides/agent-setup-overview/", "A site it publishes is on the web for everyone.", { finds: "hosting deploy website" }),
@@ -90,12 +95,13 @@ export const CONNECTORS: readonly Entry[] = [
     "Building there can cost money, and an app it publishes is on the web for everyone.", { finds: "app builder coding" }),
   building("higgsfield", "Higgsfield", "https://mcp.higgsfield.ai/mcp", "Makes pictures, videos and sound with Higgsfield.", "https://higgsfield.ai/creator-hub/help-center/integrations/how-do-i-connect-higgsfield-to-ai-agent",
     "It needs a paid Higgsfield plan, and everything it makes uses your credits.", { finds: "image images video videos pictures" }),
-  building("elevenlabs", "ElevenLabs", "https://api.elevenlabs.io/v1/mcp", "Makes speech, music, sound effects and pictures with ElevenLabs, and looks after your voice agents there.", "https://elevenlabs.io/docs/eleven-api/resources/mcp-server",
-    "Everything it makes uses your ElevenLabs credits.", { finds: "voice voices speech tts music" }),
+  again(building("elevenlabs", "ElevenLabs", "https://api.elevenlabs.io/v1/mcp", "Makes speech, music, sound effects and pictures with ElevenLabs, and looks after your voice agents there.", "https://elevenlabs.io/docs/eleven-api/resources/mcp-server",
+    "Everything it makes uses your ElevenLabs credits. An account kept in the EU, India or Singapore has another address.", { finds: "voice voices speech tts music" })),
   building("tripo", "Tripo", "https://msapi.tripo3d.ai/mcp", "Makes 3D models from text or pictures in your Tripo Studio account, and remeshes, textures, rigs and animates them.", "https://github.com/Tripo-Developer/Tripo-Studio-MCP/blob/main/INSTALL.md",
     "Everything it makes uses your Tripo Studio credits. It works with a personal account, not yet with a team's.", { finds: "3d model models mesh rig" }),
-  building("replicate", "Replicate", "https://mcp.replicate.com", "Runs AI models for pictures, video, sound and text on Replicate.", "https://replicate.com/docs/reference/mcp",
-    "Each run costs money. Its sign-in page asks for a token you make at Replicate.", { finds: "image images video models" }),
+  again(building("replicate", "Replicate", "https://mcp.replicate.com/sse", "Runs AI models for pictures, video, sound and text on Replicate.", "https://mcp.replicate.com/",
+    "Each run costs money. Its sign-in page asks for a token you make at Replicate.",
+    { finds: "image images video models", heldBack: "Replicate's page names only an older kind of connection (/sse), which MOSS doesn't speak; the address without it answers \"not found\"." })),
   building("resend", "Resend", "https://mcp.resend.com/mcp", "Sends email from your own domain with Resend, and looks up what was sent.", "https://resend.com/docs/mcp-server", "It can write to real people in your name.", { finds: "email newsletter" }),
   building("posthog", "PostHog", "https://mcp.posthog.com/mcp", "Reads your product's analytics, recordings and errors in PostHog, and changes its feature flags and surveys.", "https://posthog.com/docs/model-context-protocol",
     "A few of its tools use AI that PostHog bills.", { finds: "analytics funnels session replay" }),
@@ -168,7 +174,7 @@ const BY_BROWSER: readonly { name: string; words: readonly string[] }[] = [
   { name: "WhatsApp", words: ["whatsapp"] }, { name: "Telegram", words: ["telegram"] }, { name: "Discord", words: ["discord"] }, { name: "Spotify", words: ["spotify"] },
   { name: "Outlook", words: ["outlook", "hotmail"] }, { name: "Gmail", words: ["gmail"] }, { name: "Google", words: ["google"] }, { name: "Slack", words: ["slack"] }, { name: "iMessage", words: ["imessage"] },
   { name: "Unsplash", words: ["unsplash", "stock photo", "stock photos"] }, { name: "Instagram", words: ["instagram"] }, { name: "Facebook", words: ["facebook"] }, { name: "Figma", words: ["figma"] },
-  { name: "Shopify", words: ["shopify"] }, { name: "PayPal", words: ["paypal"] }, { name: "Asana", words: ["asana"] }, { name: "HubSpot", words: ["hubspot"] }, { name: "Box", words: ["box", "box.com"] }, { name: "Zoom", words: ["zoom"] },
+  { name: "Shopify", words: ["shopify"] }, { name: "PayPal", words: ["paypal"] }, { name: "Replicate", words: ["replicate"] }, { name: "Asana", words: ["asana"] }, { name: "HubSpot", words: ["hubspot"] }, { name: "Box", words: ["box", "box.com"] }, { name: "Zoom", words: ["zoom"] },
 ];
 /** One written as two words needs both. */
 export const byBrowser = (words: readonly string[]): string[] => BY_BROWSER.filter((b) => b.words.some((w) => w.split(" ").every((x) => words.includes(x)))).map((b) => b.name);

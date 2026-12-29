@@ -37,6 +37,10 @@ fn a_changed_trigger_has_the_time_its_plugin_takes_to_look() {
     assert_eq!(engine::patience_ms("routine.edit", &trigger, 0), 0);
     assert_eq!(engine::patience_ms("routine.edit", &edit(json!({ "name": "Anna" })), 30_000), 30_000);
     assert_eq!(engine::patience_ms("routine.get", &trigger, 30_000), 30_000);
+    // A save may wait for the person's answer to a card.
+    assert_eq!(engine::patience_ms("session.saveFile", &json!({ "id": "s_1", "path": "a.txt", "data": "" }), 30_000), 630_000);
+    assert_eq!(engine::patience_ms("session.saveFile", &json!({}), 0), 0);
+    assert_eq!(engine::patience_ms("session.files", &json!({}), 30_000), 30_000);
     // One that is made has it too; one that a time starts asks nobody.
     let made = json!({ "bot": "alpha", "name": "Mail", "instructions": "Tell me.", "trigger": { "type": "gmail", "fields": {} } });
     assert_eq!(engine::patience_ms("routine.create", &made, 30_000), 130_000);

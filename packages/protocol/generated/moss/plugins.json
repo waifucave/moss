@@ -2370,9 +2370,9 @@
                     },
                     "id": {
                       "type": "string",
-                      "minLength": 7,
                       "maxLength": 600,
-                      "pattern": "^(named|plugin):\\S+$"
+                      "pattern": "^(named|plugin):\\S+$",
+                      "minLength": 7
                     }
                   },
                   "required": [
@@ -2647,9 +2647,9 @@
         "properties": {
           "id": {
             "type": "string",
-            "minLength": 7,
             "maxLength": 600,
-            "pattern": "^(named|plugin):\\S+$"
+            "pattern": "^(named|plugin):\\S+$",
+            "minLength": 7
           }
         },
         "required": [
@@ -7502,9 +7502,9 @@
                   },
                   "id": {
                     "type": "string",
-                    "minLength": 7,
                     "maxLength": 600,
-                    "pattern": "^(named|plugin):\\S+$"
+                    "pattern": "^(named|plugin):\\S+$",
+                    "minLength": 7
                   }
                 },
                 "required": [
