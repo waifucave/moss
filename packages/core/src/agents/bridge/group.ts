@@ -225,9 +225,9 @@ export class HarnessGroup {
       await mkdir(this.#o.spillDir, { recursive: true });
       await writeFile(file, t, { mode: 0o600 });
     } catch {
-      return `${t.slice(0, OUTPUT_LIMIT)}\n… (cut at ${OUTPUT_LIMIT} of ${t.length} characters; the rest couldn't be saved)`;
+      return `${t.slice(0, OUTPUT_LIMIT)}\n(cut at ${OUTPUT_LIMIT} of ${t.length} characters; the rest couldn't be saved)`;
     }
-    return `${t.slice(0, OUTPUT_LIMIT)}\n… (cut at ${OUTPUT_LIMIT} of ${t.length} characters; the whole output is saved at ${file})`;
+    return `${t.slice(0, OUTPUT_LIMIT)}\n(cut at ${OUTPUT_LIMIT} of ${t.length} characters; the whole output is saved at ${file})`;
   }
 
   async #run(tool: string, input: Record<string, unknown>, ctx: { callId: string; signal: AbortSignal }): Promise<GroupResult> {

@@ -8,6 +8,7 @@
 // * **Suggestions** are made once, where the folder is, when a project begins; a try that failed is made again only at the engine's next
 //   start, and none once the person has said something.
 import { missing, type TellsMissing } from "../sessions/missing";
+import { toolPreview } from "../tool-preview";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -28,7 +29,7 @@ const LATE = Symbol("late");
 /** How long a project's main conversation is waited for that its environment hasn't listed here yet. */
 const LISTED_MS = 10_000;
 /** Words of another place, on one line. */
-const oneLine = (text: string, max: number): string => { const t = text.replace(/\s+/g, " ").trim(); return t.length > max ? t.slice(0, max).replace(/[\uD800-\uDBFF]$/, "") : t; };
+const oneLine = (text: string, max: number): string => { const t = text.replace(/\s+/g, " ").trim(); return toolPreview(t, max); };
 const Made = z.record(z.string(), z.object({ at: z.number(), items: z.array(ProjectSuggestion) }));
 
 type Host = Pick<DurableSessionHost, "projects" | "icons" | "list" | "get" | "history" | "watch" | "keptHere" | "length" | "finishProject" | "setProject" | "deliver"> & TellsMissing;

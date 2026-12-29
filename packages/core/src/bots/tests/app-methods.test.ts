@@ -107,7 +107,7 @@ describe("session.answer: a bot's AskUserQuestion is an open card, not a wait", 
     await answer({ id: "b_alpha", callId: "call_2", answers: { [long]: "ok" } }, { caller: theUser } as never);
     const text = userInputs(b).at(-1)!;
     expect(text.length).toBeLessThan(700);
-    expect(text).toContain("…");
+    expect(text).toMatch(/\[\d+ characters omitted\]/);
     await b.shutdown();
   });
 

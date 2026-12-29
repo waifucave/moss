@@ -215,7 +215,7 @@ const FORK_NOT_RESUMED = "It isn't resumed: start it again with Fork if it is st
 /** The longest agent's report a bot is handed (`task-notification`); the rest is in the agent's transcript. */
 export const AGENT_REPORT_MAX = 20_000;
 export function agentReportText(text: string): string {
-  return text.length <= AGENT_REPORT_MAX ? text : `${text.slice(0, AGENT_REPORT_MAX)}\n… (${text.length - AGENT_REPORT_MAX} more characters are in the agent's transcript)`;
+  return text.length <= AGENT_REPORT_MAX ? text : `${text.slice(0, AGENT_REPORT_MAX)}\n(${text.length - AGENT_REPORT_MAX} more characters are in the agent's transcript)`;
 }
 
 export const DELIVERED_FROM: ReadonlySet<string> = new Set(["bot", "agent", "session", "task-notification", "task", "routine", "plugin", "note", "notice"]);

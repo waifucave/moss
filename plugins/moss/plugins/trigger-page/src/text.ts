@@ -62,7 +62,14 @@ export function partOf(lines: readonly string[], words: string): string | undefi
     out.push(lines[i]!);
   }
   const text = out.join("\n");
-  return text.length <= PART_MAX ? text : `${text.slice(0, PART_MAX - 1)}…`;
+  return excerpt(text, PART_MAX);
+}
+
+/** A page change reaches a model as plain text. Keep the count in the same budget. */
+export function excerpt(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const start = text.slice(0, max - ` [${text.length} characters omitted]`.length).replace(/[\uD800-\uDBFF]$/, "");
+  return `${start} [${text.length - start.length} characters omitted]`;
 }
 
 /** The time of day, and how long ago something was: they move by themselves on any page. */

@@ -381,7 +381,7 @@ const SUMMARY_FROM: Readonly<Record<string, "user" | "bot" | "note">> = {
 /** A message as one line for MOSS's list: line breaks and hiding characters as spaces, at most 200 characters. */
 function summaryLine(text: string): string {
   const one = text.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]+/g, " ").trim();
-  return (one.length <= 200 ? one : `${one.slice(0, 199)}…`).toWellFormed();
+  return (one.length <= 200 ? one : one.slice(0, 200).replace(/[\uD800-\uDBFF]$/, "")).toWellFormed();
 }
 
 /** The person's answer to a bot's question as one line: what they answered, or that they skipped it, from the question's own record. The

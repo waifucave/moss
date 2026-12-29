@@ -278,7 +278,7 @@ class ExecTools implements MossExecTools {
     let body = printed;
     if (body.length > limit) {
       const keep = Math.max(1, Math.floor(limit / 2));
-      body = `${body.slice(0, keep)}\n… ${body.length - 2 * keep} characters cut from the middle (max_output_tokens is ${tokens}) …\n${body.slice(body.length - keep)}`;
+      body = `${body.slice(0, keep)}\n${body.length - 2 * keep} characters cut from the middle (max_output_tokens is ${tokens})\n${body.slice(body.length - keep)}`;
     }
     lines.push("Output:", body);
     if (end !== undefined) {

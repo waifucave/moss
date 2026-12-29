@@ -2,7 +2,7 @@
 import { readFields, summaryOf, type BrowserWatch, type PageFields } from "./fields";
 import type { NetApi } from "@waifucave/moss-plugin-sdk";
 import { inBrowser, lookAt, REST_MS, type Failure, type Look, type PageFetch, type Seen } from "./look";
-import { partOf, placesOf, telling, type Noise } from "./text";
+import { excerpt, partOf, placesOf, telling, type Noise } from "./text";
 
 /** The most pages watched on one environment. */
 export const PAGES_MAX = 30;
@@ -43,7 +43,7 @@ export interface PageWatchOptions {
 }
 
 const oneLine = (s: string): string => s.replace(/\s*\n\s*/g, " · ").replace(/^#+ /, "").replace(/ · #+ /g, " · ");
-const cut = (s: string): string => (s.length <= SIDE_MAX ? s : `${s.slice(0, SIDE_MAX - 1)}…`);
+const cut = (s: string): string => excerpt(s, SIDE_MAX);
 const same = (f: PageFields, k: Kept | undefined): k is Kept => k !== undefined && k.url === f.url && k.part === f.part && k.bot === f.watch?.bot;
 const raised = (f: PageFields): PageFields => ({ ...f, everyMs: Math.max(f.everyMs, BROWSER_MS) });
 const watchKey = (f: PageFields): string => JSON.stringify([f.url, f.part, f.watch?.bot]);

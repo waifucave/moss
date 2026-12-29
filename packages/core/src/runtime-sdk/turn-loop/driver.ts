@@ -34,6 +34,7 @@
 //   main-loop request's whole prompt, cache included (lane D's ask).
 // * **Records** are the inherited session events, projected from the runtime's frames by the core's projector: tool
 //   calls and results, the reply, thinking and the streaming deltas (which the host never logs).
+import { toolPreview } from "../../tool-preview";
 import { addsToolsAtEnd } from "../search-loads";
 import { junctionHint } from "./junction-hint";
 import { runtimeStderrSink } from "./runtime-stderr";
@@ -1682,7 +1683,7 @@ export class BotSessionDriver implements SessionDriver {
       // Clamped to what the runtime takes as a tool's answer (agent SDK 0.0.87, 100,000 characters) before it is kept.
       // The kept answer stays bound to this first pass's input: a second pass (the runtime's re-evaluation) gets this
       // answer whatever input it carries, and nothing runs again on the holder.
-      const content = text.length > TREE_ANSWER_MAX ? `${text.slice(0, TREE_ANSWER_MAX - 40)}\n… (cut at ${TREE_ANSWER_MAX} characters)` : text;
+      const content = toolPreview(text, TREE_ANSWER_MAX);
       const out = { hookSpecificOutput: { hookEventName: "PreToolUse", toolResult: { content, isError } } };
       mark.answered = true;
       mark.result = out;
