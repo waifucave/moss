@@ -1116,24 +1116,35 @@ class ConversationModel(
     private var browserOn: String? = null
 
     /** Reads the tabs again: the one this conversation drives (a held tab is still watchable), or none when the computer offers no watching. */
-    suspend fun refreshBrowser(prefer: String? = null, /** The environment it is known to be on. */ at: String? = null) {
+    suspend fun refreshBrowser(prefer: String? = null) {
+        val found = tabs()
+        if (found == null) { browserTab = null; return }
+        browserOn = found.second
+        val mine = found.first.firstOrNull { it.id == (prefer ?: browserTab?.id) } ?: found.first.firstOrNull()
+        if (mine != browserTab) browserTab = mine
+    }
+
+    /** The tab a card is about, watched where the card is ([at]) and nowhere else; [tab]: the one that is meant, where it has several. [shown]: the watching there is, kept while it is that tab's. */
+    internal suspend fun watchCard(at: String, tab: String?, shown: TabWatchModel? = null): TabWatchModel? {
+        val (owned, on) = tabs(at) ?: return null
+        return owned.firstOrNull { tab == null || it.id == tab }?.let { if (it.id == shown?.tab?.id) shown else TabWatchModel(it, client, on = on, into = ::stagePointed) }
+    }
+
+    /** The tabs this conversation drives, and the other environment they are on; null: it can't be asked. [at]: the environment it is known to be on, and no other is asked. */
+    private suspend fun tabs(at: String? = null): Pair<List<ViewableTab>, String?>? {
         // What another environment runs has its pages there: they come through the one this phone is connected to.
         val place = at ?: when (val s = source) { is Source.OfBot -> s.bot.computer; is Source.OfSession -> s.session.computer }
         var on = place?.takeIf { it.isNotEmpty() && client.hosts().firstOrNull { h -> h.isActive }?.name?.equals(it, ignoreCase = true) == false }
         suspend fun list(): List<ViewableTab>? = try { client.watchableTabs(on) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         var tabs = list()
         // (That one's MOSS, or this one's, is older: the page is shown if it is here after all.)
-        if (tabs == null && on != null) { on = null; tabs = list() }
-        if (tabs == null) { browserTab = null; return }
-        browserOn = on
-        val owned = tabs.filter { t ->
+        if (tabs == null && on != null && at == null) { on = null; tabs = list() }
+        return tabs?.filter { t ->
             when (val s = source) {
                 is Source.OfBot -> (t.owner as? ViewableTab.Owner.Bot)?.id == s.bot.id
                 is Source.OfSession -> (t.owner as? ViewableTab.Owner.Session)?.id == s.session.id
             }
-        }
-        val mine = owned.firstOrNull { it.id == (prefer ?: browserTab?.id) } ?: owned.firstOrNull()
-        if (mine != browserTab) browserTab = mine
+        }?.let { it to on }
     }
 
     /** The watching of the conversation's tab, for the Browser screen. */

@@ -69,12 +69,13 @@ internal fun ComputerCard(name: String, /** The bot's, for its pointer's colour.
 @Composable
 internal fun ComputerScreen(model: ConversationModel, bot: Bot?, onClose: () -> Unit) {
     val source = if (bot != null) ConversationModel.Source.OfBot(bot) else model.source
-    val at = remember(model) { model.computer.now?.computer }
-    val screen = remember(model) { BotScreenModel(source, model.engine, at) }
+    // What it showed as it was pressed: the page stays with that computer and that tab.
+    val card = remember(model) { model.computer.now }
+    val screen = remember(model) { BotScreenModel(source, model.engine, card?.computer) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         // The app's tabs don't stand over it.
         CompositionLocalProvider(LocalTabSpace provides 0.dp) {
-            BotScreenPage(screen.bot, model, model.engine, screen, at) { RoundButton(MossIcon.Close.vector, phoneText("Close"), onClick = onClose) }
+            BotScreenPage(screen.bot, model, model.engine, screen, card) { RoundButton(MossIcon.Close.vector, phoneText("Close"), onClick = onClose) }
         }
     }
 }

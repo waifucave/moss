@@ -24,7 +24,7 @@ final class BotScreenModel {
     /// Whose it is: the bot, or a coding session in its place, under its agent's name.
     @ObservationIgnored let bot: Bot
     @ObservationIgnored let session: Bool
-    /// The environment the card that opened the page is about: it is asked before all others.
+    /// The environment the card that opened the page is about: it alone is asked, so that the page never shows another one than the card did.
     @ObservationIgnored private let at: String?
     @ObservationIgnored private let client: any EngineClient
     @ObservationIgnored private var number: UInt64?
@@ -65,6 +65,17 @@ final class BotScreenModel {
         let request = requested
         looking += 1
         defer { looking -= 1 }
+        if let at {
+            let here = await client.hosts().first(where: \.isActive)?.name
+            guard !Task.isCancelled, request >= displayed else { return }
+            let place = here?.lowercased() == at.lowercased() ? nil : at
+            switch await ask(place, request) {
+            case .here(let found): show(found, on: place, request: request)
+            case .nothing: rest(away: false, request: request)
+            case .away: rest(away: true, request: request)
+            }
+            return
+        }
         if now != nil {
             // Where it works now, alone.
             let place = on
@@ -76,8 +87,6 @@ final class BotScreenModel {
         let here = hosts.first(where: \.isActive)?.name
         /// By its name, or nil for the one the phone is connected to.
         func place(_ name: String) -> String? { name.isEmpty || here == nil || name.lowercased() == here!.lowercased() ? nil : name }
-        if let at, case .here(let found) = await ask(place(at), request) { show(found, on: place(at), request: request); return }
-        guard !Task.isCancelled, request >= displayed else { return }
         // The one the phone is connected to, where the bot runs, and the person's other environments: a bot may be attached to any of them.
         var places: [String?] = [nil]
         for p in [bot.computer.flatMap(place)] + hosts.map({ place($0.name) }) where !places.contains(p) && !letBe(p) { places.append(p) }
@@ -105,7 +114,7 @@ final class BotScreenModel {
     /// The environment the phone is connected to said that something changed there. It is heard while the others are still asked.
     private func heard() async {
         guard looking > 0 else { return await look() }
-        guard now == nil || on == nil else { return }
+        guard at == nil, now == nil || on == nil else { return }
         requested += 1
         let request = requested
         if case .here(let found) = await ask(nil, request) { show(found, on: nil, request: request) }
@@ -118,7 +127,7 @@ final class BotScreenModel {
             let after = place == on ? number : nil
             let found = session ? try await sessionScreen(after: after, on: place) : try await client.botScreen(bot: bot.id, after: after, on: place)
             return found.map(Told.here) ?? .nothing
-        } catch is ScreenNotOffered { return .nothing } catch is ScreenRefused { return .nothing } catch {
+        } catch is ScreenNotOffered { return .nothing } catch is ScreenRefused where at == nil { return .nothing } catch {
             if let place, !Task.isCancelled, request >= displayed { missed[place] = .now }
             return .away
         }

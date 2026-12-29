@@ -7,10 +7,15 @@ import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.BotScreenModel
 import com.waifucave.moss.phone.vm.ComputerInUse
 import com.waifucave.moss.phone.vm.ConversationModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +27,7 @@ import org.robolectric.RobolectricTestRunner
 class ComputerInUseTest {
     private val me = ScreenWorker.OfBot("ember")
     private val session = ScreenWorker.OfSession("c2")
+    private val ember = Bot(id = "ember", name = "Ember", mainSession = "s_ember")
     private fun model(c: FakeEngineClient, worker: ScreenWorker = me) = ComputerInUse(worker, c, decode = { TabPicture(null) })
 
     @Test fun theBarSaysWhoUsesWhatOrWhoHasIt() {
@@ -89,5 +95,60 @@ class ComputerInUseTest {
         assertEquals("Write the list", page.title)
         page.takeOver().giveBack()
         assertEquals(listOf("c2"), c.givenBack)
+    }
+
+    /** Taken over from a session's card, it is the session that stops, not a bot; from a bot's card the bot. */
+    @Test fun takingOverFromASessionsCardNamesTheSession() = runTest {
+        val c = FakeEngineClient(Scenario.screenShare)
+        val row = c.sessions().first { it.id == "c2" }
+        c.setWork(ScreenWork(session, SampleData.computerName, app = "Notes"))
+        c.setBotScreen("ember", BotScreenNow(app = "Notes"))
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        try {
+            for ((source, worker) in listOf(ConversationModel.Source.OfSession(row) to session, ConversationModel.Source.OfBot(ember) to me)) {
+                val displays = BotScreenModel(source, c, SampleData.computerName).apply { look() }.takeOver().apply { load() }
+                val watch = displays.watchModel(displays.displays.first())
+                watch.start()
+                runCurrent()
+                assertEquals(listOf(worker), c.screens.watches.last().takenFrom)
+                watch.stop()
+                runCurrent()
+            }
+        } finally { Dispatchers.resetMain() }
+    }
+
+    /** At work on two environments, and the card's can't be reached as it is pressed: that is said, and the other's screen is never shown for it. */
+    @Test fun thePageStaysWithTheCardsEnvironment() = runTest {
+        val c = FakeEngineClient(Scenario.screenShare)
+        val row = c.sessions().first { it.id == "c2" }
+        c.setWork(ScreenWork(session, "Attic", app = "Notes", doing = "Write the list"))
+        c.setWork(ScreenWork(session, SampleData.computerName, app = "Maps", doing = "Find the way"))
+        c.setBotScreen("ember", BotScreenNow(app = "Maps"))
+        c.offPlaces.add("Attic")
+        for (source in listOf(ConversationModel.Source.OfSession(row), ConversationModel.Source.OfBot(ember))) {
+            val page = BotScreenModel(source, c, "Attic").apply { look() }
+            assertEquals(listOf(true, true, true), listOf(page.now == null, page.away, page.read))
+        }
+        // There again.
+        c.offPlaces.clear()
+        val page = BotScreenModel(ConversationModel.Source.OfSession(row), c, "Attic").apply { look() }
+        assertEquals("Write the list", page.title)
+        assertEquals("Attic", page.on)
+        assertFalse(page.away)
+    }
+
+    /** Of several tabs of one bot or session the card's own opens, and none in its place; on its environment alone. */
+    @Test fun theCardsTabOpensAndNoOther() = runTest {
+        val c = FakeEngineClient(Scenario.quiet)
+        val row = c.sessions().first { it.id == "c2" }
+        fun tab(id: String, owner: ViewableTab.Owner) = ViewableTab(id, SampleData.computerName, owner, id, "https://example.com/$id", 640, 400)
+        c.tabs = listOf(tab("t1", ViewableTab.Owner.Session("c2")), tab("t2", ViewableTab.Owner.Session("c2")), tab("b1", ViewableTab.Owner.Bot("ember")), tab("b2", ViewableTab.Owner.Bot("ember")))
+        c.offPlaces.add("Attic")
+        for ((source, id) in listOf(ConversationModel.Source.OfSession(row) to "t2", ConversationModel.Source.OfBot(ember) to "b2")) {
+            val m = ConversationModel(source, c)
+            assertEquals(id, m.watchCard(SampleData.computerName, id)?.tab?.id)
+            assertNull(m.watchCard(SampleData.computerName, "closed"))
+            assertNull(m.watchCard("Attic", id))
+        }
     }
 }

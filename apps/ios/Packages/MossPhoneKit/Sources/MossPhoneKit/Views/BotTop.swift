@@ -19,7 +19,7 @@ struct BotControls {
     /// Shows a file a reply sent in the strip beside the page.
     var showFile: ((ChatReplyFile, ChatMessage) -> Void)? = nil
     /// Shows the bot's screen in that strip.
-    var showScreen: (() -> Void)? = nil
+    var showScreen: ((ScreenWork?) -> Void)? = nil
 }
 
 struct SessionControls {

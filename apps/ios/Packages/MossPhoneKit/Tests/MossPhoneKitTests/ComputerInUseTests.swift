@@ -89,4 +89,55 @@ import UIKit
         await page.takeOver().giveBack()
         #expect(await c.givenBack == ["c2"])
     }
+
+    /// Taken over from a session's card, it is the session that stops, not a bot.
+    @Test func takingOverFromASessionsCardNamesTheSession() async throws {
+        let c = FakeEngineClient(scenario: .screenShare), row = try #require(await c.sessions().first { $0.id == "c2" })
+        await c.setWork(ScreenWork(worker: .session("c2"), computer: SampleData.computerName, app: "Notes"))
+        let page = BotScreenModel(source: .session(row), at: SampleData.computerName, client: c)
+        await page.look()
+        let displays = page.takeOver()
+        await displays.load()
+        let watch = displays.watchModel(for: try #require(displays.displays.first))
+        watch.start()
+        await until { watch.state == .live }
+        #expect(await c.screenWatches.last?.takenFrom == [.session("c2")])
+        watch.stop()
+    }
+
+    /// At work on two environments, and the card's can't be reached as it is pressed: that is said, and the other's screen is never shown for it.
+    @Test func thePageStaysWithTheCardsEnvironment() async throws {
+        let c = FakeEngineClient(scenario: .screenShare), row = try #require(await c.sessions().first { $0.id == "c2" })
+        await c.setWork(ScreenWork(worker: .session("c2"), computer: "Attic", app: "Notes", doing: "Write the list"))
+        await c.setWork(ScreenWork(worker: .session("c2"), computer: SampleData.computerName, app: "Maps", doing: "Find the way"))
+        await c.setBotScreen(BotScreenNow(app: "Maps"), bot: "ember")
+        await c.setOff(["Attic"], takes: .milliseconds(10))
+        let ember = Bot(id: "ember", name: "Ember", mainSession: "s_ember")
+        for source in [ConversationModel.Source.session(row), .bot(ember)] {
+            let page = BotScreenModel(source: source, at: "Attic", client: c)
+            await page.look()
+            #expect(page.now == nil && page.away && page.read)
+        }
+        // There again.
+        await c.setOff([], takes: .zero)
+        let page = BotScreenModel(source: .session(row), at: "Attic", client: c)
+        await page.look()
+        #expect(page.title == "Write the list" && page.on == "Attic" && !page.away)
+    }
+
+    /// Of several tabs of one bot or session the card's own opens, and none in its place; on its environment alone.
+    @Test func theCardsTabOpensAndNoOther() async throws {
+        let c = FakeEngineClient(scenario: .quiet), row = try #require(await c.sessions().first { $0.id == "c2" })
+        func tab(_ id: String, _ owner: ViewableTab.Owner) -> ViewableTab { ViewableTab(id: id, computer: SampleData.computerName, owner: owner, title: id, url: "https://example.com/" + id, width: 640, height: 400) }
+        await c.setTabs([tab("t1", .session("c2")), tab("t2", .session("c2")), tab("b1", .bot("ember")), tab("b2", .bot("ember"))])
+        let ember = Bot(id: "ember", name: "Ember", mainSession: "s_ember")
+        func opens(_ source: ConversationModel.Source, at: String? = SampleData.computerName, _ tab: String?) async -> String? { await ConversationModel.browserTab(of: source, at: at, tab: tab, client: c)?.tab.id }
+        for (source, id) in [(ConversationModel.Source.session(row), "t2"), (.bot(ember), "b2")] {
+            #expect(await opens(source, id) == id)
+            #expect(await opens(source, "closed") == nil)
+            await c.setOff(["Attic"], takes: .milliseconds(10))
+            #expect(await opens(source, at: "Attic", id) == nil)
+        }
+        #expect(await opens(.session(row), at: nil, nil) == "t1")
+    }
 }

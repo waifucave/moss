@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
  */
 class BotScreenModel(/** Whose it is: the bot, or a coding session in its place, under its agent's name. */ val bot: Bot, private val client: EngineClient,
     private val decode: suspend (ByteArray) -> TabPicture? = { decodeTabJpeg(it) }, private val session: Boolean = false,
-    /** The environment the card that opened the page is about: it is asked before all others. */ private val at: String? = null) {
+    /** The environment the card that opened the page is about: it alone is asked, so that the page never shows another one than the card did. */ private val at: String? = null) {
     constructor(source: ConversationModel.Source, client: EngineClient, at: String? = null) : this(
         when (source) {
             is ConversationModel.Source.OfBot -> source.bot
@@ -67,6 +67,11 @@ class BotScreenModel(/** Whose it is: the bot, or a coding session in its place,
         asking = true
         try {
             val before = shows
+            if (at != null) {
+                val place = at.takeUnless { a -> client.hosts().firstOrNull { it.isActive }?.name.equals(a, ignoreCase = true) }
+                when (val told = ask(place)) { is Told.Here -> show(told.found, place); Told.Nothing -> rest(false, before); Told.Away -> rest(true, before) }
+                return
+            }
             if (now != null) {
                 // Where it works now, alone.
                 val place = on
@@ -75,7 +80,6 @@ class BotScreenModel(/** Whose it is: the bot, or a coding session in its place,
             val hosts = client.hosts()
             val here = hosts.firstOrNull { it.isActive }?.name
             fun place(name: String?): String? = name?.takeUnless { it.isEmpty() || here == null || it.equals(here, ignoreCase = true) }
-            if (at != null) (ask(place(at)) as? Told.Here)?.let { show(it.found, place(at)); return }
             // The one the phone is connected to, where the bot runs, and the person's other environments: a bot may be attached to any of them.
             val places = (listOf(null, place(bot.computer)) + hosts.map { place(it.name) }).distinct().filterNot(::letBe)
             coroutineScope {
@@ -103,7 +107,7 @@ class BotScreenModel(/** Whose it is: the bot, or a coding session in its place,
     /** The environment the phone is connected to said that something changed there. It is heard while the others are still asked. */
     private suspend fun heard() {
         if (!asking) return look()
-        if (now == null || on == null) (ask(null) as? Told.Here)?.let { show(it.found, null) }
+        if (at == null && (now == null || on == null)) (ask(null) as? Told.Here)?.let { show(it.found, null) }
     }
 
     private sealed interface Told {
@@ -118,7 +122,7 @@ class BotScreenModel(/** Whose it is: the bot, or a coding session in its place,
             (if (session) sessionScreen(after, place) else client.botScreen(bot.id, after, place))?.let { Told.Here(it) } ?: Told.Nothing
         }
         catch (e: CancellationException) { throw e }
-        catch (e: ScreenNotOffered) { Told.Nothing } catch (e: ScreenRefused) { Told.Nothing }
+        catch (e: ScreenNotOffered) { Told.Nothing } catch (e: ScreenRefused) { if (at == null) Told.Nothing else Told.Away }
         catch (e: Exception) { if (place != null) missed[place] = System.nanoTime(); Told.Away }
 
     private val missed = mutableMapOf<String, Long>()

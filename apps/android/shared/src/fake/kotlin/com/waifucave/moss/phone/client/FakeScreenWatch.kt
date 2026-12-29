@@ -110,9 +110,9 @@ class FakeScreenWatch(
     var pasteRefusal: String? = null
 
     /** Whom the screen was taken over from; the environment refuses the take in [takeRefusal]. */
-    val takenFrom = mutableListOf<String>()
+    val takenFrom = mutableListOf<ScreenWorker>()
     var takeRefusal: String? = null
-    override suspend fun takeFrom(worker: ScreenWorker) { takeRefusal?.let { throw ScreenRefused(it) }; takenFrom.add(worker.id) }
+    override suspend fun takeFrom(worker: ScreenWorker) { takeRefusal?.let { throw ScreenRefused(it) }; takenFrom.add(worker) }
 
     /** The computer plays something. */
     fun play(packet: ByteArray) { soundChannel.trySend(packet) }

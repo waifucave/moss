@@ -1783,8 +1783,11 @@ class FakeEngineClient(
         // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
         if (!offersWatching) throw Failure("no such door")
         if (connection is ConnectionState.Unreachable) throw Failure("unreachable")
-        return if (scenario == Scenario.browserTab) listOf(SampleData.alphaTab) else emptyList()
+        if (on != null && on in offPlaces) { kotlinx.coroutines.delay(5_000); throw Failure("not reachable") }
+        return tabs ?: if (scenario == Scenario.browserTab) listOf(SampleData.alphaTab) else emptyList()
     }
+    /** The tabs a test lists; null: the sample's. */
+    var tabs: List<ViewableTab>? = null
     override suspend fun watchTab(id: String, on: String?): TabWatching {
         reaches(on)
         maybeFail()
@@ -1847,6 +1850,7 @@ class FakeEngineClient(
     override suspend fun screenWorks(): List<ScreenWork> { if (olderScreens) throw ScreenNotOffered(); return works.toList() }
     override suspend fun screenWork(worker: ScreenWorker, after: Long?, on: String?): ScreenWorkNow? {
         reaches(on.takeIf { it != SampleData.computerName })
+        if (on != null && on in offPlaces) { kotlinx.coroutines.delay(5_000); throw Failure("not reachable") }
         if (olderScreens) throw ScreenNotOffered()
         workAsks.add(after)
         val work = works.firstOrNull { it.worker == worker && (on == null || it.computer == on) } ?: return null

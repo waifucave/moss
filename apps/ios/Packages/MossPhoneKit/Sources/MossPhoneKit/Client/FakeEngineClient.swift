@@ -1215,6 +1215,7 @@ public actor FakeEngineClient: EngineClient {
     }
     public func screenWork(_ worker: ScreenWorker, after: UInt64?, on: String?) async throws -> (now: ScreenWork, picture: ScreenPicture?)? {
         try reaches(on == SampleData.computerName ? nil : on)
+        if let on, offPlaces.contains(on) { try await Task.sleep(for: offTakes); throw Failure("not reachable") }
         if olderScreens { throw ScreenNotOffered() }
         workAsks.append(after)
         if scenario == .computer { return await sampleWork(worker) }
@@ -2271,6 +2272,9 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var offersWatching = true
     public func setOffersWatching(_ on: Bool) { offersWatching = on }
 
+    /// The tabs a test lists; nil: the sample's.
+    private var tabs: [ViewableTab]?
+    public func setTabs(_ all: [ViewableTab]) { tabs = all }
     /// How many times the tabs were listed.
     public private(set) var watchableCalls = 0
     /// The environments the calls about pages and screens named, in order; "" is the one this phone is connected to. One in `olderPlaces` can't be shown from here.
@@ -2287,6 +2291,8 @@ public actor FakeEngineClient: EngineClient {
         // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
         guard offersWatching else { throw Failure("no such door") }
         if case .unreachable = connection { throw Failure("unreachable") }
+        if let on, offPlaces.contains(on) { try await Task.sleep(for: offTakes); throw Failure("not reachable") }
+        if let tabs { return tabs }
         if scenario == .work, let openedTab { return [openedTab] }
         return scenario == .browserTab ? [SampleData.alphaTab] : []
     }

@@ -73,7 +73,7 @@ struct ShowsComputer: ViewModifier {
     func body(content: Content) -> some View {
         content.fullScreenCover(isPresented: $shown) {
             NavigationStack {
-                BotScreenPage(source, at: computer.now?.computer, client: client).navigationBarTitleDisplayMode(.inline)
+                BotScreenPage(source, at: computer.now?.computer, tab: computer.now?.tab, client: client).navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { shown = false } label: { MossGlyph(.close, size: 22) }.accessibilityLabel(phoneText("Close")).accessibilityIdentifier("bot-screen-done") } }
             }
         }

@@ -1101,8 +1101,8 @@ public final class ConversationModel {
         if found.tab != browserTab { browserTab = found.tab }
     }
     /// The tab a conversation drives, and the environment it is asked through when that is another one.
-    /// `at`: the environment it is known to be on.
-    static func browserTab(of source: Source, at: String? = nil, client: any EngineClient) async -> (tab: ViewableTab, on: String?)? {
+    /// `at`: the environment it is known to be on, and no other is asked. `tab`: the one that is meant, where it has several.
+    static func browserTab(of source: Source, at: String? = nil, tab: String? = nil, client: any EngineClient) async -> (tab: ViewableTab, on: String?)? {
         // What another environment runs has its pages there: they come through the one this phone is connected to.
         let its = switch source { case .bot(let b): b.computer; case .session(let s): s.computer }
         let place = at ?? its
@@ -1110,8 +1110,9 @@ public final class ConversationModel {
         if let place, !place.isEmpty, let here = await client.hosts().first(where: \.isActive)?.name, here.lowercased() != place.lowercased() { on = place }
         var listed = try? await client.watchableTabs(on: on)
         // (That one's MOSS, or this one's, is older: the session's page is shown if it is here after all.)
-        if listed == nil, on != nil { on = nil; listed = try? await client.watchableTabs(on: nil) }
+        if listed == nil, on != nil, at == nil { on = nil; listed = try? await client.watchableTabs(on: nil) }
         let mine = listed?.first { t in
+            if let tab, t.id != tab { return false }
             switch (source, t.owner) {
             case (.bot(let b), .bot(let id)): return id == b.id
             case (.session(let s), .session(let id)): return id == s.id

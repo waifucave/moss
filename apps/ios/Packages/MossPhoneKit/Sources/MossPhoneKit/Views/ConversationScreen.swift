@@ -281,7 +281,7 @@ public struct ConversationScreen: View {
                     // The last thing in the chat for as long as it is there: what is said meanwhile comes in over it.
                     if model.computer.uses {
                         ComputerCard(name: speaker, face: topBot?.face, computer: model.computer) {
-                            if topBot != nil, docked, let show = botControls?.showScreen { show() } else { showsScreen = true }
+                            if topBot != nil, docked, let show = botControls?.showScreen { show(model.computer.now) } else { showsScreen = true }
                         }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured("computer", $0) }
                         .padding(.top, writing ? 0 : ChatRhythm.extra(after: topBot == nil ? messages.last?.role : messages.last?.stands, before: .bot))

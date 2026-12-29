@@ -70,8 +70,10 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.waifucave.moss.phone.model.Pt
+import com.waifucave.moss.phone.model.ScreenWork
 import com.waifucave.moss.phone.vm.BotScreenModel
 import com.waifucave.moss.phone.vm.ScreenDisplaysModel
+import com.waifucave.moss.phone.vm.TabWatchModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -270,21 +272,28 @@ internal fun ComputersPage(model: SettingsModel, nav: @Composable () -> Unit) {
  * something will be here.
  */
 @Composable
-internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineClient, screen: BotScreenModel = remember(bot.id, client) { BotScreenModel(bot, client) }, /** The environment the card that opened it is about. */ at: String? = null, nav: @Composable () -> Unit) {
+internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineClient, screen: BotScreenModel = remember(bot.id, client) { BotScreenModel(bot, client) }, /** The card that opened it, as it was pressed: its environment and its tab alone are shown. */ card: ScreenWork? = null, nav: @Composable () -> Unit) {
     if (inFront()) LaunchedEffect(screen) { screen.follow() }
     var taken by remember(screen) { mutableStateOf<ScreenDisplaysModel?>(null) }
     // Looked at again while the page is open: the bot may begin or end with a tab.
-    if (inFront()) LaunchedEffect(model) { while (true) { model.refreshBrowser(at = at); delay(4_000) } }
+    var cards by remember(model, card) { mutableStateOf<TabWatchModel?>(null) }
+    if (inFront()) LaunchedEffect(model, card) {
+        while (true) {
+            if (card == null) model.refreshBrowser()
+            else cards = model.watchCard(card.computer, card.tab, cards)
+            delay(4_000)
+        }
+    }
     // Whose it is (its block and its tab are called "Screen"); at the foot, where the message box stands on the chat's page and as large.
     PlacePage(phoneText("{0}’s screen", bot.name), nav, foot = if (screen.canTakeOver) ({ TakeOver { taken = screen.takeOver() } }) else null) { pad ->
-        val tab = model.browserTab
+        val tab = if (card == null) model.browserTab else cards?.tab
         val under = maxOf(pad.calculateBottomPadding(), LocalTabSpace.current) + 20.dp
         if (screen.now != null) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = pad.calculateTopPadding() + 10.dp, bottom = under).padding(horizontal = 19.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BotAtWork(screen)
         } else if (!screen.read) Unit
         else if (tab == null) EmptyPage(if (screen.away) phoneText("Your environment can’t be reached right now.") else phoneText("When {0} uses a tool that shows its work, like the browser, you can watch it here.", bot.name))
         else {
-            val watched = remember(tab.id, model) { model.watchModel() } ?: return@PlacePage
+            val watched = cards ?: remember(tab.id, model) { model.watchModel() } ?: return@PlacePage
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = pad.calculateTopPadding() + 10.dp, bottom = LocalTabSpace.current + 20.dp).padding(horizontal = 19.dp)) { TabWatchInPlace(watched) }
         }
     }
