@@ -1,4 +1,5 @@
 const NL = 0x0a;
+const CR = 0x0d;
 
 /** The longest NDJSON line a daemon connection accepts (`LineDecoder`'s default). Anything a client
  *  sends in ONE request — a staged image's base64 included — must fit under it, envelope and all. */
@@ -59,7 +60,8 @@ export class LineDecoder {
         throw new Error(`ndjson: line too long (> ${this.maxLine} bytes)`);
       }
       // Blank lines are skipped: NDJSON has no use for them in JSON-RPC and JSON.parse("") throws downstream.
-      if (line.length > 0) lines.push(this.decoder.decode(line));
+      // A line of a lone carriage return is blank too: a client that ends its lines with CRLF sends one.
+      if (line.length > 1 || (line.length === 1 && line[0] !== CR)) lines.push(this.decoder.decode(line));
       if (this.len > 0) this.reset();
       start = nl + 1;
       nl = chunk.indexOf(NL, start);

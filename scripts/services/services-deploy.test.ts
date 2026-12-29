@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { envFileProblem, main, parseArgs, type Io, type RunResult } from "./deploy";
 import { defaultWebPrefix, generateSecret, nameStates, orderServices, parseEnvFile, parseJsonc, renderConfig, resolveSettings, settingsProblems, workerName, REPO_ROOT } from "./lib";
-import { BUILT_IN_ADDRESSES, ENV_NAMES, SERVICES } from "./manifest";
+import { BUILT_IN_ADDRESSES, ENV_NAMES, PARKED_PLUGINS, SERVICES } from "./manifest";
 import { main as postDeploy, settingsReport, smoke } from "./post-deploy";
 
 const read = (rel: string) => readFileSync(join(REPO_ROOT, rel), "utf8");
@@ -585,6 +585,13 @@ describe("post-deploy", () => {
     expect(other).toContain("NOT the addresses built into today's builds");
     expect(other).toContain("packages/core/src/identity/account-config.ts");
     expect(other).toContain(`https://${defaultWebPrefix()}.example.test`);
+  });
+
+  test("a plugin the report calls parked is parked, for the reason its own manifest gives", () => {
+    for (const p of PARKED_PLUGINS) {
+      const own = JSON.parse(readFileSync(join(import.meta.dir, "../../plugins/moss/plugins", p.plugin, "moss.json"), "utf8")) as { availability?: { reason: string } };
+      expect([p.plugin, own.availability?.reason]).toEqual([p.plugin, p.reason]);
+    }
   });
 
   test("step 1 follows what production holds: the file's instructions without a sign-in project, the built-in project's name with one", () => {

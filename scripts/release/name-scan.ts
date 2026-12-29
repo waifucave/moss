@@ -733,7 +733,7 @@ export function nameScan(assets: readonly string[], apps: readonly string[], opt
           if (!attached.ok) { openFailure = `${attached.why}; ${attached.tries} ${attached.tries === 1 ? "try" : "tries"}`; return false; }
           dmgRoots.add(into);
           // A mount that doesn't let go is said, never ignored: the next image's mount is the one that would fail for it.
-          cleanup.push(() => { const d = unmountDmg(into, shWhy, { force: true }); if (!d.ok) console.error(`the identity scan couldn't unmount ${basename(file)}: ${d.why}`); });
+          cleanup.push(() => { const d = unmountDmg(into, shWhy, { force: true, image: file }); if (!d.ok) console.error(`the identity scan couldn't unmount ${basename(file)}: ${d.why}`); });
           return true;
         }
         case "zip":

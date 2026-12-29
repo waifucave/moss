@@ -3,7 +3,7 @@
 // only from the card's own `what` text, on the sealed page the engine's card opens; no field, event or result carries them anywhere else.
 // Pure and shared by both apps' pages (each draws it in its own `.own` card), so the two read the same.
 import { ADD_CARD_ROW_LABELS, addCardWordsOf } from "./devices";
-import { sealedEscape } from "./visible-text";
+import { cutText, sealedEscape } from "./visible-text";
 
 /** The question over the words (the phone's own: "Do these four words match the ones on <device>?"). The other device's name is drawn in an
  *  element of its own (isolated for direction, escaped as a name), so nothing in a name can close or continue the engine's sentence. */
@@ -76,6 +76,6 @@ export const PAIR_WORDS_CSS = `
 export function pairJoinNotice(fields: Readonly<Record<string, unknown>>, words?: (name: string) => { title: string; body: string }): { title: string; body: string } | undefined {
   const pair = pairCardOf(fields);
   if (pair === undefined) return undefined;
-  const name = sealedEscape(pair.device.name.slice(0, 63), true);
+  const name = sealedEscape(cutText(pair.device.name, 63), true);
   return words?.(name) ?? { title: `${name} wants to join`, body: "Compare the words: open MOSS to answer." };
 }

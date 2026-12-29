@@ -210,6 +210,7 @@ val PICTURES = listOf(
     Picture("code-side-ask-begun", true, FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2").still(), press = "side-ask-begun"),
     code("side-ask-slash-off", FakeLaunch.of(Screen.session, Scenario.branches, openID = "c5", composer = FakeComposer("/bt", focus = true))),
     code("nest-list", FakeLaunch.of(Screen.search, Scenario.nested)),
+    Picture("code-session-menu", true, FakeLaunch.of(Screen.session, Scenario.nested, openID = "c4").still(), press = "session-menu"),
     Picture("code-nest-menu", true, FakeLaunch.of(Screen.session, Scenario.nested, openID = "c4").still(), press = "nest-menu"),
     Picture("code-nest-under", true, FakeLaunch.of(Screen.session, Scenario.nested, openID = "c4").still(), press = "nest-under"),
     code("chats-versions", FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat1b")),
@@ -847,6 +848,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 }
                 "finish-project" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText("Organize").performClick()
                     compose.onNodeWithText("Finish project").performClick()
                 }
                 "set-up" -> {
@@ -885,6 +887,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 }
                 "move", "move-ready", "move-session", "move-off" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText("Organize").performClick()
                     compose.onNodeWithText("Move").performClick()
                     val first = if (it == "move-off") hasText("Go on with a copy") else hasTestTag("move-to-Laptop")
                     compose.waitUntil(10_000) { compose.onAllNodes(first).fetchSemanticsNodes().isNotEmpty() }
@@ -902,6 +905,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 "branch-menu", "branch-where", "branch-made", "branch-refused" -> {
                     compose.waitForIdle()
                     compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText("Organize").performClick()
                     compose.waitUntil(10_000) { compose.onAllNodesWithText("Branch off").fetchSemanticsNodes().isNotEmpty() }
                     if (it != "branch-menu") {
                         compose.onNodeWithText("Branch off").performClick()
@@ -933,8 +937,13 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                         compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Why that one first?", substring = true)).fetchSemanticsNodes().isNotEmpty() }
                     }
                 }
+                "session-menu" -> {
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Organize").fetchSemanticsNodes().isNotEmpty() }
+                }
                 "nest-menu", "nest-under" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText("Organize").performClick()
                     compose.waitUntil(10_000) { compose.onAllNodesWithText("Move to top level").fetchSemanticsNodes().isNotEmpty() }
                     if (it == "nest-under") {
                         compose.onNodeWithText("Nest under").performClick()
