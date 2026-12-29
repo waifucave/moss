@@ -16,6 +16,8 @@ export interface FakeAccountService {
   /** `{"keys":[...]}`, for `verifyAccountToken`. */
   jwks: string;
   devices(account: string): AccountDevice[];
+  /** The removed ids an account's answer names beside its devices. */
+  removed(account: string): string[];
   /** Mints issued, newest last (audience and device only). */
   readonly mints: { aud: string; dev: string }[];
   /** The accounts deleted, as the real service's mark that refuses them (410); `pending` is what the test says is left. */
@@ -33,6 +35,7 @@ export function startFakeAccountService(opts: { authUrl: string; anonKey: string
   const priv = createPrivateKey({ key: Buffer.concat([PKCS8_PREFIX, Buffer.from(key.seed().reveal(), "base64")]), format: "der", type: "pkcs8" });
   const jwks = JSON.stringify({ keys: [{ kty: "OKP", crv: "Ed25519", x: toBase64Url(key.publicKey), kid, alg: "EdDSA", use: "sig" }] });
   const accounts = new Map<string, AccountDevice[]>();
+  const removed = new Map<string, string[]>();
   const mints: { aud: string; dev: string }[] = [];
   const deleted = new Map<string, { deletedAt: number; pending: string[] }>();
   const state = { pendingOnDelete: [] as string[], deleteCalls: 0 };
@@ -88,7 +91,7 @@ export function startFakeAccountService(opts: { authUrl: string; anonKey: string
         deleted.set(sub, deletion);
         return Response.json({ deletion });
       }
-      if (url.pathname === "/v1/devices" && req.method === "GET") return Response.json({ devices: list });
+      if (url.pathname === "/v1/devices" && req.method === "GET") return Response.json({ devices: list, removed: removed.get(sub) ?? [] });
       if (url.pathname === "/v1/devices" && req.method === "POST") {
         const b = (await req.json()) as { device?: AccountDevice; t?: number; sig?: string };
         const d = b.device;
@@ -97,16 +100,16 @@ export function startFakeAccountService(opts: { authUrl: string; anonKey: string
         if (typeof d.name !== "string" || typeof d.kind !== "string") return Response.json({ error: "bad_request" }, { status: 400 });
         if (!sigOk(d.publicKey, registerStatement(sub, { id: d.id, publicKey: d.publicKey, boxKey: d.boxKey, name: d.name, kind: d.kind, ...(typeof d.os === "string" ? { os: d.os } : {}) }, b.t!), b.sig)) return Response.json({ error: "unauthorized" }, { status: 401 });
         const existing = list.find((x) => x.id === d.id);
-        if (existing?.revokedAt !== undefined) return Response.json({ error: "revoked" }, { status: 403 });
+        if (existing?.revokedAt !== undefined || removed.get(sub)?.includes(d.id)) return Response.json({ error: "revoked" }, { status: 403 });
         const record: AccountDevice = { id: d.id, publicKey: d.publicKey, boxKey: d.boxKey, name: d.name, kind: d.kind, ...(d.os ? { os: d.os } : {}), addedAt: existing?.addedAt ?? Date.now() };
         if (existing) Object.assign(existing, record);
         else list.push(record);
         return Response.json({ device: record }, { status: existing ? 200 : 201 });
       }
       if (parts[0] === "v1" && parts[1] === "devices" && parts[2] && req.method === "DELETE") {
-        const d = list.find((x) => x.id === decodeURIComponent(parts[2]!));
-        if (!d) return Response.json({ error: "not_found" }, { status: 404 });
-        d.revokedAt ??= Date.now();
+        const id = decodeURIComponent(parts[2]!), d = list.find((x) => x.id === id);
+        if (d) d.revokedAt ??= Date.now();
+        else removed.set(sub, [id, ...(removed.get(sub) ?? []).filter((x) => x !== id)]);
         return new Response(null, { status: 204 });
       }
       if (url.pathname === "/v1/tokens" && req.method === "POST") {
@@ -131,6 +134,7 @@ export function startFakeAccountService(opts: { authUrl: string; anonKey: string
     issuer,
     jwks,
     devices: (account) => (accounts.get(account) ?? []).map((d) => ({ ...d })),
+    removed: (account) => [...(removed.get(account) ?? [])],
     mints,
     deleted,
     get deleteCalls() {

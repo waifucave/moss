@@ -57,6 +57,7 @@ import { listMemory, memoryPath, readMemoryFile, removeMemoryFile, sha256Hex, wr
 import { ContentKeyRing, contentAad, type SharedContentKey } from "./memory-keys";
 import { mountSyncStreams } from "./streams";
 import { StoredFields } from "./stored-fields";
+import { formerIds } from "../devices/new-key";
 
 const PREFIX = "memory:";
 // Keeps its old spelling on purpose: clients that keep the old name speak this value on the wire.
@@ -164,6 +165,8 @@ export class MemorySync {
   readonly #ring: ContentKeyRing;
   readonly #offs: Unsubscribe[] = [];
   readonly #state = new Map<string, Map<string, Tracked>>();
+  /** The ids this computer had before a new key (devices/new-key.ts). */
+  readonly #former: ReadonlySet<string>;
   readonly #stored = new Map<string, StoredFields>();
   /** Per bot, the highest counter each writer has itself signed (`#signedCounters`). */
   readonly #signed = new Map<string, Vv>();
@@ -186,6 +189,7 @@ export class MemorySync {
     this.#o = o;
     this.#limits = { ...MEMORY_LIMITS, ...o.limits };
     this.#ring = ring;
+    this.#former = new Set(formerIds(o.home));
     let peers: { boxKeys?: Record<string, string> } | undefined;
     try { peers = readJsonFile(this.#peersFile()); } catch { /* unreadable: each device says its key again */ }
     this.#peerBoxKeys = { ...(peers?.boxKeys ?? {}) };
@@ -359,6 +363,7 @@ export class MemorySync {
         const have = (raw.have && typeof raw.have === "object" ? raw.have : {}) as Record<string, unknown>;
         this.#scanAndMark(bot);
         const want = [...this.#files(bot)].filter(([key, t]) => key > after && !(isVv(have[key]) && leq(t.cur.vv, have[key] as Vv))).sort(([a], [b]) => (a < b ? -1 : 1));
+        this.#signAnew(bot, want.map(([key]) => key));
         const kid = (await this.#ring.sealingKey([from])).kid;
         const entries: MemoryEntry[] = [];
         let bytes = 0;
@@ -689,13 +694,28 @@ export class MemorySync {
     }
   }
 
+  /** What this computer wrote under an id it had before, and another one of the person's lacks: nobody takes a version signed with a key that was removed, so
+   *  each gets one of now, with its content and its time. */
+  #signAnew(bot: string, keys: readonly string[]): void {
+    const made: string[] = [];
+    for (const key of keys) {
+      const t = this.#files(bot).get(key);
+      if (t === undefined || !this.#former.has(t.cur.by)) continue;
+      this.#version(bot, key, t.cur.rel, t.cur.hash, t.cur.size, t.mtimeMs, t.cur.ts);
+      made.push(key);
+    }
+    if (made.length === 0) return;
+    this.#save(bot);
+    for (const key of made) this.#mark(bot, key, undefined);
+  }
+
   /** A new version of this computer's: one past every version it has seen of the file, signed with its link key. */
-  #version(bot: string, key: string, rel: string, hash: string | null, size: number, mtimeMs: number | undefined): void {
+  #version(bot: string, key: string, rel: string, hash: string | null, size: number, mtimeMs: number | undefined, ts = this.#o.now()): void {
     const files = this.#files(bot);
     const t = files.get(key);
     const ctx = t?.ctx ?? {};
     const vv = { ...ctx, [this.#o.self]: (ctx[this.#o.self] ?? 0) + 1 };
-    const unsigned = { rel, vv, ts: this.#o.now(), by: this.#o.self, hash, size };
+    const unsigned = { rel, vv, ts, by: this.#o.self, hash, size };
     const v: MemoryVersion = { ...unsigned, sig: toBase64(this.#o.key.sign(versionStatement(bot, { ...unsigned, sig: "" }))) };
     files.set(key, { cur: v, ctx: vv, ...(mtimeMs !== undefined ? { mtimeMs } : {}) });
     this.#noteSigned(bot, v);

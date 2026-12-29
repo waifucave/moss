@@ -261,6 +261,7 @@ import { desktopSessionFrom, readDesktopSession, RemoteHubPorts, screenPartApp, 
 import { streamWindowHandlers } from "./streams/window-door";
 import { lateAgentDoors, lateApprovalBroker, pluginOkTicks, refuseUntilApprovals, startDaemonParts, type DaemonAgents, type DaemonAgentsInput, type DaemonBotsInput, type DaemonParts, type DaemonPartsInput } from "./daemon-parts";
 import { DeviceKey } from "./identity/device-key";
+import { takeNewKey } from "./devices/new-key";
 import { getOrCreateSecret, type SecretStore as ContractSecretStore } from "./contracts/secret-store";
 import { createHash as createDeviceHash } from "node:crypto";
 import { startKeySync, type DeviceLinks } from "./links/node";
@@ -583,6 +584,8 @@ async function stopWithinOnce(daemon: Pick<RunningDaemon, "stop"> & Partial<Pick
 }
 /** How often the links try a locked secret store again when it says nothing on unlocking. */
 const LOCKED_RETRY_MS = 30_000;
+/** How long after this computer heard that it was removed its restart for a new key waits at least. */
+const NEW_KEY_RESTART_AFTER_MS = 2_000;
 /** The same for a store that asks its keyring again itself (Linux): a look is cheap, and the person signing in is what it waits for. */
 const LOCKED_REOPEN_MS = 10_000;
 /** The longest a call to a door not in yet waits for the daemon's late parts (`lateDoors`); past it, "not served yet". */
@@ -4835,6 +4838,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const loadDeviceId = async (): Promise<boolean> => {
     try {
       // The boot and its retries only read the keyring's state: a prompt is the first USE's to raise (`keyring-ask.ts`), never the start's.
+      // (A computer that was removed gets its new key here, before anything reads the old one.)
+      await asRecheck(() => takeNewKey({ home: dirs.home, store: contractSecrets, log: (line) => console.error(line) }));
       liveDeviceId = (await asRecheck(() => DeviceKey.loadOrCreate(contractSecrets))).id;
       return true;
     } catch (err) {
@@ -4953,6 +4958,21 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   });
   let releaseRestartNow: () => void = () => {};
   const releaseRestart = new Promise<void>((resolve) => { releaseRestartNow = resolve; });
+  // This computer was removed: its new key comes with a restart (devices/new-key.ts), as soon as nothing runs here.
+  let restartsForKey: AbortController | undefined;
+  const restartForNewKey = (): void => {
+    if (restartsForKey !== undefined || partsStopping) return;
+    const ctl = restartsForKey = new AbortController();
+    console.error("[devices] this environment was removed from the person's devices: it restarts for a new key once nothing runs here");
+    void (async () => {
+      // What a pairing that was turned away says reaches the person first.
+      await new Promise((r) => setTimeout(r, NEW_KEY_RESTART_AFTER_MS));
+      for (;;) {
+        await updateGate.whenIdle(1_000, ctl.signal);
+        if (await updateGate.closeForRestart()) return releaseRestartNow();
+      }
+    })().catch(() => undefined);
+  };
   const releaseService = new ReleaseService({
     home: releaseHome, engine: { release: engineRelease, ...(ENGINE_BUILD !== undefined ? { build: ENGINE_BUILD } : {}), path: process.execPath,
       ...engineAbout({ ...(ENGINE_BUILD !== undefined ? { build: ENGINE_BUILD } : {}), env: process.env, devCopy: devCopyNoIsland(process.env, resolveMossProfile(), DIST_BUILD), binary: process.execPath }) }, gate: updateGate, policy: releasePolicy, homeDir: dirs.home,
@@ -7568,6 +7588,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       dispatch: (method, params, caller, role) => mossServer!.dispatch(method, params, { caller, role }),
       // The lease renews just before an update's restart (H-M3's `beforeRestart`, on lane M's gate).
       updateGate,
+      onNewKeyDue: restartForNewKey,
       // A paired phone's or browser's MOSS connection over its link (C-M3 item 3).
       clients: { server: mossServer, tokens: mossTokens },
       // A sensitive device change asks on the daemon's one broker once the parts are up (C-M3); before, it's refused.
@@ -8089,6 +8110,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   };
   const closeParts = async (): Promise<void> => {
     partsStopping = true;
+    restartsForKey?.abort();
     partsStartEnded();
     tokenWait.stop();
     stopRequested();
