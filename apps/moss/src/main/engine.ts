@@ -1517,11 +1517,17 @@ export class MossEngine {
   }
 
   /** One JSON-RPC message from that page's frame; `pressed`: main saw the person's own press land inside its rectangle just before
-   *  (`main/index.ts`, never taken from the page). Undefined: the page is gone, or the call failed. */
+   *  (`main/index.ts`, never taken from the page). Where the engine refuses it (the connector was removed, the engine went), a request is
+   *  answered as failed, so the page doesn't wait for ever; a call that merely takes long (it waits on its card) is left unanswered. */
   async requestPage(bot: string, callId: string, message: unknown, pressed: boolean): Promise<{ messages: Record<string, unknown>[]; size?: { width: number; height: number }; openLink?: string } | undefined> {
     const session = this.records.get(bot)?.mainSession;
-    if (this.client === undefined || session === undefined) return undefined;
-    return this.client.request<{ messages: Record<string, unknown>[]; size?: { width: number; height: number }; openLink?: string }>("mcpApp.request", { session, callId, message, ...(pressed ? { pressed: true } : {}) }, 70_000).catch(() => undefined);
+    const { id, method } = (message ?? {}) as { id?: unknown; method?: unknown };
+    const failed = () => ((typeof id === "number" || typeof id === "string") && typeof method === "string"
+      ? { messages: [{ jsonrpc: "2.0", id, error: { code: -32000, message: "This page can't be answered now." } }] }
+      : undefined);
+    if (this.client === undefined || session === undefined) return failed();
+    return this.client.request<{ messages: Record<string, unknown>[]; size?: { width: number; height: number }; openLink?: string }>("mcpApp.request", { session, callId, message, ...(pressed ? { pressed: true } : {}) }, 70_000)
+      .catch((err: unknown) => ((err as { code?: unknown } | null)?.code === CLIENT_ERR.TIMEOUT ? undefined : failed()));
   }
 
   async replyThread(bot: string, message: string): Promise<{ messages: Message[]; more: boolean } | undefined> {
