@@ -3,7 +3,7 @@ import { windowText } from "../window-text";
 // and first in its menu, and is no part of the bot's settings any more. Every pick is saved at once; the name with Return, or on the way out.
 import { useEffect, useRef, useState } from "react";
 import { bridge } from "../bridge";
-import { Face } from "../faces/Face";
+import { BotIcon } from "../faces/BotIcon";
 import { KeyCap } from "../ReturnSign";
 import { FacePicker, pluginGroups, PluginTab } from "./BotPanel";
 import type { BotEdit, BotFace, BotRecordRow, BotRow, BotSetting } from "../../shared/view";
@@ -55,16 +55,16 @@ export function BotLook({ bot, rev, aside, onClose }: { bot: BotRow; /** Moves w
           <button type="button" className="finder__done" aria-label={windowText("moss.bots.done")} title={windowText("moss.bots.done")} onClick={() => void done()}>{windowText("moss.bots.done")}<KeyCap /></button>
         </header>
         <div className="bot-look__page">
-          <Face name={now} {...(face !== undefined ? { face } : {})} mood={bot.mood} size={96} surface="page" />
+          <BotIcon bot={{ name: now, ...(face !== undefined ? { face } : {}), ...(bot.portrait !== undefined ? { portrait: bot.portrait } : {}) }} mood={bot.mood} size={96} surface="page" />
           <input className="bot-look__name" value={name} maxLength={80} aria-label={windowText("moss.bots.theBotSName")} onChange={(e) => setName(e.target.value)} />
-          {rec === "waiting" ? <p role="status">{windowText("moss.bots.itsLookShowsOnceYourEnvironmentAnswers")}</p>
-            : <FacePicker name={now} {...(face !== undefined ? { face } : {})} onPick={(f) => void wear(f)} />}
           {pluginGroups(looks).map((g) => (
             <div key={g.pluginId} className="bot-look__more" role="group" aria-label={g.name}>
               <h3>{g.name}</h3>
               <PluginTab pluginId={g.pluginId} rows={g.rows} onSet={(r, value) => void bridge().setBotSetting(bot.id, r.pluginId, r.key, value).then((ok) => { setFailed(!ok); if (ok) void loadLooks(); })} />
             </div>
           ))}
+          {rec === "waiting" ? <p role="status">{windowText("moss.bots.itsLookShowsOnceYourEnvironmentAnswers")}</p>
+            : <FacePicker name={now} {...(face !== undefined ? { face } : {})} onPick={(f) => void wear(f)} />}
           {failed ? <p role="alert">{windowText("moss.bots.itCouldnTBeSavedTryAgain")}</p> : null}
         </div>
       </div>

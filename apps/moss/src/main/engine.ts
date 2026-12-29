@@ -680,7 +680,7 @@ export class MossEngine {
       const a = this.activity.get(r.id);
       const mood: ActivityState = a !== undefined && (ACTIVITY_STATES as readonly string[]).includes(a.state) ? a.state : "idle";
       return {
-        id: r.id, name: textOf(r.name), ...(r.face !== undefined ? { face: r.face } : {}), mood,
+        id: r.id, name: textOf(r.name), ...(r.face !== undefined ? { face: r.face } : {}), ...(r.portrait !== undefined ? { portrait: r.portrait } : {}), mood,
         ...(mood === "working" && a?.tool !== undefined ? { tool: a.tool } : {}),
         ...(this.steps.has(r.id) ? { step: this.steps.get(r.id)! } : {}),
         ...(s?.last !== undefined ? { last: s.last } : {}), unread: s?.unread === true,

@@ -7,7 +7,7 @@
 export interface Box { minX: number; minY: number; maxX: number; maxY: number }
 
 /** The part of the figure the box shows, from the top: `show` of its height (0.56: to the waist), with `headroom` of its height above the head. */
-export interface Crop { show: number; headroom: number; /** Head and shoulders, by where the eyes are; `show` where the model has none. */ bust?: true; /** Its lowest part shown lies on the box's lower edge, however wide the box is (`--moss-avatar-anchor: bottom`). */ foot?: true }
+export interface Crop { show: number; headroom: number; /** Head and shoulders, by where the eyes are; `show` where the model has none. */ bust?: true; /** With `bust`: the face and a little more, for a circle. */ face?: true; /** Its lowest part shown lies on the box's lower edge, however wide the box is (`--moss-avatar-anchor: bottom`). */ foot?: true }
 
 /** What the runtime says about what it draws: which drawables are there, which are shown, and each one's box. */
 export interface DrawnRuntime {
@@ -33,8 +33,11 @@ export function drawnBounds(rt: DrawnRuntime): Box | null {
 export function readCrop(style: { getPropertyValue(name: string): string }): Crop | undefined {
   const num = (n: string): number => Number.parseFloat(style.getPropertyValue(n));
   const show = num("--moss-avatar-crop");
-  // `--moss-avatar-framing: bust` alone: head and shoulders, as the 3D figure's.
-  if (!(Number.isFinite(show) && show >= 0.2 && show <= 1)) return style.getPropertyValue("--moss-avatar-framing").trim() === "bust" ? { show: 0.5, headroom: 0.02, bust: true } : undefined;
+  // `--moss-avatar-framing: bust` alone: head and shoulders, as the 3D figure's; `face`: the face and a little more, to about the collar.
+  if (!(Number.isFinite(show) && show >= 0.2 && show <= 1)) {
+    const mode = style.getPropertyValue("--moss-avatar-framing").trim();
+    return mode === "face" ? { show: 0.4, headroom: 0.02, bust: true, face: true } : mode === "bust" ? { show: 0.5, headroom: 0.02, bust: true } : undefined;
+  }
   const headroom = num("--moss-avatar-headroom");
   return { show, headroom: Number.isFinite(headroom) && headroom >= 0 && headroom <= 0.6 ? headroom : 0.03, ...(style.getPropertyValue("--moss-avatar-anchor").trim() === "bottom" ? { foot: true as const } : {}) };
 }
@@ -86,15 +89,33 @@ export function eyesBox({ instance: it }: EyesRuntime): Box | null {
   return out !== null && out.maxX > out.minX ? out : null;
 }
 
-/** How high a bust stands, and how far its top is over the eyes, in widths of both eyes: a drawn head with its hair, then the neck and the shoulders. */
-export const BUST_HEIGHT = 3.7;
-export const BUST_TOP = 1.65;
+/** Where a pack says its character's face is (`face`): its middle, from the drawing's left and top, and its width, as shares of the drawing. */
+export interface FacePlace { x: number; y: number; width: number }
+export function readFace(v: unknown): FacePlace | undefined {
+  const f = v as FacePlace | null | undefined;
+  const share = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 1;
+  return f !== null && typeof f === "object" && share(f.x) && share(f.y) && share(f.width) && f.width >= 0.01 ? { x: f.x, y: f.y, width: f.width } : undefined;
+}
+/** A face's width in widths of both eyes, and how far its middle is under them. */
+const FACE_WIDTH = 1.5;
+const FACE_DROP = 0.1;
+/** The eyes of a character whose pack says where its face is. */
+export function eyesFrom(face: FacePlace, drawn: Box): Box {
+  const w = (face.width * (drawn.maxX - drawn.minX)) / FACE_WIDTH, x = drawn.minX + face.x * (drawn.maxX - drawn.minX), y = drawn.maxY - face.y * (drawn.maxY - drawn.minY) + w * FACE_DROP;
+  return { minX: x - w / 2, maxX: x + w / 2, minY: y, maxY: y };
+}
 
-/** The view that shows head and shoulders around `eyes`, the head in the middle; hair and hands may go out at the sides. Never more above than what is drawn. */
-export function bustFor(eyes: Box, drawn: Box, canvas: { left: number; right: number; bottom: number; top: number }, px: { width: number; height: number }, atFit: number): { zoom: number; x: number; y: number } | null {
+/** How high what is shown stands, in widths of both eyes: a face with its hair down to the collar, or the head with the shoulders and the chest;
+ *  and how far its top is over the eyes, the hair included. */
+export const FACE_HEIGHT = 2.8;
+export const BUST_HEIGHT = 4.2;
+export const BUST_TOP = 1.6;
+
+/** The view that shows that much around `eyes`, the head in the middle; hair and hands may go out at the sides. Never more above than what is drawn. */
+export function bustFor(eyes: Box, drawn: Box, canvas: { left: number; right: number; bottom: number; top: number }, px: { width: number; height: number }, atFit: number, height = BUST_HEIGHT): { zoom: number; x: number; y: number } | null {
   const w = eyes.maxX - eyes.minX;
   if (!(w > 0 && px.width > 0 && px.height > 0 && atFit > 0)) return null;
   const top = Math.min((eyes.minY + eyes.maxY) / 2 + w * BUST_TOP, drawn.maxY + w * 0.05);
-  const scale = px.height / (w * BUST_HEIGHT);
-  return { zoom: scale / atFit, x: (eyes.minX + eyes.maxX) / 2 - (canvas.left + canvas.right) / 2, y: top - (w * BUST_HEIGHT) / 2 - (canvas.top + canvas.bottom) / 2 };
+  const scale = px.height / (w * height);
+  return { zoom: scale / atFit, x: (eyes.minX + eyes.maxX) / 2 - (canvas.left + canvas.right) / 2, y: top - (w * height) / 2 - (canvas.top + canvas.bottom) / 2 };
 }

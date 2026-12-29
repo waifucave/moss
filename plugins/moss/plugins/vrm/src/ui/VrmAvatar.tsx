@@ -13,7 +13,7 @@
 // body streams in until it passes the cap, then stops.
 
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { drawnShape } from "@waifucave/moss-plugin-sdk/ui";
+import { drawnPicture, drawnShape } from "@waifucave/moss-plugin-sdk/ui";
 import { LipSync, SpeechRing, frameSource, type SpeechFeed } from "../lipsync/sources";
 import { SHUT, type VisemeWeights } from "../lipsync/visemes";
 import { Blinker } from "../motion/blink";
@@ -37,6 +37,7 @@ export const BROWSER_FRAMES: AvatarFrames = {
 };
 
 /** A fixed frame instead of a living avatar: the gallery's. */
+const AT_REST: AvatarStill = { at: 0 };
 export interface AvatarStill {
   /** Seconds into the idle motion. */
   at: number;
@@ -76,6 +77,8 @@ export interface VrmAvatarProps {
   control?: FigureControl;
   /** Asked to say which cells of its frame it draws in (on the person's screen, where the rest lets clicks through). */
   shape?: boolean;
+  /** Asked for a picture of itself, that many pixels a side: at rest; it says it once (`setPicture`) and doesn't live. */
+  picture?: number;
   /** Draws at most this many frames a second while quiet and while speech plays (the idle budget, OQ 33). */
   maxFps?: { quiet: number; speaking: number; calm?: number; typing?: number };
 }
@@ -172,7 +175,8 @@ const ratio = () => (typeof window === "undefined" ? 1 : Math.min(2, window.devi
 
 export function VrmAvatar(props: VrmAvatarProps): ReactElement {
   useAvatarStyles();
-  const { src, name, portrait, paused = false, still, credit = "auto", frames = BROWSER_FRAMES } = props;
+  const { src, name, portrait, paused = false, credit = "auto", frames = BROWSER_FRAMES } = props;
+  const still = props.still ?? (props.picture !== undefined ? AT_REST : undefined);
   // The framing is the caller's, else the theme's (`--moss-avatar-framing: waist`, set by a layout or theme on the stage), else a bust.
   const [themed, setThemed] = useState<Framing | undefined>(undefined);
   const [crop, setCrop] = useState<Crop | undefined>(undefined);
@@ -320,7 +324,7 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
     if (!el || typeof getComputedStyle !== "function") return;
     const read = () => {
       const v = getComputedStyle(el).getPropertyValue("--moss-avatar-framing").trim();
-      setThemed(v === "full" || v === "bust" || v === "waist" ? v : undefined);
+      setThemed(v === "full" || v === "bust" || v === "face" || v === "waist" ? v : undefined);
       const num = (n: string): number => Number.parseFloat(getComputedStyle(el).getPropertyValue(n));
       const show = num("--moss-avatar-crop"), headroom = num("--moss-avatar-headroom");
       setCrop(Number.isFinite(show) && show >= 0.2 && show <= 1 ? { show, headroom: Number.isFinite(headroom) && headroom >= 0 && headroom <= 0.6 ? headroom : 0.03, ...(getComputedStyle(el).getPropertyValue("--moss-avatar-anchor").trim() === "bottom" ? { foot: true as const } : {}) } : undefined);
@@ -445,8 +449,10 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
     const { pose, face } = moment(1 / 60, 0);
     s.settle(pose, face, 1.5);
     s.draw(pose, face, 1 / 60);
+    const picture = props.picture !== undefined && canvas.current ? drawnPicture(canvas.current, props.picture) : undefined;
+    if (picture !== undefined) latest.current.control?.setPicture?.(picture);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status.state, stillKey, props.reducedMotion]);
+  }, [status.state, stillKey, props.reducedMotion, props.picture]);
 
   // The living avatar: a frame loop only while it is ready, seen and not paused, drawing at most `maxFps` (a display
   // at 120 Hz draws half its frames; the frames it skips cost a callback, not a picture).

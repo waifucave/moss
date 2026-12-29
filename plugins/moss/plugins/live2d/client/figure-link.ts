@@ -30,6 +30,8 @@ export interface LinkControl {
   setBox(box: Box | undefined): void;
   /** Which cells of its frame the figure is drawn in; only a drawing asked for it (the prop `shape`) says so. */
   setShape(shape: { readonly columns: number; readonly rows: number; readonly cells: string }): void;
+  /** Its own picture (a `data:` URL); only a drawing asked for it (the prop `picture`) says so. */
+  setPicture(picture: string): void;
 }
 
 const near = (a: Box | undefined, b: Box | undefined): boolean => {
@@ -122,6 +124,7 @@ export function useFigureControl(mount: string | undefined): LinkControl {
         send({ names: names ?? null });
       },
       setBox: (b) => { box.current.want = b; flushBox(); },
+      setPicture: (picture) => send({ picture }),
       setShape: (shape) => {
         const text = `${shape.columns} ${shape.cells}`;
         if (text === sentShape.current) return;

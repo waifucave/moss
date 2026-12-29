@@ -8,6 +8,7 @@ import { LayerLinks } from "../../../desktop/src/main/layer-links";
 import { dial } from "../../../desktop/src/main/protocol/client";
 import { dataFile, modelResponse, ownDataFile, ownDataPlugin, pluginFile } from "../../../desktop/src/main/ui/files";
 import { FIGURE, FIGURE_RENDERERS, type FigureInfo } from "../shared/figures";
+import type { FigureSize } from "../shared/view";
 import { daemonEndpoint, type DaemonClient } from "./client";
 
 export const FIGURE_SCHEME = "moss-figure";
@@ -41,6 +42,12 @@ export function figureOf(plugins: readonly { pluginId: string; settings: readonl
   return typeof value === "string" && value !== "" && value !== FIGURE.none ? value : undefined;
 }
 
+/** How large the person wants it at the top of its chat. */
+export function sizeOf(plugins: readonly { pluginId: string; settings: readonly { key: string; value?: unknown }[] }[]): FigureSize {
+  const value = plugins.find((p) => p.pluginId === FIGURE.plugin)?.settings.find((s) => s.key === FIGURE.size)?.value;
+  return value === "medium" || value === "large" ? value : "small";
+}
+
 export class Figures {
   private readonly frames = new Map<string, Open>();
   constructor(private readonly deps: Deps) {}
@@ -53,10 +60,11 @@ export class Figures {
 
   /** The document of a bot's character, or undefined where the bot has none (its face stays). `have`: the one the page shows already,
    *  answered again while it is still that character's. */
-  async open(bot: unknown, have: unknown, language: string): Promise<string | undefined> {
+  async open(bot: unknown, have: unknown, language: string): Promise<{ src: string; size: FigureSize } | undefined> {
     const client = this.deps.client();
     if (client === undefined || typeof bot !== "string") return;
-    const figure = figureOf((await client.request<{ plugins: { pluginId: string; settings: { key: string; value?: unknown }[] }[] }>("bot.pluginSettings", { id: bot })).plugins);
+    const settings = (await client.request<{ plugins: { pluginId: string; settings: { key: string; value?: unknown }[] }[] }>("bot.pluginSettings", { id: bot })).plugins;
+    const figure = figureOf(settings), size = sizeOf(settings);
     if (figure === undefined) return;
     const plugins = (await client.request<{ plugins: UiPluginView[] }>("plugin.ui", {})).plugins;
     const renderers = renderersOf(plugins);
@@ -64,7 +72,7 @@ export class Figures {
     const was = typeof have === "string" ? this.frames.get(have) : undefined;
     if (was !== undefined && was.figure === figure && was.info.bot === bot && was.info.language === language && JSON.stringify(was.info.renderers) === JSON.stringify(renderers)) {
       was.plugins = plugins;
-      return have as string;
+      return { src: have as string, size };
     }
     const id = randomUUID(), src = this.url(id);
     const links = new LayerLinks({
@@ -76,7 +84,7 @@ export class Figures {
     });
     links.closeGone(new Set([FIGURE.plugin, ...renderers.map((r) => r.plugin)]));
     this.frames.set(src, { info: { id, bot, language, renderers }, figure, plugins, links });
-    return src;
+    return { src, size };
   }
 
   /** The frame's own files, the files that come with a plugin's character (by the kinds its point declares), and the person's own models. */

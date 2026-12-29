@@ -111,8 +111,10 @@ export const SettingSchema = z.strictObject({
   required: z.boolean().optional(),
   /** The plugin's own state: readable and writable through `settings.get/set` as any setting, never listed in Settings. Not for a `secret`. */
   hidden: z.boolean().optional(),
-  /** `look`: a `bot` value about how the bot looks. MOSS shows it on the bot's look page, beside its face, not among the bot's settings. */
-  about: z.enum(["look"]).optional(),
+  /** `look`: a `bot` value about how the bot looks. MOSS shows it on the bot's look page, beside its face, not among the bot's settings.
+   *  `portrait`: a hidden `bot` string that is the bot's picture (a square `data:` URL, WebP or PNG, its face in the middle: it is shown in a
+   *  circle), which every list and small place then shows for the bot in place of its drawn face, on the phones too; "" for none. */
+  about: z.enum(["look", "portrait"]).optional(),
 });
 
 // -------------------------------------------------------------------------------------------------

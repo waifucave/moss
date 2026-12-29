@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FIGURE_POINT, RENDERER_SPOT, useFigure, useSetting, type FigureChoice, type FormatDecl } from "./choice";
 import { boxOrDefault, catalogueOf, cleanFigureBox, cleanFigureCue, cleanFigureNames, cleanFigureShape, judgeCue, type FigureBox, type FigureCue, type FigureCueResult, type FigureNames, type FigureReport, type FigureShape } from "./figure-cues";
 import { cuesFor, followed, merge, type ActivityView } from "./mood";
+import { BotPortrait } from "./portrait";
 import { S } from "./strings";
 
 declare const __MOSS_TEST_BUILD__: string | false | undefined;
@@ -24,9 +25,9 @@ declare const __MOSS_ACCEPTANCE_BUILD__: string | false | undefined;
 const marked = (): boolean => (typeof __MOSS_TEST_BUILD__ === "string" && __MOSS_TEST_BUILD__ !== "") || (typeof __MOSS_ACCEPTANCE_BUILD__ === "string" && __MOSS_ACCEPTANCE_BUILD__ !== "");
 
 /** How the figure is framed, as the renderer's `framing` prop: the theme's `--moss-avatar-framing` (`full`, `bust`,
- *  `waist`), `--moss-avatar-crop` (0.2 to 1) and `--moss-avatar-headroom` (0 to 0.6; 0.03 when it says none), each only
+ *  `waist`, or `face`: the face and a little more, down to about the collar, for a circle), `--moss-avatar-crop` (0.2 to 1) and `--moss-avatar-headroom` (0 to 0.6; 0.03 when it says none), each only
  *  when valid. CSS variables do not cross into a renderer's own frame, so they are read here and handed over as data. */
-export interface FigureFraming { mode?: "full" | "bust" | "waist"; crop?: number; headroom?: number }
+export interface FigureFraming { mode?: "full" | "bust" | "face" | "waist"; crop?: number; headroom?: number }
 
 export function readFraming(style: { getPropertyValue(name: string): string }): FigureFraming | undefined {
   const mode = style.getPropertyValue("--moss-avatar-framing").trim();
@@ -34,7 +35,7 @@ export function readFraming(style: { getPropertyValue(name: string): string }): 
   const show = num("--moss-avatar-crop");
   const headroom = num("--moss-avatar-headroom");
   const out: FigureFraming = {
-    ...(mode === "full" || mode === "bust" || mode === "waist" ? { mode } : {}),
+    ...(mode === "full" || mode === "bust" || mode === "face" || mode === "waist" ? { mode } : {}),
     ...(Number.isFinite(show) && show >= 0.2 && show <= 1 ? { crop: show, headroom: Number.isFinite(headroom) && headroom >= 0 && headroom <= 0.6 ? headroom : 0.03 } : {}),
   };
   return Object.keys(out).length > 0 ? out : undefined;
@@ -93,6 +94,9 @@ export function figureTakesCall(at: { place: "panel" | "screen" | "head"; sessio
 /** (A credit its licence asks for has no room there: the character's own licence stands beside its name where it is picked.)
  *  The pictures a second of a small figure beside a conversation: enough for its size, and never under 10 while it moves. */
 const HEAD_FPS = { quiet: 30, typing: 20, calm: 15, speaking: 30 };
+
+/** What a small figure's textures may take of the graphics memory, in MiB. */
+export const SMALL_TEXTURES = 96;
 
 /** How often, and how many times, the figure asks its renderer to say its names again before they arrive. */
 const ASK_EVERY_MS = 1_000;
@@ -240,11 +244,12 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
     <div ref={setEl} className="cl-figure" data-place={place} data-stands={place === "screen" && shown?.whole !== true ? "" : undefined} data-format={shown?.format} data-figure={marked() ? shown?.id : undefined} data-activity={marked() ? (state ?? "") : undefined} data-figure-cue={marked() ? lastCue : undefined}>
       {shown === undefined
         ? <p className="cl-figure__empty" role="status">{S.noFigure}</p>
-        : <Spot name={RENDERER_SPOT} spotKey={shown.format} props={{ ...figureProps(mount, shown, framing), ...(place === "screen" ? { shape: true } : {}), ...(place === "head" ? { maxFps: HEAD_FPS, credit: "never" } : {}), ...(bot !== undefined ? { bot } : {}) }} fallback={portrait ?? <p className="cl-figure__empty" role="status">{S.noRenderer(shown.format)}</p>} fill />}
+        : <Spot name={RENDERER_SPOT} spotKey={shown.format} props={{ ...figureProps(mount, shown, framing), ...(place === "screen" ? { shape: true } : {}), ...(place === "head" ? { maxFps: HEAD_FPS, credit: "never", textureBudget: SMALL_TEXTURES } : {}), ...(bot !== undefined ? { bot } : {}) }} fallback={portrait ?? <p className="cl-figure__empty" role="status">{S.noRenderer(shown.format)}</p>} fill />}
+      {bot !== undefined && shown !== undefined && format !== undefined && names !== undefined ? <BotPortrait bot={bot} choice={shown} renderer={format.renderer} /> : null}
     </div>
   );
 }
 
-function figureProps(mount: string, c: FigureChoice, framing: FigureFraming | undefined): Record<string, unknown> {
-  return { mount, src: c.src, file: c.src, format: c.format, name: c.name, ...(c.portrait !== undefined ? { portrait: c.portrait } : {}), ...(framing !== undefined ? { framing } : {}) };
+export function figureProps(mount: string, c: FigureChoice, framing: FigureFraming | undefined): Record<string, unknown> {
+  return { mount, src: c.src, file: c.src, format: c.format, name: c.name, ...(c.portrait !== undefined ? { portrait: c.portrait } : {}), ...(c.face !== undefined ? { face: c.face } : {}), ...(framing !== undefined ? { framing } : {}) };
 }

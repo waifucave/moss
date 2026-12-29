@@ -11,6 +11,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { bridge, shortTime } from "../bridge";
 import { MaterialPicker } from "../faces/MaterialPicker";
 import { Face } from "../faces/Face";
+import { BotIcon } from "../faces/BotIcon";
 import { EYES, faceCss, makeBot, NEUTRAL, PALETTE, SHAPES, TEMPERS, type Eyes, type Shape, type Temper } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
 import { SettingsFrame, type SettingsTab } from "../../../../../plugins/moss/plugins/settings/client/SettingsFrame";
@@ -120,7 +121,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
       title={windowText("moss.bots.named.botSettings", { name: props.bot.name })}
       closeLabel={windowText("moss.bots.pages.backApp")}
       backLabel={windowText("moss.bots.pages.backApp")}
-      navTop={<p className="ma2-bot-panel__who"><Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={26} surface="page" /><span>{props.bot.name}</span></p>}
+      navTop={<p className="ma2-bot-panel__who"><BotIcon bot={props.bot} mood={props.bot.mood} size={26} surface="page" /><span>{props.bot.name}</span></p>}
       close={{ "data-bot-panel-close": true }}
       onClose={props.onClose}
       navLabel={windowText("moss.bots.dynamic.sections")}

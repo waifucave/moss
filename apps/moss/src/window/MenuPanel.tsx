@@ -100,7 +100,7 @@ export function MenuPanel({ preview, work }: { preview?: string; work?: AtWork[]
     </button>
     {bot ? <>
       <div className="menu-face" role="img" aria-label={bot.name + ", " + mood}>
-        <FaceCanvas name={bot.name} face={bot.face} mood={!reduced && greeting ? "listening" : mood} size={44} />
+        {bot.portrait !== undefined ? <img className="bot-portrait" src={bot.portrait} alt="" draggable={false} style={{ width: 44, height: 44 }} /> : <FaceCanvas name={bot.name} face={bot.face} mood={!reduced && greeting ? "listening" : mood} size={44} />}
       </div>
       <button className="menu-name" aria-label={windowText("moss.bots.menuSwitch", { name: bot.name })} aria-expanded={list} onClick={() => showList(!list)}><span>{bot.name}</span></button>
       {list && <div className="menu-bots">{view.bots.map(b => {

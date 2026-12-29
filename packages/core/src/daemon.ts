@@ -5158,6 +5158,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const send = mossServer.coreEvent.bind(mossServer);
     mossServer.coreEvent = (event, eventOpts) => {
       try { settingsListWire.heard(event.type, event.type === "plugin_settings_changed" ? event.pluginId : event.id); } catch { /* the list's look is never the event's business */ }
+      if (event.type === "plugin_settings_changed" || event.type === "plugin_changed" || event.type === "plugin_removed") {
+        try { daemonParts?.bots?.bots.records?.portraitsMayHaveChanged?.(); } catch { /* the bots keep the pictures they had */ }
+      }
       // Told to every window, plugin and phone that listens; named by its type, a fixed set.
       return blocking(`core event: ${event.type} told`, () => send(event, eventOpts));
     };

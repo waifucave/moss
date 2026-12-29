@@ -3,7 +3,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { figureOf, Figures, renderersOf } from "../src/main/figures";
+import { figureOf, Figures, renderersOf, sizeOf } from "../src/main/figures";
 
 const home = mkdtempSync(join(tmpdir(), "mf-"));
 afterAll(() => rmSync(home, { recursive: true, force: true }));
@@ -26,19 +26,20 @@ const contents = { mainFrame: {} };
 const get = (f: Figures, src: string, path: string) => f.serve(new Request(new URL(path, src)), { "X-Content-Type-Options": "nosniff" });
 
 test("a bot with a character gets a document, one without gets none and keeps its face", async () => {
-  const f = make(), src = await f.open("juniper", undefined, "en");
+  const f = make(), src = (await f.open("juniper", undefined, "en"))?.src;
   expect(src).toMatch(/^moss-figure:\/\/[0-9a-f-]{36}\/$/);
   expect(await f.open("kite", undefined, "en")).toBeUndefined();
   expect([figureOf([]), renderersOf(plugins).map((r) => r.format)]).toEqual([undefined, ["live2d"]]);
   // Asked again it is the same one, until the character is another.
-  expect(await f.open("juniper", src, "en")).toBe(src!);
+  expect(await f.open("juniper", src, "en")).toEqual({ src: src!, size: "small" });
   picked.juniper = "pack:acme/fox#other";
-  expect(await f.open("juniper", src, "en")).not.toBe(src!);
+  expect((await f.open("juniper", src, "en"))?.src).not.toBe(src!);
   picked.juniper = "pack:acme/fox#fox";
+  expect([sizeOf([]), sizeOf([{ pluginId: "moss/character", settings: [{ key: "botTopSize", value: "large" }] }])]).toEqual(["small", "large"]);
 });
 
 test("it is served its own page, the character's files by their declared kinds, and the person's own models; nothing else", async () => {
-  const f = make(), src = (await f.open("juniper", undefined, "en"))!;
+  const f = make(), src = (await f.open("juniper", undefined, "en"))!.src;
   const page = get(f, src, "/");
   expect([page.status, page.headers.get("content-security-policy")?.includes("frame-ancestors moss-app://app")]).toEqual([200, true]);
   expect(await get(f, src, "/frame.js").text()).toBe("run()");
@@ -50,7 +51,7 @@ test("it is served its own page, the character's files by their declared kinds, 
 });
 
 test("only the frame in the window's page asks, and only the calls of the avatar plugin and the renderers", async () => {
-  const f = make(), src = (await f.open("juniper", undefined, "en"))!;
+  const f = make(), src = (await f.open("juniper", undefined, "en"))!.src;
   const handlers = new Map<string, (...a: unknown[]) => unknown>();
   f.wire({ handle: (name: string, fn: never) => { handlers.set(name, fn); } } as never);
   const frame = { url: src, parent: contents.mainFrame, detached: false }, from = (senderFrame: unknown) => ({ sender: contents, senderFrame });

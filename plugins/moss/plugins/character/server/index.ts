@@ -14,7 +14,7 @@ import type { HandlerContext, HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import { ImportRefused, importModel, removeModelFiles, type ImportFormat, type OwnModel } from "./import";
 import { serveMcp, type McpServerTransport } from "./mcp";
 import { FIGURE_TOOLS, runFigureTool } from "./tools";
-import { given, NO_FIGURE } from "../shared/none";
+import { given, isPortraitOf, NO_FIGURE } from "../shared/none";
 
 /** The event the figures listen for (client/figure.tsx `TOOL_EVENT`). */
 export const TOOL_EVENT = "figure-tool";
@@ -35,12 +35,22 @@ export async function screenUsed(a: Kept): Promise<boolean> {
   }
   return false;
 }
+/** A bot that has no character any more, or another one, doesn't keep the portrait of the one before. */
+export async function dropPortraits(a: Kept): Promise<void> {
+  for (const b of (await a.activity?.list("bots")) ?? []) {
+    const of = { bot: b.subject.id };
+    if (((await a.settings.get<string>("botPortrait", of)) ?? "") === "" || isPortraitOf(await a.settings.get<string>("botPortraitOf", of), given(await a.settings.get<string>("botFigure", of)))) continue;
+    await a.settings.set("botPortrait", "", of);
+    await a.settings.set("botPortraitOf", "", of);
+  }
+}
 let unwatch: (() => void) | undefined;
 let reads = Promise.resolve();
 function keepScreenUsed(a: Kept): void {
   reads = reads.then(async () => {
     const now = await screenUsed(a);
     if ((await a.settings.get("screenUsed")) !== now) await a.settings.set("screenUsed", now);
+    await dropPortraits(a);
   }).catch((e: unknown) => console.error(`the avatar's window on the screen stays as it was: ${e instanceof Error ? e.message : String(e)}`));
 }
 
