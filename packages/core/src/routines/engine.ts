@@ -175,7 +175,8 @@ export interface RoutineEngineOptions {
     runSideThread(id: string, run: SideThreadRun): Promise<RoutineRunView>;
     /** Gives the bot's conversation what wakes it there (`BotService.wake`). Absent: there is none (the coding routines). */
     wake?(id: string, w: { routine: string; name: string; text: string; at: number; delivery: string; missed?: true; unasked?: true; brought?: Brought; joined?: (waiting: { text: string; brought?: Brought }) => { text: string; brought: Brought } }): Promise<string | undefined>;
-    onEvent?(fn: (event: { type: string }) => void): Unsubscribe;
+    archived?(): readonly string[];
+    onEvent?(fn: (event: { type: string; id?: string; reason?: string }) => void): Unsubscribe;
   };
   /** This computer's approval level (lane J's registry). */
   computerLevel(): Level;
@@ -290,6 +291,8 @@ export class RoutineEngine {
   readonly #o: RoutineEngineOptions;
   readonly #loaded = new Map<string, Loaded>();
   readonly #running = new Set<string>();
+  /** Archived files leave the folder entirely. Their return resumes a pause. */
+  readonly #archived = new Set<string>();
   readonly #times = new Map<string, { time: KeptTime; timer?: TimerHandle }>();
   /** Fires that came while a routine's run was going, by id: counted on that run, never a record each. */
   readonly #skippedWhileRunning = new Map<string, { count: number; why: string }>();
@@ -339,6 +342,7 @@ export class RoutineEngine {
     const waited = (this.#state as unknown as { waiting?: Record<string, unknown> }).waiting ?? {};
     for (const id of Object.keys(waited)) (this.#state.trying ??= {})[id] ??= { at: this.#state.fires[triggerKey(id, 0)] ?? this.#startedAt, why: "internet" };
     delete (this.#state as unknown as { waiting?: unknown }).waiting;
+    for (const bot of this.#o.bots.archived?.() ?? []) this.#archived.add(bot);
     await this.rescan({ catchUp: true });
     for (const id of Object.keys(this.#state.trying ?? {})) if (!this.#loaded.has(id)) this.#forgetTry(id);
     this.#tellSoon();
@@ -359,6 +363,8 @@ export class RoutineEngine {
     tick();
     this.#offSleep = this.#o.watchSleep?.(() => void this.wake().catch((err: unknown) => this.#warn(`the routines weren't re-armed after a wake: ${err instanceof Error ? err.message : String(err)}`)));
     this.#offBots = this.#o.bots.onEvent?.((e) => {
+      if (e.type === "bot_removed" && e.reason === "archived" && e.id !== undefined) this.#archived.add(e.id);
+      if (e.type === "bot_deleted" && e.id !== undefined) this.#archived.delete(e.id);
       if (e.type === "bot_changed" || e.type === "bot_removed") this.#soon();
     });
   }
@@ -561,9 +567,13 @@ export class RoutineEngine {
     return { type: t.type, fields: (await this.checkTrigger(t.type, fields, bot)).fields };
   }
 
-  #nameFree(bot: string, name: string): void {
-    const taken = [...this.#loaded.values()].find((o) => o.bot === bot && o.routine.name.toLocaleLowerCase() === name.toLocaleLowerCase());
-    if (taken) throw new ContractError("conflict", `the bot has a routine named ${taken.routine.name} already`);
+  readonly #creating = new Set<string>();
+
+  #nameFree(bot: string, name: string, except?: string): string {
+    const wanted = name.toLocaleLowerCase(), key = JSON.stringify([bot, wanted]);
+    const taken = [...this.#loaded.values()].find((o) => o.bot === bot && o.routine.id !== except && o.routine.name.toLocaleLowerCase() === wanted);
+    if (taken || this.#creating.has(key)) throw new ContractError("conflict", `the bot has a routine named ${taken?.routine.name ?? name} already`);
+    return key;
   }
 
   /** A new routine, the person's (`routine.create`, §7) or its bot's (`CreateRoutine`): its file in the bot's folder, then loaded. A run begins as a copy of the
@@ -579,7 +589,6 @@ export class RoutineEngine {
       try { trigger = { type: "schedule", spec: this.fixed((made.schedule ?? "").trim()) }; }
       catch (err) { throw new ContractError("invalid", `the schedule doesn't read: ${err instanceof Error ? err.message : String(err)}`); }
     }
-    this.#nameFree(bot, name);
     const id = mintRoutineId();
     const text = serializeRoutine({
       id, name, missed: "run-once", body, thread: made.thread ?? "fork", triggers: [trigger],
@@ -589,13 +598,18 @@ export class RoutineEngine {
     if (!read.ok) throw new ContractError("invalid", read.reason);
     // Two names may make one file name ("Café" and "Caf"): the next free one.
     const file = routineFileName(name);
-    for (let n = 1; ; n++) {
-      const path = routineFilePath(this.#o.home, bot, n === 1 ? file : `${file}-${n}`);
-      await mkdir(dirname(path), { recursive: true });
-      try { await writeFile(path, text, { flag: "wx" }); break; }
-      catch (err) { if ((err as NodeJS.ErrnoException).code !== "EEXIST" || n >= 100) throw err; }
-    }
-    await this.rescan();
+    // Reserve the display name until the new file is visible to other creates and renames.
+    const key = this.#nameFree(bot, name);
+    this.#creating.add(key);
+    try {
+      for (let n = 1; ; n++) {
+        const path = routineFilePath(this.#o.home, bot, n === 1 ? file : `${file}-${n}`);
+        await mkdir(dirname(path), { recursive: true });
+        try { await writeFile(path, text, { flag: "wx" }); break; }
+        catch (err) { if ((err as NodeJS.ErrnoException).code !== "EEXIST" || n >= 100) throw err; }
+      }
+      await this.rescan();
+    } finally { this.#creating.delete(key); }
     const view = this.get(id);
     if (!view) throw new ContractError("failed", "the routine was written, but didn't load; look at it in the list");
     return view;
@@ -623,9 +637,7 @@ export class RoutineEngine {
     const folder = dirname(l.path);
     let path = l.path;
     if (patch.name !== undefined) {
-      const wanted = out.routine.name.toLocaleLowerCase();
-      const taken = [...this.#loaded.values()].find((o) => o.bot === bot && o.routine.id !== id && o.routine.name.toLocaleLowerCase() === wanted);
-      if (taken) throw new ContractError("conflict", `the bot has a routine named ${taken.routine.name} already`);
+      this.#nameFree(bot, out.routine.name, id);
       const next = join(folder, `${routineFileName(out.routine.name)}.md`);
       if (dirname(next) !== folder) throw new ContractError("invalid", "a routine's file stays in its bot's folder");
       if (next !== l.path && existsSync(next) && !sameFile(next, l.path)) throw new ContractError("conflict", `${basename(next)} is another file in the bot's routines; choose another name`);
@@ -791,6 +803,8 @@ export class RoutineEngine {
   /** Reads every file again. With `catchUp`, missed fires follow the missed-run rule. */
   async rescan(opts: { catchUp?: boolean; wake?: boolean } = {}): Promise<void> {
     const found = this.#readFiles();
+    const restored = new Set([...this.#archived].filter((bot) => this.#o.bots.has(bot)));
+    for (const bot of restored) this.#archived.delete(bot);
     const seen = new Set<string>();
     const changedBots = new Set<string>();
     for (const f of found) {
@@ -803,7 +817,7 @@ export class RoutineEngine {
       }
       seen.add(f.routine.id);
       const before = this.#loaded.get(f.routine.id);
-      if (before && before.hash === f.hash && before.path === f.path && before.state === this.#stateOf(f) && before.level === this.#levelOf(f)) {
+      if (!restored.has(f.bot) && before && before.hash === f.hash && before.path === f.path && before.state === this.#stateOf(f) && before.level === this.#levelOf(f)) {
         if (before.state === "active" && before.armedZone !== this.#timeZone(f.routine)) {
           // Start following the new local clock now, without replaying its earlier hours.
           for (const [i, t] of f.routine.triggers.entries()) if ("parsed" in t && t.parsed.kind === "cron") this.#setFire(triggerKey(f.routine.id, i), this.#o.clock.now());
@@ -814,7 +828,20 @@ export class RoutineEngine {
       }
       if (before) this.#disarm(before);
       const l: Loaded = { ...f, state: this.#stateOf(f), level: this.#levelOf(f), timers: [] };
-      if (l.state !== "active" || (before && !sameSchedules(before.routine, l.routine))) this.#forgetTry(f.routine.id);
+      const changedSchedule = before !== undefined && !sameSchedules(before.routine, l.routine);
+      if (l.state !== "active" || changedSchedule) this.#forgetTry(f.routine.id);
+      // Keep each interval's anchor through pauses and edits to other triggers. Only a
+      // changed schedule starts now. A change of local clock affects cron alone.
+      if (before !== undefined && changedSchedule) {
+        const previous = before.routine.triggers.map((t, i) => ({ t, at: this.#state.fires[triggerKey(l.routine.id, i)] }));
+        for (const [i, t] of l.routine.triggers.entries()) {
+          if (!("parsed" in t) || t.parsed.kind === "once") continue;
+          const match = previous.findIndex(({ t: old }) => "spec" in old && old.spec === t.spec);
+          const old = match < 0 ? undefined : previous.splice(match, 1)[0]?.at;
+          const moved = t.parsed.kind === "cron" && before.routine.timezone !== l.routine.timezone;
+          this.#setFire(triggerKey(l.routine.id, i), old === undefined || moved ? this.#o.clock.now() : old);
+        }
+      }
       // The user resumed a routine MOSS paused (took `paused` out of its file): the why goes, and the hour's count.
       if (!f.routine.paused && this.#state.pausedWhy?.[f.routine.id] !== undefined) {
         delete this.#state.pausedWhy[f.routine.id];
@@ -825,7 +852,8 @@ export class RoutineEngine {
       // (Paused, it hears of nothing that came before.)
       if (l.state !== "active") this.#dropCalls(l.routine.id);
       changedBots.add(l.bot);
-      if (l.state === "active") await this.#arm(l, opts.catchUp === true || before === undefined);
+      const resumed = restored.has(l.bot) || (before !== undefined && before.state !== "active");
+      if (l.state === "active") await this.#arm(l, opts.catchUp === true || before === undefined, false, resumed);
     }
     for (const [key, l] of [...this.#loaded]) {
       const id = key.includes("@") ? key.slice(0, key.indexOf("@")) : key;
@@ -908,7 +936,7 @@ export class RoutineEngine {
 
   #stateOf(f: { routine: RoutineFile; bot: string; path: string; hash: string }): RoutineView["state"] {
     if (!this.#o.bots.has(f.bot)) return "bot-removed";
-    if (f.routine.paused) return "paused";
+    if (f.routine.paused || this.#passedWhilePaused(f.routine)) return "paused";
     return "active";
   }
 
@@ -917,11 +945,20 @@ export class RoutineEngine {
     return want === undefined || levelAbove(want, computer) ? computer : want;
   }
 
+  /** A paused reminder can be given another time. Its old time is not a run,
+   *  and it must not come back as one on a wake, restart or handover. */
+  #passedWhilePaused(r: RoutineFile): boolean {
+    const at = this.#state.fires[`${r.id}#paused`];
+    if (at === undefined || r.triggers.length !== 1) return false;
+    const once = onceOf(r);
+    return once !== undefined && onceAt(once, this.#timeZone(r)) === at;
+  }
+
   #timeZone(r: RoutineFile): string {
     return r.timezone ?? this.#o.userTimeZone?.() ?? "UTC";
   }
 
-  async #arm(l: Loaded, catchUp: boolean, wake = false): Promise<void> {
+  async #arm(l: Loaded, catchUp: boolean, wake = false, resumed = false): Promise<void> {
     const now = this.#o.clock.now();
     if (wake) {
       // Only the schedule timers are redone; a plugin's triggers stay armed.
@@ -943,16 +980,31 @@ export class RoutineEngine {
         if (l.routine.ran !== undefined) continue;
         if (this.#didntRun(l) !== undefined) continue;
         const at = onceAt(t.parsed, tz);
+        if (resumed && at <= now) this.#setFire(`${id}#paused`, at);
+        if (this.#state.fires[`${id}#paused`] === at) {
+          if (l.routine.triggers.length === 1) l.state = "paused";
+          continue;
+        }
         next = next === undefined ? at : Math.min(next, at);
         if (this.#state.trying?.[id]?.at !== at) this.#armOnce(l, at, at);
       } else if (t.type === "schedule" && "parsed" in t && t.parsed.kind !== "once") {
         const key = triggerKey(l.routine.id, i);
-        const last = this.#state.fires[key];
+        let last = this.#state.fires[key];
         if (last === undefined) this.#setFire(key, now);
-        else if (catchUp) {
+        else if (resumed) {
+          // A deliberate pause is silent. Advance only through elapsed slots so a
+          // restart cannot mistake them for downtime or move the next interval.
+          const through = t.parsed.kind === "interval" ? now - (now - last) % t.parsed.ms : now;
+          if (through > last) {
+            last = through;
+            this.#setFire(key, last);
+          }
+        } else if (catchUp) {
           const fires = firesBetween(t.parsed, last, now, tz, own ? MOST_COUNTED : 1), first = fires[0];
           // A fire under the grace late still runs as if on time (a coding routine's only after a sleep); the rule is for the ones made late.
           if (first !== undefined) {
+            last = now;
+            this.#setFire(key, last);
             if ((wake || own) && now - first <= SCHEDULE_LATE_MS) onTime = first;
             else { missed += fires.length; missedAt = Math.max(missedAt, fires.at(-1)!); }
           }
@@ -977,10 +1029,8 @@ export class RoutineEngine {
     // Re-arming replaces the retry timer too. Settle its original slot before taking a newer one.
     if (pending && this.#state.trying?.[id] === pending) this.#retry(l, missed > 0 || onTime !== undefined);
     if (missed === 0 && onTime !== undefined) {
-      for (const [i, t] of l.routine.triggers.entries()) if (t.type === "schedule") this.#setFire(triggerKey(l.routine.id, i), now);
       void this.#run(l, "its schedule", undefined, undefined, false, undefined, onTime);
     } else if (missed > 0) {
-      for (const [i, t] of l.routine.triggers.entries()) if (t.type === "schedule") this.#setFire(triggerKey(l.routine.id, i), now);
       if (l.routine.missed === "run-once") void this.#run(l, "its schedule, for the runs missed while this environment was off");
       else this.#notRun(l, wake ? "asleep" : "off", { at: missedAt, runs: missed });
     }
@@ -1402,9 +1452,12 @@ export class RoutineEngine {
       if (l.routine.thread === "main" && this.#o.bots.wake !== undefined) {
         const at = this.#o.clock.now(), head = [wakeWords(l.routine.name), l.routine.body.trim()].join("\n\n");
         const came: WaitingCalls | undefined = typeof extra === "string" ? { calls: [{ at, from: why, text: extra }] } : extra;
+        // Distinct messages can arrive in the same millisecond. A queued wake still joins them,
+        // but once taken it must not suppress the next payload as a retransmission.
+        const delivery = `routine-wake:${id}:${came === undefined ? at : randomBytes(12).toString("hex")}`;
         const begun = await this.#o.bots.wake(l.bot, {
           routine: id, name: l.routine.name, ...(came === undefined ? { text: head } : { ...entryText(head, came), joined: (waiting) => entryText(head, withCalls(heldIn(waiting), came)) }),
-          at, delivery: `routine-wake:${id}:${at}`, ...(l.routine.unasked === true ? { unasked: true as const } : {}),
+          at, delivery, ...(l.routine.unasked === true ? { unasked: true as const } : {}),
         });
         if (begun === undefined) return { routine: id, session: "none", startedAt: at, endedAt: at, outcome: "skipped", summary: "Its last time still waits in the conversation." };
         opened(begun);
@@ -1557,6 +1610,9 @@ export class RoutineEngine {
       ...(off === undefined ? l.state === "active" && this.#triggerSaid.get(l.routine.id)?.why !== undefined ? { pausedWhy: `Nothing starts it now: ${this.#triggerSaid.get(l.routine.id)!.why!}`.slice(0, 300) } : {} : { pausedWhy: off.slice(0, 300) }),
       ...(didnt === undefined ? {} : { pausedWhy: `It didn't run: ${didnt.why}. Its bot is told as soon as it can work.` }),
       ...(onceOf(l.routine) === undefined ? {} : { once: true as const }), ...(l.routine.thread === undefined ? {} : { thread: l.routine.thread }), ...(l.routine.timezone === undefined || l.routine.timezone === (this.#o.userTimeZone?.() ?? "UTC") ? {} : { zone: l.routine.timezone }), ...(l.routine.thread === "fork" ? { chat: true as const } : {}),
+      ...(l.state === "paused" && this.#passedWhilePaused(l.routine) ? { pausedWhy: new Intl.DateTimeFormat().resolvedOptions().locale.startsWith("ja")
+        ? "一時停止中に予定時刻を過ぎました。新しい時刻を設定してください。"
+        : "Its time passed while it was paused. Set a new time." } : {}),
       ...(how === undefined || how.runs === 0 ? {} : { lately: { runs: how.runs, brought: how.brought } }),
       ...(l.state === "paused" && this.#state.pausedWhy?.[l.routine.id] !== undefined ? { pausedWhy: this.#state.pausedWhy[l.routine.id]!.slice(0, 300) } : {}),
       ...(last === undefined ? {} : { lastRunAt: last }),
@@ -1572,7 +1628,7 @@ function sameKey(a: string, b: string): boolean {
 }
 
 function sameSchedules(a: RoutineFile, b: RoutineFile): boolean {
-  const specs = (r: RoutineFile) => r.triggers.flatMap((t) => "spec" in t ? [t.spec] : []);
+  const specs = (r: RoutineFile) => r.triggers.flatMap((t, i) => "spec" in t ? [[i, t.spec]] : []);
   return a.timezone === b.timezone && JSON.stringify(specs(a)) === JSON.stringify(specs(b));
 }
 

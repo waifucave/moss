@@ -165,6 +165,23 @@ describe("routine.create: one the person makes by hand", () => {
     engine.stop();
   });
 
+  test("saving the same routine twice at once makes just one, even across the app and bot", async () => {
+    const clock = new FakeClock(), { engine, bots } = engineOn(tempHome(), clock);
+    await engine.start();
+    const make = { name: "朝の便り ☀️", schedule: "every 1h", instructions: "Check the mail." };
+    const methods = routineMethods({ routines: engine });
+    const results = await Promise.allSettled([
+      methods[M.routineCreate.name]!({ bot: "alpha", ...make }, { caller: theWindow }),
+      engine.create("alpha", make),
+    ]);
+    expect(results.map((r) => r.status === "rejected" ? code(r.reason) : "made").sort()).toEqual(["conflict", "made"]);
+    expect(engine.list("alpha")).toHaveLength(1);
+    clock.advance(3_600_000);
+    await flush();
+    expect(bots.runs).toHaveLength(1);
+    engine.stop();
+  });
+
   test("a schedule that doesn't read, a name the bot has already and a bot that isn't here are refused, and nothing is written", async () => {
     const home = tempHome();
     write(home, "brief", "id: r_brief001\nname: Brief\ntriggers:\n  - schedule: every 1h");
