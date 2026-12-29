@@ -90,6 +90,8 @@ function fake(o: Fake = {}) {
       follow: (session: string, listener: (e: Record<string, unknown>) => void, opts?: { since?: number }) => { follows.push({ session, since: opts?.since }); tell = listener; return () => { if (tell === listener) tell = undefined; }; } },
   };
   host.start(api as never);
+  // Said last at each start, so that a player that was there before asks for the state anew.
+  expect(sent.splice(0).at(-1)).toEqual(["fresh", {}]);
   /** The session's own record, as it goes on; `following`: whether anyone listens. */
   return { api, limits, languages, readies, opened, asked, settings, sent, accepted, follows, tell: (...es: Record<string, unknown>[]) => { for (const e of es) tell?.({ threadId: "s_1", ...e }); }, following: () => tell !== undefined, tellBot: (...es: Record<string, unknown>[]) => { for (const e of es) tellBot?.({ threadId: "main", ...e }); }, followingBot: () => tellBot !== undefined };
 }

@@ -111,6 +111,12 @@ export function start(given: HostPluginApi): void {
   playerReady = new Promise<void>((r) => { readied = r; });
   offTalks?.();
   offTalks = talkHost.start();
+  // A background part that was there before this start asks for the state anew (`ready`).
+  try {
+    given.ui.send("fresh", {});
+  } catch {
+    /* no part to tell */
+  }
 }
 
 const named = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
