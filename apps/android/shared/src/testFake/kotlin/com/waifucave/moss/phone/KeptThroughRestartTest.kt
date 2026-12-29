@@ -12,7 +12,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -61,7 +60,8 @@ class KeptThroughRestartTest {
         val title = runBlocking { client.sessions() }.filter { it.isListed && !it.isPrivate && it.archived != true }.maxBy { it.updatedAt }.title!!
         restart.setContent { MossCodeApp(client, start.launch) }
         compose.onNodeWithContentDescription("Open the side panel").performClick()
-        compose.onAllNodesWithText(title).onFirst().performClick()
+        // (A row of the panel says its title, where it is and how it stands in one.)
+        compose.onAllNodesWithContentDescription(title, substring = true).onFirst().performClick()
         compose.onNodeWithTag("session-top").assertExists()
         restart.emulateSavedInstanceStateRestore()
         compose.onNodeWithTag("session-top").assertExists()
