@@ -127,7 +127,7 @@ It exits with 0 when the task is done, and 1 when it failed, was refused or was 
 | `moss plugin index list`, `moss plugin index add <url>`, `moss plugin index remove <url>` | The plugin indexes you search |
 | `moss plugin logs <id>` | A plugin's log, newest last; `-n` sets how many lines |
 | `moss plugin dev <folder>` | Adds a development folder, which reloads on every change; `dev list`, `dev renew` and `dev remove` too |
-| `moss plugin new <template> <folder>` | Writes a plugin from a template: `bot`, `theme`, `tool`, `ui`, `model`, `trigger` or `point` |
+| `moss plugin new <template> <folder>` | Writes a plugin from a template: `tool`, `theme`, `ui`, `model`, `trigger` or `point` |
 | `moss plugin validate <folder>` | Checks a plugin folder without running it, and says what its card will say |
 
 `new` and `validate` work without the engine running. [Write your first plugin](/docs/first-plugin/) goes through them.
