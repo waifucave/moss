@@ -99,8 +99,9 @@ export const CONNECTORS: readonly Entry[] = [
     "Everything it makes uses your ElevenLabs credits. An account kept in the EU, India or Singapore has another address.", { finds: "voice voices speech tts music" })),
   building("tripo", "Tripo", "https://msapi.tripo3d.ai/mcp", "Makes 3D models from text or pictures in your Tripo Studio account, and remeshes, textures, rigs and animates them.", "https://github.com/Tripo-Developer/Tripo-Studio-MCP/blob/main/INSTALL.md",
     "Everything it makes uses your Tripo Studio credits. It works with a personal account, not yet with a team's.", { finds: "3d model models mesh rig" }),
-  building("replicate", "Replicate", "https://mcp.replicate.com", "Runs AI models for pictures, video, sound and text on Replicate.", "https://replicate.com/docs/reference/mcp",
-    "Each run costs money. Its sign-in page asks for a token you make at Replicate.", { finds: "image images video models" }),
+  again(building("replicate", "Replicate", "https://mcp.replicate.com/sse", "Runs AI models for pictures, video, sound and text on Replicate.", "https://mcp.replicate.com/",
+    "Each run costs money. Its sign-in page asks for a token you make at Replicate.",
+    { finds: "image images video models", heldBack: "Replicate's page names only an older kind of connection (/sse), which MOSS doesn't speak; the address without it answers \"not found\"." })),
   building("resend", "Resend", "https://mcp.resend.com/mcp", "Sends email from your own domain with Resend, and looks up what was sent.", "https://resend.com/docs/mcp-server", "It can write to real people in your name.", { finds: "email newsletter" }),
   building("posthog", "PostHog", "https://mcp.posthog.com/mcp", "Reads your product's analytics, recordings and errors in PostHog, and changes its feature flags and surveys.", "https://posthog.com/docs/model-context-protocol",
     "A few of its tools use AI that PostHog bills.", { finds: "analytics funnels session replay" }),
@@ -173,7 +174,7 @@ const BY_BROWSER: readonly { name: string; words: readonly string[] }[] = [
   { name: "WhatsApp", words: ["whatsapp"] }, { name: "Telegram", words: ["telegram"] }, { name: "Discord", words: ["discord"] }, { name: "Spotify", words: ["spotify"] },
   { name: "Outlook", words: ["outlook", "hotmail"] }, { name: "Gmail", words: ["gmail"] }, { name: "Google", words: ["google"] }, { name: "Slack", words: ["slack"] }, { name: "iMessage", words: ["imessage"] },
   { name: "Unsplash", words: ["unsplash", "stock photo", "stock photos"] }, { name: "Instagram", words: ["instagram"] }, { name: "Facebook", words: ["facebook"] }, { name: "Figma", words: ["figma"] },
-  { name: "Shopify", words: ["shopify"] }, { name: "PayPal", words: ["paypal"] }, { name: "Asana", words: ["asana"] }, { name: "HubSpot", words: ["hubspot"] }, { name: "Box", words: ["box", "box.com"] }, { name: "Zoom", words: ["zoom"] },
+  { name: "Shopify", words: ["shopify"] }, { name: "PayPal", words: ["paypal"] }, { name: "Replicate", words: ["replicate"] }, { name: "Asana", words: ["asana"] }, { name: "HubSpot", words: ["hubspot"] }, { name: "Box", words: ["box", "box.com"] }, { name: "Zoom", words: ["zoom"] },
 ];
 /** One written as two words needs both. */
 export const byBrowser = (words: readonly string[]): string[] => BY_BROWSER.filter((b) => b.words.some((w) => w.split(" ").every((x) => words.includes(x)))).map((b) => b.name);
