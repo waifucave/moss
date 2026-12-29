@@ -7,7 +7,7 @@ import { ensureServerPlugins, PluginsLock, recoverServerPlugins, serverPluginsDi
 import { migrateEarlierLayout, parseServerArgs, profileNote, serverBinary, serverInstall, serverUninstall, SERVER_USAGE } from "./server-install";
 import { basename, dirname, join, resolve } from "node:path";
 import { homedir, tmpdir } from "node:os";
-import { existsSync, readFileSync, mkdirSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { resolveMossHome, isDefaultMossHome, OtherInstallHomeRefused, KeychainSecretStore, startDaemon, stopWithin, TOKEN_NAMES, loadSettings, CORE_VERSION, runWorkflowSubprocess, runAutomationWorker, AUTOMATION_WORKER_ARG, processSatisfiesRequirement, inWindowsScriptWorker, runRuntimeWorkflowWorker, RUNTIME_WORKFLOW_WORKER_ARG, runRuntimeStateProbe, runRuntimesProbe, keychainUnlocked, processStartSecondsViaSysctl, runEmbeddedProbe, runDevKeychainAdopt, DEV_KEYCHAIN_ADOPT_ARG, resolveMossProfile, sdkLocalMcpServers, installMossProcessIdentity, hostExecutable, loginEnable, loginDisable, loginRemove, loginStatus, enableWouldChangeNothing, disableWouldChangeNothing, liveLoginOsDeps, superviseLoop, UPDATE_RESTART_EXIT_CODE, readInstallMarker, writeInstallMarker, removeInstallMarker, updatesItself, startDaemonThroughOs, windowsUserSid, windowsProfilePath, stopDaemonCleanly, stopThroughOs, mossCall, checkDaemonServer, processImage, spawnDisclaimed, bunRunner, resolveEndpoint, endpointPresent, endpointAnswers, tlsEnvRefusal, TLS_ENV_REFUSAL_EXIT, DIST_BUILD, rawEnvironment, homeRefusal, homeItemLinksWin, linkAdvice, type LoginSpec, type LoginStatus, type LoginOsDeps, type Runner, type DaemonRun, type DaemonStartResult, dyldRefusal, testBuildStartRefusal, testKeychainRefusal, loadBundledManifest, loadPrebuiltHostBundles, runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE, ENGINE_BUILD, runErase, dropMossOsItems, forgetUnlockPassword, startUnlockHelper, openMossSecretStore, keychainService, tombstoneProblem, printAndOpenUrl, installUnhandledRejectionGuard } from "@waifucave/moss-core";
 import type { CredentialRow, SecretStore, Settings } from "@waifucave/moss-core";
 import { endHostTask, existsOutside, loginRefresh } from "@waifucave/moss-core";
@@ -3678,6 +3678,9 @@ if (import.meta.main) {
     } = await import("@waifucave/moss-core");
     const home = resolveMossHome();
     const args = process.argv.slice(3);
+    // Every option takes a value; anything else would be passed over, and a misspelled `--repair` read as a plain look.
+    const OPTIONS = ["--repair", "--session", "--backend", "--backup", "--keep"];
+    if (args.some((a, i) => i % 2 === 0 && !OPTIONS.includes(a))) { console.error(DOCTOR_USAGE); process.exit(1); }
     const flag = (name: string): string | undefined => {
       const i = args.indexOf(name);
       return i === -1 ? undefined : args[i + 1];
@@ -3912,7 +3915,10 @@ if (import.meta.main) {
       const removed = await c.trustRemove(resolve(path));
       console.log(removed ? `${AQUA}untrusted ${resolve(path)}${RESET}` : `${DIM}already untrusted: ${resolve(path)}${RESET}`);
       c.close();
-    } else if (arg) {
+    } else if (arg && !arg.startsWith("-") && process.argv.length === 4) {
+      const dir = resolve(arg);
+      if (!existsSync(dir)) { console.error(`${dir} doesn't exist`); process.exit(1); }
+      if (!statSync(dir).isDirectory()) { console.error(`${dir} isn't a folder`); process.exit(1); }
       const c = await connect("cli-trust");
       await c.trustDir(resolve(arg));
       console.log(`${AQUA}trusted ${resolve(arg)}${RESET}`);
@@ -4415,17 +4421,12 @@ if (import.meta.main) {
       if (!spec || dashIdx === -1) { console.error(createUsage); process.exit(1); }
       const flags = tail.slice(0, dashIdx);
       const prompt = tail.slice(dashIdx + 1).join(" ").trim();
-      let policy: "auto" | "plan" | undefined;
-      const policyIdx = flags.indexOf("--policy");
-      if (policyIdx !== -1) {
-        const val = flags[policyIdx + 1];
-        if (val !== "auto" && val !== "plan") { console.error(createUsage); process.exit(1); }
-        policy = val;
-      }
+      const [flag, policy, ...stray] = flags;
+      if (flag !== undefined && (flag !== "--policy" || (policy !== "auto" && policy !== "plan") || stray.length > 0)) { console.error(createUsage); process.exit(1); }
       if (!prompt) { console.error(createUsage); process.exit(1); }
       const c = await connect("cli-routines");
       try {
-        const { routine } = await c.routinesCreate({ spec, prompt, ...(policy ? { policy } : {}) });
+        const { routine } = await c.routinesCreate({ spec, prompt, ...(policy === "auto" || policy === "plan" ? { policy } : {}) });
         console.log(`${AQUA}created ${routine.id}${RESET} ${DIM}${formatRoutineDetail(routine)}${RESET}`);
       } catch (err) {
         console.error((err as Error).message);

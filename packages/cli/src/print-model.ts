@@ -65,8 +65,12 @@ export function parsePrintArgs(args: readonly string[]): PrintArgs {
     if (model !== undefined) return { kind: "usageError", message: `${PRINT_USAGE} — --model may be given only once` };
     model = value;
   }
-  // The policy flags may sit anywhere (`-p --model x --plan "…"`): the prompt is the first argument that is not one.
-  return { kind: "ok", prompt: rest.find((a) => !PRINT_POLICY_FLAGS.has(a)), model };
+  // The policy flags may sit anywhere (`-p --model x --plan "…"`): the prompt is the one argument that is not one. A second one
+  // (a prompt without its quotes) or a misspelled flag would be dropped in silence, and the turn run on half of what was meant.
+  const [prompt, ...more] = rest.filter((a) => !PRINT_POLICY_FLAGS.has(a));
+  const stray = rest.find((a) => !PRINT_POLICY_FLAGS.has(a) && /^--?[a-z][a-z-]*$/.test(a)) ?? more[0];
+  if (stray !== undefined) return { kind: "usageError", message: stray.startsWith("-") ? `unknown option ${stray}\n${PRINT_USAGE}` : PRINT_USAGE };
+  return { kind: "ok", prompt, model };
 }
 
 /** A `--model` the offline checks accepted: the canonical tag the daemon would store, and whether it is
