@@ -226,8 +226,8 @@ fun MossApp(
                 RecentConversation(context, "bots", removedID, true).id = null
             }
         }
+        // (None in use is not none paired: what is held for the others stays; [HostDraftStore.follow] drops what is gone.)
         if (next == null) {
-            draftStore.clearAll()
             activeHost = null
             paired = false
             reopenSettings = false
@@ -611,8 +611,8 @@ fun MossCodeApp(
                 RecentConversation(context, "code", removedID, true).id = null
             }
         }
+        // (None in use is not none paired: what is held for the others stays; [HostDraftStore.follow] drops what is gone.)
         if (next == null) {
-            draftStore.clearAll()
             activeHost = null
             paired = false
             reopenSettings = false
