@@ -244,12 +244,10 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
         if (place == null || folder.startsWith("home/") || folder.startsWith("/")) folder else "home/$place/" + folder.removePrefix("~/")
 }
 
-/** The first-run pairing: scan the code on the computer, show the four words, confirm. */
+/** The first-run pairing: scan the code on the computer or open its link, show the four words, and wait for the confirm there. The phone asks nothing. */
 class PairingModel(private val client: EngineClient, val app: PhoneApp, step: Step = Step.Scanning) {
     sealed class Step {
         data object Scanning : Step()
-        /** A link opened the app: asking the person first. Nothing is dialled until they go on. */
-        data object AskingLink : Step()
         data object Checking : Step()
         data class Confirming(val proposal: PairingProposal) : Step()
         data class Paired(val computer: PairedComputer) : Step()
@@ -258,8 +256,12 @@ class PairingModel(private val client: EngineClient, val app: PhoneApp, step: St
     var step by mutableStateOf(step)
         private set
 
-    /** The code a link carried, held in memory while the person is asked. Never in [step], so no printout of the model can show it. */
-    private var heldCode: String? = null
+    /** The person stopped it while the environment is asked; its answer to that is on the way. */
+    var cancelling by mutableStateOf(false)
+        private set
+
+    /** What the person has typed of a code and not sent, in memory only: a link opened meanwhile doesn't throw it away. */
+    var typedCode by mutableStateOf("")
 
     var restoring by mutableStateOf(false)
         private set
@@ -284,6 +286,7 @@ class PairingModel(private val client: EngineClient, val app: PhoneApp, step: St
      */
     suspend fun scanned(text: String) {
         if (step != Step.Scanning || restoring) return
+        typedCode = ""
         when (val input = PairingLink.resolve(text, app)) {
             PairingInput.Unreadable -> step = Step.Failed(PairingError.unreadableCode)
             is PairingInput.OtherApp -> step = Step.Failed(if (input.app == PhoneApp.moss) PairingError.openInMoss else PairingError.openInMossCode)
@@ -292,36 +295,24 @@ class PairingModel(private val client: EngineClient, val app: PhoneApp, step: St
     }
 
     /**
-     * A link the system opened (the phone's own Camera): it starts nothing. It is read by the same reader as a scan, and a good
-     * one for this app is held while the screen asks "Pair this phone with a computer?". Only [goOn] dials. A failed earlier try
-     * gives way to it; words being checked or shown are not interrupted.
+     * A link the system opened (the phone's own Camera): read by the same reader as a scan, and a good one for this app goes on like a
+     * scan, with nothing asked here. The one confirm is the environment's. A failed earlier try gives way to it; words being checked or
+     * shown are not interrupted. False: this phone has an environment already, and the link was left alone.
      */
-    fun opened(link: String) {
+    suspend fun opened(link: String): Boolean {
+        val had = try { client.pairedComputer() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (had != null) return false
         when (step) {
-            Step.Checking, is Step.Confirming, is Step.Paired -> return
+            Step.Checking, is Step.Confirming, is Step.Paired -> return true
             is Step.Failed -> retry()
-            Step.Scanning, Step.AskingLink -> {}
+            Step.Scanning -> {}
         }
         when (val input = PairingLink.resolveOpened(link, app)) {
-            PairingInput.Unreadable -> { heldCode = null; step = Step.Failed(PairingError.unreadableCode) }
-            is PairingInput.OtherApp -> { heldCode = null; step = Step.Failed(if (input.app == PhoneApp.moss) PairingError.openInMoss else PairingError.openInMossCode) }
-            is PairingInput.Code -> { heldCode = input.text; step = Step.AskingLink }
+            PairingInput.Unreadable -> step = Step.Failed(PairingError.unreadableCode)
+            is PairingInput.OtherApp -> step = Step.Failed(if (input.app == PhoneApp.moss) PairingError.openInMoss else PairingError.openInMossCode)
+            is PairingInput.Code -> dial(input.text)
         }
-    }
-
-    /** The person said yes to "Pair this phone with a computer?": the same steps as a scan from here. */
-    suspend fun goOn() {
-        val code = heldCode ?: return
-        if (step != Step.AskingLink) return
-        heldCode = null
-        dial(code)
-    }
-
-    /** The person said no: the held code is dropped and the scanner is back. */
-    fun declineLink() {
-        if (step != Step.AskingLink) return
-        heldCode = null
-        step = Step.Scanning
+        return true
     }
 
     private suspend fun dial(code: String) {
@@ -338,18 +329,26 @@ class PairingModel(private val client: EngineClient, val app: PhoneApp, step: St
         val s = step as? Step.Confirming ?: return
         if (submitted) return
         submitted = true
-        step = try { Step.Paired(client.confirmPairing(s.proposal)) }
-        catch (e: PairingException) { Step.Failed(e.error) }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { Step.Failed(PairingError.unreachable) }
+        step = try { Step.Paired(client.confirmPairing(s.proposal)).also { typedCode = "" } }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { if (cancelling) Step.Scanning else Step.Failed((e as? PairingException)?.error ?: PairingError.unreachable) }
+        submitted = false
+        cancelling = false
     }
 
-    /** Only an unsubmitted offer can still be rejected from the joining phone. */
+    /**
+     * Stops it. While the environment is asked it is told, and [confirm] ends: with the scanner, or paired after all when the person's
+     * yes there came first.
+     */
     suspend fun cancel() {
-        if (submitted) return
-        (step as? Step.Confirming)?.let { client.cancelPairing(it.proposal) }
-        step = Step.Scanning
+        if (step == Step.Checking || cancelling) return
+        val s = step as? Step.Confirming
+        if (s == null) { step = Step.Scanning; return }
+        cancelling = submitted
+        client.cancelPairing(s.proposal)
+        if (!cancelling && step == s) step = Step.Scanning
     }
-    fun retry() { submitted = false; heldCode = null; step = Step.Scanning }
+    fun retry() { submitted = false; step = Step.Scanning }
 }
 
 val PairingError.message: String

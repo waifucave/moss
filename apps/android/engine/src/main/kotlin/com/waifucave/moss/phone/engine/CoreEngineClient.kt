@@ -191,6 +191,8 @@ class CoreEngineClient(
 
     // What the client keeps, guarded by `this`.
     private val pairings = HashMap<String, PendingPairing>()
+    /** The pairings whose environment is being asked. */
+    private val asking = HashMap<String, PendingPairing>()
     /** The cards the core issued and that are still pending, by id, in arrival order. */
     private val issued = LinkedHashMap<String, CardView>()
     private val bots = HashMap<String, Bot>()                // by id
@@ -1189,9 +1191,9 @@ class CoreEngineClient(
     }
 
     override suspend fun confirmPairing(proposal: PairingProposal): PairedComputer = withContext(Dispatchers.IO + NonCancellable) {
-        val pending = synchronized(this) { pairings.remove(proposal.pairingId) } ?: throw PairingException(PairingError.expired)
+        val pending = synchronized(this) { pairings.remove(proposal.pairingId)?.also { asking[proposal.pairingId] = it } } ?: throw PairingException(PairingError.expired)
         try {
-            pending.pairing.confirm()
+            try { pending.pairing.confirm() } finally { synchronized(this@CoreEngineClient) { asking.remove(proposal.pairingId) } }
         } catch (e: CancellationException) {
             drop(pending)
             throw e
@@ -1240,7 +1242,12 @@ class CoreEngineClient(
     }
 
     override suspend fun cancelPairing(proposal: PairingProposal): Unit = io {
-        val pending = synchronized(this) { pairings.remove(proposal.pairingId) } ?: return@io
+        val pending = synchronized(this@CoreEngineClient) { pairings.remove(proposal.pairingId) }
+        if (pending == null) {
+            // Its environment is being asked: it is told, and `confirmPairing` ends (paired, when the yes there came first).
+            synchronized(this@CoreEngineClient) { asking[proposal.pairingId] }?.let { runCatching { it.pairing.reject() } }
+            return@io
+        }
         runCatching { pending.pairing.reject() }
         drop(pending)
     }

@@ -645,8 +645,11 @@ class FakeEngineClient(
 
     /** How many times a pairing was dialled (a code reached the engine): tests read it. */
     var pairingDials = 0
+    /** While set and not completed, a dialled environment hasn't answered yet. */
+    var dialsUntil: CompletableDeferred<Unit>? = null
     override suspend fun beginPairing(code: String): PairingProposal {
         pairingDials += 1
+        dialsUntil?.await()
         // Adding a host when another host is unreachable still dials the new host cleanly.
         if (scenario == Scenario.loading) awaitCancellation()
         failNext?.let { failNext = null; throw it }
@@ -663,10 +666,16 @@ class FakeEngineClient(
         return PairingProposal("pair_1", hostName, listOf("maple", "orbit", "velvet", "canyon"))
     }
     var waitingForComputer = false
+    /** What the environment's person says while it is asked ([waitingForComputer]): the first answer counts, a cancel here among them. */
+    var pairingAnswer: CompletableDeferred<Boolean>? = null
+        private set
     var confirmationCount = 0
     override suspend fun confirmPairing(proposal: PairingProposal): PairedComputer {
         confirmationCount++
-        if (waitingForComputer) awaitCancellation()
+        if (waitingForComputer) {
+            val asked = CompletableDeferred<Boolean>().also { pairingAnswer = it }
+            if (!asked.await()) throw PairingException(PairingError.wordsDoNotMatch)
+        }
         if (scenario == Scenario.loading) awaitCancellation()
         failNext?.let { failNext = null; throw it }
         saveActiveHostSnapshot()
@@ -730,7 +739,7 @@ class FakeEngineClient(
         }
         return p
     }
-    override suspend fun cancelPairing(proposal: PairingProposal) {}
+    override suspend fun cancelPairing(proposal: PairingProposal) { pairingAnswer?.complete(false) }
 
     // Bots
 

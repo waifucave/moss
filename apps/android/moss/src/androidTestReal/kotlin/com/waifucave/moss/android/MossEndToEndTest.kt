@@ -204,6 +204,21 @@ class MossEndToEndTest {
             runCatching { InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.POST_NOTIFICATIONS") }
             val client = Engines.client(ctx, PhoneApp.moss, RelayChoice.Disabled, callTimeoutMs = CALL_TIMEOUT_MS)
             client.unpair()
+            // The code's link, as the phone's own Camera opens it: the phone asks nothing. Not confirmed there nothing is paired, and
+            // stopped on the phone it is over on both sides: the card there is withdrawn.
+            val linked = PairingModel(client, PhoneApp.moss)
+            linked.opened("https://moss.waifucave.com/pair/moss#" + Runner.json("/pair?hold=1").getString("qr"))
+            assertEquals("Studio", (linked.step as? PairingModel.Step.Confirming)?.proposal?.computer)
+            val asking = launch { linked.confirm() }
+            eventually("the environment asks its person") { Runner.json("/adds").getInt("waiting") == 1 }
+            assertTrue("waits: ${linked.step}", linked.step is PairingModel.Step.Confirming)
+            linked.cancel()
+            asking.join()
+            assertEquals(PairingModel.Step.Scanning, linked.step)
+            eventually("its card is withdrawn") { Runner.json("/adds").getInt("waiting") == 0 }
+            assertEquals("[]", Runner.text("/phones"))
+            assertNull(client.pairedComputer())
+
             // Pairing, as the pairing screen drives it: the code the computer shows, the four words compared with the ones the
             // engine's person read on its add card, then confirmed.
             val offer = Runner.json("/pair")

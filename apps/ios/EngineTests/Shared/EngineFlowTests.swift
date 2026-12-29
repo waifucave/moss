@@ -413,14 +413,37 @@ class EngineFlowTests: XCTestCase {
         if app == .code { codingSession = (try await harness.run("startCoding") as? [String: Any])?["session"] as? String }
 
         // A card already waiting when the phone connects (it is neither a bot's nor a session's: both apps show it).
+        let browser = PhoneBrowserHost()
+        let client = MossEngine.client(app: app, service: service, deviceName: "iPhone test", relays: false, phoneBrowser: browser.backend)
+
+        // The code's link, as the phone's own Camera opens it: the phone asks nothing and shows the environment's words. Not
+        // confirmed there nothing is paired, and stopped on the phone it is over on both sides.
+        let linked = try await harness.run("begin") as! [String: Any]
+        let model = PairingModel(client: client, app: app)
+        await model.opened("https://moss.waifucave.com/pair/\(app == .moss ? "moss" : "code")#\(linked["qr"] as! String)")
+        guard case .confirming(let shown) = model.step else { return XCTFail("the link did not reach the words: \(model.step)") }
+        XCTAssertEqual(shown.computer, "Studio")
+        let shownThere = try await harness.run("words", ["pairingId": linked["pairingId"] as! String]) as? [String]
+        XCTAssertEqual(shown.words, shownThere)
+        let asking = Task { await model.confirm() }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(model.step, .confirming(shown))
+        await model.cancel()
+        await asking.value
+        XCTAssertEqual(model.step, .scanning)
+        let late = try await harness.run("confirm", ["pairingId": linked["pairingId"] as! String, "words": shown.words]) as? [String: Any]
+        XCTAssertNotNil(late?["refused"], "a yes after it is refused")
+        let phones = try await harness.run("phones") as? [String]
+        XCTAssertEqual(phones, [], "the environment has no phone")
+        let hosts = await client.hosts()
+        XCTAssertEqual(hosts.count, 0)
+
         let begun = try await harness.run("begin") as! [String: Any]
         let pairingId = begun["pairingId"] as! String
         let qr = begun["qr"] as! String
         let atConnect = (try await harness.run("raiseCard", ["title": "Waiting at connect \(app.rawValue)"]) as! [String: Any])["cardId"] as! String
 
         // Pairing: the four words the phone shows are the engine's own, then both sides confirm.
-        let browser = PhoneBrowserHost()
-        let client = MossEngine.client(app: app, service: service, deviceName: "iPhone test", relays: false, phoneBrowser: browser.backend)
         let proposal = try await client.beginPairing(code: qr)
         let engineWords = try await harness.run("words", ["pairingId": pairingId]) as? [String]
         XCTAssertEqual(proposal.words, engineWords)
