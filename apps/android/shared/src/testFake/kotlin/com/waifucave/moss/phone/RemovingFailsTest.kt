@@ -8,6 +8,8 @@ import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.vm.SettingsModel
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -38,5 +40,47 @@ class RemovingFailsTest {
         assertEquals("Couldn't remove this environment. Try again.", model.hostError)
         assertEquals(before, model.computer)
         assertEquals(false, model.confirmingUnpair)
+    }
+
+    /** The computer is forgotten and another is in use, and only then does the phone fail (its index, the next link). */
+    private val failsAfterwards = object : EngineClient by fake {
+        override suspend fun removeHost(id: String): PairedComputer? { fake.removeHost(id); throw IllegalStateException("the store can't be read") }
+        override suspend fun unpair() { fake.unpair(); throw IllegalStateException("the store can't be read") }
+    }
+
+    @Test fun anUnpairingThatFailsAfterTheComputerWentIsShownAsItIs() = runTest {
+        val model = SettingsModel(failsAfterwards, "1", PhoneApp.moss)
+        model.load()
+        val pressed = model.computer!!.id
+        model.confirmingUnpair = true
+        assertTrue(model.unpair())
+        assertEquals(null, model.hostError)
+        val left = fake.hosts()
+        assertTrue(left.none { it.id == pressed })
+        assertEquals(left.first { it.isActive }.id, model.computer!!.id)
+        assertEquals(left.map { it.id }, model.hosts.map { it.id })
+    }
+
+    @Test fun aRemovalThatFailsAfterTheComputerWentGoesOnWithTheNext() = runTest {
+        val model = SettingsModel(failsAfterwards, "1", PhoneApp.moss)
+        model.load()
+        val pressed = model.hosts.first { it.isActive }
+        model.requestRemoveHost(pressed)
+        val result = model.confirmRemoveHost()
+        assertNotNull(result)
+        assertTrue(result!!.switched)
+        assertEquals(fake.hosts().first { it.isActive }.id, result.nextActive?.id)
+        assertEquals(null, model.hostError)
+    }
+
+    @Test fun anUnpairingNeverTakesAnotherComputerThanTheOnePressed() = runTest {
+        val model = SettingsModel(fake, "1", PhoneApp.moss)
+        model.load()
+        model.confirmingUnpair = true
+        // The one on the screen goes while the question stands, and the other is in use.
+        fake.removeHost(model.computer!!.id)
+        val other = fake.hosts().single().id
+        model.unpair()
+        assertEquals(listOf(other), fake.hosts().map { it.id })
     }
 }
