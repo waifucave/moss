@@ -64,8 +64,12 @@ final class ComposerNamesTests: XCTestCase {
     /// profile of ink per column (`FADE` lines) so a failing row can be read from the log.
     private func render<V: View>(_ view: V, width: CGFloat, height: CGFloat, label: String = "") async throws -> Ink {
         let content = view.frame(width: width, height: height, alignment: .leading).background(Color.white).environment(\.colorScheme, .light)
-        let host = UIHostingController(rootView: content)
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: height))
+        // Tiny windows shorter than the system insets leave even plain Text
+        // blank. Host the same fixed-size sample centrally and capture only it.
+        let margin: CGFloat = 100
+        let host = UIHostingController(rootView: content.padding(.vertical, margin))
+        host.safeAreaRegions = []
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: height + 2 * margin))
         window.overrideUserInterfaceStyle = .light
         window.rootViewController = host
         window.isHidden = false
@@ -76,7 +80,8 @@ final class ComposerNamesTests: XCTestCase {
         format.scale = 1; format.opaque = true
         // A headless test host can return an all-black drawHierarchy image.
         // Render its laid-out layer directly and reject a blank capture.
-        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { context in
+        let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { context in
+            context.cgContext.translateBy(x: 0, y: -margin)
             host.view.layer.render(in: context.cgContext)
         }
         window.isHidden = true

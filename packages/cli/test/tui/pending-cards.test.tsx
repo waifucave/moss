@@ -106,7 +106,10 @@ describe("PendingCards — approval", () => {
     await wait();
     const frame = lastFrame() ?? "";
     expect(frame).toContain("⚠ reviewer:");
-    expect(frame.replace(/\s/g, "")).toContain(longReason.replace(/\s/g, ""));
+    // Ink closes and reopens its dim span at every physical line break.
+    const visible = frame.replace(/\x1b\[[0-9;]*m/g, "").replace(/\r?\n/g, "");
+    expect(visible).toContain(longReason);
+    expect(visible.indexOf("final warning")).toBeLessThan(visible.indexOf("approve bash?"));
     expect(frame).not.toContain("…");
     expect(frame).toContain("x".repeat(40));
   });
