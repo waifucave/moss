@@ -45,3 +45,8 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: apps/android
           script: gradle --no-daemon --continue -Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.phone.changes.KeptThroughChangesTest :moss:connectedFakeDebugAndroidTest :code:connectedFakeDebugAndroidTest
+      - name: What failed
+        if: failure()
+        working-directory: apps/android
+        run: |
+          find . -path '*androidTest-results*' -name '*.xml' -exec grep -h -B2 -A20 '<failure' {} + | cut -c1-300 | head -120
