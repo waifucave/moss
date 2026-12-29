@@ -359,6 +359,23 @@ describe("sessions' records across environments", () => {
     expect(syncLogs.some((l) => l.startsWith(`${where} [sync] session b_alpha isn't kept alike now: EIO`))).toBe(true);
   });
 
+  test("a log that got shorter than it was told is sent to its end once, not over and over", async () => {
+    const w = await world(["Studio", "Laptop"]), studio = w.h("Studio"), laptop = w.h("Laptop");
+    await w.c.devices.get("Studio")!.transport.connect(w.c.devices.get("Laptop")!.id);
+    studio.open(view("Studio"));
+    // Written with no word of it, so the push of the next one is asked for again from history.
+    for (let i = 0; i < 3; i++) studio.sessions.get("b_alpha")!.records.push({ type: "driver", event: { type: "assistant_message", text: `m${i}` }, seq: i, sessionId: "b_alpha", ts: i + 1, epoch: 1 } as SessionRecord);
+    studio.length = (id) => studio.head(id) + 2;
+    const history = studio.history.bind(studio);
+    let reads = 0;
+    studio.history = (...a) => { if (++reads > 50) throw new Error("asked for over and over"); return history(...a); };
+    studio.record("b_alpha", { type: "turn_started", origin: "user" });
+    await waitFor(() => laptop.head("b_alpha") === 4);
+    await Bun.sleep(200);
+    expect(reads).toBeLessThan(10);
+    expect(laptop.bodies("b_alpha")).toEqual(studio.bodies("b_alpha"));
+  });
+
   test("why a conversation doesn't sync is said once while it lasts, and again when it comes back after it had worked", async () => {
     const w = await world(["Studio", "Laptop"]), laptop = w.h("Laptop"), at = w.c.devices.get("Studio")!.id;
     w.h("Studio").open(view("Studio"));

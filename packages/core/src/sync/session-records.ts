@@ -526,7 +526,7 @@ export class SessionRecordSync {
       const page: SessionRecord[] = overlapping(records).next().value!;
       const sent = page.at(-1)!.seq;
       const r = await link.request<{ ok: boolean }>("sync.push", { stream, base: Math.max(-1, after), head: this.#headNow(id, sent), entries: page.map((rec, i) => this.#entry(rec, i === 0 ? view : undefined)) });
-      if (!r.ok || sent >= last) break;
+      if (!r.ok || sent >= last || page.length < 2) break;
       // The next page overlaps by one too.
       after = sent - 1;
     }
