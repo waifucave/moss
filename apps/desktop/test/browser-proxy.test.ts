@@ -394,6 +394,27 @@ describe("the filter, chained to a proxy", () => {
     expect(second.asked).toEqual([`${PUBLIC}:80`]);
   });
 
+  test("a connection that waits for a proxy that never answers, or fails there just after the change, goes the new way at once", async () => {
+    const echo = await echoServer();
+    open.push({ close: () => new Promise((r) => echo.server.close(r)) });
+    for (const refuses of [false, true]) {
+      const waiting = Promise.withResolvers<void>();
+      // It takes the connection and says nothing; or ends it once the setting has changed.
+      const dead = createServer((s) => { s.on("error", () => undefined); s.once("data", () => waiting.resolve()); ended.push(() => s.destroy()); });
+      const ended: (() => void)[] = [];
+      await new Promise<void>((r) => dead.listen(0, "127.0.0.1", () => r()));
+      open.push({ close: () => { for (const f of ended) f(); return new Promise((r) => dead.close(r)); } });
+      const port = (dead.address() as AddressInfo).port;
+      const filter = new NetworkFilter({ lookup: async () => [PUBLIC], dial: (p) => connect(p === 80 ? echo.port : p, "127.0.0.1"), upstream: async () => [{ kind: "http", host: "127.0.0.1", port }] });
+      open.push(filter);
+      const page = get(await filter.listenerFor(BOT_POLICY, "http"), "example.test", 80, "/off");
+      await waiting.promise;
+      filter.setUpstream(undefined);
+      if (refuses) for (const f of ended) f();
+      expect(await page).toEqual({ status: 200, body: "echo /off" });
+    }
+  });
+
   test("a proxy setting never points at the filter's own listeners", async () => {
     const { filter } = await setup("http", { "example.test": [PUBLIC] });
     const own = Number(new URL(await filter.listenerFor(PERSON_POLICY, "other")).port);

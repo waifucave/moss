@@ -290,6 +290,8 @@ export class NetworkFilter {
   private upstream: UpstreamRoutes | undefined;
   /** How often the routes were set: a connection that was still being made then is made again on the new ones. */
   private round = 0;
+  /** The connections still being made on the routes of now: told at once when those change, however long the old way would have taken. */
+  private readonly making = new Set<() => void>();
   /** The open connections whose way the proxy setting decides (those to public addresses). */
   private readonly routed = new Set<Socket>();
   private closed = false;
@@ -308,6 +310,7 @@ export class NetworkFilter {
   setUpstream(routes: UpstreamRoutes | undefined): void {
     this.upstream = routes;
     this.round++;
+    for (const moved of [...this.making]) moved();
     for (const client of [...this.routed]) client.destroy();
     this.routed.clear();
   }
@@ -504,6 +507,7 @@ export class NetworkFilter {
         this.opts.log?.(`browser proxy: no route (${e instanceof Error ? e.message : String(e)})`);
         return [] as Upstream[];
       });
+      if (round !== this.round) return this.join(client, host, port, rest, policy, scheme);
     }
     const localAttempt = local.length > 0 ? [{ route: { kind: "direct" } as Upstream, ips: local }] : [];
     const outerAttempts = outer.length > 0 ? routes.map((route) => ({ route, ips: outer })) : [];
@@ -516,10 +520,12 @@ export class NetworkFilter {
       // next. Through a proxy, one address at a time.
       for (const ip of route.kind === "direct" ? [group] : group.map((one) => [one])) {
         if (client.destroyed) return;
-        const upstream = await (route.kind === "direct" ? this.race(ip, port) : this.viaProxy(route, ip[0]!, port)).catch((e: NodeJS.ErrnoException) => {
+        const attempt = route.kind === "direct" ? this.race(ip, port) : this.viaProxy(route, ip[0]!, port);
+        const upstream = await (classifyAddress(ip[0]!) === "public" ? this.unlessMoved(attempt) : attempt).catch((e: NodeJS.ErrnoException) => {
           lastError = e;
           return undefined;
         });
+        if (upstream === "moved") return this.join(client, host, port, rest, policy, scheme);
         if (upstream === undefined) continue;
         if (client.destroyed) {
           upstream.destroy();
@@ -556,6 +562,19 @@ export class NetworkFilter {
       reply(client, lastError?.code === "ECONNREFUSED" ? REPLY.refused : attempts.length === 0 ? REPLY.notAllowed : REPLY.unreachable);
       client.end();
     }
+  }
+
+  /** A connection being made, or "moved" as soon as the routes change: then it is of no use any more. */
+  private unlessMoved(attempt: Promise<Socket>): Promise<Socket | "moved"> {
+    return new Promise((resolve, reject) => {
+      const moved = (): void => {
+        this.making.delete(moved);
+        attempt.then((socket) => socket.destroy(), () => undefined);
+        resolve("moved");
+      };
+      this.making.add(moved);
+      attempt.then((socket) => { if (this.making.delete(moved)) resolve(socket); }, (e: unknown) => { if (this.making.delete(moved)) reject(e); });
+    });
   }
 
   /** A tunnel to the checked address `ip:port` through a proxy: the proxy is asked for the address, never the name. */
