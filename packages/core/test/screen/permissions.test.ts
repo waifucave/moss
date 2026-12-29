@@ -93,10 +93,12 @@ describe("Screen Recording is off", () => {
 });
 
 describe("Accessibility is off", () => {
-  test("viewing works, and the control stream answers input with one plain line and sends nothing to the helper", async () => {
+  test("viewing works, and the control stream says so in one plain line as it opens; input then sends nothing to the helper and says nothing more", async () => {
     const s = setup({ grants: { screenRecording: true, accessibility: false } });
     await s.host.watch({ device: A, display: 1 });
     const c = s.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    await flush();
+    expect(c.lines().filter((l) => l.ev === "notice")).toEqual([{ ev: "notice", text: ACCESSIBILITY_OFF }]);
     c.send({ kind: "move", x: 5, y: 5 });
     c.send({ kind: "down", button: "left", x: 5, y: 5 }, { kind: "text", text: "hi" });
     await flush();

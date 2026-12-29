@@ -1,3 +1,4 @@
+import { t } from "./words";
 // Phase 5 routines T4 — pure formatting helpers for `moss routines` (main.ts) and `/routines`
 // (tui/commands.ts). Extracted here (task-display.ts's formatElapsed/formatTokens precedent:
 // shared pure formatting logic, no I/O, imported by both call sites) because main.ts's argv
@@ -29,9 +30,9 @@ export function routinePromptHead(prompt: string): string {
  *  DIM — matching `sessions`/`bg list`'s own two-tone convention) and also the tail of
  *  `formatRoutineLine` below. */
 export function formatRoutineDetail(r: RoutineLike): string {
-  const marker = r.enabled ? "enabled" : "disabled";
+  const marker = t(r.enabled ? "cli.routines.on" : "cli.routines.off");
   const nextIso = new Date(r.nextRunAt).toISOString();
-  return `${marker} · ${r.spec} · next ${nextIso} — ${routinePromptHead(r.prompt)}`;
+  return `${marker} · ${r.spec} · ${t("cli.routines.next", { time: nextIso })} — ${routinePromptHead(r.prompt)}`;
 }
 
 /** One full plain (uncolored) summary line: id + formatRoutineDetail. Printed as-is by `/routines`

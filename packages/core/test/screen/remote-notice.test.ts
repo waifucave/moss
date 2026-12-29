@@ -57,7 +57,7 @@ describe("the relay passes the environment's one plain line to the app's view", 
   });
 
   test("a line of another kind is still left out, and a notice that is not text is too", async () => {
-    const s = setup(false);
+    const s = setup(true);
     const answer = await s.a.watch(1, { computer: "Studio", display: 1 });
     const app = new AppDuplex();
     s.a.attach(answer.session, app);
