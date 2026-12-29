@@ -2,7 +2,7 @@
 // refuses (its oldest goes), a picture the request can't carry goes as a file with a plain line saying so,
 // and pictures too large together still all go.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fitPictures, PICTURE_MAX_BYTES, PickedAttachments, STORE_FILES_MAX, STORE_IMAGES_MAX } from "../src/main/attachments";
@@ -11,7 +11,10 @@ import { STAGE_IMAGE_MAX_BYTES } from "@waifucave/moss-protocol";
 
 const dir = mkdtempSync(join(tmpdir(), "moss-attach-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const file = (name: string, body = "x"): string => { const p = join(dir, name); writeFileSync(p, body); return p; };
+const PNG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const file = (name: string, body: string | Buffer = name.endsWith(".png") ? PNG : "x"): string => { const p = join(dir, name); writeFileSync(p, body); return p; };
+/** A PNG of `bytes` bytes, by its first ones. */
+const sized = (name: string, bytes: number): string => { const p = file(name, PNG); truncateSync(p, bytes); return p; };
 
 describe("the store of picked attachments", () => {
   test("eight clipboard pictures are kept in order, and a ninth gets a reason", async () => {
@@ -58,9 +61,9 @@ describe("the store of picked attachments", () => {
   test("a picture comes with a small one of it where one could be made; a file, and a picture nothing could be made of, with none", async () => {
     const a = new PickedAttachments();
     const small = async (path: string) => (path.endsWith("broken.png") ? Promise.reject(new Error("no")) : "data:image/png;base64,QUJD");
-    expect(await a.takeShown(file("view.png", "png"), small)).toMatchObject({ name: "view.png", kind: "image", preview: "data:image/png;base64,QUJD" });
+    expect(await a.takeShown(file("view.png"), small)).toMatchObject({ name: "view.png", kind: "image", preview: "data:image/png;base64,QUJD" });
     expect((await a.takeShown(file("notes.txt"), small))?.preview).toBeUndefined();
-    expect(await a.takeShown(file("broken.png", "png"), small)).toEqual({ id: expect.any(String), name: "broken.png", kind: "image" });
+    expect(await a.takeShown(file("broken.png"), small)).toEqual({ id: expect.any(String), name: "broken.png", kind: "image" });
   });
 
   test("ten picked then removed: the eleventh attaches (a removed chip gives its id back)", () => {
@@ -78,7 +81,7 @@ describe("the store of picked attachments", () => {
 
   test("a composer gone (its ids released) clears what it held, pictures too; an id it never held is ignored", () => {
     const a = new PickedAttachments();
-    const png = a.take(file("a.png", "png"))!;
+    const png = a.take(file("a.png"))!;
     const doc = a.take(file("a.txt"))!;
     expect([png.kind, doc.kind]).toEqual(["image", "file"]);
     a.release([png.id, doc.id, "not-an-id"]);
@@ -91,7 +94,7 @@ describe("the store of picked attachments", () => {
     expect(a.files.size).toBe(STORE_FILES_MAX);
     expect(a.files.has(ids[0]!)).toBe(false);
     expect(a.files.has(ids[ids.length - 1]!)).toBe(true);
-    const pics = Array.from({ length: STORE_IMAGES_MAX + 2 }, (_, i) => a.take(file(`p${i}.png`, "png"))!);
+    const pics = Array.from({ length: STORE_IMAGES_MAX + 2 }, (_, i) => a.take(file(`p${i}.png`))!);
     expect(pics.every((p) => p.kind === "image")).toBe(true); // pictures stay pictures: they don't degrade to files
     expect(a.images.size).toBe(STORE_IMAGES_MAX);
   });
@@ -99,13 +102,9 @@ describe("the store of picked attachments", () => {
   test("a picture the request can't carry goes as a file, with one plain line saying so; one at the bound is a picture", () => {
     const a = new PickedAttachments();
     expect(PICTURE_MAX_BYTES).toBe(STAGE_IMAGE_MAX_BYTES);
-    const big = join(dir, "big.png");
-    writeFileSync(big, "");
-    truncateSync(big, PICTURE_MAX_BYTES + 1);
+    const big = sized("big.png", PICTURE_MAX_BYTES + 1);
     expect(a.take(big)).toMatchObject({ kind: "file", name: "big.png", note: "“big.png” is too large to go as a picture, so it goes as a file." });
-    const edge = join(dir, "edge.png");
-    writeFileSync(edge, "");
-    truncateSync(edge, PICTURE_MAX_BYTES);
+    const edge = sized("edge.png", PICTURE_MAX_BYTES);
     expect(a.take(edge)?.kind).toBe("image");
   });
 
@@ -113,10 +112,7 @@ describe("the store of picked attachments", () => {
     const a = new PickedAttachments();
     // Three ordinary phone photos: each fits one request, together they don't.
     const ids = [3, 4, 2].map((mb, i) => {
-      const path = join(dir, `photo ${i}.png`);
-      writeFileSync(path, "");
-      truncateSync(path, mb * 1024 * 1024);
-      return a.take(path)!.id;
+      return a.take(sized(`photo ${i}.png`, mb * 1024 * 1024))!.id;
     });
     const images = ids.map((id) => a.images.get(id)!);
     const sent = fitPictures(images, 10, () => undefined);
@@ -142,6 +138,26 @@ describe("the store of picked attachments", () => {
     expect(sent?.images.map((i) => i.mediaType).sort()).toEqual(["image/jpeg", "image/png"]);
     // Nothing left to try: said, not sent.
     expect(fitPictures(pasted, 10, () => undefined)).toBeUndefined();
+  });
+
+  test("what a picture is comes from its bytes: a wrong ending or none is sent as what it is", () => {
+    const a = new PickedAttachments();
+    const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
+    const webp = Buffer.from("RIFF\0\0\0\0WEBPVP8 ", "latin1");
+    const heic = Buffer.from("\0\0\0\u0018ftypheic", "latin1");
+    const put = (name: string, body: Buffer) => { const p = join(dir, name); writeFileSync(p, body); return p; };
+    // Saved from a web page under the wrong ending, or with none.
+    for (const [name, body, type] of [["cat.jpg", png, "image/png"], ["cat.png", webp, "image/webp"], ["cat", png, "image/png"]] as const) {
+      const got = a.take(put(name, body))!;
+      expect(a.images.get(got.id)).toMatchObject({ name, mediaType: type });
+    }
+    // Not a picture the request takes, whatever it is called: it goes as a file.
+    for (const [name, body] of [["shot.png", heic], ["empty.png", Buffer.alloc(0)], ["notes.jpg", Buffer.from("hello there, plain words")]] as const) {
+      expect(a.take(put(name, body))).toMatchObject({ kind: "file", name });
+    }
+    // A folder is no picture either.
+    mkdirSync(join(dir, "album.png"));
+    expect(a.take(join(dir, "album.png"))?.kind).toBe("file");
   });
 
   test("a path that isn't absolute is taken for nothing", () => {

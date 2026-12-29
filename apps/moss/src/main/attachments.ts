@@ -1,7 +1,7 @@
 // What the person picked or dropped for the composer, kept by main until it is sent, removed or its composer goes away (the window
 // holds only names and ids, never a path or bytes). Pure file reads: no Electron here, so it is tested on its own.
 //
-//  - A PNG, JPEG or WebP the engine's request can carry goes as a picture; any other file, and a larger picture, goes as a file for
+//  - A PNG, JPEG or WebP (by its first bytes, never its ending) the engine's request can carry goes as a picture; any other file, and a larger picture, goes as a file for
 //    the engine to carry (`user.send`'s `files`). A picture that falls to a file for its size comes back with a plain `note`.
 //  - All of a message's pictures travel in one request (`fitPictures`): while together they don't fit, the largest goes as its file,
 //    and one that was pasted, which has none, is made smaller.
@@ -9,10 +9,10 @@
 //    that never refuses, when the store is over its bound: the OLDEST goes (the window's own bounds, 8 pictures and 10 files in a
 //    message, are lower than the store's, so a floor eviction only ever drops what the window already forgot).
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { basename, extname, isAbsolute } from "node:path";
+import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { basename, isAbsolute } from "node:path";
 import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES } from "@waifucave/moss-protocol";
-import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
+import { rasterType, USER_SEND_PICTURES_MAX, type RasterType } from "@waifucave/moss-protocol/raster-picture";
 import { UNREADABLE, type Dropped } from "./dropped";
 import { windowText } from "../shared/window-words";
 
@@ -24,6 +24,20 @@ export type PickedImage = { name: string; mediaType: "image/png" | "image/jpeg" 
 export type PickedFile = { name: string; path: string };
 /** A smaller JPEG of a picture, or undefined when none can be made. */
 export type Shrink = (bytes: Buffer) => Buffer | undefined;
+/** A file's picture type by its first bytes, never its name, and its size; undefined for anything that isn't a PNG, JPEG or WebP file. */
+function pictureAt(path: string): { mediaType: RasterType; size: number } | undefined {
+  try {
+    // Looked at before it is opened: a pipe opened for reading would wait.
+    const st = statSync(path);
+    if (!st.isFile()) return undefined;
+    const head = Buffer.alloc(12), fd = openSync(path, "r");
+    let read = 0;
+    try { read = readSync(fd, head, 0, head.length, 0); } finally { closeSync(fd); }
+    const mediaType = rasterType(head.subarray(0, read));
+    return mediaType === undefined ? undefined : { mediaType, size: st.size };
+  } catch { return undefined; }
+}
+
 export interface Taken { id: string; name: string; kind: "image" | "file"; note?: string; /** A small picture of it (a data URL). */ preview?: string }
 
 /** Enough for the current message and the next batch before the window releases the extras. */
@@ -38,16 +52,17 @@ export class PickedAttachments {
   take(path: string): Taken | undefined {
     if (!isAbsolute(path) || path.length > 4096) return undefined;
     const name = basename(path);
-    const ext = extname(path).toLowerCase();
-    const mediaType = ext === ".png" ? "image/png" as const : ext === ".webp" ? "image/webp" as const : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" as const : undefined;
+    const picture = pictureAt(path);
     let note: string | undefined;
-    if (mediaType !== undefined) {
+    if (picture !== undefined) {
       let bytes: Buffer | undefined;
-      try { bytes = readFileSync(path); } catch { bytes = undefined; }
-      if (bytes !== undefined && bytes.length <= PICTURE_MAX_BYTES) {
-        return this.keepImage({ name, mediaType, data: bytes.toString("base64"), path });
+      if (picture.size <= PICTURE_MAX_BYTES) {
+        try { bytes = readFileSync(path); } catch { bytes = undefined; }
       }
-      if (bytes !== undefined) note = windowText("moss.bots.attach.asFile", { name });
+      if (bytes !== undefined && bytes.length <= PICTURE_MAX_BYTES) {
+        return this.keepImage({ name, mediaType: picture.mediaType, data: bytes.toString("base64"), path });
+      }
+      if (picture.size > PICTURE_MAX_BYTES) note = windowText("moss.bots.attach.asFile", { name });
     }
     const id = randomUUID();
     this.files.set(id, { name, path });
