@@ -1,9 +1,12 @@
 // A device the person removed, told by the account service itself (services/accounts PROTOCOL.md, "Revocation"): its targets go and it is refused at
 // once, with the token it still holds too; the token that says so is good for that alone.
 
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
-import { b64u, utf8 } from "../../shared/encoding";
+import { b64u, sha256, utf8 } from "../../shared/encoding";
+import type { PushDO } from "../src/push-do";
 import { accountToken, apnsToken, call, device, uniqueAccount } from "./helpers";
 
 const PHONE = "p".repeat(32), OTHER = "q".repeat(32);
@@ -40,6 +43,16 @@ describe("a removed device", () => {
     expect(await targets(other.token)).toEqual([PHONE, OTHER]);
   });
 
+  it("the account service's own word is taken whatever a device has sent here before", async () => {
+    const account = uniqueAccount();
+    const phone = await device(account, PHONE), other = await device(account, OTHER);
+    expect((await call(phone.token, "PUT", "/v1/targets/self", own())).status).toBe(204);
+    await call(other.token, "DELETE", "/v1/devices/account-revoke");
+    expect((await call(await revoking(account, PHONE), "DELETE", `/v1/devices/${PHONE}`)).status).toBe(204);
+    expect(await targets(other.token)).toEqual([]);
+    expect((await call(phone.token, "GET", "/v1/targets")).status).toBe(403);
+  });
+
   it("isn't taken back from an environment that hasn't heard of it yet", async () => {
     const account = uniqueAccount();
     const studio = await accountToken({ account, device: "studio", deviceKind: "desktop" });
@@ -58,6 +71,11 @@ describe("a removed device", () => {
     expect((await call(studio, "PUT", path, await claim(PHONE))).status).toBe(204);
     expect((await call(await revoking(account, PHONE), "DELETE", `/v1/devices/${PHONE}`)).status).toBe(204);
     expect(await targets(studio)).toEqual([]);
+    expect((await call(studio, "PUT", path, await claim(PHONE))).status).toBe(403);
+    // Nor by one that comes back after weeks, when every token from before has long ended.
+    const object = env.PUSH.getByName(b64u(await sha256(utf8(`push-account|${account}`))));
+    await runInDurableObject(object, (_o: PushDO, state) => void state.storage.sql.exec("UPDATE revoked SET at = at - ?", 40 * 24 * 3600_000));
+    expect((await call(studio, "DELETE", `/v1/devices/${"x".repeat(32)}`)).status).toBe(204);
     expect((await call(studio, "PUT", path, await claim(PHONE))).status).toBe(403);
     // The environment itself goes on.
     expect((await call(studio, "PUT", `/v1/targets/phone/${OTHER}`, await claim(OTHER))).status).toBe(204);

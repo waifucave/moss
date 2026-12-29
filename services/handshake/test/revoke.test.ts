@@ -32,6 +32,18 @@ describe("a removed device", () => {
     expect(await status(studio.putRecord("addr", LAPTOP, { gen: 1, box: box() }))).toBe(403);
   });
 
+  test("the account service's own word is taken whatever a device has sent here before", async () => {
+    const account = uniqueAccount();
+    const laptop = device(account, LAPTOP), studio = device(account, STUDIO);
+    await laptop.putRecord("addr", STUDIO, { gen: 1, box: box() });
+    await worker(new Request("https://handshake.test/v1/accounts/self/devices/account-revoke", {
+      method: "DELETE", headers: { authorization: `Bearer ${await accountToken({ account, device: STUDIO })}`, "cf-connecting-ip": "203.0.113.9" },
+    }));
+    expect(await removal(account, LAPTOP, LAPTOP)).toBe(204);
+    expect((await studio.get()).records).toHaveLength(0);
+    expect(await status(laptop.get())).toBe(403);
+  });
+
   test("the account service's token does nothing else: not another device's removal, no other call", async () => {
     const account = uniqueAccount();
     const studio = device(account, STUDIO);
