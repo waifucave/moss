@@ -35,7 +35,7 @@ import { verifyFeed, MOSS_APP_FEED_PREFIX, SIGNATURE_SUFFIX, type FeedVerdict } 
 
 export { INSTALL_QUIT_MS, MOSS_APP_FEED_PREFIX };
 export { InstallAttempts } from "./install-attempts";
-export { WentBack } from "./went-back";
+export { updateNotice, WentBack } from "./went-back";
 
 /** Whose update files an updater reads: MOSS Code's (no prefix) or MOSS's (`MOSS_APP_FEED_PREFIX`). */
 export type FeedPrefix = "" | typeof MOSS_APP_FEED_PREFIX;

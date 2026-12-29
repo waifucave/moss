@@ -83,7 +83,7 @@ import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
 import { SystemKey, systemKey } from "./system-key";
 import { UpdateNews } from "./news";
-import { AWAY_INSTALL_MS, InstallAttempts, InstallGate, installKindOf, runsFromImage, startUpdater, WentBack, writeInstallMarker, type Updater } from "./updater";
+import { AWAY_INSTALL_MS, InstallAttempts, InstallGate, installKindOf, runsFromImage, startUpdater, updateNotice, WentBack, writeInstallMarker, type Updater } from "./updater";
 import { UPDATE_CHANGED, UpdateRow } from "./update-row";
 import { UnsavedReporter, UpdateConsent, withLocalUnsaved } from "./unsaved-report";
 import { FEED_SEAM_MARKER, testFeedFromEnv } from "@waifucave/moss-app-release/test-feed";
@@ -365,7 +365,7 @@ const unsavedReport = new UnsavedReporter({
 /** An update that restarts the app or its engine (the catch-up's install, "Switch now") while a panel holds unsaved work: the one question
  *  (`unsavedAllowed`, naming the files), asked once; on the yes the engine is told nothing is held. */
 const updateConsent = new UpdateConsent({
-  panels: () => unsavedPanels().length,
+  panels: () => [...(runtime?.heldPanelIds() ?? []), ...privateChats.ids.map((id) => `private ${id}`)],
   ask: () => unsavedAllowed("update"),
   release: () => unsavedReport.release(),
 });
@@ -421,7 +421,7 @@ const installs = new InstallGate({
     const r = await pair?.client?.request<{ idle?: unknown; busy?: unknown }>("update.status", {}, 5_000);
     if (typeof r?.idle !== "boolean") return undefined;
     // The idle install never asks: a panel holding unsaved work is busy (`withLocalUnsaved`), until the person pressed and said yes to it.
-    return withLocalUnsaved({ idle: r.idle, busy: Array.isArray(r.busy) ? r.busy.map(String) : [] }, updateConsent.given ? 0 : unsavedPanels().length);
+    return withLocalUnsaved({ idle: r.idle, busy: Array.isArray(r.busy) ? r.busy.map(String) : [] }, updateConsent.uncovered());
   },
   apply: async () => {
     const r = await pair?.client?.request<{ at?: unknown }>("update.apply", {}, 15_000);
@@ -439,7 +439,7 @@ const installs = new InstallGate({
   stopApp: () => leaveApp(),
   daemonGone: () => noEngine(),
   engineDown: () => noEngine(1_000),
-  unsavedHere: () => !updateConsent.given && unsavedPanels().length > 0,
+  unsavedHere: () => updateConsent.uncovered() > 0,
   install: (relaunch) => updater?.install(relaunch) ?? false,
   mayTry: (version) => attempts.mayTry(version),
   heldBack: (version) => wentBack?.holds(version) === true,
@@ -472,6 +472,8 @@ if (!app.requestSingleInstanceLock()) {
   // A first launch that only says "quit": nothing is running to quit, and nothing is opened.
   app.exit(0);
 } else {
+  // Only the copy that runs: a second one that met the lock has left, and says nothing of what ran here.
+  wentBack?.runs();
   gpuGuard.ownStart();
   // lane HS: start. The host lock, an OS lock for this process's life: a second live host quits before its hello.
   if (program === "host") {
@@ -1541,8 +1543,8 @@ async function ready(): Promise<void> {
       log,
       onReady: (version) => {
         // Once for a version: each check says a downloaded one again, and it may wait for days.
-        // One they went back from isn't told each time: the sidebar says it.
-        if (installs.ready !== version && wentBack?.holds(version) !== true) say(attempts.cameToNothing(version) ? "failed" : "ready", version);
+        const told = installs.ready === version ? undefined : updateNotice(attempts.cameToNothing(version), wentBack?.holds(version) === true);
+        if (told !== undefined) say(told, version);
         updateNews.downloaded(version);
         void installs.downloaded(version);
       },

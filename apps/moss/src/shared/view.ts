@@ -82,7 +82,7 @@ export interface MossView {
   checkpoint?: string;
   sharedSetup?: boolean;
   /** `why`: the engine that answers isn't one MOSS can use yet; the start page says the reason then. */
-  connection: { kind: ConnectionKind; reason?: string; why?: "no-token" | "unproven" };
+  connection: { kind: ConnectionKind; reason?: string; why?: "no-token" | "unproven"; /** A release notice's title, for the start page's card; `asks`: the person has something to do. */ title?: string; asks?: true };
   /** An update that waits for the person's press alone, because they went back from it: its line and its button. No `text`: the connection's
    *  own line says it. */
   update?: { text?: string; button?: string };

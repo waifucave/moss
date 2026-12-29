@@ -270,3 +270,9 @@ test("an update they went back from: MOSS's line says what is ready and why it w
   expect(line({ kind: "none" }, cannot)).toEqual({ button: "Install" });
   expect(releaseBanner({ kind: "cannot", needs: "1.2.0", way: "notes", folder: "/h", why: "EACCES: permission denied" }).reason).toBe("MOSS needs an update (release 1.2.0), but can't write in its folder /h (EACCES: permission denied). Once it can, it tries again by itself.");
 });
+
+test("the app notes which version runs only once it holds its single-instance lock", () => {
+  const main = readFileSync(join(import.meta.dir, "..", "src", "main", "index.ts"), "utf8");
+  expect(main.match(/wentBack\??\.runs\(\)/g)).toHaveLength(1);
+  expect(main.search(/wentBack\??\.runs\(\)/)).toBeGreaterThan(main.indexOf("app.requestSingleInstanceLock()"));
+});

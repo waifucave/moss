@@ -29,6 +29,7 @@ export function releaseBanner(n: ReleaseNotice): { kind: ConnectionKind; reason:
     case "cannot":
       if (n.way === "notes") return { kind: "behind", reason: t("moss.bots.release.notes", { needs: n.needs, folder: n.folder ?? "", why: n.why ?? "" }) };
       if (n.way === "back") return { kind: "behind", reason: t("moss.bots.release.back", { needs: n.needs, from: n.from ?? n.needs }) + (n.command === undefined ? "" : t("moss.bots.release.command", { command: n.command })) };
+      if (n.way === "engine" || n.way === "engine-stuck") return { kind: "connecting", reason: t(`moss.bots.release.${n.way}`, { needs: n.needs }) + (n.command === undefined ? "" : t("moss.bots.release.engineCommand", { command: n.command })) };
       if (n.way !== undefined) return { kind: "behind", reason: t(`moss.bots.release.${n.way}`, { needs: n.needs }) };
       return { kind: "behind", reason: t("moss.bots.release.cannot", { needs: n.needs }) + (n.command === undefined ? "" : t("moss.bots.release.command", { command: n.command })) };
     case "waiting": {
@@ -41,6 +42,18 @@ export function releaseBanner(n: ReleaseNotice): { kind: ConnectionKind; reason:
       return { kind: "starting-engine", reason: t("moss.bots.release.switching", { incoming: n.incoming }) };
     case "engine-down":
       return { kind: "unavailable", reason: t("moss.bots.release.down", { incoming: n.incoming }) };
+  }
+}
+
+/** The title the notice has on the start page's card, and whether it asks something of the person (then the card offers another environment and the
+ *  settings too). A new engine that hasn't answered is said as any engine that doesn't start. */
+export function releaseCard(n: ReleaseNotice): Pick<MossView["connection"], "title" | "asks"> {
+  switch (n.kind) {
+    case "updating": return { title: t("moss.bots.release.titleUpdating") };
+    case "waiting": return { title: t("moss.bots.release.titleNewer") };
+    case "switching": return { title: t("moss.bots.release.titleSwitching") };
+    case "engine-down": return { title: t("moss.bots.release.retryTitle"), asks: true };
+    default: return { title: t(n.kind === "cannot" && (n.way === "engine" || n.way === "engine-stuck") ? "moss.bots.release.titleEngine" : "moss.bots.release.titleNeeded"), asks: true };
   }
 }
 

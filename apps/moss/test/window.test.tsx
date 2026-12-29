@@ -150,6 +150,24 @@ test("an update they went back from stands as a line with its button: Install as
   r.unmount();
 });
 
+test("a MOSS that is behind its engine at the start says it on the start page's card, with Install where they went back; the window comes once it is served", async () => {
+  const connection = { kind: "behind" as const, title: "MOSS needs an update", reason: "You went back from 1.2.0.", asks: true as const };
+  const r = await draw(view({ bots: [], connection, update: { button: "Install" } }), { waiting: true });
+  let installs = 0;
+  window.moss!.installUpdate = async () => { installs++; return true; };
+  const card = () => document.querySelector(".start-card[data-up]");
+  expect([card()?.querySelector("h1")?.textContent, card()?.querySelector("p")?.textContent]).toEqual([connection.title, connection.reason]);
+  expect([...card()!.querySelectorAll(".start-actions button")].map((b) => b.textContent)).toEqual(["Install", "Switch environment", "Open Settings"]);
+  await act(async () => { card()!.querySelector<HTMLButtonElement>(".start-primary")!.click(); });
+  expect(installs).toBe(1);
+  expect(r.container.querySelector(".banner")).toBeNull();
+  await act(async () => { viewTo.at(-1)!(view({ bots: [], connection: { kind: "behind", title: "Updating MOSS", reason: "Installing it." } })); });
+  expect([card()?.querySelector("h1")?.textContent, card()?.querySelectorAll(".start-actions button").length]).toEqual(["Updating MOSS", 0]);
+  await act(async () => { viewTo.at(-1)!(view()); });
+  expect(card()).toBeNull();
+  r.unmount();
+});
+
 test("an engine MOSS can't use yet: the start page says why in the person's words, not in English alone", async () => {
   const r = await draw(view({ bots: [], connection: { kind: "unavailable", why: "unproven", reason: "エンジンを確認できないため、接続していません。" } }), { waiting: true });
   expect(document.querySelector(".start-page, #moss-start")?.parentElement?.textContent).toContain("エンジンを確認できないため、接続していません。");

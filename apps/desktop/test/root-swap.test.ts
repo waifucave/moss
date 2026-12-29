@@ -35,7 +35,8 @@ test("a stopped shell keeps its reload button through a registry update, until a
   await settle();
   expect(document.querySelector("#moss-stage iframe")).toBeNull();
   expect(document.getElementById("moss-focus-stop")!.tabIndex).toBe(0);
-  document.querySelector<HTMLButtonElement>("#moss-stage button")!.click();
+  expect(document.querySelector(".start-card[data-up] h1")?.textContent).toBeTruthy();
+  document.querySelector<HTMLButtonElement>(".start-card .start-primary")!.click();
   await settle();
   expect(document.querySelector<HTMLIFrameElement>("#moss-stage iframe")!.src).toBe("about:blank?fresh");
 });

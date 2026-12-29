@@ -7,11 +7,21 @@ import { compareReleases, SemverVersion } from "@waifucave/moss-protocol";
 
 const known = (v: unknown): v is string => SemverVersion.safeParse(v).success;
 
-export class WentBack {
-  /** The newest version the person went back from; undefined when they didn't. */
-  readonly from: string | undefined;
+/** What the system's notification says of a downloaded update, if anything: one the person went back from isn't told as ready at each start (the
+ *  window says it, with its button), but an install of it that came to nothing is. */
+export function updateNotice(failed: boolean, heldBack: boolean): "ready" | "failed" | undefined {
+  return failed ? "failed" : heldBack ? undefined : "ready";
+}
 
-  constructor(home: string, program: "moss" | "code", current: string, log: (line: string) => void = () => {}) {
+export class WentBack {
+  /** The newest version the person went back from; undefined when they didn't, or before `runs`. */
+  from: string | undefined;
+
+  constructor(private readonly home: string, private readonly program: "moss" | "code", private readonly current: string, private readonly log: (line: string) => void = () => {}) {}
+
+  /** This copy runs on the home now: reads which ran last and notes this one. Called once the app holds its single-instance lock. */
+  runs(): void {
+    const { home, program, current } = this;
     if (!known(current)) return;
     const path = join(home, `app-version-${program}`);
     let kept: { last?: unknown; from?: unknown } = {};
@@ -24,7 +34,7 @@ export class WentBack {
       renameSync(`${path}.tmp`, path);
     } catch (err) {
       try { rmSync(`${path}.tmp`, { force: true }); } catch { /* nothing was written */ }
-      log(`updater: this version wasn't noted: ${err instanceof Error ? err.message : String(err)}`);
+      this.log(`updater: this version wasn't noted: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 

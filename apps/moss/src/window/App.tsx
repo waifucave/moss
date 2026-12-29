@@ -5,6 +5,7 @@ import { showLanguage, windowText } from "./window-text";
 import { MenuPreview } from "./MenuPreview";
 import { MenuPanel } from "./MenuPanel";
 import { startConnection, startStill, type StartState } from "@waifucave/moss-plugin-sdk/start";
+import { startNotice } from "./start-notice";
 import { autoOpenBot } from "./auto-open";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -94,8 +95,9 @@ export function App() {
   const entered = useRef(false);
   const localName = useRef<string | undefined>(undefined);
   localName.current = view.localEnvironment;
-  const waiting = !entered.current && view.connection.kind !== "connected" && view.connection.kind !== "behind" &&
-    view.bots.length === 0 && !view.cards.length && !(view.connection.kind === "connecting" && view.connection.reason);
+  const waiting = !entered.current && view.connection.kind !== "connected" &&
+    view.bots.length === 0 && !view.cards.length;
+  const told = startNotice(view, () => void bridge().installUpdate());
   useEffect(() => {
     if (!waiting) entered.current = true;
     if (!waiting || settings) {
@@ -112,12 +114,14 @@ export function App() {
         settings: (devices) => setSettings(devices ? { section: "devices" } : {}),
       });
     }
+    // Not its engine's release: the same card says what MOSS does about it.
+    startup.current.say(told);
     if (["unavailable", "stopped", "refused"].includes(view.connection.kind)) {
       const why = view.connection.reason;
       startup.current.fail(view.connection.kind === "refused" ? windowText("moss.bots.dynamic.engineDenied")
-        : view.connection.why !== undefined ? why : undefined);
+        : view.connection.why !== undefined || view.connection.title !== undefined ? why : undefined);
     }
-  }, [waiting, settings, view.connection.kind, view.connection.why]);
+  }, [waiting, settings, view.connection.kind, view.connection.why, told?.title, told?.line, told?.action?.label]);
   useEffect(() => () => startup.current?.stop(), []);
   /** "Not now" on the update they went back from: its line goes until MOSS opens again. */
   const [updateLater, setUpdateLater] = useState(false);

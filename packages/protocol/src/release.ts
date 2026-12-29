@@ -116,6 +116,8 @@ export const ReleaseChangedEvent = coreEvent("release_changed", {
   incoming: Release.optional(),
   /** What it waits for: turns running, agents running. */
   waitingFor: z.object({ turns: z.number().int().nonnegative(), agents: z.number().int().nonnegative() }).optional(),
+  /** `current` after a switch that failed: nothing had been stopped for it, so the app may ask again by itself. */
+  nothingStopped: z.literal(true).optional(),
 });
 
 export const RELEASE_METHODS = {

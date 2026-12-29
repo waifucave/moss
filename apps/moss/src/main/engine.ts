@@ -855,8 +855,8 @@ export class MossEngine {
     this.changed();
   }
 
-  setConnection(kind: ConnectionKind, reason?: string, engine?: string, why?: "no-token" | "unproven"): void {
-    this.connection = { kind, ...(reason !== undefined ? { reason } : {}), ...(why !== undefined ? { why } : {}) };
+  setConnection(kind: ConnectionKind, reason?: string, engine?: string, more: Pick<MossView["connection"], "why" | "title" | "asks"> = {}): void {
+    this.connection = { kind, ...(reason !== undefined ? { reason } : {}), ...more };
     if (engine !== undefined) this.engineRelease = engine;
     if (kind !== "connected") {
       const had = this.client !== undefined;

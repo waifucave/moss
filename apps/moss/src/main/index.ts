@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 import { APP_METHODS, BOT_FILES_MAX, IMAGE_ATTACH_MAX_LONG_EDGE, shortAccessCardOf, unlockGivenOf, BotFace as ProtocolBotFace, CORE_EVENT_NOTIFICATION, MessageReplyOn, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
 import { BRING_ANSWER_MS, createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
-import { InstallAttempts, InstallGate, MOSS_APP_FEED_PREFIX, runsFromImage, startUpdater, WentBack, type Updater } from "@waifucave/moss-app-release/updater";
+import { InstallAttempts, InstallGate, MOSS_APP_FEED_PREFIX, runsFromImage, startUpdater, updateNotice, WentBack, type Updater } from "@waifucave/moss-app-release/updater";
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles, watchDrawing } from "@waifucave/moss-app-release/gpu-guard";
@@ -41,7 +41,7 @@ import { takeEraseResult } from "./erase-outcome";
 import { daemonEndpoint, dial, type DaemonClient } from "./client";
 import { bundlePathOf, carriesHost, runningFolderOf, writeOwnRecord } from "./install-record";
 import { EngineConnection, locateEngine, tokenPath, type ConnectionState } from "./connection";
-import { asksAgain, mossInstallGateDeps, releaseBanner, releaseChoice, updateLine } from "./release";
+import { asksAgain, mossInstallGateDeps, releaseBanner, releaseChoice, releaseCard, updateLine } from "./release";
 import { MossEngine, routineEditOf, routineNewOf } from "./engine";
 import { BotTabTakeOver } from "./take-over";
 import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
@@ -427,9 +427,9 @@ function showConnection(s: ConnectionState): void {
   engine.setReleaseNotice(undefined);
   if (releaseNow !== undefined) {
     const b = releaseBanner(releaseNow);
-    engine.setConnection(b.kind, b.reason);
+    engine.setConnection(b.kind, b.reason, undefined, releaseCard(releaseNow));
   } else if (s.kind === "ahead") engine.setConnection("connecting", windowText("moss.bots.pages.ahead", { release }));
-  else engine.setConnection(s.kind, "reason" in s ? s.reason : s.kind === "behind" ? windowText("moss.bots.pages.behind", { version: s.needs }) : undefined, undefined, "why" in s ? s.why : undefined);
+  else engine.setConnection(s.kind, "reason" in s ? s.reason : s.kind === "behind" ? windowText("moss.bots.pages.behind", { version: s.needs }) : undefined, undefined, "why" in s && s.why !== undefined ? { why: s.why } : {});
 }
 
 /** The line of an update that waits for the person's press alone (`updateLine`). */
@@ -2048,6 +2048,8 @@ if (!app.requestSingleInstanceLock()) {
   // A first launch that only says "quit": nothing is running to quit, and none is started.
   app.exit(0);
 } else {
+  // Only the copy that runs: a second one that met the lock has left, and says nothing of what ran here.
+  wentBack.runs();
   gpuGuard.ownStart();
   // A second launch with `--quit` (the Linux launcher's "Quit MOSS", a second run on Windows) quits this one; any other opens the window.
   app.on("second-instance", (_event, argv) => {
@@ -2192,8 +2194,8 @@ if (!app.requestSingleInstanceLock()) {
       updaterStarts = startUpdater({
         packaged: true, home, fixedPlace: runsFromImage(ownBundle()), resourcesPath: process.resourcesPath, feedPrefix: MOSS_APP_FEED_PREFIX, log,
         onReady: (version) => {
-          // One they went back from isn't told each time: the window says it, with its button.
-          if (installs.ready !== version && !wentBack.holds(version)) attempts.cameToNothing(version) ? say("moss.bots.pages.updateFailedTitle", "moss.bots.pages.updateFailed", version) : say("moss.bots.engine.update", "moss.bots.pages.update", version);
+          const told = installs.ready === version ? undefined : updateNotice(attempts.cameToNothing(version), wentBack.holds(version));
+          if (told !== undefined) told === "failed" ? say("moss.bots.pages.updateFailedTitle", "moss.bots.pages.updateFailed", version) : say("moss.bots.engine.update", "moss.bots.pages.update", version);
           void installs.downloaded(version);
         },
         onFound: (version) => installs.newer(version),

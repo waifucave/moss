@@ -179,34 +179,37 @@ export function withLocalUnsaved(status: { idle: boolean; busy: string[] }, pane
 export class UpdateConsent {
   #yes = false;
   #no = false;
-  /** How many panels the last yes was for. */
-  #for = 0;
-  constructor(private readonly d: { panels(): number; ask(): Promise<boolean>; release(): Promise<void> }) {}
+  /** The panels the question named when it was answered with yes: it covers these, and no other that came to hold something since. */
+  #for: ReadonlySet<string> = new Set();
+  constructor(private readonly d: { panels(): readonly string[]; ask(): Promise<boolean>; release(): Promise<void> }) {}
+
+  #others(): string[] { return this.d.panels().filter((p) => !this.#for.has(p)); }
+
+  /** The panels that hold something no yes covers. */
+  uncovered(): number { return this.#yes ? this.#others().length : this.d.panels().length; }
 
   async mayGo(): Promise<boolean> {
-    if (this.d.panels() === 0) { this.reset(); return true; }
-    if (this.#yes) return true;
+    const named = this.d.panels();
+    if (named.length === 0) { this.reset(); return true; }
+    if (this.#yes && this.#others().length === 0) return true;
     if (this.#no) return false;
-    if (!(await this.d.ask())) { this.#no = true; return false; }
+    if (!(await this.d.ask())) { this.#yes = false; this.#no = true; return false; }
+    this.#for = new Set(named);
     return this.#says();
   }
 
-  /** The same yes once more, for an update that is still on its way after the connection changed: asked again only when more is unsaved since. */
+  /** The same yes once more, for an update that is still on its way after the connection changed: asked again only when another panel holds something. */
   async again(): Promise<boolean> {
-    if (this.d.panels() <= this.#for) return this.#says();
+    if (this.#others().length === 0) return this.#says();
     this.reset();
     return this.mayGo();
   }
 
   async #says(): Promise<boolean> {
     this.#yes = true;
-    this.#for = this.d.panels();
     await this.d.release();
     return true;
   }
-
-  /** The person said yes, and it still stands. */
-  get given(): boolean { return this.#yes; }
 
   /** The person pressed "Switch now" again: a no no longer stands. */
   fresh(): void { this.#no = false; }

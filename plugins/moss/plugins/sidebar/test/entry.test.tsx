@@ -94,7 +94,7 @@ test("a downloaded update shows a row over the account, which a press installs; 
   // One they went back from: the same button, and why it wasn't installed.
   now = { state: "ready", back: true };
   await changed();
-  expect(row()?.textContent).toBe("Relaunch to updateWaits for you: you went back from it");
+  expect(row()?.textContent).toBe("Relaunch to updateYou went back from this version");
   fireEvent.click(row()!);
   expect(core.calls.filter((c) => c.method === "app.installUpdate")).toHaveLength(2);
 });

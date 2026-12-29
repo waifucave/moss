@@ -7,6 +7,17 @@ import { poseAt, WARP_MS, warp } from "./warp";
 
 export type { Product } from "./mark";
 export type Phase = "starting" | "slow" | "failed";
+/** Something else the page has to say, on the same card: its title, a sentence, and what the person can do. */
+export interface StartNotice {
+  title: string;
+  line: string;
+  /** The filled button. */
+  action?: { label: string; run(): void };
+  /** "Keep waiting", which puts the card away. */
+  wait?: boolean;
+  /** Another environment, and the settings. */
+  others?: boolean;
+}
 export interface Actions { environment?(): string | undefined; retry(): void; settings(devices: boolean): void }
 
 /** The logo comes this long after the page does. An app that is ready before that opens without it. */
@@ -70,23 +81,37 @@ export function startCard(host: HTMLElement, product: Product, actions: Actions)
   card.append(words, buttons, close);
   host.append(card);
   const down = () => { const was = card.hasAttribute("data-up"); card.removeAttribute("data-up"); return was; };
+  const action = (label: string, run: () => void, className = "") => {
+    const b = element("button", className, label);
+    b.type = "button";
+    b.onclick = run;
+    return b;
+  };
+  const others = () => [
+    action(kitText("moss.kit.setup.change"), () => actions.settings(true)),
+    action(kitText("moss.kit.setup.settings"), () => actions.settings(false)),
+  ];
   return {
     down,
+    /** `raise`: the card comes up, also where the person had closed it. */
+    tell(n: StartNotice, raise: boolean) {
+      title.textContent = n.title;
+      line.textContent = n.line;
+      buttons.replaceChildren(
+        ...(n.action !== undefined ? [action(n.action.label, () => n.action!.run(), "start-primary")] : []),
+        ...(n.wait === true ? [action(kitText("moss.kit.setup.wait"), () => down(), "start-wide")] : []),
+        ...(n.others === true ? others() : []),
+      );
+      if (raise) card.setAttribute("data-up", "");
+    },
     say(phase: Phase, reason?: string) {
       if (phase === "starting") { down(); return; }
       const failed = phase === "failed";
       title.textContent = failed ? kitText("moss.kit.setup.reach", { name: actions.environment?.() || kitText("moss.kit.setup.here") }) : kitText("moss.kit.setup.starting");
       line.textContent = failed ? reason ?? kitText("moss.kit.setup.failed", { product }) : kitText("moss.kit.setup.waiting");
-      const action = (label: string, run: () => void, className = "") => {
-        const b = element("button", className, label);
-        b.type = "button";
-        b.onclick = run;
-        return b;
-      };
       buttons.replaceChildren(...(failed ? [
         action(kitText("moss.kit.setup.retry"), actions.retry, "start-primary"),
-        action(kitText("moss.kit.setup.change"), () => actions.settings(true)),
-        action(kitText("moss.kit.setup.settings"), () => actions.settings(false)),
+        ...others(),
       ] : [action(kitText("moss.kit.setup.wait"), () => down())]));
       card.setAttribute("data-up", "");
     },
@@ -99,7 +124,8 @@ export function startConnection(host: HTMLElement, product: Product, actions: Ac
   const began = performance.now();
   // A page written in the window's HTML has been up since before this ran: its logo's own fade says whether it was seen.
   const seen = () => written ? getComputedStyle(host.querySelector(".start-mark")!).opacity !== "0" : performance.now() - began >= LOGO_MS;
-  let phase: Phase = "starting";
+  let phase: Phase | "told" = "starting";
+  let told: StartNotice | undefined;
   let why: string | undefined;
   let slow: ReturnType<typeof setTimeout>;
   let retrying: ReturnType<typeof setTimeout>;
@@ -111,7 +137,7 @@ export function startConnection(host: HTMLElement, product: Product, actions: Ac
     retrying = setTimeout(() => { cancel(); draw("failed", reason); }, 6000);
   } });
   function draw(next: Phase, reason?: string) {
-    if (phase === next) return;
+    if (phase === next && why === reason) return;
     phase = next;
     why = reason;
     host.dataset.phase = next;
@@ -125,6 +151,17 @@ export function startConnection(host: HTMLElement, product: Product, actions: Ac
   begin();
   return {
     fail(reason?: string) { cancel(); draw("failed", reason); },
+    /** Says `n` on the card; undefined: nothing any more, and the page waits as at first. The same matter told again changes its words in place,
+     *  and a card the person closed stays away. */
+    say(n: StartNotice | undefined) {
+      if (n === undefined) { if (phase === "told") begin(); return; }
+      cancel();
+      const same = phase === "told" && told?.title === n.title && told.action?.label === n.action?.label;
+      if (same && told?.line === n.line) return;
+      told = n;
+      phase = host.dataset.phase = "told";
+      card.tell(n, !same);
+    },
     /** `connected`: the app is there under the page. */
     stop(connected = false) {
       cancel();

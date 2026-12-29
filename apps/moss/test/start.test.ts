@@ -59,6 +59,34 @@ test("the page says nothing at first; a long wait raises the card, and closing i
   expect(host.isConnected).toBe(false);
 }, 10_000);
 
+test("any other message stands on the same card: a title, a sentence, its button and the other choices; told again it changes in place", () => {
+  const host = place(), asked: string[] = [];
+  const start = startConnection(host, "MOSS Code", { retry: noop, settings: (devices) => asked.push(devices ? "devices" : "settings") });
+  const notice = { title: "MOSS Code needs an update", line: "You went back from 1.4.0.", action: { label: "Install", run: () => { asked.push("install"); } }, others: true };
+  start.say(notice);
+  const buttons = () => Array.from(host.querySelectorAll<HTMLButtonElement>(".start-actions button"));
+  expect([host.querySelector("h1")?.textContent, host.querySelector(".start-card p")?.textContent]).toEqual([notice.title, notice.line]);
+  expect(buttons().map((b) => b.textContent)).toEqual(["Install", "Switch environment", "Open Settings"]);
+  expect(buttons()[0]!.className).toBe("start-primary");
+  for (const b of buttons()) b.click();
+  expect(asked).toEqual(["install", "devices", "settings"]);
+  // Closed, it stays away while only its sentence changes; another matter brings it back.
+  host.querySelector<HTMLButtonElement>(".start-close")!.click();
+  start.say({ ...notice, line: "Still 1.4.0." });
+  expect([card(host).hasAttribute("data-up"), host.querySelector(".start-card p")?.textContent]).toEqual([false, "Still 1.4.0."]);
+  start.say({ title: "A newer MOSS Code is ready", line: "It waits.", wait: true });
+  expect([card(host).hasAttribute("data-up"), buttons().map((b) => b.textContent)]).toEqual([true, ["Keep waiting"]]);
+  buttons()[0]!.click();
+  expect(card(host).hasAttribute("data-up")).toBe(false);
+  // Nothing to say any more: the page waits as at first; and an engine that isn't there is said as ever.
+  start.say(undefined);
+  expect(host.dataset.phase).toBe("starting");
+  start.fail("Not there.");
+  start.fail("Not there, and why.");
+  expect([host.dataset.phase, host.querySelector(".start-card p")?.textContent]).toEqual(["failed", "Not there, and why."]);
+  start.stop();
+});
+
 test("an unreachable engine offers retry, environments and settings, and names the reason", () => {
   const host = place();
   const asked: string[] = [];

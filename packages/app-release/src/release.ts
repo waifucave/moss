@@ -26,8 +26,9 @@ export type ReleaseNotice =
 
 /** What the person can do when the app can't bring its update in by itself: install a downloaded copy over this one (an install came to nothing),
  *  update through apt or dnf, move the app out of the disk image it runs from, make room on the disk, press for the version they went back from
- *  (`back`), or let the app write in its folder again (`notes`). */
-export type UpdateWay = "download" | "packages" | "place" | "room" | "back" | "notes";
+ *  (`back`), or let the app write in its folder again (`notes`). The two of an app that is ahead: its engine wasn't put in place, and the app asks again
+ *  by itself (`engine`), or something was stopped for it already, and the person opens the app again (`engine-stuck`). */
+export type UpdateWay = "download" | "packages" | "place" | "room" | "back" | "notes" | "engine" | "engine-stuck";
 
 /** An install that started quits the app within this (macOS's Squirrel first fetches it from electron-updater). */
 export const INSTALL_QUIT_MS = 120_000;
@@ -138,13 +139,17 @@ export class ReleaseCatchUp {
   /** The person pressed to install the version they went back from. */
   #pressed = false;
   #wake: (() => void) | undefined;
+  /** The notice with its button is up: from the look that found that version until the next one has said something else. */
+  #offers = false;
   constructor(private readonly d: CatchUpDeps) {}
 
-  /** The person's "Install" for the version they went back from; nothing when it isn't what the app waits for. */
+  /** The person's "Install" for the version they went back from; nothing when it isn't what the app waits for. Pressed while the app looks again, it
+   *  installs as that look ends. */
   press(): void {
-    if (this.#wake === undefined) return;
+    if (!this.#offers || this.#pressed) return;
     this.#pressed = true;
-    this.#wake();
+    this.d.notice({ kind: "updating", phase: "checking", needs: this.#needs! });
+    this.#wake?.();
   }
 
   get active(): boolean { return this.#running; }
@@ -165,18 +170,21 @@ export class ReleaseCatchUp {
   async #loop(): Promise<void> {
     for (;;) {
       const needs = this.#needs!;
-      this.d.notice({ kind: "updating", phase: "checking", needs });
+      // The button stays while the app looks again at a version that waits for the press.
+      if (!this.#offers || this.#pressed) this.d.notice({ kind: "updating", phase: "checking", needs });
       let r: UpdateOutcome;
       try { r = await this.d.check(); } catch (err) { r = { kind: "failed", why: err instanceof Error ? err.message : String(err) }; }
       if (r.kind === "ready" && SemverVersion.safeParse(r.version).success && compareReleases(r.version, this.#needs!) >= 0) {
         const from = this.#pressed ? undefined : this.d.heldBack?.(r.version);
         if (from !== undefined) {
           this.d.log(`release: the person went back from ${from}; ${r.version} waits for their press`);
-          this.d.notice({ kind: "cannot", needs, way: "back", from, ...this.#way() });
+          if (!this.#offers) this.d.notice({ kind: "cannot", needs, way: "back", from, ...this.#way() });
+          this.#offers = true;
           await new Promise<void>((resolve) => { this.#wake = resolve; this.d.after(CATCH_UP_HELD_MS, resolve); });
           this.#wake = undefined;
           continue;
         }
+        this.#offers = false;
         if (!this.#pressed && this.d.mayTry?.(r.version) === false) {
           this.d.log(`release: ${r.version} was installed and isn't here: the person is told, and it is tried again later`);
           this.d.notice({ kind: "cannot", needs, way: "download" });
@@ -209,6 +217,7 @@ export class ReleaseCatchUp {
         this.d.log(`release: the update downloaded but ${started ? "the app still runs" : "did not start installing"}; checking again later`);
         this.d.installFailed?.();
       } else {
+        this.#offers = false;
         this.d.log(`release: looking for release ${needs}: ${r.kind}${r.kind === "failed" ? ` (${r.why.slice(0, 160)})` : ""}`);
         // Offline: says so plainly and does not connect. Anything else: this build can't reach it.
         this.d.notice(r.kind === "offline" ? { kind: "offline", needs }
@@ -285,21 +294,27 @@ export class BringWatch {
       // Its event may have said more already (what it waits for).
       else if (this.#refused) this.d.notice({ kind: "waiting", incoming: i.release, turns: 0, agents: 0 });
       this.#refused = false;
-      this.#againMs = BRING_AGAIN_MS;
     } catch (err) {
       if (this.#incoming !== i) return;
       // Refused before anything waited or stopped. The reason may pass (no room, a file in use), so it is asked again.
-      this.#refused = true;
-      this.#again = this.#after(this.#againMs, () => void this.#ask(false));
-      this.#againMs = Math.min(2 * this.#againMs, BRING_AGAIN_MOST_MS);
       this.d.log(`release: the engine did not take release.bring: ${err instanceof Error ? err.message : String(err)}`);
-      this.d.failed?.();
-      this.d.notice({ kind: "cannot", needs: i.release, ...(this.d.resetCommand?.() !== undefined ? { command: this.d.resetCommand() } : {}) });
+      this.#failed(true);
     }
   }
 
+  /** The engine isn't in: asked again later, each time later, where nothing was stopped for it; else the person is told what to do. */
+  #failed(again: boolean): void {
+    const command = this.d.resetCommand?.();
+    this.d.failed?.();
+    this.d.notice({ kind: "cannot", needs: this.#incoming!.release, way: again ? "engine" : "engine-stuck", ...(command !== undefined ? { command } : {}) });
+    if (!again) return;
+    this.#refused = true;
+    this.#again = this.#after(this.#againMs, () => void this.#ask(false));
+    this.#againMs = Math.min(2 * this.#againMs, BRING_AGAIN_MOST_MS);
+  }
+
   /** A `release_changed` event (areas: `release`), already parsed. */
-  event(e: { state: string; incoming?: string; waitingFor?: { turns: number; agents: number } }): void {
+  event(e: { state: string; incoming?: string; waitingFor?: { turns: number; agents: number }; nothingStopped?: true }): void {
     if (this.#incoming === undefined) return;
     if (e.state === "waiting") this.#refused = false;
     if (e.state === "waiting") this.d.notice({ kind: "waiting", incoming: this.#incoming.release, turns: e.waitingFor?.turns ?? 0, agents: e.waitingFor?.agents ?? 0 });
@@ -307,8 +322,8 @@ export class BringWatch {
     else if (e.state === "current") {
       this.#clear();
       this.#switching = false;
-      this.d.failed?.();
-      this.d.notice({ kind: "cannot", needs: this.#incoming.release, ...(this.d.resetCommand?.() !== undefined ? { command: this.d.resetCommand() } : {}) });
+      // The switch began and the copy didn't come in (a full disk, a file in use). An older engine doesn't say whether it had stopped anything.
+      this.#failed(e.nothingStopped === true);
     }
   }
 

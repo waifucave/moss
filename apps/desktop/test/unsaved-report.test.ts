@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
 import { UnsavedReporter, UpdateConsent, withLocalUnsaved, type UnsavedReportClient } from "../src/main/unsaved-report";
 import { CATCH_UP_RETRY_MS, ReleaseCatchUp, type ReleaseNotice, type UpdateOutcome } from "../src/main/release";
+import { InstallGate, NO_ANSWER_PRESSED_POLLS } from "@waifucave/moss-app-release/updater";
 import { mayLeave, unsavedQuitQuestion } from "../src/main/pair/quit";
 import { CLIENT_ERR } from "../src/main/protocol/client";
 import { MOSS_ERR } from "@waifucave/moss-protocol";
@@ -207,7 +208,7 @@ describe("update now with unsaved work", () => {
   });
 
   test("one question for one update: a yes stands through an install that fails and goes round again, until nothing is held or the connection changes; a no is not asked again", async () => {
-    let panels = 2, asks = 0, released = 0;
+    let panels = ["a", "b"], asks = 0, released = 0;
     let answer = true;
     const c = new UpdateConsent({ panels: () => panels, ask: async () => { asks++; return answer; }, release: async () => { released++; } });
     expect(await c.mayGo()).toBe(true);
@@ -217,10 +218,10 @@ describe("update now with unsaved work", () => {
     c.reset(); // the connection changed
     expect(await c.mayGo()).toBe(true);
     expect(asks).toBe(2);
-    panels = 0; // nothing held: no question, and the answers are forgotten
+    panels = []; // nothing held: no question, and the answers are forgotten
     expect(await c.mayGo()).toBe(true);
     expect(asks).toBe(2);
-    panels = 1; answer = false;
+    panels = ["a"]; answer = false;
     expect(await c.mayGo()).toBe(false);
     expect(await c.mayGo()).toBe(false); // waits, with no second question
     expect(asks).toBe(3);
@@ -230,21 +231,57 @@ describe("update now with unsaved work", () => {
     expect(asks).toBe(4);
   });
 
-  test("a yes given again after the connection changed asks nothing, unless more is unsaved since", async () => {
-    let asks = 0, released = 0, panels = 1;
+  test("a yes is for the panels the question named: another one that holds something since is asked about, with the same connection and after a new one", async () => {
+    let asks = 0, released = 0, panels = ["a"];
     const c = new UpdateConsent({ panels: () => panels, ask: async () => { asks++; return true; }, release: async () => { released++; } });
+    expect(c.uncovered()).toBe(1);
     await c.mayGo();
+    expect([c.uncovered(), asks, released]).toEqual([0, 1, 1]);
+    // The connection changed: the same panel needs no second yes.
     c.reset();
-    expect([await c.again(), c.given, asks, released]).toEqual([true, true, 1, 2]);
+    expect([await c.again(), c.uncovered(), asks, released]).toEqual([true, 0, 1, 2]);
+    // One saved and another begun is still one panel, but not the one they said yes to.
+    panels = ["b"];
+    expect(c.uncovered()).toBe(1);
+    expect([await c.mayGo(), asks]).toEqual([true, 2]);
     c.reset();
-    panels = 2;
-    expect([await c.again(), asks]).toEqual([true, 2]);
+    panels = ["a"];
+    expect([await c.again(), asks]).toEqual([true, 3]);
+  });
+
+  test("an engine that keeps crashing: between the looks another panel comes to hold something, and the person is asked about it before the install", async () => {
+    let panels = ["a"], asks = 0, answers = false;
+    const did: string[] = [], c = new UpdateConsent({ panels: () => panels, ask: async () => { asks++; return true; }, release: async () => {} });
+    let tick: () => void = () => {};
+    const gate = new InstallGate({
+      // Alive for one look after the first yes, with no answer; the connection's state doesn't change.
+      status: async () => undefined, engineDown: async () => !answers, unsavedHere: () => c.uncovered() > 0,
+      unsavedMayGo: async (saidYes) => { c.fresh(); const go = await (saidYes ? c.again() : c.mayGo()); if (asks === 1) answers = true; return go; }, unsavedHeldAgain: () => { c.reset(); },
+      apply: async () => undefined, exiting: async () => true, stopApp: () => {}, daemonGone: async () => true, install: () => { did.push(`install after ${asks}`); return true; }, recover: () => {}, after: () => {}, log: () => {},
+      every: (_ms, fn) => { tick = fn; return () => {}; },
+    });
+    await gate.downloaded("1.1.0");
+    await gate.press();
+    for (let i = 0; i < NO_ANSWER_PRESSED_POLLS; i++) { tick(); await settle(); }
+    expect([asks, did]).toEqual([1, []]);
+    panels = ["a", "b"];
+    answers = false;
+    tick();
+    await settle();
+    expect([asks, did]).toEqual([2, ["install after 2"]]);
+  });
+
+  test("a panel that came to hold something while the question stood isn't covered by its answer", async () => {
+    let panels = ["a"], asks = 0;
+    const c = new UpdateConsent({ panels: () => panels, ask: async () => { asks++; panels = ["a", "b"]; return true; }, release: async () => {} });
+    await c.mayGo();
+    expect([asks, c.uncovered()]).toEqual([1, 1]);
   });
 
   test("an install that did not start tells the app (what a yes released is held again), and the catch-up goes round without asking afresh", async () => {
     let installs = 0, failed = 0, asks = 0;
     const waits: Array<() => void> = [];
-    const consent = new UpdateConsent({ panels: () => 1, ask: async () => { asks++; return true; }, release: async () => {} });
+    const consent = new UpdateConsent({ panels: () => ["a"], ask: async () => { asks++; return true; }, release: async () => {} });
     const c = new ReleaseCatchUp({
       check: async () => ({ kind: "ready", version: "2.0.0" }),
       install: () => { installs++; return installs > 1; },
