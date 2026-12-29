@@ -9,7 +9,7 @@ export interface RedrawRound { round: number; kind: string; did: string; back: s
 export async function redrawRun(electron: string, rounds: number): Promise<{ status: number | null; signal: string | null; rounds: RedrawRound[]; printed: string }> {
   const dir = mkdtempSync(join(tmpdir(), "moss-sealed-redraw-"));
   try {
-    const built = await Bun.build({ entrypoints: [join(import.meta.dir, "sealed-redraw", "main.ts")], outdir: dir, target: "node", format: "cjs", external: ["electron"], naming: "main.cjs" });
+    const built = await Bun.build({ entrypoints: [join(import.meta.dir, "sealed-redraw", "main.ts")], outdir: dir, target: "node", format: "cjs", external: ["electron"], naming: "main.cjs", ...{ macros: false } });
     if (!built.success) throw new Error(built.logs.map(String).join("\n"));
     const out = join(dir, "rounds.txt");
     const env: NodeJS.ProcessEnv = { ...process.env, MOSS_REDRAW_OUT: out, MOSS_REDRAW_ROUNDS: String(rounds) };
