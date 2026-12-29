@@ -19,7 +19,7 @@ import { moveNotificationSettings } from "./notification-settings";
 import { themeSourceOf } from "./theme-source";
 import { buttonsRoom, leastSize, rectInWindow, TEXT_FACTOR, TEXT_FACTOR_NOW, TEXT_FACTOR_TAKEN, TEXT_FACTORS, TEXT_SIZE_PLUGIN, textSizeIn, trafficLights, type TextSize } from "./text-size";
 import { isCardFrame, schemeOf, tellCardPages } from "./sealed-scheme";
-import { readThenShow } from "./card-window";
+import { readThenShow, showable } from "./card-window";
 import { captureOne, captureWindows, surfaceName as captureName, type CaptureDeps, type WindowLike } from "./capture";
 import { openWindow, OPEN_TARGETS } from "./open";
 import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, type RenderHandle } from "./render";
@@ -667,7 +667,7 @@ async function ready(): Promise<void> {
   runtime.onCardPage = async (cardId) => {
     if (isOwnChange(cardId) || sealed.get(cardId) === undefined || !sealed.isPending(cardId)) return false;
     const own = fallbacks.get(cardId);
-    if (own?.win !== undefined && !own.win.isDestroyed()) {
+    if (own?.win !== undefined && showable(own.win)) {
       own.win.showInactive();
       return true;
     }
@@ -2131,12 +2131,14 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   // Bind the fallback's channel to its window's main frame once the page loads (B3): a plugin can't guess the
   // window's frame ids, and a frame from another window can't answer with this token.
   win.loadURL(url).then(async () => {
-    if (win.isDestroyed()) return;
+    const ours = () => fallbacks.get(cardId)?.win === win;
+    const putAway = () => log(`card: ${strip ? "the window's strip" : "the fallback card"} for ${cardId} was put away before it was shown`);
+    if (!ours() || !showable(win)) { putAway(); return; }
     const main = win.webContents.mainFrame;
     sealed.bindChannel(mint.token, `m:${main.processId}:${main.routingId}`);
     // What the page said of its height while it loaded came before its channel was bound and wasn't taken: read once now, before it shows,
     // so a card taller than the window's first size isn't cut.
-    await readThenShow(win, { ours: () => fallbacks.get(cardId)?.win === win, fit: (height) => fitFallback(cardId, win, height), show: () => {
+    const shown = await readThenShow(win, { ours, fit: (height) => fitFallback(cardId, win, height), show: () => {
       if (offscreenPress) {
         log(`card: ${strip ? "the window's strip" : "the fallback card"} for ${cardId} (${card.kind}) is drawn offscreen for the test's press (not shown)`);
         return;
@@ -2153,6 +2155,7 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
       } else win.showInactive();
       restack();
     } });
+    if (!shown) putAway();
   }).catch(() => { if (!win.isDestroyed()) win.close(); });
   held.win = win;
   held.token = mint.token;
@@ -3473,6 +3476,7 @@ function syncActivation(): void {
 /** The window `showMainWindow` is showing on CI's virtual display: the one exemption from "shown while headless" there. */
 let shownHere: BrowserWindow | undefined;
 function showMainWindow(win: BrowserWindow): void {
+  if (!showable(win)) return; // on its way out (card-window.ts)
   if (invisible !== undefined) {
     if (invisible === "shown") showInvisible(win);
     return;
