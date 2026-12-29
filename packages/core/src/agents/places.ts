@@ -9,6 +9,7 @@
 //   A clone is made beside its place and moved there whole, so one that broke off leaves nothing that looks finished.
 // * Nothing here deletes the person's work: a worktree is dropped only when its session never started, by git, which
 //   refuses one with changes in it.
+import { noRepository } from "../platform/git-program";
 import { randomBytes, randomInt } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, realpath, rename, rm } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -185,7 +186,7 @@ export class StartPlaces {
   async makeWorktree(root: string, base?: string, start?: string): Promise<Worktree> {
     const path = await this.o.startRoot(root);
     const repo = await repoOf(path);
-    if (repo === undefined) throw refuse("worktree", "That folder isn't a git repository, so it can't have a worktree. Work in the folder itself.");
+    if (repo === undefined) throw refuse("worktree", noRepository("That folder isn't a git repository, so it can't have a worktree. Work in the folder itself."));
     if (repo.head === undefined) throw refuse("worktree", "That repository has no commits yet, so it can't have a worktree. Work in the folder itself.");
     let from = repo.head;
     if (base !== undefined) {

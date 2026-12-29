@@ -9,6 +9,7 @@
 // Known residual: the repository's own `filter.<name>.clean` (its `.git/config` with a `.gitattributes` naming it) still
 // runs when git compares a changed file with HEAD. The fence keeps an agent from writing `.git/config`; a folder the user
 // cloned with such a filter runs it here as it would in their own `git diff`.
+import { noRepository } from "../platform/git-program";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readlinkSync, readSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
@@ -229,7 +230,7 @@ export async function folderDiffLines(dir: string, o: { path: string; base?: str
 export async function folderDiff(dir: string, allowed?: (path: string) => Promise<boolean>, asked: { base?: string; target?: string } = {}): Promise<SessionDiff> {
   const empty = (notice: string, base = ""): SessionDiff => ({ base, target: WORKING_TREE, targets: [], files: [], notice });
   const repo = await repoOf(dir);
-  if (repo === undefined) return empty("This folder isn't a git repository, so there are no changes to compare.");
+  if (repo === undefined) return empty(noRepository("This folder isn't a git repository, so there are no changes to compare."));
   const c = await comparisonOf(dir, repo, asked);
   if (c === undefined) return folderDiff(dir, allowed).then((d) => ({ ...d, notice: [`${asked.base ?? asked.target} isn't there to compare with now, so this is the usual comparison.`, d.notice].filter(Boolean).join(" ") }));
   const label = c.base;

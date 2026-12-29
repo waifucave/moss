@@ -1,6 +1,7 @@
 // Making a pull request from a session's branch (`session.createPr`), on the person's press only: the branch is pushed with
 // their own git, and the GitHub CLI makes it with their own sign-in. Nothing here is written by MOSS: the title and the text
 // are the caller's, or the branch's own commits.
+import { noRepository } from "../../platform/git-program";
 import { ContractError } from "../../contracts/common";
 import type { SessionPullRequest } from "@waifucave/moss-protocol";
 import { personGit, readGit } from "./git";
@@ -36,7 +37,7 @@ async function commitsOf(dir: string, repo: Repo, base?: string): Promise<string
 
 export async function createPr(dir: string, o: { title?: string; body?: string; base?: string; draft?: boolean; sessionTitle?: string }, x: { gh: GhRunner; pulls: PullRequests }): Promise<SessionPullRequest> {
   const repo = await repoOf(dir);
-  if (repo === undefined) throw refuse("This session's folder isn't a git repository.");
+  if (repo === undefined) throw refuse(noRepository("This session's folder isn't a git repository."));
   const remotes = githubRemotesOf(repo);
   const home = remotes[0];
   if (home === undefined) throw refuse("This repository isn't on GitHub.");

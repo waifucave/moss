@@ -1,6 +1,7 @@
 // Switching a session's folder to another branch, for the person's press only (`session.switchBranch`). git does it, as it
 // does in their terminal, without any option that throws work away: what isn't committed comes along, and where it can't,
 // git changes nothing and the refusal says why in plain words. A file git ignores counts as work too (`--no-overwrite-ignore`).
+import { noRepository } from "../../platform/git-program";
 import { ContractError } from "../../contracts/common";
 import { personGit, readGit } from "./git";
 import { branchesOf, repoOf } from "./repo";
@@ -29,7 +30,7 @@ export function switchRefusal(said: string, branch: string): string {
 /** Switches `dir` to `branch`, or makes it from where the folder is. Resolves with the branch it is on. */
 export async function switchBranch(dir: string, branch: string, create = false): Promise<{ branch: string }> {
   const repo = await repoOf(dir);
-  if (repo === undefined) throw refuse("This session's folder isn't a git repository.");
+  if (repo === undefined) throw refuse(noRepository("This session's folder isn't a git repository."));
   const listed = branchesOf(repo).find((b) => b.name === branch);
   let args: string[];
   if (create) {
