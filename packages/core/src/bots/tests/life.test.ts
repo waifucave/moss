@@ -674,6 +674,14 @@ describe("the memory block (§6.5, pre-C5 paths)", () => {
     expect(readMemoryIndex(p)).toBeUndefined();
   });
 
+  test("the last newline of a 200-line memory index doesn't mean another line was left out", () => {
+    const p = paths();
+    const text = "お茶 🍵\n".repeat(MEMORY_INDEX_MAX_LINES);
+    writeFileSync(join(p.memory, "MEMORY.md"), text);
+    expect(readMemoryIndex(p)?.cut).toBe(false);
+    expect(memoryBlock({ paths: p, computer: "Studio" })).not.toContain("for the rest");
+  });
+
   test("the memory index names its byte limit and the whole file even when the cut falls inside a character", () => {
     const p = paths();
     writeFileSync(join(p.memory, "MEMORY.md"), "星".repeat(9000));

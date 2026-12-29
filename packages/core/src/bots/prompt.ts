@@ -32,7 +32,8 @@ export function readMemoryIndex(paths: BotPaths): { text: string; cut: boolean; 
   let text = decoder.decode(read.data.subarray(0, MEMORY_INDEX_MAX_BYTES), { stream: true });
   let cut = read.size > Math.min(read.data.length, MEMORY_INDEX_MAX_BYTES) || decoder.decode() !== "";
   const lines = text.split("\n");
-  if (lines.length > MEMORY_INDEX_MAX_LINES) {
+  // A terminating newline closes the last line. It doesn't start another one.
+  if (lines.length - (text.endsWith("\n") ? 1 : 0) > MEMORY_INDEX_MAX_LINES) {
     text = lines.slice(0, MEMORY_INDEX_MAX_LINES).join("\n");
     cut = true;
   }
