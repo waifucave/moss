@@ -42,7 +42,7 @@ Open a session and tap **Session actions** at the top.
 
 ## Private chats
 
-In MOSS Code on iPhone, tap the lock above the session list. On Android, start a session, tap the folder or **Chat** above the message box and choose **Private chat**.
+In MOSS Code on iPhone, tap the lock at the top of the page where you start a session. On Android, start a session, tap the folder or **Chat** above the message box and choose **Private chat**.
 
 Save any files you need before choosing **Close and delete**. MOSS also deletes the chat and its files if the phone stays disconnected for one minute or the engine restarts. Your [model provider](/docs/privacy/#your-model-provider) still receives what you send.
 
@@ -54,7 +54,7 @@ Save any files you need before choosing **Close and delete**. MOSS also deletes 
 
 Open **Settings** and search for a setting by name. Each app shows the settings the engine lists for it. If several environments are available, check **Environment** before making a change. Some rows only show a value. Others tell you to make the change on the environment itself. You can change the [approval level](/docs/approvals/) from the phone. Choosing **Fully automatic** asks for confirmation on the phone.
 
-- In MOSS, press and hold the face at the top of a conversation to [change the bot’s look](/docs/faces/).
+- In MOSS, tap the face at the top of a conversation to [change the bot’s look](/docs/faces/). Press and hold it for the bot's settings.
 - In MOSS Code on iPhone or Android, open **Settings** → **Shard** to [edit your shard](/docs/shard/).
 - Send up to ten files in a message, up to 50 MiB each.
 - In either app, open [files in replies](/docs/reply-files/) and answer [approval cards](/docs/where-cards-show/). Scroll to the end of a long card to answer it.
