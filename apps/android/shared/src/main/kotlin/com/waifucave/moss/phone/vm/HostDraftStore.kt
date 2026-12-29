@@ -47,6 +47,14 @@ class HostDraftStore {
         if (value == null) answers.remove(id) else answers[id] = value
     }
 
+    /** Words typed into a form that is open (ui/KeptForms.kt), by the field's name. */
+    private val forms = HashMap<String, String>()
+    fun form(hostID: String, field: String): String? = forms[key(hostID, field)]
+    fun setForm(hostID: String, field: String, value: String?) {
+        val id = key(hostID, field)
+        if (value == null) forms.remove(id) else forms[id] = value
+    }
+
     private val attached = HashMap<String, List<Attached>>()
     fun attached(hostID: String, sessionID: String): List<Attached> = attached[key(hostID, sessionID)].orEmpty()
     fun setAttached(value: List<Attached>, hostID: String, sessionID: String) {
@@ -77,11 +85,12 @@ class HostDraftStore {
         quotes.keys.removeAll(gone)
         answers.keys.removeAll(gone)
         attached.keys.filter(gone).forEach { attached.remove(it)?.forEach(Attached::deleteFiles) }
+        forms.keys.removeAll(gone)
     }
 
     /** Words of environments this phone is no longer paired with go; nothing does where the phone can't list them. */
     private suspend fun dropUnpaired(client: EngineClient) {
-        if (held().isEmpty()) return
+        if (held().isEmpty() && forms.isEmpty()) return
         val paired = try { client.hosts().mapTo(HashSet()) { it.id } } catch (e: CancellationException) { throw e } catch (_: Exception) { return }
         drop { it.substringBefore('\u0000') !in paired }
     }
@@ -122,7 +131,8 @@ class HostDraftStore {
     internal fun saved(): List<String> {
         var room = SAVED_LETTERS
         val files = attached.flatMap { (key, all) -> all.map { Triple(if (it.picture) PICTURE else FILE, key, it.words()) } }
-        return (files + drafts.map { Triple(DRAFT, it.key, it.value) } + quotes.map { Triple(QUOTE, it.key, it.value) }).flatMap { (kind, key, words) ->
+        val typed = forms.map { Triple(FORM, it.key, it.value) }
+        return (files + drafts.map { Triple(DRAFT, it.key, it.value) } + quotes.map { Triple(QUOTE, it.key, it.value) } + typed).flatMap { (kind, key, words) ->
             if (words.length > room) emptyList() else { room -= words.length; listOf(kind, key, words) }
         }
     }
@@ -134,12 +144,14 @@ class HostDraftStore {
         private const val QUOTE = "quote"
         private const val PICTURE = "picture"
         private const val FILE = "file"
+        private const val FORM = "form"
 
         internal fun of(saved: List<String>) = HostDraftStore().apply {
             saved.chunked(3).filter { it.size == 3 }.forEach { (kind, key, words) ->
                 when (kind) {
                     QUOTE -> quotes[key] = words
                     DRAFT -> drafts[key] = words
+                    FORM -> forms[key] = words
                     else -> Attached.of(kind == PICTURE, words)?.let { attached[key] = attached[key].orEmpty() + it }
                 }
             }

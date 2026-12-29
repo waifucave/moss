@@ -295,6 +295,10 @@ fun NewBotSheet(model: NewBotModel, computer: String?, onCreated: (Bot) -> Unit,
     val focus = remember { FocusRequester() }
     var menu by remember { mutableStateOf(false) }
     LaunchedEffect(model) { model.load(); runCatching { focus.requestFocus() } }
+    // (The first says the sheet is open: it comes back with the words.)
+    KeptField("new-bot/open", "open", {})
+    KeptField("new-bot/name", model.name, { model.name = it })
+    KeptField("new-bot/task", model.task, { model.task = it })
     ModalBottomSheet(onDismissRequest = onCancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
             Text(phoneText("New bot"), style = MossType.title.copy(fontSize = 20.sp, lineHeight = 26.sp), color = c.text, modifier = Modifier.semantics { heading() })

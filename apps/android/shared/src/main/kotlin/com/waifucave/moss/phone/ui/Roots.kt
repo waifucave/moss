@@ -304,7 +304,7 @@ fun MossApp(
             }
         } else {
             val hostID = activeHost?.id ?: "default"
-            EnvironmentScreenHost(environmentScreen, client, PhoneApp.moss, "MOSS", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }) { key(hostEpoch, hostID) {
+            EnvironmentScreenHost(environmentScreen, client, PhoneApp.moss, "MOSS", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }) { key(hostEpoch, hostID) { CompositionLocalProvider(LocalKeptForms provides KeptForms(draftStore, hostID)) {
                 val pinStore = remember(hostID) { if (sample == null) PrefsPinStore(context, hostID) else MemoryPinStore(sample.pinned) }
                 val bots = remember { BotsListModel(client, pinStore) }
                 val privateRequests = remember { PrivateRequests(client) }
@@ -318,7 +318,7 @@ fun MossApp(
                 val link = remember { LinkKeeper(client, scope) }
                 val computerName = activeHost?.name?.takeIf { it.isNotEmpty() } ?: rememberComputerName(client, sample, true)
                 val owners = rememberOwners(client, true)
-                var showNewBot by remember { mutableStateOf(hostEpoch == 0 && launch.screen == AppLaunch.Screen.newBot) }
+                var showNewBot by remember { mutableStateOf(hostEpoch == 0 && launch.screen == AppLaunch.Screen.newBot || draftStore.form(hostID, "new-bot/open") != null) }
                 val stack = remember {
                     mutableStateListOf<MossDest>(MossDest.Home).also { s ->
                         if (reopenSettings) {
@@ -552,7 +552,7 @@ fun MossApp(
                         }
                     }
                 }
-            } }
+            } } }
         }
     }
 }
@@ -693,7 +693,7 @@ fun MossCodeApp(
             }
         } else {
             val hostID = activeHost?.id ?: "default"
-            EnvironmentScreenHost(environmentScreen, client, PhoneApp.code, "MOSS Code", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }) { key(hostEpoch, hostID) {
+            EnvironmentScreenHost(environmentScreen, client, PhoneApp.code, "MOSS Code", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }) { key(hostEpoch, hostID) { CompositionLocalProvider(LocalKeptForms provides KeptForms(draftStore, hostID)) {
                 val sessions = remember { SessionsListModel(client) }
                 // The sample's date is for expiry. The short delay after a card moves always uses elapsed time.
                 val cards = remember { CardsModel(client, PhoneApp.code, now = { sample?.now ?: System.currentTimeMillis() }) }
@@ -709,6 +709,8 @@ fun MossCodeApp(
                     else MemoryBarStore(sample.barSeed?.let { mutableMapOf(sample.computerName to it) } ?: mutableMapOf(), sample.chatLast)
                 }
                 val newSession = remember(computerName, barStore) { NewSessionModel(client, computerName, places = barStore) }
+                // (Held here, not at its box: the box is not on the screen when what was sent is cleared from it.)
+                KeptField("new-session/prompt", newSession.prompt, { newSession.prompt = it }, closes = false, of = newSession)
                 val bar = remember { TabBarModel(client, sessions, barStore, computerName, scope, hostID = hostID, draftStore = draftStore) }
                 DisposableEffect(bar) { onDispose { bar.stop() } }
                 // The link as the person sees it on coming back: the bar dials (and follows its sessions again) at once, and the last state
@@ -1051,7 +1053,7 @@ fun MossCodeApp(
                     }
                     if (showEditor) BarEditorSheet(bar, initialQuery = if (hostEpoch == 0 && launch.screen == AppLaunch.Screen.barEdit) "test" else "", onDone = { showEditor = false })
                 }
-            } }
+            } } }
         }
     }
 }

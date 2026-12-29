@@ -216,6 +216,10 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (R
                     return@Column
                 }
                 if (model.isNew) Text(phoneText("New for {0}", bot.name), style = MossType.footnote, color = c.secondary)
+                val kept = "routine/${bot.id}/${model.routine.id}"
+                KeptField("$kept/name", model.name, { model.name = it }, of = model)
+                KeptField("$kept/instructions", model.instructions, { model.instructions = it }, of = model)
+                KeptField("$kept/line", model.line, { model.line = it }, of = model)
                 NameField(model.name, { model.name = it }, phoneText("Name"), fields, Modifier.fillMaxWidth().testTag("routine-name"), enabled = !model.checking)
                 model.webhook?.let { Address(it.url) }
                 val trigger = model.trigger

@@ -1,7 +1,13 @@
 package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -55,6 +61,44 @@ class KeptThroughRestartTest {
         compose.onNodeWithTag("session-top").assertExists()
         restart.emulateSavedInstanceStateRestore()
         compose.onNodeWithTag("session-top").assertExists()
+    }
+
+    @Test fun aNewBotHalfFilledInIsThereAgain() {
+        val restart = StateRestorationTester(compose)
+        val start = FakeLaunch.of(Screen.home, Scenario.quiet).still()
+        val client = start.client()
+        restart.setContent { MossApp(client, start.launch) }
+        compose.onAllNodesWithContentDescription("New bot").onFirst().performClick()
+        compose.onNodeWithTag("new-bot-task").performTextInput("Plan our meals")
+        restart.emulateSavedInstanceStateRestore()
+        compose.onNodeWithTag("new-bot-task").assertTextContains("Plan our meals", substring = true)
+    }
+
+    @Test fun whatWasWrittenAsABotsInstructionsIsThereWhenTheyAreOpenedAgain() {
+        val restart = StateRestorationTester(compose)
+        val start = FakeLaunch.of(Screen.conversation, Scenario.quiet, openID = "alpha").still()
+        val client = start.client()
+        restart.setContent { MossApp(client, start.launch) }
+        fun open() {
+            compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
+            compose.onNodeWithText("Instructions").performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("bot-instructions").fetchSemanticsNodes().isNotEmpty() }
+        }
+        open()
+        compose.onNodeWithTag("bot-instructions").performTextInput("Answer in one line. ")
+        restart.emulateSavedInstanceStateRestore()
+        open()
+        compose.onNodeWithTag("bot-instructions").assertTextContains("Answer in one line.", substring = true)
+    }
+
+    @Test fun mossCodesUnsentFirstMessageIsThereAgain() {
+        val restart = StateRestorationTester(compose)
+        val start = FakeLaunch.of(Screen.home, Scenario.quiet).still()
+        val client = start.client()
+        restart.setContent { MossCodeApp(client, start.launch) }
+        compose.onNodeWithTag("new-prompt").performTextInput("Tidy the release notes")
+        restart.emulateSavedInstanceStateRestore()
+        compose.onNodeWithTag("new-prompt").assertTextContains("Tidy the release notes", substring = true)
     }
 
     @Test fun whatIsSavedStaysWithinWhatAndroidHandsOver() {

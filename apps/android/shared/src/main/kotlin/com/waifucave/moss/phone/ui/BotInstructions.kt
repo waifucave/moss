@@ -32,6 +32,7 @@ internal fun BotInstructions(name: String, model: BotInstructionsModel) {
     Column(Modifier.fillMaxWidth().imePadding().padding(24.dp)) {
         if (model.saved == null && model.note == null) Loading { model.load() }
         if (model.saved != null) {
+            KeptField("instructions/$name", if (model.changed) model.draft else "", { model.draft = it }, of = model)
             OutlinedTextField(
                 model.draft, { model.draft = it }, label = { Text(phoneText("What should {0} do?", name)) }, minLines = 6, maxLines = 20, enabled = !model.saving,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
