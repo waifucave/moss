@@ -1,5 +1,6 @@
 import { beginUpdatedBoot, bootWasGood, coreTargetOf, GOOD_BOOT_MS, healFromOld, oldBinary, SelfUpdater, superviseTarget, updateWatched } from "./self-update";
 import { makeV1CliCall } from "./v1-call";
+import { askLine, askYes } from "./ask";
 import { BG_USAGE, CLAUDE_PLUGIN_USAGE, DOCTOR_USAGE, helpAsked, mainUsage, MCP_USAGE, ROUTINES_USAGE, TRUST_USAGE, usageOf } from "./usage";
 import { nobodyListens, NOT_RUNNING, sayFailuresPlainly, TOKEN_UNREADABLE } from "./command-failure";
 import { daemonBunVersion, ensurePluginBun, serverPluginBun } from "./plugin-bun-install";
@@ -167,6 +168,7 @@ async function readSecret(promptText: string): Promise<string> {
       for (const ch of s) {
         if (ch === "\r" || ch === "\n") { process.stdout.write("\n"); return buf; }
         if (ch === "\x03") { process.stdout.write("\n"); process.exit(130); } // Ctrl-C
+        if (ch === "\x04") { process.stdout.write("\n"); return buf; } // Ctrl-D: the end of the input, never a character of the key
         if (ch === "\x7f" || ch === "\b") { if (buf.length) { buf = buf.slice(0, -1); } continue; }
         buf += ch;
       }
@@ -4089,7 +4091,7 @@ if (import.meta.main) {
           trust: new TrustStore(join(mossHome, "trust.json")),
         }),
         openBrowser: (url) => { void printAndOpenUrl(url, { print: () => {} }); /* the URL is printed too */ },
-        confirm: (question) => (process.stdin.isTTY ? askYesNo(question) : Promise.resolve(false)),
+        confirm: (question) => (process.stdin.isTTY ? askYes(question) : Promise.resolve(false)),
         readSecret: (prompt) => readSecret(prompt),
         stdinIsTTY: process.stdin.isTTY === true,
         // `set-secret --from-clipboard`: the macOS pasteboard through its own tools, spawned HERE by absolute
@@ -4176,11 +4178,7 @@ if (import.meta.main) {
     const conn = await dcli.openDeviceConn(socketPath(), token!);
     // The person's own typing, in this terminal only (its input and its output a terminal): with none there is nothing to
     // ask, and a pairing is refused.
-    const ask = process.stdin.isTTY && process.stdout.isTTY ? async (question: string): Promise<string | undefined> => {
-      const { createInterface } = await import("node:readline/promises");
-      const rl = createInterface({ input: process.stdin, output: process.stdout });
-      try { return await rl.question(question); } finally { rl.close(); }
-    } : undefined;
+    const ask = process.stdin.isTTY && process.stdout.isTTY ? (question: string) => askLine(question) : undefined;
     emit(await dcli.runDevice(args, conn, { print: (line) => console.log(line), ...(ask === undefined ? {} : { ask }) }));
   }
   case "plugin": {
@@ -4219,16 +4217,7 @@ if (import.meta.main) {
         const call = (method: string, params: unknown) => mossCall(socketPath(), { role: "cli", token: token!, clientName: "moss-plugin" }, method, params, 15_000);
         if (CHANGES.includes(sub!)) {
           // A y/N question in the user's own terminal; with no terminal to ask in, it's a no (`--yes` answers it).
-          const confirm = async (question: string): Promise<boolean> => {
-            if (!process.stdin.isTTY) return false;
-            const { createInterface } = await import("node:readline/promises");
-            const rl = createInterface({ input: process.stdin, output: process.stdout });
-            try {
-              return /^y(es)?$/i.test((await rl.question(question)).trim());
-            } finally {
-              rl.close();
-            }
-          };
+          const confirm = async (question: string): Promise<boolean> => process.stdin.isTTY === true && await askYes(question);
           // An install or an update downloads: up to 30 minutes for a large one.
           const slow = (method: string, params: unknown) => mossCall(socketPath(), { role: "cli", token: token!, clientName: "moss-plugin" }, method, params, method === "plugin.install" || method === "plugin.update" ? 30 * 60_000 : 30_000);
           emit(await pcli.runPluginCommand(sub!, rest, slow, { cwd: process.cwd(), confirm }));
@@ -4589,7 +4578,7 @@ if (import.meta.main) {
     const call = v1CliCall("cli-settings");
     try {
       console.log(await runSettings(argv.slice(1), call, {
-        ask: (q) => process.stdin.isTTY ? askYesNo(q) : Promise.resolve(false),
+        ask: (q) => process.stdin.isTTY ? askYes(q) : Promise.resolve(false),
         readKey: () => process.stdin.isTTY ? readSecret("Key: ") : Bun.stdin.text(),
       }));
     } catch (error) {
@@ -4653,7 +4642,7 @@ if (import.meta.main) {
       isDaemonLockHeld,
       log: (l) => console.log(l),
       error: (l) => console.error(l),
-      confirm: (p) => askYesNo(p),
+      confirm: (p) => askYes(p),
     });
     process.exit(code);
   }
@@ -4667,7 +4656,7 @@ if (import.meta.main) {
 
       log: (l) => console.log(l),
       error: (l) => console.error(l),
-      confirm: (p) => askYesNo(p),
+      confirm: (p) => askYes(p),
     });
     process.exit(code);
   }
