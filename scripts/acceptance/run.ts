@@ -93,6 +93,7 @@ import { PRESENCE_REFRESH_MS } from "../../packages/protocol/src/surfaces";
 import { diagnoseNoAnswer } from "./rpc-timeout-diagnosis";
 import { runInspection } from "./paint-retry";
 import { removeRunFolder, windowsProcessesUnder } from "./run-folder";
+import { betaPersonName, personName } from "./person";
 import { recordPluginEnds } from "./plugin-ends";
 import { MossClient, RpcError, hello, watchSlowRequests, watchTimeouts } from "./client";
 import { procState } from "./proc-state";
@@ -488,9 +489,14 @@ if (keepLogs !== undefined) { try { mkdirSync(keepLogs, { recursive: true }); wr
 const kept_ = stateDir === undefined ? undefined : statePaths(stateDir);
 // The MOSS home is `.moss` in the user home, as on the owner's Mac (the product's own default): a sibling folder hid
 // what the folder rules do with a home inside the user's (lane G's Browser screenshot into the bot's scratch).
-const userHome = kept_?.user ?? join(root, "user");
+// The folder is called as a person's account is (`MOSS_ACCEPT_PERSON`, scripts/acceptance/person.ts): a space, an accent or an apostrophe in it
+// is ordinary, and each has broken something.
+const person = personName();
+const userHome = kept_?.user ?? join(root, person);
 const home = kept_?.home ?? join(userHome, ".moss");
 const logs = join(root, "logs");
+/** The run's temp folder; on Windows it is in the person's own folders, as theirs is. */
+const runTmp = process.platform === "win32" && kept_ === undefined && person !== "user" ? join(userHome, "AppData", "Local", "Temp") : join(root, "tmp");
 /** The run's fake plugin index and npm registry: what it publishes (fake-exa.ts pluginWorldResponse). */
 const pluginWorld = join(root, "plugin-world");
 // The copy's upgrade starts on a keychain file and service of its own: the old run's keys stay with the old install
@@ -650,7 +656,7 @@ function windowsEnv(): Record<string, string> {
   const keep = ["SystemRoot", "SYSTEMROOT", "windir", "SystemDrive", "ComSpec", "PATHEXT", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "OS", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "COMPUTERNAME", "USERNAME"];
   const out: Record<string, string> = {};
   for (const k of keep) if (process.env[k] !== undefined) out[k] = process.env[k]!;
-  return { ...out, USERPROFILE: userHome, HOMEDRIVE: userHome.slice(0, 2), HOMEPATH: userHome.slice(2), APPDATA: join(userHome, "AppData", "Roaming"), LOCALAPPDATA: join(userHome, "AppData", "Local"), TEMP: join(root, "tmp"), TMP: join(root, "tmp") };
+  return { ...out, USERPROFILE: userHome, HOMEDRIVE: userHome.slice(0, 2), HOMEPATH: userHome.slice(2), APPDATA: join(userHome, "AppData", "Roaming"), LOCALAPPDATA: join(userHome, "AppData", "Local"), TEMP: runTmp, TMP: runTmp };
 }
 
 /** For an app whose own window a row presses in and pictures: on CI's Linux, which alone sets this (ci.yml), it really shows that window on the virtual display when it
@@ -663,7 +669,7 @@ function baseEnv(): Record<string, string> {
   return {
     PATH: process.env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin",
     HOME: userHome,
-    TMPDIR: join(root, "tmp"),
+    TMPDIR: runTmp,
     LANG: "en_US.UTF-8",
     MOSS_HOME: home,
     // CI only (lane CE12): a test build's main process writes its JavaScript stack here when its event loop stops (hang-stack.ts).
@@ -704,7 +710,7 @@ function baseEnv(): Record<string, string> {
     ...(tabFlashAlone ? { MOSS_TEST_SLEEP_AFTER_MS: String(TAB_FLASH_SLEEP_MS) } : {}),
   };
 }
-mkdirSync(join(root, "tmp"), { recursive: true, mode: 0o700 });
+mkdirSync(runTmp, { recursive: true, mode: 0o700 });
 
 let watchWindowsThread: ReturnType<typeof windowsThreadWatch> | undefined;
 
@@ -4808,7 +4814,7 @@ async function computersRun(): Promise<void> {
   const linkOf = (name: string, port: string): Record<string, string> => packaged === undefined
     ? { MOSS_ACCEPTANCE_COMPUTER_NAME: name, MOSS_ACCEPTANCE_LINK_PORT: port }
     : { MOSS_TEST_COMPUTER_NAME: name, MOSS_TEST_LINK_PORT: port };
-  const betaUser = join(root, "beta-user");
+  const betaUser = join(root, betaPersonName(person));
   const betaHome = join(betaUser, ".moss");
   // While this file holds a number, Beta waits that many ms before answering each tree call (the slow-holder row).
   const betaSlowFile = join(root, "beta-slow-ms");
@@ -6229,7 +6235,7 @@ async function computersRun(): Promise<void> {
       await bothAt("automatic", bothOnline);
       // Include the first online read. A slow disk can already interrupt it
       // before Beta is asked to stop, so the watch must cover that failure too.
-      const diskWatch = startDiskWatch(join(root, "tmp"));
+      const diskWatch = startDiskWatch(runTmp);
       let diskDone = false;
       const diskSaid = async (): Promise<string> => {
         diskDone = true;
