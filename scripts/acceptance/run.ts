@@ -115,6 +115,7 @@ import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
 import { fileLine } from "../../apps/desktop/src/main/file-log";
 import { unkeptEvidence, type EvidenceStats } from "./evidence-lines";
 import { keepTree } from "./keep-tree";
+import { CHARACTER_SCREEN_STEP, characterScreenStep } from "./character-screen-step";
 import { lastOnscreenError, BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_CPU_PERCENT, HOST_IDLE_MESSAGES_PER_S, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP, backgroundPart, enginePartsReady, hostCommandViaLauncher, hostLockPid, islandTarget, onscreenWindows, startHostLauncher, processAlive, readyCount } from "./host-step";
 import { BACKGROUND_IDS, writeBackground } from "./manifest-fields-step";
 import { checkPageReport } from "./layer-page-step";
@@ -6945,7 +6946,7 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
   let bot: string | undefined;
   let c: MossClient | undefined;
   // lane HS: the host unit runs alone (its own daemon starts the host).
-  if (ids.includes("host")) { await hostOnlyRun(app); await hostGaveUpRun(app); await hostIdleRun(app); await botHoldRun(app); await notificationClickRun(app); return; }
+  if (ids.includes("host")) { await hostOnlyRun(app); await hostGaveUpRun(app); await hostIdleRun(app); await characterScreenRun(app); await botHoldRun(app); await notificationClickRun(app); return; }
   if (ids.includes("browser-host")) { await browserOnlyRun(app, { withHost: true }); return; }
   if (ids.includes("computers")) { await computersRun(); return; }
   if (ids.includes("surface-copy-host")) { await browserOnlyRun(app, { withHost: true, row: "surface-copy" }); return; }
@@ -8234,6 +8235,46 @@ async function hostIdleRun(app: { exe: string; args: string[] }): Promise<void> 
     record(n, statusOf(err), `${why(err)}${lines.length > 0 ? ` (after: ${lines.join("; ").slice(0, 900)})` : ""}`);
   } finally {
     hostCdp?.close();
+    await endStartedHosts();
+    unregisterRunApps();
+  }
+}
+
+/** The figure on the screen (character-screen-step.ts): the engine with the host it starts, that host's floating window drawn invisible, and the
+ *  run's own connection as the MOSS that runs. */
+async function characterScreenRun(app: { exe: string; args: string[] }): Promise<void> {
+  const n = stepNumber(FULL_STEPS, CHARACTER_SCREEN_STEP);
+  let c: MossClient | undefined;
+  try {
+    if (target !== "source") fail("the figure on the screen needs the engine's source seam (MOSS_HOST_COMMAND)");
+    const hostApp = hostAppCopy(app), log = join(home, "logs", "host.out.log"), screenFile = join(root, "character-screen");
+    let from = 0, port = 0, k = 0;
+    const start = async (): Promise<void> => {
+      c?.close();
+      await endStartedHosts();
+      from = readLog(log).length;
+      port = freePort();
+      k = 0;
+      writeFileSync(screenFile, "");
+      const hostCommand = hostCommandOf([hostApp.exe, ...hostApp.args, "--moss-program=host", "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${port}`]);
+      const d = await startDaemonProc({ MOSS_HOST_COMMAND: hostCommand, ...(onLinux() ? {} : { MOSS_TEST_INVISIBLE: "1" }), MOSS_TEST_SCREEN_FILE: screenFile, MOSS_TEST_MENU_PICK: "size:1.5", MOSS_DEV_DEBUG: "1" });
+      await until("the host the engine started, ready", 120_000, () => { const p = hostLockPid(home); if (p !== undefined) startedHosts.add(p); return readyCount(readLog(d.log)) > 0 ? true : undefined; }, 500, () => hostWhy(d.log));
+      c = (await appDriver()).client;
+    };
+    await start();
+    record(n, "PASS", await characterScreenStep({
+      c: async () => c!, hostLog: () => readLog(log).slice(from), again: start, until, fail,
+      hostCdp: () => until("the host's DevTools port", 60_000, async () => { try { return await Cdp.connect(port); } catch { return undefined; } }, 250),
+      play: async (command) => {
+        k++;
+        appendFileSync(screenFile, `${k} ${command}\n`);
+        await until(`the host hearing "${command}"`, 10_000, () => ((readLog(log).slice(from).match(/test: screen seam /g) ?? []).length >= k ? true : undefined), 100);
+      },
+    }));
+  } catch (err) {
+    record(n, statusOf(err), why(err));
+  } finally {
+    c?.close();
     await endStartedHosts();
     unregisterRunApps();
   }

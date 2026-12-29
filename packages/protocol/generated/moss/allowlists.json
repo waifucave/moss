@@ -110,6 +110,7 @@
       "host.exiting",
       "host.menu",
       "host.ready",
+      "host.screenFilled",
       "host.status",
       "host.surfaces",
       "host.tab.frame",

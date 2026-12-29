@@ -8,8 +8,8 @@ import { useEffect, useMemo, useState } from "react";
 import { RENDERER_SPOT, useSetting, type FigureChoice } from "./choice";
 import { portraitOf } from "../shared/none";
 
-/** Its side, in pixels: a circle of up to 53 points on a phone's sharpest screen. */
-export const PORTRAIT_SIDE = 160;
+/** Its side, in pixels: sharp up to 96 points on a computer's screen and 76 on the sharpest phone. */
+export const PORTRAIT_SIDE = 256;
 const PICTURE = /^data:image\/webp;base64,[A-Za-z0-9+/]+=*$/;
 
 export function BotPortrait({ bot, choice, renderer }: { bot: string; choice: FigureChoice; renderer: string }) {
@@ -26,7 +26,7 @@ export function BotPortrait({ bot, choice, renderer }: { bot: string; choice: Fi
     const off = api.points.onMessage(RENDERER_SPOT, (m: PointMessage) => {
       const v = m.value as { mount?: unknown; picture?: unknown } | null;
       if (m.from !== renderer || v === null || typeof v !== "object" || v.mount !== mount || typeof v.picture !== "string") return;
-      if (v.picture.length <= 8_192 && PICTURE.test(v.picture)) void api.settings.set("botPortrait", v.picture, { bot }).then(() => api.settings.set("botPortraitOf", want, { bot })).catch(() => undefined).then(done);
+      if (v.picture.length <= 16_384 && PICTURE.test(v.picture)) void api.settings.set("botPortrait", v.picture, { bot }).then(() => api.settings.set("botPortraitOf", want, { bot })).catch(() => undefined).then(done);
       else done();
     });
     return () => { clearTimeout(late); off(); };

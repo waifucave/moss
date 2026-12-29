@@ -370,8 +370,21 @@
           "about": {
             "type": "string",
             "enum": [
-              "look"
+              "look",
+              "portrait"
             ]
+          },
+          "here": {
+            "type": "boolean"
+          },
+          "needs": {
+            "$ref": "#/$defs/__schema27"
+          },
+          "byHand": {
+            "type": "boolean"
+          },
+          "turnsOn": {
+            "$ref": "#/$defs/__schema27"
           }
         },
         "required": [
@@ -2238,6 +2251,14 @@
                 "$ref": "#/$defs/__schema27"
               },
               "additionalProperties": {}
+            },
+            "anySetting": {
+              "minItems": 1,
+              "maxItems": 8,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/__schema27"
+              }
             },
             "session": {
               "anyOf": [

@@ -323,7 +323,7 @@ export class SettingsList {
       if (picked.off !== undefined) throw new ContractError("refused", `${picked.title}: ${picked.off}`);
     }
     try {
-      await found.set(p.value, { terminal: caller.kind === "cli", confirmed: p.confirmed === true });
+      await found.set(p.value, { terminal: caller.kind === "cli", confirmed: p.confirmed === true, hand: caller.kind === "app" && p.byBot !== true });
     } finally {
       this.invalidate();
     }

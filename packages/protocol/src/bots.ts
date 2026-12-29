@@ -106,6 +106,9 @@ export const BotRecord = z.looseObject({
 });
 export type BotRecord = z.infer<typeof BotRecord>;
 
+/** The most characters a bot's picture takes, and all of them together in one answer that lists the bots. */
+export const BOT_PORTRAIT_MAX = 16_384;
+export const BOT_PORTRAITS_MAX = 512 * 1024;
 /** A bot's picture: a small WebP or PNG, inline. */
 export const BOT_PORTRAIT = /^data:image\/(?:webp|png);base64,[A-Za-z0-9+/]+=*$/;
 /** A bot as clients show it: its record, its main session and its state (the activity feed has the finer one). */
@@ -115,7 +118,7 @@ export const BotRecordView = BotRecord.omit({ record: true }).extend({
   instructionsBytes: z.number().int().nonnegative(),
   /** Its picture, where a plugin gave it one (a setting about its `portrait`): square, its face in the middle. What shows a bot small shows
    *  this in a circle in place of the face its traits draw. */
-  portrait: utf16(8_192).regex(BOT_PORTRAIT).optional(),
+  portrait: utf16(BOT_PORTRAIT_MAX).regex(BOT_PORTRAIT).optional(),
 });
 export type BotRecordView = z.infer<typeof BotRecordView>;
 

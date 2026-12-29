@@ -1,3 +1,5 @@
+import { buildLayerModules } from "../../desktop/scripts/layer-modules";
+import { IMPORT_MAP } from "../../desktop/src/main/ui/documents";
 import { copyReplyMath } from "../../../scripts/reply-math";
 // Builds MOSS into out/ (electron-builder packages out/main and out/renderer, electron-builder.yml):
 //
@@ -56,14 +58,16 @@ await build({
   entrypoints: [join(root, "src/window/editor/frame.tsx")], outdir: editorOut, naming: "frame.[ext]", target: "browser", format: "esm",
   minify: true, sourcemap: "none", define: { "process.env.NODE_ENV": '"production"' },
 }, "the file editor");
-// A bot's character has a document of its own too: the avatar plugin's part and the two renderers.
+// A bot's character has a document of its own too. The plugins' clients that draw there share its React and SDK.
 const figureOut = join(out, "renderer", "figure");
+await buildLayerModules(root, out, join(figureOut, "_moss"), join(root, "../../packages/plugin-sdk/src/ui/index.tsx"),
+  { target: "browser", format: "esm", minify: true, define: { "process.env.NODE_ENV": '"production"' } }, Object.keys(IMPORT_MAP.imports), build);
 await build({
   entrypoints: [join(root, "src/window/figure/frame.tsx")], outdir: figureOut, naming: "frame.[ext]", target: "browser", format: "esm",
-  minify: true, sourcemap: "none", define: { "process.env.NODE_ENV": '"production"', ...testBuildDefine(testBuild) },
+  minify: true, sourcemap: "none", define: { "process.env.NODE_ENV": '"production"', ...testBuildDefine(testBuild) }, external: Object.keys(IMPORT_MAP.imports),
 }, "a bot's character");
 writeFileSync(join(figureOut, "frame.css"), [
-  "../desktop/src/layer/layer.css", "../../plugins/moss/plugins/character/client/styles.css", "src/window/figure/frame.css",
+  "../desktop/src/layer/layer.css", "src/window/figure/frame.css",
 ].map(file => readFileSync(join(root, file), "utf8")).join("\n"));
 writeFileSync(join(editorOut, "frame.css"), [
   "../desktop/src/layer/layer.css", "../../packages/plugin-sdk/src/ui/part-lines.css", "../../packages/plugin-sdk/src/ui/choice-menu/choice-menu.css",

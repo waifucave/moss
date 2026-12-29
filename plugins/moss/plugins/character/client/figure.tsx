@@ -103,22 +103,25 @@ const ASK_EVERY_MS = 1_000;
 const ASK_TIMES = 15;
 
 /** The renderer drawing this mount: what it reported (its names and box), and how to send it a cue. */
-function useRendererLink(mount: string, format: FormatDecl | undefined): { report: FigureReport | undefined; shape: FigureShape | undefined; cue(c: FigureCue): void } {
+function useRendererLink(mount: string, format: FormatDecl | undefined): { report: FigureReport | undefined; shape: FigureShape | undefined; failed: string | undefined; cue(c: FigureCue): void } {
   const api = usePluginApi();
   const [names, setNames] = useState<FigureNames | undefined>(undefined);
   const [box, setBox] = useState<FigureBox | undefined>(undefined);
   const [shape, setShape] = useState<FigureShape | undefined>(undefined);
+  const [failed, setFailed] = useState<string | undefined>(undefined);
   const renderer = format?.renderer;
   useEffect(() => {
+    setFailed(undefined);
     setNames(undefined);
     setBox(undefined);
     setShape(undefined);
     if (renderer === undefined) return;
     return api.points.onMessage(RENDERER_SPOT, (m: PointMessage) => {
-      const v = m.value as { mount?: unknown; names?: unknown; box?: unknown; shape?: unknown } | null;
+      const v = m.value as { mount?: unknown; names?: unknown; box?: unknown; shape?: unknown; failed?: unknown } | null;
       if (m.from !== renderer || v === null || typeof v !== "object" || v.mount !== mount) return;
+      if (typeof v.failed === "string") setFailed(v.failed.slice(0, 300));
       if (v.names === null) setNames(undefined);
-      else if (v.names !== undefined) { const n = cleanFigureNames(v.names); if (n !== undefined) setNames((was) => (JSON.stringify(was) === JSON.stringify(n) ? was : n)); }
+      else if (v.names !== undefined) { const n = cleanFigureNames(v.names); if (n !== undefined) setFailed(undefined); if (n !== undefined) setNames((was) => (JSON.stringify(was) === JSON.stringify(n) ? was : n)); }
       if (v.shape !== undefined) { const s = cleanFigureShape(v.shape); if (s !== undefined) setShape((was) => (was?.cells === s.cells && was.columns === s.columns ? was : s)); }
       if (v.box === null) setBox(undefined);
       else if (v.box !== undefined) { const b = cleanFigureBox(v.box); if (b !== undefined) setBox((was) => (JSON.stringify(was) === JSON.stringify(b) ? was : b)); }
@@ -127,18 +130,19 @@ function useRendererLink(mount: string, format: FormatDecl | undefined): { repor
   // This plugin may start listening after its renderer first spoke (a frame of its own loads apart, an inline one mounts
   // first): until the model's names arrive it asks the renderer to say them again, once a second for a while.
   useEffect(() => {
-    if (renderer === undefined || names !== undefined) return;
+    if (renderer === undefined || names !== undefined || failed !== undefined) return;
     let asked = 0;
     const timer = setInterval(() => {
       if (++asked > ASK_TIMES) return clearInterval(timer);
       void api.points.send(RENDERER_SPOT, { mount, ask: "report" }, { to: renderer }).catch(() => undefined);
     }, ASK_EVERY_MS);
     return () => clearInterval(timer);
-  }, [api, mount, renderer, names]);
+  }, [api, mount, renderer, names, failed]);
   const report = useMemo<FigureReport | undefined>(() => (format === undefined ? undefined : { format: format.format, renderer: format.renderer, capabilities: format.capabilities, ...(names !== undefined ? { names } : {}), ...(box !== undefined ? { box } : {}) }), [format, names, box]);
   return {
     report,
     shape,
+    failed,
     cue: (c) => {
       if (renderer !== undefined) void api.points.send(RENDERER_SPOT, { mount, cue: c }, { to: renderer }).catch(() => undefined);
     },
@@ -150,7 +154,7 @@ export interface OnScreen {
   /** The bot whose figure it is (its own pick of figure, its own activity); none: the person's figure, which follows what `followBots` says. */
   bot?: string;
   figure?: string;
-  heard(now: { id: string | undefined; name: string | undefined; /** Its drawing is whole: it may stand anywhere on the screen. */ whole: boolean; box: FigureBox | undefined; shape: FigureShape | undefined; names: FigureNames | undefined; play(cue: FigureCue): void }): void;
+  heard(now: { id: string | undefined; name: string | undefined; /** Its drawing is whole: it may stand anywhere on the screen. */ whole: boolean; box: FigureBox | undefined; shape: FigureShape | undefined; names: FigureNames | undefined; /** Its model can't be shown, and why: it stands nowhere then. */ failed: string | undefined; play(cue: FigureCue): void }): void;
 }
 
 export function Figure({ place, session, screen }: { place: "panel" | "screen" | "head"; session?: string; screen?: OnScreen }) {
@@ -233,8 +237,16 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
   heard.current = screen?.heard;
   const { box, names: said } = link.report ?? {};
   useEffect(() => {
-    heard.current?.({ id: shown?.id, name: shown?.name, whole: shown?.whole === true, box, shape: link.shape, names: said, play: (c) => { playRef.current(c); } });
-  }, [shown?.id, shown?.name, shown?.whole, box, link.shape, said]);
+    heard.current?.({ id: shown?.id, name: shown?.name, whole: shown?.whole === true, box, shape: link.shape, names: said, failed: link.failed, play: (c) => { playRef.current(c); } });
+  }, [shown?.id, shown?.name, shown?.whole, box, link.shape, said, link.failed]);
+
+  // Why a bot's own character can't be shown is kept for its look page (the host half says it with the pick).
+  const kept = useSetting<string>("botFigureFailed", bot);
+  useEffect(() => {
+    if (bot === undefined || kept === undefined || shown === undefined || shown.id !== screen?.figure) return;
+    const now = link.failed ?? (names !== undefined ? "" : undefined);
+    if (now !== undefined && now !== kept) void api.settings.set("botFigureFailed", now, { bot }).catch(() => undefined);
+  }, [api, bot, kept, shown?.id, screen?.figure, link.failed, names === undefined]);
 
   if (!ready) return null;
   // A bot whose character is gone (its plugin removed) shows none, never another's.

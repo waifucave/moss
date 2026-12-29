@@ -494,6 +494,31 @@ describe("a plugin's bot-scoped settings, per bot", () => {
   });
 });
 
+describe("a bot's picture", () => {
+  const picture = (n: number) => `data:image/webp;base64,${"A".repeat(n)}`;
+  test("comes in its record, is told when it changes, and is left out of a list too full of them", async () => {
+    const { BOT_PORTRAIT_MAX, BOT_PORTRAITS_MAX } = await import("@waifucave/moss-protocol");
+    const of = new Map<string, string>();
+    const b = await boot({ home: tempDir(), plugins: [], botSource: "records", pluginSettings: { declared: () => [], value: () => ({ set: false }), set: async () => {}, portrait: (id: string) => of.get(id) } as never });
+    await b.bots.createBot({ name: "Nova" }, { kind: "user" });
+    await b.bots.createBot({ name: "Luna" }, { kind: "user" });
+    const told: (string | undefined)[] = [];
+    b.bots.records!.watch((c) => { if ("bot" in c) told.push(c.bot.portrait); });
+    expect(b.bots.records!.get("nova")!.portrait).toBeUndefined();
+    of.set("nova", picture(8));
+    b.bots.records!.portraitsMayHaveChanged!();
+    b.bots.records!.portraitsMayHaveChanged!();
+    expect([told, b.bots.records!.get("nova")!.portrait, b.bots.records!.get("luna")!.portrait]).toEqual([[picture(8)], picture(8), undefined]);
+    // Every bot is in the list with its picture while they fit in one answer of a phone's link.
+    expect(BOT_PORTRAIT_MAX * 25).toBeLessThan(BOT_PORTRAITS_MAX);
+    for (const id of ["nova", "luna"]) of.set(id, "x".repeat(BOT_PORTRAITS_MAX - 10));
+    b.bots.records!.portraitsMayHaveChanged!();
+    const listed = (await methods(b)("bot.records", {}) as { bots: { id: string; portrait?: string }[] }).bots;
+    expect(listed.map((x) => x.portrait !== undefined)).toEqual([true, false]);
+    await b.shutdown();
+  });
+});
+
 describe("the instructions file is the bot's to write, so the core reads it as untrusted", () => {
   test("a link or a hard link planted at instructions.md is read as empty, never followed; a file past the cap isn't read", async () => {
     const { linkSync, rmSync, symlinkSync, mkdirSync } = await import("node:fs");

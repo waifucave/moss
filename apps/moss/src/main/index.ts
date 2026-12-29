@@ -32,7 +32,7 @@ import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-loo
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { answerAside, SmallWindow, useShown } from "@waifucave/moss-app-release/small-window";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
-import { WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
+import { watchAway, WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WINDOW_RESTING_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
 import { bringWindowForward, KeptNotices, needsYouShown, OwnChangeNotifier } from "./needs-you";
 import { MESSAGE_MAX, NOTIFICATION_KEYS, type NotificationKey } from "../shared/view";
 import { fileLine } from "./file-log";
@@ -249,10 +249,10 @@ function senderWindow(event: IpcMainEvent | IpcMainInvokeEvent) {
 }
 /** Tracks whether MOSS's window is hidden, minimised, or covered by OS lock/sleep so living faces draw 0 frames when unseen. */
 const windowPause = new WindowPauseTracker();
-function pushWindowPaused(win: BrowserWindow, paused: boolean): void {
+function pushWindowPaused(win: BrowserWindow, paused: boolean, channel = WINDOW_PAUSED_CHANNEL): void {
   if (win.isDestroyed()) return;
   for (const f of win.webContents.mainFrame.framesInSubtree) {
-    if (!f.detached) f.send(WINDOW_PAUSED_CHANNEL, paused);
+    if (!f.detached) f.send(channel, paused);
   }
 }
 /** Taking a bot's browser tab over from the side panel (take-over.ts): a take needs the person's own press in the window. */
@@ -812,7 +812,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
     if (input.type === "keyDown" && !input.isAutoRepeat) record.keyDown(id, frameKey(win.webContents.focusedFrame));
   });
   for (const e of ["focus", "blur", "show", "hide", "minimize", "restore"] as const) win.on(e as "focus", () => { if (e === "blur" || e === "hide" || e === "minimize") talk.cancel(); pushPresence(); });
-  windowPause.register(id, { shown: headless || win.isVisible(), minimized: win.isMinimized(), push: (paused) => pushWindowPaused(win, paused) });
+  windowPause.register(id, { shown: headless || win.isVisible(), minimized: win.isMinimized(), push: (paused) => pushWindowPaused(win, paused), rest: (resting) => pushWindowPaused(win, resting, WINDOW_RESTING_CHANNEL) });
   win.on("show", () => windowPause.setShown(id, true));
   if (panel) win.on("focus", () => { if (menuBot) engine.markRead(menuBot, Date.now()); });
   win.on("hide", () => windowPause.setShown(id, false));
@@ -820,7 +820,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
   win.on("restore", () => windowPause.setMinimized(id, false));
   win.webContents.on("did-frame-finish-load", (_ev, _isMain, pid, rid) => {
     const f = webFrameMain.fromId(pid, rid);
-    if (f !== undefined && !f.detached) f.send(WINDOW_PAUSED_CHANNEL, windowPause.isPaused(id));
+    if (f !== undefined && !f.detached) { f.send(WINDOW_PAUSED_CHANNEL, windowPause.isPaused(id)); if (windowPause.isResting(id)) f.send(WINDOW_RESTING_CHANNEL, true); }
   });
   if (!panel) win.on("close", event => {
     if (!leaveEditors(win)) event.preventDefault();
@@ -2022,7 +2022,7 @@ if (!app.requestSingleInstanceLock()) {
   if (app.isPackaged && !headless) openedPaths.add(pathsIn(process.argv));
   // Closing the window only closes it; on macOS the app stays until quit, elsewhere it leaves. Neither stops any work.
   app.on("window-all-closed", () => {
-    if (!ways.ending && windowsClosedQuits(process.platform, headless)) app.quit();
+    if (!ways.ending && windowsClosedQuits(process.platform, headless)) { windowsClosed = true; app.quit(); }
   });
   app.on("activate", () => { if (!headless) void openWindow(); });
   app.on("web-contents-created", (_e, contents) => {
@@ -2036,6 +2036,7 @@ if (!app.requestSingleInstanceLock()) {
   // The system ending the app (a logout, a restart, a shutdown) is no person's Quit: MOSS goes at once, holds nothing up and doesn't tell the engine to quit. The
   // engine gets the system's own signal where it ends with the session, and runs on where it is meant to.
   let quitTold = false;
+  let windowsClosed = false;
   let systemEnds = false;
   const leaveNow = (): void => { log("quit: the system ends MOSS (the engine is not told to quit)"); gpuGuard.leaves(); presence.stop(); connection.stop(); installs.stop(); };
   gpuGuard.beforeSystemEnd(leaveNow);
@@ -2049,7 +2050,7 @@ if (!app.requestSingleInstanceLock()) {
       quitTold = true;
       // A bot's tab the person holds is given back first (the bot is told), for at most two seconds.
       const gaveBack = connection.engineStopped ? Promise.resolve() : Promise.race([takeOver.releaseAll(), new Promise<void>((done) => setTimeout(done, 2_000))]).catch(() => undefined);
-      void gaveBack.then(() => tellQuit({ client: connection.client, engineAsked: connection.engineStopped, log })).finally(() => {
+      void gaveBack.then(() => tellQuit({ client: connection.client, engineAsked: connection.engineStopped, closed: windowsClosed, log })).finally(() => {
         presence.stop();
         connection.stop();
         installs.stop();
@@ -2077,6 +2078,8 @@ if (!app.requestSingleInstanceLock()) {
         app.quit();
       }, 100);
     }
+    // A bot's character moves for somebody: with nobody at the computer for some minutes it rests, but in a window in front (window-pause.ts).
+    if (!headless) watchAway({ idle: () => powerMonitor.getSystemIdleTime(), away: (on) => windowPause.setAway(on) });
     powerMonitor.on("suspend", () => windowPause.setSuspended(true));
     powerMonitor.on("resume", () => windowPause.setSuspended(false));
     powerMonitor.on("lock-screen", () => windowPause.setScreenLocked(true));

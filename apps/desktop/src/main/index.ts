@@ -34,6 +34,7 @@ import { refusedLaunchSwitches, TEST_BUILD_MARKER } from "./debug-guard";
 import { testBuildAppRefusal } from "./test-build";
 import { housingFor, loadScreens } from "./housing";
 import { buttonAt, inWindow, MISS_BOUND_MS, MissWatch, type Box } from "./sealed-miss";
+import { x11FullScreen } from "./x11-full-screen";
 import { coverAdvice, coverName, drawnAt, isOurProgram, loadWindowList, pressCoverRead, windowIdOfMediaSource, type WindowList } from "./overlap";
 import { HANG_COMPOSITOR_MS, HANG_PING_MS, HangWatch, hangVerdict, type PingResult } from "./hang";
 import { appIdentity, daemonHome, parseLaunchArgs, resolveAppProfile, SMOKE_PREFIX, UI_PARTITION } from "./identity";
@@ -120,7 +121,7 @@ import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs }
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
 import { pairStatusLine, type TrayLine, type TrayState } from "./tray-menu";
 import { readUiPlugins, type UiPluginExtras } from "./ui/model";
-import { CLICK_THROUGH_POLL_MS, ClickThrough, fitsOneCall, MenuGate, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
+import { CLICK_THROUGH_NEAR_MS, CLICK_THROUGH_POLL_MS, cursorNear, ClickThrough, fitsOneCall, MenuGate, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
 import type { OpenTarget, SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { IpcStats, cpuMeter, ipcStatsOn, startIpcStats } from "./ui/ipc-stats";
 import { guardContents, hardenSession, installIpc, installUiSession, pageAnswers, registerSchemes, startCensus } from "./ui/electron";
@@ -1910,7 +1911,7 @@ const ownChangeNotifier = new OwnChangeNotifier({
   needsYouOn: () => needsYouSwitch(async () => {
     const c = pair?.client;
     if (c === undefined) return undefined;
-    return await c.request<{ settings?: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/notifications" }, 3_000);
+    return await c.request<{ settings?: { key: string; scope?: string; someBot?: true; value?: unknown }[] }>("plugin.settings.get", { id: "moss/notifications" }, 3_000);
   }),
   isFront: () => (program === "host" ? engineFront || windowHoldsCard() : mainWindowFront(mainState())),
   bringForward: () => {
@@ -2055,7 +2056,8 @@ function scheduleSurfacesReport(): void {
   if (program !== "host" || surfacesTimer !== undefined) return;
   surfacesTimer = setTimeout(() => {
     surfacesTimer = undefined;
-    const wins = [...[...surfaces.values()].map((s) => ({ id: s.ref, win: s.win })), ...[...fallbacks].filter(([, f]) => f.win !== undefined).map(([id, f]) => ({ id: `card:${id}`, win: f.win! }))]
+    // (One that is out of every picture is none of what an agent sees: it neither blanks nor avoids it.)
+    const wins = [...[...surfaces.values()].filter((s) => !(s.moves && !s.inPictures && process.platform !== "linux")).map((s) => ({ id: s.ref, win: s.win })), ...[...fallbacks].filter(([, f]) => f.win !== undefined).map(([id, f]) => ({ id: `card:${id}`, win: f.win! }))]
       .filter((w) => !w.win.isDestroyed()).map((w) => ({ id: w.id, visible: w.win.isVisible(), bounds: w.win.getBounds() }));
     const windows = surfacesReport(wins);
     const said = JSON.stringify(windows);
@@ -2476,7 +2478,7 @@ function makePair(): Pair {
       if (id === "moss/shell" && pair.client) void refreshMenuShard(pair.client);
       // The window's colour may be another one now: the bell's dot wears it.
       if (id === "moss/shell" && program === "code") for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
-      if (typeof id === "string" && runtime.surfaceEntries().some((w) => w.pluginId === id && w.setting !== undefined)) {
+      if (typeof id === "string" && runtime.surfaceEntries().some((w) => w.pluginId === id && (w.setting !== undefined || w.anySetting !== undefined))) {
         surfaceSettings.delete(id);
         readSurfaceSettings(id);
       }
@@ -3934,6 +3936,8 @@ interface Surface {
   size: { width: number; height: number };
   mask?: Mask;
   overFullScreen: boolean;
+  /** It asked to be in pictures of the screen. */
+  inPictures: boolean;
   /** Another app fills its display now. */
   filled: boolean;
   look?: ReturnType<typeof setInterval>;
@@ -4277,13 +4281,13 @@ function applyVisibility(s: Surface): void {
 }
 
 /** Whether MOSS or MOSS Code runs (`host.front`'s `apps`), for the surfaces that show only with them. A copy that starts again, as after an
- *  update, is back within the moment waited. Closing the last window ends an app on Windows and Linux: there it counts as running from its
- *  first start until everything is stopped. */
+ *  update, is back within the moment waited. (On Windows and Linux, where closing the last window ends MOSS, the engine counts it as running
+ *  until the person's Quit: core `host/apps-run.ts`.) */
 let appsRun = false;
 let appsGoing: ReturnType<typeof setTimeout> | undefined;
 function appsNow(running: boolean): void {
   clearTimeout(appsGoing);
-  if (running === appsRun || (!running && process.platform !== "darwin")) return;
+  if (running === appsRun) return;
   const set = (): void => {
     appsRun = running;
     log(`host: ${running ? "MOSS or MOSS Code runs" : "neither MOSS nor MOSS Code runs"}`);
@@ -4293,10 +4297,12 @@ function appsNow(running: boolean): void {
   else { appsGoing = setTimeout(set, 3_000); appsGoing.unref?.(); }
 }
 
-/** Whether another app fills the display a surface stands on: read from the window list (places and sizes alone; macOS). Windows and Linux
- *  give no such list here, and there a surface stays over a full screen that lets it. */
+/** Whether another app fills the display a surface stands on. macOS: read from the window list (places and sizes alone). Windows says it itself
+ *  (the engine asks, `host.screenFilled`), and on X11 the window in front does (x11-full-screen.ts, where the system has `xprop`): both are
+ *  known a moment later, so what was last heard counts here. */
 function filledNow(s: Surface): boolean {
-  if (headless || process.platform !== "darwin") return false;
+  if (process.platform !== "darwin" && !headless) return s.filled;
+  if (headless) return false;
   if (windowList === null) windowList = loadWindowList(join(here, "native", "screen.node"), log);
   if (screens === null) screens = loadScreens(join(here, "native", "screen.node"), log);
   if (windowList === undefined) return false;
@@ -4305,13 +4311,21 @@ function filledNow(s: Surface): boolean {
 }
 /** Looks once a second while the surface wants to show, and at once when the person changes to another space. */
 function lookForFullScreen(s: Surface): void {
-  const wants = !headless && process.platform === "darwin" && s.wantsVisible === true && !s.overFullScreen && modeOf(s) !== "hidden" && !screenIsLocked;
+  const wants = !headless && session_ !== "wayland" && s.wantsVisible === true && !s.overFullScreen && modeOf(s) !== "hidden" && !screenIsLocked;
   if (!wants) { clearInterval(s.look); s.look = undefined; return; }
-  s.look ??= setInterval(() => lookNow(s), 1_000);
+  if (s.look !== undefined) return;
+  s.look = setInterval(() => lookNow(s), process.platform === "linux" ? 2_000 : 1_000);
+  if (process.platform !== "darwin") lookNow(s);
 }
 function lookNow(s: Surface): void {
   if (s.win.isDestroyed()) { clearInterval(s.look); s.look = undefined; return; }
-  const filled = filledNow(s);
+  if (process.platform === "darwin") return fills(s, filledNow(s));
+  const client = pair.client;
+  const asked = process.platform === "linux" ? x11FullScreen()
+    : client === undefined ? Promise.resolve(false) : client.request<{ filled: boolean }>("host.screenFilled", {}, 3_000).then((r) => r.filled);
+  void asked.catch(() => false).then((filled) => { if (!s.win.isDestroyed()) fills(s, filled); });
+}
+function fills(s: Surface, filled: boolean): void {
   if (filled === s.filled) return;
   s.filled = filled;
   applyVisibility(s);
@@ -4437,7 +4451,7 @@ function syncBackgrounds(): void {
 }
 app.on?.("before-quit", () => { for (const b of backgrounds.values()) if (!b.win.isDestroyed()) b.win.destroy(); });
 
-/** The settings of the plugins with a surface entry that says `when.setting`, as the core last said them (by plugin, then
+/** The settings of the plugins with a surface entry that says `when.setting` or `when.anySetting` (a bot's switch reads as on when it is for any bot), as the core last said them (by plugin, then
  *  key). A surface whose plugin's settings aren't known yet stays closed until they are; a change of one of that
  *  plugin's settings (`plugin_settings_changed`, its key only) reads them again. Nothing is opened for a person who never
  *  turned the setting on. */
@@ -4447,8 +4461,8 @@ function readSurfaceSettings(pluginId: string): void {
   const client = pair.client;
   if (client === undefined || surfaceSettingsAsked.has(pluginId)) return;
   surfaceSettingsAsked.add(pluginId);
-  void client.request<{ settings?: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: pluginId }, 10_000).then((r) => {
-    surfaceSettings.set(pluginId, new Map((r.settings ?? []).map((x) => [x.key, x.value])));
+  void client.request<{ settings?: { key: string; scope?: string; someBot?: true; value?: unknown }[] }>("plugin.settings.get", { id: pluginId }, 10_000).then((r) => {
+    surfaceSettings.set(pluginId, new Map((r.settings ?? []).map((x) => [x.key, x.scope === "bot" ? x.someBot === true : x.value])));
   }, (err: unknown) => log(`surface: ${pluginId}'s settings couldn't be read (${why(err)}); its surfaces that need one stay closed`)).finally(() => {
     surfaceSettingsAsked.delete(pluginId);
     syncSurfaces();
@@ -4459,7 +4473,7 @@ function syncSurfaces(): void {
   const wanted = (mountNow.surfaces ? runtime.surfaceEntries() : []).filter((w) => {
     // On Wayland a surface is a framed window the person places: one that is meant to stand anywhere, see-through, isn't opened there.
     if (w.moves && session_ === "wayland") return false;
-    const holds = surfaceSettingHolds(w.setting, surfaceSettings.get(w.pluginId));
+    const holds = surfaceSettingHolds(w.setting, surfaceSettings.get(w.pluginId), w.anySetting);
     if (holds === undefined) readSurfaceSettings(w.pluginId);
     return holds === true;
   });
@@ -4507,7 +4521,7 @@ function syncSurfaces(): void {
     if (w.moves) win.setContentProtection(true);
     const placement = w.window.placement?.[os];
     const s: Surface = {
-      win, id: w.id, ref: w.ref, pluginId: w.pluginId, floats, cards: w.cards, stepsAside: w.stepsAside, tap: w.tap, moves: w.moves, stands: false, withApps: w.withApps, size: { width: 480, height: 320 }, overFullScreen: false, filled: false, regions: [], ...(placement !== undefined ? { placement } : {}),
+      win, id: w.id, ref: w.ref, pluginId: w.pluginId, floats, cards: w.cards, stepsAside: w.stepsAside, tap: w.tap, moves: w.moves, stands: false, withApps: w.withApps, size: { width: 480, height: 320 }, overFullScreen: false, inPictures: false, filled: false, regions: [], ...(placement !== undefined ? { placement } : {}),
       // macOS and Windows forward the cursor's moves to a window that ignores the mouse (`forward`).
       clicks: new ClickThrough((ignore) => {
         if (!win.isDestroyed()) win.setIgnoreMouseEvents(ignore, ignore ? { forward: true } : undefined);
@@ -4619,7 +4633,7 @@ function steerMovable(s: Surface, request: Record<string, unknown>): void {
     s.overFullScreen = request.overFullScreen;
     if (process.platform === "darwin" && s.floats) s.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: s.overFullScreen, skipTransformProcessType: true });
   }
-  if (typeof request.inPictures === "boolean") s.win.setContentProtection(!request.inPictures);
+  if (typeof request.inPictures === "boolean" && request.inPictures !== s.inPictures) { s.inPictures = request.inPictures; s.win.setContentProtection(!s.inPictures); scheduleSurfacesReport(); }
   if (typeof request.visible === "boolean") s.wantsVisible = request.visible;
   if (request.move === true) startMove(s);
   if (typeof request.away === "boolean" && (request.away || s.floats)) setSurfaceMode(s, request.away ? "hidden" : "auto", request.away ? "by the person, on it" : "by the person, in its settings");
@@ -4834,7 +4848,20 @@ function clickThrough(s: Surface): void {
   if (s.cards) sayScreenCard();
   const macCard = process.platform === "darwin" && s.cards && (s.regions.length > 1 || islandHoldsCard());
   // One that moves is looked at on every system: a panel of an app that isn't active misses moves, and its shape moves by itself.
-  if ((process.platform === "linux" || macCard || s.moves) && s.clicks.active) {
+  // The nearer the cursor, the oftener, so that a quick click meets the window as its shape says.
+  if (s.moves && s.clicks.active) {
+    let fast = false;
+    const look = (): void => {
+      if (s.win.isDestroyed()) return;
+      const near = cursorNear(screen.getCursorScreenPoint(), s.win.getBounds());
+      s.clicks.move(cursor());
+      if (near === fast) return;
+      fast = near;
+      clearInterval(s.poll);
+      s.poll = setInterval(look, fast ? CLICK_THROUGH_NEAR_MS : CLICK_THROUGH_POLL_MS);
+    };
+    s.poll = setInterval(look, CLICK_THROUGH_POLL_MS);
+  } else if ((process.platform === "linux" || macCard) && s.clicks.active) {
     s.poll = setInterval(() => {
       if (!s.win.isDestroyed()) s.clicks.move(cursor());
     }, macCard ? 16 : CLICK_THROUGH_POLL_MS);

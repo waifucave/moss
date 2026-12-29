@@ -5,5 +5,3 @@ export const given = (figure: string | undefined): string => (figure === undefin
 /** What a bot's portrait was drawn of: the way portraits are framed (raise it when that changes), the character, and what its pack says of it. */
 const FRAMED = "1";
 export const portraitOf = (figure: string, rest: string): string => `${FRAMED} ${figure} ${rest}`;
-/** Whether a kept portrait is this character's. */
-export const isPortraitOf = (of: string | undefined, figure: string): boolean => figure !== "" && of !== undefined && of.startsWith(`${FRAMED} ${figure} `);

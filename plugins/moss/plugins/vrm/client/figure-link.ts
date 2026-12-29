@@ -32,6 +32,8 @@ export interface LinkControl {
   setShape(shape: { readonly columns: number; readonly rows: number; readonly cells: string }): void;
   /** Its own picture (a `data:` URL); only a drawing asked for it (the prop `picture`) says so. */
   setPicture(picture: string): void;
+  /** Its model can't be shown, and why, in the person's words. */
+  setFailed(why: string): void;
 }
 
 const near = (a: Box | undefined, b: Box | undefined): boolean => {
@@ -73,6 +75,7 @@ export function useFigureControl(mount: string | undefined): LinkControl {
   const listeners = useRef(new Set<(cue: never) => void>());
   const sentNames = useRef<string | undefined>(undefined);
   const sentShape = useRef<string | undefined>(undefined);
+  const failed = useRef<string | undefined>(undefined);
   const box = useRef<{ want: Box | undefined; sent: Box | undefined; at: number; timer: ReturnType<typeof setTimeout> | undefined }>({ want: undefined, sent: undefined, at: -Infinity, timer: undefined });
   useEffect(() => {
     if (mount === undefined) return;
@@ -83,6 +86,7 @@ export function useFigureControl(mount: string | undefined): LinkControl {
       if (v.ask === "report") {
         if (sentNames.current !== undefined) void api.points.send(RENDERER_SPOT, { mount, names: JSON.parse(sentNames.current) as unknown }).catch(() => undefined);
         sentShape.current = undefined;
+        if (failed.current !== undefined) void api.points.send(RENDERER_SPOT, { mount, failed: failed.current }).catch(() => undefined);
         if (box.current.sent !== undefined) void api.points.send(RENDERER_SPOT, { mount, box: box.current.sent }).catch(() => undefined);
         return;
       }
@@ -121,10 +125,12 @@ export function useFigureControl(mount: string | undefined): LinkControl {
         const text = JSON.stringify(names ?? null);
         if (text === sentNames.current) return;
         sentNames.current = text;
+        if (names !== undefined) failed.current = undefined;
         send({ names: names ?? null });
       },
       setBox: (b) => { box.current.want = b; flushBox(); },
       setPicture: (picture) => send({ picture }),
+      setFailed: (why) => { failed.current = why.slice(0, 300); send({ failed: failed.current }); },
       setShape: (shape) => {
         const text = `${shape.columns} ${shape.cells}`;
         if (text === sentShape.current) return;

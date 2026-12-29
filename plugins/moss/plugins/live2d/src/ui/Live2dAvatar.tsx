@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { MochiView, type ViewOptions } from "@waifucave/mochi2d";
 import { bustFor, drawnBounds, eyesBox, eyesFrom, FACE_HEIGHT, frameFor, readCrop, readFace, type FacePlace, type Box, type Crop, type DrawnRuntime, type EyesRuntime } from "./framing";
 import { parseMotionSync, type MotionSyncSetting } from "@waifucave/mochi2d/headless";
-import { drawnPicture, drawnShape, LipSync, SHUT, SpeechRing, frameSource, type SpeechFeed, type VisemeWeights } from "@waifucave/moss-plugin-sdk/ui";
+import { DrawBudget, DrawMeter, drawnPicture, drawnShape, LipSync, SHUT, SpeechRing, frameSource, type SpeechFeed, type VisemeWeights } from "@waifucave/moss-plugin-sdk/ui";
 import { mouthPlan, type MouthPlan } from "../mouth";
 import { urlSource, zipSource, readCapped } from "../sources";
 import { t } from "../strings";
@@ -48,6 +48,8 @@ export interface Live2dView {
   /** Looks at a point in page coordinates (the look effect follows it). */
   lookAt?(clientX: number, clientY: number): void;
   /** The model's rectangle on the page now (client coordinates), or null while nothing is shown. */
+  /** Draws at this factor of the full resolution from now on. */
+  scale?(factor: number): void;
   figureRect?(): { left: number; top: number; right: number; bottom: number } | null;
   /** Frames the figure by what is drawn: `crop` of its height from the top (with its headroom), or the whole canvas fitted when null. True when the view changed (it needs a redraw); false when it was already so or there is nothing to frame yet. */
   frame?(crop: Crop | null, face?: FacePlace): boolean;
@@ -67,6 +69,8 @@ export interface Live2dShownModel {
 
 export type ViewFactory = (canvas: HTMLCanvasElement, options: ViewOptions) => Live2dView;
 
+const TEXTURE_BUDGET = 256;
+
 /** The view's options: the caps (decision 87). Nothing follows the pointer, nothing zooms or pans, the textures stay in
  *  a 256 MiB budget, and the loop is the avatar's own. */
 export const VIEW_OPTIONS: ViewOptions = {
@@ -75,7 +79,7 @@ export const VIEW_OPTIONS: ViewOptions = {
   zoom: false,
   pan: false,
   background: "transparent",
-  textureBudget: 256,
+  textureBudget: TEXTURE_BUDGET,
   masks: "atlas",
   maxPixelRatio: 2,
   fit: 0.95,
@@ -112,6 +116,7 @@ const mochiView: ViewFactory = (canvas, options) => {
     framed = key;
     return true;
   };
+  view.scale = (factor) => { const stage = (v as unknown as { stage?: { maxPixelRatio: number } }).stage; if (stage !== undefined) { stage.maxPixelRatio = (options.maxPixelRatio ?? 2) * factor; framed = ""; v.resize(); } };
   // The figure's rectangle on the page now (client coordinates): the drawn figure where it is known, else the model's canvas rectangle, as the view shows it.
   view.figureRect = () => {
     const m = v.model;
@@ -258,7 +263,7 @@ export function Live2dAvatar(props: Live2dAvatarProps): ReactElement {
       if (cancelled || !el) return;
       let v: Live2dView;
       try {
-        v = (latest.current.createView ?? mochiView)(el, latest.current.textureBudget !== undefined ? { ...VIEW_OPTIONS, textureBudget: Math.min(VIEW_OPTIONS.textureBudget ?? 256, Math.max(16, latest.current.textureBudget)) } : VIEW_OPTIONS);
+        v = (latest.current.createView ?? mochiView)(el, latest.current.textureBudget !== undefined ? { ...VIEW_OPTIONS, textureBudget: Math.min(TEXTURE_BUDGET, Math.max(16, latest.current.textureBudget)) } : VIEW_OPTIONS);
       } catch (error) {
         throw new Live2dRefusal("texture", error instanceof Error ? error.message : "no WebGL");
       }
@@ -282,6 +287,7 @@ export function Live2dAvatar(props: Live2dAvatarProps): ReactElement {
       if (cancelled) return;
       const { message, detail } = describe(error);
       setStatus({ state: "error", message });
+      latest.current.control?.setFailed?.(message);
       latest.current.onError?.(message, detail);
     });
     return () => {
@@ -429,8 +435,8 @@ export function Live2dAvatar(props: Live2dAvatarProps): ReactElement {
     const el = figure.current;
     const doc = el?.ownerDocument;
     let onScreen = true;
-    // (`data-moss-paused`: the app says nobody sees the window, as while the screen is locked or the computer sleeps.)
-    const update = () => setVisible(onScreen && doc?.visibilityState !== "hidden" && doc?.documentElement.hasAttribute("data-moss-paused") !== true);
+    // (`data-moss-paused`: the app says nobody sees the window, as while the screen is locked or the computer sleeps; `data-moss-resting`: nobody has been at the computer for some minutes.)
+    const update = () => setVisible(onScreen && doc?.visibilityState !== "hidden" && !["data-moss-paused", "data-moss-resting"].some((a) => doc?.documentElement.hasAttribute(a) === true));
     update();
     let observer: IntersectionObserver | undefined;
     if (el && typeof IntersectionObserver !== "undefined") {
@@ -449,6 +455,10 @@ export function Live2dAvatar(props: Live2dAvatarProps): ReactElement {
     };
   }, []);
 
+  // What its pictures cost, and so how many there are (the product's limits: draw-budget.ts).
+  const budget = useRef(new DrawBudget());
+  const meter = useRef(new DrawMeter(budget.current));
+
   /** Writes the mouth for these weights, then draws `dt` seconds on. */
   const drawNow = (dt: number, weights: VisemeWeights) => {
     const m = shown.current;
@@ -464,7 +474,7 @@ export function Live2dAvatar(props: Live2dAvatarProps): ReactElement {
     bridge.current?.driver.update(dt);
     lookNow();
     reportBox();
-    view.current.advance(dt);
+    meter.current.draw(canvas.current, () => view.current!.advance(dt));
     applyFrame();
     reportShape();
   };
@@ -520,16 +530,17 @@ export function Live2dAvatar(props: Live2dAvatarProps): ReactElement {
       if (isCalm !== calm.current) { calm.current = isCalm; if (figure.current) figure.current.dataset.pace = isCalm ? "calm" : "lively"; }
       // Typing alone (no pointer) holds a middle rate for the glance, then she settles; the stage stays calm throughout.
       const typingNow = isCalm && now - lastKey.current < TYPING_MS;
-      const gap = 1000 / (speaking.current() ? fps.speaking : typingNow ? (fps.typing ?? AVATAR_FPS.typing) : isCalm ? (fps.calm ?? AVATAR_FPS.calm) : fps.quiet);
+      const gap = 1000 / budget.current.fps(speaking.current() ? fps.speaking : typingNow ? (fps.typing ?? AVATAR_FPS.typing) : isCalm ? (fps.calm ?? AVATAR_FPS.calm) : fps.quiet);
       if (now >= due - 4) {
         const dt = (now - last) / 1000;
         drawNow(dt, lipsync.current.sample(dt));
         last = now;
         due += gap;
         if (due <= now) due = now + gap;
+        if (budget.current.shrinks()) view.current?.scale?.(budget.current.scale);
       }
       // Calm: sleep between frames on a timer, so the page is not woken sixty times a second to do nothing.
-      if (isCalm && !typingNow) timer = setTimeout(() => { id = frames.requestFrame(tick); }, Math.max(0, due - frames.now() - 16));
+      if ((isCalm && !typingNow) || gap > 40) timer = setTimeout(() => { id = frames.requestFrame(tick); }, Math.max(0, due - frames.now() - 16));
       else id = frames.requestFrame(tick);
     });
     return () => { frames.cancelFrame(id); if (timer) clearTimeout(timer); };

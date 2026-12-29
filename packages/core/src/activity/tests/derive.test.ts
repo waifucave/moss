@@ -40,6 +40,24 @@ function setup() {
 const bots = (feed: EngineActivityFeed) => feed.list("bots", { kind: "user" });
 const code = (feed: EngineActivityFeed) => feed.list("sessions", { kind: "user" });
 
+describe("a bot that is removed", () => {
+  test("is heard as gone and leaves the feed, whatever session of its still ends; one that comes back is there again", () => {
+    const host = new Host(), feed = new EngineActivityFeed(), heard: [string, boolean][] = [];
+    let say: (bot: string, gone: boolean) => void = () => {};
+    const t = new ActivityTracker({ host, feed, now: () => 1, botName: () => "Alpha", watchBots: (fn) => { say = fn; return () => {}; }, setTimeout: () => 0, clearTimeout: () => {} });
+    t.start();
+    feed.watch("bots", { kind: "user" }, (v) => heard.push([v.state, v.gone === true]));
+    host.put(view({ id: "s_a", kind: "bot", bot: "alpha" }));
+    say("alpha", true);
+    say("alpha", true);
+    host.put(view({ id: "s_a", kind: "bot", bot: "alpha", status: "stopped" }));
+    expect([bots(feed), heard]).toEqual([[], [["idle", false], ["asleep", true]]]);
+    say("alpha", false);
+    expect(bots(feed).map((v) => v.subject.id)).toEqual(["alpha"]);
+    t.stop();
+  });
+});
+
 describe("a bot's state in the feed", () => {
   test("thinking, then working with the tool's wire name, then done, then idle", () => {
     const { host, feed, timers } = setup();

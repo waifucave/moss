@@ -6,6 +6,7 @@ import { SystemClock } from "../clock/system-clock";
 import type { MossConn, MossHandler } from "../ipc/moss";
 import type { Runner } from "../platform/login/live";
 import type { DaemonPlatform } from "../platform/transport";
+import { AppsRun } from "./apps-run";
 import type { MossProfile } from "../profile";
 import { type AwayTabs, hostDoor, type HostDoor } from "./door";
 import { EngineHostSupervisor } from "./supervisor";
@@ -64,6 +65,8 @@ export interface HostSupervision {
   readonly frames: EngineTabFrames;
   readonly door: HostDoor;
   readonly handlers: Readonly<Record<string, MossHandler>>;
+  /** An app said that it quits (`pair.quit`). */
+  appQuits(conn: MossConn, closed: boolean): void;
   boot(): Promise<void>;
   dispose(): void;
 }
@@ -107,6 +110,7 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     log,
   });
   supervisor = new EngineHostSupervisor({ clock: new SystemClock(), world, log });
+  const apps = new AppsRun(input.os, () => input.connections().filter((c) => c.role === "app" && (c.program === "moss" || c.program === "code") && !c.releaseDoor).map((c) => String(c.connId)));
   const frames = new EngineTabFrames({
     connections: input.connections, ask: input.ask, log,
     hostOwnsScreen: () => hostOwnsScreen(supervisor?.status().state),
@@ -118,7 +122,7 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     screenChanged: (s) => input.screenChanged?.(hostOwnsScreen(s.state)),
     surfacesAt: (w) => input.surfacesAt?.(w),
     windowFront: () => input.windowFront?.() ?? false,
-    appsRun: () => input.connections().some((c) => c.role === "app" && (c.program === "moss" || c.program === "code") && !c.releaseDoor),
+    appsRun: () => apps.now(),
     lockPid: () => hostLockHolder(input.home, input.os),
     hostImage: hostImageCheck({ home: input.home, os: input.os, dist: input.dist, env: input.env, log }),
     hostUnconfirmed: () => input.notice?.({ kind: "host-unconfirmed", text: HOST_UNCONFIRMED_NOTICE }),
@@ -160,6 +164,10 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     frames,
     door: d,
     handlers: d.handlers,
+    appQuits(conn, closed) {
+      apps.quits(String(conn.connId), closed);
+      d.appsChanged();
+    },
     async boot() {
       const how = await s.boot();
       log(`[host] boot: ${how}`);

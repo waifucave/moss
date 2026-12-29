@@ -14,7 +14,7 @@ import type { HandlerContext, HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import { ImportRefused, importModel, removeModelFiles, type ImportFormat, type OwnModel } from "./import";
 import { serveMcp, type McpServerTransport } from "./mcp";
 import { FIGURE_TOOLS, runFigureTool } from "./tools";
-import { given, isPortraitOf, NO_FIGURE } from "../shared/none";
+import { NO_FIGURE } from "../shared/none";
 
 /** The event the figures listen for (client/figure.tsx `TOOL_EVENT`). */
 export const TOOL_EVENT = "figure-tool";
@@ -22,46 +22,12 @@ export const TOOL_EVENT = "figure-tool";
 export const ANSWER_MS = 3_000;
 
 type Api = Pick<HostPluginApi, "ui">;
-type Kept = Pick<HostPluginApi, "settings" | "activity">;
 const waiting = new Map<string, (answer: unknown) => void>();
 let n = 0;
 
-/** Whether anything may stand on the screen: the person's figure, or a bot's. The window on the screen is opened only then. */
-export async function screenUsed(a: Kept): Promise<boolean> {
-  if ((await a.settings.get("onScreen")) === true) return true;
-  for (const b of (await a.activity?.list("bots")) ?? []) {
-    const of = { bot: b.subject.id };
-    if (given(await a.settings.get<string>("botFigure", of)) !== "" && (await a.settings.get("botOnScreen", of)) !== false) return true;
-  }
-  return false;
-}
-/** A bot that has no character any more, or another one, doesn't keep the portrait of the one before. */
-export async function dropPortraits(a: Kept): Promise<void> {
-  for (const b of (await a.activity?.list("bots")) ?? []) {
-    const of = { bot: b.subject.id };
-    if (((await a.settings.get<string>("botPortrait", of)) ?? "") === "" || isPortraitOf(await a.settings.get<string>("botPortraitOf", of), given(await a.settings.get<string>("botFigure", of)))) continue;
-    await a.settings.set("botPortrait", "", of);
-    await a.settings.set("botPortraitOf", "", of);
-  }
-}
-let unwatch: (() => void) | undefined;
-let reads = Promise.resolve();
-function keepScreenUsed(a: Kept): void {
-  reads = reads.then(async () => {
-    const now = await screenUsed(a);
-    if ((await a.settings.get("screenUsed")) !== now) await a.settings.set("screenUsed", now);
-    await dropPortraits(a);
-  }).catch((e: unknown) => console.error(`the avatar's window on the screen stays as it was: ${e instanceof Error ? e.message : String(e)}`));
-}
-
-export async function start(a: Api & Kept): Promise<void> {
-  unwatch = a.settings.watch(null, (key) => { if (key === "onScreen" || key === "botFigure" || key === "botOnScreen") keepScreenUsed(a); });
-  keepScreenUsed(a);
-}
+export async function start(): Promise<void> {}
 
 export async function stop(): Promise<void> {
-  unwatch?.();
-  unwatch = undefined;
   for (const done of waiting.values()) done(undefined);
   waiting.clear();
 }
@@ -103,16 +69,20 @@ const PACKS_POINT = "moss.character.packs";
 
 export const ui = {
   /** The choices of a bot's `botFigure`: none, each pack's figure, each model of the person's own, each with the licence it names. */
-  figureChoices: async (_args: unknown, ctx: HandlerContext): Promise<{ value: string; title: string; help?: string }[]> => {
+  figureChoices: async (args: unknown, ctx: HandlerContext): Promise<{ value: string; title: string; help?: string }[]> => {
     const packs = await ctx.api.points.entries<{ name?: unknown; file?: unknown; license?: unknown }>(PACKS_POINT);
     const nameOf = (n: unknown): string | undefined => (typeof n === "string" ? n : typeof (n as { en?: unknown } | null)?.en === "string" ? (n as { en: string }).en : undefined);
     const licence = (l: unknown) => (typeof l === "string" && l !== "" ? { help: l.slice(0, 300) } : {});
     const own = ownList(await ctx.api.settings.get("ownModels"));
+    // Where the bot's own can't be shown, its line says why.
+    const bot = (args as { bot?: unknown } | null)?.bot, of = typeof bot === "string" ? { bot } : undefined;
+    const why = of === undefined ? "" : (await ctx.api.settings.get<string>("botFigureFailed", of)) ?? "", picked = why === "" ? undefined : await ctx.api.settings.get<string>("botFigure", of);
+    const said = <T extends { value: string; help?: string }>(c: T): T => (c.value === picked ? { ...c, help: [why, c.help].filter(Boolean).join(" ").slice(0, 500) } : c);
     return [
       { value: NO_FIGURE, title: "None" },
       ...packs.flatMap((e) => (typeof e.value?.file === "string" ? [{ value: `pack:${e.pluginId}#${e.entryId}`, title: nameOf(e.value.name) ?? e.entryId, ...licence(e.value.license) }] : [])),
       ...own.map((m) => ({ value: `own:${m.format}:${m.file}`, title: m.name, ...licence(m.credit) })),
-    ].slice(0, 200);
+    ].map(said).slice(0, 200);
   },
   /** The person's pick (a token of the app's picker) copied in as one of their own models: its line, or why not. */
   importModel: async (args: unknown, ctx: HandlerContext): Promise<{ model: OwnModel } | { refused: string }> => {

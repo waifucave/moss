@@ -5145,6 +5145,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     log: (line) => console.error(line),
     acceptUpdateExit: () => acceptUpdateExit(updateGate),
+    appQuits: (conn, closed) => hostSupervision?.appQuits(conn, closed),
     codeQuitting: async () => { await pluginHost?.preview?.quit(); },
     // B: a plugin's granted capabilities, for the core events that need one (its OK's, from the registry).
     // What the plugin may use now, as its host half would (none while it is off, stopped, blocked or waiting for its OK).
@@ -5769,6 +5770,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     point("plugins: the plugin host starting");
     pluginHost = await (opts.pluginHost ?? ((registry) => startPluginHost({
       home: mossHome, computer: hostComputer, registry, secrets: contractSecrets, starts,
+      bots: () => daemonParts?.bots?.bots.records?.list().map((b) => b.id),
       // The engine's notice as the island's line, answered by the engine itself for the bundled island alone (engine-notices/island.ts).
       coreEntries: [noticeLineEntry({ list: () => engineNotices.list().notices, watch: (l) => engineNotices.watch(l) })],
       // A point entry's `path` fields reach its declarer as the app's asset route (`/_t/<plugin>/<path>`), served to every layer.
@@ -8039,6 +8041,20 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
               const offGate = botsSide.gate.watch(fn);
               const offBots = botsSide.bots.onEvent((e) => { if (e.type === "bot_changed" || e.type === "bots_paused") fn(); });
               return () => { offGate(); offBots(); };
+            },
+            watchBots: (fn) => {
+              const gone = new Set<string>();
+              return botsSide.bots.records?.watch((c) => {
+                const left = "removed" in c, id = left ? c.removed : c.bot.id;
+                if (left === gone.has(id)) return;
+                if (left) gone.add(id); else gone.delete(id);
+                fn(id, left);
+                // What opens by the bots' own switches (`when.anySetting`) is read again without that bot, or with it.
+                for (const r of partsRegistry?.registry.list() ?? []) {
+                  const key = r.manifest?.contributes?.ui?.flatMap((u) => u.when?.anySetting ?? [])[0];
+                  if (key !== undefined) void mossServer?.coreEvent({ type: "plugin_settings_changed", pluginId: r.id, key });
+                }
+              }) ?? (() => {});
             },
             onSessionEnded: (id) => { browserDrives.sessionEnded(id); livePictures.sessionEnded(id); void endWindowsBackgroundOf(id, "its conversation ended"); },
           });

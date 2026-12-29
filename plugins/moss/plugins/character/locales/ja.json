@@ -27,7 +27,7 @@
     "moss.character.overFullScreen": "フルスクリーンのアプリの上にも表示",
     "moss.character.overFullScreenDetail": "オフの場合、アプリが画面全体を使う間は隠れます。これを判別できるのはmacOSだけです。WindowsとLinuxでは表示されたままになることがあります。",
     "moss.character.inPictures": "スクリーンショットと画面収録に含める",
-    "moss.character.inPicturesDetail": "オフの場合、システムが対応していれば、スクリーンショット、画面収録、画面共有に表示しません。Linuxでは常に表示されます。",
+    "moss.character.inPicturesDetail": "オフの場合、MacとWindowsではMOSSが撮る画面の画像に含めません。Macでは他のアプリの画像に写ることがあり、Linuxでは常に表示されます。",
     "moss.character.menu.chat": "{name}のチャットを開く",
     "moss.character.menu.size": "サイズ",
     "moss.character.menu.size.small": "小",

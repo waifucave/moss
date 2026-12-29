@@ -1545,6 +1545,14 @@
                     "look"
                   ]
                 },
+                "idle": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "someBot": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "min": {
                   "type": "number"
                 },
@@ -1621,6 +1629,10 @@
             "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
           },
           "noSecret": {
+            "type": "boolean",
+            "const": true
+          },
+          "byHand": {
             "type": "boolean",
             "const": true
           }

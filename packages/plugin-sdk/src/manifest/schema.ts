@@ -115,6 +115,15 @@ export const SettingSchema = z.strictObject({
    *  `portrait`: a hidden `bot` string that is the bot's picture (a square `data:` URL, WebP or PNG, its face in the middle: it is shown in a
    *  circle), which every list and small place then shows for the bot in place of its drawn face, on the phones too; "" for none. */
   about: z.enum(["look", "portrait"]).optional(),
+  /** A `bot` value kept on this environment alone: it doesn't sync, so each of the person's environments has its own. */
+  here: z.boolean().optional(),
+  /** Another `bot` setting of this plugin without which this one means nothing: it is shown, and counts, only while that one holds something
+   *  else than its default. A `hidden` one is forgotten when that one changes. */
+  needs: SettingKey.optional(),
+  /** Only the person switches this `boolean` on, by hand in MOSS on that environment: no bot, no tool and no other device does. */
+  byHand: z.boolean().optional(),
+  /** A `boolean` `bot` setting of this plugin that is switched on with this one when the person picks a value by hand, where it was never set. */
+  turnsOn: SettingKey.optional(),
 });
 
 // -------------------------------------------------------------------------------------------------
@@ -388,6 +397,8 @@ export const UiSchema = z.object({
     surface: z.union([utf16(128, 1), z.array(utf16(128, 1)).min(1).max(64)]).optional(),
     os: z.array(Os).min(1).max(3).optional(),
     setting: z.record(SettingKey, z.unknown()).optional(),
+    /** On `app.surface`: it is opened only while one of these `boolean` settings is on; a `bot` one counts for any bot that is there. */
+    anySetting: z.array(SettingKey).min(1).max(8).optional(),
     /** The kinds of session the entry shows for, where its spot offers `session` (a code-only panel: `"coding"`). */
     session: z.union([SessionKind, z.array(SessionKind).min(1).max(4)]).optional(),
   }).catchall(z.unknown()).optional(),
@@ -422,8 +433,7 @@ export const UiSchema = z.object({
      *  before that. It stays off another app's full screen and out of pictures of the screen unless it asks (`SurfaceRequest`). Not
      *  opened on Wayland, where no window may place itself or let clicks through. */
     moves: z.boolean().optional(),
-    /** `apps`: it shows only while MOSS or MOSS Code runs. On Windows and Linux, where closing the last window ends an app, until
-     *  everything is stopped from the tray. */
+    /** `apps`: it shows only while MOSS or MOSS Code runs, with their windows closed too, and goes when the person quits them. */
     with: z.enum(["apps"]).optional(),
   }).optional(),
   /** On an `app.tray` entry: the own surface (an `app.surface` entry id of this plugin) the menu item hides and shows. */

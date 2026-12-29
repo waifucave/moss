@@ -521,6 +521,8 @@ export interface BotSetting {
   set: boolean;
   /** `look`: about how the bot looks, so it stands on its look page. */
   about?: "look";
+  /** What it needs isn't there now: not shown. */
+  idle?: true;
 }
 
 /** A bot's own record for its Edit view (the person's: name, model, effort, face pins). The instructions' text is read on

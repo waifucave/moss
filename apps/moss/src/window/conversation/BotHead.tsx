@@ -40,7 +40,7 @@ export function BotHead({ bot, rev }: { bot: BotRow; rev: number }) {
     window.addEventListener("message", heard);
     return () => window.removeEventListener("message", heard);
   }, [src]);
-  const stands = src !== undefined && standing === src;
+  const stands = figure !== undefined && standing === src;
   return (
     <div className="bot-head" data-character={stands ? "" : undefined} data-size={stands ? figure.size : undefined}>
       {stands ? null : <Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={64} surface="header" />}

@@ -1755,11 +1755,13 @@ async function characterRow(s: UnitState): Promise<string> {
   await pick("MOSS");
   await w.waitFor("the character at the top of the chat, the face gone", "!!document.querySelector('.bot-head[data-character] iframe') && !document.querySelector('.bot-head .face')", 90_000);
   const value = await kept(), after = await top();
+  const inList = `document.querySelector("[data-bot-row=alpha] img.bot-portrait")?.getAttribute("src")?.startsWith("data:image/webp;base64,")`;
+  await w.waitFor("its portrait in the list of bots, in the place of its face", `${inList} === true && !document.querySelector("[data-bot-row=alpha] .face")`, 60_000);
   if (value !== "pack:moss/alpha-figure#alpha") x.fail(`the engine keeps ${JSON.stringify(value)} as the bot's character`);
   if (after !== before) x.fail(`the bot's name moved from ${before} to ${after}`);
   await pick("None");
-  await w.waitFor("the face back at the top of the chat", "!!document.querySelector('.bot-head .face') && !document.querySelector('.bot-head iframe')", 30_000);
-  return `MOSS's character picked on its look page (kept as ${String(value)}), drawn in the face's place with the name at ${after} as before; None, and the face is back`;
+  await w.waitFor("the face back at the top of the chat", "!!document.querySelector('.bot-head .face') && !document.querySelector('.bot-head iframe') && !document.querySelector('[data-bot-row=alpha] .bot-portrait')", 30_000);
+  return `MOSS's character picked on its look page (kept as ${String(value)}), drawn in the face's place with the name at ${after} as before, its portrait in the list; None, and the face is back`;
 }
 
 async function glassRow(s: UnitState): Promise<string> {

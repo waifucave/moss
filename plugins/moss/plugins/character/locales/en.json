@@ -27,7 +27,7 @@
     "moss.character.overFullScreen": "Over full-screen apps",
     "moss.character.overFullScreenDetail": "Off, it leaves while an app fills the screen. Only macOS says when one does: on Windows and Linux it can stay in sight.",
     "moss.character.inPictures": "In screen pictures and recordings",
-    "moss.character.inPicturesDetail": "Off, it is left out of pictures, recordings and shares of your screen, where the system allows it. Linux always shows it.",
+    "moss.character.inPicturesDetail": "Off, MOSS's own pictures of the screen leave it out on a Mac and on Windows. On a Mac other programs may still show it; on Linux it always shows.",
     "moss.character.menu.chat": "Open {name}'s chat",
     "moss.character.menu.size": "Size",
     "moss.character.menu.size.small": "Small",

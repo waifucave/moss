@@ -29,6 +29,7 @@ export interface FigureControl {
   setBox(box: FigureBox | undefined): void;
   setShape?(shape: { readonly columns: number; readonly rows: number; readonly cells: string }): void;
   setPicture?(picture: string): void;
+  setFailed?(why: string): void;
 }
 
 /** A figure's box from its bounding rectangle: the anchors at a portrait's proportions, an estimate of where the face is. */

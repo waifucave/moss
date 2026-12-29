@@ -8,7 +8,7 @@
 //   person's figure of the plugin's Settings, when that is on (`onScreen`).
 // * It stands on the screen's lower edge and slides along it; one whose drawing is whole (its pack says `stands: "anywhere"`) goes anywhere.
 // * It does what its bot does, by the activity feed, which the bot's face in MOSS is drawn from too.
-// * The window is there only while something may stand on it (`screenUsed`, kept by the host half).
+// * The window is there only while the person's figure or a bot's is switched on here (`when.anySetting`), whichever part of MOSS woke first.
 import { useMenu, usePluginApi, useSurface, useSurfaceEnvironment, type MenuItem } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { useSetting } from "./choice";
@@ -49,7 +49,7 @@ function useScreenBots(activity: readonly ActivityView[]): ScreenBot[] | undefin
     const of = <T,>(key: string, bot: string) => api.settings.get<T>(key, { bot }).catch(() => undefined);
     const read = async () => {
       const mine = ++turn;
-      const rows = await Promise.all((ids === "" ? [] : ids.split("\n")).map(async (id) => ({ id, figure: given(await of<string>("botFigure", id)), on: (await of<boolean>("botOnScreen", id)) !== false, stays: (await of<boolean>("botStays", id)) === true })));
+      const rows = await Promise.all((ids === "" ? [] : ids.split("\n")).map(async (id) => ({ id, figure: given(await of<string>("botFigure", id)), on: (await of<boolean>("botOnScreen", id)) === true, stays: (await of<boolean>("botStays", id)) === true })));
       if (live && mine === turn) setBots((was) => { const now = rows.filter((r) => r.on && r.figure !== "").map(({ id, figure, stays }) => ({ id, figure, stays })); return JSON.stringify(was) === JSON.stringify(now) ? was : now; });
     };
     const stop = api.settings.watch(null, (key) => { if (key.startsWith("bot")) void read(); });
@@ -102,10 +102,12 @@ export function FigureOnScreen() {
   // Shown once its shape is known: until then it would take clicks where nothing stands.
   const size = windowSize(now?.box);
   const whole = now?.whole === true;
+  // One that can't be drawn isn't shown at all: its bot's look page says why.
+  const failed = now?.failed !== undefined;
   useEffect(() => {
     if (!known) return;
-    surface({ visible: on, stands: !whole, ...size });
-  }, [surface, known, on, whole, size.width, size.height]);
+    surface({ visible: on && !failed, stands: !whole, ...size });
+  }, [surface, known, on, failed, whole, size.width, size.height]);
   const mask = now?.shape ?? (now?.box === undefined ? undefined : shapeOfBox(now.box));
   useEffect(() => { surface({ mask: mask ?? NOWHERE }); }, [surface, mask]);
   // Turned on again while it was put away: that is the person calling it back.

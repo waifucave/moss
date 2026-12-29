@@ -3,7 +3,7 @@
 // plugin's data and nothing keeps a second copy. Declarations come from the registry's manifests, values from the
 // plugin host's file (`settings/plugins/<id>.json`'s `bot` map), and a change goes through the plugin host's own
 // `setByUser` (its checks, its events). General: any plugin's bot-scoped setting. Owner: lane BT.
-import { BOT_PORTRAIT, type PluginSettingView, type Text } from "@waifucave/moss-protocol";
+import { BOT_PORTRAIT, BOT_PORTRAIT_MAX, type PluginSettingView, type Text } from "@waifucave/moss-protocol";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import type { PluginSettings, PluginSettingsBackend } from "../plugin-host/api/settings";
 import type { BotPluginSettingsPort } from "./records";
@@ -41,7 +41,7 @@ export function pluginBotSettings(o: {
         for (const [key, f] of Object.entries(r.manifest?.settings ?? {})) {
           if (!isPortrait(f)) continue;
           const v = o.backend.read(r.id).bot[bot]?.[key];
-          if (typeof v === "string" && v.length <= 8_192 && BOT_PORTRAIT.test(v)) return v;
+          if (typeof v === "string" && v.length <= BOT_PORTRAIT_MAX && BOT_PORTRAIT.test(v)) return v;
         }
       }
       return undefined;

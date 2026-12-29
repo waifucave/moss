@@ -579,6 +579,33 @@
         "additionalProperties": false
       }
     },
+    "host.screenFilled": {
+      "doc": "Whether another program fills the screen now, as Windows says it: the host's surfaces that ask for it stay off it then. False where the engine can't tell.",
+      "owner": "HS",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "filled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "filled"
+        ],
+        "additionalProperties": false
+      }
+    },
     "host.surfaces": {
       "doc": "The background host's surfaces on the screen now, for the product's own-windows list.",
       "owner": "HS",
