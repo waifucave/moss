@@ -639,8 +639,8 @@ same empty box each time. The run keeps a picture of each as `pictures-program-<
 Photo's is built without its graphics card renderer (`--no-default-features`), which MOSS never asks for. What changes in their sources:
 
 - `gridcraft/patches/0013-japanese-in-pdfs.patch` (`crates/pdf/src`): a PDF names no font of the reader's computer for Japanese. The
-  characters are drawn from the panel's Noto Sans JP, at their weight, as a subset font on the page with their text; a run with a
-  character that face lacks (Chinese, Korean) stays as upstream sets it. The panel's PDFs do the same, and the file is in its build once.
+  characters are drawn from the panel's Noto Sans JP, at their weight, as a subset font on the page with their text; a run of Chinese
+  or Korean stays as upstream sets it, and so does an emoji. The panel's PDFs do the same, and the file is in its build once.
 - `deckcraft/patches/0011-program-emoji-face.patch` (`crates/fonts`): the emoji face its page has (0007) is in the program too, for a
   computer without a colour one.
 - `photocraft/patches/0021-program-japanese-face.patch` (`crates/text/build.rs`): the Japanese face its page has (0013) is in the program too.

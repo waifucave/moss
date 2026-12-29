@@ -473,6 +473,10 @@ jobs:
       - name: Poppler
         if: matrix.editor == 'gridcraft' && runner.os == 'Linux'
         run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends poppler-utils
+      # What a program draws then comes from its own faces, as on a computer that has none for the text.
+      - name: The runner's own fonts aside
+        if: runner.os == 'Linux'
+        run: sudo mv /usr/share/fonts "$RUNNER_TEMP/fonts-aside"
       - name: It does what MOSS's bots ask of it
         run: bun scripts/craft/program-check.ts --editor "$EDITOR_ID" --dir "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}" --pictures "$RUNNER_TEMP/program-pictures"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

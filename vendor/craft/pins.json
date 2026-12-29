@@ -75,7 +75,7 @@
         "0010-preserve-pending-write.patch": "3903f7f076368fb11156f900987a73ade859bfbd10e68b986c54e8cb6e973263",
         "0011-explicit-command.patch": "f452ee360235a4541eccf810b7ee36e7f97f748b33db63b13c96845612814075",
         "0012-japanese-cell-face.patch": "d66a3dcbe72b6aa620fa80ad348d4571ca356079791121ad4017c32f98083bd5",
-        "0013-japanese-in-pdfs.patch": "8d61664f24a1c6e883ea351cbd64ec2b8b05734d550daa2f59efcbdeeaaf3fe7"
+        "0013-japanese-in-pdfs.patch": "6a3bc2834e217746f73ad77f50915392d5946c46f69c60577adcaa5b0f002b75"
       },
       "assets": {
         "repo": "google/fonts",

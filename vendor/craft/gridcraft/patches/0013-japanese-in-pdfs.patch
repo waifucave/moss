@@ -11,7 +11,7 @@ index 44d2142..28263c4 100644
  pub use gridcraft_math as math;
  pub use gridcraft_model as model;
 diff --git a/crates/pdf/src/arabic.rs b/crates/pdf/src/arabic.rs
-index 4a24695..de9b839 100644
+index 4a24695..b187664 100644
 --- a/crates/pdf/src/arabic.rs
 +++ b/crates/pdf/src/arabic.rs
 @@ -1,6 +1,6 @@
@@ -55,10 +55,10 @@ index 4a24695..de9b839 100644
 +    }
 +
 +    /// The operators that set `run`, which the standard fonts lack, from where the text stands. Japanese is drawn from its own
-+    /// face. A run with a character that face lacks (Chinese, Korean) keeps the CID font whole, so its glyphs match; a
-+    /// character of another width than that font's is drawn from the face even then.
++    /// face. A run of Chinese or Korean keeps the CID font whole, so its glyphs match; a character of another width than that
++    /// font's is drawn from the face even then.
 +    pub(crate) fn cid(&mut self, font: Font, run: &str, size: &str) -> Result<String, Error> {
-+        let whole = run.chars().all(|ch| japanese::glyph(ch).is_some());
++        let whole = japanese::sets(run);
 +        let (mut out, mut rest) = (String::new(), String::new());
 +        for ch in run.chars() {
 +            let Some((id, width)) = japanese::glyph(ch).filter(|(_, width)| whole || *width != CID_WIDTH) else {
@@ -186,10 +186,10 @@ index e17e27f..b76bc00 100644
              Some(byte) => face.extended[usize::from(byte - 128)],
 diff --git a/crates/pdf/src/japanese.rs b/crates/pdf/src/japanese.rs
 new file mode 100644
-index 0000000..9420ef4
+index 0000000..b19ed7a
 --- /dev/null
 +++ b/crates/pdf/src/japanese.rs
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,54 @@
 +//! MOSS: Japanese in a page's text. It is drawn from the pinned Noto Sans JP, as the panel's cells are, so a page looks the
 +//! same on a computer that has no Japanese font: its glyphs go into the page's subset fonts (`arabic::Subset`) with their text.
 +use std::{collections::HashMap, sync::OnceLock};
@@ -232,6 +232,12 @@ index 0000000..9420ef4
 +/// The glyph of `ch` and its width in 1/1000 em, when the face has it.
 +pub(crate) fn glyph(ch: char) -> Option<(u32, u16)> {
 +    japanese(ch as u32).then(|| glyphs().get(&ch).copied()).flatten()
++}
++
++/// Whether the face can set a run's writing: it has kana, or no Chinese or Korean letter the face lacks. An emoji says nothing.
++pub(crate) fn sets(run: &str) -> bool {
++    let letter = |code| matches!(code, 0x1100..=0x11ff | 0x2e80..=0x9fff | 0xac00..=0xd7ff | 0xf900..=0xfaff | 0x20000..=0x3ffff);
++    run.chars().any(|ch| matches!(ch as u32, 0x3041..=0x30fa | 0xff66..=0xff9d)) || run.chars().all(|ch| glyph(ch).is_some() || !letter(ch as u32))
 +}
 +
 +/// How wide a character the standard fonts lack is set.
@@ -300,10 +306,10 @@ index 0881e9e..fd69390 100644
              let mut xobjects = String::new();
              for (k, img) in page.images.iter().enumerate() {
 diff --git a/crates/pdf/src/tests.rs b/crates/pdf/src/tests.rs
-index 488d298..fcf473b 100644
+index 488d298..a1f6c40 100644
 --- a/crates/pdf/src/tests.rs
 +++ b/crates/pdf/src/tests.rs
-@@ -80,6 +80,43 @@ fn minimal_document() -> Result<(), Box<dyn Error>> {
+@@ -80,6 +80,51 @@ fn minimal_document() -> Result<(), Box<dyn Error>> {
      Ok(())
  }
  
@@ -326,6 +332,14 @@ index 488d298..fcf473b 100644
 +    }
 +    assert_eq!(text_width(body, 10.0, "見も、"), 30.0);
 +    assert_eq!(text_width(body, 10.0, "ｱｲ"), 10.0);
++    // An emoji beside it leaves the Japanese as it is; Chinese keeps the font it had.
++    let kept = |text: &str| {
++        let mut doc = PdfDoc::new();
++        doc.add_page(320.0, 100.0).text(8.0, 16.0, 11.0, body, [0; 3], text);
++        doc.finish().map(|pdf| String::from_utf8_lossy(&pdf).into_owned())
++    };
++    assert!(kept("見積😀")?.contains("> <898B>\n") && kept("見積😀")?.contains("<D83DDE00> Tj"));
++    assert!(kept("签字清单")?.contains("<7B7E5B576E055355> Tj"));
 +    // The bold face is another drawing, and the same text on two pages is drawn once.
 +    let mut both = PdfDoc::new();
 +    page(&mut both);
@@ -347,7 +361,7 @@ index 488d298..fcf473b 100644
  #[test]
  fn moss_cell_faces_and_widths() -> Result<(), Box<dyn Error>> {
      let mut doc = PdfDoc::new();
-@@ -1269,7 +1306,7 @@ fn explicit_rtl_standard_text_reorders_without_an_arabic_font() {
+@@ -1269,7 +1314,7 @@ fn explicit_rtl_standard_text_reorders_without_an_arabic_font() {
      assert!(page.content.contains("(! ABC) Tj"), "{}", page.content);
      let mut objects = craft_pdf::classic::Writer::with_capacity(0).unwrap();
      let mut next = 4;
