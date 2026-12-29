@@ -38,6 +38,15 @@ export class Telemetry implements Reporting {
     if (on) this.#enabled.add(key);
   }
 
+  /** The switches as the settings file has them now, edited by hand: what the next start would read. */
+  follow(saved: Preferences = {}) {
+    if (!this.available) return;
+    for (const k of categories) {
+      if (saved[k] === true) this.#enabled.add(k);
+      else if (this.#enabled.delete(k)) this.#discard();
+    }
+  }
+
   #add(input: unknown) {
     const row = cleanRow(input);
     if (!row || !this.#enabled.has(row.kind)) return;

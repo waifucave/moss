@@ -91,3 +91,19 @@ test("a metered or relay link loses the batch", async () => {
   expect(t.preview()).toBe("[]");
   expect(sent).toEqual([]);
 });
+
+test("a switch changed in the settings file by hand holds at once: off drops what was counted, and one left as it is keeps its counts", () => {
+  const { t } = fixture();
+  t.set("tools", true);
+  t.tool("Read", true);
+  t.follow({ tools: true });
+  expect(t.preview()).not.toBe("[]");
+  t.follow({ tools: false, failures: true });
+  expect(t.values()).toEqual({ failures: true });
+  expect(t.preview()).toBe("[]");
+  t.follow(undefined);
+  expect(t.values()).toEqual({});
+  const absent = new Telemetry({ url: "", save() {}, maySend: async () => true });
+  absent.follow({ tools: true });
+  expect(absent.values()).toEqual({});
+});

@@ -4690,6 +4690,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   });
   Object.assign(mossLaneHandlers, laneMethodHandlers(takeOverMethods(() => takeOver)));
   Object.assign(mossLaneHandlers, laneMethodHandlers(readRuleMethods({ home: mossHome, changed: () => listChanged("reads") })));
+  // (First: the list shows these switches.)
+  settingsChangeListeners.add(() => telemetry.follow(settings?.telemetry));
   settingsChangeListeners.add(() => settingsListWire.settingsChanged());
   settingsChangeListeners.add(() => void followLocalModel());
   void followLocalModel();
