@@ -485,6 +485,9 @@ export class MossCodeBackend implements AgentBackend {
       // Lowered since to a level that needs the sandbox, with none here: said, and nothing is started again, so the session goes on once either is put right.
       const missing = idle && openThen ? sandboxMissing(MOSS_CODE_ID, { open: opensAt(level), ready: opensAt(level) || await this.#sandboxReady() }) : undefined;
       if (missing !== undefined) return { stopReason: "error", text: missing, said: missing };
+      const unavailable = this.#deps.ended && !moved()
+        ? endedRefusalText(this.#deps.ended.catalog(), model ?? this.#deps.defaultModel(), undefined, "session") : undefined;
+      if (idle && unavailable) return { stopReason: "error", text: unavailable, said: unavailable };
       let away = false;
       if (idle && own !== undefined && !isLocal() && own.now() !== undefined) {
         const without = await own.withoutInternet(model ?? this.#deps.defaultModel(), { session: spec.sessionId, asks: input.byUser === true });
