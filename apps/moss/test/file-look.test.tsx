@@ -41,6 +41,8 @@ test("two same-named chat files keep separate editors across tab switches and re
     expect(closed).toEqual([]);
     window.confirm = () => true;
     await act(async () => tabs.close(file(2).key));
+    // Its editor is told first; it goes once it says that it holds nothing any more.
+    await act(async () => tabs.held(file(2).key, false));
     expect(closed).toEqual(["moss-editor://document-2/"]);
   } finally { window.confirm = confirm; }
   r.unmount();

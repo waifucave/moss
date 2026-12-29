@@ -1,5 +1,5 @@
 export const CHANNEL = "workpages";
-export interface PageProps { documentId?: string; session?: string; usedLast?: boolean }
+export interface PageProps { documentId?: string; session?: string; usedLast?: boolean; tab?: string; privateChat?: boolean; closing?: boolean }
 export const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value, null, 2) + "\n");
 export const decode = (bytes: Uint8Array) => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
 export const why = (e: unknown) => e instanceof Error ? e.message : String(e);

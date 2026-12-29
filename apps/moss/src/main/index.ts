@@ -789,14 +789,18 @@ async function openWindow(): Promise<BrowserWindow> {
 }
 
 let leavingEditors = false;
-function leaveEditors(win: BrowserWindow | undefined): boolean {
+/** `again`: what was asked for, once the person said that the changes may go and the editors let their copies of them go. */
+function leaveEditors(win: BrowserWindow | undefined, again: () => void): boolean {
   if (!win || win.isDestroyed() || !editors.dirty || leavingEditors) return true;
   const leave = dialog.showMessageBoxSync(win, {
     type: "question", message: windowText("moss.bots.editor.discard"),
     buttons: [windowText("moss.bots.editor.stay"), windowText("moss.bots.editor.discardButton")], defaultId: 0, cancelId: 0,
   }) === 1;
-  if (leave) leavingEditors = true;
-  return leave;
+  if (leave) {
+    leavingEditors = true;
+    void editors.letGo().then(again);
+  }
+  return false;
 }
 
 function wireWindow(win: BrowserWindow, panel: boolean): void {
@@ -849,7 +853,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
     if (f !== undefined && !f.detached) f.send(WINDOW_PAUSED_CHANNEL, windowPause.isPaused(id));
   });
   if (!panel) win.on("close", event => {
-    if (!leaveEditors(win)) event.preventDefault();
+    if (!leaveEditors(win, () => { if (!win.isDestroyed()) win.close(); })) event.preventDefault();
   });
   win.on("closed", () => {
     if (!panel) editors.clear();
@@ -2090,7 +2094,7 @@ if (!app.requestSingleInstanceLock()) {
     if (systemEnds) { e.preventDefault(); leaveNow(); prepareStop.abort(); dragsOut.end(); ways.exit(); return; }
     if (!quitTold) {
       e.preventDefault();
-      if (!leaveEditors(mainWindow)) return;
+      if (!leaveEditors(mainWindow, () => app.quit())) return;
       quitTold = true;
       // A bot's tab the person holds is given back first (the bot is told), for at most two seconds.
       const gaveBack = connection.engineStopped ? Promise.resolve() : Promise.race([takeOver.releaseAll(), new Promise<void>((done) => setTimeout(done, 2_000))]).catch(() => undefined);

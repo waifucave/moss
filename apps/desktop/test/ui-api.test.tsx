@@ -432,6 +432,20 @@ describe("the UI API in a layer", () => {
     expect(holds()).toEqual([true, false]);
   });
 
+  test("useHoldAwake with kept tells that a copy is there, and that none is while any part holds without one", async () => {
+    const holds = () => fake.calls.filter((c) => c.op === "holdAwake").map((c) => c.args);
+    const before = holds().length;
+    const Holder = ({ on, kept }: { on: boolean; kept: boolean | "older" }) => { ui.useHoldAwake(on, { kept }); return null; };
+    const one = render(h(Holder, { on: true, kept: false }));
+    one.rerender(h(Holder, { on: true, kept: true }));
+    const other = render(h(Holder, { on: true, kept: false }));
+    other.unmount();
+    one.rerender(h(Holder, { on: true, kept: "older" }));
+    one.unmount();
+    // Beside one without a copy it is said that there is one, not that nothing is lost.
+    expect(holds().slice(before).filter((a, i, all) => JSON.stringify(a) !== JSON.stringify(all[i - 1]) && !(a[0] === true && a.length === 1 && i > 0))).toEqual([[true], [true, { kept: true }], [true, { kept: "older" }], [true, { kept: true }], [true, { kept: "older" }], [false]]);
+  });
+
   test("useHoldAwake with survivesQuit tells a hold that asks nothing, and one that asks while any part holds without it", async () => {
     const holds = () => fake.calls.filter((c) => c.op === "holdAwake").map((c) => c.args);
     const before = holds().length;

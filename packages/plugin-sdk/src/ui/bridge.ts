@@ -248,8 +248,8 @@ export type LayerMessage =
   | { type: "leaving" }
   /** A child frame holds unsaved work (`useHoldAwake`), or has none now: while it holds, or a frame under it does, the parent
    *  doesn't put it to sleep (§5.5). `survivesQuit`: every hold at or under it is one whose work comes back by itself, so
-   *  nothing is asked before it closes. */
-  | { type: "child-hold"; child: string; held: boolean; survivesQuit?: true }
+   *  nothing is asked before it closes. `kept`: all it would ask about has a copy on this environment; `"older"`: some of it has, or one that is behind it. */
+  | { type: "child-hold"; child: string; held: boolean; survivesQuit?: true; kept?: true | "older" }
   /** An act of the window a bot's own frame asked for through `shell.*` (main checked the capability, the user's press and whose tab shows), to the main
    *  window's `moss` shell only. */
   | { type: "shell-act"; act: ShellAct }
@@ -418,8 +418,9 @@ export interface LayerBridge {
   reportDrawn?(): void;
   /** This frame holds unsaved work (`useHoldAwake`) or doesn't any more: while it does, its parent doesn't put it to
    *  sleep. `survivesQuit`: the work is on disk and comes back by itself the next time the panel opens, without the person doing anything, so the hold is nothing to ask about before a quit, a restart or a close.
+   *  `kept`: it is asked about, but a copy of the work is on this environment and comes back when the page stops, so that isn't told as lost (`"older"`: one that is behind it, which is).
    *  Only the frame's own say, never a child's; absent in a bridge that has no frames of its own. */
-  holdAwake?(held: boolean, opts?: { survivesQuit?: true }): void;
+  holdAwake?(held: boolean, opts?: { survivesQuit?: true; kept?: true | "older" }): void;
   /** Somebody is typing in this document, or isn't any more (typing.ts): the window isn't loaded anew under them. */
   typing?(on: boolean): void;
   /** Parts no longer shown: their mounts, and everything under them, are dropped. */

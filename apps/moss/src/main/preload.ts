@@ -19,6 +19,7 @@ if (where === "moss-editor:" && window.parent === window.top && window !== windo
     event: receive => { ipcRenderer.on("moss:editor-event", (_e, method, params) => receive(method, params)); },
     placed: id => ipcRenderer.invoke("moss:editor-placed", id),
     held: value => ipcRenderer.send("moss:editor-held", value),
+    closing: receive => { ipcRenderer.on("moss:editor-closing", () => receive()); },
     place: (name, extension) => ipcRenderer.invoke("moss:editor-place", name, extension),
   };
   contextBridge.exposeInMainWorld("editor", editor);
