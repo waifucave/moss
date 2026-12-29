@@ -12,8 +12,12 @@ final class PrivateInput {
         field?.resignFirstResponder()
     }
 
-    /// Its page or card is gone: the value goes, and the field is asked nothing (`dismantleUIView`).
-    func forget() { field?.text = nil }
+    /// Its page or card is gone: the value goes (`empty`).
+    func forget() { if let field { Self.empty(field) } }
+
+    /// Empties a field that is being taken down, once SwiftUI is done with that. Until then its views are half gone, and whatever asks for the first
+    /// responder goes up through them and ends the app: `resignFirstResponder`, and UIKit itself while it sets a field's text. The keyboard goes with the field.
+    static func empty(_ field: UITextField) { Task { @MainActor in field.text = nil } }
 
     func take() -> String? {
         defer { clear() }
@@ -62,8 +66,7 @@ struct PrivateEntryField: UIViewRepresentable {
 
     func updateUIView(_ field: UITextField, context: Context) {}
     static func dismantleUIView(_ field: UITextField, coordinator: ()) {
-        // Only emptied: SwiftUI is taking its views down here, and asking for the keyboard now goes up through them and ends the app. The keyboard goes with the field.
-        field.text = nil
+        PrivateInput.empty(field)
     }
 }
 
