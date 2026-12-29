@@ -5,18 +5,20 @@ extension TabWatchModel: Identifiable {
     public var id: String { tab.id }
 }
 
-/// The live view of a tab a bot or a coding session is driving on the person's computer. Watching only.
+/// A tab a bot or a coding session works in on the person's computer: its pictures, and live from "Take over" on.
 public struct TabWatchScreen: View {
     @Bindable var model: TabWatchModel
     /// It is part of a page (the bot's Screen) and no sheet of its own: no title and no Done.
     var within = false
     /// That page has the window: the picture runs from edge to edge, and the page's head says what it shows.
     var filled = false
+    /// Its page has "Take over" in a bar of its own.
+    var barred = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
     public init(model: TabWatchModel) { self.model = model }
-    init(model: TabWatchModel, within: Bool, filled: Bool = false) { self.model = model; self.within = within; self.filled = filled }
+    init(model: TabWatchModel, within: Bool, filled: Bool = false, barred: Bool = false) { self.model = model; self.within = within; self.filled = filled; self.barred = barred }
 
     public var body: some View {
         VStack(spacing: 12) {
@@ -38,7 +40,7 @@ public struct TabWatchScreen: View {
                 .accessibilityElement(children: .combine)
             }
 
-            if model.relayed {
+            if model.relayed, model.state == .live {
                 Text(phoneText(TabWatchModel.relayWords)).font(.footnote).foregroundStyle(Theme.subtle)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("tab-relay-note")
@@ -54,7 +56,7 @@ public struct TabWatchScreen: View {
                 .background { TabKeyboard(active: model.held, onText: { model.type($0) }, onReturn: { model.pressReturn() }, onBackspace: { model.pressBackspace() }).frame(width: 1, height: 1).accessibilityHidden(true) }
                 .accessibilityIdentifier("tab-picture")
 
-            if !filled || model.state != .live { status }
+            status
             control
             if model.tab.heldByUser {
                 Text("You are using this tab on your environment.").font(.footnote).foregroundStyle(Theme.subtle)
@@ -64,7 +66,7 @@ public struct TabWatchScreen: View {
         .padding(.horizontal, filled ? 0 : 16).padding(.top, filled ? 0 : 8)
         .modifier(SheetBar(shown: !within) { dismiss() })
         .task { model.start() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { model.resume() } }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { model.resume() } else if phase == .background { model.rest() } }
         .onDisappear { model.stop() }
     }
 
@@ -83,19 +85,22 @@ public struct TabWatchScreen: View {
             DaybreakConnecting(loading: phoneText("Opening the tab"), compact: true, retry: { model.retry() })
                 // The video's layer is on the page before its first picture, as a speck: it says there when it has something to show.
                 .background { if model.showsVideo { TabVideoRepresentable(view: model.video).frame(width: 2, height: 2).accessibilityHidden(true).allowsHitTesting(false) } }
+        case .pictures where !model.seen:
+            // Its page can't be pictured now (a tab that draws nothing): its room.
+            MossGlyph(.globe, size: 40).foregroundStyle(Theme.subtle)
         default:
             picture
         }
     }
 
     @ViewBuilder private var picture: some View {
-        if model.showsVideo {
-            TabVideoRepresentable(view: model.video)
-        } else if let image = model.picture {
-            Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
-                .accessibilityLabel(phoneText("Live view of {0}", model.tab.name))
-        } else {
-            Color.clear
+        ZStack {
+            // The last picture stays until the video over it can be seen.
+            if let image = model.picture, !(model.showsVideo && model.videoSeen) {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
+                    .accessibilityLabel(Text(verbatim: model.state == .live ? phoneText("Live view of {0}", model.tab.name) : model.tab.name))
+            } else { Color.clear }
+            if model.showsVideo { TabVideoRepresentable(view: model.video) }
         }
     }
 
@@ -108,10 +113,8 @@ public struct TabWatchScreen: View {
                 Button("Give back") { Task { await model.giveBack() } }
                     .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
                     .accessibilityIdentifier("tab-give-back")
-            } else if model.canTakeOver {
-                Button("Take over") { Task { await model.takeOver() } }
-                    .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
-                    .accessibilityIdentifier("tab-take-over")
+            } else if model.canTakeOver, !barred {
+                TakeOverButton { Task { await model.takeOver() } }.frame(maxWidth: 420).accessibilityIdentifier("tab-take-over")
             }
             if let said = model.inputNote {
                 Text(phoneText(said)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
@@ -126,6 +129,8 @@ public struct TabWatchScreen: View {
     @ViewBuilder private var status: some View {
         switch model.state {
         case .starting, .live where !model.seen: Text("Connecting to your environment…").font(.footnote).foregroundStyle(Theme.subtle)
+        case .pictures: EmptyView()
+        case .live where filled: EmptyView()
         case .live: Label(phoneText("Live"), moss: .dot).font(.footnote).foregroundStyle(Theme.subtle)
         case .ended(let words), .failed(let words):
             VStack(spacing: 8) {
@@ -135,6 +140,18 @@ public struct TabWatchScreen: View {
                     .frame(minHeight: 44)
             }
         }
+    }
+}
+
+/// "Take over", for a tab as for a bot's screen.
+struct TakeOverButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(phoneText("Take over")).foregroundStyle(Color(uiColor: .systemBackground)).frame(maxWidth: .infinity, minHeight: 46).contentShape(.capsule)
+        }
+        // White glass with black words; on a light page the other way round, where white would not be seen.
+        .buttonStyle(.plain).glassEffect(.regular.tint(Color.primary.opacity(0.92)).interactive(), in: .capsule)
     }
 }
 

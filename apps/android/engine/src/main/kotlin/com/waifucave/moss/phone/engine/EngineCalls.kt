@@ -293,6 +293,14 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     override suspend fun saveNote(project: String?, name: String?, text: String?) {
         check(call("coding.set", p("project" to project, "note" to name, "text" to JsonPrimitive(text)))["ok"].bool() == true)
     }
+    /** `browser.picture`. */
+    suspend fun tabPicture(id: String, after: Long?, on: String?): TabStill? {
+        val image = try { call("browser.picture", p("id" to id, "after" to after, "computer" to on)) } catch (e: EngineRpcError) {
+            // An internal or parse error passes; any refusal but "no such tab" is an engine's that has no such call.
+            throw when (e.code) { -32004L -> TabGone(); -32603L, -32700L -> e; else -> TabPicturesNotOffered() }
+        }["image"]
+        return TabStill(image["number"].long() ?: return null, java.util.Base64.getDecoder().decode(image["data"].str() ?: return null))
+    }
     override suspend fun pointAt(tab: String, on: String?): PageReading {
         val o = call("browser.point", p("id" to tab, "computer" to on))
         fun number(e: JsonElement?) = requireNotNull((e as? JsonPrimitive)?.doubleOrNull)

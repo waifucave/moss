@@ -20,10 +20,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Watching one tab a bot or a coding session drives on the person's computer: it asks the computer for the stream, takes each
- * frame (a picture, or video it hands to the decoder), shows it, and acknowledges it, shown or dropped, in order, or the computer
- * stops sending ahead. The person may take the tab over: touches and typing then go to the tab and the bot waits, until the tab is
- * given back (or the screen is left, which gives it back).
+ * One tab a bot or a coding session works in, on the person's computer. Watched, it is its newest picture and each new one, about one a second at most, as a
+ * bot's screen is ([BotScreenModel]): nothing is streamed. Taken over, it is the computer's stream (video it hands to the decoder, or whole pictures), each
+ * frame acknowledged, shown or dropped, in order, or the computer stops sending ahead; and the person's touches and typing go to the tab while the bot waits.
+ * Given back (or the screen left, which gives it back), it is pictures again.
  *
  * `scope` runs the watch; the model owns the default one, so a screen that is left can still give the tab back.
  */
@@ -41,6 +41,9 @@ class TabWatchModel(
 ) {
     sealed class State {
         data object Starting : State()
+        /** The tab in pictures. */
+        data object Pictures : State()
+        /** The tab live: the person has it, or its environment is an older one, which gives no single pictures. */
         data object Live : State()
         /** The watch ended: the words to show. */
         data class Ended(val words: String) : State()
@@ -50,11 +53,13 @@ class TabWatchModel(
 
     var state by mutableStateOf<State>(State.Starting)
         private set
-    /** The newest picture of a stream of pictures (JPEG); `null` while the video view shows the stream. */
+    /** The newest picture of the tab, or of a stream of pictures (JPEG). It stays over the video until that has its first. */
     var picture by mutableStateOf<TabPicture?>(null)
         private set
     /** The stream is video: the screen's surface shows it. */
     var showsVideo by mutableStateOf(false)
+        private set
+    var videoSeen by mutableStateOf(false)
         private set
     /** The shown picture's size in the computer's viewport pixels, once known. */
     var size by mutableStateOf<Size?>(if (tab.width > 0 && tab.height > 0) Size(tab.width.toFloat(), tab.height.toFloat()) else null)
@@ -77,13 +82,29 @@ class TabWatchModel(
      */
     var inputNote by mutableStateOf<String?>(null)
         private set
-    /** Frames shown so far. */
+    /** There is something of the tab to see. */
+    val seen: Boolean get() = picture != null || videoSeen
+    /** Frames of the stream shown so far. */
     var framesShown by mutableIntStateOf(0)
         private set
 
     private var job: Job? = null
     private var inputNoteJob: Job? = null
-    private var watch: TabWatching? = null
+    /** The stream, while there is one. */
+    private var watch by mutableStateOf<TabWatching?>(null)
+    /** The number of the picture shown last. */
+    private var number: Long? = null
+    /** The tab is being taken over or given back. */
+    private var changing by mutableStateOf(false)
+    /** Its environment gives no single pictures: the tab is streamed for as long as it is watched. */
+    private var older = false
+    private var answered = false
+    /** The app is not in front: nobody looks, so no picture is asked for. */
+    private var resting = false
+    /** The video can't be decoded here, seen while the tab was being taken: once more, as pictures. */
+    private var again = false
+    /** The tab's own size, which the person's touches are in: the stream's config. */
+    private var page: Size? = null
     /** Which start a run belongs to: a run of an earlier start (stopped, then started again) changes nothing. */
     private var generation = 0
 
@@ -93,7 +114,7 @@ class TabWatchModel(
         state = State.Starting
         generation += 1
         val g = generation
-        job = scope.launch { run(g) }
+        job = scope.launch { look(g) }
     }
 
     /** Stops watching: a tab held from here is given back first, the computer is told, the stream ends. */
@@ -101,8 +122,8 @@ class TabWatchModel(
         generation += 1
         job?.cancel()
         job = null
-        inputNoteJob?.cancel()
-        inputNoteJob = null
+        changing = false
+        clearInputNote()
         val w = watch
         watch = null
         val wasHeld = held
@@ -120,39 +141,130 @@ class TabWatchModel(
         }
     }
 
+    /** The app came to the front, or left it. */
+    fun inFront(on: Boolean) { resting = !on }
+
+    // Pictures
+
+    /** The newest picture, and each new one, for as long as the page is looked at and the tab isn't streamed. */
+    private suspend fun look(g: Int) {
+        while (g == generation) {
+            var wait = PACE_MS
+            if (watch == null && !changing && !resting) {
+                try {
+                    val new = client.tabPicture(tab.id, number, on)
+                    if (g != generation) return
+                    answered = true
+                    val image = new?.let { decodeJpeg(it.jpeg) }
+                    if (g != generation) return
+                    if (watch == null && !changing) {
+                        if (new != null && image != null) {
+                            number = new.number
+                            picture = image
+                            image.image?.let { size = Size(it.width.toFloat(), it.height.toFloat()) }
+                            showsVideo = false; videoSeen = false
+                        }
+                        state = State.Pictures
+                    }
+                } catch (e: CancellationException) { throw e } catch (e: TabGone) {
+                    if (g != generation) return
+                    state = State.Ended(words(TabEndReason.closed)); finish()
+                    return
+                } catch (e: Exception) {
+                    if (g != generation) return
+                    if (e is TabPicturesNotOffered && !answered) { older = true; watchOlder(g); return }
+                    // Out of reach: it is asked again, and goes on by itself.
+                    if (watch == null && !changing) state = if (seen) State.Ended(words(TabEndReason.linkLost)) else State.Failed(notNow)
+                    wait = PACE_MS * 4
+                }
+            }
+            delay(wait)
+        }
+    }
+
+    private suspend fun stream(): TabWatching = if (pictures) client.watchTabPictures(tab.id, on) else client.watchTab(tab.id, on)
+
+    /** An older environment's tab, as before there were pictures: its stream, at once. */
+    private suspend fun watchOlder(g: Int) {
+        val w = try { stream() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            if (g == generation) { state = State.Failed(notNow); job = null }
+            return
+        }
+        if (g != generation) { w.stop(); return }
+        run(w, g)
+    }
+
     // Taking over
 
     /** The tab can be taken over: it is being shown, and not already held. */
-    val canTakeOver: Boolean get() = state == State.Live && !held && watch != null
+    val canTakeOver: Boolean get() = !held && !changing && (state == State.Pictures || state == State.Live && watch != null)
 
-    /** Taking over: the bot pauses until the person gives the tab back. */
+    /** Taking over: the tab's stream starts, and the bot pauses until the person gives the tab back. */
     suspend fun takeOver() {
-        val w = watch ?: return
-        if (held || state != State.Live) return
+        if (!canTakeOver) return
         controlNote = null
         val g = generation
-        try {
-            w.take()
+        changing = true
+        try { take(g) } finally { if (g == generation) changing = false }
+    }
+
+    private suspend fun take(g: Int) {
+        while (true) {
+            again = false
+            var w = watch
+            try {
+                if (w == null) {
+                    w = stream()
+                    if (g != generation) { w.stop(); return }
+                    watch = w
+                    val opened = w
+                    scope.launch { run(opened, g) }
+                }
+                w.take()
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                if (g != generation) return
+                if (again) { w?.stop(); continue }
+                if (controlNote == null) controlNote = "This tab can't be taken over right now."
+                // Nobody has it: nothing is streamed.
+                if (!older) endStream()
+                return
+            }
             // The watch ended or the screen was left while the computer was answering: the tab is not ours to hold any more, so it
             // is given back at once (nothing else would).
             if (g != generation || watch !== w) {
                 try { w.giveBack() } catch (e: CancellationException) { throw e } catch (e: Exception) {}
+                w.stop()
+                if (g == generation && again) continue
                 return
             }
             held = true
-        } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            controlNote = "This tab can't be taken over right now."
+            state = State.Live
+            return
         }
     }
 
-    /** Giving back: the bot goes on. */
+    /** Giving back: the bot goes on, the stream ends, and the tab is seen in pictures. */
     suspend fun giveBack() {
         val w = watch ?: return
         if (!held) return
+        val g = generation
         held = false
+        changing = true
         try { w.giveBack() } catch (e: CancellationException) { throw e } catch (e: Exception) {
             controlNote = "Your environment didn't hear that the tab was given back."
-        }
+        } finally { if (g == generation) changing = false }
+        if (g == generation && watch === w && !older) endStream()
+    }
+
+    /** What the stream showed last stays until the next picture is here. */
+    private fun endStream() {
+        val w = watch
+        watch = null
+        held = false
+        number = null
+        clearInputNote()
+        w?.stop()
+        if (state == State.Live) state = State.Pictures
     }
 
     /** The same two, for a button: they run in the model's own scope, so leaving the screen cannot cut a take or a give-back short. */
@@ -163,7 +275,7 @@ class TabWatchModel(
 
     /** What this phone's environment offers; the screen follows it. */
     val offers get() = client.code.controls
-    val canPoint: Boolean get() = into != null && state == State.Live && "browserPoint" in client.code.controls.value.features
+    val canPoint: Boolean get() = into != null && (state == State.Pictures || state == State.Live) && "browserPoint" in client.code.controls.value.features
     /** The picture of the page the person points in, while they do. */
     var pointing by mutableStateOf<PageReading?>(null)
         private set
@@ -207,6 +319,7 @@ class TabWatchModel(
         }
     }
 
+    /** (The page is shown at that size for as long as it is streamed here.) */
     val canResize: Boolean get() = watch != null && state == State.Live && "browserDevice" in client.code.controls.value.features
     /** What the page is shown as; null: as its environment has it. */
     var device by mutableStateOf<PageDevice?>(null)
@@ -248,7 +361,7 @@ class TabWatchModel(
      * height (the tab's CSS pixels), and kept inside the tab. `null` before the tab's size is known.
      */
     fun tabPoint(p: Offset, surface: Size): Pair<Double, Double>? {
-        val s = size ?: return null
+        val s = page ?: return null
         if (surface.width <= 0f || surface.height <= 0f) return null
         val x = (p.x.toDouble() / surface.width * s.width).coerceIn(0.0, s.width.toDouble())
         val y = (p.y.toDouble() / surface.height * s.height).coerceIn(0.0, s.height.toDouble())
@@ -289,7 +402,7 @@ class TabWatchModel(
             }
             is TabGesture.Scroll -> {
                 val t = tabPoint(g.at, surface) ?: return
-                val s = size ?: return
+                val s = page ?: return
                 // The engine's sign is the fingers' own: dragged up (negative) the page scrolls down. In the tab's own pixels.
                 val k = if (surface.width > 0f) s.width.toDouble() / surface.width else 1.0
                 send(TabInput.Wheel(t.first, t.second, g.dx * k, g.dy * k))
@@ -318,7 +431,7 @@ class TabWatchModel(
     /** Watches again after an end or a failure. */
     fun retry() {
         stop()
-        picture = null; showsVideo = false; framesShown = 0
+        picture = null; showsVideo = false; videoSeen = false; framesShown = 0; number = null; older = false; answered = false; controlNote = null
         start()
     }
 
@@ -328,14 +441,12 @@ class TabWatchModel(
         watch?.requestKeyframe()
     }
 
-    private suspend fun run(g: Int) {
-        val w = try { if (pictures) client.watchTabPictures(tab.id, on) else client.watchTab(tab.id, on) } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            if (g == generation) { state = State.Failed("This tab can't be watched right now."); job = null }
-            return
-        }
-        if (g != generation) { w.stop(); return }
+    /** The stream, to its end. */
+    private suspend fun run(w: TabWatching, g: Int) {
         watch = w
         relayed = w.relayed
+        page = null
+        videoSeen = false
         // Another watch of the same page shows it as the person chose before.
         device?.let { d -> scope.launch {
             try { client.code.showAs(tab.id, w.stream, d, on) } catch (e: CancellationException) { throw e } catch (_: Exception) { if (watch === w && device == d) device = null }
@@ -343,17 +454,17 @@ class TabWatchModel(
         var codec: TabVideoCodec? = null
         while (true) {
             val piece = w.nextPiece() ?: break
-            if (g != generation) return
+            if (g != generation || watch !== w) return
             when (piece) {
                 is TabPiece.Config -> {
                     codec = piece.codec
                     if (piece.codec == TabVideoCodec.vp8) {
                         // No decoder for it here, and none is added: only an older MOSS sends it.
-                        state = State.Failed(updateWords(tab.computer))
-                        w.stop(); finish()
+                        w.stop()
+                        over(updateWords(tab.computer), failed = true)
                         return
                     }
-                    if (piece.width > 0 && piece.height > 0) size = Size(piece.width.toFloat(), piece.height.toFloat())
+                    if (piece.width > 0 && piece.height > 0) { size = Size(piece.width.toFloat(), piece.height.toFloat()); page = size }
                     showsVideo = piece.codec == TabVideoCodec.h264
                     if (showsVideo) video.configure(piece.width, piece.height)
                 }
@@ -362,43 +473,62 @@ class TabWatchModel(
                     // Shown or dropped, it is answered: the computer sends no more than a few frames ahead of these.
                     w.ack(piece.timestamp)
                     if (unsupported) {
-                        w.stop()
-                        if (pictures) { state = State.Failed(updateWords(tab.computer)); finish(); return }
+                        if (pictures) { w.stop(); over(updateWords(tab.computer), failed = true); return }
                         // The same tab once more, as pictures.
-                        watch = null; showsVideo = false; pictures = true
-                        run(g)
+                        showsVideo = false; pictures = true
+                        when {
+                            older -> { w.stop(); watch = null; watchOlder(g) }
+                            // (It is being taken: that goes on with the pictures.)
+                            changing -> { again = true; watch = null }
+                            else -> {
+                                changing = true
+                                held = false; watch = null
+                                try { w.giveBack() } catch (e: CancellationException) { throw e } catch (e: Exception) {}
+                                w.stop()
+                                try { if (g == generation) take(g) } finally { if (g == generation) changing = false }
+                            }
+                        }
                         return
                     }
                 }
                 // The computer's own sentence, whatever its code: shown while the tab is held.
                 is TabPiece.InputFailed -> if (held) showInputNote(piece.message)
                 is TabPiece.Ended -> {
-                    state = State.Ended(words(piece.reason))
-                    finish()
+                    over(words(piece.reason), closed = piece.reason == TabEndReason.closed)
                     return
                 }
             }
         }
-        if (g != generation) return
-        if (state == State.Live || state == State.Starting) state = State.Ended(words(TabEndReason.linkLost))
-        finish()
+        if (g != generation || watch !== w) return
+        over(words(TabEndReason.linkLost))
+    }
+
+    /** The stream ended by itself. The tab goes on in pictures, where it is still there. */
+    private fun over(words: String, closed: Boolean = false, failed: Boolean = false) {
+        if (older || closed) {
+            state = if (failed) State.Failed(words) else State.Ended(words)
+            finish()
+        } else {
+            controlNote = words
+            endStream()
+        }
     }
 
     private fun finish() {
         watch = null
         stopPointing()
+        val looking = job
         job = null
         held = false
-        inputNote = null
-        inputNoteJob?.cancel()
-        inputNoteJob = null
+        clearInputNote()
+        looking?.cancel()
     }
 
     /** Shows one frame; true when the phone has no decoder for the stream. */
     private suspend fun show(codec: TabVideoCodec?, f: TabPiece.Frame, w: TabWatching): Boolean {
         when (codec) {
             TabVideoCodec.h264 -> when (video.decode(f.data, f.key, f.timestamp)) {
-                DecodeResult.shown -> shown()
+                DecodeResult.shown -> { videoSeen = true; shown() }
                 // A frame the decoder lost: the computer is asked for another (a delta frame that merely waits for the first
                 // keyframe is not a loss).
                 DecodeResult.lost -> w.requestKeyframe()
@@ -419,10 +549,13 @@ class TabWatchModel(
 
     private fun shown() {
         framesShown += 1
-        if (state != State.Live) state = State.Live
+        if (older && state != State.Live) state = State.Live
     }
 
     companion object {
+        /** How often a new picture is asked for. */
+        const val PACE_MS = 1_000L
+        const val notNow = "This tab can't be watched right now."
         /** Said above the picture while the phone gets pictures because it can't decode the video. */
         const val picturesWords = "Pictures only: this phone can't play the video"
         fun updateWords(environment: String) = phoneText("Update MOSS on {0} to watch this here.", environment)

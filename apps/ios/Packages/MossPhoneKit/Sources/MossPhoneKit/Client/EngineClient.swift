@@ -165,7 +165,10 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     /// when its engine doesn't offer it (no Browser button then). `on`: another environment than the one this phone is connected to, by its name; it is shown
     /// through that one, and never another one's in its place (`ScreenRefused` says why it can't be).
     func watchableTabs(on: String?) async throws -> [ViewableTab]
-    /// Starts watching a tab (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time.
+    /// The newest picture of a tab (`browser.picture`), nil where it is the one numbered `after` or there is none yet: what is seen of a tab that is only
+    /// watched. Nothing is streamed for it. Throws `TabGone`, or `TabPicturesNotOffered` for an older engine.
+    func tabPicture(id: String, after: UInt64?, on: String?) async throws -> TabPicture?
+    /// Starts the stream of a tab the person takes over (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time.
     func watchTab(id: String, on: String?) async throws -> TabWatching
 
     /// The computer's displays the person may watch and drive from here (`screen.displays`), and why the list is empty when
@@ -372,6 +375,7 @@ public extension EngineClient {
     /// A client that doesn't watch screens yet offers none.
     func computerDisplays(on: String?) async throws -> ComputerDisplays { throw ScreenNotOffered() }
     func watchScreen(display: UInt32, on: String?) async throws -> ScreenWatching { throw ScreenNotOffered() }
+    func tabPicture(id: String, after: UInt64?, on: String?) async throws -> TabPicture? { throw TabPicturesNotOffered() }
     /// Of the environment this phone is connected to.
     func watchableTabs() async throws -> [ViewableTab] { try await watchableTabs(on: nil) }
     func watchTab(id: String) async throws -> TabWatching { try await watchTab(id: id, on: nil) }
