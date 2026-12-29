@@ -184,6 +184,8 @@ export function App() {
   // A bot's conversation the engine asked this window to show ("Open in MOSS" from MOSS Code): the one waiting at load, then each.
   useEffect(() => {
     const show = (w: ShowWhat) => {
+      // (One that waited before Settings were opened stands over them now: they came for it.)
+      if ("card" in w) { cardsAtOpen.current?.delete(w.card); setTick((n) => n + 1); return; }
       setBotPanel(undefined);
       if ("page" in w && w.page === "new-bot") { setSettings(undefined); setNewAsked((n) => n + 1); }
       else if ("page" in w) setSettings({ ...(w.section !== undefined ? { section: w.section } : {}), ...(w.item !== undefined ? { item: w.item } : {}) });

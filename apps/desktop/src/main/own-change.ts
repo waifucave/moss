@@ -32,6 +32,11 @@ export function ownChangeMayDock(program: "code" | "host", card: { kind: string;
   return program === "code" && !isPairingCard(card) && (placed?.kind === "strip" || placed?.kind === "conversation") && placed.program === "code";
 }
 
+/** The app a press opens: the one meant, or the other where that one isn't on this environment. An older engine doesn't say which are there. */
+export function appThere(meant: "moss" | "code", there: readonly ("moss" | "code")[] | undefined): "moss" | "code" {
+  return there === undefined || there.length === 0 || there.includes(meant) ? meant : there[0]!;
+}
+
 /** Where the person's own card stands in the window it is docked in: in the middle, as over Settings; one more at the same time a little lower. In a window
  *  lower than the card its top stays in view (the page keeps its buttons in view). */
 export function ownCardPlace(window: { x: number; y: number; width: number; height: number }, card: { width: number; height: number }, before = 0): { x: number; y: number } {
@@ -98,7 +103,7 @@ export interface OwnChangeDeps {
   notificationsSupported: () => boolean;
   needsYouOn: () => Promise<boolean>;
   isFront: () => boolean;
-  bringForward: (card: string) => void;
+  bringForward: (card: string, app?: string) => void;
   showNotification: (n: OwnChangeNotification, onClick: () => void, card: string) => void;
   log: (line: string) => void;
   appName?: string;
@@ -120,7 +125,8 @@ export class OwnChangeNotifier {
     this.notified.delete(cardId);
   }
 
-  async notify(card: { id: string; notice?: OwnChangeNotice; botName?: string }): Promise<boolean> {
+  /** `app`: the one its press opens, by its name. */
+  async notify(card: { id: string; notice?: OwnChangeNotice; botName?: string; app?: string }): Promise<boolean> {
     if (this.deps.isFront()) return false;
     if (this.notified.has(card.id)) return false;
     this.notified.add(card.id);
@@ -143,13 +149,13 @@ export class OwnChangeNotifier {
       return false;
     }
 
-    const appName = this.deps.appName ?? "MOSS Code";
+    const appName = card.app ?? this.deps.appName ?? "MOSS Code";
     const payload: OwnChangeNotification = card.notice !== undefined
       ? { title: card.notice.title, body: card.notice.body, silent: true }
       : { ...needsWords(this.deps.strings?.(), card.botName ?? appName, appName), silent: true };
 
     try {
-      this.deps.showNotification(payload, () => this.deps.bringForward(card.id), card.id);
+      this.deps.showNotification(payload, () => this.deps.bringForward(card.id, card.app), card.id);
       this.log(`card: ${card.id} (a change the person made) left the window as it was; notification shown`);
       return true;
     } catch {

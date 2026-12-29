@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CardNotices, clickPlace, Notifications, shouldShow, type NotifyRequest } from "../src/main/notify";
-import { bringWindowForward, isOwnChangeCard, isPairingCard, dimsUnderOwnCard, needsYouSwitch, ownCardPlace, ownChangeMayDock, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
+import { appThere, bringWindowForward, isOwnChangeCard, isPairingCard, dimsUnderOwnCard, needsYouSwitch, ownCardPlace, ownChangeMayDock, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
 
 function setup() {
   const shown: { req: NotifyRequest; closed: boolean; click: () => void }[] = [];
@@ -296,6 +296,17 @@ test("a card's notification: said again it takes the older one's place; it goes 
   expect(closed.sort()).toEqual(["1", "1 again", "7"]);
   notices.settle((card) => card !== "card_7");
   expect(closed).toHaveLength(3);
+});
+
+test("the host's notification names and opens an app that is there: MOSS, or MOSS Code where that is the only one", async () => {
+  expect([appThere("moss", ["moss", "code"]), appThere("moss", ["code"]), appThere("code", ["moss"]), appThere("moss", undefined), appThere("moss", [])]).toEqual(["moss", "code", "moss", "moss", "moss"]);
+  const shown: OwnChangeNotification[] = [], opened: (string | undefined)[] = [];
+  const notifier = new OwnChangeNotifier({
+    headless: false, notificationsSupported: () => true, needsYouOn: async () => true, isFront: () => false, log: () => {}, appName: "MOSS",
+    bringForward: (_card, app) => { opened.push(app); }, showNotification: (n, press) => { shown.push(n); press(); },
+  });
+  await notifier.notify({ id: "card_1", app: "MOSS Code" });
+  expect([shown[0]!.title, opened]).toEqual(["MOSS Code needs you", ["MOSS Code"]]);
 });
 
 describe("the person's own card in the window it is docked in", () => {

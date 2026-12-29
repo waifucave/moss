@@ -613,6 +613,22 @@ describe("a change the person made themselves (a device added)", () => {
     expect(own).toEqual(["card_plug1", "card_plug2"]);
   });
 
+  test("the host given up while a card waits for a window: MOSS tells it then, once; a card in a bot's conversation has the bot's own notification", async () => {
+    const { engine } = await setup();
+    const own: string[] = [];
+    engine.onOwnChange((id) => own.push(id));
+    engine.notification("core.event", { type: "host_changed", state: "running" });
+    for (const [id, more] of [["card_plug5", {}], ["card_plug6", { bot: "luna", session: "b_luna" }]] as const) {
+      engine.notification("core.event", { type: "card_requested", card: { ...await addCard(), id, kind: "plugin-ok", change: undefined, fields: {}, ...more } });
+      engine.notification("core.event", { type: "card_placed", card: id, place: { kind: "elsewhere" } });
+    }
+    engine.notification("core.event", { type: "host_changed", state: "restarting" });
+    expect(own).toEqual([]);
+    engine.notification("core.event", { type: "host_changed", state: "absent", gaveUp: true });
+    engine.notification("core.event", { type: "host_changed", state: "absent", gaveUp: true });
+    expect(own).toEqual(["card_plug5"]);
+  });
+
   test("a coding agent's card names the session it opens, a bot's own card none", async () => {
     const { engine } = await setup();
     for (const [id, kind] of [["card_agent1", "agent-permission"], ["card_tool1", "tool"]] as const) {

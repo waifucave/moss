@@ -1812,7 +1812,7 @@ function wireBridge(): void {
       const s = standing(w.id);
       return s !== undefined && s.visible && !s.minimized && s.focused;
     },
-    bringForward: () => { bringWindowForward(() => mainWindow, openWindow); },
+    bringForward: (card) => { bringWindowForward(() => mainWindow, openWindow); if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send("moss:show", { card } satisfies ShowWhat); },
     showNotification: (payload, onClick, card) => {
       if (!engine.cardWaits(card)) return;
       const n = new Notification(payload);

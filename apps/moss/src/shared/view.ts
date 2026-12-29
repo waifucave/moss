@@ -582,7 +582,9 @@ export function modelRowText(m: Pick<ModelRow, "title" | "provider" | "ready" | 
 export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string; /** A small picture of it (a data URL), where there is one. */ preview?: string }
 
 /** What the main process asks the window to show: a bot's conversation, the settings page (the app menu's Settings item), or the panel a new bot is made in. */
-export type ShowWhat = { bot: string } | { page: "settings"; section?: string; item?: string } | { page: "new-bot" };
+export type ShowWhat = { bot: string } | { page: "settings"; section?: string; item?: string } | { page: "new-bot" }
+  /** What the person started and has to confirm, from its notification: it stands over the window, or over Settings while those are open. */
+  | { card: string };
 
 /** The notifier's switches, by its own field names. */
 export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "sounds"] as const;

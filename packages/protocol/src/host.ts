@@ -115,7 +115,8 @@ export const HostChangedEvent = coreEvent("host_changed", {
   gaveUp: z.boolean().optional(),
 });
 /** What `host.status` answers: `host_changed` now, without its type and time. */
-export const HostStatusResult = z.object({ state: HostState, crashes: z.number().int().nonnegative(), release: Release.optional(), bundlePath: utf16(4096).optional(), since: Timestamp, gaveUp: z.boolean().optional() });
+export const HostStatusResult = z.object({ state: HostState, crashes: z.number().int().nonnegative(), release: Release.optional(), bundlePath: utf16(4096).optional(), since: Timestamp, gaveUp: z.boolean().optional(),
+  /** Which of the two apps are on this environment, for the host to open and name one that is there. */ apps: z.array(z.enum(["moss", "code"])).max(2).optional() });
 
 export const HOST_METHODS = {
   hostReady: defineMethod({

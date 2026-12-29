@@ -1,4 +1,4 @@
-import { personsCard, type CardStart } from "@waifucave/moss-protocol/card-starter";
+import { notifierTells, personsCard, type CardStart } from "@waifucave/moss-protocol/card-starter";
 import { joinWords } from "./needs-you";
 import { sessionStates, windowText } from "../shared/window-words";
 import { readMadePage } from "../../../desktop/src/main/ui/app-page";
@@ -759,14 +759,19 @@ export class MossEngine {
 
   private tellOwnChange(id: string): void {
     const bot = this.cards.get(id)?.bot, record = bot === undefined ? undefined : this.records.get(bot);
-    const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {}, joinWords);
+    const card = this.sealed.get(id), notice = pairJoinNotice(card?.fields ?? {}, joinWords);
+    // One in a bot's conversation has the bot's own notification.
+    if (notice === undefined && card !== undefined && notifierTells(card)) return;
     for (const l of this.ownChangeListeners) l(id, notice, record === undefined ? undefined : textOf(record.name));
   }
 
   private hostHeard(p: unknown): void {
     const h = (p ?? {}) as { state?: unknown; gaveUp?: unknown };
     if (typeof h.state !== "string") return;
+    const had = this.hostHere;
     this.hostHere = h.state !== "absent" && h.state !== "stopped";
+    // The host that would have told of the person's cards is gone: those that wait for a window are told here.
+    if (had && !this.hostHere) for (const [id, place] of this.placements) if (place.kind === "elsewhere") this.placedAt(id, place);
     const gaveUp = h.state === "absent" && h.gaveUp === true;
     if (gaveUp !== this.hostGaveUp) {
       this.hostGaveUp = gaveUp;

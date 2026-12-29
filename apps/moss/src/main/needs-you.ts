@@ -66,7 +66,7 @@ export interface OwnChangeDeps {
   notificationsSupported: () => boolean;
   needsYouOn: () => Promise<boolean>;
   isFront: () => boolean;
-  bringForward: () => void;
+  bringForward: (card: string) => void;
   showNotification: (n: OwnChangeNotification, onClick: () => void, card: string) => void;
   log: (line: string) => void;
   appName?: string;
@@ -135,7 +135,7 @@ export class OwnChangeNotifier {
       : { title: windowText("moss.bots.dynamic.needsYou", { name: card.botName ?? appName }), body: windowText("moss.bots.notice.answer", { app: appName }), silent: true };
 
     try {
-      this.deps.showNotification(payload, () => this.deps.bringForward(), card.id);
+      this.deps.showNotification(payload, () => this.deps.bringForward(card.id), card.id);
       this.log(`card: ${card.id} (a change the person made) left the window as it was; notification shown`);
       return true;
     } catch {

@@ -140,7 +140,8 @@ import { KeptWindows, MAIN } from "./kept-windows";
 import { PrivateChatsHere } from "./private-chats";
 import { cleanAsk, dropDecision, listedSessions, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
-import { bringWindowForward, isOwnChangeCard, isPairingCard, needsYouSwitch, dimsUnderOwnCard, ownCardPlace, ownChangeMayDock, OwnChangeNotifier } from "./own-change";
+import { notifierTells } from "@waifucave/moss-protocol/card-starter";
+import { appThere, bringWindowForward, isOwnChangeCard, isPairingCard, needsYouSwitch, dimsUnderOwnCard, ownCardPlace, ownChangeMayDock, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
 import { hasRoom, hideScript, LOOK_AGAIN_MS, lookAgainScript, redraw } from "./sealed-redraw";
@@ -1928,10 +1929,9 @@ const ownChangeNotifier = new OwnChangeNotifier({
     return await c.request<{ settings?: { key: string; value?: unknown }[] }>("plugin.settings.get", { id }, 3_000);
   }),
   isFront: () => (program === "host" ? engineFront || windowHoldsCard() : mainWindowFront(mainState())),
-  bringForward: (id) => {
+  bringForward: (_id, app) => {
     if (program === "host") {
-      // A coding session's is MOSS Code's, any other MOSS's.
-      const card = sealed.get(id), action = card?.session !== undefined && card.bot === undefined ? "open-code" : "open-moss";
+      const action = app === "MOSS Code" ? "open-code" : "open-moss";
       void pair?.client?.request("host.menu", { action }, 10_000).catch((err: unknown) => log(`host: ${action} failed: ${why(err)}`));
       return;
     }
@@ -1964,12 +1964,21 @@ function openOwnCard(cardId: string): void {
   if (!sealed.isPending(cardId) || !fallbackHere(cardId) || windowDraws.has(cardId)) return;
   fallbacks.showNow(cardId, true);
 }
+/** Which of the two apps are on this environment, as the engine says now. */
+const appsHere = async (): Promise<("moss" | "code")[] | undefined> =>
+  (await pair?.client?.request<{ apps?: ("moss" | "code")[] }>("host.status", {}, 3_000).catch(() => undefined))?.apps;
 function notifyOwnChange(cardId: string): void {
   const card = sealed.get(cardId);
   if (!isOwnChangeCard(card) || !sealed.isPending(cardId)) return;
   const notice = pairJoinNotice(card!.fields, (name) => joinWords(runtime.coreStrings(), name));
+  // One in a bot's conversation has the bot's own notification.
+  if (notice === undefined && notifierTells(card!)) return;
   const botName = card!.bot !== undefined ? botNames.get(card!.bot) : undefined;
-  void ownChangeNotifier.notify({ id: cardId, ...(notice !== undefined ? { notice } : {}), ...(botName !== undefined ? { botName } : {}) });
+  void (async () => {
+    // The host opens one of the apps: a coding session's card is MOSS Code's, any other MOSS's, and each the other's where that one isn't installed.
+    const app = program !== "host" ? undefined : appThere(card!.session !== undefined && card!.bot === undefined ? "code" : "moss", await appsHere()) === "code" ? "MOSS Code" : "MOSS";
+    await ownChangeNotifier.notify({ id: cardId, ...(notice !== undefined ? { notice } : {}), ...(botName !== undefined ? { botName } : {}), ...(app !== undefined ? { app } : {}) });
+  })();
 }
 function placeCardNow(cardId: string): void {
   if (!sealed.isPending(cardId)) { cardPlaces.delete(cardId); return; }
@@ -5078,7 +5087,7 @@ async function notificationPressed(session: string | undefined, then: Promise<Ab
   }
   const client = pair?.client;
   if (client === undefined) throw new Error("not connected");
-  if (program === "host") return void (await client.request("host.menu", { action: at.program === "moss" ? "open-moss" : "open-code", ...(at.session !== undefined ? { session: at.session } : {}) }, 60_000));
+  if (program === "host") return void (await client.request("host.menu", { action: (at.session !== undefined ? at.program : appThere(at.program, await appsHere())) === "moss" ? "open-moss" : "open-code", ...(at.session !== undefined ? { session: at.session } : {}) }, 60_000));
   const ask = (what: Record<string, unknown>) => client.request<{ opened: boolean }>("app.openIn", { program: "moss", what }, 60_000);
   if (at.bot === undefined || !(await ask({ kind: "bot", bot: at.bot })).opened) await ask({ kind: "window" });
 }

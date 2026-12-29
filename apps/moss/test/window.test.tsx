@@ -1062,6 +1062,9 @@ describe("MOSS's window", () => {
     expect(bell.querySelector("[data-new]")).not.toBeNull();
     await act(async () => { bell.click(); });
     expect(w.container.querySelector(".notification__title")!.textContent).toBe("Add this plugin?");
+    // Its notification pressed: they came for it, so it stands over Settings.
+    await act(async () => { for (const fn of showTo) fn({ card: "card_plug" }); await new Promise((res) => setTimeout(res, 10)); });
+    expect(w.container.querySelectorAll("[data-settings-layer] [data-dialog-cards] [data-card=card_plug]").length).toBe(1);
     w.unmount();
   });
 
