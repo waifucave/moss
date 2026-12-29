@@ -67,7 +67,7 @@ struct SessionMenu: View {
                     }
                     if !group.beside.isEmpty {
                         ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 0) { ForEach(group.beside) { entry in row(entry, half: true) { choose(entry) }.lineLimit(1) } }
+                            HStack(spacing: 0) { ForEach(group.beside) { entry in row(entry, half: true) { choose(entry) }.lineLimit(1) }; Spacer(minLength: 0) }
                             VStack(spacing: 0) { ForEach(group.beside) { entry in row(entry) { choose(entry) } } }
                         }
                     }
@@ -84,10 +84,11 @@ struct SessionMenu: View {
             HStack(spacing: half ? 10 : 14) {
                 MossGlyph(entry.icon, size: 20).accessibilityHidden(true)
                 Text(entry.title).font(.body).foregroundStyle(entry.removes ? Color.red : Color.primary)
-                Spacer(minLength: 0)
+                // Beside another one it is as wide as its word: of two equal halves the longer word lost its end.
+                if !half { Spacer(minLength: 0) }
                 if let trailing { MossGlyph(trailing, size: 16).accessibilityHidden(true) }
             }
-            .padding(.leading, 24).padding(.trailing, half ? 4 : 24).frame(maxWidth: .infinity, minHeight: 42, alignment: .leading).contentShape(.rect)
+            .padding(.leading, 24).padding(.trailing, half ? 8 : 24).frame(maxWidth: half ? nil : .infinity, minHeight: 42, alignment: .leading).contentShape(.rect)
         }
         .buttonStyle(.plain).disabled(entry.off).accessibilityLabel(entry.title)
     }
