@@ -2460,6 +2460,7 @@
   "This phone can't play it right now. A call may have its sound.": "現在、この端末で音声を再生できません。通話中の可能性があります。",
   "This phone can't show the video your environment sends. Try again, or update MOSS on the environment.": "この端末では環境からの映像を表示できません。もう一度試すか、環境のMOSSを更新してください。",
   "This phone can't write down your language by itself yet.": "この端末ではまだ、この言語の音声入力をオフラインで利用できません。",
+  "This phone couldn’t play this file.": "このスマートフォンではこのファイルを再生できませんでした。",
   "This phone forgets all of your environments. Remove it there too, in Settings, Devices.": "すべての環境とのペアリングを解除します。各環境の「設定」→「デバイス」からもこのスマートフォンを削除してください。",
   "This phone forgets the environment. Pair it again to reconnect. To cut off a lost phone, remove it in the environment’s Settings.": "この環境とのペアリングを解除します。再接続にはもう一度ペアリングしてください。紛失した端末は環境側の設定で「デバイス」から削除してください。",
   "This phone forgets the environment. To use {0} again, pair it once more. To cut off a lost phone, remove it in the environment's Settings; unpairing here only affects this phone.": "この環境とのペアリングを解除します。再び{0}を使うにはもう一度ペアリングしてください。紛失した端末は環境側の設定で「デバイス」から削除してください。ここでの解除はこのスマートフォンだけに適用されます。",

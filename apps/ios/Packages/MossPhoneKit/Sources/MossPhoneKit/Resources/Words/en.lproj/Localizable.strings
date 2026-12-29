@@ -2938,6 +2938,7 @@
 "This phone can't play it right now. A call may have its sound." = "This phone can't play it right now. A call may have its sound.";
 "This phone can't show the video your environment sends. Try again, or update MOSS on the environment." = "This phone can't show the video your environment sends. Try again, or update MOSS on the environment.";
 "This phone can't write down your language by itself yet." = "This phone can't write down your language by itself yet.";
+"This phone couldn’t play this file." = "This phone couldn’t play this file.";
 "This phone forgets all of your environments. Remove it there too, in Settings, Devices." = "This phone forgets all of your environments. Remove it there too, in Settings, Devices.";
 "This phone forgets the environment. Pair it again to reconnect. To cut off a lost phone, remove it in the environment’s Settings." = "This phone forgets the environment. Pair it again to reconnect. To cut off a lost phone, remove it in the environment’s Settings.";
 "This phone forgets the environment. To use {0} again, pair it once more. To cut off a lost phone, remove it in the environment's Settings; unpairing here only affects this phone." = "This phone forgets the environment. To use {0} again, pair it once more. To cut off a lost phone, remove it in the environment's Settings; unpairing here only affects this phone.";
