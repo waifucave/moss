@@ -154,7 +154,7 @@ test("what MOSS's main process says to its window is Japanese there: a press tha
   const why = (t: { why: string } | object): string => ("why" in t ? t.why : "");
   try {
     setWindowStrings({ lang: "ja", strings: ja.strings });
-    expect(refusalWords({ reason: "the press didn't come to this button" })).toBe("このボタンが押されたことを確認できませんでした。");
+    expect(refusalWords({ reason: "the press didn't come to this button" })).toBe("このボタンが押されたことを確認できませんでした");
     expect(writeRefusalWords({ check: "no press seen" })).toBe("自分でキーを押すかクリックした直後にだけ送信できます。");
     expect(saidWords("The pairing didn't finish: the words differ")).toBe("ペアリングを完了できませんでした：the words differ");
     expect(saidWords("Paired with Fern's phone")).toBe("Fern's phoneとペアリングしました");

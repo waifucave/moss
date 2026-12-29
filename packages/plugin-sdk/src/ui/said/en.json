@@ -37,7 +37,6 @@
     "moss.kit.said.mossCouldntConfirmThisCopyOf": "MOSS couldn't confirm this copy of itself. Install MOSS again.",
     "moss.kit.said.mossCouldntConnectQuitItAnd": "MOSS couldn't connect ({why}). Quit it and open it again.",
     "moss.kit.said.mossCouldntConnect": "MOSS couldn't connect ({why}).",
-    "moss.kit.said.mossHasntStartedQuitItAnd": "MOSS hasn’t started. Quit it and open it again.",
     "moss.kit.said.theEngineHasNoTokenFor": "The engine has no token for MOSS yet.",
     "moss.kit.said.mossCantVerifyTheEngine": "MOSS can't verify the engine.",
     "moss.kit.said.tryAttachingFewerFilesAtOnce": "Try attaching fewer files at once.",
@@ -1099,6 +1098,8 @@
     "moss.kit.said.phoneAlertsForName": "Phone alerts for {name}",
     "moss.kit.said.downloadOff": "Off, with {percent}% of {size} downloaded",
     "moss.kit.said.downloadNoRoom": "It needs 3 GB of free space, and there is {size}.",
-    "moss.kit.said.downloadCantSave": "It can't be saved in {folder}. See whether that disk works and MOSS may write there."
+    "moss.kit.said.downloadCantSave": "It can't be saved in {folder}. See whether that disk works and MOSS may write there.",
+    "moss.kit.said.theFileChangedWhileTheSave": "The file changed while the save waited for its answer",
+    "moss.kit.said.theLocalModelIsOff": "The local model is off. Turn it on first."
   }
 }

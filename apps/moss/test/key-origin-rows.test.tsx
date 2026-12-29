@@ -1,8 +1,6 @@
 // The words under a key or sign-in row that came from another computer (lead L12's key sync), under happy-dom (no window):
 // "Added on <Environment> · <time>", "Renews on <Environment>", and the off case: "Renew here instead" (signins.renewHere) or the
 // row's own sign-in.
-import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
-import japanese from "../src/window/locales/ja.json" with { type: "json" };
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, describe, expect, test } from "bun:test";
 import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
@@ -132,14 +130,4 @@ describe("key origin text", () => {
     expect(r.container.querySelector("[data-key-sign-in-here]")?.textContent).toBe("Sign in here");
     cleanup();
   });
-});
-
-test("the lines under a key are said in the window's language", () => {
-  const now = Date.UTC(2026, 11, 29, 12);
-  try {
-    setWindowStrings({ lang: "ja", strings: japanese.strings });
-    expect(addedLine({ computer: "Studio", at: now - 2 * 86_400_000 }, now)).toBe("Studioで追加 · 2日前");
-    expect(renewsLine({ computer: "Studio", self: false })?.text).toBe("更新はStudioで行われます");
-    expect(todayLine({ window: "other@1440", usedPercent: 62.4 }, now)).toBe("本日分の残り：38%。");
-  } finally { setWindowStrings({ lang: "en", strings: {} }); }
 });

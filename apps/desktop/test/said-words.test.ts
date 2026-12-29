@@ -189,7 +189,7 @@ test("every title, explanation and choice of the settings list, and every line t
   setWindowStrings({ lang: "ja", strings: settingsJa.strings });
   // A bot's row is its name and a label ("Fern: model"), a level's is its environment's, and the notices' help is turned to "environment" first:
   // `listedWords` says those three. What stands at the end only on some systems is tried with it and without.
-  const ways = (t: string): string[] => [filled(t), filled(t.replace(/^\{\}: /, "")), filled(t.replace(/\{\}$/, "")), filled(t.replace(/\{\}$/, LOCAL_MODEL_LIMIT)), t.replace(/\{\}$/, "").replace("{}", "Ctrl, Alt and Shift"), t.replace("{}", "Command, Option and Shift")];
+  const ways = (t: string): string[] => [filled(t), t.replaceAll("{}", "35% of 2.5 GB"), filled(t.replace(/^\{\}: /, "")), filled(t.replace(/\{\}$/, "")), filled(t.replace(/\{\}$/, LOCAL_MODEL_LIMIT)), t.replace(/\{\}$/, "").replace("{}", "Ctrl, Alt and Shift"), t.replace("{}", "Command, Option and Shift")];
   const ELSEWHERE = (t: string): boolean => NAMES.has(t) || t === "{}'s level" || t.startsWith("Your system's own notification, while the session");
   expect(list.filter((t) => !ELSEWHERE(t) && !ways(t).some((w) => JAPANESE.test(sentence(w))))).toEqual([]);
   setWindowStrings({ lang: "ja", strings: {} });

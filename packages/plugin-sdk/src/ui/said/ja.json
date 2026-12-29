@@ -37,7 +37,6 @@
     "moss.kit.said.mossCouldntConfirmThisCopyOf": "このMOSSを確認できませんでした。MOSSをもう一度インストールしてください。",
     "moss.kit.said.mossCouldntConnectQuitItAnd": "接続できませんでした（{why}）。MOSSを終了して、もう一度開いてください。",
     "moss.kit.said.mossCouldntConnect": "接続できませんでした（{why}）。",
-    "moss.kit.said.mossHasntStartedQuitItAnd": "MOSSが起動していません。終了して、もう一度開いてください。",
     "moss.kit.said.theEngineHasNoTokenFor": "MOSSの接続の準備がまだできていません。",
     "moss.kit.said.mossCantVerifyTheEngine": "MOSSのエンジンを確認できません。",
     "moss.kit.said.tryAttachingFewerFilesAtOnce": "一度に添付するファイルを減らしてください。",
@@ -1099,6 +1098,8 @@
     "moss.kit.said.phoneAlertsForName": "{name}のスマートフォン通知",
     "moss.kit.said.downloadOff": "オフ（{size}の{percent}%をダウンロード済み）",
     "moss.kit.said.downloadNoRoom": "3 GBの空き容量が必要ですが、残りは{size}です。",
-    "moss.kit.said.downloadCantSave": "{folder}に保存できません。ディスクの状態とMOSSの書き込み権限を確認してください。"
+    "moss.kit.said.downloadCantSave": "{folder}に保存できません。ディスクの状態とMOSSの書き込み権限を確認してください。",
+    "moss.kit.said.theFileChangedWhileTheSave": "保存の承認を待つ間に、ファイルが変更されました",
+    "moss.kit.said.theLocalModelIsOff": "ローカルモデルがオフになっています。先にオンにしてください。"
   }
 }
