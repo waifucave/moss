@@ -17,11 +17,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { usedUpText } from "../../../packages/core/src/allowance-wait";
 import { WAITING_TEXT } from "../../../packages/core/src/local-model/offline";
+import { failureWords } from "../../../packages/core/src/projector/failure-words";
 import { startFakeEngine } from "../test/fake-engine/engine";
 import { sampleStarts } from "../test/fake-engine/routine-starts";
 import { README_QUESTION, sealedCard } from "../test/fake-engine/fixtures";
 import { pagePng } from "../test/picture";
-import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, CARD_SETS, type CardSet, COMPUTER_FILE, LEASE_FILE, LOCAL_FILES, LOCAL_FILES_FILE, LONG_MODELS_FILE, REPLIES_FILE, TURN_FILE } from "../src/main/render-marker";
+import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, CARD_SETS, type CardSet, COMPUTER_FILE, LEASE_FILE, LOCAL_FAILURES, LOCAL_FILES, LOCAL_FILES_FILE, type LocalFailure, LONG_MODELS_FILE, REPLIES_FILE, TURN_FILE } from "../src/main/render-marker";
 
 // The long conversation's words (the long-scrolled scene): a person and a bot planning a week's meals.
 const ASKS = ["What's in the fridge that should go first?", "Can you make Tuesday vegetarian?", "Add a quick lunch for Wednesday.", "How much is that for the week?", "Swap the fish for something cheaper.", "Put it all in a shopping list."];
@@ -118,7 +119,7 @@ const engine = strip ? await startFakeEngine({ home, world: "strip", noCards: tr
   ? await startFakeEngine({ home, world: "readme", signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid,
     // Maple reads the grocery list. The spoken status includes the file name.
     running: { maple: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/sam/Documents/Groceries.xlsx" }) } } })
-  : await startFakeEngine({ home, ...watchExample, ...starts, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), computerWhileFile: join(resolve(out), COMPUTER_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), ...(japanese || wordsJa || ["update-words-ja", "browser-settings-ja", "told-lines-ja"].includes(process.env.MOSS_RENDER_SCENES ?? "") ? { language: "ja" } : {}), ...(toldLines ? { unread: ["juniper"], librarySpace: { on: "Studio", bytes: 1_240_000_000, files: 412, waiting: [{ computer: "Laptop", files: 2, bytes: 48_000_000 }] } } : {}), noCards: toldLines || !!watchExample || !!starts || japanese || basic || visual || neutral || screens || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), ...(screens ? { screenPicture: readFileSync(join(import.meta.dir, "../../../services/site/public/pictures/moss-code-canvas-dark.png")) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("connector") ? { connector: { ...connectorAnswer({ set: true }), plugins: [...connectorAnswer({ set: true }).plugins, ...connectorAnswer({ pluginId: "mcp-billing", title: "Billing", server: "billing", unmarked: true }).plugins] } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
+  : await startFakeEngine({ home, ...watchExample, ...starts, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), computerWhileFile: join(resolve(out), COMPUTER_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), ...(japanese || wordsJa || ["update-words-ja", "browser-settings-ja", "told-lines-ja", "warnings-ja", "local-files-ja"].includes(process.env.MOSS_RENDER_SCENES ?? "") ? { language: "ja" } : {}), ...(toldLines ? { unread: ["juniper"], librarySpace: { on: "Studio", bytes: 1_240_000_000, files: 412, waiting: [{ computer: "Laptop", files: 2, bytes: 48_000_000 }] } } : {}), noCards: toldLines || !!watchExample || !!starts || japanese || basic || visual || neutral || screens || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), ...(screens ? { screenPicture: readFileSync(join(import.meta.dir, "../../../services/site/public/pictures/moss-code-canvas-dark.png")) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("connector") ? { connector: { ...connectorAnswer({ set: true }), plugins: [...connectorAnswer({ set: true }).plugins, ...connectorAnswer({ pluginId: "mcp-billing", title: "Billing", server: "billing", unmarked: true }).plugins] } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
   ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("warnings") ? { notices: ([
     ["waiting_for_internet", "No internet", "What you write is sent when the connection is back.", 60000],
     ["waiting_for_allowance", "MOSS Cloud is used up for today", "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings.", 200000],
@@ -205,6 +206,12 @@ const cardSetWatch = setInterval(() => {
       engine.say("juniper", { type: "note", from: { kind: "core" }, label: "Paused by itself", text: "95 % of your Claude plan is used, so your bots start nothing on their own until it is new (18:00). They answer you as always." });
       warn("waiting_for_allowance", usedUpText({ name: "MOSS Cloud", now: Date.now(), until: Math.ceil(Date.now() / 86_400_000) * 86_400_000, local: true }));
       warn("waiting_for_internet", WAITING_TEXT);
+    }
+    const failed = (Object.keys(LOCAL_FAILURES) as LocalFailure[]).find((why) => set === `fails-${why}`);
+    if (failed !== undefined) {
+      engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", clientMessageId: `fails-${failed}` });
+      engine.say("juniper", { type: "agent_error", code: "bad_request", message: failureWords("bad_request", LOCAL_FAILURES[failed], "local") });
+      engine.say("juniper", { type: "turn_completed", stopReason: "error" });
     }
     if (set === "offline" && !offlineSaid) {
       offlineSaid = true;

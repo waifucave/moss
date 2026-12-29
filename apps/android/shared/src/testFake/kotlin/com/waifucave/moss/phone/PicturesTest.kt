@@ -431,6 +431,7 @@ val PICTURES = listOf(
     moss("48-colours-text", FakeLaunch.of(Screen.conversation, scenario = Scenario.cardColours, scrollTo = "x2")),
     moss("40-approvals", FakeLaunch.of(Screen.conversation, scenario = Scenario.approvals)),
     moss("warnings", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings)),
+    moss("warnings-ja", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings)),
     moss("warnings-bell", FakeLaunch.of(Screen.notices, scenario = Scenario.warnings), waitFor = "Notifications"),
     moss("warnings-bell-open", FakeLaunch.of(Screen.notices, scenario = Scenario.warnings), waitFor = "Notifications", press = "notice-nw2"),
     moss("warnings-top", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings, scrollTop = true)),
