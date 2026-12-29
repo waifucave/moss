@@ -5,7 +5,7 @@ import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
 import jaTable from "../../../packages/plugin-sdk/src/ui/locales/ja.json" with { type: "json" };
 import { exporters } from "../client/run-glue";
 import { beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, readdirSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { MossDesktop, READ_PART, WHOLE_READ, WRITE_ONE } from "../client/editor-files";
 import { assetName, bytes, channelFor, fakeFiles, startHost, text, type FakeFiles, type Hub } from "./fakes";
@@ -389,7 +389,7 @@ describe("recent projects, autosave and recovery", () => {
       const [m] = await desktop.recovery();
       expect(text((await desktop.readAutosave("p5", m!.time))[0]![1])).toBe("newest");
       if (process.platform !== "win32" && process.getuid?.() !== 0) expect(kept()).toHaveLength(6);
-    } finally { chmodSync(first, 0o700); }
+    } finally { if (existsSync(first)) chmodSync(first, 0o700); }
     await desktop.autosave("p5", "Hana", null, [["mochi-project.json", bytes("next")]]);
     expect(kept()).toHaveLength(5);
   });
