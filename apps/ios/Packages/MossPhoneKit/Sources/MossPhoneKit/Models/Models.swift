@@ -28,8 +28,11 @@ public struct Bot: Identifiable, Codable, Hashable, Sendable {
     public var state: BotState?
     public var computer: String?
     public var mainSession: String
+    /// The still picture of its character (`data:image/…;base64,…`), where it has one.
+    public var portrait: String?
     public init(id: String, name: String, model: String? = nil, effort: String? = nil, face: BotFaceSpec? = nil,
-                state: BotState? = nil, computer: String? = nil, mainSession: String) {
+                state: BotState? = nil, computer: String? = nil, mainSession: String, portrait: String? = nil) {
+        self.portrait = portrait
         self.id = id; self.name = name; self.model = model; self.effort = effort; self.face = face
         self.state = state; self.computer = computer; self.mainSession = mainSession
     }

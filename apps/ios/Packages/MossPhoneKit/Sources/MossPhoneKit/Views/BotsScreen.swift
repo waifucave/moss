@@ -108,7 +108,7 @@ struct BotSearch: View {
                 ForEach(bots) { row in
                     Button { pick(row.bot, nil) } label: {
                         HStack {
-                            BotFaceView(name: row.bot.name, face: row.bot.face, mood: (row.bot.state ?? .idle).faceMood, size: 32)
+                            BotPicture(bot: row.bot, mood: (row.bot.state ?? .idle).faceMood, size: 32)
                             Text(row.bot.name).fadesWhenLong(wrapLines: 1)
                             if top == row.id { Spacer(minLength: 8); ReturnSign() }
                         }.frame(minHeight: 44)
@@ -344,7 +344,7 @@ private struct SaidRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            BotFaceView(name: hit.bot.name, face: hit.bot.face, mood: .idle, size: 32)
+            BotPicture(bot: hit.bot, size: 32)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(hit.message.role == .user ? phoneText("You to {0}", hit.bot.name) : hit.bot.name).fontWeight(.semibold).fadesWhenLong(wrapLines: 1)

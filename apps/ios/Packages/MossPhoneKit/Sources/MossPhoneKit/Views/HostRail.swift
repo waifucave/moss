@@ -209,17 +209,16 @@ struct HostRail: View {
         return Button { if held == nil, menu == nil, CACurrentMediaTime() - letGo > 0.3 { onPick(row.bot) } } label: {
             // The list itself keeps only the rows near the screen. A face is not asked whether it is in view: the first rows are
             // told they are not while the list settles under its bar, and nothing tells them otherwise until it is scrolled.
-            BotFaceView(name: row.bot.name, face: row.bot.face, mood: key.mood, size: 40, inPanel: true)
-                .prepared(portraits[key])
+            BotPicture(bot: row.bot, mood: key.mood, size: 40, inPanel: true, pose: portraits[key], posed: true)
                 .frame(width: 56, height: 56)
                 .modifier(GrowsUnderPointer())
                 .overlay {
                     if waiting {
                         Circle().fill(Theme.waiting).frame(width: 11, height: 11).overlay(Circle().stroke(Theme.drawer, lineWidth: 2))
-                            .offset(Self.dot(on: row.bot.face?.shape, top: true))
+                            .offset(Self.dot(on: row.bot.portrait != nil ? "ball" : row.bot.face?.shape, top: true))
                     }
                 }
-                .overlay { if row.unread { UnreadDot(size: 10).offset(Self.dot(on: row.bot.face?.shape, top: false)) } }
+                .overlay { if row.unread { UnreadDot(size: 10).offset(Self.dot(on: row.bot.portrait != nil ? "ball" : row.bot.face?.shape, top: false)) } }
                 // In the hand it is drawn over the list. Lifted, it still stands under itself, so it never blinks; once it moves, its
                 // place stays open.
                 .opacity(held?.id == row.id && held?.moved == true ? 0 : 1)
@@ -345,8 +344,7 @@ struct HostRail: View {
     @ViewBuilder private var inHand: some View {
         if let held, let row = model.rows.first(where: { $0.id == held.id }) {
             let waiting = needsAttention(row), key = portrait(row, waiting: waiting)
-            BotFaceView(name: row.bot.name, face: row.bot.face, mood: key.mood, size: 40, inPanel: true)
-                .prepared(LivingFaces.shared.pose(.init(look: BotFaceView.look(name: row.bot.name, face: row.bot.face), dark: scheme == .dark), size: 40) ?? portraits[key])
+            BotPicture(bot: row.bot, mood: key.mood, size: 40, inPanel: true, pose: LivingFaces.shared.pose(.init(look: BotFaceView.look(name: row.bot.name, face: row.bot.face), dark: scheme == .dark), size: 40) ?? portraits[key], posed: true)
                 .frame(width: 56, height: 56)
                 .scaleEffect(held.settles == nil ? 1.16 : 1)
                 .shadow(color: .black.opacity(held.settles == nil ? 0.18 : 0), radius: 10, y: 4)

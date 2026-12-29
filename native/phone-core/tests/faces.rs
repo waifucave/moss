@@ -148,3 +148,27 @@ fn face_seed_passes_through_and_survives_state_changes() {
     let zero = engine::bot(&record(Some(json!({ "seed": 0 })))).unwrap();
     assert_eq!(zero.face.as_ref().and_then(|f| f.seed), Some(0));
 }
+
+#[test]
+fn a_characters_picture_comes_with_the_record_and_goes_with_it() {
+    let picture = "data:image/webp;base64,UklGRg==";
+    let with = |p: Value| {
+        let mut r = record(Some(json!({ "shape": "cup", "color": "coral" })));
+        r["portrait"] = p;
+        r
+    };
+    let mut f = Faces::default();
+    assert!(f.record(&with(json!(picture))).is_none(), "nothing to pass on before the bot is shown");
+    assert_eq!(f.view(engine::bot(&view("idle")).unwrap()).portrait.as_deref(), Some(picture));
+    // The bot's own changes keep it, and so does the same record again.
+    assert!(f.record(&with(json!(picture))).is_none());
+    assert_eq!(f.view(engine::bot(&view("thinking")).unwrap()).portrait.as_deref(), Some(picture));
+    // The person takes the character away: the bot has its face again.
+    let without = f.record(&record(Some(json!({ "shape": "cup", "color": "coral" })))).expect("passed on");
+    assert_eq!((without.portrait, without.face), (None, Some(coral_cup())));
+    assert_eq!(f.view(engine::bot(&view("idle")).unwrap()).portrait, None);
+    // An address, another kind of file or a large one is no picture.
+    for p in [json!("https://example.com/her.png"), json!("data:image/svg+xml;base64,PHN2Zz4="), json!("data:text/html;base64,PGI+"), json!(format!("data:image/png;base64,{}", "A".repeat(30_000))), json!(5)] {
+        assert!(f.record(&with(p)).is_none());
+    }
+}

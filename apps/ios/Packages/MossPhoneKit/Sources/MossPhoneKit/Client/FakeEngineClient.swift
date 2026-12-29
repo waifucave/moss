@@ -261,6 +261,13 @@ public actor FakeEngineClient: EngineClient {
     private var hostPagesOffered = true
     public private(set) var hostCalls: [(method: String, params: String)] = []
     public private(set) var typedValuesTaken = 0
+    /// The character one bot has, and whose it is; nil: this environment is from before characters.
+    private var character: SampleCharacter?
+    private var characterOf = ""
+    func setCharacter(_ c: SampleCharacter?, of bot: String, portrait: String?) {
+        character = c; characterOf = bot
+        if let i = botList.firstIndex(where: { $0.id == bot }) { botList[i].portrait = portrait }
+    }
     /// When set, the next call that can fail throws it, once.
     public private(set) var failNext: Failure?
     public func setFail(_ f: Failure?) { failNext = f }
@@ -300,6 +307,11 @@ public actor FakeEngineClient: EngineClient {
         #if DEBUG
         // For pictures: what the engine has to say, beside whatever the scenario holds.
         if ProcessInfo.processInfo.arguments.contains("-withNotices") { noticeList = SampleData.notices }
+        // A bot with a character, in the chat the run opens.
+        if let c = SampleCharacter.fromProcess() {
+            character = c; characterOf = "alpha"
+            botList[0].portrait = SampleCharacter.portraitOfProcess() ?? MainActor.assumeIsolated { SampleCharacter.portrait }
+        }
         // And a coding session (c3) that wrote to other agents.
         if ProcessInfo.processInfo.arguments.contains("-sentMessages") { conversations["c3"] = SampleData.sentMessages }
         #endif
@@ -2630,6 +2642,13 @@ public actor FakeEngineClient: EngineClient {
             hostCalls.append((request.method, request.params))
             commandsRun.append(name)
             return try request.answer(name == "review.diff" ? #"{"result":{"text":"Reviewed"}}"# : #"{"result":null}"#, visible: { $0 })
+        }
+        if ["bot.figure", "bot.figureRead"].contains(request.method) {
+            hostCalls.append((request.method, request.params))
+            // An environment from before characters knows neither call.
+            guard let character else { throw HostSettingsNotOffered() }
+            guard let bot = PageRules.json(request.params)?["bot"] as? String, characterOf == bot else { return try request.answer("{}", visible: { $0 }) }
+            return try request.answer(character.answer(request.method, request.params) ?? "{}", visible: { $0 })
         }
         if olderSettings || !hostPagesOffered { throw HostSettingsNotOffered() }
         hostCalls.append((request.method, request.params))

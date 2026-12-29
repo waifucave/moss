@@ -131,7 +131,7 @@ enum Records {
             }
         }
         let face = b.face.map { BotFaceSpec(shape: $0.shape, color: $0.color, eyes: $0.eyes, temper: $0.temper, seed: $0.seed, material: $0.material) }
-        return MossPhoneKit.Bot(id: b.id, name: b.name, model: b.model, effort: b.effort, face: face, state: state, computer: b.computer, mainSession: b.mainSession)
+        return MossPhoneKit.Bot(id: b.id, name: b.name, model: b.model, effort: b.effort, face: face, state: state, computer: b.computer, mainSession: b.mainSession, portrait: b.portrait)
     }
     static func order(_ o: MossPhoneCore.BotOrder) -> MossPhoneKit.BotOrder { MossPhoneKit.BotOrder(pinned: o.pinned, others: o.others) }
     static func summary(_ s: MossPhoneCore.BotSummary) -> MossPhoneKit.BotSummary {

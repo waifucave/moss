@@ -1,0 +1,75 @@
+// The phones' page: the avatar plugin's own part and a renderer, moved by what the app says, with nothing asked of an engine.
+import { act, cleanup } from "@testing-library/react";
+import { afterEach, describe, expect, test } from "bun:test";
+import type { EntryProps } from "@waifucave/moss-plugin-sdk";
+import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { useEffect } from "react";
+import { FigurePage, type Heard } from "../phone/figure";
+import { RENDERERS } from "../phone/engine";
+
+afterEach(() => { cleanup(); document.body.replaceChildren(); document.documentElement.removeAttribute("data-moss-paused"); });
+const settle = () => act(async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 5)); });
+
+/** Draws nothing: keeps what it is handed, and says its model's names as a renderer does once the model stands. */
+function page(o: { fails?: true } = {}) {
+  const seen: { props: Record<string, unknown>[]; cues: unknown[]; speech: unknown[] } = { props: [], cues: [], speech: [] }, said: Heard[] = [];
+  function Fake({ props }: EntryProps<{ mount?: string }>) {
+    const api = usePluginApi(), mount = (props as { mount?: string }).mount;
+    seen.props.push(props as Record<string, unknown>);
+    useEffect(() => {
+      const off = api.points.onMessage("moss.character.renderer", (m) => {
+        const v = m.value as { mount?: string; cue?: unknown; ask?: string };
+        if (v.mount !== mount) return;
+        if (v.cue !== undefined) seen.cues.push(v.cue);
+      });
+      const voice = api.points.onMessage("moss.voice.speech", (m) => { seen.speech.push(m.value); });
+      if (o.fails !== true) setTimeout(() => void api.points.send("moss.character.renderer", { mount, names: { expressions: ["neutral", "focused", "happy"], motions: [], outfits: [] } }), 1);
+      return () => { off(); voice(); };
+    }, [api, mount]);
+    return null;
+  }
+  const at = document.body.appendChild(document.createElement("div"));
+  const p = new FigurePage(at, Object.fromEntries(RENDERERS.map((r) => [r.plugin, { [r.component]: Fake }])) as never, (m) => said.push(m));
+  const tell = async (m: unknown) => { await act(async () => { p.hear(JSON.stringify(m)); }); await settle(); };
+  return { tell, seen, said };
+}
+const START = { type: "start", bot: "juniper", name: "Fox", src: "/c/fox.model3.json", about: { format: "live2d" }, language: "ja", mood: "idle" };
+
+describe("the phones' page", () => {
+  test("draws the character it is told of and says that it stands", async () => {
+    const p = page();
+    await p.tell(START);
+    expect(p.seen.props.at(-1)).toMatchObject({ src: "/c/fox.model3.json", format: "live2d", bot: "juniper" });
+    expect(p.said).toEqual([{ type: "stands", stands: true }]);
+  });
+  test("does what the bot does: the mood of its face plays the expression the model has for it", async () => {
+    const p = page();
+    await p.tell(START);
+    await p.tell({ type: "mood", mood: "working" });
+    expect(p.seen.cues).toContainEqual({ type: "expression", name: "focused" });
+    await p.tell({ type: "mood", mood: "done" });
+    expect(p.seen.cues).toContainEqual({ type: "expression", name: "happy" });
+  });
+  test("hears the voice's loudness as that bot's", async () => {
+    const p = page(), frames = [{ t: 1, rms: 0.4, centroid: 900 }];
+    await p.tell(START);
+    await p.tell({ type: "speech", frames });
+    await p.tell({ type: "speech", cut: true });
+    expect(p.seen.speech).toEqual([{ bot: "juniper", frames }, { bot: "juniper", frames: [], cut: true }]);
+  });
+  test("stops where nobody sees her, and goes on after", async () => {
+    const p = page();
+    await p.tell({ ...START, paused: true });
+    expect(document.documentElement.hasAttribute("data-moss-paused")).toBe(true);
+    await p.tell({ type: "paused", paused: false });
+    expect(document.documentElement.hasAttribute("data-moss-paused")).toBe(false);
+  });
+  test("never says that one stands whose model can't be drawn, or whose format has no renderer here", async () => {
+    const p = page({ fails: true });
+    await p.tell(START);
+    expect(p.said).toEqual([]);
+    const q = page();
+    await q.tell({ ...START, about: { format: "spine" } });
+    expect(q.said).toEqual([{ type: "stands", stands: false }]);
+  });
+});

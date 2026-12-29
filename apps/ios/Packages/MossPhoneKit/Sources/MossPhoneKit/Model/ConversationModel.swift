@@ -251,6 +251,9 @@ public final class ConversationModel {
 
     /// What the library says of the files in this conversation.
     @ObservationIgnored public let keptFiles: KeptFiles
+    /// The bot's character for the top of its chat.
+    func character(of bot: Bot) -> BotFigureModel { BotFigureModel(bot: bot, client: client) }
+
     public init(source: Source, client: EngineClient, makeID: @escaping () -> String = { UUID().uuidString }, autoSend: String? = nil, hostID: String = "default", draftStore: HostDraftStore? = nil) {
         self.autoSend = autoSend
         self.source = source; self.client = client; self.makeID = makeID

@@ -391,7 +391,7 @@ struct SideAgents: View {
         let shown = all ? group.agents : Array(group.agents.enumerated().filter { $0.offset < first || $0.element.stillGoing }.map(\.element))
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                BotFaceView(name: group.bot.name, face: group.bot.face, mood: (group.bot.state ?? .idle).faceMood, size: 28)
+                BotPicture(bot: group.bot, mood: (group.bot.state ?? .idle).faceMood, size: 28)
                 Text(group.bot.name).font(.body.weight(.semibold)).lineLimit(1)
             }
             .padding(.horizontal, 4).padding(.bottom, 10)
