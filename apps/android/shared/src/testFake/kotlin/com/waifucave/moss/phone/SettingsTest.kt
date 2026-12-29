@@ -342,11 +342,10 @@ class SettingsTypedChoiceUiTest {
         val entry = model.entry("keys.defaultModel")!!
         compose.onNodeWithTag("settings-tab-${model.tabs.first { t -> t.entries.any { it.id == entry.id } }.id}").performScrollTo().performClick()
         compose.onNodeWithTag("settings-choices-${entry.id}").performScrollTo().performClick()
+        val without = try { compose.waitUntil(5_000) { model.choices(entry).isNotEmpty() }; "came" } catch (e: androidx.compose.ui.test.ComposeTimeoutException) { "timed out" }
+        System.err.println("STATE " + name + " without idling: " + without + " calls=" + client.settingsChoicesCalls)
         compose.waitForIdle()
-        val screen = compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().flatMap { nodes(it) }.joinToString("\n")
-        System.err.println("STATE " + name + " calls=" + client.settingsChoicesCalls + " choices=" + model.choices(entry).size + " err=" + model.choicesError(entry) + " loading=" + model.isLoadingChoices(entry))
-        System.err.println(screen)
-        if (client.settingsChoicesCalls.isEmpty()) compose.onNodeWithTag("settings-choices-${entry.id}").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        System.err.println("STATE " + name + " after idling: calls=" + client.settingsChoicesCalls + " choices=" + model.choices(entry).size)
         compose.waitUntil(10_000) { model.choices(entry).isNotEmpty() }
         compose.onNodeWithText("Search").performTextInput("gpt")
         compose.waitForIdle()
