@@ -46,7 +46,17 @@ data class PhoneRoutine(val id: String, val bot: String, val name: String, val s
     /** The type of the trigger that starts it, where that alone does. */
     val trigger: String? = null,
     /** The environment that has it. */
-    val computer: String? = null) {
+    val computer: String? = null,
+    /** Who made it, as far as that is known (`itself`: its bot on its own time, or in its `conversation` while the person talked), and when. */
+    val madeBy: String? = null, val madeAt: Long? = null) {
+    val madeWords: String? get() {
+        val day = madeAt?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(java.time.format.DateTimeFormatter.ofPattern(if (com.waifucave.moss.phone.ui.PhoneWords.language == "ja") "M月d日" else "MMM d", com.waifucave.moss.phone.ui.PhoneWords.locale)) }
+        return when {
+            madeBy == "itself" -> if (day == null) com.waifucave.moss.phone.ui.phoneText("Made on its own") else com.waifucave.moss.phone.ui.phoneText("Made on its own, {0}", day)
+            madeBy == "conversation" && day != null -> com.waifucave.moss.phone.ui.phoneText("Made while you talked, {0}", day)
+            else -> null
+        }
+    }
     /** What starts it, in words where it is a schedule of a plain form ("Weekdays at 9:00"), else as the engine says it. */
     val whens: List<String> get() = schedules.map { if (it == schedule) RoutineSchedule.of(it).words() else it }
     /** Its only time passed without a run: [pausedWhy] says why. Nobody paused it, and it has nothing to resume. */

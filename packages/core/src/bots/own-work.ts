@@ -34,7 +34,7 @@ const NEW_MS = DAY;
 /** A bot's switch "Sets routines by itself": on unless its record says no (the field is from when it was "Starts things by itself", and that no still holds). */
 export const setsOwnRoutines = (record: Pick<BotRecordView, "ownWork"> | undefined): boolean => record?.ownWork !== false;
 /** Why the routines it made by itself stand paused then, as the lists of routines show it. */
-export const OWN_OFF = (): string => (new Intl.DateTimeFormat().resolvedOptions().locale.startsWith("ja") ? "このボットの「自分でルーチンを設定する」がオフです" : "\"Sets routines by itself\" is off for this bot");
+export const OWN_OFF = (): string => (new Intl.DateTimeFormat().resolvedOptions().locale.startsWith("ja") ? "ボットが自分で作ったルーチンです。「自分でルーチンを設定する」がオフのため一時停止しています" : "Its bot made it on its own time, and \"Sets routines by itself\" is off");
 /** The routine name of a beginning, in the log and in the usage; and of the looks a bot had of its own until 2026-12-29, which its log still holds. */
 export const OWN_BEGIN = "own:begin", OWN_LOOK = "own:look";
 export const isOwnWork = (routine: string | undefined): boolean => routine === OWN_LOOK || routine === OWN_BEGIN;
@@ -100,11 +100,15 @@ export class OwnWork {
   /** How often one that is to begin has asked for a model since a key last changed. */
   readonly #asked = new Map<string, number>();
 
+  /** Bots whose state an earlier version wrote, where the switch held the beginning back too: a no from then still does. */
+  readonly #before: Set<string>;
+
   constructor(d: OwnWorkDeps) {
     this.#d = d;
     const saved = readJson(this.#file()) as Partial<State> | undefined;
     // (What an earlier version kept there of a bot's looks goes with the next change.)
     this.#state = { bots: Object.fromEntries(Object.entries(saved?.bots ?? {}).map(([id, k]) => [id, { ...(k?.begun === true ? { begun: true as const } : {}), ...(typeof k?.owed === "number" ? { owed: k.owed } : {}) }])), told: { ...(saved?.told ?? {}) } };
+    this.#before = new Set(Object.entries(saved?.bots ?? {}).flatMap(([id, k]) => (Array.isArray((k as { looks?: unknown }).looks) ? [id] : [])));
   }
 
   /** The bots are open: whoever is still to begin does. */
@@ -122,6 +126,7 @@ export class OwnWork {
   bot(id: string): void {
     if (!this.#started || this.#known.has(id) || this.#record(id) === undefined) return;
     this.#known.add(id);
+    this.#earlierNo(id);
     this.#settleBeginning(id);
     this.#keepOwed(id);
   }
@@ -154,6 +159,7 @@ export class OwnWork {
   /** An empty conversation opened. `began`: it begins by itself, so nothing is to be said for it; `owed`: its greeting stands until a model can be reached;
    *  `no`: its greeting stands, and that is all. */
   async opened(id: string): Promise<"began" | "owed" | "no"> {
+    this.#earlierNo(id);
     const record = this.#record(id);
     if (record === undefined || this.#d.clock.now() - record.createdAt > NEW_MS || this.#state.bots[id]?.begun === true) return "no";
     const main = this.#main(id);
@@ -167,6 +173,14 @@ export class OwnWork {
     }
     await this.#begin(id);
     return "began";
+  }
+
+  /** The switch was off for it before the update, when that held its beginning back too: it has none to come. */
+  #earlierNo(id: string): void {
+    const record = this.#record(id);
+    if (record === undefined || !this.#before.delete(id)) return;
+    if (record.ownWork === false) this.#state.bots[id] = { begun: true };
+    this.#save();
   }
 
   /** Its beginning is still to come, and nobody has written in its conversation: nothing is there but its greeting, and tries of it that failed. */

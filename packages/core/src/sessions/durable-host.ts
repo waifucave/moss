@@ -97,6 +97,8 @@ import { readJson, writeJsonAtomic } from "./atomic-file";
 import { type FlushError, MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } from "./event-log";
 import { ReplyBubbles } from "../bots/reply-bubbles";
 import { TurnTimes } from "../bots/turn-times";
+import { unaskedTurn } from "../bots/unasked";
+import { sentOffNow } from "../approvals/sent-off";
 import { MESSAGE_CHANGED_EVENT, MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT, messageIdOf, MessageLedger, messageOf, type BotMessage, type Party, type Untold } from "../bots/messages/ledger";
 import { endsAnswer, type LiveEvent } from "../sync/live-turns";
 import { CONTEXT_EVENT, keepContext } from "./context-kept";
@@ -1742,8 +1744,8 @@ export class DurableSessionHost implements SessionHost {
    *  `computer_offline`. */
   /** `opts.engine`: the engine's own delivery (an owed report or "not delivered" message, here or relayed from a paired
    *  computer's engine), whose id may carry `ENGINE_DELIVERY_PREFIX`; any other sender's may not. */
-  async deliver(id: string, input: DeliveredInput, opts: { engine?: boolean } = {}): Promise<Delivered> {
-    const known = this.#sessions.get(id);
+  async deliver(id: string, sent: DeliveredInput, opts: { engine?: boolean } = {}): Promise<Delivered> {
+    const input = this.#begunAlone(sent), known = this.#sessions.get(id);
     if (!known) throw new ContractError("not_found", `no session ${id}`);
     // Never the user's: their messages come only through `sendUser` (review S2).
     if (!DELIVERED_FROM.has((input as { from?: unknown }).from as string)) {
@@ -1832,6 +1834,18 @@ export class DurableSessionHost implements SessionHost {
   /** The bots whose conversation or side thread has delivered a message to the session (see `SessionMeta.wroteBy`). */
   botsThatWrote(id: string): readonly string[] {
     return [...(this.#sessions.get(id)?.meta.wroteBy ?? [])];
+  }
+
+  /** Whether the session's turn goes back to its bot alone (`bots/unasked.ts`). */
+  unasked(id: string): boolean { return unaskedTurn(this, id, sentOffNow(id)); }
+
+  /** A message of a session that runs here leaves with who began the turn it comes from (`bots/unasked.ts`). One that came over a link has it from there. */
+  #begunAlone(input: DeliveredInput): DeliveredInput {
+    const from = input.from === "bot" || input.from === "session" ? input.session : input.from === "agent" || input.from === "task-notification" ? input.agent : undefined;
+    const sender = from === undefined ? undefined : this.#sessions.get(from);
+    if (sender === undefined || this.#elsewhere(sender)) return input;
+    const { unasked: _u, ...rest } = input as DeliveredInput & { unasked?: true };
+    return (this.unasked(from!) ? { ...rest, unasked: true } : rest) as DeliveredInput;
   }
 
   /** Whether the person has written into the session themselves (their window, phone or command line), ever: no message of a bot, another session, a

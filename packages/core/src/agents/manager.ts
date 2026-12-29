@@ -382,6 +382,8 @@ export type AgentCameUp = { up: true } | { up: false; why: string; theirs: boole
 export interface StartedAgent { sessionId: string; transcript: string; /** A bot's start only. */ up?: Promise<AgentCameUp> }
 
 export interface AgentRequest {
+  /** Started from another environment, in a turn that goes back to its bot alone (`BeginAgent.unasked`). */
+  unasked?: true;
   caller: AgentCaller;
   /** A coding routine's run: the level it never works above (`CodeRoutineView.level`). */
   atMost?: Level;
@@ -1379,7 +1381,7 @@ export class AgentManager {
     const up = req.caller.kind === "bot" ? this.#cameUp(id) : undefined;
     try {
       // A coding session the user opens with no prompt waits for their first message; the agent starts with it.
-      if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt });
+      if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, ...(req.unasked === undefined ? {} : { unasked: req.unasked }) });
       else if (req.caller.kind === "project") await this.#o.host.deliver(id, { from: "session", session: req.caller.session, text: req.prompt });
       else if (req.caller.kind === "routine") await this.#o.host.deliver(id, { from: "routine", routine: req.caller.routine, name: req.caller.name, sideThread: id, text: req.prompt });
       else if (req.prompt.length > 0) await this.#o.host.sendUser(id, { text: req.prompt, device: req.caller.device, clientMessageId: req.caller.clientMessageId, sentAt: req.caller.sentAt ?? this.#o.clock.now() });
@@ -1405,7 +1407,7 @@ export class AgentManager {
    *  every session does. Undefined where that environment's MOSS is older: the agent is then this one's, run there (remote.ts). */
   async #startThere(req: AgentRequest, caller: Extract<AgentCaller, { kind: "bot" | "project" }>, project: { id: string; name: string } | undefined, computer: string): Promise<StartedAgent | undefined> {
     const id = await this.#agentThere?.(computer, {
-      backend: req.backend, root: req.root, session: caller.session, task: req.prompt,
+      backend: req.backend, root: req.root, session: caller.session, task: req.prompt, ...((this.#o.host as Partial<Pick<DurableSessionHost, "unasked">>).unasked?.(caller.session) === true ? { unasked: true as const } : {}),
       ...(caller.kind === "bot" ? { bot: caller.bot, ...(caller.level === undefined ? {} : { level: caller.level }) } : { project: { id: project!.id, name: project!.name } }),
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...(req.title === undefined ? {} : { title: req.title.slice(0, 120) }), ...(req.definition === undefined ? {} : { definition: req.definition }),
     });

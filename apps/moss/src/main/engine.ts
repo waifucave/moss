@@ -491,7 +491,7 @@ export function routineRowOf(x: RoutineView): RoutineRow {
     ...(x.pausedWhy !== undefined ? { pausedWhy: x.pausedWhy } : {}), ...(x.once === true ? { once: true as const } : {}),
     // (An environment whose MOSS is older says only whether it knows the conversation.)
     thread: x.thread === "main" || x.thread === "fork" ? x.thread : x.thread === undefined && x.chat === true ? "fork" : "new",
-    ...(x.zone !== undefined ? { zone: x.zone } : {}), ...(x.lately !== undefined ? { lately: x.lately } : {}),
+    ...(x.zone !== undefined ? { zone: x.zone } : {}), ...(x.lately !== undefined ? { lately: x.lately } : {}), ...(x.made !== undefined ? { made: x.made } : {}),
     ...(spec !== undefined ? { scheduleSpec: spec } : only !== undefined && only !== "webhook" ? { trigger: only } : {}),
     ...(x.nextRunAt !== undefined ? { nextRunAt: x.nextRunAt } : {}),
   };

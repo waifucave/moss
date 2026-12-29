@@ -285,6 +285,8 @@ describe("a run that knows the conversation", () => {
     const [made, changed] = w.results("Change row-one");
     expect([made!.startsWith("Created."), made!.includes(own), changed!.startsWith("Changed."), changed!.includes(own)]).toEqual([true, true, true, true]);
     expect(routines.get(id)!.triggers).toEqual([{ type: "schedule", summary: "every 2d" }]);
+    // The list says who made it and when, by the conversation as it stands.
+    expect(routines.get(id)!.made).toEqual({ by: "conversation", at: expect.any(Number) });
   }, 120_000);
 
   test("one that knows nothing of the conversation begins with its instructions and tools all the same, to the letter, also when the memory changed since, and with no word of what was said", async () => {
@@ -392,7 +394,7 @@ describe("a run that knows the conversation", () => {
   test("a bot whose switch \"Sets routines by itself\" is off is told so, from its next turn on, and is told to set them again once it is on", async () => {
     const w = await engine(), side = daemon!.mossParts.bots()!, bot = side.host.get(w.bot)!.bot!;
     // (A tool's changed words go at the conversation's end, so that what is cached before them stays: the newest ones hold.)
-    const told = async (): Promise<boolean[]> => { const b = await nextOf(w, "And now?"), words = JSON.stringify([b.tools, b.messages]), system = JSON.stringify(b.system); return [system.includes("So set routines yourself"), system.includes("turned off that you set routines by yourself"), words.lastIndexOf("Make them unasked too") > words.lastIndexOf("they turned off that you set routines by yourself")]; };
+    const told = async (): Promise<boolean[]> => { const b = await nextOf(w, "And now?"), words = JSON.stringify([b.tools, b.messages]), system = JSON.stringify(b.system); return [system.includes("So set routines yourself"), system.includes("turned off that you set routines on your own"), words.lastIndexOf("Make them unasked too") > words.lastIndexOf("they turned off that you set routines on your own")]; };
     expect(await told()).toEqual([true, false, true]);
     await side.bots.records!.edit(bot, { ownWork: false });
     expect(await told()).toEqual([false, true, false]);

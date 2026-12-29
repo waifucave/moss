@@ -1321,7 +1321,7 @@
 "It needs 3 GB of free space, and there is %@." = "It needs 3 GB of free space, and there is %1$@.";
 "It needs 3 GB of free space, and there is %lld." = "It needs 3 GB of free space, and there is %1$lld.";
 "It reached its spending limit and stopped. Send a message to go on." = "It reached its spending limit and stopped. Send a message to go on.";
-"It sets a routine without being asked, for what is worth watching or doing again. Off: those it made by itself wait, and it sets one only when you ask." = "It sets a routine without being asked, for what is worth watching or doing again. Off: those it made by itself wait, and it sets one only when you ask.";
+"It sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made on its own time, not while you talked, wait." = "It sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made on its own time, not while you talked, wait.";
 "It stopped after too many steps. Send a message to go on." = "It stopped after too many steps. Send a message to go on.";
 "It waits for a connection that isn't paid by the amount." = "It waits for a connection that isn't paid by the amount.";
 "It was allowed there." = "It was allowed there.";
@@ -1486,6 +1486,13 @@
 "Looks every" = "Looks every";
 "Low" = "Low";
 "Lozenge" = "Lozenge";
+"Made on its own" = "Made on its own";
+"Made on its own, %@" = "Made on its own, %1$@";
+"Made on its own, %lld" = "Made on its own, %1$lld";
+"Made on its own, {0}" = "Made on its own, {0}";
+"Made while you talked, %@" = "Made while you talked, %1$@";
+"Made while you talked, %lld" = "Made while you talked, %1$lld";
+"Made while you talked, {0}" = "Made while you talked, {0}";
 "MCP server" = "MCP server";
 "MOSS Code isn’t on this iPad" = "MOSS Code isn’t on this iPad";
 "MOSS Code isn’t on this phone" = "MOSS Code isn’t on this phone";

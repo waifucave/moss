@@ -223,6 +223,21 @@ describe("after its beginning", () => {
     await again.b.shutdown();
   });
 
+  test("one that was still to begin while its old switch was off doesn't begin after the update; one whose switch was on does, once a model can be reached", async () => {
+    for (const ownWork of [false, true]) {
+      const none = await world({ keys: () => false });
+      const { id } = await none.make();
+      await none.b.shutdown();
+      const kept = join(none.home, "transcripts", "own-work.json"), file = join(none.home, "bots", id, "bot.json");
+      writeFileSync(kept, JSON.stringify({ bots: { [id]: { owed: NOON, looks: [] } }, told: {} }));
+      writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), ownWork }));
+      const again = await world({ home: none.home, clock: none.clock });
+      await again.wait(2 * HOUR);
+      expect([ownWork, again.inputs(id).map((i) => i.own)]).toEqual([ownWork, ownWork ? ["begin"] : []]);
+      await again.b.shutdown();
+    }
+  });
+
   test("a plan that is nearly used up passes over the routines it made by itself, and the person is told once", async () => {
     const said: BotWarning[] = [];
     const w = await world({ plan: () => [{ source: "fireworks", plan: "pro", window: "5h", usedPercent: 93, resetsAt: NOON + 48 * HOUR }], account: { tell: (x) => { said.push(x); } } });

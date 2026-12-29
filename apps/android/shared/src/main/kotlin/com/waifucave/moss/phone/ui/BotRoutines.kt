@@ -154,6 +154,7 @@ private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, isOpen: Boolean, o
                 "duplicate" -> phoneText("A copy of another routine")
                 else -> phoneText(r.state.replaceFirstChar { it.uppercase() })
             })).filter { it.isNotEmpty() }.joinToString(" · "), style = MossType.footnote, color = c.quiet)
+            r.madeWords?.let { Text(it, color = c.quiet, style = MossType.footnote, modifier = Modifier.testTag("routine-made-${r.id}")) }
             if (r.runs != null && r.brought != null) Text(phoneText("{0} of {1} runs brought something", r.brought, r.runs), color = c.quiet, style = MossType.footnote, modifier = Modifier.testTag("routine-lately-${r.id}"))
             r.pausedWhy?.let { Text(it, color = c.quiet, style = MossType.footnote) }
             model.notes[r.id]?.let { Text(phoneText(it), color = c.quiet, style = MossType.footnote, modifier = Modifier.testTag("routine-note-${r.id}")) }

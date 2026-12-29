@@ -1,7 +1,7 @@
 // A notice's `approval` (a bot's command that waited for the person) goes to another computer only when its hello names
 // `LINK_FEATURE_APPROVAL_NOTE`: an older MOSS gets the notice without the field, and takes it. A failure's sentence for the person (`said`) likewise.
 import { describe, expect, test } from "bun:test";
-import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID, LINK_FEATURE_SUMMARY } from "@waifucave/moss-protocol";
+import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID, LINK_FEATURE_SUMMARY, LINK_FEATURE_UNASKED } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import type { DeliveredInput } from "../../contracts/session-host";
 import { inputForPeer, linkDeliverySender, mountSessionDelivery } from "../bot-relay";
@@ -51,6 +51,18 @@ describe("a notice's approval field and an older environment", () => {
     const { sender, sent } = peer([LINK_FEATURE_APPROVAL_NOTE]);
     await sender.deliver("Laptop", "b_alpha", { from: "task-notification", agent: "a_1", backend: "x", stopReason: "end_turn", text: "Done.", transcript: "t", tookMs: 5_000 }, { deliveryId: "r1" });
     expect(sent[0]!.params["input"]).toEqual({ from: "task-notification", agent: "a_1", backend: "x", stopReason: "end_turn", text: "Done.", transcript: "t" });
+  });
+
+  test("who began the turn a message comes from goes where it is taken; an older environment gets the message without it", async () => {
+    const report = { from: "task-notification", agent: "a_1", backend: "x", stopReason: "end_turn", text: "Done.", transcript: "t" } as const;
+    for (const plain of [{ from: "session", session: "c_1", text: "Hi." }, { from: "bot", bot: "luna", session: "b_luna", text: "Hi." }, { from: "agent", agent: "s_1", text: "Hi." }, report] as DeliveredInput[]) {
+      const input = { ...plain, unasked: true } as DeliveredInput, newer = peer([LINK_FEATURE_UNASKED]), older = peer([LINK_FEATURE_SUMMARY]);
+      await newer.sender.deliver("Laptop", "b_alpha", input, { deliveryId: "delivery-6" });
+      await older.sender.deliver("Laptop", "b_alpha", input, { deliveryId: "delivery-7" });
+      expect([newer.sent[0]!.params["input"], older.sent[0]!.params["input"]]).toMatchObject([{ unasked: true }, plain]);
+      expect(older.sent[0]!.params["input"]).not.toHaveProperty("unasked");
+      expect(DEVICES_METHODS.linkSessionDeliver.params.safeParse(newer.sent[0]!.params).error).toBeUndefined();
+    }
   });
 
   test("a message's one line for the person goes where it is taken; an older environment gets the message as it always did", async () => {

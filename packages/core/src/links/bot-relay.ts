@@ -34,7 +34,7 @@
 // * Every delivery carries the sender's id for it (`deliveryId`), the same on each try: the receiver's host takes it once.
 // * Computers are named by their tree name (`DeviceRecord.computer`), as lane D's main computer names them.
 import { windowWords } from "../mcp-apps/window-words";
-import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID, LINK_FEATURE_SUMMARY, reachRefusal, SESSIONS_METHODS, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
+import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID, LINK_FEATURE_SUMMARY, LINK_FEATURE_UNASKED, reachRefusal, SESSIONS_METHODS, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
 import { mainSessionIdFor, SESSION_ID_PREFIX } from "../sessions/ids";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { Link, LinkTransport } from "../contracts/link-transport";
@@ -191,7 +191,8 @@ function wireInput(input: DeliveredInput): DeliveredInput {
  *  (`LINK_FEATURE_SAID`): without it the receiver words the text (`worded`), or, older still, shows it. A session's message's `summary`
  *  (`LINK_FEATURE_SUMMARY`): without it the message arrives as it always did. A message between sessions goes with `depth: 0`: a MOSS from before
  *  2026-12-29 counts how many went without the person, and takes one that says nothing of it as the last it lets through. */
-export function inputForPeer(input: DeliveredInput, peerFeatures: readonly string[] | undefined): DeliveredInput {
+export function inputForPeer(whole: DeliveredInput, peerFeatures: readonly string[] | undefined): DeliveredInput {
+  const input = whole.from === "routine" || peerFeatures?.includes(LINK_FEATURE_UNASKED) === true ? whole : asked(whole);
   if (input.from === "notice" && input.approval !== undefined && peerFeatures?.includes(LINK_FEATURE_APPROVAL_NOTE) !== true) {
     const { approval: _a, ...rest } = input;
     return rest;
@@ -210,6 +211,12 @@ export function inputForPeer(input: DeliveredInput, peerFeatures: readonly strin
     return counted(rest);
   }
   return counted(input);
+}
+/** Without who began it (`LINK_FEATURE_UNASKED`): an older MOSS takes it as it always did. (A routine's own word for it is older.) */
+function asked(input: DeliveredInput): DeliveredInput {
+  if (!("unasked" in input)) return input;
+  const { unasked: _u, ...rest } = input as DeliveredInput & { unasked?: true };
+  return rest as DeliveredInput;
 }
 const counted = (input: DeliveredInput): DeliveredInput => (input.from === "bot" || input.from === "agent" || input.from === "session" ? { ...input, depth: 0 } as unknown as DeliveredInput : input);
 /** And the count such a MOSS sends goes nowhere here. */

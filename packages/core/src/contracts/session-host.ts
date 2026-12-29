@@ -82,19 +82,20 @@ export type DeliveredInput = DeliveredBody & { deliveryId?: string };
 
 type DeliveredBody =
   /** `summary` (a bot's, an agent's and a session's): what it is about, in its sender's few words, for the person's screens alone. Over a link only to an
-   *  environment that takes it (`inputForPeer`). */
-  | { from: "bot"; bot: string; session: string; text: string; summary?: string }
-  | { from: "agent"; agent: string; text: string; summary?: string }
+   *  environment that takes it (`inputForPeer`). `unasked` (the same, and a report): the turn it was sent from goes back to a bot alone (`bots/unasked.ts`),
+   *  set by the engine as it leaves the sender. */
+  | { from: "bot"; bot: string; session: string; text: string; summary?: string; unasked?: true }
+  | { from: "agent"; agent: string; text: string; summary?: string; unasked?: true }
   /** The person's reaction to the bot's latest message, a few seconds after it (`DurableSessionHost.react`): their word in the chat, like a short message, so
    *  the turn it starts is theirs. `emoji: null`: taken back. `quoted`: how the message it is on begins, never
    *  the person's words. */
   | { from: "reaction"; message: string; piece?: string; emoji: string | null; quoted: string; at: number; device: string }
   /** Another session's `SendMessage` to a session the person started (spec revision 20, §9.5, lane CM), from any session, a
    *  bot's too: the sending session is recorded (`session_message`); its turn is never the person's. */
-  | { from: "session"; session: string; text: string; summary?: string }
+  | { from: "session"; session: string; text: string; summary?: string; unasked?: true }
   | { from: "task-notification"; agent: string; backend: string; stopReason: AgentStopReason; text: string; transcript: string; usage?: { inputTokens: number; outputTokens: number };
       /** How long the turn it reports took. Kept here: it never goes over a link, where an older receiver refuses what it doesn't know. */ tookMs?: number;
-      /** The person's sentence for a report of a failed turn, drawn in place of `text`. Over a link only to an environment that takes it (`inputForPeer`). */ said?: string }
+      /** The person's sentence for a report of a failed turn, drawn in place of `text`. Over a link only to an environment that takes it (`inputForPeer`). */ said?: string; unasked?: true }
   /** `failed`, on a result posted to the bot's conversation: the run didn't finish well (an error, a timeout, a
    *  refusal, stopped or cut off). `notify`, on a result given to the bot's conversation as a notification the person
    *  does not see: it starts (or folds into) a turn like any other message, and the bot writes it up in its own words;

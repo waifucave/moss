@@ -218,7 +218,7 @@ class FakeEngineClient(
             trait("material", "flat", "glow", "clay", "glass", "fold"),
             SettingsEntry("bot:alpha.model", "bot:alpha", "Alpha: model", apps = listOf("moss"), kind = "state",
                 value = SettingValue.Text("Default"), belongs = SettingBelongs.Bot("alpha")),
-            SettingsEntry("bot:alpha.ownWork", "bot:alpha", "Alpha: sets routines by itself", "It sets a routine without being asked, for what is worth watching or doing again. Off: those it made by itself wait, and it sets one only when you ask.",
+            SettingsEntry("bot:alpha.ownWork", "bot:alpha", "Alpha: sets routines by itself", "It sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made on its own time, not while you talked, wait.",
                 apps = listOf("moss"), kind = "toggle", value = SettingValue.Bool(true), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
             SettingsEntry("bot:alpha.lan", "bot:alpha", "Alpha: local network", "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.",
                 apps = listOf("moss"), kind = "toggle", value = SettingValue.Bool(false), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),

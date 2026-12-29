@@ -278,7 +278,7 @@ export const OPEN_LINE = "- You work here as the user does: your shell commands 
  *  should just set more routines himself"). When, how many and how they are kept is `CreateRoutine`'s own to say. */
 export const ROUTINES_LINE = "- MOSS doesn't wake you by a clock of its own: beside messages and what you started, only your routines do. So set routines yourself, without being asked, for what is worth watching or doing again, and say so in half a sentence. Delete those that have no use any more.";
 /** The same while its switch "Sets routines by itself" is off. */
-export const ROUTINES_ASKED_LINE = "- MOSS doesn't wake you by a clock of its own: beside messages and what you started, only your routines do. The person turned off that you set routines by yourself, so make one only when they ask for it. Those you made by yourself wait until they turn it on again.";
+export const ROUTINES_ASKED_LINE = "- MOSS doesn't wake you by a clock of its own: beside messages and what you started, only your routines do. The person turned off that you set routines on your own: in every turn, also while you talk with them, set one only when they ask for it. Those you made on your own time wait until they turn it on again or ask for one of them.";
 
 /** Said where the bot can give a task to a copy of itself (`bots/fork-tool.ts`): when it is right, and when not (the owner, 2026-12-26). */
 export const FORK_LINE = "- A large one-time piece of work whose steps this conversation doesn't need goes to a copy of yourself with Fork; coding work goes to an agent.";

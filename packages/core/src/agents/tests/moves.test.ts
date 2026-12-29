@@ -27,6 +27,7 @@ import type { MethodHandler } from "../../rpc/handler";
 import { Handed, HandOver } from "../hand-over";
 import { markMoving, readAgentRecord, writeAgentRecord } from "../records";
 import { SentFiles } from "../sent-files";
+import { startRefusal, STARTS_IN_A_ROW, startsBehind } from "../start-chain";
 import { sessionMetaPath } from "../../sessions/ids";
 import { peerSessionMethods, sessionsMethods, stagePictureHere } from "../../bots/rpc";
 import { sessionsCall } from "../bridge/sessions";
@@ -891,6 +892,36 @@ describe("a session on another environment", () => {
       expect(inputs(w.host, id)).toHaveLength(3);
     });
   }
+
+  test("a chain of starts that goes back and forth between two environments is counted on both: eight in a row, and more once the person wrote into it", async () => {
+    const lines = Array.from({ length: 12 }, () => [{ say: "Ready." }]);
+    const shelf: { w?: W } = {}, side = (id: string) => (shelf.w!.host.get(id)?.computer === "Laptop" ? "Laptop" : "Studio");
+    const w = shelf.w = world({ a: lines, b: lines }, {
+      forward: async (view, input, o) => { const to = view.computer === "Laptop" ? shelf.w!.there.host : shelf.w!.host; return to.deliver(view.id, { ...input, ...(o.deliveryId === undefined ? {} : { deliveryId: o.deliveryId }) } as never); },
+      sessionCalls: async () => ({ sessions: [] }), panel: { show: () => {}, treePath: () => undefined },
+      sessionStart: ({ title: _t, ...p }, by) => (side(by.session) === "Laptop" ? shelf.w!.there : shelf.w!).starts["agent.start"]!(p, { caller: { kind: "user", client: "app" }, by, named: {} }) as Promise<{ session: string }>,
+      pluginTools: { watch: () => () => {}, tools: async () => [], call: async () => ({ content: [], isError: true }), judge: async () => ({ allowed: true }) } as never,
+    });
+    const hostOf = (id: string) => (side(id) === "Laptop" ? w.there.host : w.host);
+    const begin = async (from: string, n: number): Promise<{ id?: string; text: string }> => {
+      const to = side(from) === "Laptop" ? "Studio" : "Laptop", at = side(from) === "Laptop" ? w.p.b : w.p.a;
+      await waitFor(() => at.host.get(from) !== undefined || undefined, "its own view");
+      const r = await at.manager.bridgeHandlers().call(from, { callId: `c_${n}`, tool: "Sessions", input: { do: "start", task: `Step ${n}.`, folder: `home/${to}/project1` } });
+      const text = (r.content[0] as { text: string }).text, id = /^Session (\S+) works on it now/.exec(text)?.[1];
+      if (id !== undefined) { await waitFor(() => (w.host.get(id) !== undefined && w.there.host.get(id) !== undefined) || undefined, "both to know it"); await idle(w, id, 1, hostOf(id)); }
+      return { ...(id === undefined ? {} : { id }), text };
+    };
+    const chain = [await session(w)];
+    for (let n = 1; n <= STARTS_IN_A_ROW; n++) { const { id, text } = await begin(chain.at(-1)!, n); expect([n, id === undefined ? text : "begun"]).toEqual([n, "begun"]); chain.push(id!); }
+    expect(chain.map(side)).toEqual(["Studio", "Laptop", "Studio", "Laptop", "Studio", "Laptop", "Studio", "Laptop", "Studio"]);
+    for (const id of chain) expect([id, startsBehind(hostOf(id), id)]).toEqual([id, chain.indexOf(id)]);
+    expect((await begin(chain.at(-1)!, 9)).text).toBe(startRefusal);
+    // The person writes into one in the middle, on Laptop: the chain counts from there, on Studio too.
+    await say(w, chain[5]!, "Go on.", w.there.host);
+    await idle(w, chain[5]!, 2, w.there.host);
+    await waitFor(() => startsBehind(w.host, chain.at(-1)!) === 3 || undefined, "Studio to know that the person wrote there");
+    expect((await begin(chain.at(-1)!, 10)).id).toBeDefined();
+  }, 120_000);
 
   /** A session, one its agent started, and what the first heard from it. (Each scripted agent begins the script anew: the one started never comes to its third turn.) */
   async function asked(there: number) {

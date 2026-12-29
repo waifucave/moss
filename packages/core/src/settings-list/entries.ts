@@ -767,7 +767,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     put({ id: `bot:${bot.id}.visualAnswers`, section, title: `${name}: visual answers`, help: "Links, photos, maps and sessions in its replies.", apps: MOSS, kind: "toggle", value: bot.visualAnswers !== false, belongs, rule: "open" }, async (value) => {
       await s.call("bot.edit", { id: bot.id, patch: { visualAnswers: value } });
     });
-    put({ id: `bot:${bot.id}.ownWork`, section, title: `${name}: sets routines by itself`, help: "It sets a routine without being asked, for what is worth watching or doing again. Off: those it made by itself wait, and it sets one only when you ask.", apps: MOSS, kind: "toggle", value: bot.ownWork !== false, belongs, rule: "open" }, async (value) => {
+    put({ id: `bot:${bot.id}.ownWork`, section, title: `${name}: sets routines by itself`, help: "It sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made on its own time, not while you talked, wait.", apps: MOSS, kind: "toggle", value: bot.ownWork !== false, belongs, rule: "open" }, async (value) => {
       await s.call("bot.edit", { id: bot.id, patch: { ownWork: value } });
     });
     if (bot.lan !== undefined) put({ id: `bot:${bot.id}.lan`, section, title: `${name}: local network`, help: "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.", apps: MOSS, kind: "toggle", value: bot.lan, belongs, rule: "open" }, async (value) => {

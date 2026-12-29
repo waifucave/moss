@@ -382,6 +382,8 @@ export interface RoutineRow {
   once?: true;
   /** Its runs of the last 30 days, and how many brought something. */
   lately?: { runs: number; brought: number };
+  /** Who made it, as far as that is known, and when. */
+  made?: { by: "itself" | "conversation"; at?: number };
   /** Its schedule trigger as written (`every 6h`, `0 8 * * 1-5`), for the edit form; none when it has no schedule. */
   scheduleSpec?: string;
   /** The type of the plugin's trigger that starts it, where that alone does. */

@@ -22,6 +22,7 @@ import type { PluginHost } from "../contracts/plugin-host";
 import { userSendMethods } from "../pill/rpc";
 import { cacheLifeMs, CacheTimedCompaction, type CompactionPolicy } from "../sessions/compaction";
 import { COPY_FULL, copyCostLine } from "../routines/copy-cost";
+import { RoutinesMade } from "../routines/made";
 import type { WhenSpec } from "../routines/once";
 import { DurableSessionHost, ENGINE_DELIVERY_PREFIX, NOT_DELIVERED_LABEL, notDeliveredText, type DurableSessionHostOptions } from "../sessions/durable-host";
 import { mainSessionIdFor } from "../sessions/ids";
@@ -31,8 +32,6 @@ import { botQuestions, type BotQuestions } from "./questions";
 import { BotGate } from "./gate";
 import { soleComputer, type MainComputer } from "./main-computer";
 import { OWN_OFF, OwnWork, setsOwnRoutines, type OwnWorkDeps } from "./own-work";
-import { unaskedTurn } from "./unasked";
-import { sentOffNow } from "../approvals/sent-off";
 import { isLocalModel } from "../local-model/address";
 import { rowForTag, toolsRefusedFor } from "../runtime-sdk/provider-selection";
 import { handler, requireUser, sessionsMethods, type MethodHandler, type SessionsMethodsDeps } from "./rpc";
@@ -540,6 +539,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
   botsUp = bots;
   const computerLevel = (): Level => levelOf(o.computer) ?? "ask-risky";
   let ingress: WebhookIngress | undefined;
+  const made = new RoutinesMade(host);
   const routines: RoutineEngine | undefined = o.routines === undefined ? undefined : new RoutineEngine({
     home: o.home, computer: o.computer, clock: o.clock, computerLevel,
     bots: {
@@ -554,6 +554,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       return net !== undefined && !net.local() && await net.none(id) ? "internet" : undefined;
     },
     mayRunOwn: async (id) => (await ownWork?.mayRunOwn(id)) ?? true,
+    madeAt: (bot, id) => { let main: string; try { main = bots.mainSession(bot); } catch { return undefined; } return made.at(main, id); },
     ownOff: (id) => (setsOwnRoutines(records?.get(id)) ? undefined : OWN_OFF()),
     ...(o.routines.userTimeZone === undefined ? {} : { userTimeZone: o.routines.userTimeZone }),
     ...(o.routines.secrets === undefined ? {} : { secrets: o.routines.secrets }),
@@ -640,7 +641,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     tools: (sessionId) => {
       const defs = botToolDefs({ host, bots, ...(o.environments === undefined ? {} : { environments: o.environments }), ...(hooks === undefined ? {} : { agents: hooks.agents }), ...(o.notices === undefined ? {} : { notices: o.notices }) }, sessionId);
       const bot = host.callerOf(sessionId).bot;
-      if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(...routineToolDefs(routineTool, { bot, level: () => bots.runLevel(sessionId), unasked: () => unaskedTurn(host, sessionId, sentOffNow(sessionId)) }));
+      if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(...routineToolDefs(routineTool, { bot, level: () => bots.runLevel(sessionId), unasked: () => host.unasked(sessionId) }));
       // A copy of the conversation has it too, as it has all of its tools; a run that knows nothing of the conversation has no use for one.
       if (bot !== undefined && (host.get(sessionId)?.kind === "bot" || bots.isCopy(sessionId))) defs.push(forkToolDef(bots, sessionId));
       // The plugin workshop's tools: a bot's own sessions (its conversation and side threads), never an agent's.
@@ -730,7 +731,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       };
     },
     modelsChanged: () => ownWork?.modelsChanged(),
-    unasked: (id) => unaskedTurn(host, id, sentOffNow(id)),
+    unasked: (id) => host.unasked(id),
     start: async (restored) => {
       // Private chats never outlive the engine they were written in.
       await privateChats.clearLeft();

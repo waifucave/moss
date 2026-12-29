@@ -65,7 +65,7 @@ describe("what a bot is told of how it works", () => {
     expect(given().map(([, text]) => text.includes(ROUTINES_LINE))).toEqual([true, true, false, false, false, false, false, false, false]);
     // The person turned that off: it is told so, and nowhere to set them unasked.
     expect(given().map(([, text]) => text.includes(ROUTINES_ASKED_LINE))).toEqual([false, false, false, false, false, false, false, false, true]);
-    expect(ROUTINES_ASKED_LINE).toMatch(/only when they ask for it.*wait until they turn it on again/);
+    expect(ROUTINES_ASKED_LINE).toMatch(/in every turn, also while you talk with them, set one only when they ask for it.*wait until they turn it on again/);
   });
 });
 

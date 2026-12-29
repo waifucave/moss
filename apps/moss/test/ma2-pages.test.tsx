@@ -1240,7 +1240,7 @@ describe("Settings", () => {
     await until(() => callsOf(e, "bot.edit").length === 1);
     expect(callsOf(e, "bot.edit")[0]).toEqual({ id: "juniper", patch: { ownWork: false } });
     await until(() => sw().checked === false);
-    expect(r.container.querySelector("[data-bot-page=juniper] [role=status]")!.textContent).toBe("Juniper sets a routine only when you ask. Those it made by itself wait.");
+    expect(r.container.querySelector("[data-bot-page=juniper] [role=status]")!.textContent).toBe("Juniper sets a routine only when you ask. Those it made on its own time wait.");
     r.unmount();
   });
 
