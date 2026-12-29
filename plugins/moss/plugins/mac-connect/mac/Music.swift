@@ -141,7 +141,7 @@ let musicCalls: [String: Call] = [
         if !a.texts("songs").isEmpty {
             // The playlist is there by now: a plain failure would have the bot make a second one.
             do { _ = try music.run("addToPlaylist", [id, a.texts("songs")]) }
-            catch let r as Refused { throw Refused("The playlist was made (id \(id)), but not all the songs went in. \(r.words) Add the rest with add_to_playlist instead of making it again.", why: r.why) }
+            catch let r as Refused { throw Refused("The playlist was made\(id.isEmpty ? "" : " (id \(id))"), but not all the songs went in. \(r.words)", why: r.why) }
         }
         return ["id": id]
     },
