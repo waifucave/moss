@@ -9,6 +9,7 @@ export * from "./peer-owner";
 export * from "./daemon";
 export * from "./stream";
 export * from "./remote-take";
+export * from "./device-view";
 export * from "./input-cdp";
 export * from "./methods";
 export * from "./phone";

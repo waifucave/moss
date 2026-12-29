@@ -285,6 +285,49 @@ describe("the session panels' reads", () => {
     expect(result.files.map((file) => file.path).sort()).toEqual(["gone.txt", "pic.bin"]);
   });
 
+  test("a phone saves the file it opened, never one that changed since unless the person chose to, and never a private one, a link or a path outside", async () => {
+    const dir = repo(), root = "home/Studio/work", phone = { caller: { kind: "user", client: "android", device: "phone00000000000000" } } as const;
+    const files = new Map([["a.txt", { text: "one", at: 5 }], ["kept.txt", { text: "mine", at: 5 }]]);
+    const name = (path: string) => path.slice(root.length + 1);
+    const written: string[] = [];
+    const m = sessionPanelMethods({
+      home: dir, view: () => view(), history: () => [], length: () => 0, localFolder: () => ({ path: dir }),
+      access: {
+        self: "Studio", refused: async (_, path) => (path.endsWith("kept.txt") ? "private" : undefined),
+        tree: {
+          resolve: (path) => ({ computer: "Studio", path: join(dir, path.slice(root.length)), area: "home" }),
+          stat: async (path, opts) => {
+            expect(opts.noFollow).toBe(true);
+            if (path.endsWith("link")) throw new Error("link");
+            if (path === root || path.endsWith("folder")) return { path, type: "dir", size: 0, modifiedAt: 1, executable: false };
+            const f = files.get(name(path));
+            return f === undefined ? null : { path, type: "file", size: f.text.length, modifiedAt: f.at, executable: false };
+          },
+          list: async () => [], readPart: async () => ({ encoding: "base64", data: "" }),
+          write: async (path, data) => {
+            written.push(path);
+            files.set(name(path), { text: data.encoding === "base64" ? Buffer.from(data.data, "base64").toString() : data.text, at: 6 });
+          },
+        },
+      },
+    });
+    const save = (path: string, text: string, was?: { size: number; modified: number }) => m["session.saveFile"]!({ id: "s_code", path, data: Buffer.from(text).toString("base64"), ...(was === undefined ? {} : { was }) }, phone);
+    expect(await save("a.txt", "one two", { size: 3, modified: 5 })).toEqual({ saved: true, size: 7, modified: 6 });
+    expect(files.get("a.txt")!.text).toBe("one two");
+    // It changed since it was opened: nothing is written until the person says so.
+    expect(await save("a.txt", "mine", { size: 3, modified: 5 })).toEqual({ saved: false, why: "changed" });
+    expect(files.get("a.txt")!.text).toBe("one two");
+    expect(await save("a.txt", "mine")).toEqual({ saved: true, size: 4, modified: 6 });
+    expect(await save("b.txt", "new", { size: 3, modified: 5 })).toEqual({ saved: false, why: "gone" });
+    // Emptied is a change too.
+    expect(await save("a.txt", "", { size: 4, modified: 6 })).toEqual({ saved: true, size: 0, modified: 6 });
+    const before = written.length;
+    for (const path of ["../other", "/other", "kept.txt", "link", "folder", ".git/config"]) await expect(save(path, "x")).rejects.toBeDefined();
+    await expect(m["session.saveFile"]!({ id: "s_code", path: "a.txt", data: "not base64" }, phone)).rejects.toBeDefined();
+    await expect(m["session.saveFile"]!({ id: "s_code", path: "a.txt", data: "YQ==" }, { caller: { kind: "session", sessionId: "s_code", sessionKind: "coding" } })).rejects.toThrow("only the user");
+    expect(written.length).toBe(before);
+  });
+
   test("session.diff: the session's folder here; another environment's, or no folder, says why; an unknown session is not found", async () => {
     const dir = repo();
     const here = (await methods({ folder: dir })["session.diff"]!({ id: "s_code" }, USER)) as { files: unknown[] };
