@@ -42,7 +42,7 @@
       "title": { "en": "Character", "ja": "キャラクター" },
       "description": { "en": "It does what the bot does, at the top of its chat and on your screen.", "ja": "チャットの上部と画面上で、ボットに合わせて動きます。" },
       "choices": "figureChoices",
-      "default": "",
+      "default": "none",
       "scope": "bot",
       "about": "look"
     },

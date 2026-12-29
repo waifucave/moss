@@ -50,7 +50,7 @@ describe("moss.json (spec §5.9, format 1)", () => {
 
   test("a bot is given a character on its look page; its window on the screen never takes the keyboard, is the person's to move, and is there only while something may stand on it", () => {
     for (const key of ["botFigure", "botOnScreen", "botStays"]) expect(manifest.settings[key]).toMatchObject({ scope: "bot", about: "look", title: { en: expect.any(String), ja: expect.any(String) }, description: { en: expect.any(String), ja: expect.any(String) } });
-    expect(manifest.settings.botFigure).toMatchObject({ default: "", choices: "figureChoices" });
+    expect(manifest.settings.botFigure).toMatchObject({ default: "none", choices: "figureChoices" });
     const surface = manifest.contributes.ui[1];
     expect(surface.when).toEqual({ setting: { screenUsed: true } });
     expect(surface.window).toMatchObject({ type: "overlay", transparent: true, focus: "never", moves: true, with: "apps" });

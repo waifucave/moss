@@ -14,6 +14,7 @@ import type { HandlerContext, HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import { ImportRefused, importModel, removeModelFiles, type ImportFormat, type OwnModel } from "./import";
 import { serveMcp, type McpServerTransport } from "./mcp";
 import { FIGURE_TOOLS, runFigureTool } from "./tools";
+import { given, NO_FIGURE } from "../shared/none";
 
 /** The event the figures listen for (client/figure.tsx `TOOL_EVENT`). */
 export const TOOL_EVENT = "figure-tool";
@@ -30,7 +31,7 @@ export async function screenUsed(a: Kept): Promise<boolean> {
   if ((await a.settings.get("onScreen")) === true) return true;
   for (const b of (await a.activity?.list("bots")) ?? []) {
     const of = { bot: b.subject.id };
-    if (((await a.settings.get<string>("botFigure", of)) ?? "") !== "" && (await a.settings.get("botOnScreen", of)) !== false) return true;
+    if (given(await a.settings.get<string>("botFigure", of)) !== "" && (await a.settings.get("botOnScreen", of)) !== false) return true;
   }
   return false;
 }
@@ -98,7 +99,7 @@ export const ui = {
     const licence = (l: unknown) => (typeof l === "string" && l !== "" ? { help: l.slice(0, 300) } : {});
     const own = ownList(await ctx.api.settings.get("ownModels"));
     return [
-      { value: "", title: "None" },
+      { value: NO_FIGURE, title: "None" },
       ...packs.flatMap((e) => (typeof e.value?.file === "string" ? [{ value: `pack:${e.pluginId}#${e.entryId}`, title: nameOf(e.value.name) ?? e.entryId, ...licence(e.value.license) }] : [])),
       ...own.map((m) => ({ value: `own:${m.format}:${m.file}`, title: m.name, ...licence(m.credit) })),
     ].slice(0, 200);

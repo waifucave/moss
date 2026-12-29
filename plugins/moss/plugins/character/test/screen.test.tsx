@@ -24,7 +24,7 @@ async function mount(o: { bots?: Record<string, Record<string, unknown>>; settin
   const packs: PointEntry[] = ["fox", "owl"].map((id) => ({ pluginId: "acme", entryId: id, value: { id, name: id, file: `/_t/${id}.vrm`, format: "vrm", ...(id === "owl" ? { stands: "anywhere" } : {}) } }));
   const formats: PointEntry[] = [{ pluginId: "moss/vrm", entryId: "vrm", value: { id: "vrm", format: "vrm", name: "vrm", capabilities: ["expressions", "outfits"] } }];
   const api = fakeApi({ pluginId: "moss/character", points: { "moss.character.packs": packs, "moss.character.formats": formats }, activity: { list: async (k: string) => o.activity.filter((a) => a.subject.kind === k), watch: (_k: string, l: (a: ActivityView) => void) => { watchers.push(l); return () => undefined; } } } as never);
-  const defaults: Record<string, unknown> = { onScreen: false, followBots: true, botFigure: "", botOnScreen: true, botStays: false, overFullScreen: false, inPictures: false, parts: "", figure: "", ownModels: "" };
+  const defaults: Record<string, unknown> = { onScreen: false, followBots: true, botFigure: "none", botOnScreen: true, botStays: false, overFullScreen: false, inPictures: false, parts: "", figure: "", ownModels: "" };
   (api as unknown as { settings: unknown }).settings = {
     get: async (key: string, at?: { bot?: string }) => (at?.bot !== undefined ? own.get(at.bot)?.[key] : general.get(key)) ?? defaults[key],
     set: async (key: string, value: unknown, at?: { bot?: string }) => { if (at?.bot !== undefined) own.set(at.bot, { ...own.get(at.bot), [key]: value }); else general.set(key, value); for (const l of [...settingListeners]) l(key); },
@@ -185,7 +185,7 @@ describe("at the top of its bot's chat", () => {
     expect(said).toEqual([true]);
     await m.activity(bot("juniper", "thinking", 10));
     expect(m.api.sent.filter((s) => s.point === RENDERER).map((s) => (s.value as { cue?: { name?: string } }).cue?.name).filter((n) => n !== undefined)).toEqual(["thinking"]);
-    await m.set("botFigure", "", "juniper");
+    await m.set("botFigure", "none", "juniper");
     expect([said, m.drawn()]).toEqual([[true, false], undefined]);
   });
   test("a character whose plugin is gone never stands", async () => {
@@ -201,13 +201,13 @@ describe("when its window is there at all", () => {
     activity: { list: async () => Object.keys(bots).map((id) => bot(id, "idle", 1)) },
   }) as never;
   test("only while the person's figure or a bot's may stand on the screen", async () => {
-    expect(await screenUsed(api({}, { juniper: {}, kite: { botFigure: "" } }))).toBe(false);
+    expect(await screenUsed(api({}, { juniper: {}, kite: { botFigure: "none" } }))).toBe(false);
     expect(await screenUsed(api({ onScreen: true }, {}))).toBe(true);
     expect(await screenUsed(api({}, { juniper: {}, kite: { botFigure: FOX } }))).toBe(true);
     expect(await screenUsed(api({}, { kite: { botFigure: FOX, botOnScreen: false } }))).toBe(false);
   });
   test("a bot's choices: none, each pack's figure, the person's own models", async () => {
     const ctx = { api: { points: { entries: async () => [{ pluginId: "acme", entryId: "fox", value: { name: { en: "Fox" }, file: "fox.vrm", license: "By Ada, CC BY" } }] }, settings: { get: async () => JSON.stringify([{ name: "Hero", format: "live2d", file: "own/h.model3.json" }]) } } };
-    expect(await ui.figureChoices({ bot: "juniper" }, ctx as never)).toEqual([{ value: "", title: "None" }, { value: FOX, title: "Fox", help: "By Ada, CC BY" }, { value: "own:live2d:own/h.model3.json", title: "Hero" }]);
+    expect(await ui.figureChoices({ bot: "juniper" }, ctx as never)).toEqual([{ value: "none", title: "None" }, { value: FOX, title: "Fox", help: "By Ada, CC BY" }, { value: "own:live2d:own/h.model3.json", title: "Hero" }]);
   });
 });

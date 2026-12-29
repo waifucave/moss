@@ -38,7 +38,7 @@ export function renderersOf(plugins: readonly UiPluginView[]): FigureInfo["rende
 /** The character the person gave a bot (its own value of the avatar plugin's setting), or none. */
 export function figureOf(plugins: readonly { pluginId: string; settings: readonly { key: string; value?: unknown }[] }[]): string | undefined {
   const value = plugins.find((p) => p.pluginId === FIGURE.plugin)?.settings.find((s) => s.key === FIGURE.setting)?.value;
-  return typeof value === "string" && value !== "" ? value : undefined;
+  return typeof value === "string" && value !== "" && value !== FIGURE.none ? value : undefined;
 }
 
 export class Figures {

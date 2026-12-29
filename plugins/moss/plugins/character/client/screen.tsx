@@ -16,6 +16,7 @@ import { Figure, useActivity, type OnScreen } from "./figure";
 import { shapeOfBox, type FigureBox } from "./figure-cues";
 import { followed, type ActivityView } from "./mood";
 import { S } from "./strings";
+import { given } from "../shared/none";
 
 /** The window before the figure's own proportions are known, in CSS pixels; then as high as this, and at most this wide. */
 export const SCREEN_SIZE = { width: 260, height: 340 } as const;
@@ -48,7 +49,7 @@ function useScreenBots(activity: readonly ActivityView[]): ScreenBot[] | undefin
     const of = <T,>(key: string, bot: string) => api.settings.get<T>(key, { bot }).catch(() => undefined);
     const read = async () => {
       const mine = ++turn;
-      const rows = await Promise.all((ids === "" ? [] : ids.split("\n")).map(async (id) => ({ id, figure: (await of<string>("botFigure", id)) ?? "", on: (await of<boolean>("botOnScreen", id)) !== false, stays: (await of<boolean>("botStays", id)) === true })));
+      const rows = await Promise.all((ids === "" ? [] : ids.split("\n")).map(async (id) => ({ id, figure: given(await of<string>("botFigure", id)), on: (await of<boolean>("botOnScreen", id)) !== false, stays: (await of<boolean>("botStays", id)) === true })));
       if (live && mine === turn) setBots((was) => { const now = rows.filter((r) => r.on && r.figure !== "").map(({ id, figure, stays }) => ({ id, figure, stays })); return JSON.stringify(was) === JSON.stringify(now) ? was : now; });
     };
     const stop = api.settings.watch(null, (key) => { if (key.startsWith("bot")) void read(); });

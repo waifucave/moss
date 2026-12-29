@@ -2,7 +2,7 @@
 // draws with the bundled renderer of the character's format. The character itself may come from any plugin's pack.
 
 /** The plugin whose part stands there, and the bot's setting that names the character. */
-export const FIGURE = { plugin: "moss/character", setting: "botFigure", component: "BotFigure", renderers: "moss.character.renderer" } as const;
+export const FIGURE = { plugin: "moss/character", setting: "botFigure", none: "none", component: "BotFigure", renderers: "moss.character.renderer" } as const;
 /** The renderers built into that document. */
 export const FIGURE_RENDERERS = ["moss/live2d", "moss/vrm"] as const;
 

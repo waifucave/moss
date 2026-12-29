@@ -486,7 +486,7 @@ function Control(props: { row: BotSetting; onSet: (value: unknown) => void }) {
     return (
       <Pick
         value={value} label={r.title} onSave={(v) => props.onSet(v)}
-        options={[...(!opts.some((o) => o.value === value) ? [{ value, label: windowText("moss.bots.choose"), disabled: true }] : []), ...opts.map((o) => ({ value: o.value, label: o.detail !== undefined ? `${o.title} · ${o.detail}` : o.value === "" && o.title === "None" ? windowText("moss.bots.noneChosen") : o.title, ...(o.help !== undefined ? { help: o.help } : {}) }))]}
+        options={[...(!opts.some((o) => o.value === value) ? [{ value, label: windowText("moss.bots.choose"), disabled: true }] : []), ...opts.map((o) => ({ value: o.value, label: o.detail !== undefined ? `${o.title} · ${o.detail}` : o.value === "none" && o.title === "None" ? windowText("moss.bots.noneChosen") : o.title, ...(o.help !== undefined ? { help: o.help } : {}) }))]}
       />
     );
   }

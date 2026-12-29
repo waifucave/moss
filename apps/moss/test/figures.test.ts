@@ -20,7 +20,7 @@ const plugins = [
   { pluginId: "acme/fox", name: "Fox", source: "file", assetBase: fox, ui: [], dataFiles: [{ folder: "art", kinds: [{ ext: [".moc3"], type: "binary", maxBytes: 1000 }] }] },
 ] as never[];
 const picked: Record<string, string> = { juniper: "pack:acme/fox#fox" };
-const client = { request: async (method: string, p: { id?: string }) => (method === "plugin.ui" ? { plugins } : { plugins: [{ pluginId: "moss/character", settings: [{ key: "botFigure", value: picked[p.id!] ?? "" }] }] }) };
+const client = { request: async (method: string, p: { id?: string }) => (method === "plugin.ui" ? { plugins } : { plugins: [{ pluginId: "moss/character", settings: [{ key: "botFigure", value: picked[p.id!] ?? "none" }] }] }) };
 const make = () => new Figures({ client: () => client as never, token: () => "t", home, assets, version: "1", window: () => ({ webContents: contents }) as never });
 const contents = { mainFrame: {} };
 const get = (f: Figures, src: string, path: string) => f.serve(new Request(new URL(path, src)), { "X-Content-Type-Options": "nosniff" });
