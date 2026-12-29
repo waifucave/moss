@@ -4635,9 +4635,12 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
         if (!added.ok) {
           throw new RpcFailure(added.kind === "not_found" ? ERR.NOT_FOUND : ERR.INVALID_PARAMS, added.error);
         }
-        const persisted = p.persist && meta.cwd !== null;
-        if (persisted) addLocalDir(meta.cwd!, p.path);
+        let persisted = p.persist && meta.cwd !== null, notKept: string | undefined;
+        if (persisted) {
+          try { addLocalDir(meta.cwd!, p.path); } catch (err) { persisted = false; notKept = err instanceof Error ? err.message : String(err); }
+        }
         hub.append(p.sessionId, { type: "directory_added", sessionId: p.sessionId, threadId: "main", path: p.path, persisted });
+        if (notKept !== undefined) throw new RpcFailure(ERR.INTERNAL, `This session has the folder now, but it isn't kept for the project: ${notKept}`);
         return { ok: true, roots: opts.dirs?.roots(p.sessionId) ?? [] };
       }
       case METHODS.sessionSetCwd: {

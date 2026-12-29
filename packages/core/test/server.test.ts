@@ -692,6 +692,25 @@ describe("daemon IPC", () => {
 
 
 
+  test("session.addDir with a project file that can't be read: the session has the folder, the file stays as it was, and the answer says so", async () => {
+    const srv = await bootPluginTestServer();
+    const c = await TestClient.connect(srv.socketPath);
+    await c.hello(srv.harnessToken, "adder-kept");
+    const cwd = realpathSync(mkdtempSync(join(tmpdir(), "moss-proj-"))), more = realpathSync(mkdtempSync(join(tmpdir(), "moss-more-")));
+    const file = join(cwd, ".moss", "settings.local.json");
+    mkdirSync(join(cwd, ".moss"));
+    writeFileSync(file, '{"permissions":');
+    const { sessionId } = (await c.request(METHODS.sessionCreate, { scope: "global", cwd })).result;
+    const res = await c.request(METHODS.sessionAddDir, { sessionId, path: more, persist: true });
+    expect(res.error?.message).toContain("This session has the folder now, but it isn't kept for the project");
+    expect(readFileSync(file, "utf8")).toBe('{"permissions":');
+    writeFileSync(file, "{}");
+    expect((await c.request(METHODS.sessionAddDir, { sessionId, path: more, persist: true })).error).toBeUndefined();
+    expect(JSON.parse(readFileSync(file, "utf8")).permissions.additionalDirectories).toEqual([more]);
+    c.close();
+    srv.stop();
+  });
+
   test("session.addDir on an unknown session fails and adds no dangling entry", async () => {
     await boot({});
     const c = await TestClient.connect(daemon.socketPath);

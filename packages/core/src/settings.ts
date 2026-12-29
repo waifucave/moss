@@ -3506,17 +3506,18 @@ export function addLocalDir(projectDir: string, dir: string): void {
   const dotMoss = join(projectDir, ".moss");
   mkdirSync(dotMoss, { recursive: true });
   const path = join(dotMoss, "settings.local.json");
-  let obj: any = {};
+  const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+  let obj: Record<string, unknown> = {};
   if (existsSync(path)) {
-    try {
-      obj = JSON.parse(readSettingsText(path));
-    } catch {
-      obj = {};
-    }
+    // One the person is halfway through, or that holds something else, is never written over with this one folder.
+    const read = readRawSettings(path);
+    const dirs = isObject(read) && isObject(read.permissions ?? {}) ? (read.permissions as Record<string, unknown> | undefined)?.additionalDirectories ?? [] : undefined;
+    if (!isObject(read) || !Array.isArray(dirs)) throw new SettingsFileInvalid(`settings.local.json can't be read as settings, so ${dir} wasn't added to it — fix or delete ${path}`);
+    obj = read;
   }
-  obj.permissions ??= {};
-  obj.permissions.additionalDirectories ??= [];
-  if (!obj.permissions.additionalDirectories.includes(dir)) obj.permissions.additionalDirectories.push(dir);
+  const permissions = (obj.permissions ?? {}) as { additionalDirectories?: string[] };
+  const dirs = permissions.additionalDirectories ?? [];
+  obj.permissions = { ...permissions, additionalDirectories: dirs.includes(dir) ? dirs : [...dirs, dir] };
   writeSettingsFile(path, obj);
   ensureGlobalGitignore(MOSS_PERSONAL_IGNORES);
 }

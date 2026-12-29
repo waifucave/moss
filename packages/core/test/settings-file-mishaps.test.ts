@@ -125,3 +125,13 @@ describe("a settings file removed while the engine runs", () => {
     } finally { await daemon.stop(); }
   });
 });
+
+test("a project's own settings file that is half written, or holds something else, is never written over", () => {
+  for (const text of ['{"permissions":{"allow":["Bash(ls)"],', "[]", "null", '{"permissions":"all"}', '{"permissions":{"additionalDirectories":"/one"}}']) {
+    const { dir } = home(), file = join(dir, ".moss", "settings.local.json");
+    addLocalDir(dir, "/one");
+    writeFileSync(file, text);
+    expect(() => addLocalDir(dir, "/two")).toThrow(`fix or delete ${file}`);
+    expect(readFileSync(file, "utf8")).toBe(text);
+  }
+});
