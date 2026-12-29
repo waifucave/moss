@@ -14,7 +14,7 @@
 //   A record that arrives for another environment is told the same way.
 // * A record about environment X that X didn't write is not applied. A record never holds a secret: an entry of kind
 //   `secret` carries only `set`.
-import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, SETTINGS_LIST_METHODS, SettingsEntry, SettingsRecordEntry, type SettingChange, type SettingsComputerList, type SettingValue, SETTING_RULES, SettingChoice } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, SETTINGS_LIST_METHODS, SettingsEntry, SettingsRecordEntry, type SettingChange, type SettingsComputerList, type SettingValue, SETTING_RULES, type SettingChoice, settingChoiceList, type SettingChoiceList } from "@waifucave/moss-protocol";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { bedrockModelName, bedrockPrice } from "../runtime-sdk/model-plugins/bedrock";
 import { CLAUDE_ON_GOOGLE, claudeOnGoogleName, claudeOnGooglePrice } from "../runtime-sdk/model-plugins/google-cloud";
@@ -322,9 +322,11 @@ export class SettingsList {
     }
     // A plugin's own list: one of its choices, and one that can be chosen now. Nothing at all goes back to the plugin's default.
     if (e.choicesFrom !== undefined && pluginOfChoiceList(e.choicesFrom) !== undefined && p.value !== null && p.value !== "") {
-      const picked = (await this.choicesHere(e.choicesFrom)).find((x) => x.value === p.value);
-      if (picked === undefined) throw new ContractError("invalid", `${e.title} takes one of its choices`);
-      if (picked.off !== undefined) throw new ContractError("refused", `${picked.title}: ${picked.off}`);
+      const { choices, more } = await this.listHere(e.choicesFrom);
+      const picked = choices.find((x) => x.value === p.value);
+      // Beside a list that isn't complete a value of the person's own is taken as it stands.
+      if (picked === undefined && (more !== true || typeof p.value !== "string" || p.value.trim() === "")) throw new ContractError("invalid", `${e.title} takes one of its choices`);
+      if (picked?.off !== undefined) throw new ContractError("refused", `${picked.title}: ${picked.off}`);
     }
     try {
       await found.set(p.value, { terminal: caller.kind === "cli", confirmed: p.confirmed === true });
@@ -336,13 +338,22 @@ export class SettingsList {
   }
 
   /** A long choice list, from the environment that owns it. */
-  async choices(p: { computer: string; list: string }): Promise<SettingChoice[]> {
+  async choices(p: { computer: string; list: string }): Promise<SettingChoice[]> { return (await this.choiceList(p)).choices; }
+
+  /** The same, with whether it is complete. */
+  async choiceList(p: { computer: string; list: string }): Promise<SettingChoiceList> {
     const c = this.#find(p.computer);
-    if (c.self) return this.choicesHere(p.list);
+    if (c.self) return this.listHere(p.list);
     this.#reachable(c);
-    const r = (await this.#carry(c.name, "settings.choices", { computer: c.name, list: p.list }, () => this.#o.request(c.device, "settings.choices", { list: p.list }))) as { choices?: unknown };
+    const r = (await this.#carry(c.name, "settings.choices", { computer: c.name, list: p.list }, () => this.#o.request(c.device, "settings.choices", { list: p.list }))) as { choices?: unknown; more?: unknown };
     const parsed = z.array(z.unknown()).max(10_000).safeParse(r?.choices);
-    return parsed.success ? (parsed.data as SettingChoice[]) : [];
+    return { choices: parsed.success ? (parsed.data as SettingChoice[]) : [], ...(r?.more === true ? { more: true as const } : {}) };
+  }
+
+  /** A list of this environment's, with whether it is complete: only a plugin's own may not be. */
+  async listHere(list: string): Promise<SettingChoiceList> {
+    const field = pluginOfChoiceList(list);
+    return field === undefined ? { choices: await this.choicesHere(list) } : this.#pluginChoices(field.pluginId, field.key, field.bot);
   }
 
   /** A long choice list of this environment's. */
@@ -353,7 +364,7 @@ export class SettingsList {
       return (json.match(/.{1,180}/g) ?? []).map((title, i) => ({ title, value: String(i) }));
     }
     const field = pluginOfChoiceList(list);
-    if (field !== undefined) return this.#pluginChoices(field.pluginId, field.key, field.bot);
+    if (field !== undefined) return (await this.#pluginChoices(field.pluginId, field.key, field.bot)).choices;
     if (list !== "models") throw new ContractError("not_found", `There is no choice list ${list}`);
     const r = (await this.#o.sources.call("models.list", {})) as { models?: { id?: unknown; name?: unknown; providerName?: unknown; signedIn?: unknown }[] };
     const out: SettingChoice[] = [];
@@ -378,11 +389,11 @@ export class SettingsList {
     return out;
   }
 
-  /** What a plugin names for one of its fields, each read as a choice; one that isn't is left out. */
-  async #pluginChoices(pluginId: string, key: string, bot?: string): Promise<SettingChoice[]> {
+  /** What a plugin names for one of its fields (`settingChoiceList`). */
+  async #pluginChoices(pluginId: string, key: string, bot?: string): Promise<SettingChoiceList> {
     const said = await this.#o.sources.pluginChoices?.(pluginId, key, bot);
     if (said === undefined) throw new ContractError("not_found", `${pluginId} names no choices for ${key}`);
-    return (Array.isArray(said) ? said.slice(0, 256) : []).flatMap((c) => { const r = SettingChoice.safeParse(c); return r.success ? [r.data] : []; });
+    return settingChoiceList(said);
   }
 
   /** The icon of the app an entry is about, from the environment that owns the entry; null when there is none to show (that
@@ -413,10 +424,10 @@ export class SettingsList {
     return this.setHere({ kind: "peer", device: from }, { ...p.data, secretOnly });
   }
 
-  async peerChoices(raw: unknown): Promise<{ choices: SettingChoice[] }> {
+  async peerChoices(raw: unknown): Promise<SettingChoiceList> {
     const p = PeerChoicesParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", "settings.choices takes a list");
-    return { choices: await this.choicesHere(p.data.list) };
+    return this.listHere(p.data.list);
   }
 
   /** The stream's source: this environment's record (its list now) and the others' last records. */

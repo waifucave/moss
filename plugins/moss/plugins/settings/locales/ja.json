@@ -161,6 +161,7 @@
     "moss.settings.notSet": "未設定",
     "moss.settings.pickFind": "検索：{what}",
     "moss.settings.pickNone": "該当する項目がありません。",
+    "moss.settings.pickTyped": "「{what}」を使う",
     "moss.settings.pickMore": "他に{n}件あります。入力して検索できます。",
     "moss.settings.modelsFind": "モデルを検索",
     "moss.settings.modelsNone": "先にプロバイダーを追加してください。",

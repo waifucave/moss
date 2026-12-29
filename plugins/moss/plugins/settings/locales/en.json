@@ -162,6 +162,7 @@
     "moss.settings.notSet": "Not set",
     "moss.settings.pickFind": "Find: {what}",
     "moss.settings.pickNone": "Nothing matches.",
+    "moss.settings.pickTyped": "Use “{what}”",
     "moss.settings.pickMore": "{n} more: type to find one.",
     "moss.settings.modelsFind": "Find a model",
     "moss.settings.modelsNone": "Add a provider first.",

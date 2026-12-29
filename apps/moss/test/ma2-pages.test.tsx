@@ -1347,6 +1347,27 @@ describe("Settings", () => {
     all.unmount();
   });
 
+  test("a plugin's list that isn't complete: what the bot has stands there though it isn't on it, and another can be typed", async () => {
+    const row: BotSetting = { pluginId: "moss/voice", pluginName: "MOSS Voice", key: "voice", type: "enum", title: "Voice", options: [{ value: "clara", title: "Clara" }], more: true, value: "7f-own-voice", set: true };
+    const set: unknown[] = [];
+    const { engine, bridge } = await setup();
+    const over: Partial<MossBridge> = { botSettings: async () => [row, { ...row, key: "model", title: "Voice model", more: undefined } as BotSetting], setBotSetting: async (_b, _p, key, value) => { set.push([key, value]); return true; } };
+    (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
+    const r = render(h(BotPanel, { bot: engine.view().bots.find((b) => b.id === "kite")!, onClose: () => {} }));
+    await until(() => r.container.querySelector("[data-section='plugin:moss/voice']") !== null);
+    await botTab(r, "plugin:moss/voice");
+    const at = (key: string) => r.container.querySelector(`[data-bot-setting=${key}]`)!;
+    const press = async (key: string, name: string) => act(async () => { fireEvent.click([...at(key).querySelectorAll("button")].find((b) => b.textContent === name)!); });
+    const list = at("voice").querySelector("select")!;
+    expect([list.value, [...list.options].map((o) => o.textContent)]).toEqual(["7f-own-voice", ["7f-own-voice", "Clara"]]);
+    expect([...at("model").querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Type another");
+    await press("voice", "Type another");
+    fireEvent.change(at("voice").querySelector("input")!, { target: { value: " 声-9 " } });
+    await press("voice", "Set");
+    expect(set).toEqual([["voice", "声-9"]]);
+    r.unmount();
+  });
+
   test("a bot's plugin settings are drawn from any plugin's declared schema", async () => {
     const SECRET = "PROBE_SECRET_dummy456";
     const rows: BotSetting[] = [

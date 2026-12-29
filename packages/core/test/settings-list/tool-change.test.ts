@@ -17,7 +17,7 @@ const ROWS = { plugins: [
 function chat(who: "bot" | "agent", yes: boolean, over: Partial<SettingsTools> = {}) {
   const cards: ApprovalRequest[] = [], sent: unknown[] = [];
   const d = {
-    home: "/nowhere", ...(who === "bot" ? { bot: "alpha" } : {}), session: "s_1", origin: () => "user", granted: () => true, list: { list: async () => [], choices: async () => [], set: async () => { throw new Error("no entries"); } },
+    home: "/nowhere", ...(who === "bot" ? { bot: "alpha" } : {}), session: "s_1", origin: () => "user", granted: () => true, list: { list: async () => [], choiceList: async () => ({ choices: [] }), set: async () => { throw new Error("no entries"); } },
     routines: () => undefined, step: async () => ({ ok: true }), request: async (r: ApprovalRequest) => { cards.push(r); return yes; },
     dispatch: async (method: string, params: unknown) => { if (method !== "tool.permissions") sent.push([method, params]); return method === "tool.permissions" ? ROWS : { ok: true }; },
     ...over,

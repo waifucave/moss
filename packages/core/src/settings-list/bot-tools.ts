@@ -31,7 +31,7 @@ export function managesSettings(record: Pick<BotRecordView, "madeBy"> | undefine
 class NoEnvironment extends Error {}
 
 export interface SettingsTools {
-  list: Pick<SettingsList, "list" | "choices" | "set">;
+  list: Pick<SettingsList, "list" | "choiceList" | "set">;
   /** None: a coding session's agent (`agents/bridge/settings.ts`), which searches, reads and sets, and is given neither `SettingsAction` nor
    *  `Secrets`; a level goes up by the person's own hand only. */
   bot?: string;
@@ -455,7 +455,8 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       const w = e === undefined && p.id.startsWith("window.") ? (await inWindow(c)).find(x => x.id === p.id) : undefined;
       if (w) return show(windowRow(w));
       if (!e) return { text: "No matching setting. Use SettingsSearch.", isError: true };
-      return show({ ...e, ...(e.choicesFrom && e.section !== "telemetry" ? page((await d.list.choices({ computer: c.computer, list: e.choicesFrom })).filter(x => matches(x.title + " " + x.value, p.query)), p.offset) : {}) });
+      const list = e.choicesFrom && e.section !== "telemetry" ? await d.list.choiceList({ computer: c.computer, list: e.choicesFrom }) : undefined;
+      return show({ ...e, ...(list ? page(list.choices.filter(x => matches(x.title + " " + x.value, p.query)), p.offset) : {}), ...(list?.more ? { others: "It takes a value that isn't listed too." } : {}) });
     }, true),
     tool("SettingsSet", "Set an ID to a listed value. Use Secrets for secret values. Null removes a key. Tell the person what changed.", set, async (p, signal) => {
       const c = await here(p.environment_id);
