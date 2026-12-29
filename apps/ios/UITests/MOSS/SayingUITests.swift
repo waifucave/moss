@@ -124,6 +124,17 @@ final class SayingUITests: XCTestCase {
             XCTAssertTrue(app.buttons["Remove picture"].firstMatch.waitForNonExistence(timeout: 10))
             XCTAssertTrue(labelled("label CONTAINS %@", "The train leaves at 9:40").waitForExistence(timeout: 10))
             try shot("pasted-sent")
+            // Out of another field (a form's in an answer) straight into the box: Paste is the box's from the first moment.
+            open(["-screen", "conversation", "-scenario", "visualReply"])
+            let name = item("visual-reply-v8").textFields["Name"].firstMatch
+            XCTAssertTrue(name.waitForExistence(timeout: 20))
+            for _ in 0..<8 where !name.isHittable { app.swipeUp(velocity: .slow) }
+            press(name)
+            name.typeText("Ann")
+            press(field)
+            paste()
+            XCTAssertTrue(app.buttons["Remove picture"].firstMatch.waitForExistence(timeout: 15), "the picture goes along")
+            XCTAssertEqual(name.value as? String, "Ann", "the form keeps its words")
         }
     }
 

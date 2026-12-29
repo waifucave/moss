@@ -14,7 +14,7 @@ final class ConnectorPageUITests: XCTestCase {
 
     /// Its connector is gone: the message's words stand, and the bot is asked for the page again by one press.
     func testAPageThatIsGoneCanBeAskedForAgain() throws {
-        guard !code else { return }
+        try XCTSkipIf(code, "a page in a bot's chat: MOSS has it")
         for look in ["light", "dark"] {
             let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
             app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-scenario", "quiet", "-settingsTab", "connector-page-gone", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
@@ -30,7 +30,7 @@ final class ConnectorPageUITests: XCTestCase {
     }
 
     func testJapaneseActionsWhenAPageIsGoneOrTheConversationNeedsShortening() throws {
-        guard !code else { return }
+        try XCTSkipIf(code, "a page in a bot's chat: MOSS has it")
         for (page, button) in [("connector-page-gone", "もう一度頼む"), ("provider-words", "チャットを要約")] {
             let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
             app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-scenario", "quiet", "-settingsTab", page,
@@ -50,7 +50,7 @@ final class ConnectorPageUITests: XCTestCase {
     }
 
     func testOpenFromSessionConnectors() throws {
-        guard code else { return }
+        try XCTSkipUnless(code, "a session's own connectors: MOSS Code has them")
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         app.launchArguments = ["-screen", "session", "-scenario", "codeLayout", "-open", "c1", "-stillMotion"]
         app.launch()

@@ -2,7 +2,7 @@
 """Deals an app's UI tests into parts that CI runs side by side, each on its own runner (.github/workflows/ios.yml).
 
   ui-parts.py deal <enumerated.json> <times.json> <part> <of>   prints the part's tests, one `Target/Class/test` a line
-  ui-parts.py ran <list> <xcodebuild log>                       fails if a test of the list has no result in the log
+  ui-parts.py ran <list> <xcodebuild log>                       fails if a test of the list has no result in the log, or was skipped and isn't in SKIPS
   ui-parts.py times <times.json> <xcodebuild log>...            rewrites the times from logs (a test's shortest pass, else its shortest failure)
 
 `enumerated.json` is what the BUILT test bundle says it holds (xcodebuild -enumerate-tests), never a list kept by hand: a new test is dealt out with
@@ -23,6 +23,13 @@ UNKNOWN = 30.0
 ELSEWHERE = "SmallestPhoneUITests"
 # What a test costs beside its own time: ending the app, the next test's start.
 BETWEEN = 2.0
+# The only tests that may be skipped, each with why: a row for one app in a class that both apps build. Any other skipped test fails its part.
+SKIPS = {
+    "MOSSCodeUITests/ConnectorPageUITests/testAPageThatIsGoneCanBeAskedForAgain": "a page in a bot's chat: MOSS has it",
+    "MOSSCodeUITests/ConnectorPageUITests/testJapaneseActionsWhenAPageIsGoneOrTheConversationNeedsShortening": "a page in a bot's chat: MOSS has it",
+    "MOSSUITests/ConnectorPageUITests/testOpenFromSessionConnectors": "a session's own connectors: MOSS Code has them",
+}
+SKIPPED = re.compile(r"Test Case '-\[(\w+)\.(\w+) (\w+)\]' skipped \(")
 RESULT = re.compile(r"Test Case '-\[(\w+)\.(\w+) (\w+)\]' (passed|failed) \(([\d.]+) seconds\)")
 
 
@@ -69,8 +76,15 @@ def results(text):
     return [("%s/%s/%s" % m.group(1, 2, 3), m.group(4), float(m.group(5))) for m in RESULT.finditer(text)]
 
 
-def missing(tests, text):
+def skipped(tests, text):
+    """The tests that were skipped and have no other result."""
     seen = {name for name, _, _ in results(text)}
+    out = {"%s/%s/%s" % m.group(1, 2, 3) for m in SKIPPED.finditer(text)}
+    return [t for t in tests if t in out - seen]
+
+
+def missing(tests, text):
+    seen = {name for name, _, _ in results(text)} | set(skipped(tests, text))
     return [t for t in tests if t not in seen]
 
 
@@ -118,8 +132,14 @@ def main(argv):
         for t in gone:
             if t not in waiting:
                 print("::error::%s was dealt to this part and has no result" % t)
-        print("ui-parts: %d of %d tests have a result" % (len(tests) - len(gone), len(tests)))
-        return 1 if gone or not tests else 0
+        out = skipped(tests, log)
+        for t in out:
+            if t in SKIPS:
+                print("ui-parts: %s skipped: %s" % (t, SKIPS[t]))
+            else:
+                print("::error::%s was skipped, and the list of those that may be (SKIPS) doesn't name it" % t)
+        print("ui-parts: %d of %d tests have a result, %d of them skipped" % (len(tests) - len(gone), len(tests), len(out)))
+        return 1 if gone or not tests or any(t not in SKIPS for t in out) else 0
     elif len(argv) >= 3 and argv[0] == "times":
         with open(argv[1], "w", encoding="utf-8") as f:
             json.dump(times_of([read(p) for p in argv[2:]]), f, indent=1)
