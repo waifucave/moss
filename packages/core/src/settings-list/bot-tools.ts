@@ -134,6 +134,7 @@ export const SETTINGS_ACTIONS = {
   "cli.path.set": "on boolean. Reverse to undo",
 } as const;
 const actions = SETTINGS_ACTIONS;
+const PARAMS_CHECK = /^(?:invalid params for |[a-z][A-Za-z]*(?:\.[A-Za-z]+)+: )/;
 type Action = keyof typeof actions;
 /** The way back, in the words of the action's own line; none where the line names none. */
 const undoOf = (a: Action) => actions[a].split(/(?<=\.)\s+/).find((s) => /undo|restore|reverse/i.test(s))?.replace(/\.$/, "");
@@ -536,8 +537,9 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
     }),
     tool("SettingsAction", "Use a named action and its params object. Never send a secret. The person answers cards. Only you have these tools: no other bot can be given them, and say so when asked.\n" +
       Object.entries(actions).map(([a, hint]) => a + " " + hint).join("\n"), action, (p, signal) => runAction(d, p.action, p.params, signal).catch((err: unknown) => {
-      // Params the engine's own check turned away name the method alone: the action's line says what it takes.
-      if ((err as { code?: unknown } | null)?.code !== ERR.INVALID_PARAMS || (err as { data?: unknown }).data !== undefined) throw err;
+      // Params the engine's own check turned away (`ipc/moss.ts`, `rpc/handler.ts`): the action's line says what it takes. Any other
+      // refusal under that code has its own cause, said below.
+      if ((err as { code?: unknown } | null)?.code !== ERR.INVALID_PARAMS || (err as { data?: unknown }).data !== undefined || !PARAMS_CHECK.test((err as Error).message)) throw err;
       return unchanged(`Check params. ${p.action} takes: ${actions[p.action]}.`);
     })),
   ];

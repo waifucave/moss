@@ -41,6 +41,13 @@ describe("SettingsAction says why nothing was done", () => {
     const r = await action(deps({ dispatch: throws(Object.assign(new Error("invalid params for plugin.auth.list"), { code: ERR.INVALID_PARAMS })) }))("plugin.auth.list");
     expect(r).toMatchObject({ isError: true, text: "No change made. Check params. plugin.auth.list takes: id to discover provider sign-in methods and indexes." });
   });
+  test("a cause the engine gives under the same error code is said, not taken for wrong params", async () => {
+    const why = "Beta doesn't run MOSS's core, so it can't be the main environment";
+    const r = await action(deps({ dispatch: throws(new MethodError(ERR.INVALID_PARAMS, why)) }))("main.set", { device: "beta0000000000000000" });
+    expect(r).toMatchObject({ isError: true, text: `Not done: ${why}` });
+    const field = await action(deps({ dispatch: throws(new MethodError(ERR.INVALID_PARAMS, "main.set: device: Required")) }))("main.set");
+    expect(field.text).toStartWith("No change made. Check params. main.set takes: ");
+  });
   test("a routine run by hand has started, not finished", async () => {
     const r = await action(deps({ dispatch: async () => ({ session: "s_run" }) }))("routine.runNow", { id: "r_1" });
     expect(r).toEqual({ isError: false, text: "A run of it has started (session s_run). It isn't finished: how it goes isn't known yet." });
