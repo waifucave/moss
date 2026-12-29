@@ -243,6 +243,8 @@ fun MossApp(
 
     // Words held for a session, a bot or an environment that goes, go with it (heard beside the rest, which waits on none of it).
     LaunchedEffect(client) { client.events().collect { draftStore.follow(it, client, activeHost?.id) } }
+    // A start that finds the link up is told nothing of it: what was deleted while the app was ended is asked after here.
+    LaunchedEffect(client, activeHost?.id) { activeHost?.id?.let { draftStore.follow(EngineEvent.Connection(ConnectionState.Connected), client, it) } }
 
     val alert = AlertDestination.route
     LaunchedEffect(alert, paired) {
@@ -628,6 +630,8 @@ fun MossCodeApp(
 
     // Words held for a session, a bot or an environment that goes, go with it (heard beside the rest, which waits on none of it).
     LaunchedEffect(client) { client.events().collect { draftStore.follow(it, client, activeHost?.id) } }
+    // A start that finds the link up is told nothing of it: what was deleted while the app was ended is asked after here.
+    LaunchedEffect(client, activeHost?.id) { activeHost?.id?.let { draftStore.follow(EngineEvent.Connection(ConnectionState.Connected), client, it) } }
 
     val alert = AlertDestination.route
     LaunchedEffect(alert, paired) {
