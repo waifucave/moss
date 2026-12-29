@@ -86,7 +86,7 @@ final class CodeHuntUITests: XCTestCase {
         press(entry)
     }
 
-    func testInstructionsNotSavedYetAreThereAfterAStepBack() {
+    func testWrittenInstructionsNotSavedAreThereAfterAStepBack() {
         launch(["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace"])
         more("Instructions and memory")
         press("Personal instructions")
@@ -108,7 +108,9 @@ final class CodeHuntUITests: XCTestCase {
         let name = app.textFields["library-new-name"]
         XCTAssertTrue(name.waitForExistence(timeout: 10))
         name.tap(); name.typeText("Plan 予定")
-        app.navigationBars["New file"].swipeDown(velocity: .fast)
+        // From the bar to the foot of the screen: a swipe within the bar is too short to move a sheet.
+        app.navigationBars["New file"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
         XCTAssertFalse(name.waitForNonExistence(timeout: 3), "the typed name is not thrown away by a swipe")
         XCTAssertEqual(name.value as? String, "Plan 予定")
         press("Cancel")
