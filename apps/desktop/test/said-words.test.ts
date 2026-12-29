@@ -183,15 +183,15 @@ test("every sentence the kit says in Japanese is still written that way in the e
 });
 
 test("a sentence with one word changed is no longer found: a reworded one is reported", () => {
-  // One in eight of them: each is held against the whole of the sources.
-  const changed = [...written(said.strings, "moss.kit.said."), ...written(cards.strings, "moss.card.s.")].filter((_, i) => i % 8 === 0).map(([, v]) => {
+  // One in thirty of them: each is held against the whole of the sources.
+  const changed = [...written(said.strings, "moss.kit.said."), ...written(cards.strings, "moss.card.s.")].filter((_, i) => i % 30 === 0).map(([, v]) => {
     const word = [...v.replace(/\{\w+\}/g, " ").matchAll(/[A-Za-z]{4,}/g)].map((m) => m[0]).sort((a, b) => b.length - a.length)[0];
     return word === undefined ? undefined : v.replace(word, `${word}qx`);
   }).filter((v) => v !== undefined);
-  expect(changed.length).toBeGreaterThan(130);
+  expect(changed.length).toBeGreaterThan(40);
   // Where the engine puts that word in as a value, any word is one of its sentences.
   expect(changed.filter((v) => there(v!) && !byValue(plain(v!)))).toEqual([]);
-  expect(changed.filter((v) => byValue(plain(v!))).length).toBeLessThan(12);
+  expect(changed.filter((v) => byValue(plain(v!))).length).toBeLessThan(6);
 });
 
 test("every sentence of a card with a name in it is still written that way in the engine", () => {

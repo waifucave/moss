@@ -1,9 +1,9 @@
 // What stands beside a coding session (the owner, 2026-12-23): its side chats, each a tab of the panel, and a new session that goes on
 // from an answer. The engine makes both (`session.sideChat`, `session.branch`); this is what the window knows and says about them.
 import { useEffect, useRef, useState } from "react";
-import { saidWords, useKeptHere } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, useKeptHere, type AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { plain, type Text } from "./local";
+import { fieldText } from "./local";
 import { S } from "./strings";
 
 type Core = { call(method: string, params: unknown): Promise<unknown> };
@@ -11,19 +11,21 @@ type Core = { call(method: string, params: unknown): Promise<unknown> };
 /** What a session's agent can do beside it, as `agent.backends` says. */
 export interface BesideAgent { name: string; branches?: "answer" | "end"; sideChats?: boolean }
 
-/** The agent of the session shown; undefined until it is known. */
-export function useBesideAgent(core: Core | undefined, backend: string | undefined): BesideAgent | undefined {
-  const [known, setKnown] = useState<{ backend: string; agent: BesideAgent } | undefined>(undefined);
+type TabAgent = AgentMarkProps["backend"] & BesideAgent;
+
+/** One catalogue for the open tabs and the selected agent's side chats. */
+export function useTabAgents(core: Core | undefined, backends: string) {
+  const [known, setKnown] = useState<ReadonlyMap<string, TabAgent>>(() => new Map());
   useEffect(() => {
-    if (core === undefined || backend === undefined) return;
+    if (core === undefined || !backends) return;
     let live = true;
     void Promise.resolve(core.call("agent.backends", {})).then((r) => {
-      const b = (r as { backends?: ({ id: string; name?: Text } & BesideAgent)[] } | undefined)?.backends?.find((x) => x.id === backend);
-      if (live && b !== undefined) setKnown({ backend, agent: { name: plain(b.name) || backend, ...(b.branches ? { branches: b.branches } : {}), ...(b.sideChats ? { sideChats: true } : {}) } });
+      const list = (r as { backends?: TabAgent[] } | undefined)?.backends;
+      if (live && Array.isArray(list)) setKnown(new Map(list.map(b => [b.id, { ...b, name: fieldText(b.name) ?? b.id }] as const)));
     }, () => undefined);
     return () => { live = false; };
-  }, [core, backend]);
-  return known?.backend === backend ? known?.agent : undefined;
+  }, [core, backends]);
+  return known;
 }
 
 /** A session's side chats, the one last used first. */

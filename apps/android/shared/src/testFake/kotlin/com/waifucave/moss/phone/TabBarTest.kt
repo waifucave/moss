@@ -3,7 +3,6 @@ package com.waifucave.moss.phone
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
-import com.waifucave.moss.phone.client.IconsNotKept
 import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.client.manySessions
 import com.waifucave.moss.phone.client.tabBarSessions
@@ -302,43 +301,58 @@ class TabBarTest {
 
     // Icons
 
-    @Test fun anIconChosenIsSentShownAtOnceAndConfirmedByTheSessionsOwnEvent() = runTest {
+    @Test fun tabsIgnoreOldPicksEvenAfterAnIconChangeFromElsewhere() = runTest {
         val r = rig()
-        val c3 = SampleData.tabBarSessions[2]
-        assertEquals(SessionIcons.defaultId("c3"), r.bar.shownIcon(c3))
-        r.bar.setIcon("c3", "rocket")
+        fun first() = r.bar.items.first { it.id == "c1" }
+        assertEquals("claude-code", first().tabAgent)
+        assertNull(r.bar.items.first { it.id == "c2" }.tabAgent)
+        r.fake.setIconElsewhere("c1", "moon")
         settle()
-        assertEquals(listOf("c3" to "rocket"), r.fake.iconCalls)
-        assertEquals("rocket", r.bar.shownIcon(c3))
-        assertEquals("rocket", r.bar.items.first { it.id == "c3" }.icon)
-        // Another device changes it: the item follows.
-        r.fake.setIconElsewhere("c3", "moon")
-        settle()
-        assertEquals("moon", r.bar.items.first { it.id == "c3" }.icon)
-        // None: the default pick returns.
-        r.bar.setIcon("c3", null)
-        settle()
-        assertEquals(SessionIcons.defaultId("c3"), r.bar.items.first { it.id == "c3" }.icon)
-        assertNull(r.bar.errorLine)
+        assertEquals("moon", first().row.icon)
+        assertEquals("claude-code", first().tabAgent)
+        assertTrue(r.fake.iconCalls.isEmpty())
     }
 
-    @Test fun anIconThatDidNotGoIsPutBackWithAShortLine() = runTest {
-        val r = rig()
-        val c1 = SampleData.tabBarSessions[0]
-        assertEquals("bug", r.bar.shownIcon(c1))
-        r.fake.failNext = Exception("down")
-        r.bar.setIcon("c1", "gear")
-        assertEquals("bug", r.bar.shownIcon(c1))
-        assertEquals("The icon wasn't changed.", r.bar.errorLine)
-        r.bar.dismissError("The icon wasn't changed.")
-        assertNull(r.bar.errorLine)
+    @Test fun bothBuiltInsAndChatsKeepTheShardAndOtherAgentsUseTheChooser() {
+        for (backend in listOf(null, "moss", "moss-code")) assertNull(BarItem(row("s").copy(backend = backend)).tabAgent)
+        assertEquals("orchid", BarItem(row("s").copy(backend = "orchid")).tabAgent)
     }
 
-    @Test fun aComputerThatCannotKeepIconsSaysSo() = runTest {
-        val r = rig(client = { fake -> object : EngineClient by fake { override suspend fun setSessionIcon(session: String, icon: String?) { throw IconsNotKept() } } })
-        r.bar.setIcon("c1", "gear")
-        assertEquals("MOSS on this environment can't keep icons yet.", r.bar.errorLine)
-        assertEquals("bug", r.bar.shownIcon(SampleData.tabBarSessions[0]))
+    @Test fun theBadgeTracksWorkAndNeedsYouWins() {
+        val session = row("s")
+        assertEquals(TabStatus.running, BarItem(session.copy(status = SessionStatus.prompting)).tabStatus)
+        assertNull(BarItem(session).tabStatus)
+        assertEquals(TabStatus.failed, BarItem(session.copy(status = SessionStatus.failed)).tabStatus)
+        assertEquals(TabStatus.needsYou, BarItem(session.copy(status = SessionStatus.failed, needsYou = NeedsYou(1, 0))).tabStatus)
+    }
+
+    @Test fun aTabOpenedAfterTheFeedStartedUsesItsSnapshot() = runTest {
+        val r = rig(rows = listOf(row("one")), client = { fake ->
+            object : EngineClient by fake {
+                override fun sessionActivity() = listOf(BotActivity("one", BotMood.done, 4))
+            }
+        })
+        assertEquals(TabStatus.done, r.bar.items.single().tabStatus)
+        r.bar.apply(EngineEvent.Activity(BotActivity("one", BotMood.idle, 5), "sessions"))
+        assertNull(r.bar.items.single().tabStatus)
+    }
+
+    @Test fun doneOnlyWhileTheSessionActivitySaysDone() = runTest {
+        val r = rig(rows = listOf(row("one"), row("two")))
+        fun state(id: String = "one") = r.bar.items.first { it.id == id }.tabStatus
+        fun activity(mood: BotMood, since: Long) {
+            r.bar.apply(EngineEvent.Activity(BotActivity("one", mood, since), "sessions"))
+        }
+        assertNull(state())
+        r.bar.apply(EngineEvent.Activity(BotActivity("one", BotMood.done, 1)))
+        assertNull(state())
+        activity(BotMood.done, 2)
+        assertEquals(TabStatus.done, state())
+        assertNull(state("two"))
+        activity(BotMood.idle, 3)
+        assertNull(state())
+        activity(BotMood.done, 2)
+        assertNull("a late snapshot cannot bring back a cleared check", state())
     }
 
     @Test fun theSampleDataHasWhatThePicturesShow() {
