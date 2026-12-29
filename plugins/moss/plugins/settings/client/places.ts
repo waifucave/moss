@@ -83,6 +83,8 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "plugin:moss/character.followBots": code("avatar", AVATAR),
   "bot:*.name": moss("bot"),
   "bot:*.model": moss("bot"),
+  "bot:*.speed": moss("bot"),
+  "bot:*.effort": moss("bot"),
   "bot:*.shape": moss("bot"),
   "bot:*.color": moss("bot"),
   "bot:*.eyes": moss("bot"),

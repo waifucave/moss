@@ -723,11 +723,11 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     };
     put({ id: `bot:${bot.id}.model`, section, title: `${name}: model`, help: "None: your default model.", apps: MOSS, kind: "choice", choicesFrom: "models", value: bot.model ?? null, belongs, rule: "open" }, chooseModel);
     if (running && base && speeds && byModel.has(base)) {
-      put({ id: `${section}.speed`, section, title: `${name}: speed`, apps: MOSS, kind: "choice", belongs, rule: "open",
+      put({ id: `bot:${bot.id}.speed`, section, title: `${name}: speed`, apps: MOSS, kind: "choice", belongs, rule: "open",
         choices: [{ value: base, title: "Standard" }, ...speeds.slice(0, 63)], value: running.id }, chooseModel);
     }
     if (running?.efforts.length) {
-      put({ id: `${section}.effort`, section, title: `${name}: effort`, apps: MOSS, kind: "choice", belongs, rule: "open",
+      put({ id: `bot:${bot.id}.effort`, section, title: `${name}: effort`, apps: MOSS, kind: "choice", belongs, rule: "open",
         choices: [{ value: "default", title: "Default" }, ...running.efforts.map((value) => ({ value, title: labelOf(value) }))],
         value: bot.effort ?? "default" }, async (value) => {
         await s.call("bot.edit", { id: bot.id, patch: { effort: value === "default" ? null : value } });
