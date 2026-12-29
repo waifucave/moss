@@ -229,7 +229,7 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
 
     fun apply(event: EngineEvent) {
         when (event) {
-            is EngineEvent.Activity -> updateActivity(event.row)
+            is EngineEvent.Activity -> if (event.kind == "bots") updateActivity(event.row)
             is EngineEvent.BotChanged -> bots = if (bots.any { it.id == event.bot.id }) bots.map { if (it.id == event.bot.id) event.bot else it } else bots + event.bot
             is EngineEvent.BotSummaryChanged -> summaries[event.summary.id] = event.summary
             is EngineEvent.BotOrderChanged -> if (telling == 0 && store.owed != true) { store.owed = false; take(event.order) }

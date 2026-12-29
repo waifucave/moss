@@ -293,40 +293,64 @@ final class TabBarTests: XCTestCase {
 
     // MARK: Icons
 
-    func testAnIconChosenIsSentAndASessionChangedIconUpdatesTheItem() async {
-        let (c, _, bar) = await makeBar()
-        await bar.setIcon("c1", to: "rocket")
-        let calls = await c.iconCalls
-        XCTAssertEqual(calls.count, 1)
-        XCTAssertEqual(calls.first?.session, "c1"); XCTAssertEqual(calls.first?.icon, "rocket")
-        await barEventually("the bar item shows it") { bar.items.first { $0.id == "c1" }?.icon == "rocket" }
-        // Another device gives a session its icon: the event alone updates the item.
-        XCTAssertNotEqual(bar.items.first { $0.id == "c2" }?.icon, "moon")
-        await c.setIconElsewhere(session: "c2", icon: "moon")
-        await barEventually("the event updates the item") { bar.items.first { $0.id == "c2" }?.icon == "moon" }
-        // None: the default pick comes back.
-        await bar.setIcon("c1", to: nil)
-        await barEventually("the default returns") { bar.items.first { $0.id == "c1" }?.icon == SessionIcons.defaultID(for: "c1") }
+    func testHomeTileKeepsItsSizeAndOriginalColours() {
+        let tile = codeAppIcon(side: 23, scale: 3)
+        XCTAssertEqual(tile.size, CGSize(width: 23, height: 23))
+        XCTAssertEqual(tile.scale, 3)
+        XCTAssertEqual(tile.renderingMode, .alwaysOriginal)
     }
 
-    func testAnIconThatDidNotGoIsPutBackWithAShortLine() async {
-        let (c, _, bar) = await makeBar()
-        let before = bar.items.first { $0.id == "c3" }!.icon
-        // The computer can't be reached: every call fails (a one-shot failure could be taken by a read on another task).
-        await c.setConnection(.unreachable(since: nil))
-        await bar.setIcon("c3", to: "star")
-        XCTAssertEqual(bar.items.first { $0.id == "c3" }?.icon, before, "put back")
-        XCTAssertEqual(bar.errorLine, TabBarModel.iconFailed)
-        bar.dismissError(TabBarModel.iconFailed)
-        XCTAssertNil(bar.errorLine)
+    func testTabUsesBackendEvenAfterAnotherDeviceUpdatesTheOldIcon() async {
+        let (client, _, bar) = await makeBar()
+        let agent = { bar.items.first { $0.id == "c1" } }
+        XCTAssertEqual(agent()?.tabAgent, "claude-code")
+        XCTAssertNil(bar.items.first { $0.id == "c2" }?.tabAgent)
+        await client.setIconElsewhere(session: "c1", icon: "moon")
+        await barEventually("the old value reaches the row") { agent()?.row.icon == "moon" }
+        XCTAssertEqual(agent()?.tabAgent, "claude-code")
+        let calls = await client.iconCalls
+        XCTAssertTrue(calls.isEmpty)
     }
 
-    func testAComputerThatCannotKeepIconsSaysSo() async {
-        let list = SessionsListModel(client: NoEngineClient())
-        let bar = TabBarModel(client: NoEngineClient(), sessions: list, store: MemoryBarStore(), computer: "Studio")
-        await bar.setIcon("c1", to: "star")
-        XCTAssertEqual(bar.errorLine, "This environment's MOSS can't keep icons yet.")
-        XCTAssertNil(bar.iconOverride["c1"])
+    func testBothBuiltInsAndChatsKeepTheShardAndAnUnmarkedAgentGetsItsInitial() {
+        var row = SampleData.tabBarSessions[0]
+        for backend in [nil, "moss", "moss-code"] {
+            row.backend = backend
+            XCTAssertNil(BarItem(row: row).tabAgent)
+        }
+        row.backend = "orchid"
+        XCTAssertEqual(AgentLook.of(BarItem(row: row).tabAgent).initial, "O")
+    }
+
+    func testTabStatusFollowsTheSessionAndNeedsYouWins() {
+        var row = SampleData.tabBarSessions[0]
+        XCTAssertEqual(BarItem(row: row).tabStatus, .running)
+        row.status = .idle
+        XCTAssertNil(BarItem(row: row).tabStatus)
+        row.status = .failed
+        XCTAssertEqual(BarItem(row: row).tabStatus, .failed)
+        row.needsYou = NeedsYou(cards: 1, questions: 0)
+        XCTAssertEqual(BarItem(row: row).tabStatus, .needsYou)
+    }
+
+    func testDoneOnlyWhileTheSessionActivitySaysDone() async {
+        let (_, _, bar) = await makeBar()
+        var row = SampleData.tabBarSessions[0]
+        row.status = .idle
+        bar.apply(.sessionChanged(row))
+        func state() -> BarItem.Status? { bar.items.first { $0.id == row.id }?.tabStatus }
+        func activity(_ value: String, _ since: Int64, kind: String = "sessions") {
+            bar.apply(.activity(PhoneActivity(subject: .init(kind: kind, id: row.id), state: value, since: since)))
+        }
+        XCTAssertNil(state())
+        activity("done", 1, kind: "bots")
+        XCTAssertNil(state())
+        activity("done", 2)
+        XCTAssertEqual(state(), .done)
+        activity("idle", 3)
+        XCTAssertNil(state())
+        activity("done", 2)
+        XCTAssertNil(state(), "a late snapshot cannot bring back a cleared check")
     }
 
     func testTheDefaultIconIsStableForAnId() {
