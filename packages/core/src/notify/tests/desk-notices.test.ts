@@ -226,6 +226,22 @@ test("a question answered while its push waits is never pushed; MOSS Code closed
   expect(w.pushed).toEqual(["question s_a"]);
 });
 
+test("answering a question leaves the desktop notice pointing at the approval still waiting", async () => {
+  const w = world(), driver = w.open("s_a");
+  await w.say("s_a");
+  const waiting = w.card("s_a");
+  driver.emit(QUESTION);
+  await w.due();
+  expect(w.shown.map((n) => n.body)).toEqual(["Has a question for you"]);
+  driver.emit({ type: "question_resolved", callId: "q1", answers: {}, by: "user", skipped: true });
+  await w.due();
+  expect(w.shown.at(-1)?.body).toBe("Needs your OK");
+  w.approvals.withdrawSession("s_a");
+  await waiting;
+  await w.due();
+  expect(w.closed.at(-1)).toBe("code:s_a");
+});
+
 test("a held phone push is only for what still waits when the person leaves", async () => {
   const w = world(), a = w.open("s_a"), b = w.open("s_b");
   await w.say("s_a");

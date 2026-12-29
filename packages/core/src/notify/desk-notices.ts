@@ -116,7 +116,12 @@ export class DeskNotices {
     // (Read on another device: the person knows.)
     else if (was.unread && !now.unread) delete now.ended;
     else if (rests && !was.stopped && theirOwn(v)) now.ended = v.status === "failed" || v.failure !== undefined ? "failed" : "done";
-    if (needsMore || (rests && now.ended !== undefined)) this.#settle(v.id, now);
+    // Questions take precedence on the banner. Once the last one is answered,
+    // a still-visible notice must describe the approval left behind it.
+    const approvalLeft = was.questions > 0 && now.questions === 0 && now.cards > 0
+      && [...this.#shown.values()].some((sessions) => sessions.has(v.id));
+    if (approvalLeft) this.#away(v.id);
+    if (approvalLeft || needsMore || (rests && now.ended !== undefined)) this.#settle(v.id, now);
     if (this.#what(v.id) === undefined) this.#away(v.id);
   }
 
