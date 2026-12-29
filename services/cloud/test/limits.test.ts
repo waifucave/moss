@@ -10,7 +10,7 @@ import type { AllUseDO } from "../src/all-do";
 import { dayCeiling, dayOf, daysLeft, inputCostOf, monthOf, nextDay, nextMonth, outputCostOf, shareOf, type Prices } from "../src/money";
 import cloud from "../src/index";
 import { reckoned } from "../src/stream";
-import { accountToken, errorOf, forget, ORIGIN, plan, said, service, turn, uniqueAccount, upstream } from "./helpers";
+import { accountToken, counts, errorOf, forget, ORIGIN, plan, said, service, turn, uniqueAccount, upstream } from "./helpers";
 
 beforeEach(forget);
 const objectOf = async (account: string) => env.USE.getByName(b64u(await sha256(utf8(`cloud-account|${account}`))));
@@ -254,6 +254,17 @@ describe("an answer that ends early", () => {
     expect(cost).toBeGreaterThan(10_000 * 10);
     expect(cost).toBeLessThan(10_000 * 60);
     expect(await heldBy(account)).toBe(0);
+  });
+
+  it("of a long conversation, without a word on its use, counts its input as the upstream counted it before, not at the price of one too long to be let through", async () => {
+    const s = service(), account = uniqueAccount(), t = await accountToken({ account });
+    // 400,000 bytes: near the most a request may be, so the upstream counts it first, and says 90,000 tokens.
+    await counts(90_000);
+    await plan({ usage: null });
+    expect((await s.ask(t, { messages: [{ role: "user", content: [{ type: "text", text: "word ".repeat(80_000) }] }] })).status).toBe(200);
+    // Set aside for it at the worst: 97,000 tokens kept (0.0121 dollars) and 16,384 written (0.0082).
+    expect((await s.status()).day.usedDollars).toBeLessThan(0.021);
+    expect((await s.allowance(t)).usedPercent).toBeLessThan(15);
   });
 
   it("whose Worker ended with it counts as what was set aside, once it can't be running any more", async () => {
