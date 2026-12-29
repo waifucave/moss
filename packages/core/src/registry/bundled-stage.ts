@@ -247,6 +247,12 @@ async function writeStaged(file: string, rel: string, bytes: Uint8Array, mode: n
   }
 }
 
+/** How many files are written at once. On Windows a small file waits 15 to 20 ms for a disk that something else reads, and the copy has
+ *  over a thousand; elsewhere they are written one by one, as they were. */
+export function stageWriteWidth(platform: NodeJS.Platform = process.platform): 1 | 8 {
+  return platform === "win32" ? 8 : 1;
+}
+
 /** One try: the private copy rechecked (the first try's alone), or every plugin read, checked and written into `tmp`, which then takes
  *  `out`'s place. Whatever try it is, every file's checks are the same. */
 async function stageOnce(o: StageAsync, ids: string[], tries: Tries, n: number, step: Step): Promise<StageResult> {
@@ -277,6 +283,7 @@ async function stageOnce(o: StageAsync, ids: string[], tries: Tries, n: number, 
   await step("remove an unfinished copy", () => rm(tmp, { recursive: true, force: true }));
   stopped();
   await step("make the copy's folder", () => mkdir(tmp, { recursive: true, mode: 0o700 }));
+  const width = stageWriteWidth();
   let source: string | undefined;
   const sourceOf = async (): Promise<string> => (source ??= await step("find the build's real path", () => realpath(o.root)));
   try {
@@ -295,15 +302,23 @@ async function stageOnce(o: StageAsync, ids: string[], tries: Tries, n: number, 
         o.log?.(`bundled plugin refused: ${read.refusal}`);
         continue;
       }
-      for (const [rel, bytes] of read.files) {
-        const file = join(tmp, ...rel.split("/"));
-        stopped();
-        await step(`make the folder of ${rel}`, () => mkdir(dirname(file), { recursive: true, mode: 0o700 }));
-        stopped();
-        await writeStaged(file, rel, bytes, read.executable.has(rel) ? 0o700 : 0o600, step);
-        t.written.files++;
-        t.written.bytes += bytes.length;
-        t.verified.push(rel);
+      const files = [...read.files];
+      for (let i = 0; i < files.length; i += width) {
+        const some = files.slice(i, i + width);
+        const ended = await Promise.allSettled(some.map(async ([rel, bytes]) => {
+          const file = join(tmp, ...rel.split("/"));
+          stopped();
+          await step(`make the folder of ${rel}`, () => mkdir(dirname(file), { recursive: true, mode: 0o700 }));
+          stopped();
+          await writeStaged(file, rel, bytes, read.executable.has(rel) ? 0o700 : 0o600, step);
+        }));
+        // Every one of them has ended by here, so nothing more is written into a folder that goes.
+        for (const r of ended) if (r.status === "rejected") throw r.reason;
+        for (const [rel, bytes] of some) {
+          t.written.files++;
+          t.written.bytes += bytes.length;
+          t.verified.push(rel);
+        }
       }
       if (list.folders.length > 0) t.place(id, list.folders, o.manifest, await sourceOf());
       t.staged.push(id);
