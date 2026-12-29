@@ -112,6 +112,18 @@ describe("session.diff's folder read", () => {
     expect(d.notice).toContain("too big to show here");
   });
 
+  test("a folder that was deleted, and a computer without git, are said as such", async () => {
+    const dir = temp("gone");
+    git(dir, "init", "-q", "-b", "main");
+    // (On a Mac MOSS finds Apple's git beside the PATH.)
+    if (process.platform !== "darwin") {
+      const path = process.env.PATH;
+      process.env.PATH = temp("nothing");
+      try { expect((await folderDiff(dir)).notice).toBe("git isn't installed on this environment. Install it there first."); } finally { process.env.PATH = path; }
+    }
+    rmSync(dir, { recursive: true, force: true });
+    expect(await folderDiff(dir)).toMatchObject({ files: [], notice: "This folder isn't there any more." });
+  });
   test("a folder that isn't a git repository answers no files and says why; a repository with no commits shows its files as added", async () => {
     const plain = temp("plain");
     writeFileSync(join(plain, "a.txt"), "x\n");

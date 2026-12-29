@@ -4,7 +4,7 @@
 // do commits made on no branch: git would switch and leave them behind, so they are given a branch first.
 import { ContractError } from "../../contracts/common";
 import { personGit, readGit } from "./git";
-import { branchesOf, repoOf } from "./repo";
+import { branchesOf, repoOf, whyNoRepo } from "./repo";
 
 const refuse = (why: string) => new ContractError("refused", why);
 
@@ -39,7 +39,7 @@ const stateOf = async (dir: string): Promise<string | undefined> => {
 /** Switches `dir` to `branch`, or makes it from where the folder is. Resolves with the branch it is on. */
 export async function switchBranch(dir: string, branch: string, create = false): Promise<{ branch: string }> {
   const repo = await repoOf(dir);
-  if (repo === undefined) throw refuse("This session's folder isn't a git repository.");
+  if (repo === undefined) throw refuse(await whyNoRepo(dir) ?? "This session's folder isn't a git repository.");
   const listed = branchesOf(repo).find((b) => b.name === branch);
   let args: string[];
   if (create) {

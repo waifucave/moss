@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { DIFF_LINES_MAX, type SessionDiff, type SessionDiffFile } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { convertsLineEnds, readGit as git } from "./work/git";
-import { comparisonOf, repoOf, TARGETS, WORKING_TREE, type Comparison, type Repo } from "./work/repo";
+import { comparisonOf, repoOf, whyNoRepo, TARGETS, WORKING_TREE, type Comparison, type Repo } from "./work/repo";
 
 export const DIFF_FILES_MAX = 300;
 export const DIFF_FILE_MAX_LINES = 2_000;
@@ -248,7 +248,7 @@ export async function folderDiffLines(dir: string, o: { path: string; base?: str
 export async function folderDiff(dir: string, allowed?: (path: string) => Promise<boolean>, asked: { base?: string; target?: string } = {}): Promise<SessionDiff> {
   const empty = (notice: string, base = ""): SessionDiff => ({ base, target: WORKING_TREE, targets: [], files: [], notice });
   const repo = await repoOf(dir);
-  if (repo === undefined) return empty("This folder isn't a git repository, so there are no changes to compare.");
+  if (repo === undefined) return empty(await whyNoRepo(dir) ?? "This folder isn't a git repository, so there are no changes to compare.");
   const c = await comparisonOf(dir, repo, asked);
   if (c === undefined) return folderDiff(dir, allowed).then((d) => ({ ...d, notice: [`${asked.base ?? asked.target} isn't there to compare with now, so this is the usual comparison.`, d.notice].filter(Boolean).join(" ") }));
   const label = c.base;

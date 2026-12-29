@@ -119,7 +119,7 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
 }
 
 /** The person's own git in `dir`, bounded: whether it worked, and what it said when it didn't. */
-export async function personGit(dir: string, args: string[], timeoutMs = 120_000, more: { signal?: AbortSignal; said?: (text: string) => void; env?: Record<string, string>; input?: string; maxBytes?: number; spawned?: (pid: number) => void } = {}): Promise<{ ok: boolean; out: string; err: string }> {
+export async function personGit(dir: string, args: string[], timeoutMs = 120_000, more: { signal?: AbortSignal; said?: (text: string) => void; env?: Record<string, string>; input?: string; maxBytes?: number; spawned?: (pid: number) => void } = {}): Promise<{ ok: boolean; out: string; err: string; missing?: boolean }> {
   return run([gitProgram(), ...args], { cwd: dir, timeoutMs, ...more });
 }
 
