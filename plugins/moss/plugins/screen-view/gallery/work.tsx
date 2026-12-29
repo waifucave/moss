@@ -37,7 +37,7 @@ function story(Chat: Chat, id: string, title: string, work: Partial<Work>, o: { 
     render: () => {
       if (o.japanese) setWindowStrings({ lang: "ja", strings: { ...Chat.ja, ...ja.strings } as never });
       return (
-        <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%", ...(o.large ? { zoom: 1.6 } : {}) }}>
+        <div className="cl-window" style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%", ...(o.large ? { zoom: 1.6 } : {}) }}>
           <style>{css}</style>
           <Chat.Part end={<SessionAtComputer port={port} sources={sources} session="s_1" name="MOSS Code" />} />
         </div>

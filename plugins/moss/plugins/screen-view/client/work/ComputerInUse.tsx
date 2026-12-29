@@ -41,7 +41,7 @@ export function SessionAtComputer({ port, sources, session, name, open: first = 
   return (
     <div ref={card} className="cl-use-end">
       <ComputerCard name={name} work={work} picture={picture} onOpen={() => setOpen(true)} />
-      {open ? createPortal(<ScreenPage name={name} onClose={close}><AgentScreen name={name} work={work} picture={picture} port={port} {...(sources === undefined ? {} : { sources })} /></ScreenPage>, document.body) : null}
+      {open ? createPortal(<ScreenPage name={name} onClose={close}><AgentScreen name={name} work={work} picture={picture} port={port} {...(sources === undefined ? {} : { sources })} /></ScreenPage>, document.querySelector<HTMLElement>(".cl-window") ?? document.body) : null}
     </div>
   );
 }
