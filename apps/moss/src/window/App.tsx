@@ -113,11 +113,10 @@ export function App() {
       });
     }
     if (["unavailable", "stopped", "refused"].includes(view.connection.kind)) {
-      const why = view.connection.reason;
-      startup.current.fail(view.connection.kind === "refused" ? windowText("moss.bots.dynamic.engineDenied")
-        : why === "MOSS can't verify the engine." || why === "The engine has no token for MOSS yet." ? why : undefined);
+      // Main says why, and what helps, in the window's language.
+      startup.current.fail(view.connection.reason ?? (view.connection.kind === "refused" ? windowText("moss.bots.dynamic.engineDenied") : undefined));
     }
-  }, [waiting, settings, view.connection.kind]);
+  }, [waiting, settings, view.connection.kind, view.connection.reason]);
   useEffect(() => () => startup.current?.stop(), []);
   const [botPanel, setBotPanel] = useState<string | undefined>(undefined);
   /** The bot whose look is being changed: its page opens from its name. */
@@ -367,7 +366,7 @@ export function App() {
             resume.current = step;
             if (view.firstRun) void bridge().guideStep?.(step);
           }}
-          botId={defaultBot?.id} botFace={defaultBot?.face} pairing={view.pairing} setup={view.setup} botName={defaultBot?.name ?? "MOSS"} {...(guideStep !== undefined ? { initialStep: guideStep } : {})}
+          botId={defaultBot?.id} botFace={defaultBot?.face} pairing={view.pairing} setup={view.setup} rev={view.devicesRev ?? 0} botName={defaultBot?.name ?? "MOSS"} {...(guideStep !== undefined ? { initialStep: guideStep } : {})}
           onClose={() => { setGuide("closed"); if (defaultBot) setPage({ bot: defaultBot.id }); }}
           onDone={(created) => {
             resume.current = undefined;
