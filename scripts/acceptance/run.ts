@@ -2222,12 +2222,12 @@ async function pressApproveThere(cdp: Cdp, card: Card, appLog: string, moved?: (
       return fail(`${why(err)}: ${firstLine(appLog, new RegExp(`fallback card for ${card.id}`)) ?? "the app logged nothing about its fallback"}; the card's documents: ${seen}; load ${loadavg().map((x) => x.toFixed(0)).join(" ")}${tried.length ? `; pressed before: ${tried.join(" | ")}` : ""} [apps/desktop/src/main/index.ts showFallbackCard]${await pressDiagnosis(cdp, card, appLog)}`);
     });
     if (found === undefined) continue;
-    const isOwn = found.url.startsWith(`${cardUrl}own`);
-    // What the person started: the window's own card, over itself (Settings' cards, with Settings open or not).
-    const overWindow = !isOwn && await (async () => {
+    // What the person started: the window's own card, over itself (Settings' cards, with Settings open or not), its whole page too.
+    const overWindow = await (async () => {
       for (const d of await cdp.documents()) if ((JSON.parse(String(await cdp.evaluate(d.session, "JSON.stringify([...document.querySelectorAll('.cl-settings__cards iframe')].map((f) => f.src))").catch(() => "[]"))) as string[]).some((u) => decodeURIComponent(u) === decodeURIComponent(found.url))) return true;
       return false;
     })();
+    const isOwn = !overWindow && found.url.startsWith(`${cardUrl}own`);
     const place = isOwn ? "fallback" as const : overWindow ? "window" as const : "island" as const;
     // The fallback can close as the island becomes visible. The same card's current page and button
     // are found again under the original deadline. A replacement fallback gets its own layout check.

@@ -93,6 +93,24 @@ describe("the cards Settings places", () => {
     expect(css).toContain(".cl-settings__card-more > div:not([data-open]) { height: 0; overflow: hidden; visibility: hidden }");
   });
 
+  test("a plugin that brings others is asked on its card's whole page, with its boxes; Review turns any other plugin's card into it, in its place", async () => {
+    const approvals = fakeApprovals([card("card-pack", { kind: "plugin-ok", boxes: true }), card("card-one", { kind: "plugin-ok", pluginId: "one" })]);
+    const runtime = runtimeWith({ spot: () => undefined, entries: [], component: () => undefined, api: () => fakeApi({}), core: () => fakeCore({}), approvals } as never);
+    const view = render(<TestLayer runtime={runtime}><SettingsCards only={["card-pack", "card-one"]} /></TestLayer>);
+    await act(() => settle(10));
+    const at = (id: string) => view.container.querySelector(`[data-moss-card="${id}"]`)!;
+    const frames = (id: string) => [...at(id).querySelectorAll("iframe")].map((f) => f.getAttribute("data-moss-sealed"));
+    const review = (id: string) => at(id).querySelector<HTMLElement>(".moss-card-review");
+    expect([frames("card-pack"), review("card-pack")]).toEqual([["own"], null]);
+    expect(frames("card-one")).toContain("button:approve");
+    act(() => review("card-one")!.click());
+    await act(() => settle(10));
+    expect([frames("card-one"), review("card-one")]).toEqual([["own"], null]);
+    const page = at("card-one").querySelector("iframe")!;
+    act(() => { window.dispatchEvent(new MessageEvent("message", { data: { mossSealedSize: { height: 412 } }, source: page.contentWindow })); });
+    expect([page.style.width, page.style.height, page.style.maxHeight]).toEqual(["100%", "412px", "calc(100vh - 64px)"]);
+  });
+
   test("the card whose row behind the bell was pressed is asked, however long it waited; an agent's never is", async () => {
     const approvals = fakeApprovals([card("card-old", { kind: "plugin-ok", issuedAt: Date.now() - 60_000 }), card("card-older", { kind: "plugin-ok", issuedAt: Date.now() - 90_000 }), card("card-tool", { kind: "tool", origin: "agent" })]);
     const runtime = runtimeWith({ spot: () => undefined, entries: [], component: () => undefined, api: () => fakeApi({}), core: () => fakeCore({}), approvals } as never);

@@ -428,6 +428,7 @@ export function cardMetaOf(card: Card): CardMeta {
     ...(card.ownedBy === undefined ? {} : { ownedBy: [...card.ownedBy] }),
     origin: card.origin,
     ...(card.wantedByOther === true ? { wantedByOther: true as const } : {}),
+    ...((card.children?.length ?? 0) > 0 ? { boxes: true as const } : {}),
     ...(card.kind === "change" && card.change !== undefined ? { subject: card.change } : {}),
     ...(card.access === undefined ? {} : { access: card.access }),
     issuedAt: card.issuedAt,

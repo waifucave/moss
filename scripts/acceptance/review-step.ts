@@ -1,14 +1,15 @@
-// The Review control on a plugin's OK card (checklist row 3.33; the owner's ruling, 2026-11-13). The card's own page (the app's
-// fallback window) shows a Review button and, once pressed, the report as TEXT under a heading that says it is a model's
+// The Review control on a plugin's OK card (checklist row 3.33; the owner's ruling, 2026-11-13). Pressed on the card in MOSS Code's
+// window, the card's whole page takes its place there, in no window of its own. That page shows a Review button and, once pressed, the report as TEXT under a heading that says it is a model's
 // reading: advice, never an answer. The run's fake provider answers the review prompt (fake-anthropic.ts REVIEW_MARK, naming
 // the plugin it was given). The row presses the button with a real pointer click (the page ignores a script's), and checks:
 // the note names the model the files go to (before and after), the report shows with its heading, the card is unchanged and
-// still waiting, and the card is then denied (the plugin never installs).
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+// still waiting, and the card is then denied (the plugin never installs). Then a plugin that brings three others: its card is its whole
+// page from the start, one box is unticked by a click and Turn on pressed; it and the two others run, in the window all the way.
+import { cpSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fail, sleep, until, type ExampleCtx, toSessionTab } from "./example-steps";
 
-export const REVIEW_STEP = "Review on a plugin's OK card: pressed on the card's own page, the report (the fake model's reading of this plugin's files) shows as text under a heading that says it is a model's reading, the note names the model, and the card is unchanged and still waiting";
+export const REVIEW_STEP = "Review on a plugin's OK card: pressed on the card's own page, the report (the fake model's reading of this plugin's files) shows as text under a heading that says it is a model's reading, the note names the model, and the card is unchanged and still waiting; and a plugin that brings others is turned on from its card there with one box off, neither in a window of its own";
 
 const FIXTURE_DIR = resolve(import.meta.dir, "fixtures", "acceptance-page");
 const PLUGIN_ID = "acceptance-page";
@@ -29,6 +30,64 @@ export function reviewProblem(v: ReviewView, model: string): string | undefined 
   if (model === "" || !v.note.includes(model)) return `the note doesn't name the model ${model || "(none)"}: "${v.note.slice(0, 160)}"`;
   if (v.note.startsWith(NOTE_BEFORE)) return "the note still reads as before the model was known";
   return undefined;
+}
+
+/** No card's page is a window's: each stands in the window that placed it. */
+function noCardWindow({ cdp }: ExampleCtx): void {
+  const own = [...cdp.frames.values()].filter((f) => f.type === "page" && f.url.startsWith("moss-sealed://"));
+  if (own.length > 0) fail(`${own.length} card(s) came up in a window of their own`);
+}
+
+/** The card's whole page, once the window itself draws it (over itself, in Settings' cards). */
+async function wholePage(ctx: ExampleCtx, id: string): Promise<{ session: string }> {
+  const { cdp } = ctx;
+  const page = await until("the card's whole page in the window", 45_000, async () => {
+    for (const d of await cdp.documents()) {
+      const urls = JSON.parse(String(await cdp.evaluate(d.session, "JSON.stringify([...document.querySelectorAll('.cl-settings__cards iframe')].map((f) => f.src))").catch(() => "[]"))) as string[];
+      const src = urls.find((u) => u.startsWith(`moss-sealed://card/${encodeURIComponent(id)}/own`));
+      if (src !== undefined) return (await cdp.documents()).find((x) => x.url === src);
+    }
+    return undefined;
+  });
+  noCardWindow(ctx);
+  return page;
+}
+
+/** A plugin that brings three others, turned on from its card in MOSS Code's window with the second one's box off. */
+async function boxesTurnedOn(ctx: ExampleCtx): Promise<string> {
+  const { cdp, rpc } = ctx;
+  const folder = join(ctx.home, "..", "ticks-in-code");
+  cpSync(resolve(import.meta.dir, "fixtures", "acceptance-ticks"), folder, { recursive: true });
+  const { id } = await rpc.request<{ id: string }>("plugin.install", { source: { from: "folder", path: folder } }, 60_000);
+  try {
+    const card = await until(`${id}'s OK card`, 30_000, async () => (await rpc.request<{ cards: { id: string; kind: string; pluginId?: string }[] }>("card.list", {})).cards.find((c) => c.kind === "plugin-ok" && c.pluginId === id));
+    const { session: s } = await wholePage(ctx, card.id);
+    const box = `input[data-id="${id}/beta"]`;
+    const ticked = async () => JSON.parse(String(await cdp.evaluate(s, "JSON.stringify([...document.querySelectorAll('.kid input')].map((i) => i.checked))"))) as boolean[];
+    await until("its three boxes, ticked", 20_000, async () => ((await ticked()).join() === "true,true,true" ? true : undefined));
+    await cdp.evaluate(s, `document.querySelector(${JSON.stringify(box)}).scrollIntoView({ block: "center" })`);
+    let last: { x: number; y: number } | undefined;
+    const at = await until("the second box, holding still", 15_000, async () => {
+      const c = await cdp.centerOf(s, box);
+      const still = c !== undefined && last !== undefined && Math.abs(c.x - last.x) < 1 && Math.abs(c.y - last.y) < 1;
+      last = c;
+      return still ? c : undefined;
+    });
+    await cdp.click(s, at.x, at.y);
+    await until("the second box unticked", 5_000, async () => ((await ticked()).filter((x) => !x).length === 1 ? true : undefined));
+    await ctx.pressCard(`${id}'s OK card`, (c) => c.id === card.id);
+    noCardWindow(ctx);
+    const on = (st: string | undefined) => st === "running" || st === "enabled";
+    const states = await until("the plugin and the two ticked running, the unticked one off", 60_000, async () => {
+      const all = (await rpc.request<{ plugins: { id: string; state: string }[] }>("plugin.list", {})).plugins;
+      const of = (x: string) => all.find((p) => p.id === x)?.state;
+      return on(of(id)) && on(of(`${id}/alpha`)) && on(of(`${id}/gamma`)) && of(`${id}/beta`) === "off" ? "alpha and gamma on, beta off" : undefined;
+    });
+    return `${id} turned on from its card in the window with one of three boxes off (${states}), in no window of its own`;
+  } finally {
+    const rm = await rpc.request<{ card?: string }>("plugin.remove", { id }).catch(() => undefined);
+    if (rm?.card !== undefined) await ctx.approveCard(rm.card).catch(() => undefined);
+  }
 }
 
 export async function reviewStep(ctx: ExampleCtx, _session: string): Promise<string> {
@@ -74,14 +133,16 @@ export async function reviewStep(ctx: ExampleCtx, _session: string): Promise<str
       await sleep(1_000);
       return undefined;
     }, async () => `plugin.review (peek) stayed unavailable after the reviewer role was set in settings.json: ${readFileSync(file, "utf8").replace(/\s+/g, " ").slice(0, 600)}`);
-    // The card's own page: the app's own card, which the app draws when no part shows the card (the 2 s safety net) and at once
-    // for a card the window in front has no conversation to draw. The row asks for the second: the first came only when the
-    // island's frames happened to lose their buttons (the card re-drawn as the reviewer role arrived, ten seconds into try 16's
-    // run); with the role taken at once, as in try 17, the island showed both buttons and the page never came in 45 s.
+    // The card is drawn by the window itself, over itself; its Review turns it into its whole page, in its place.
     ctx.setMainFront?.(true);
     frontSet = ctx.setMainFront !== undefined;
-    const url = `moss-sealed://card/${encodeURIComponent(card.id)}/own`;
-    const page = await until("the card's own page", 45_000, async () => (await cdp.documents()).find((d) => d.url.startsWith(url)));
+    const REVIEW = ".cl-settings__cards .moss-card-review";
+    const at = await until("the card's Review in the window", 45_000, async () => {
+      for (const d of await cdp.documents()) { const c = await cdp.centerOf(d.session, REVIEW).catch(() => undefined); if (c !== undefined) return { session: d.session, ...c }; }
+      return undefined;
+    });
+    await cdp.click(at.session, at.x, at.y);
+    const page = await wholePage(ctx, card.id);
     const s = page.session;
     const read = async (): Promise<ReviewView> => JSON.parse(String(await cdp.evaluate(s, `JSON.stringify((() => {
       const sec = document.querySelector('.review');
@@ -126,7 +187,9 @@ export async function reviewStep(ctx: ExampleCtx, _session: string): Promise<str
     if (after.hash !== card.hash) fail("the Review changed the card");
     const still = (await rpc.request<{ cards: { id: string }[] }>("card.list", {})).cards.some((c) => c.id === card.id);
     if (!still) fail("the Review answered the card");
-    return `pressed on the card's own page, the report "${done.report.slice(0, 60).replace(/\s+/g, " ")}…" showed under "${HEAD_TEXT}", the note named ${view.model}, and the card stayed the same and waiting`;
+    noCardWindow(ctx);
+    const boxes = await boxesTurnedOn(ctx);
+    return `${boxes}; pressed on the card's own page, the report "${done.report.slice(0, 60).replace(/\s+/g, " ")}…" showed under "${HEAD_TEXT}", the note named ${view.model}, and the card stayed the same and waiting`;
   } finally {
     if (frontSet) ctx.setMainFront?.(false);
     if (roleSet) { const file = join(ctx.home, "settings.json"); try { if (settingsBefore === undefined) rmSync(file, { force: true }); else writeFileSync(file, settingsBefore, { mode: 0o600 }); } catch { /* best effort */ } }

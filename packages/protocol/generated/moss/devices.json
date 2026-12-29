@@ -2753,6 +2753,10 @@
                     "type": "boolean",
                     "const": true
                   },
+                  "boxes": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "subject": {
                     "type": "string",
                     "enum": [

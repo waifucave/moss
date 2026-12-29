@@ -686,6 +686,7 @@ async function ready(): Promise<void> {
   // (one the router then puts in MOSS Code's window would be drawn twice).
   runtime.cardSurfaceMayDraw = (cardId) => !isOwnChange(cardId) && (program === "host" ? enginePlaces.get(cardId) !== undefined && islandMayDraw(enginePlaces.get(cardId), false) : islandMayDraw(enginePlaces.get(cardId), mainWindowFront(mainState())));
   // A part's Review on a plugin's card: the app's own page for that card, shown now (a fallback already up stays).
+  runtime.personsOwn = isOwnChange;
   runtime.onCardPage = async (cardId) => {
     if (isPairingCard(sealed.get(cardId)) || sealed.get(cardId) === undefined || !sealed.isPending(cardId)) return false;
     const own = fallbacks.get(cardId);
@@ -971,7 +972,7 @@ async function ready(): Promise<void> {
       }
       await presenceIfStale();
       const source: PressSource = [...surfaces.values()].some((s) => !s.win.isDestroyed() && s.win.id === from && s.cards) ? "island"
-        : sealed.elementOf(token) === OWN_ELEMENT ? "fallback" : "window";
+        : sealed.elementOf(token) === OWN_ELEMENT && sealed.windowOf(token) === undefined ? "fallback" : "window";
       const placed = cardOfPress === undefined ? undefined : enginePlaces.get(cardOfPress);
       // lane HS (B1): the app's own card takes a press only in the program the placement names.
       if (!pressMayBeTaken({ from: source, placed, front: mainWindowFront(mainState()), window: windowNameOf(from) ?? MAIN_WINDOW }) || (source === "fallback" && !fallbackMayDraw(placed, fallbackHereOf(mountNow, islandGone())))) {
@@ -2150,9 +2151,8 @@ async function showFallbackCard(cardId: string, asStrip = false): Promise<void> 
   // What the person started is only ever docked in the window, while that is in front: never a card by itself over other apps.
   const own = isOwnChange(cardId), strip = asStrip || own;
   // The person's answer is on its way to the core: no card window for a card they just answered (a refusal arms it again).
-  // MOSS's own shell draws it over its window (`ownCardsOf`), so it gets no window of its own, on this computer's screen or in the app's. (A hidden test
-  // window shows nobody anything: there it is drawn offscreen, to be pressed.)
-  if (!headless && leftToTheWindow({ own, shellDraws: shellDrawsOwn(), pressedFor: pagesAsked.has(cardId) })) { fallbacks.delete(cardId); log(`card: ${cardId} is the window's own to draw`); return; }
+  // MOSS's own shell draws it over its window (`ownCardsOf`), so it gets no window of its own, on this computer's screen or in the app's.
+  if (leftToTheWindow({ own, shellDraws: shellDrawsOwn(), pressedFor: pagesAsked.has(cardId) })) { fallbacks.delete(cardId); log(`card: ${cardId} is the window's own to draw`); return; }
   if (!own && !headless && behindDialog(enginePlaces.get(cardId), shellDimmedWindows())) { fallbacks.delete(cardId); log(`card: ${cardId} waits behind what is open over its window`); return; }
   if (sealed.isAnswering(cardId)) { log(`card: the fallback card for ${cardId} was not drawn (its answer is on its way to the core)`); return; }
   // lane HS (B1): and only it draws one (the host never docks a strip: it has no window; a window never draws the island's).

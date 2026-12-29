@@ -541,7 +541,14 @@ export function ownCardPage(input: {
   // The page's own height, for the window that holds it (numbers only). A reading made while the frame has no width is no reading (the frame
   // starts at nothing and every word wraps: it read 3082 px, and a frame only grows, so it stayed that tall): nothing is said until the frame has
   // a width, and it is said when it does (the observer fires as the body takes its width).
-  const size = () => { try { if (window.innerWidth < 120) return; b.size?.(Math.ceil(document.documentElement.scrollHeight)); } catch (e) { /* no window to tell */ } };
+  // Placed in MOSS Code's window, it tells the part that holds it, as a sealed field does.
+  const framed = window.parent !== window;
+  if (framed) document.documentElement.dataset.framed = "";
+  const size = () => { try {
+    if (window.innerWidth < 120) return;
+    if (framed) window.parent.postMessage({ mossSealedSize: { height: Math.ceil(document.querySelector("main").getBoundingClientRect().height) } }, "*");
+    else b.size?.(Math.ceil(document.documentElement.scrollHeight));
+  } catch (e) { /* no window to tell */ } };
   addEventListener("DOMContentLoaded", () => { new ResizeObserver(size).observe(document.body); size(); });
   addEventListener("load", size);
   // The page's own "ready to answer" (body[data-ready]); a real press before it says to press again, never nothing.

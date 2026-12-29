@@ -2451,7 +2451,7 @@ export function useApprovals(): { readonly cards: readonly CardMeta[]; subscribe
  *  no room, so a card that is still arriving shows nothing rather than an empty box. A field's height is the page's, up
  *  to `lines` lines when the part asks for fewer (the frame then scrolls inside, so nothing sealed is cut unseen). The
  *  part's own layout still decides where the frame goes and how wide it is. */
-function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fontPx, onReady, onCut }: { mount: string; cardId: string; kind: "field" | "button"; name?: string; look?: SealedLook; lines?: number; size?: number; tokens: Readonly<Record<string, TokenValue>>; fontPx: number; onReady?: (ready: boolean) => void; onCut?: ((cut: boolean) => void) | undefined }) {
+function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fontPx, onReady, onCut }: { mount: string; cardId: string; kind: "field" | "button" | "page"; name?: string; look?: SealedLook; lines?: number; size?: number; tokens: Readonly<Record<string, TokenValue>>; fontPx: number; onReady?: (ready: boolean) => void; onCut?: ((cut: boolean) => void) | undefined }) {
   const [src, setSrc] = useState<string | undefined>(undefined);
   const [absent, setAbsent] = useState(false);
   const [box, setBox] = useState<{ width?: number; height?: number }>({});
@@ -2474,7 +2474,7 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
     // The app may not have heard of the card the moment this part does (two connections, two events): ask again for a
     // moment, rather than leave an empty place for good.
     const ask = () => {
-      void rt().bridge.sealedFrame?.(mount, cardId, kind === "field" ? `field:${name}` : `button:${name}`, look, JSON.parse(tokenKey) as Record<string, TokenValue>).then((u) => {
+      void rt().bridge.sealedFrame?.(mount, cardId, kind === "page" ? "own" : kind === "field" ? `field:${name}` : `button:${name}`, look, JSON.parse(tokenKey) as Record<string, TokenValue>).then((u) => {
         if (!live) return;
         if (u === "") setAbsent(true);
         else if (u !== undefined) setSrc(u);
@@ -2530,7 +2530,12 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
   if (absent || src === undefined) return null;
   // The same word as the page's root has, in either look (sealed-look.ts): a frame and a page that differ get an opaque ground between them.
   const style: CSSProperties = { border: "none", display: "block", colorScheme: "light" };
-  if (kind === "field") {
+  if (kind === "page") {
+    // Taller than the window's room, it scrolls inside, under its own answers.
+    style.width = "100%";
+    style.height = whole(box.height ?? 0);
+    style.maxHeight = "calc(100vh - 64px)";
+  } else if (kind === "field") {
     style.width = "100%";
     style.height = box.height === undefined ? 0 : whole(cap === undefined ? box.height : Math.min(box.height, cap));
   } else if (look === "row" || look === "next") {
@@ -2544,7 +2549,7 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
     style.width = whole(box.width ?? 0);
     style.height = whole(box.height ?? 0);
   }
-  return <iframe ref={frame} src={src} onLoad={() => setLoaded(true)} data-moss-sealed={`${kind}:${name}`} data-moss-sealed-state={`${loaded ? "loaded" : "pending"}${box.height === undefined ? "" : byPage.current ? " said" : " fallback"}`} style={style} aria-label={kind === "field" ? kitText("moss.card.fieldLabel") : kitText("moss.card.answerLabel")} referrerPolicy="no-referrer" sandbox={undefined} />;
+  return <iframe ref={frame} src={src} onLoad={() => setLoaded(true)} data-moss-sealed={kind === "page" ? "own" : `${kind}:${name}`} data-moss-sealed-state={`${loaded ? "loaded" : "pending"}${box.height === undefined ? "" : byPage.current ? " said" : " fallback"}`} style={style} aria-label={kind === "field" ? kitText("moss.card.fieldLabel") : kitText("moss.card.answerLabel")} referrerPolicy="no-referrer" sandbox={undefined} />;
 }
 
 /** A pixel size from a `card.font.size` token ("15px"), or the stylesheet's own 14. */
@@ -2554,7 +2559,7 @@ function fontPxOf(tokens: Readonly<Record<string, TokenValue>>): number {
   return m !== null ? Number(m[1]) : 14;
 }
 
-export function Card({ id, tokens, className, children }: CardElementProps) {
+export function Card({ id, tokens, className, onReview, children }: CardElementProps & { /** The part shows the card's whole page itself (`CardPage`, MOSS's own parts): what Review does then; null while it does. */ onReview?: (() => void) | null }) {
   const part = usePart();
   const present = useApprovals().cards.some((c) => c.id === id);
   if (!present) return null;
@@ -2566,18 +2571,18 @@ export function Card({ id, tokens, className, children }: CardElementProps) {
   return (
     <div data-moss-card={id} className={className}>
       <CardOwner.Provider value={{ mount: part.mount, cardId: id, tokens: given }}>{children as never}</CardOwner.Provider>
-      <CardReview mount={part.mount} cardId={id} />
+      {onReview === null ? null : <CardReview mount={part.mount} cardId={id} open={onReview} />}
     </div>
   );
 }
 
 /** A plugin's OK card's Review (the owner's ruling, 2026-11-13): a plain control that asks the app to open its own page
  *  for the card, where the Review, its report and the sealed buttons are. It reads and answers nothing. */
-function CardReview({ mount, cardId }: { mount: string; cardId: string }) {
+function CardReview({ mount, cardId, open }: { mount: string; cardId: string; open?: () => void }) {
   const meta = useApprovals().cards.find((c) => c.id === cardId);
   const [opened, setOpened] = useState<"idle" | "opening" | "no">("idle");
   // (A connector's OK names no plugin: it has no files to review.)
-  if (meta?.kind !== "plugin-ok" || meta.pluginId === undefined || rt().bridge.cardPage === undefined) return null;
+  if (meta?.kind !== "plugin-ok" || meta.pluginId === undefined || (open === undefined && rt().bridge.cardPage === undefined)) return null;
   return (
     <button
       type="button"
@@ -2585,6 +2590,7 @@ function CardReview({ mount, cardId }: { mount: string; cardId: string }) {
       data-moss-card-review={opened}
       title={kitText("moss.ok.reviewHint")}
       onClick={() => {
+        if (open !== undefined) return open();
         setOpened("opening");
         void rt().bridge.cardPage!(mount, cardId).then((ok) => setOpened(ok ? "idle" : "no"), () => setOpened("no"));
       }}
@@ -2612,6 +2618,15 @@ export function CardField({ name, lines, onCut }: CardFieldProps) {
   const onReady = useReadyKey("f");
   if (owner === null) return null;
   return <SealedFrame mount={owner.mount} cardId={owner.cardId} kind="field" name={name} lines={lines} tokens={owner.tokens} fontPx={fontPxOf(owner.tokens)} onReady={onReady} onCut={onCut} />;
+}
+
+/** A card's whole page, in place: every field, its boxes, its Review and its answers, as the app draws it in a window of its own. For MOSS's own parts, and
+ *  a card the person started: any other part is refused, and draws nothing. */
+export function CardPage() {
+  const owner = useContext(CardOwner);
+  const onReady = useReadyKey("p");
+  if (owner === null) return null;
+  return <SealedFrame mount={owner.mount} cardId={owner.cardId} kind="page" tokens={owner.tokens} fontPx={fontPxOf(owner.tokens)} onReady={onReady} />;
 }
 
 /** One sealed button: the option named, else the first of its kind from the card's options (`useApprovals()`), which a

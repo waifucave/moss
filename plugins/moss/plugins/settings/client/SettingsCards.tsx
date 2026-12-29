@@ -5,13 +5,13 @@
 // the window's or the island's, never this page's.
 import { useState } from "react";
 import type { CardMeta } from "@waifucave/moss-plugin-sdk";
-import { Card as CardRoot, CardApprove, CardDeny, CardField, useApprovals } from "@waifucave/moss-plugin-sdk/ui";
+import { Card as CardRoot, CardApprove, CardDeny, CardField, CardPage, useApprovals } from "@waifucave/moss-plugin-sdk/ui";
 import { personsCard } from "@waifucave/moss-plugin-sdk/card-starter";
 import { IconChevron } from "./icons";
 import { S } from "./strings";
 
 /** The sealed card and its frames (the SDK's). */
-const Card = Object.assign(CardRoot, { Field: CardField, Approve: CardApprove, Deny: CardDeny });
+const Card = Object.assign(CardRoot, { Field: CardField, Approve: CardApprove, Deny: CardDeny, Page: CardPage });
 
 /** Whether this page places the card: what the person started; a change says its subject. */
 export function isOwnChange(c: Pick<CardMeta, "kind" | "origin" | "subject" | "session" | "bot" | "wantedByOther">): boolean {
@@ -30,6 +30,34 @@ function MoreWords() {
   );
 }
 
+/** One card. A card with boxes is its whole page from the start, and Review turns any other into it, here in its place: nothing opens a window. */
+function OneCard({ c }: { c: CardMeta }) {
+  const [whole, setWhole] = useState(c.boxes === true);
+  if (whole) return <Card id={c.id} onReview={null}><div className="cl-settings__card cl-settings__card--whole" data-subject={c.subject ?? c.kind}><Card.Page /></div></Card>;
+  return (
+    <Card id={c.id} onReview={() => setWhole(true)}>
+      {/* The shape of a session's permission card: the question on a strip of its own, what it is about under it, the answers at its foot. */}
+      <div className="cl-settings__card" data-subject={c.subject ?? c.kind}>
+        {/* The question is never cut: it takes the lines it needs (no `lines`). */}
+        <div className="cl-settings__card-head"><Card.Field name="title" /></div>
+        <div className="cl-settings__card-body">
+          {/* A device's add card draws its rows with its words (one frame). Every other card's rows say which one it is about (the title never
+              carries a name): a plugin's stand first in `source`, a device's in `detail`. */}
+          {c.subject === "device-add" ? <Card.Field name="what" />
+            : c.subject === "device-revoke" ? <><Card.Field name="detail" lines={8} /><Card.Field name="what" /></>
+            : <><Card.Field name="source" lines={6} /><Card.Field name="what" />{c.kind === "plugin-ok" ? null : <Card.Field name="detail" lines={8} />}</>}
+          {c.subject === "device-add" ? null : <Card.Field name="reason" lines={2} />}
+          {c.kind === "plugin-ok" ? <MoreWords /> : null}
+        </div>
+        {/* No key presses an answer here: the app gives a key to an agent's request alone, and most of these can't be taken back. */}
+        <div className="cl-settings__card-buttons">
+          {[...c.options.filter((o) => o.kind === "deny"), ...c.options.filter((o) => o.kind !== "deny")].map((o) => (o.kind === "approve" ? <Card.Approve key={o.id} option={o.id} look="compact" /> : <Card.Deny key={o.id} option={o.id} look="compact" />))}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 /** `asked`: the card whose row behind the bell the person pressed. `only`: these cards, whenever they came (the window's, with no Settings open). */
 export function SettingsCards({ asked, only }: { asked?: string; only?: readonly string[] } = {}) {
   const { cards } = useApprovals();
@@ -40,26 +68,7 @@ export function SettingsCards({ asked, only }: { asked?: string; only?: readonly
   return (
     <section className="cl-settings__cards" aria-label={S.cardsLabel} data-settings-cards>
       {mine.map((c) => (
-        <Card key={c.id} id={c.id}>
-          {/* The shape of a session's permission card: the question on a strip of its own, what it is about under it, the answers at its foot. */}
-          <div className="cl-settings__card" data-subject={c.subject ?? c.kind}>
-            {/* The question is never cut: it takes the lines it needs (no `lines`). */}
-            <div className="cl-settings__card-head"><Card.Field name="title" /></div>
-            <div className="cl-settings__card-body">
-              {/* A device's add card draws its rows with its words (one frame). Every other card's rows say which one it is about (the title never
-                  carries a name): a plugin's stand first in `source`, a device's in `detail`. */}
-              {c.subject === "device-add" ? <Card.Field name="what" />
-                : c.subject === "device-revoke" ? <><Card.Field name="detail" lines={8} /><Card.Field name="what" /></>
-                : <><Card.Field name="source" lines={6} /><Card.Field name="what" />{c.kind === "plugin-ok" ? null : <Card.Field name="detail" lines={8} />}</>}
-              {c.subject === "device-add" ? null : <Card.Field name="reason" lines={2} />}
-              {c.kind === "plugin-ok" ? <MoreWords /> : null}
-            </div>
-            {/* No key presses an answer here: the app gives a key to an agent's request alone, and most of these can't be taken back. */}
-            <div className="cl-settings__card-buttons">
-              {[...c.options.filter((o) => o.kind === "deny"), ...c.options.filter((o) => o.kind !== "deny")].map((o) => (o.kind === "approve" ? <Card.Approve key={o.id} option={o.id} look="compact" /> : <Card.Deny key={o.id} option={o.id} look="compact" />))}
-            </div>
-          </div>
-        </Card>
+        <OneCard key={c.id} c={c} />
       ))}
     </section>
   );

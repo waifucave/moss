@@ -179,6 +179,8 @@ export const CardMeta = z.object({
   /** Somebody else than the person wanted it: a bot, an agent, a routine or a plugin, in a turn no message of theirs started. It says where the card shows
    *  (`personsCard`) and nothing else; `origin` stays the asker's word on how long it waits. Never on a card that binds a call. */
   wantedByOther: z.literal(true).optional(),
+  /** The card has boxes to tick (a plugin that brings others): it is answered on its whole page, which draws them. */
+  boxes: z.literal(true).optional(),
   /** What a `change` card is about (`device-add`, `plugin-remove`…): the subject only, never the card's words. A plugin that draws the
    *  cards its own page raised (Settings places the ones it started) reads it to know which are its to place. Absent on any other
    *  card, and on a card an older engine sent: then nothing is read from it. */

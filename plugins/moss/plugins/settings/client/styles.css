@@ -1370,6 +1370,9 @@ li:first-child > .cl-settings__group {
   background: var(--moss-color-surface);
 }
 
+/* A card's whole page (its boxes, its review): the page draws everything in it. */
+.cl-settings__cards .cl-settings__card--whole { width: 440px; max-width: 100%; overflow: hidden }
+
 [data-code-settings] > .cl-settings__cards .cl-settings__card-head {
   padding: 14px 16px;
   border-radius: calc(var(--cl-menu-radius, var(--moss-radius-large)) - 1px) calc(var(--cl-menu-radius, var(--moss-radius-large)) - 1px) 0 0;

@@ -497,7 +497,7 @@ export interface LayerBridge {
    *  with the `approvals` capability places its `<Card>`'s fields and buttons inside iframes from the app's sealed
    *  scheme, which the part can position and style but never read. `option` names the option a button answers;
    *  undefined for a field. */
-  sealedFrame(mount: string, cardId: string, element: `field:${string}` | `button:${string}`, look?: SealedLook, tokens?: Readonly<Record<string, TokenValue>>): Promise<string | undefined>;
+  sealedFrame(mount: string, cardId: string, element: `field:${string}` | `button:${string}` | "own", look?: SealedLook, tokens?: Readonly<Record<string, TokenValue>>): Promise<string | undefined>;
   /** The person pressed the key that allows a card (Command or Ctrl with Return): asks the app to press that card's `key` button. The app
    *  goes by the press it saw itself come to this frame, and the button by its own checks; a call without one does nothing. */
   cardKey?(mount: string, cardId: string): Promise<boolean>;
