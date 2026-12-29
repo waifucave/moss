@@ -26,10 +26,11 @@ export function readMemoryIndex(paths: BotPaths): { text: string; cut: boolean; 
   const home = dirname(dirname(paths.root));
   const read = readOwnFile(home, join(paths.memory, MEMORY_INDEX), { maxBytes: MEMORY_INDEX_MAX_BYTES + 4 });
   if (!read.ok) return undefined;
-  let text = read.data.subarray(0, Math.min(read.data.length, MEMORY_INDEX_MAX_BYTES)).toString("utf8");
-  let cut = read.size > MEMORY_INDEX_MAX_BYTES;
-  // A cut through a character leaves a replacement mark at the end; it goes.
-  if (cut) text = text.replace(/\uFFFD+$/, "");
+  // A save in progress can end mid-character even below the limit. Keep a real trailing
+  // replacement character, but leave an incomplete sequence out of the prompt.
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  let text = decoder.decode(read.data.subarray(0, MEMORY_INDEX_MAX_BYTES), { stream: true });
+  let cut = read.size > Math.min(read.data.length, MEMORY_INDEX_MAX_BYTES) || decoder.decode() !== "";
   const lines = text.split("\n");
   if (lines.length > MEMORY_INDEX_MAX_LINES) {
     text = lines.slice(0, MEMORY_INDEX_MAX_LINES).join("\n");
