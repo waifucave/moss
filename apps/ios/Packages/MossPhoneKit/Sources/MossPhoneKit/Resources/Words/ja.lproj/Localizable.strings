@@ -440,6 +440,7 @@
 "Cancel edit" = "編集をキャンセル";
 "Cancel reply" = "返信をキャンセル";
 "Cancelled" = "キャンセル済み";
+"Cancelling" = "停止中";
 "Canvas" = "キャンバス";
 "Can’t be found." = "見つかりません。";
 "Can’t be reached." = "接続できません。";
@@ -2228,6 +2229,7 @@
 "Project lead" = "メインエージェント";
 "Project name" = "プロジェクト名";
 "Projects" = "プロジェクト";
+"Prompting" = "作業中";
 "Provider" = "プロバイダー";
 "Provides" = "提供する機能";
 "Proxy for MOSS's browser" = "MOSSのブラウザのプロキシ";
@@ -2766,6 +2768,7 @@
 "Step" = "ステップ";
 "Steps" = "手順";
 "Still awake?" = "まだ起きていますか？";
+"Still open" = "オープン";
 "Still pictures: that environment can't make video" = "環境で動画を生成できないため静止画のみです";
 "Stop" = "停止";
 "Stop all" = "すべて停止";
@@ -3055,6 +3058,7 @@
 "This card can’t be approved. %lld" = "このカードを承認できません。%1$lld";
 "This card changed while it was shown. Read it again before you answer." = "表示中にカードが変更されました。回答前にもう一度読んでください。";
 "This card expired before it was answered." = "回答する前にカードの期限が切れました。";
+"This chat can't be given folders." = "このチャットにはフォルダを追加できません。";
 "This chat is still too long. Send just the details you need in a new chat." = "このチャットはまだ長すぎます。新しいチャットで必要な情報だけを送信してください。";
 "This chat is too long for the model. Shorten it to make room." = "このチャットはモデルが扱える長さを超えています。チャットを要約して空きを作ってください。";
 "This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it." = "このチャットではコネクタ、プラグイン、他のアプリを確認なしで使います。シークレットと非公開ファイルにはアクセスできません。";
@@ -3133,6 +3137,7 @@
 "This replaces the listed files and removes new ones. The conversation and commits stay." = "一覧のファイルを置き換え、新しいファイルを削除します。会話とコミットは残ります。";
 "This save waits for your answer." = "この保存はあなたの回答を待っています。";
 "This screen can't be watched right now." = "現在、この画面を表示できません。";
+"This session can't be given folders." = "このセッションにはフォルダを追加できません。";
 "This session is archived. Restore it first." = "このセッションはアーカイブ済みです。先に「復元」を選んでください。";
 "This session is too large to export on the phone." = "大きすぎるためスマートフォンではセッションを書き出せません。";
 "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to." = "このセッションは確認なしでコマンドを実行し、ファイルを変更します。すべてのフォルダ、ネットワーク、ログイン中のツールを使えます。";
