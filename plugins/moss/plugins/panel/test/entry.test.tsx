@@ -79,11 +79,11 @@ describe("the session column", () => {
   });
 
   test("MOSS's own agent here: what it is told and remembers open in Settings; the further repositories are its pull requests'", async () => {
-    const own = { ...SESSIONS[0]!, backend: "moss-code", repository: "acme/moss" };
+    const own = { ...SESSIONS[0]!, backend: "moss-code", branch: "fix", repository: "acme/moss" };
     const pr = (number: number, repo: string) => ({ number, repo, title: `F-${number}`, url: `https://github.com/${repo}/pull/${number}`, state: "open" });
     const { routes } = mount((navigate) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate }} />, [own], { "session.changes": () => ({ label: "fix", added: 1, removed: 0, files: 1, prs: [pr(1, "acme/moss"), pr(2, "acme/site"), pr(3, "acme/site")] }) });
     await act(() => settle());
-    expect([...document.querySelectorAll(".cl-session__section:first-child .cl-session__row")].map((e) => e.textContent)).toEqual(["This environment", "moss · ~/projects", "acme/moss", "acme/site", "Instructions", "Memory", "Keep awake"]);
+    expect([...document.querySelectorAll(".cl-session__section:first-child .cl-session__row")].map((e) => e.textContent)).toEqual(["This environment", "moss · ~/projects", "fix", "acme/moss", "acme/site", "Instructions", "Memory", "Keep awake"]);
     fireEvent.click(screen.getByRole("button", { name: "Instructions" }));
     fireEvent.click(screen.getByRole("button", { name: "Memory" }));
     expect(routes).toEqual([{ route: "settings", params: { section: "coding", item: "coding.instructions" } }, { route: "settings", params: { section: "coding", item: "coding.memory" } }]);
@@ -169,6 +169,24 @@ describe("the session column", () => {
     expect(of("session.switchBranch")).toEqual([{ id: "code-1", branch: "main" }, { id: "code-1", branch: "try-two", create: true }]);
     await say({ ...CODE, branch: "try-two" });
     expect(screen.getByRole("button", { name: "Branch try-two" })).toBeTruthy();
+  });
+
+  test("a folder on a commit alone still has the menu: another branch, or a new one from here; a folder with no repository has none", async () => {
+    const { of } = mount(column, [{ ...CODE, branch: undefined, repository: "acme/moss" }], {
+      "session.branches": () => ({ branches: [{ name: "main" }] }), "session.switchBranch": ({ branch }) => ({ branch }),
+    });
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: "No branch" }));
+    await act(() => settle());
+    expect([screen.queryByRole("button", { name: "Copy branch name" }), screen.queryByRole("button", { name: "main" }) !== null]).toEqual([null, true]);
+    fireEvent.change(screen.getByRole("textbox", { name: "Find or name a branch" }), { target: { value: "keep-it" } });
+    fireEvent.click(screen.getByRole("button", { name: "New branch keep-it" }));
+    await act(() => settle());
+    expect(of("session.switchBranch")).toEqual([{ id: "code-1", branch: "keep-it", create: true }]);
+    cleanup();
+    mount(column, [{ ...CODE, branch: undefined, repository: undefined }], {});
+    await act(() => settle());
+    expect(screen.queryByRole("button", { name: "No branch" })).toBeNull();
   });
 
   test("a command that serves a page shows its address: a press opens it here; on another environment it only says where", async () => {

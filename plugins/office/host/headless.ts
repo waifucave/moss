@@ -13,7 +13,8 @@
 // A program MOSS builds itself and ships inside the plugin (Sheets' gridcraft-cli, `editors/gridcraft-cli`) is used as it is:
 // no card, no download. Another program is asked for on first use: a sealed card (`api.confirm`) names it and its size, and only a yes starts the
 // engine's download (`api.downloads.fetch`). A no refuses plainly and downloads nothing.
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
@@ -24,6 +25,21 @@ import { fittedCells, fittedLines, fittedText } from "../shared/fit";
 import { Desks, type CopyBase } from "../shared/desks";
 import { changedText, hashOf } from "../shared/last-saved";
 import { changedSince, readWhole, sameFile, writeDocument, writeInPlace, type FileCalls, type SaveGuards } from "./files";
+
+/** On Windows one write of a large file's whole contents waits for the disk, for seconds when it is busy; pieces of 8 MB don't. */
+const WRITE_PIECE = 8 * 1024 * 1024;
+async function writeInPieces(path: string, bytes: Uint8Array): Promise<void> {
+  const file = await open(path, "w");
+  try {
+    for (let at = 0; at < bytes.byteLength;) {
+      const { bytesWritten } = await file.write(bytes, at, Math.min(WRITE_PIECE, bytes.byteLength - at), at);
+      if (bytesWritten === 0) throw new Error(`${path}: nothing more was written after ${at} of ${bytes.byteLength} bytes`);
+      at += bytesWritten;
+    }
+  } finally {
+    await file.close();
+  }
+}
 
 /** What one run of the program came to. */
 export interface RunResult { code: number; stdout: string; stderr: string; /** Killed at the time limit. */ timedOut?: boolean; /** Killed for printing more than the cap (`OUTPUT_CAP`). */ overCap?: boolean }
@@ -252,11 +268,11 @@ export class Headless extends Desks<Copy> {
     const file = `doc.${importOnly ? app.native : e}`;
     try {
       if (importOnly) {
-        writeFileSync(join(dir, `in.${e}`), data);
+        await writeInPieces(join(dir, `in.${e}`), data);
         await this.#exec(prog, ["convert", `in.${e}`, file], dir);
         rmSync(join(dir, `in.${e}`), { force: true });
       } else {
-        writeFileSync(join(dir, file), data);
+        await writeInPieces(join(dir, file), data);
       }
     } catch (err) {
       rmSync(dir, { recursive: true, force: true });
@@ -351,6 +367,8 @@ export class Headless extends Desks<Copy> {
     const data = new Uint8Array(readFileSync(join(c.dir, outName)));
     rmSync(join(c.dir, outName), { force: true });
     if (!looksLike((f as { format: string }).format, data)) refuse(`the program's file isn't a .${(f as { format: string }).format} file, so nothing was written`);
+    // Asked again right before the write: two calls may have found the same name free.
+    if (at === undefined && !replace && (await this.d.files.stat(path)) !== null) refuse(`Not saved: ${baseName(path)} is already there and isn't the open document. Pass replace: true to write over it, or give another path.`);
     try {
       await writeDocument(this.d.files, path, data, by);
       this.d.guards.forget(path);

@@ -449,7 +449,7 @@ data class SessionRow(
     val waiting: SessionWaiting? = null,
     val archived: Boolean? = null,
     val pinned: Boolean = false,
-    /** The icon the person gave this session (an id of [SessionIcons]); `null` shows the default pick. */
+    /** Legacy session icon, retained for compatibility. Tabs derive their mark from the backend. */
     val icon: String? = null,
     /** The coding session's own approval level (an id of [PermissionLevel]); `null` when the engine gives none: it follows its computer's level. */
     val level: String? = null,
@@ -553,6 +553,9 @@ data class CardOption(val id: String, val kind: Kind, val label: String, val rem
 data class UnlockAbout(val computer: String, val field: Boolean, val ask: String, val key: String)
 const val UNLOCK_ROW = "opensky:unlock-screen"
 
+/** The characters a card's path leaves out (`HIDING` in the engine's `approvals/strings.ts`): controls, format characters, joiners, fillers and variation marks. */
+private val HIDING = Regex("[\\p{Cc}\\p{Cf}\\u034F\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u2028\\u2029\\u2060-\\u206F\\u3164\\uFE00-\\uFE0F\\uFFA0\\uFFF0-\\uFFFB\\x{E0000}-\\x{E0FFF}]")
+
 /** A pending card (`Card`). `hash` is what the answer is signed over; the client keeps it with the card. */
 data class Card(
     val id: String,
@@ -593,12 +596,13 @@ data class Card(
         children.map { it.id }.toSet().size != children.size -> "Two of its boxes are one and the same."
         else -> null
     }
-    /** Whether it asks about writing the file at [path] of [session]'s folder: what a file saved into another environment's folder waits for. */
-    fun asksToWrite(session: String, path: String): Boolean = this.session == session && kind == "tool" && when (val at = fields["paths"]) {
+    /** Whether it asks about writing the file at [path] of [session]'s folder [root]: what a file saved into another environment's folder waits for.
+     *  A card's path is written without the characters that show nothing (`plainOf`), so neither has them here. */
+    fun asksToWrite(session: String, root: String, path: String): Boolean = this.session == session && kind == "tool" && when (val at = fields["paths"]) {
         is SealedValue.ListOf -> at.items
         is SealedValue.Code -> listOf(at.code)
         else -> emptyList()
-    }.singleOrNull()?.endsWith("/$path") == true
+    }.singleOrNull()?.replace(HIDING, "") == (root.trimEnd('/') + "/" + path).replace(HIDING, "")
     /** The session of the coding agent that asks: a press on the card opens it. */
     val agentSession: String? get() = session.takeIf { kind == "agent-permission" }
     val title: String get() = text("title") ?: "Needs your answer"
@@ -678,7 +682,7 @@ sealed class EngineEvent {
     /** The environments this phone has changed: one came in or went, or has another name. */
     data object HostsChanged : EngineEvent()
     data class SessionLink(val from: String, val to: String) : EngineEvent()
-    data class Activity(val row: BotActivity) : EngineEvent()
+    data class Activity(val row: BotActivity, val kind: String = "bots") : EngineEvent()
     data class BotChanged(val bot: Bot) : EngineEvent()
     data class BotSummaryChanged(val summary: BotSummary) : EngineEvent()
     /** The person moved, pinned or unpinned a bot, here or elsewhere. */

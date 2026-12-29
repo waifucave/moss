@@ -154,7 +154,7 @@ describeWithEmbeddedRuntime("the in-process agent backend", (spawn) => {
     else expect(off.reason).toContain("macOS-only for now");
     expect((await inProcessAgentBackend({ ...deps, sandboxReady: () => true }).detect()).installed).toBe(true);
     // By default it reads lane K's check itself.
-    expect((await inProcessAgentBackend(deps).detect()).installed).toBe(inProcessSandboxReady());
+    expect((await inProcessAgentBackend(deps).detect()).installed).toBe(await inProcessSandboxReady());
   });
 
   test("a missing root is refused (not_found), never created, as lane K's moss-code refuses it", async () => {

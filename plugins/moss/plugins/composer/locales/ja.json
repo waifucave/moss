@@ -29,6 +29,7 @@
     "moss.composer.openRepository": "GitHubでリポジトリを開く",
     "moss.composer.copyPath": "パスをコピー",
     "moss.composer.openTerminal": "ターミナルで開く",
+    "moss.composer.noBranch": "ブランチなし",
     "moss.composer.copyBranch": "ブランチ名をコピー",
     "moss.composer.switchBranch": "ブランチを切り替える",
     "moss.composer.findBranch": "ブランチを検索または命名",

@@ -10,7 +10,7 @@ import { replyImageTargets, type SentFileOutcome } from "../../sessions/reply-fi
 import type { Given, Shown } from "../../sessions/send-file-tool";
 import { takeFileForms } from "../file-forms";
 import type { BotMessage, Untold } from "./ledger";
-import { messageLine, reactionWords, timeOf } from "./lines";
+import { messageLine, reactionWords, READ_MESSAGE_MAX, timeOf } from "./lines";
 import { messagesAround, searchMessages, type MessageLog } from "./search";
 import { uploadTool } from "./upload";
 
@@ -97,7 +97,13 @@ const wrong = (text: string): CoreToolResult => ({ text, isError: true });
 
 /** A day ("2026-12-20") or a time as ms, by this environment's clock; `end`: a day's last moment. */
 export function momentOf(v: string, end: boolean): number | undefined {
-  const day = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(v.trim());
+  const date = /^(\d{4})-(\d{1,2})-(\d{1,2})(?=$|[Tt ])/u.exec(v.trim());
+  if (date !== null) {
+    // Both Date constructors can silently carry an invalid day over to the next month.
+    const month = Number(date[2]), dayOfMonth = Number(date[3]);
+    if (month < 1 || month > 12 || dayOfMonth < 1 || dayOfMonth > new Date(Date.UTC(Number(date[1]), month, 0)).getUTCDate()) return undefined;
+  }
+  const day = date?.[0] === v.trim() ? date : null;
   const at = day === null ? Date.parse(v) : new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]) + (end ? 1 : 0)).getTime() - (end ? 1 : 0);
   return Number.isFinite(at) ? at : undefined;
 }
@@ -268,7 +274,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
   const read: CoreToolDef = {
     name: "ReadConversation",
     readOnly: true,
-    description: "Shows a message of your conversation with the person whole, with the messages before and after it: for one you found, or one the person comes back to. Without an id: the newest ones, and whether yours were seen.",
+    description: `Shows up to ${READ_MESSAGE_MAX} characters of a message in your conversation with the person, with the messages before and after it. Without an id: the newest ones, and whether yours were seen.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -286,7 +292,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
       if (r.messages.length === 0) return { text: "Nothing was said yet.", isError: false };
       return { text: [
         ...(r.earlier ? ["[Earlier messages stand before these.]"] : []),
-        ...r.messages.map((x) => messageLine(x, { most: x.id === m?.id ? 20_000 : 3_000, seen: seen(x) })),
+        ...r.messages.map((x) => messageLine(x, { most: x.id === m?.id ? READ_MESSAGE_MAX : 3_000, seen: seen(x) })),
         ...(r.later ? ["[Later messages stand after these.]"] : []),
       ].join("\n\n"), isError: false };
     },

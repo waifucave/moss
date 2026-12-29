@@ -128,7 +128,7 @@ export interface SessionViewProps {
     onInstructions?: () => void;
     onMemory?: () => void;
     branch?: string;
-    /** The branch's menu: what it could be switched to, read as it opens. None: the name alone. */
+    /** The branch's menu: what it could be switched to, read as it opens. None: the name alone. With no branch, a folder on a commit alone. */
     branches?: BranchMenuProps;
   };
   /** Their plugins by name where the engine gives them; else the counts alone. */

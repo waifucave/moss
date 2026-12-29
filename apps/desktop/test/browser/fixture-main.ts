@@ -3,9 +3,14 @@
 // builds and runs it (CI only: it shows a window) and asserts on the result. Each step records ok/detail and never
 // throws past itself, so one failure doesn't hide the rest.
 import { app, BrowserWindow, clipboard, screen, session, webContents, type BaseWindow } from "electron";
-import { createServer } from "node:http";
-import { connect as netConnect, createServer as createNetServer } from "node:net";
-import { writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { connect as netConnect, createServer as createNetServer, type Socket } from "node:net";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createSecureServer, type Http2ServerRequest, type Http2ServerResponse } from "node:http2";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { BROWSER_WEBRTC_POLICY, createBrowserHost, isBrowserContents, isBrowserTab, PERSON_POLICY, type BrowserHost, type TabView } from "../../src/main/browser/index";
 import type { AppTabEvent } from "../../src/main/browser/contract";
@@ -85,6 +90,18 @@ function distinctColours(bgra: Buffer): number {
   return seen.size;
 }
 
+/** The fixture's pages over HTTP/2, with a certificate made for this run; undefined where there is no openssl to make one. */
+function secureServer(answer: (req: Http2ServerRequest, res: Http2ServerResponse) => void): { port: Promise<number>; close(): void } | undefined {
+  const dir = mkdtempSync(join(tmpdir(), "moss-fixture-cert-")), [key, cert] = [join(dir, "k.pem"), join(dir, "c.pem")];
+  const openssl = ["openssl", "C:\\Program Files\\Git\\usr\\bin\\openssl.exe"].find((p) => spawnSync(p, ["version"]).status === 0) ?? "openssl";
+  const made = spawnSync(openssl, ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "2", "-subj", "/CN=proxied.test"], { encoding: "utf8" });
+  if (made.status !== 0) return undefined;
+  const s = createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) }, answer);
+  s.on("sessionError", () => undefined);
+  const port = new Promise<number>((r) => s.listen(0, "127.0.0.1", () => r((s.address() as AddressInfo).port)));
+  return { port, close: () => { s.close(); } };
+}
+
 function visibleWindows(except: BaseWindow[]): number {
   return BrowserWindow.getAllWindows().filter((w) => w.isVisible() && !except.includes(w)).length;
 }
@@ -93,10 +110,43 @@ async function main(): Promise<void> {
   // What lane E's guards would see: whether each webContents is the browser's, at the moment it is made.
   const created: { id: number; tab: boolean; contents: boolean }[] = [];
   app.on("web-contents-created", (_e, wc) => { created.push({ id: wc.id, tab: isBrowserTab(wc), contents: isBrowserContents(wc) }); });
+  /** The posts that came, over plain http and over HTTP/2: each is answered after a while, one to `/hang` never. */
+  const posts: string[] = [];
+  const paid = (req: { url?: string | undefined; method?: string | undefined; resume(): unknown }, res: { end(body: string): unknown }): boolean => {
+    if (req.method !== "POST") return false;
+    posts.push(req.url ?? "");
+    req.resume();
+    if (!req.url?.startsWith("/hang")) setTimeout(() => res.end("paid"), 2_000);
+    return true;
+  };
+  // What a page holds open with a device: a WebSocket (`/socket?<name>`) and an event stream (`/events?<name>`). Each says something ten times a second.
+  const held = new Map<string, { said: number; heard: number; open: boolean }>();
+  const hold = (url: string | undefined): { said: number; heard: number; open: boolean } => {
+    const h = { said: 0, heard: 0, open: true };
+    held.set((url ?? "").split("?")[1] ?? "", h);
+    return h;
+  };
+  const events = (req: IncomingMessage, res: ServerResponse): boolean => {
+    if (!req.url?.startsWith("/events")) return false;
+    const h = hold(req.url);
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+    const every = setInterval(() => { h.said++; res.write(`data: ${h.said}\n\n`); }, 100);
+    res.on("close", () => { h.open = false; clearInterval(every); });
+    return true;
+  };
   const server = createServer((req, res) => {
+    if (paid(req, res) || events(req, res)) return;
     const body = req.url?.startsWith("/popup") ? POPUP : req.url?.startsWith("/still") ? STILL : PAGE;
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     res.end(body);
+  });
+  server.on("upgrade", (req: IncomingMessage, socket: Socket) => {
+    const h = hold(req.url);
+    socket.on("error", () => undefined);
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${createHash("sha1").update(`${req.headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64")}\r\n\r\n`);
+    const every = setInterval(() => { h.said++; socket.write(Buffer.from([0x81, 2, 0x68, 0x69])); }, 100);
+    socket.on("data", () => { h.heard++; });
+    socket.on("close", () => { h.open = false; clearInterval(every); });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   const port = (server.address() as AddressInfo).port;
@@ -418,6 +468,26 @@ async function main(): Promise<void> {
     const back = await until(async () => { const s = await evalIn(reader, "tab_reader", "innerWidth + 'x' + innerHeight"); return s === "1280x800" ? s : undefined; });
     return { ok: size === "900x600" && back === "1280x800" && before === after, detail: { size, back, sameDocument: before === after } };
   });
+  await step("the screen reader's tab at the text size Large says the size its page is laid out at, and so do its pictures", async () => {
+    reader.setView("browser", { ...viewTarget, scale: 1.125 });
+    await reader.command("tab_reader", { kind: "place", place: "shown", view: "browser", viewport: { width: 800, height: 480 } });
+    const size = await until(async () => { const s = await evalIn(reader, "tab_reader", "innerWidth + 'x' + innerHeight"); return s === "900x540" ? s : undefined; }, 5_000);
+    const said = reader.list().find((t) => t.id === "tab_reader")?.viewport;
+    const shot = (await reader.command("tab_reader", { kind: "screenshot", format: "webp" })) as { width: number; height: number };
+    // Its panel is hidden and shown again: the page isn't laid out anew.
+    await evalIn(reader, "tab_reader", "(window.__sized = 0, addEventListener('resize', () => { window.__sized++; }), 0)");
+    reader.setView("browser", undefined);
+    await sleep(500);
+    const hidden = await evalIn(reader, "tab_reader", "innerWidth + 'x' + innerHeight");
+    reader.setView("browser", { ...viewTarget, scale: 1.125 });
+    await sleep(500);
+    const sized = await evalIn(reader, "tab_reader", "window.__sized");
+    await reader.command("tab_reader", { kind: "place", place: "headless", viewport: { width: 1280, height: 800 } });
+    reader.setView("browser", viewTarget);
+    const back = reader.list().find((t) => t.id === "tab_reader")?.viewport;
+    const detail = { size, said, shot: [shot.width, shot.height], hidden, sized, back };
+    return { ok: size === "900x540" && hidden === "900x540" && sized === 0 && said?.width === 900 && said.height === 540 && shot.width === 900 && shot.height === 540 && back?.width === 1280 && back.height === 800, detail };
+  });
 
   await step("a still page gives its picture at once in each size the panel takes, a real view or not, in a window that is shown or hidden", async () => {
     const took: string[] = [];
@@ -515,7 +585,7 @@ async function main(): Promise<void> {
         client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
         return;
       }
-      const up = netConnect(port, "127.0.0.1", () => {
+      const up = netConnect(Number(target.slice(target.lastIndexOf(":") + 1)), "127.0.0.1", () => {
         client.write("HTTP/1.1 200 Connection established\r\n\r\n");
         const rest = head.slice(end + 4);
         if (rest.length > 0) up.write(Buffer.from(rest, "latin1"));
@@ -523,20 +593,25 @@ async function main(): Promise<void> {
         client.pipe(up);
       });
       up.on("error", () => client.destroy());
+      // A tunnel ended on the page's side, however hard, ends on the other: a proxy holds none open alone.
+      client.on("close", () => up.destroy());
     });
   });
   await new Promise<void>((r) => proxyServer.listen(0, "127.0.0.1", () => r()));
   const proxyPort = (proxyServer.address() as AddressInfo).port;
   const direct: string[] = [];
+  /** Whether a direct dial to the public address is answered (by the fixture's servers), for the steps that go on after the proxy is off. */
+  let publicAnswers = false;
   const proxied = createBrowserHost({
     ...hostOpts, newId: () => `tab_p${++n}`, screenReader: { override: false },
     network: {
       log: netLog,
-      lookup: async (h: string) => (h === "proxied.test" ? [PUBLIC] : h === "nas.test" ? [LAN] : h === "localhost" ? ["127.0.0.1"] : []),
+      writeWaitMs: 4_000,
+      lookup: async (h: string) => (h === "proxied.test" || h === "other.test" ? [PUBLIC] : h === "nas.test" ? [LAN] : h === "localhost" ? ["127.0.0.1"] : []),
       dial: (p: number, ip: string) => {
         if (ip === PUBLIC) {
           direct.push(`${ip}:${p}`);
-          return netConnect(1, "127.0.0.1");
+          return netConnect(publicAnswers ? p : 1, "127.0.0.1");
         }
         if (ip === LAN) {
           // The LAN is reached directly, never through the proxy (owner's ruling on the #260 review): the "LAN" here is
@@ -575,6 +650,159 @@ async function main(): Promise<void> {
     const meta = await go(gamma.id, "http://169.254.169.254/latest/meta-data/");
     const ok = lan && !askedLan && direct.includes(`${LAN}:${port}`) && !direct.some((d) => d.startsWith(PUBLIC)) && !loop && !meta;
     return { ok, detail: { lan, askedLan, loop, meta, asked: [...asked], direct: [...direct] } };
+  });
+
+  await step("a page that is open when the proxy setting changes asks its next thing the new way, over no kept connection, and never loads again", async () => {
+    if (gamma === undefined) return { ok: false, detail: "no tab" };
+    const there = await go(gamma.id, `http://proxied.test:${port}/page?open`, 20_000);
+    const ask = async (what: string) => String(await evalIn(proxied, gamma!.id, `fetch("/page?${what}", { cache: "no-store" }).then((r) => "answered " + r.status, () => "failed")`));
+    await evalIn(proxied, gamma.id, "window.__kept = 'the same page'");
+    const over = await ask("over");
+    const [askedBefore, directBefore] = [asked.length, direct.length];
+    await proxied.configure({ proxy: { mode: "off" }, lanBots: ["gamma"] });
+    const after = await ask("after");
+    const kept = await evalIn(proxied, gamma.id, "window.__kept");
+    const wentDirect = direct.slice(directBefore).some((d) => d.startsWith(PUBLIC));
+    const ok = there && over === "answered 200" && after === "failed" && wentDirect && asked.length === askedBefore && kept === "the same page";
+    await proxied.configure({ proxy: { mode: "explicit", url: `http://127.0.0.1:${proxyPort}` }, lanBots: ["gamma"] });
+    direct.length = 0;
+    return { ok, detail: { there, over, after, wentDirect, askedMore: asked.length - askedBefore, kept } };
+  });
+
+  /** Has the page hold one of the two open under `name`, counting what it hears, and saying something itself ten times a second where it can. */
+  const HOLDS = {
+    "a WebSocket": (at: string, name: string) => `(() => { const h = window.${name} = { got: 0, over: false }, s = new WebSocket("ws://${at}/socket?${name}"); s.onmessage = () => { h.got++; }; s.onclose = () => { h.over = true; }; setInterval(() => { if (s.readyState === 1) s.send("hi"); }, 100); return 0; })()`,
+    "an event stream": (at: string, name: string) => `(() => { const h = window.${name} = { got: 0, over: false }, s = new EventSource("http://${at}/events?${name}"); s.onmessage = () => { h.got++; }; s.onerror = () => { h.over = true; }; return 0; })()`,
+  };
+  const got = async (id: string, name: string) => JSON.parse(String(await evalIn(proxied, id, `JSON.stringify(window.${name})`))) as { got: number; over: boolean };
+  for (const [kind, holds] of Object.entries(HOLDS)) {
+    await step(`${kind} a bot's page holds with a device on the local network ends as the bot's local network is switched off; another bot's, still on, goes on`, async () => {
+      if (gamma === undefined) return { ok: false, detail: "no tab" };
+      const explicit = { mode: "explicit" as const, url: `http://127.0.0.1:${proxyPort}` };
+      await proxied.configure({ proxy: explicit, lanBots: ["gamma", "delta"] });
+      const delta = await proxied.open({ id: `tab_p_delta_${kind === "a WebSocket" ? "w" : "e"}`, owner: { kind: "bot", bot: "delta" }, place: "headless" });
+      const there = [await go(gamma.id, `http://nas.test:${port}/page?hold`, 20_000), await go(delta.id, `http://nas.test:${port}/page?hold`, 20_000)];
+      const [mine, other] = kind === "a WebSocket" ? ["ws_gamma", "ws_delta"] : ["es_gamma", "es_delta"];
+      await evalIn(proxied, gamma.id, holds(`nas.test:${port}`, mine!));
+      await evalIn(proxied, delta.id, holds(`nas.test:${port}`, other!));
+      const heard = await until(async () => ((await got(gamma!.id, mine!)).got > 2 && (await got(delta.id, other!)).got > 2) || undefined);
+      const connected = held.get(mine!)!;
+      await proxied.configure({ proxy: explicit, lanBots: ["delta"] });
+      await sleep(200);
+      const at = { ...connected }, page = await got(gamma.id, mine!), others = await got(delta.id, other!);
+      await sleep(1_000);
+      const later = { ...connected }, pageLater = await got(gamma.id, mine!), othersLater = await got(delta.id, other!);
+      const again = held.get(mine!) !== connected;
+      await proxied.command(delta.id, { kind: "close" });
+      await proxied.configure({ proxy: explicit, lanBots: ["gamma"] });
+      const ended = !at.open && later.said === at.said && later.heard === at.heard && page.over && pageLater.got === page.got && !again;
+      return { ok: there.every(Boolean) && heard === true && ended && othersLater.got > others.got && !othersLater.over, detail: { there, heard, at, later, page, pageLater, again, others, othersLater } };
+    });
+  }
+
+  // A person's order, sent once: the connection it goes over is one the page used before, as a page's is. Over plain http and over HTTP/2.
+  const secure = secureServer((req, res) => { if (!paid(req, res)) { res.setHeader("content-type", "text/html"); res.end(PAGE); } });
+  for (const change of ["the proxy setting", "the bot's local network"] as const) for (const over of ["http", "https"] as const) {
+    await step(`a post on its way as ${change} changes is never sent a second time (${over})`, async () => {
+      if (gamma === undefined) return { ok: false, detail: "no tab" };
+      if (over === "https" && secure === undefined) return { ok: false, detail: "no openssl here to make a certificate" };
+      const at = over === "http" ? port : await secure!.port;
+      const s = session.fromPartition(gamma.partition);
+      s.setCertificateVerifyProc((_request, answer) => answer(0));
+      await proxied.configure({ proxy: { mode: "explicit", url: `http://127.0.0.1:${proxyPort}` }, lanBots: ["gamma"] });
+      const there = await go(gamma.id, `${over}://proxied.test:${at}/page?pay`, 20_000);
+      const evaluate = (code: string) => evalIn(proxied, gamma!.id, code);
+      await evaluate(`fetch("/page?warm", { cache: "no-store" }).then((r) => r.text()).then(() => 0)`);
+      posts.length = 0;
+      publicAnswers = true;
+      await evaluate(`window.__paid = fetch("/pay", { method: "POST", body: "order=1" }).then((r) => r.text(), (e) => "failed: " + e.message); 0`);
+      await until(() => posts.length > 0 || undefined);
+      const [toProxy, explicit] = [change === "the proxy setting", { mode: "explicit" as const, url: `http://127.0.0.1:${proxyPort}` }];
+      await proxied.configure(toProxy ? { proxy: { mode: "off" }, lanBots: ["gamma"] } : { proxy: explicit, lanBots: [] });
+      const [before, askedBefore] = [direct.length, asked.length];
+      const said = String(await evaluate("window.__paid"));
+      // What the page asks for next goes the new way.
+      const next = String(await evaluate(`fetch("/page?next", { cache: "no-store" }).then((r) => "answered " + r.status, () => "failed")`));
+      const wentDirect = direct.slice(before).some((d) => d.startsWith(PUBLIC)), protocol = String(await evaluate(`performance.getEntriesByName(location.origin + "/page?warm")[0]?.nextHopProtocol`));
+      await sleep(500);
+      const sent = [...posts];
+      publicAnswers = false;
+      s.setCertificateVerifyProc(null);
+      await proxied.configure({ proxy: { mode: "explicit", url: `http://127.0.0.1:${proxyPort}` }, lanBots: ["gamma"] });
+      direct.length = 0;
+      return { ok: there && sent.length === 1 && next === "answered 200" && (!toProxy || (said === "paid" && wentDirect && asked.length === askedBefore)), detail: { there, sent, said, next, wentDirect, askedMore: asked.length - askedBefore, protocol } };
+    });
+  }
+  for (const over of ["http", "https"] as const) {
+    await step(`a post that is never answered holds its own old connection for a while only, and no other page's: it fails, once sent (${over})`, async () => {
+      if (gamma === undefined) return { ok: false, detail: "no tab" };
+      if (over === "https" && secure === undefined) return { ok: false, detail: "no openssl here to make a certificate" };
+      const at = over === "http" ? port : await secure!.port;
+      const s = session.fromPartition(gamma.partition);
+      s.setCertificateVerifyProc((_request, answer) => answer(0));
+      await proxied.configure({ proxy: { mode: "explicit", url: `http://127.0.0.1:${proxyPort}` }, lanBots: ["gamma"] });
+      const there = await go(gamma.id, `${over}://proxied.test:${at}/page?hang`, 20_000);
+      const other = await proxied.open({ id: `tab_p_other_${over}`, owner: { kind: "bot", bot: "other" }, url: `http://other.test:${port}/page`, place: "headless" });
+      const otherThere = await loadedP(other.id, 20_000);
+      const name = `ws_other_${over}`;
+      await evalIn(proxied, other.id, HOLDS["a WebSocket"](`other.test:${port}`, name));
+      await until(async () => (await got(other.id, name)).got > 2 || undefined);
+      const evaluate = (code: string) => evalIn(proxied, gamma!.id, code);
+      await evaluate(`fetch("/page?warm", { cache: "no-store" }).then((r) => r.text()).then(() => 0)`);
+      posts.length = 0;
+      publicAnswers = true;
+      await evaluate(`window.__hung = undefined; fetch("/hang", { method: "POST", body: "order=1" }).then((r) => r.text(), (e) => "failed: " + e.message).then((t) => { window.__hung = t; }); 0`);
+      await until(() => posts.length > 0 || undefined);
+      const t0 = Date.now(), [before, askedBefore] = [direct.length, asked.length];
+      await proxied.configure({ proxy: { mode: "off" }, lanBots: ["gamma"] });
+      await sleep(300);
+      const others = { page: (await got(other.id, name)).over, server: !held.get(name)!.open }, otherEnded = others.page && others.server, stillOnItsWay = (await evaluate("window.__hung")) === undefined;
+      const said = await until(() => evaluate("window.__hung"), 12_000), took = Date.now() - t0;
+      await sleep(1_500);
+      const next = String(await evaluate(`fetch("/page?next", { cache: "no-store" }).then((r) => "answered " + r.status, () => "failed")`));
+      // Nothing has been asked of the proxy since the change, and what came after it went directly.
+      const [directly, proxiedStill] = [direct.slice(before), asked.slice(askedBefore)], wentDirect = directly.includes(`${PUBLIC}:${at}`) && proxiedStill.length === 0;
+      const sent = [...posts];
+      publicAnswers = false;
+      s.setCertificateVerifyProc(null);
+      await proxied.command(other.id, { kind: "close" });
+      await proxied.configure({ proxy: { mode: "explicit", url: `http://127.0.0.1:${proxyPort}` }, lanBots: ["gamma"] });
+      direct.length = 0;
+      const ok = there && otherThere && otherEnded && stillOnItsWay && String(said).startsWith("failed") && took >= 3_500 && took < 8_000 && sent.length === 1 && next === "answered 200" && wentDirect;
+      return { ok, detail: { there, otherThere, others, stillOnItsWay, said, took, sent, next, directly, proxiedStill } };
+    });
+  }
+  secure?.close();
+
+  await step("a page whose connection to the filter wasn't made is loaded once more, at once, and the tab says no failure", async () => {
+    if (gamma === undefined) return { ok: false, detail: "no tab" };
+    // The bot's partition is pointed at a port nobody listens on until its page has failed there; then a proxy is there (it joins the page to the
+    // fixture's server). The next step's change of the bot's LAN setting points the partition at the filter again.
+    let joined = 0;
+    const late = createNetServer((c) => {
+      c.on("error", () => undefined);
+      c.once("data", () => {
+        c.write(Buffer.from([5, 0]));
+        c.once("data", () => {
+          joined++;
+          const up = netConnect(port, "127.0.0.1", () => { c.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0])); up.pipe(c); c.pipe(up); });
+          up.on("error", () => c.destroy());
+        });
+      });
+    });
+    const latePort = await new Promise<number>((r) => late.listen(0, "127.0.0.1", () => { const p = (late.address() as AddressInfo).port; late.close(() => r(p)); }));
+    const s = session.fromPartition(gamma.partition);
+    await s.setProxy({ mode: "fixed_servers", proxyRules: `socks5://127.0.0.1:${latePort}`, proxyBypassRules: "<-loopback>" });
+    await s.closeAllConnections();
+    const failures: string[] = [];
+    const contents = webContents.getAllWebContents().find((c) => c.session === s)!;
+    contents.once("did-fail-load", (_e, _code, words) => { failures.push(words); late.listen(latePort, "127.0.0.1"); });
+    const [seen, logged] = [reports.length, netLogs.length];
+    const loaded = await go(gamma.id, `http://nas.test:${port}/page?again`, 20_000);
+    const said = reports.slice(seen).flatMap((e) => ("tab" in e && e.tab.id === gamma!.id && e.tab.failed !== undefined ? [e.tab.failed] : []));
+    const once = netLogs.slice(logged).filter((l) => l.includes("is loaded once more")).length;
+    late.close();
+    return { ok: loaded && failures[0] === "ERR_PROXY_CONNECTION_FAILED" && joined > 0 && said.length === 0 && once === 1, detail: { loaded, failures, joined, said, once } };
   });
 
   await step("the proxy setting off: the next connection goes direct (the public address is never reached here), and the proxy is asked nothing more", async () => {

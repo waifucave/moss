@@ -5,6 +5,7 @@ import { open, realpath } from "node:fs/promises";
 import { isAbsolute, relative, sep } from "node:path";
 import { STAGE_IMAGE_MAX_BYTES, USER_MESSAGE_IMAGES_MAX } from "@waifucave/moss-protocol";
 import { sniffImageMediaType } from "../agent/stage-image";
+import { upright } from "../agent/upright";
 import type { PromptPicture } from "./acp/session";
 
 export const PICTURE_LINE = "For a picture in the working folder, give its full path on a separate line as [Image #1: /path/to/picture.png].";
@@ -41,7 +42,8 @@ export async function taskPictures(task: string, root: string, mayRead: (file: s
         }
         const mimeType = sniffImageMediaType(bytes);
         if (offset !== bytes.length || !mimeType || !supported.has(mimeType)) continue;
-        const data = bytes.toString("base64");
+        const data = Buffer.from(await upright(bytes)).toString("base64");
+        if (data.length > room) continue;
         room -= data.length;
         pictures.push({ mimeType, data, path, n });
       } finally { await handle.close(); }

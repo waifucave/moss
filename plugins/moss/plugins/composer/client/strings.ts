@@ -31,6 +31,7 @@ export const S = {
   get openRepository() { return t("moss.composer.openRepository"); },
   get copyPath() { return t("moss.composer.copyPath"); },
   get openTerminal() { return t("moss.composer.openTerminal"); },
+  get noBranch() { return t("moss.composer.noBranch"); },
   get copyBranch() { return t("moss.composer.copyBranch"); },
   get switchBranch() { return t("moss.composer.switchBranch"); },
   get findBranch() { return t("moss.composer.findBranch"); },

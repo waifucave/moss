@@ -24,7 +24,7 @@ export {
 export { callerFloorVerdict, mayBeUser, type SandboxProbe, type FloorVerdict } from "./platform/sandbox-floor";
 export { MossTokens, isRefusal, type MossBinding, type HelloRefusal } from "./auth/moss-tokens";
 export { resolveMossCaller, isFencedCaller, gateMossRequest, SessionProcesses, type SessionRef } from "./auth/moss-caller";
-export { mossCall, REQUEST_CAP_BYTES } from "./ipc/moss-client";
+export { mossCall, requestLine, REQUEST_CAP_BYTES, REQUEST_TOO_LONG } from "./ipc/moss-client";
 export { UpdateGate, UpdateRestartingRefusal, isUpdateRestarting, UPDATE_RESTARTING_MESSAGE, type BusySource, type GateVerdict } from "./update/gate";
 export { type SelfUpdate } from "./update/service";
 // The login start's own check: no MOSS app installed any more retires the login item (`moss-core supervise`, login-start-check.ts).
@@ -46,7 +46,7 @@ export {
   protectedCopyPath, isProtectedCopy, profileLaunchCheck, sandboxHomeEnv,
   setDescriptionArgs, getDescriptionArgs, descriptionMatches, principalOwner, parseWhoamiSid,
   warmUpArgs, profileQueryArgs, parseProfileImagePath as sandboxProfileImagePath, startupFolders,
-  mkdirArgs, removeDirArgs, claimDirArgs, icaclsDenyArgs, icaclsRemoveDenyArgs, isTemporaryProfile,
+  mkdirArgs, removeDirArgs, claimDirArgs, icaclsDenyArgs, isTemporaryProfile,
   installerTargetSid, psEncodedArgs, knownFolderArgs,
   sessionGrantArgs, sessionGrantInput, sessionRevokeArgs, sessionForgetArgs, sessionRestoreArgs,
   installMarkerPath, formatInstallMarker, parseInstallMarker as parseSandboxInstallMarker, markerAllowsSetup, markerAllowsRemove,
@@ -61,6 +61,7 @@ export * from "./fence/win-dcom";
 export * from "./fence/win-winfsp";
 export { ensureWinFsp, winfspSetupLine, winfspStatus, WINFSP_CREDIT, WINFSP_PIN, WINFSP_REPOSITORY, type WinFspSetup } from "./mount/winfsp-setup";
 export * from "./fence/win-first-run";
+export * from "./fence/win-uninstall";
 export { waitAtGate, windowsMarks } from "./fence/win-marks";
 export { homeItemLinksWin, linkAdvice } from "./fence/win-home-registry";
 export { claimDaemonChildren, spawnDisclaimed, type DisclaimedProcess } from "./platform/daemon-children";

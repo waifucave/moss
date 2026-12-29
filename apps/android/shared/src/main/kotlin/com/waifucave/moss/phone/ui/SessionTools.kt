@@ -55,16 +55,6 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
         }
         return
     }
-    if (page == CodePage.Icon) {
-        fun set(icon: String?) = action.run {
-            model.engine.setSessionIcon(id, icon)
-            sessions.load()
-            close()
-        }
-        IconPickerSheet(row, SessionIcons.shown(row.icon, row.id), { set(it) }, { set(null) }, ::close)
-        if (action.notice != null) AlertDialog(onDismissRequest = ::close, title = { Text(phoneText("Couldn’t change the icon")) }, confirmButton = { TextButton(::close) { Text(phoneText("Done")) } })
-        return
-    }
     if (page == CodePage.Simulator) {
         Dialog(::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             SimulatorPanel(model.engine, row, ::close)
@@ -132,7 +122,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                         CodePage.Branch.takeUnless { row.chat }, CodePage.Rewind.takeUnless { row.chat },
                         CodePage.Folders.takeIf { FoldersModel.can(row) && box?.folders != null },
                         CodePage.Move.takeIf { MoveModel.can(row) }, CodePage.Context,
-                        CodePage.Style.takeIf { !box?.styles.isNullOrEmpty() }, CodePage.Turns, CodePage.Transcript, CodePage.Label, CodePage.Icon, CodePage.Export,
+                        CodePage.Style.takeIf { !box?.styles.isNullOrEmpty() }, CodePage.Turns, CodePage.Transcript, CodePage.Label, CodePage.Export,
                         CodePage.Projects, CodePage.MoveProject.takeUnless { row.chat || row.isProjectLead || row.parent != null },
                         CodePage.Usage, CodePage.Memory, CodePage.Routines,
                         CodePage.Options, CodePage.Connectors, CodePage.Plugins, CodePage.Help)
@@ -170,8 +160,8 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                 var query by remember { mutableStateOf("") }
                 CodeField(phoneText("Find command"), query, "command-search") { query = it }
                 SheetGroup {
-                    model.commands.filter { it.name.contains(query.trimStart('/'), true) || it.about.contains(query, true) }.forEach { command ->
-                        SheetRow("/" + command.name, command.off ?: command.about, false, "insert-command", enabled = command.off == null) {
+                    model.commands.filter { it.name.contains(query.trimStart('/'), true) || phoneText(it.about).contains(query, true) }.forEach { command ->
+                        SheetRow("/" + command.name, phoneText(command.off ?: command.about), false, "insert-command", enabled = command.off == null) {
                             model.draft = "/" + command.name + " " + model.draft
                             close()
                         }

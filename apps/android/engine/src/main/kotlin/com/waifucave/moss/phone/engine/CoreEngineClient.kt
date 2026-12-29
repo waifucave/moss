@@ -516,8 +516,9 @@ class CoreEngineClient(
                     scope.launch { learnEnvironments() }
                 }
                 if (type == "activity_changed") Decode.activity(event["activity"], activityKind)?.let {
-                    if (app == PhoneApp.moss) events.tryEmit(EngineEvent.Activity(it))
-                    if (feedback.activity(it, live = true)) events.tryEmit(EngineEvent.AnswerFinished)
+                    val finished = feedback.activity(it, live = true)
+                    events.tryEmit(EngineEvent.Activity(it, activityKind))
+                    if (finished) events.tryEmit(EngineEvent.AnswerFinished)
                 }
             }
             // Events went past before they were read (the core's queue overflowed): an open conversation reads its page again (the
@@ -563,7 +564,7 @@ class CoreEngineClient(
             val rows = calls.botActivity(activityKind)
             if (generation == activeGeneration) rows.forEach {
                 feedback.activity(it, live = false)
-                if (app == PhoneApp.moss) events.tryEmit(EngineEvent.Activity(it))
+                events.tryEmit(EngineEvent.Activity(it, activityKind))
             }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Older hosts only have bot state. */ }
         // Its own read: an earlier failure above must not skip it, nor its failure the lists above.
@@ -825,8 +826,6 @@ class CoreEngineClient(
     }
 
     override suspend fun removeHost(id: String): PairedComputer? = io {
-        PrefsPinStore.clear(ctx, id)
-        PrefsBarStore.clear(ctx, id)
         // Nothing of an environment that leaves this phone stays, and nothing goes on coming.
         withContext(Dispatchers.Main.immediate) { com.waifucave.moss.phone.vm.Fetches.shared.stopAll() }
         java.io.File(ctx.cacheDir, "reply-files").deleteRecursively()
@@ -848,7 +847,8 @@ class CoreEngineClient(
                 if (shared) runCatching { withCoreOf(removed.prefix) { forget(it) } } else withContext(Dispatchers.IO) { store.deletePrefix(removed.prefix) }
                 val updated = idx.copy(slots = remaining)
                 hostIndex = updated
-                withContext(Dispatchers.IO) { HostIndex.save(store, updated) }
+                // Its keys are gone: nothing from here on may make the removal count as not done.
+                withContext(Dispatchers.IO) { runCatching { HostIndex.save(store, updated) } }
                 activeAfter = null
                 return@withLock
             }
@@ -880,24 +880,32 @@ class CoreEngineClient(
             val nextSlot = remaining.firstOrNull { it.prefix == removed.prefix } ?: remaining.first()
             val updated = HostIndex(remaining, nextSlot.id)
             hostIndex = updated
-            withContext(Dispatchers.IO) { HostIndex.save(store, updated) }
+            // Its keys are gone and another is in use: nothing from here on may make the removal count as not done.
+            withContext(Dispatchers.IO) { runCatching { HostIndex.save(store, updated) } }
             val opened = runCatching { openCore(nextSlot.prefix) }.getOrNull()
             val mine = opened?.let { o -> runCatching { recordOf(nextSlot, o) }.getOrNull() }
             if (opened != null && mine != null) {
                 core = opened
                 activePrefix = nextSlot.prefix
                 val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen", "activity")
-                val c = opened.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
-                generation += 1L
-                val gen = generation
-                conn = c
-                reader = scope.launch { read(c, gen) }
+                // Not reached now is asked again by whoever next needs the link ([connection]).
+                val c = try { opened.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong())) }
+                    catch (x: CancellationException) { throw x } catch (x: Exception) { null }
+                if (c != null) {
+                    generation += 1L
+                    val gen = generation
+                    conn = c
+                    reader = scope.launch { read(c, gen) }
+                }
                 activeAfter = PairedComputer(visibleText(mine.name, true), opened.identity().name, lastUp, id = nextSlot.id)
             } else {
                 opened?.let { runCatching { it.shutdown() }; it.destroy() }
                 activeAfter = null
             }
         }
+        // Only now that it is gone: a removal that failed keeps what the person set for it.
+        PrefsPinStore.clear(ctx, id)
+        PrefsBarStore.clear(ctx, id)
         if (emittedChanged) {
             events.tryEmit(EngineEvent.HostChanged(activeAfter))
             activeAfter
@@ -1229,6 +1237,7 @@ class CoreEngineClient(
     override suspend fun looks(session: String): OwnWorkListing = io { calls.looks(session) }
     override suspend fun memory(bot: String): List<BotMemoryFile> = io { calls.memory(bot) }
     override suspend fun memoryText(bot: String, path: String): String = io { calls.memoryText(bot, path) }
+    override fun sessionActivity(): List<BotActivity> = if (app == PhoneApp.code) feedback.snapshot() else emptyList()
     override suspend fun botActivity(): List<BotActivity> = io { calls.botActivity() }
     override suspend fun bots(): List<Bot> = io { c().bots().map { Typed.bot(it).also(::remember) } }
     override suspend fun botSummaries(): List<BotSummary> = io { c().botSummaries().map(Typed::summary) }
@@ -1735,8 +1744,10 @@ class CoreEngineClient(
      * answer keys and the Keystore key included, so pairing again makes a new device. (The computer keeps its record of
      * this phone until the person revokes it there: a phone revoking itself would put a card on the computer.)
      */
-    override suspend fun unpair(): Unit = io {
+    override suspend fun unpair(pressed: String?): Unit = io {
         val active = lock.withLock { ensureIndexLocked().activeSlot() }
+        // Only the one it was asked on: a first press, or a removal from the other side, may have put another in use by now.
+        if (pressed != null && active?.id != pressed) return@io
         if (active != null) {
             leaveAll(active.prefix)
             return@io

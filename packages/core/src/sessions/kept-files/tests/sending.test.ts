@@ -1,7 +1,8 @@
 // A file that is sent, from the tool to the card: its id on the entry, opening it whatever became of the original, a phone's fetch, `get_file`
 // in another session, and the Library page. Two environments with a home each; the conversations are records as the engine writes them.
-import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { open } from "node:fs/promises";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ReplyFile, SessionView } from "@waifucave/moss-protocol";
@@ -120,6 +121,43 @@ test("a file the session may not read is refused before anything is copied; one 
   const full = { ...laptop.checks("s1"), keep: async () => ({ why: "large" as const }) };
   const said = await sendFileTool({ checks: full, resolve: async (given) => ({ place: { path: given }, picture: false }), record: () => true }).run({ files: [fine] });
   expect(said.text).toBe(`Shown to the person: ${fine}.\n${fine} is shown from where it lies, too large for the library (1 GB at most): use transfer_files to bring it to another environment.`);
+});
+
+test("a bot's file still opens by id after a rename, until the person removes the library copy", async () => {
+  const { studio } = world(), path = studio.file("予定.txt", "green tea");
+  await studio.tool("b_nova").run({ files: [path] });
+  const id = entry(studio.records("b_nova")[0]).file!;
+  renameSync(path, join(studio.userHome, "tea.txt"));
+  const tool = getFileTool({ kept: () => studio.kept, out: undefined, session: "b_nova", folder: studio.userHome, given: (x) => givenTo(studio.records("b_nova"), x), said: (p) => p });
+  const copy = await tool.run({ id });
+  expect(readFileSync(copy.text.split(" (")[0]!, "utf8")).toBe("green tea");
+  await studio.kept.remove([id]);
+  const gone = await tool.run({ id });
+  expect(gone.isError).toBe(true);
+  expect(gone.text).toContain("deleted");
+  const missing = await tool.run({ id: `file_${"0".repeat(32)}` });
+  expect(missing.isError).toBe(true);
+});
+
+test("a partial disk write still brings the entire library file into the bot's folder", async () => {
+  const { studio } = world(), text = "旅の予定 🍵\n".repeat(4);
+  const path = studio.file("plan.txt", text);
+  await studio.tool("b_nova").run({ files: [path] });
+  const id = entry(studio.records("b_nova")[0]).file!;
+  const tool = getFileTool({ kept: () => studio.kept, out: undefined, session: "b_nova", folder: studio.userHome, given: () => true, said: (p) => p });
+  const handle = await open(path, "r");
+  const proto = Object.getPrototypeOf(handle) as { write(data: Uint8Array, offset: number, length: number, position: number): Promise<{ bytesWritten: number }> };
+  await handle.close();
+  const write = proto.write;
+  const spy = spyOn(proto, "write").mockImplementation(function (this: typeof proto, data, offset, length, position) {
+    return write.call(this, data, offset, Math.min(5, length), position);
+  });
+  try {
+    const got = await tool.run({ id });
+    expect(got.isError).toBe(false);
+    expect(readFileSync(got.text.split(" (")[0]!, "utf8")).toBe(text);
+    expect(spy.mock.calls.length).toBeGreaterThan(1);
+  } finally { spy.mockRestore(); }
 });
 
 test("another session is told the id in a message and fetches the file itself; one that wasn't given it can't", async () => {

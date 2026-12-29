@@ -27,7 +27,7 @@ export const PEER_FILES_SWEEP_MS = 60 * 60 * 1000;
 
 const PEER_FOLDER = /^peer-[0-9a-f]{24}$/;
 /** What the engine names a saved file (`savedFileName`): never a separator, never a leading dot. */
-const SAVED_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/;
+const SAVED_NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}._-]{0,200}$/u;
 
 /** A real directory at `path` (checked without following a link), or undefined. */
 function plainDir(path: string): Stats | undefined {

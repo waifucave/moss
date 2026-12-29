@@ -809,6 +809,17 @@ public enum SampleData {
         }
     }
 
+    /// A sample page as it lays out at a size: a heading, a section and its button.
+    static func pageJPEG(_ size: CGSize) -> Data {
+        UIGraphicsImageRenderer(size: size).jpegData(withCompressionQuality: 0.8) { ctx in
+            UIColor.white.setFill(); ctx.fill(CGRect(origin: .zero, size: size))
+            ("Quarterly report" as NSString).draw(at: CGPoint(x: 16, y: 34), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 40), .foregroundColor: UIColor.black])
+            UIColor(white: 0.93, alpha: 1).setFill(); ctx.fill(CGRect(x: 16, y: 120, width: size.width - 40, height: 200))
+            UIColor(white: 0.2, alpha: 1).setFill(); UIBezierPath(roundedRect: CGRect(x: 40, y: 240, width: 160, height: 48), cornerRadius: 10).fill()
+            ("Download" as NSString).draw(at: CGPoint(x: 74, y: 252), withAttributes: [.font: UIFont.systemFont(ofSize: 20), .foregroundColor: UIColor.white])
+        }
+    }
+
     /// A JPEG stream: its config, then three pictures, each a keyframe.
     public static var tabPieces: [TabPiece] {
         [.config(codec: .jpeg, width: 640, height: 400, codecString: "jpeg"),
@@ -920,6 +931,14 @@ public enum SampleData {
                         apps: ["moss", "moss-code"], kind: "toggle", value: .bool(true), belongs: .computer, change: .yes, asOf: studioAt),
                     SettingsEntry(id: "computer.attachedPointer", section: "opensky", title: "Show a pointer in attached apps",
                         apps: ["moss", "moss-code"], kind: "toggle", value: .bool(true), belongs: .computer, change: .yes, asOf: studioAt),
+                    SettingsEntry(id: "browser.proxy", section: "opensky", title: "Proxy for MOSS's browser",
+                        help: "How the pages of the built-in browser reach the internet. Pages that are open take a change at once. Your local network is always reached directly.",
+                        apps: ["moss", "moss-code"], kind: "choice",
+                        choices: [SettingChoice(value: .text("off"), title: "No proxy"), SettingChoice(value: .text("system"), title: "This system's proxy"), SettingChoice(value: .text("explicit"), title: "Your own address")],
+                        value: .text("explicit"), belongs: .computer, change: .yes, asOf: studioAt),
+                    SettingsEntry(id: "browser.proxyAddress", section: "opensky", title: "Your proxy's address",
+                        help: "Like http://192.168.1.5:3128 or socks5://proxy.example:1080. Saving an address turns it on. Empty: none.",
+                        apps: ["moss", "moss-code"], kind: "text", value: .text("http://192.168.1.5:3128"), belongs: .computer, change: .yes, asOf: studioAt),
                     accessEntry("foreground", "Your mouse and keyboard", "ask", studioAt),
                     accessEntry("browser-extension", "Your own browser", "ask", studioAt),
                     accessEntry("com.example.notebook", "Notebook", "always", studioAt),
@@ -968,6 +987,11 @@ public enum SampleData {
                         id: "bot:alpha.ownWork", section: "bot:alpha", title: "Alpha: starts things by itself",
                         help: "Its own first words, and a look a few times a day for something useful to do.",
                         apps: ["moss"], kind: "toggle", value: .bool(true),
+                        belongs: .bot("alpha"), change: .yes, asOf: studioAt),
+                    SettingsEntry(
+                        id: "bot:alpha.lan", section: "bot:alpha", title: "Alpha: local network",
+                        help: "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.",
+                        apps: ["moss"], kind: "toggle", value: .bool(false),
                         belongs: .bot("alpha"), change: .yes, asOf: studioAt),
                 ]
             ),

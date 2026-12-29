@@ -6,15 +6,16 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
 import type { TurnInput } from "../../src/contracts/session-host";
 import { settingsAtAttachment, settingsTools, type SettingsTools } from "../../src/settings-list/bot-tools";
-import type { SettingsSources } from "../../src/settings-list/entries";
+import { PROXY_ADDRESS, PROXY_SIGN_IN, type BrowserProxyRow, type SettingsSources } from "../../src/settings-list/entries";
 import { SettingsList } from "../../src/settings-list/service";
 
 function world(o: { attachment?: SettingsTools["attachment"]; yes?: boolean; started?: TurnInput; readOnly?: boolean } = {}) {
-  const box = { level: "ask-risky", app: "ask" }, asked: ApprovalRequest[] = [];
+  const box = { level: "ask-risky", app: "ask", proxy: { mode: "off", address: "" } as BrowserProxyRow }, asked: ApprovalRequest[] = [];
   const sources: SettingsSources = {
     self: () => ({ name: "Studio", device: "a".repeat(32), os: "macos", level: box.level as never }), mainName: () => "Studio",
     call: async () => ({}), setLevel: async (level: string) => { box.level = level; }, attach: () => undefined, setAttach: async () => {}, pluginsWithSettings: () => [], storedKeys: async () => [], botsHere: async () => [],
     apps: () => [{ row: "opensky:com.apple.TextEdit", name: "TextEdit", answer: box.app as never, at: 1 }], setApp: (_row, answer) => { box.app = answer; }, appIcon: () => null,
+    browserProxy: () => box.proxy, setBrowserProxy: async (row) => { box.proxy = row; },
   };
   const list = new SettingsList({
     sources, computers: () => [{ name: "Studio", device: "a".repeat(32), self: true, online: true }], peerFeatures: () => [], request: async () => ({}), store: { read: () => ({}), write: () => {} }, emit: () => {}, now: () => 1,
@@ -62,6 +63,19 @@ test("in a turn the person didn't start, every change is a card that says who wa
   const r = world({ readOnly: true });
   expect([(await r.call({ do: "set", id: APP, value: "refuse" })).isError, r.box.app, (await r.call({ do: "search" })).isError]).toEqual([true, "ask", false]);
   expect((await r.call({ do: "action", action: "home.erase" })).text).toBe("Settings takes do: search, get, set, tools, set_tools.");
+});
+
+test("the built-in browser's proxy waits for the person's yes, also in the person's own turn; one MOSS can't use is said in Settings' own sentence", async () => {
+  for (const yes of [false, true]) {
+    const w = world({ yes });
+    expect((await w.call({ do: "set", id: "browser.proxyAddress", value: "http://proxy.test:3128" })).isError).toBe(!yes);
+    expect([w.box.proxy, titles(w.asked)]).toEqual([yes ? { mode: "explicit", address: "http://proxy.test:3128" } : { mode: "off", address: "" }, ["Change the proxy of the built-in browser?"]]);
+    for (const [value, said] of [["http://me:word@proxy.test:1", PROXY_SIGN_IN], ["proxy.test", PROXY_ADDRESS]] as const) {
+      expect(await w.call({ do: "set", id: "browser.proxyAddress", value })).toEqual({ isError: true, text: `No change made. ${said}` });
+    }
+    expect((await w.call({ do: "set", id: "browser.proxy", value: "off" })).isError).toBe(false);
+    expect([w.box.proxy.mode, w.asked.length]).toEqual(["off", 1]);
+  }
 });
 
 test("its card is the session's own, and names no bot", async () => {

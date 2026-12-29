@@ -594,6 +594,11 @@ for AP in light dark; do
     shoot $AP code $CODE settings-telemetry -screen settings -settingsTab telemetry
     shoot $AP moss $MOSS settings-opensky -screen settings -settingsTab opensky
     shoot $AP code $CODE settings-opensky -screen settings -settingsTab opensky
+    shoot $AP moss $MOSS settings-opensky-ja -screen settings -settingsTab opensky -moss.phone.language ja
+    shoot $AP moss $MOSS settings-opensky-largest -screen settings -settingsTab opensky -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+    for look in "-ja -moss.phone.language ja" "-largest -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL"; do
+      shoot $AP moss $MOSS settings-tab-alpha$look -screen conversation -open alpha -settingsTab bot
+    done
     shoot $AP moss $MOSS card-invented -screen conversation -scenario inventedCard
     shoot $AP moss $MOSS card-invented-list -screen cards -scenario inventedCard
     shoot $AP moss $MOSS card-wanted -screen conversation -scenario wantedBy
@@ -849,11 +854,12 @@ for AP in light dark; do
   shoot $AP code $CODE notices-row -screen sessions -scenario notices
   shoot $AP code $CODE notices -screen notices -scenario notices
   # MOSS Code's tab bar (the system's own: at most four session tabs and the search tab): four sessions; the list with it; a
-  # session not on the bar (shown in the search tab); the icon picker; and Edit bar with a search over sixty more sessions.
+  # session not on the bar (shown in the search tab); the open tabs with their agents; and the shard editor.
   shoot $AP code $CODE bar-four -screen session -open c2 -scenario tabBar
   shoot $AP code $CODE bar-home -screen sessions -scenario tabBar
   shoot $AP code $CODE bar-seven-scrolled -screen session -open m2 -scenario tabBarMany
   shoot $AP code $CODE bar-icons -screen barIcons -open c2 -scenario tabBar
+  shoot $AP code $CODE bar-icons-largest -screen barIcons -open c2 -scenario tabBar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE bar-edit -screen barEdit -scenario tabBarMany
   # The system's glass selection and the sessions sidebar: the selection on each of the tabs in turn; a session not on the bar
   # (in the search tab); the app opened plainly (on the latest session); the sidebar slid out over a session; no session at
@@ -1136,6 +1142,7 @@ if { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; } || [ "${PI
   if [ "$PICTURES_ONLY" = '^moss-wide-window$' ]; then wide_test=MOSSUITests/WindowPictures; wide_args+=("TARGETED_DEVICE_FAMILY=1,2"); fi
   if [ "$PICTURES_ONLY" = '^moss-(wide-)?provider-words' ]; then wide_test="$wide_test/testProviderWords"; fi
   if [[ "$PICTURES_ONLY" == *wide-formulas* ]]; then wide_test="$wide_test/testFormulas"; fi
+  if [ "$PICTURES_ONLY" = '^moss-wide-say-' ]; then wide_test=MOSSUITests/SayingUITests; wide_args+=("TARGETED_DEVICE_FAMILY=1,2"); fi
   if [ "$PICTURES_ONLY" = '^moss-(wide-)?warnings' ]; then wide_test="$wide_test/testWarnings"; fi
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$WIDE" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
@@ -1307,6 +1314,7 @@ if [[ "${PICTURES_ONLY:-}" == *code-ipad-ring* ]] || { [ "$LABEL" = after ] && [
   [[ "$PICTURES_ONLY" == *code-ipad-agents* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testAgents" "-only-testing:MOSSCodeUITests/CodePadPictures/testAgentSummary")
   [[ "$PICTURES_ONLY" == *code-ipad-usage* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testUsage")
   [[ "$PICTURES_ONLY" == *code-ipad-ring* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testPlanRing")
+  [[ "$PICTURES_ONLY" == *code-ipad-rest* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodeRestUITests")
   [ "${#pad_tests[@]}" -gt 0 ] || pad_tests=("-only-testing:MOSSCodeUITests/CodePadPictures")
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "id=$PAD" \

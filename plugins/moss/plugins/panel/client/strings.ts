@@ -86,6 +86,7 @@ export const S = {
   prChecks: { get running() { return t("moss.panel.prChecks.running"); }, get passed() { return t("moss.panel.prChecks.passed"); }, get failed() { return t("moss.panel.prChecks.failed"); } } as const,
   // The branch's menu.
   branch: (name: string) => t("moss.panel.branch", { name }),
+  get noBranch() { return t("moss.panel.noBranch"); },
   get copyBranch() { return t("moss.panel.copyBranch"); },
   get copied() { return t("moss.panel.copied"); },
   get findBranch() { return t("moss.panel.findBranch"); },

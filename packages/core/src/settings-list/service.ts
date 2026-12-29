@@ -19,7 +19,7 @@ import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { bedrockModelName, bedrockPrice } from "../runtime-sdk/model-plugins/bedrock";
 import { CLAUDE_ON_GOOGLE, claudeOnGoogleName, claudeOnGooglePrice } from "../runtime-sdk/model-plugins/google-cloud";
 import { placeRefusal } from "../runtime-sdk/model-plugins/place-refusal";
-import { changePolicy } from "./change-policy";
+import { changePolicy, needsTheirYes } from "./change-policy";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
 import { blocking, during } from "../loop-watch";
@@ -286,7 +286,8 @@ export class SettingsList {
     const said = { id: p.id, value: p.value, ...(p.byBot ? { byBot: true } : {}), ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}) };
     const r = (await this.#carry(c.name, "settings.set", { computer: c.name, ...said, ...(p.secretOnly ? { secretOnly: true } : {}) }, () => this.#o.request(c.device, p.secretOnly ? "settings.setSecret" : "settings.set", said))) as { entry?: unknown };
     const entry = SettingsEntry.safeParse(r?.entry);
-    if (!entry.success) throw new ContractError("failed", `${c.name} didn't say what it holds now`);
+    // It answered the change, so the change may well be made.
+    if (!entry.success) throw new ContractError("failed", `${c.name} didn't say what it holds now`, { lostInFlight: true });
     return { applied: true, entry: entry.data };
   }
 
@@ -303,6 +304,10 @@ export class SettingsList {
     // A cached record can lag a local change. Judge a raise again at its destination.
     if (p.byBot && !p.confirmed && e.id === "computer.level" && changePolicy["computer.level"](e, p.value)) {
       throw new ContractError("refused", "The level changed. Read it again before raising it.");
+    }
+    // Asked where the agent runs. One from before that card says no yes, and gets none here.
+    if (p.byBot && !p.confirmed && needsTheirYes(e, p.value)) {
+      throw new ContractError("refused", `${e.title} changes only with the person's yes on a card.`);
     }
     const chosen = e.choices?.find((x) => x.value === p.value);
     const toConfirm = chosen?.confirm === true && e.value !== p.value;

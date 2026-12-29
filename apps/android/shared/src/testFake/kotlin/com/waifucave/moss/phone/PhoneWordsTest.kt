@@ -5,6 +5,7 @@ import android.os.LocaleList
 import com.waifucave.moss.phone.files.MossFolder
 import com.waifucave.moss.phone.ui.PhoneWords
 import com.waifucave.moss.phone.ui.failure
+import com.waifucave.moss.phone.ui.choiceWords
 import com.waifucave.moss.phone.ui.modelWords
 import com.waifucave.moss.phone.ui.phoneText
 import com.waifucave.moss.phone.ui.deletionRefusal
@@ -33,6 +34,23 @@ class PhoneWordsTest {
             assertEquals("セッションを削除できませんでした", phoneText("Couldn’t delete the session"))
             assertEquals("このセッションをアーカイブできませんでした", phoneText("Couldn’t archive this session"))
             assertEquals("セッションを復元できませんでした", phoneText("Couldn’t restore the session"))
+        } finally { PhoneWords.choose(previous) }
+    }
+
+    @Test fun theLocalModelsDownloadIsSaidWithItsNumbersInTheLanguageChosen() {
+        PhoneWords.bind(RuntimeEnvironment.getApplication(), "en")
+        val previous = PhoneWords.choice
+        val id = "model.localFiles"
+        try {
+            PhoneWords.choose("en")
+            for (said in listOf("Downloading, 42% of 1.2 GB", "On this environment, 1.2 GB", "Pause")) assertEquals(said, choiceWords(id, said))
+            PhoneWords.choose("ja")
+            assertEquals("ダウンロード中（1.2 GBの42%）", choiceWords(id, "Downloading, 42% of 1.2 GB"))
+            assertEquals("オフ（1.2 GBの42%をダウンロード済み）", choiceWords(id, "Off, with 42% of 1.2 GB downloaded"))
+            assertEquals("この環境にあります（1.2 GB）", choiceWords(id, "On this environment, 1.2 GB"))
+            assertEquals("/home/sam/runに保存できません。ディスクの状態とMOSSの書き込み権限を確認してください。", choiceWords(id, "It can't be saved in /home/sam/run. See whether that disk works and MOSS may write there."))
+            assertEquals("今すぐダウンロード", choiceWords(id, "Download now"))
+            assertEquals("Paused, 3% of a day", choiceWords("model.other", "Paused, 3% of a day"))
         } finally { PhoneWords.choose(previous) }
     }
 

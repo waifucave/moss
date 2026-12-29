@@ -725,6 +725,20 @@ describe("the composer entry", () => {
     expect(screen.getByText("An agent works in that folder.")).toBeTruthy();
   });
 
+  test("a folder on a commit alone: the pill says so, and its menu makes a branch from here", async () => {
+    const { core } = await mount({ ...CODING, branch: undefined, repository: "acme/moss" } as SessionView, { calls: {
+      "session.context": () => null, "session.branches": () => ({ branches: [{ name: "main" }] }), "session.switchBranch": ({ branch }: { branch: string }) => ({ branch }),
+    } as never });
+    fireEvent.click(screen.getByRole("button", { name: "No branch" }));
+    await act(() => settle());
+    expect(screen.queryByRole("menuitem", { name: "Copy branch name" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Switch branch" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Find or name a branch" }), { target: { value: "keep-it" } });
+    fireEvent.click(screen.getByRole("menuitem", { name: "New branch keep-it" }));
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "session.switchBranch").map((c) => c.params)).toEqual([{ id: "code-1", branch: "keep-it", create: true }]);
+  });
+
   describe("the slash menu", () => {
     const ECHO: SlashCommand = { name: "echo.say", pluginId: "echo", pluginName: "Echo", description: "Says it back", args: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, scope: "both", own: false };
     const MINE: SlashCommand = { name: "alpha.wave", pluginId: "alpha", pluginName: "Alpha", description: "Waves", own: true };
@@ -876,8 +890,10 @@ describe("the composer entry", () => {
       const { changed, sends } = await mount(WORKS, { calls: agent({ waiting }, {
         "session.takeBack": ({ seq }: { seq: number }) => { waiting.splice(waiting.findIndex((w) => w.seq === seq), 1); return { text: "same" }; },
       }) });
+      // A picture's own first bytes, then whose it is.
+      const shot = (name: string): Uint8Array<ArrayBuffer> => new Uint8Array([137, 80, 78, 71, ...new TextEncoder().encode(name)]);
       for (const name of ["one", "two"]) {
-        const files = [new File([name], name + ".txt"), new File([name], name + ".png", { type: "image/png" })];
+        const files = [new File([name], name + ".txt"), new File([shot(name)], name + ".png", { type: "image/png" })];
         fireEvent.paste(box(), { clipboardData: { files, getData: () => "" } });
         write("same");
         fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
@@ -896,7 +912,7 @@ describe("the composer entry", () => {
       expect([...document.querySelectorAll(".cl-composer__attachment")].map((e) => e.getAttribute("title"))).toEqual(["two.txt", "two.png"]);
       fireEvent.keyDown(box(), { key: "Enter" });
       await act(() => settle());
-      expect(sends[2]?.message).toMatchObject({ files: [{ name: "two.txt" }], images: [{ data: new TextEncoder().encode("two") }] });
+      expect(sends[2]?.message).toMatchObject({ files: [{ name: "two.txt" }], images: [{ data: shot("two") }] });
       expect(waiting.map((w) => w.seq)).toEqual([7, 10]);
     });
 
@@ -1577,6 +1593,25 @@ describe("the composer entry", () => {
       expect(sends.map((s) => s.message)).toEqual([{ text: "read this", files: [{ name: "scan.png", data: new Uint8Array([137, 80, 78, 71]) }] }]);
     });
 
+    test("a HEIC or a text named like a picture goes to a coding session as a file, not as a picture the engine refuses", async () => {
+      const { sends } = await mount(coding());
+      const heic = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 104, 101, 105, 99]);
+      await paste(new File([heic], "IMG_1.jpg", { type: "image/jpeg" }), new File(["words"], "note.png", { type: "image/png" }), png());
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "read these" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      const sent = sends[0]!.message as { files: { name: string }[]; images: unknown[] };
+      expect([sent.files.map((f) => f.name), sent.images.length]).toEqual([["IMG_1.jpg", "note.png"], 1]);
+    });
+
+    test("a picture that proves to be a file is a ninth file beside eight, and is said", async () => {
+      await mount(coding());
+      await paste(...Array.from({ length: 8 }, (_, i) => file(`${i}.txt`)));
+      await paste(new File(["words"], "note.png", { type: "image/png" }));
+      expect(document.querySelectorAll(".cl-composer__attachment")).toHaveLength(8);
+      expect(screen.getByRole("alert").textContent).toContain("8 files");
+    });
+
     test("elsewhere a picture too large to go as one is refused in a line", async () => {
       await mount();
       const big = png("scan.png");
@@ -1828,6 +1863,16 @@ describe("what stood in the box when the window closed", () => {
     fireEvent.keyDown(box(), { key: "Enter" });
     await later();
     expect(sends).toMatchObject([{ message: { text: "Read this", files: [{ name: "notes.txt" }] } }]);
+  });
+
+  test("a picture too large to go as one stands as a file again, and goes as one", async () => {
+    const data = new Uint8Array(MAX_PICTURE_BYTES + 1);
+    const { stands } = store({ s_code: { words: "read this", files: 1 } }, { s_code: [{ id: "f1", file: { name: "scan.png", data } }] });
+    const { sends } = await mount(CODE, { stands });
+    expect(await screen.findByText("scan.png")).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send" })); await settle(); });
+    const sent = sends[0]!.message as { files?: { name: string }[]; images?: unknown[] };
+    expect([sent.files?.map((f) => f.name), sent.images]).toEqual([["scan.png"], undefined]);
   });
 
   test("sent, nothing is kept of it", async () => {

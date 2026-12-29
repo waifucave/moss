@@ -4,6 +4,7 @@ package com.waifucave.moss.phone.model
 class TurnFeedback {
     private val last = mutableMapOf<String, BotActivity>()
     private val ended = mutableMapOf<String, Long>()
+    @Synchronized fun snapshot(): List<BotActivity> = last.values.toList()
     @Synchronized fun reset() { last.clear(); ended.clear() }
     @Synchronized fun activity(row: BotActivity, live: Boolean): Boolean {
         val old = last[row.id]

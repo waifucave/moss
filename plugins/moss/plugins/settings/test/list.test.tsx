@@ -44,6 +44,8 @@ const ENTRIES: ListedSetting[] = [
   entry("plugin:weather.token", { title: "Token", kind: "secret", value: undefined, set: true, belongs: "person" }),
   entry("computer.smallWindow", { title: "Small window while an agent uses your screen", kind: "toggle", value: true }),
   entry("computer.attachedPointer", { title: "Show a pointer in attached apps", kind: "toggle", value: true }),
+  entry("browser.proxy", { title: "Proxy for MOSS's browser", kind: "choice", value: "off", choices: [{ value: "off", title: "No proxy" }, { value: "system", title: "This system's proxy" }] }),
+  entry("browser.proxyAddress", { title: "Your proxy's address", kind: "text", value: "" }),
   entry("opensky:foreground", { title: "Your mouse and keyboard", kind: "choice", value: "ask", choices: APP_CHOICES }),
   entry("opensky:com.example.notebook", { title: "Notebook", kind: "choice", value: "always", choices: APP_CHOICES }),
   entry("plugin:moss/push.origin", { title: "Push address", kind: "text", value: "https://push.example.test", change: "no" }),
@@ -326,6 +328,22 @@ describe("OpenSky's apps", () => {
     expect(of("settings.set")).toEqual([{ computer: "Studio", id: "computer.attachedPointer", value: false }]);
     expect(small.getAttribute("aria-checked")).toBe("true");
   });
+
+  for (const [said, shown] of [["MOSS can't use a proxy with a name and password. Type an address without them.", "MOSS can't use a proxy with a name and password. Type an address without them."], ["the link went", "Your proxy's address wasn't changed. Try again."]] as const) {
+    test(`a proxy's address the engine doesn't take: ${shown}`, async () => {
+      const { of } = mount("opensky", { answers: { "settings.set": () => { throw new Error(said); } } });
+      await settle();
+      const field = screen.getByRole("textbox", { name: "Your proxy's address" });
+      fireEvent.change(field, { target: { value: "http://me:pw@proxy.test:1" } });
+      fireEvent.submit(field.closest("form")!);
+      await settle();
+      expect(of("settings.set")).toEqual([{ computer: "Studio", id: "browser.proxyAddress", value: "http://me:pw@proxy.test:1" }]);
+      expect(screen.getByRole("alert").textContent).toBe(shown);
+      expect(screen.getByRole("alert").closest(".cl-settings__text")).not.toBeNull();
+      // What was typed stays, to be corrected.
+      expect((field as HTMLInputElement).value).toBe("http://me:pw@proxy.test:1");
+    });
+  }
 
   test("each app with its icon, its name and its three answers, the mouse and keyboard first; a press sends the new answer", async () => {
     const { of } = mount("opensky");

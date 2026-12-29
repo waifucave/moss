@@ -166,9 +166,14 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
     if ("reason" in at) throw new ContractError("refused", at.reason);
     return at.path;
   };
-  /** Files would change under an agent's hands: every session that works in this folder counts, not only this one. */
-  const busyIn = (v: SessionView): boolean =>
-    [v, ...(deps.host?.list() ?? [])].some((o) => codes(o) && RUNS.has(o.status) && o.root !== undefined && (o.id === v.id || o.root === v.root));
+  /** Files would change under an agent's hands: every session that works in this repository's folder counts, in whichever part of it. */
+  const busyIn = async (v: SessionView, dir: string): Promise<boolean> => {
+    const running = [v, ...(deps.host?.list() ?? [])].filter((o) => codes(o) && RUNS.has(o.status) && o.root !== undefined);
+    if (running.some((o) => o.id === v.id || o.root === v.root)) return true;
+    const top = running.length === 0 ? undefined : (await repoOf(dir))?.top;
+    if (top === undefined) return false;
+    return (await Promise.all(running.map(async (o) => { const at = folderOf(o); return !("reason" in at) && (await repoOf(at.path))?.top === top; }))).includes(true);
+  };
   const pointsHere = (): FolderPoints => {
     const points = deps.points?.();
     if (points === undefined) throw new ContractError("refused", "Earlier files aren't kept here now.");
@@ -296,7 +301,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
     },
     async "session.goBack"(v, p: { point: string; now: string }) {
       const dir = pressFolder(v);
-      if (busyIn(v)) throw new ContractError("refused", "An agent is working in this folder. Go back when it has finished, or stop it first.");
+      if (await busyIn(v, dir)) throw new ContractError("refused", "An agent is working in this folder. Go back when it has finished, or stop it first.");
       try {
         return await pointsHere().back(v.id, dir, p.point, p.now);
       } finally {
@@ -305,7 +310,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
     },
     async "session.switchBranch"(v, p: { branch: string; create?: boolean }) {
       const dir = pressFolder(v);
-      if (busyIn(v)) throw new ContractError("refused", "An agent is working in this folder. Switch when it has finished, or stop it first.");
+      if (await busyIn(v, dir)) throw new ContractError("refused", "An agent is working in this folder. Switch when it has finished, or stop it first.");
       try {
         return await switchBranch(dir, p.branch, p.create);
       } finally {

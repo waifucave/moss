@@ -29,6 +29,7 @@
     "moss.composer.openRepository": "Open repository on GitHub",
     "moss.composer.copyPath": "Copy path",
     "moss.composer.openTerminal": "Open in the terminal",
+    "moss.composer.noBranch": "No branch",
     "moss.composer.copyBranch": "Copy branch name",
     "moss.composer.switchBranch": "Switch branch",
     "moss.composer.findBranch": "Find or name a branch",

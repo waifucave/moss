@@ -1291,7 +1291,7 @@ export class LocalHolder implements Holder {
     if (!this.#inside(lands, r.root)) throw new ContractError("refused", `a link at ${path} would lead out of its folder`);
     this.#fenced({ op: "write", path: r.real }, call);
     await this.#sessionChange(call, "write", [r.real]);
-    await this.#judge(call, treeCallBinding("tree.write", { path, data: { encoding: "utf8", text: target } }), "edit", [r.real, lands]);
+    await this.#judge(call, treeCallBinding("tree.symlink", { path, target }), "edit", [r.real, lands]);
     await this.#mkdirs(r.root, dirname(r.real), path);
     try {
       await fsp.symlink(this.os === "windows" ? target.split("/").join("\\") : target, r.real);

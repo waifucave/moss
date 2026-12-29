@@ -33,6 +33,8 @@ export const NO_PLACE = "This part has no model file in the file tree to sit bes
 
 export class MeshSaves {
   readonly #open = new Map<string, { parts: Uint8Array[]; next: number; size: number; at: number }>();
+  /** Whole meshes are named and written one after another: two at once would find the same free name, and one would be gone. */
+  #turn: Promise<unknown> = Promise.resolve();
   constructor(private readonly files: () => SaveMeshFiles, private readonly now: () => number = Date.now) {}
 
   async piece(args: unknown): Promise<SaveMeshAnswer> {
@@ -61,8 +63,21 @@ export class MeshSaves {
     up.at = t;
     if (!a.last) return { ok: true };
     this.#open.delete(a.id);
+    const { path } = a, whole = up;
+    const run = this.#turn.then(() => this.#write(path, whole));
+    this.#turn = run.catch(() => undefined);
+    return run;
+  }
+
+  async #write(path: string | null | undefined, up: { parts: Uint8Array[]; size: number }): Promise<SaveMeshAnswer> {
     const f = this.files();
-    const target = await editedPath(a.path, async (p) => (await f.stat(p).catch(() => null)) !== null);
+    let target: string | undefined;
+    try {
+      target = await editedPath(path, async (p) => (await f.stat(p)) !== null);
+    } catch (e) {
+      // Whether a name is taken isn't known: writing there might be over a file.
+      return { ok: false, error: `the file could not be written: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}` };
+    }
     if (target === undefined) return { ok: false, error: NO_PLACE };
     const out = new Uint8Array(up.size);
     let at = 0;

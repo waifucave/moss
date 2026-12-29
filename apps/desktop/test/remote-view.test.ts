@@ -48,6 +48,17 @@ test("a session's tab shown in the panel's view opens a view stream at the panel
   expect(h.calls.at(-1)).toEqual({ method: "browser.view.close", params: { stream: "s1" } });
 });
 
+test("in a window with larger or smaller text the page is asked for at the panel's own size, not at its points", async () => {
+  for (const [scale, viewport] of [[1.125, { width: 569, height: 427 }], [0.9, { width: 711, height: 533 }]] as const) {
+    const h = harness();
+    h.views.enable(true);
+    h.views.setTarget("browser", { ...target, scale });
+    h.views.tabChanged(tab("t1", { kind: "user" }, "browser"));
+    await settle();
+    expect(h.calls[0]).toEqual({ method: "browser.view.open", params: { tab: "t1", viewport } });
+  }
+});
+
 test("a picture that comes before the answer that names its stream is drawn once the answer is in (a page at rest sends no other)", async () => {
   const h = harness();
   h.views.enable(true);

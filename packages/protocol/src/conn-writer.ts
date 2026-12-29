@@ -26,7 +26,9 @@ export class ConnWriter {
   private backlogSince: number | undefined;
   private longestMs = 0;
 
-  constructor(private readonly socket: WritableSocket, private readonly capBytes = 4 * 1024 * 1024) {}
+  /** `failed`: told once when the socket can't be written to any more. The engine's goes to its log; a command a person runs in a
+   *  terminal says it in its own words. */
+  constructor(private readonly socket: WritableSocket, private readonly capBytes = 4 * 1024 * 1024, private readonly failed: (line: string) => void = (line) => console.error(line)) {}
 
   get bufferedBytes(): number { return this.buffered; }
 
@@ -71,12 +73,13 @@ export class ConnWriter {
 
   /** The socket cannot be written to any more: nothing more is queued for it, and the socket is closed. */
   private gone(err?: unknown): false {
-    // Said once per connection: the thrown error's code (EPIPE and the like), so a Windows pipe's end is told from a fault.
-    if (!this.dead) console.error(`conn-writer: a write failed (${(err as { code?: string } | undefined)?.code ?? "no code"}); the connection is closed`);
+    const first = !this.dead;
     this.dead = true;
     this.queue.length = 0;
     this.buffered = 0;
     try { this.socket.end(); } catch { /* already gone */ }
+    // Said once per connection: the thrown error's code (EPIPE and the like), so a Windows pipe's end is told from a fault.
+    if (first) this.failed(`conn-writer: a write failed (${(err as { code?: string } | undefined)?.code ?? "no code"}); the connection is closed`);
     return false;
   }
 

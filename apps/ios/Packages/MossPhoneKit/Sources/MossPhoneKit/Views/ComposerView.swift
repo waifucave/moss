@@ -99,6 +99,7 @@ struct ComposerView: View {
     @State private var showPermissionSheet = false
     @State private var showConfirmMock = false
     @State private var photoItem: PhotosPickerItem?
+    @State private var pastes = PicturePaste()
     @FocusState private var focused: Bool
     /// The attached keyboard's own field has the cursor.
     @State private var typing = false
@@ -269,7 +270,7 @@ struct ComposerView: View {
             Task { await addPhoto(item) }
         }
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item]) { result in
-            if case .success(let url) = result { Task { await model.stageFile(at: url) } }
+            if case .success(let url) = result { Task { await model.pickFile(at: url) } }
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { data in if let data { Task { await add(data) } } }.ignoresSafeArea()
@@ -502,7 +503,7 @@ struct ComposerView: View {
                                   // While a coding agent works Command with Return is for the next turn.
                                   queue: twoRow && isStreaming ? { if canSend { send(queue: true) } } : nil,
                                   // Escape closes what is open first; then it stops the bot.
-                                  stop: escape)
+                                  stop: escape, pictures: offers.pictures ? pastes : nil)
             } else {
                 TextField("", text: $model.draft, axis: .vertical)
                     .textFieldStyle(.plain)
@@ -523,8 +524,17 @@ struct ComposerView: View {
                     }
                     .accessibilityLabel(hint)
                     .accessibilityHint(phoneText(model.hint?.words ?? ""))
+                    // The system's field takes words alone. It is asked for once it has the keyboard, which is some frames later.
+                    .task(id: focused && offers.pictures) {
+                        guard focused, offers.pictures else { return }
+                        for _ in 0..<30 {
+                            if let field = FieldCursor.responder { return pastes.serve(field) }
+                            do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
+                        }
+                    }
             }
         }
+        .onAppear { pastes.take = { data in Task { await add(data) } } }
     }
 
     /// Escape on an attached keyboard: the open thread first, then the bot's work.
@@ -665,7 +675,7 @@ struct ComposerView: View {
         CardRow(action: run) {
             HStack(spacing: 16) {
                 Circle().fill(.primary.opacity(0.10)).frame(width: 44, height: 44)
-                    .overlay(MossGlyph(symbol, size: 21).foregroundStyle(Color.primary))
+                    .overlay(MossGlyph(symbol, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).foregroundStyle(Color.primary))
                 Text(title).font(.body).fadesWhenLong().foregroundStyle(Color.primary)
                 Spacer(minLength: 8)
                 if selected { MossGlyph(.check, size: 18).foregroundStyle(Color.primary) }
@@ -810,7 +820,7 @@ struct ComposerView: View {
         }
     }
     #endif
-    private var hasAttachments: Bool { !model.staged.isEmpty || !model.stagedFiles.isEmpty || !model.coming.isEmpty }
+    private var hasAttachments: Bool { !model.staged.isEmpty || !model.stagedFiles.isEmpty || !model.coming.isEmpty || !model.uploading.isEmpty }
 
     @ViewBuilder private func stagedPicture(_ image: StagedImage, poster: UIImage) -> some View {
         if let source = model.copy(of: image.path), GIFInput.matches(image.path) || GIFInput.matches(source.lastPathComponent) {
@@ -824,7 +834,7 @@ struct ComposerView: View {
     private var attachments: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
-                ForEach(model.coming) { file in comingSquare(file) }
+                ForEach(model.coming + model.uploading) { file in comingSquare(file) }
                 ForEach(model.staged) { image in
                     attached("picture", image.path, remove: { model.unstage(image) }) {
                         if let ui = UIImage(data: image.thumbnail) { stagedPicture(image, poster: ui) }
@@ -879,7 +889,7 @@ struct ComposerView: View {
     private var stagedStrip: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                ForEach(model.coming) { file in comingChip(file) }
+                ForEach(model.coming + model.uploading) { file in comingChip(file) }
                 ForEach(model.stagedFiles) { file in fileChip(file) }
                 ForEach(model.staged) { image in
                     ZStack(alignment: .topTrailing) {
@@ -905,7 +915,7 @@ struct ComposerView: View {
         .scrollIndicators(.hidden)
     }
 
-    /// A file from another app on its way into a bot's box: the square it will stand in, with the cross that stops it.
+    /// A file on its way into a bot's box, from another app or picked here: the square it will stand in, with the cross that stops it.
     private func comingSquare(_ file: IncomingFile) -> some View {
         ProgressView().frame(width: 56, height: 56).background(Theme.fileGround).clipShape(Self.attachmentShape).cardRim(Self.attachmentRadius)
             .accessibilityElement(children: .ignore).accessibilityLabel(phoneText("{0}, on its way", file.name))

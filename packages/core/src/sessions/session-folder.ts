@@ -51,7 +51,18 @@ export function sessionFolder(access: PanelAccess, view: SessionView, caller: Ca
       if (now === null) { if (was !== undefined) return { saved: false as const, why: "gone" as const }; }
       else if (now.type !== "file") throw denied();
       else if (was !== undefined && (now.size !== was.size || now.modifiedAt !== was.modified)) return { saved: false as const, why: "changed" as const };
-      await tree.write(path, { encoding: "base64", data }, { as: options.as, ...(level ? { level } : {}) });
+      // Another environment may ask the person first, and the answer can take minutes: the file is looked at again after the yes, before a byte is written.
+      let moved: "gone" | "changed" | undefined;
+      const afterAnswer = async () => {
+        const then = await tree.stat(path, options);
+        // (An environment that couldn't tell the file's id one of the two times says nothing about it by that.)
+        const sameId = then?.id === undefined || now?.id === undefined || then.id === now.id;
+        if (then === null ? now === null : now !== null && then.type === "file" && sameId && then.size === now.size && then.modifiedAt === now.modifiedAt) return;
+        moved = then === null ? "gone" : "changed";
+        throw new ContractError("conflict", "The file changed while the save waited for its answer");
+      };
+      try { await tree.write(path, { encoding: "base64", data }, { as: options.as, ...(level ? { level } : {}), afterAnswer }); }
+      catch (err) { if (moved !== undefined) return { saved: false as const, why: moved }; throw err; }
       const after = await tree.stat(path, options);
       if (after?.type !== "file") throw denied();
       return { saved: true as const, size: after.size, modified: after.modifiedAt };

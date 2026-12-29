@@ -13,7 +13,7 @@ export const mainUsage = (version: string): string => `moss ${version} — comma
   credentials [list] [providerId] | credentials set <providerId> [index] | credentials remove <providerId> [index]
   login --api-key | --anthropic-key · logout --openai | --anthropic   (--anthropic-console has no plugin sign-in)
   model [provider/model]                       list models or set the default
-  session delete <id> | bot delete <id> | account delete | erase   asks for typed confirmation
+  session delete <id> | bot delete <name|id> | account delete | erase   asks for typed confirmation
   app screenshot|frames|open|where | engine reset | --version
   agents                                          live roster of background/active sessions (stop, background, archive, resume)
   code [folder] --backend <id> [--model <m>] [--effort <e>] [--computer <Name>] [-p <prompt>]   start a coding session in a folder
@@ -46,6 +46,7 @@ export const mainUsage = (version: string): string => `moss ${version} — comma
 export const MCP_USAGE = "usage: moss mcp [list] | get <name> | login <name> [--yes] [--confirm-issuer-change] | logout <name> [--forget-client] | set-secret <name> [--from-clipboard [--issuer <issuer>]] | add [-s local|user|project] [-t stdio|sse|http] [-e KEY=value...] [-H \"Name: value\"...] [--version-negotiation legacy|auto|<revision>] <name> <commandOrUrl> [-- args...] | add-json [-s local|user|project] <name> <json> | remove <name> [-s local|user|project] | rename <old> <new> [-s local|user|project] | permissions <server> [<tool> | '*'] [allow|ask|deny|default] | serve [--help]";
 export const CLAUDE_PLUGIN_USAGE = "usage: moss plugin claude list | install <plugin>[@<marketplace>] [-s user|project|local] | uninstall <plugin>[@<marketplace>] [-s ...] | enable <plugin>[@<marketplace>] [-s ...] | disable <plugin>[@<marketplace>] [-s ...] | update <plugin>[@<marketplace>] | marketplace add|remove|list|update | restart <name>";
 export const TRUST_USAGE = "usage: moss trust <dir> | moss trust --list | moss trust list | moss trust remove <path>";
+export const ENGINE_PREPARE_USAGE = "usage: moss-core engine prepare --app <the app's bundle path> [--build <id>] [--start]";
 export const BG_USAGE = "usage: moss bg list <session> | bg peek <session> <taskId> | bg kill <session> <taskId>";
 export const ROUTINES_USAGE = 'usage: moss routines [list] | routines create "<spec>" [--policy auto|plan] -- <prompt…> | routines delete <id> | routines enable <id> | routines disable <id>';
 export const DOCTOR_USAGE =
@@ -91,7 +92,7 @@ export async function usageOf(argv: readonly string[], autostart: string): Promi
     case "code": return (await import("./code-cli")).CODE_USAGE;
     case "device": return (await import("./device-cli")).DEVICE_USAGE;
     case "doctor": return DOCTOR_USAGE;
-    case "engine": return [ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE].join("\n");
+    case "engine": return [ENGINE_INSTALL_USAGE, ENGINE_PREPARE_USAGE, ENGINE_RESET_USAGE].join("\n");
     case "erase": return ERASE_USAGE;
     case "mcp": return MCP_USAGE;
     case "plugin": return argv[1] === "claude" ? CLAUDE_PLUGIN_USAGE : (await import("./moss-plugin-cli")).PLUGIN_USAGE;

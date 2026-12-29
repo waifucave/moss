@@ -304,7 +304,7 @@ export interface SessionDriver {
   /** Switches the model mid-session (item 90's picker, lane K's ask): an agent's or a coding session's. Lane D's
    *  `session.setModel` calls it, refuses a session whose driver has none, and refuses a bot, whose model is its user
    *  layer; the session's view takes the new `model` and `effort`. */
-  setModel?(model: string, effort?: string): Promise<void>;
+  setModel?(model: string, effort?: string): Promise<{ noEffort: true } | void>;
   /** Compacts the conversation on the host's word (§6.3, lane D's ask; lane A's runtime implements it): summarizes
    *  it, rebuilds the harness blocks (§6.1), and answers `compacted: false` when `signal` aborts first. The host
    *  compacts any driver that offers it, while the session is idle: a forced one (`full`, or the user's
