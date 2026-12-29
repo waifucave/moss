@@ -270,6 +270,8 @@ fun MossApp(
     }
     PairingLinkEffect(links, paired, pairing, "MOSS")
     LaunchedEffect(paired) { if (sample == null && paired == false) AppShortcuts.clear(context) }
+    /** The page before the first message ([WhereMessagesGo]). */
+    var asksFirst by remember { mutableStateOf(sample == null && !WhereMessagesGo.agreed(context)) }
 
     DaybreakHost(dark, Destination(PhoneApp.moss, client, activeHost, sample) {
         applyHostChange(it, null, keepSettings = false)
@@ -286,7 +288,9 @@ fun MossApp(
                     applyHostChange(computer, null, keepSettings = false)
                 }
             }
-        } else {
+        } else if (asksFirst) {
+            WhereMessagesGoPage(PhoneApp.moss) { WhereMessagesGo.agree(context); asksFirst = false }
+        } else ReportsAnswers(PhoneApp.moss) {
             val hostID = activeHost?.id ?: "default"
             EnvironmentScreenHost(environmentScreen, client, PhoneApp.moss, "MOSS", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }) { key(hostEpoch, hostID) {
                 val pinStore = remember(hostID) { if (sample == null) PrefsPinStore(context, hostID) else MemoryPinStore(sample.pinned) }
@@ -625,6 +629,8 @@ fun MossCodeApp(
     }
     PairingLinkEffect(links, paired, pairing, "MOSS Code")
     LaunchedEffect(paired) { if (sample == null && paired == false) AppShortcuts.clear(context) }
+    /** The page before the first message ([WhereMessagesGo]). */
+    var asksFirst by remember { mutableStateOf(sample == null && !WhereMessagesGo.agreed(context)) }
     LaunchedEffect(launch.screen) {
         when (launch.screen) {
             AppLaunch.Screen.pairWords -> sample?.pairCode?.let { pairing.scanned(it) }
@@ -649,7 +655,9 @@ fun MossCodeApp(
                     applyHostChange(computer, null, keepSettings = false)
                 }
             }
-        } else {
+        } else if (asksFirst) {
+            WhereMessagesGoPage(PhoneApp.code) { WhereMessagesGo.agree(context); asksFirst = false }
+        } else ReportsAnswers(PhoneApp.code) {
             val hostID = activeHost?.id ?: "default"
             EnvironmentScreenHost(environmentScreen, client, PhoneApp.code, "MOSS Code", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }) { key(hostEpoch, hostID) {
                 val sessions = remember { SessionsListModel(client) }

@@ -2,7 +2,7 @@ import Foundation
 
 /// Why something asked for from outside was not done, in words Siri says.
 public enum DoorRefusal: Error, Equatable, Sendable, CustomLocalizedStringResourceConvertible {
-    case noWords, notPaired, unreachable(String), forgotten(String), hostGone, botGone, noBots, notSent
+    case noWords, notPaired, unreachable(String), forgotten(String), hostGone, botGone, noBots, notSent, notAgreed
 
     public var words: String {
         switch self {
@@ -14,6 +14,7 @@ public enum DoorRefusal: Error, Equatable, Sendable, CustomLocalizedStringResour
         case .botGone: "That bot isn't there any more."
         case .noBots: "There are no bots yet. Open MOSS to make one."
         case .notSent: "Your message wasn't sent. Try it in MOSS."
+        case .notAgreed: phoneText("Open the app once and agree where your messages go.")
         }
     }
     public var localizedStringResource: LocalizedStringResource { "\(words)" }
@@ -50,12 +51,16 @@ public enum DoorRefusal: Error, Equatable, Sendable, CustomLocalizedStringResour
     public nonisolated static let reach: Duration = .seconds(8)
     static let spoken = 600
 
+    /// The person has agreed to where messages go (`WhereMessagesGo`): the app asks as it is first opened with an environment.
+    public static var agreed: Bool { WhereMessagesGo.agreed() }
+
     /// `bot`: none means MOSS, the bot that comes with the app. Says the bot's name with how it went.
-    public static func ask(_ bot: DoorItem?, _ words: String, client: (any EngineClient)?, wake: Bool = false,
+    public static func ask(_ bot: DoorItem?, _ words: String, client: (any EngineClient)?, wake: Bool = false, agreed: Bool = true,
                            within time: Duration = PhoneAsk.time, reach: Duration = PhoneAsk.reach) async throws -> (bot: String, outcome: Outcome) {
         let end = ContinuousClock.now + time
         let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { throw DoorRefusal.noWords }
+        guard agreed else { throw DoorRefusal.notAgreed }
         guard let client, var host = await paired(client) else { throw DoorRefusal.notPaired }
         if let bot, bot.host != host.id {
             guard let other = try? await client.selectHost(id: bot.host) else { throw DoorRefusal.hostGone }

@@ -288,6 +288,8 @@ public struct MossRoot: View {
     private let launch: AppLaunch
     /// On the real engine (lane IW): what the person runs. Otherwise the fake, for pictures and UI tests.
     private let real: Bool
+    /// The page before the first message (`WhereMessagesGo`).
+    @State private var asksFirst: Bool
 
     /// `engine`: the real client; the fake runs when none is given, or when the launch asks for a screen or a scenario.
     public init(launch given: AppLaunch = .fromProcess(), engine: (any EngineClient)? = nil) {
@@ -298,6 +300,7 @@ public struct MossRoot: View {
         let real = true
         #endif
         self.real = real
+        _asksFirst = State(initialValue: WhereMessagesGo.asks(real))
         // Launch arguments drive the fake only: on the real client none of them applies (no bot made, no session started,
         // no file staged, no draft typed by anything but the person).
         let launch = real ? AppLaunch() : given
@@ -561,7 +564,9 @@ public struct MossRoot: View {
 
     public var body: some View {
         Group {
-            if let paired {
+            if paired != nil, asksFirst {
+                WhereMessagesGoPage(app: .moss) { asksFirst = false }
+            } else if let paired {
                 botPage(paired)
                 #if DEBUG
                 .overlay(alignment: .bottom) {
@@ -659,6 +664,7 @@ public struct MossRoot: View {
         .modifier(DaybreakArrival(destination: PhoneDestination(app: .moss, client: client, host: paired, simulated: !real,
                                                                 change: { switchToHost($0) }),
                                   preview: launch.daybreakPreview, previewGone: launch.daybreakGone, opening: launch.daybreakOpening))
+        .reportsAnswers(.moss)
         .tint(Theme.accent)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
@@ -799,6 +805,8 @@ public struct MossCodeRoot: View {
     @Environment(\.scenePhase) private var scenePhase
     private let launch: AppLaunch
     private let real: Bool
+    /// The page before the first message (`WhereMessagesGo`).
+    @State private var asksFirst: Bool
 
     public init(launch given: AppLaunch = .fromProcess(), engine: (any EngineClient)? = nil) {
         // Release: always the engine given (the real client); Debug: the fake when none is given or a picture asks.
@@ -808,6 +816,7 @@ public struct MossCodeRoot: View {
         let real = true
         #endif
         self.real = real
+        _asksFirst = State(initialValue: WhereMessagesGo.asks(real))
         // Launch arguments drive the fake only: on the real client none of them applies (no bot made, no session started,
         // no file staged, no draft typed by anything but the person).
         let launch = real ? AppLaunch() : given
@@ -1262,7 +1271,9 @@ public struct MossCodeRoot: View {
 
     public var body: some View {
         Group {
-            if let paired {
+            if paired != nil, asksFirst {
+                WhereMessagesGoPage(app: .code) { asksFirst = false }
+            } else if let paired {
                 living(pairedBody(paired), paired)
                 .sheet(isPresented: $addingEnvironment, onDismiss: { addEnvironmentModel = nil }) {
                     if let addEnvironmentModel {
@@ -1337,6 +1348,7 @@ public struct MossCodeRoot: View {
         .modifier(DaybreakArrival(destination: PhoneDestination(app: .code, client: client, host: paired, simulated: !real,
                                                                 change: { switchToHost($0) }),
                                   preview: launch.daybreakPreview, previewGone: launch.daybreakGone, opening: launch.daybreakOpening))
+        .reportsAnswers(.code)
         .tint(Theme.accent)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)

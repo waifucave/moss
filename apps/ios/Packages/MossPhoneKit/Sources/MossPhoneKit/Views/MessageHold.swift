@@ -92,7 +92,7 @@ struct Holds<Content: View>: View {
                             HeldMessage(frame: held, outgoing: piece.outgoing, threads: threads, link: link, open: { values.openURL($0) }, chosen: reaction,
                                         react: { react(reaction == $0 ? nil : $0, piece, model) },
                                         reply: { if threads { model.open(threadOf: message, answer: true, lifted: $0, on: piece.on) } else { model.reply = MessageQuote(piece.words) } },
-                                        copy: { copy(piece) }, gone: { self.held = nil; links.holding = false; model.flight.held = nil }) {
+                                        copy: { copy(piece) }, report: piece.outgoing ? nil : values.reportAnswer.map { report in { report(piece.words) } }, gone: { self.held = nil; links.holding = false; model.flight.held = nil }) {
                                 content.environment(\.self, values).environment(\.holdsIn, nil)
                             }
                         }
@@ -238,6 +238,8 @@ private struct HeldMessage<Bubble: View>: View {
     /// How far down it was moved: the thread takes it from there.
     let reply: (CGFloat) -> Void
     let copy: () -> Void
+    /// Only for what a bot wrote (`AnswerReport`).
+    let report: (() -> Void)?
     let gone: () -> Void
     @ViewBuilder let bubble: () -> Bubble
     @State private var up = false
@@ -252,7 +254,7 @@ private struct HeldMessage<Bubble: View>: View {
     static var emojis: [String] { ["❤️", "👍", "👎", "😂", "‼️", "✅"] }
     private let gap: CGFloat = 10
     private var bar: CGSize { CGSize(width: 308, height: link == nil ? 50 : 0) }
-    private var menu: CGSize { link == nil ? CGSize(width: 230, height: 104) : CGSize(width: 264, height: 140) }
+    private var menu: CGSize { link == nil ? CGSize(width: report == nil ? 230 : 264, height: report == nil ? 104 : 148) : CGSize(width: 264, height: 140) }
 
     var body: some View {
         GeometryReader { g in
@@ -318,6 +320,7 @@ private struct HeldMessage<Bubble: View>: View {
             } else {
                 action(phoneText("Reply"), .reply) { reply(moved); if threads { Task { await ThreadFlight.ready(); over = true; close() } } else { close() } }
                 action(phoneText("Copy"), .copy) { copy(); close() }
+                if let report { action(phoneText(AnswerReport.title), .flag) { close(); report() } }
             }
         }
         .padding(.vertical, 8)
