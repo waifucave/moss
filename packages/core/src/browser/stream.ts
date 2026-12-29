@@ -1,4 +1,5 @@
-// The streamed view for other devices (spec §12.1 "[P] From another device"; S7 §6): a tab, encoded as video by the
+// The streamed view for other devices (spec §12.1 "[P] From another device"; S7 §6), from the moment the person takes the tab over; until then they see its pictures
+// (`tab-pictures.ts`), and no encoder runs: a tab, encoded as video by the
 // app (WebCodecs H.264 where a hardware encoder exists, else VP8), goes to another device on a link stream of its
 // own, at the link's low priority (`screenshots`). The core's part is here: it asks the app to stream a tab
 // (`app.tab.command` `stream`), takes the app's chunks (`data`), frames them onto each viewer's link stream, and

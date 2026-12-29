@@ -7878,6 +7878,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             scratch: mossHome,
           }),
           browserDrives,
+          latestFrame: (tab) => hostSupervision?.frames.latest(tab),
           visiting,
           dangerousAdded: () => dangerousDomainsAdded() ?? [],
           ...(p.browser ?? {}),

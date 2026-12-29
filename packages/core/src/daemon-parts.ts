@@ -54,6 +54,7 @@ import { ThroughHere } from "./links/through-here";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
 import { startBrowserAttach, type BrowserAttachGate } from "./browser/attach";
 import type { BrowserPictureBridge } from "./browser/picture-bridge";
+import type { SeenFrame } from "./browser/tab-pictures";
 import { pluginDataFolder } from "./plugin-host/paths";
 import { DEFAULT_PROXY_SETTING, type BrowserProxySetting } from "./browser/proxy";
 import type { AppTabPort, BrowserEvent } from "./browser/service";
@@ -401,6 +402,8 @@ export interface DaemonBrowserInput {
   attachGate?: BrowserAttachGate;
   /** The live-picture bridge the attach drives its tabs through, as the Browser tool's calls did. */
   browserDrives?: BrowserPictureBridge;
+  /** The newest frame there is of a tab that something here shows anyway: what a device that only watches it sees (`browser/tab-pictures.ts`). */
+  latestFrame?: (tab: string) => SeenFrame | undefined;
   /** The sessions of other environments that run a tool here now (`browser/visitors.ts`): whose tabs theirs are, and where they are told. */
   visiting?: Pick<VisitingSessions, "get">;
   /** The person's added dangerous domains, read at each attach request. */
@@ -1545,6 +1548,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(links ? { devices: links.registry } : {}),
         network,
         ...(o.emit ? { emit: o.emit } : {}),
+        ...(o.latestFrame ? { latestFrame: o.latestFrame } : {}),
         ...(o.headlessOptions ? { headlessOptions: o.headlessOptions } : {}),
         log: (line) => log(`[browser] ${line}`),
       });

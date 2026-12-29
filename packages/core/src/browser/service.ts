@@ -27,6 +27,7 @@ import { RemoteBrowsers, type BrowserPeers } from "./peers";
 import { type ElsewhereOptions, TabsElsewhere } from "./elsewhere";
 import { PhoneBrowsers, type PhoneBrowsersOptions, type PhonePlace } from "./phone";
 import { TabStreams, type TabStreamsOptions } from "./stream";
+import { type SeenFrame, TabPictures, type TabPicturesOptions } from "./tab-pictures";
 import type { StreamChunk, StreamCodec } from "./contract";
 import { DEVICE_RESETS, deviceCalls, majorOf } from "./device-calls";
 
@@ -179,6 +180,10 @@ export interface BrowserServiceOptions {
    *  setting is on (lane D's bot settings). `configure` changes them. */
   network?: BrowserNetworkConfig;
   emit?: (event: BrowserEvent) => void;
+  /** The newest frame this environment has of a tab without being asked (`tab-pictures.ts`). */
+  latestFrame?: (tab: string) => SeenFrame | undefined;
+  /** Makes a picture small enough for a phone's link (a test's own). */
+  shrinkPicture?: TabPicturesOptions["shrink"];
   newId?: () => string;
   now?: () => number;
   log?: (line: string) => void;
@@ -205,10 +210,15 @@ export class BrowserService {
   private readonly closedWhileOpening = new Set<string>();
   private readonly remote: RemoteBrowsers | undefined;
   private streams: TabStreams | undefined;
+  private readonly pictures: TabPictures;
 
   constructor(private readonly opts: BrowserServiceOptions) {
     this.now = opts.now ?? Date.now;
     this.newId = opts.newId ?? (() => `tab_${randomBytes(9).toString("base64url")}`);
+    this.pictures = new TabPictures({
+      ask: async (tab) => (await this.screenshot({ kind: "user" }, tab, { format: "jpeg", quality: 80 })).data,
+      ...(opts.latestFrame !== undefined ? { latest: opts.latestFrame } : {}), ...(opts.shrinkPicture !== undefined ? { shrink: opts.shrinkPicture } : {}), now: this.now,
+    });
     this.publicPages = new PublicPages({ app: opts.app, newId: this.newId, before: (app) => this.tell(app) });
     this.network = checkNetwork(opts.network ?? { proxy: DEFAULT_PROXY_SETTING, lanBots: [] });
     this.remote = opts.peers !== undefined ? new RemoteBrowsers(opts.peers, (e) => this.emit(e)) : undefined;
@@ -343,6 +353,14 @@ export class BrowserService {
     // The window is told only to a receiver that asked for one, and `relayed`/`mode` only on a relayed link: an older
     // receiver's answer is as it was.
     return { stream: started.stream, ...(args.window !== undefined ? { window: started.window } : {}), ...(started.mode !== undefined ? { relayed: true as const, mode: started.mode } : {}) };
+  }
+
+  /** `browser.picture`: the newest picture of this computer's tab, for a device that may watch it (`stream`'s own rule). It starts no stream. */
+  async picture(caller: BrowserCaller, id: string, after?: number): Promise<{ image?: { number: number; width: number; height: number; data: string } }> {
+    const entry = this.entry(caller, id, { lookOnly: true });
+    if (entry.phone !== undefined) throw new BrowserError("not_yours", "a tab on the phone is watched on the phone; it isn't shown from here");
+    const image = await this.pictures.newest(entry.view, after);
+    return image === undefined ? {} : { image };
   }
 
   /** A streamed tab's chunk from the app (lane E's carriage of the app's `streamData`), or from the headless shell. */
@@ -664,6 +682,7 @@ export class BrowserService {
       throw new BrowserError("bad_viewport", "quality is a whole number from 1 to 100");
     }
     const shot = (await this.command(id, { kind: "screenshot", format, ...(opts.quality !== undefined ? { quality: opts.quality } : {}) })) as Screenshot;
+    if (entry.phone === undefined && typeof shot?.data === "string") this.pictures.took(id, shot.data);
     return shot;
   }
 
@@ -672,7 +691,11 @@ export class BrowserService {
     if (this.isRemote(caller, id)) return this.remote!.cdp(caller, id, method, params, opts.viewport);
     const entry = this.entry(caller, id, { lookOnly: false });
     checkPoint(method, opts.viewport, entry.view.viewport);
-    return this.command(id, { kind: "cdp", method, ...(params !== undefined ? { params } : {}) });
+    const answer = await this.command(id, { kind: "cdp", method, ...(params !== undefined ? { params } : {}) });
+    // The agent's picture of the page (one cut out of it isn't).
+    const shot = method === "Page.captureScreenshot" && params?.["clip"] === undefined ? (answer as { data?: unknown } | null)?.data : undefined;
+    if (entry.phone === undefined && typeof shot === "string") this.pictures.took(id, shot);
+    return answer;
   }
 
   /** `browser.onCdpEvent`: the tab's allowlisted DevTools events, for as long as the tab lives. */
@@ -889,6 +912,7 @@ export class BrowserService {
   }
 
   private emit(event: BrowserEvent): void {
+    this.pictures.event(event);
     for (const fn of [this.opts.emit, ...this.listeners]) {
       try {
         fn?.(event);
