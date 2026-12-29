@@ -1250,7 +1250,11 @@ export class DurableSessionHost implements SessionHost {
   // local reattach nor a copy from another environment may replace the files in its place.
   readonly #newer = new Set<string>();
 
+  /** The sessions whose log couldn't be read at the start (the drive refused it): their files are left as they are, and nothing takes their place. */
+  readonly #unread = new Set<string>();
+
   #checkFormat(id: string): void {
+    if (this.#unread.has(sessionFileStem(id))) throw new ContractError("conflict", `session ${id} couldn't be read when this MOSS started; its files are left as they are`);
     if (this.#newer.has(sessionFileStem(id))) throw new ContractError("conflict", `session ${id} needs a newer MOSS`);
   }
   #projectEnds: Promise<void> = Promise.resolve();
@@ -4711,7 +4715,10 @@ export class DurableSessionHost implements SessionHost {
     if (!existsSync(root)) return;
     for (const folder of readdirSync(root, { withFileTypes: true })) {
       if (!folder.isDirectory()) continue;
-      for (const file of readdirSync(join(root, folder.name))) {
+      let files: string[];
+      try { files = readdirSync(join(root, folder.name)); }
+      catch (err) { this.#warn(`skipped ${join(root, folder.name)}: ${errorText(err)}`); continue; }
+      for (const file of files) {
         if (!file.endsWith(".meta.json")) continue;
         const path = join(root, folder.name, file);
         const meta = readMeta(path);
@@ -4729,28 +4736,17 @@ export class DurableSessionHost implements SessionHost {
           continue;
         }
         if (this.#sessions.has(meta.id)) continue;
-        if (meta.arriving !== undefined) { this.#removeFiles(meta); continue; }
+        if (meta.arriving !== undefined) {
+          try { this.#removeFiles(meta); } catch (err) { this.#warn(`session ${meta.id}: what had come of it before the stop wasn't removed: ${errorText(err)}`); }
+          continue;
+        }
         if (meta.private === true) { this.#leftPrivate.push({ id: meta.id, ...(meta.bot === undefined ? {} : { bot: meta.bot }), kind: meta.kind }); continue; }
-        if (meta.ended !== undefined) {
-          // Its log is read when someone asks for it, or now when it still owes deliveries.
-          const s = this.#hosted(meta, undefined);
-          s.view = viewOfMeta(meta, meta.ended.status, meta.ended.at, meta.ended.failure);
-          s.copy = this.#isCopy(meta, false);
-          this.#sessions.set(meta.id, s);
-          this.#graphAdd(s);
-          if (meta.owes === true) {
-            const replay = new Replay();
-            const log = new SessionLogFile(sessionLogPath(this.#home, meta.bot, meta.id), meta.id, this.#warn);
-            log.load((r) => { replay.apply(r); indexReport(s, r); });
-            s.log = log;
-            s.clientIds = replay.clientIds;
-            s.deliveryIds = replay.deliveryIds;
-            this.#hear(s, log);
-            s.copy = this.#isCopy(meta, replay.copy === true);
-            // A copy's owed deliveries are the computer running it's to deliver.
-            if (!s.copy) for (const [k, v] of replay.owed) s.owed.set(k, v);
-          }
-        } else this.#load(meta);
+        // One conversation that can't be read never keeps the others, or the engine, from starting.
+        try { this.#restoreOne(meta); }
+        catch (err) {
+          this.#warn(`session ${meta.id}: its conversation couldn't be read: ${errorText(err)}; it is left as it is`);
+          if (!this.#sessions.has(meta.id)) this.#unread.add(file.slice(0, -".meta.json".length));
+        }
       }
     }
     // A finish writes only the lead's meta. Reconcile after all folders are loaded,
@@ -4762,6 +4758,29 @@ export class DurableSessionHost implements SessionHost {
     }
     // What was owed when the engine stopped (or crashed) is delivered now, once (each names its delivery).
     for (const s of this.#sessions.values()) if (s.owed.size > 0) this.#settleOwed(s);
+  }
+
+  #restoreOne(meta: SessionMeta): void {
+    if (meta.ended !== undefined) {
+      // Its log is read when someone asks for it, or now when it still owes deliveries.
+      const s = this.#hosted(meta, undefined);
+      s.view = viewOfMeta(meta, meta.ended.status, meta.ended.at, meta.ended.failure);
+      s.copy = this.#isCopy(meta, false);
+      this.#sessions.set(meta.id, s);
+      this.#graphAdd(s);
+      if (meta.owes === true) {
+        const replay = new Replay();
+        const log = new SessionLogFile(sessionLogPath(this.#home, meta.bot, meta.id), meta.id, this.#warn);
+        log.load((r) => { replay.apply(r); indexReport(s, r); });
+        s.log = log;
+        s.clientIds = replay.clientIds;
+        s.deliveryIds = replay.deliveryIds;
+        this.#hear(s, log);
+        s.copy = this.#isCopy(meta, replay.copy === true);
+        // A copy's owed deliveries are the computer running it's to deliver.
+        if (!s.copy) for (const [k, v] of replay.owed) s.owed.set(k, v);
+      }
+    } else this.#load(meta);
   }
 
   /** The session's log, read now if it wasn't at the start (an ended session). */
