@@ -263,6 +263,7 @@ dependencies = [
  "anyhow",
  "iroh",
  "n0-future",
+ "noq-udp",
  "serde_json",
  "tokio",
 ]

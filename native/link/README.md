@@ -13,6 +13,8 @@
 - **Unknown keys are turned away.** Connections on the link ALPN from keys the core hasn't allowed (`allow`) are closed at once, and the core checks the registry again.
 - **The mapping check.** `netReport` answers with iroh's net report: whether this NAT keeps one address for every destination. The dial policy (c) weighs it.
 
+- **Batches.** Several packets go to the system as one batch where it takes them (Linux, Windows): without them a copy on Linux loses a fifth to a third of its speed and costs the sender two to three times the processor. Where a network refuses them (Linux's own IPsec VPN does), a connection already up goes to one packet at a time and tries a batch again later (`src/batches.rs`).
+
 ## The wire
 
 Frames go both ways: a big-endian u32 length, then that many bytes. The first byte says what follows:
