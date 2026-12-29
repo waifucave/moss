@@ -975,6 +975,11 @@ public enum SampleData {
                         apps: ["moss"], kind: "toggle", value: .bool(true),
                         belongs: .bot("alpha"), change: .yes, asOf: studioAt),
                     SettingsEntry(
+                        id: "bot:alpha.ownWork", section: "bot:alpha", title: "Alpha: sets routines by itself",
+                        help: "It sets a routine without being asked, for what is worth watching or doing again. Off: those it made by itself wait, and it sets one only when you ask.",
+                        apps: ["moss"], kind: "toggle", value: .bool(true),
+                        belongs: .bot("alpha"), change: .yes, asOf: studioAt),
+                    SettingsEntry(
                         id: "bot:alpha.lan", section: "bot:alpha", title: "Alpha: local network",
                         help: "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.",
                         apps: ["moss"], kind: "toggle", value: .bool(false),

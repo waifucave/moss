@@ -1321,6 +1321,7 @@
 "It needs 3 GB of free space, and there is %@." = "It needs 3 GB of free space, and there is %1$@.";
 "It needs 3 GB of free space, and there is %lld." = "It needs 3 GB of free space, and there is %1$lld.";
 "It reached its spending limit and stopped. Send a message to go on." = "It reached its spending limit and stopped. Send a message to go on.";
+"It sets a routine without being asked, for what is worth watching or doing again. Off: those it made by itself wait, and it sets one only when you ask." = "It sets a routine without being asked, for what is worth watching or doing again. Off: those it made by itself wait, and it sets one only when you ask.";
 "It stopped after too many steps. Send a message to go on." = "It stopped after too many steps. Send a message to go on.";
 "It waits for a connection that isn't paid by the amount." = "It waits for a connection that isn't paid by the amount.";
 "It was allowed there." = "It was allowed there.";
@@ -2561,6 +2562,7 @@
 "Set up access" = "Set up access";
 "Set up plugins" = "Set up plugins";
 "Set up this provider in MOSS on your environment." = "Set up this provider in MOSS on your environment.";
+"Sets routines by itself" = "Sets routines by itself";
 "Settings" = "Settings";
 "Settings and tools" = "Settings and tools";
 "Settings as JSON" = "Settings as JSON";
@@ -2738,7 +2740,6 @@
 "Starts as a copy of your conversation. %@ tells you only what matters." = "Starts as a copy of your conversation. %1$@ tells you only what matters.";
 "Starts as a copy of your conversation. %lld tells you only what matters." = "Starts as a copy of your conversation. %1$lld tells you only what matters.";
 "Starts by itself in a few minutes" = "Starts by itself in a few minutes";
-"Starts things by itself" = "Starts things by itself";
 "Starts with the words above alone. {0} tells you only what matters." = "Starts with the words above alone. {0} tells you only what matters.";
 "Starts with the words above alone. %@ tells you only what matters." = "Starts with the words above alone. %1$@ tells you only what matters.";
 "Starts with the words above alone. %lld tells you only what matters." = "Starts with the words above alone. %1$lld tells you only what matters.";

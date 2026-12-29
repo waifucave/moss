@@ -83,8 +83,8 @@ export interface HarnessPromptInput {
   folders?: FolderRequests;
   /** It has `Fork`. */
   forks?: true;
-  /** It has `CreateRoutine`, and talks by its tools. */
-  routines?: true;
+  /** It has `CreateRoutine`, and talks by its tools. `asked`: the person turned off that it sets routines by itself. */
+  routines?: "itself" | "asked";
 }
 
 /** The cap on one server's instructions in the prompt: about 4 KB, since it is third-party text (§6.1). */
@@ -277,6 +277,8 @@ export const OPEN_LINE = "- You work here as the user does: your shell commands 
 /** Said where the bot can make routines: they are how it does something without being asked (the owner, 2026-12-29: "we shouldnt force trigger the bot. routines do that, bot
  *  should just set more routines himself"). When, how many and how they are kept is `CreateRoutine`'s own to say. */
 export const ROUTINES_LINE = "- MOSS doesn't wake you by a clock of its own: beside messages and what you started, only your routines do. So set routines yourself, without being asked, for what is worth watching or doing again, and say so in half a sentence. Delete those that have no use any more.";
+/** The same while its switch "Sets routines by itself" is off. */
+export const ROUTINES_ASKED_LINE = "- MOSS doesn't wake you by a clock of its own: beside messages and what you started, only your routines do. The person turned off that you set routines by yourself, so make one only when they ask for it. Those you made by yourself wait until they turn it on again.";
 
 /** Said where the bot can give a task to a copy of itself (`bots/fork-tool.ts`): when it is right, and when not (the owner, 2026-12-26). */
 export const FORK_LINE = "- A large one-time piece of work whose steps this conversation doesn't need goes to a copy of yourself with Fork; coding work goes to an agent.";
@@ -288,13 +290,13 @@ export const ASK_FROM_BESIDE = "What only the user can know you ask your main co
  *  if its impossible". One general thought and no more, here alone (the same day: a bot gets no recipe, no case and no order of steps). */
 export const THROUGH_LINE = "- See a task through: stop only when it is done, or truly can't be. Tedious isn't impossible, and when one way fails there is another. Ask the user what only they can know, and keep working while you wait; wait for them only before a step that is risky or theirs to decide. If it truly can't be done, say why. What your side threads and agents leave open is yours to finish, and what they ask yours to answer.";
 
-const howYouWork = (folders: FolderRequests, proposes = false, open = false, routines = false, forks = false): string => [
+const howYouWork = (folders: FolderRequests, proposes = false, open = false, routines: "itself" | "asked" | undefined = undefined, forks = false): string => [
   "<harness>",
   "How you work:",
   "- Your tools are listed with their descriptions. Some tools, skills and agent definitions aren't loaded yet: find them with Glossary (query) and load them with Glossary (load) before you use them.",
   ...(proposes ? [PROPOSE_LINE] : []),
   THROUGH_LINE,
-  ...(routines ? [ROUTINES_LINE] : []),
+  ...(routines === undefined ? [] : [routines === "asked" ? ROUTINES_ASKED_LINE : ROUTINES_LINE]),
   "- Messages from other bots, your background agents and routines may arrive while you work; they join your turn after your next tool call. A message from the user stops what you are doing and starts a new step with it.",
   "- When a choice is the user's to make, ask with AskUserQuestion. In your conversation with the user it does not wait: it returns at once and the user answers or skips whenever they like. Carry on with everything that doesn't depend on the answer; it arrives as a message from the user. Don't ask the same thing again while your question is still open. (In a side thread it waits for the user for ten minutes at most.)",
   "- Long or separate work goes to a background agent (Agent); its report arrives later as a task notification. ListAgents shows what is running, SendMessage reaches a bot or a running session (with notifyWhenIdle you hear once when one that doesn't report to you is done), and TaskStop stops a background agent.",
@@ -322,7 +324,7 @@ export function harnessPrompt(i: HarnessPromptInput): string {
   const instructions = defuseTags(i.bot.instructions.trim());
   return [
     whoBlock(i),
-    howYouWork(i.folders ?? "tool", i.proposes === true, i.open === true, i.routines === true, i.forks === true),
+    howYouWork(i.folders ?? "tool", i.proposes === true, i.open === true, i.routines, i.forks === true),
     SAFETY,
     ...(i.readRulesUnreadable === true ? [readRulesBlock(true)] : i.readRulesHeld === true ? [readRulesBlock(false, i.open === true)] : []),
     "<bot-instructions>",

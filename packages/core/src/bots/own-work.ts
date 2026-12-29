@@ -31,6 +31,10 @@ const OWED_EVERY_MS = 15_000, OWED_CLOSELY = 20;
 /** How new a bot is that begins as its conversation opens: an old one that was never written to doesn't start talking after an update. */
 const NEW_MS = DAY;
 
+/** A bot's switch "Sets routines by itself": on unless its record says no (the field is from when it was "Starts things by itself", and that no still holds). */
+export const setsOwnRoutines = (record: Pick<BotRecordView, "ownWork"> | undefined): boolean => record?.ownWork !== false;
+/** Why the routines it made by itself stand paused then, as the lists of routines show it. */
+export const OWN_OFF = (): string => (new Intl.DateTimeFormat().resolvedOptions().locale.startsWith("ja") ? "このボットの「自分でルーチンを設定する」がオフです" : "\"Sets routines by itself\" is off for this bot");
 /** The routine name of a beginning, in the log and in the usage; and of the looks a bot had of its own until 2026-12-29, which its log still holds. */
 export const OWN_BEGIN = "own:begin", OWN_LOOK = "own:look";
 export const isOwnWork = (routine: string | undefined): boolean => routine === OWN_LOOK || routine === OWN_BEGIN;
@@ -226,10 +230,10 @@ export class OwnWork {
     this.#state.told[key] = full.resetsAt ?? now + DAY;
     this.#save();
     const main = this.#main(id), title = `${Math.floor(full.usedPercent)} % of your ${full.plan} plan is used`;
-    const rest = `start nothing on their own until it is new${full.resetsAt === undefined ? "" : ` (${timeOf(full.resetsAt)})`}. They answer you as always.`;
-    this.#d.tell?.({ warning: "plan", title, said: `Your bots ${rest}`, of: key, until: this.#state.told[key]! });
+    const rest = `the routines your bots made by themselves wait until it is new${full.resetsAt === undefined ? "" : ` (${timeOf(full.resetsAt)})`}. Everything else goes on.`;
+    this.#d.tell?.({ warning: "plan", title, said: `${rest[0]!.toUpperCase()}${rest.slice(1)}`, of: key, until: this.#state.told[key]! });
     if (main !== undefined) await this.#d.host.deliver(main, { from: "note", label: PLAN_NOTE_LABEL, by: { kind: "core" },
-      text: `${title}, so your bots ${rest}` } as DeliveredInput)
+      text: `${title}, so ${rest}` } as DeliveredInput)
       .catch((err: unknown) => this.#warn(`the person wasn't told that the plan is nearly used: ${err instanceof Error ? err.message : String(err)}`));
     return true;
   }

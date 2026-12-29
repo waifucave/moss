@@ -54,7 +54,7 @@ export interface RoutineFile {
   madeBy?: string;
   /** Where a bot's routine runs, and what it knows there: `ROUTINE_THREADS`. A coding one has none: each of its runs is a session of its own. */
   thread?: RoutineThread;
-  /** Its bot made it in a turn nobody asked for: the limits on such routines are for it. */
+  /** Its bot made it in a turn nobody asked for: the switch "Sets routines by itself" and the limits on such routines are for it, until the person takes it on. */
   byItself?: boolean;
   /** Made in a turn nobody asked for, and not yet seen or changed by the person: its runs are judged as such turns are (`bots/unasked.ts`). */
   unasked?: boolean;
@@ -217,7 +217,8 @@ export interface RoutinePatch {
   level?: Level;
   /** A bot's: the change is made inside a run that works at this level, below its environment's. What the routine does then stays at that at most. */
   heldAt?: Level;
-  /** null: the person saw it. */
+  /** null: the person took it on, or saw it. */
+  byItself?: null;
   unasked?: true | null;
 }
 
@@ -279,6 +280,7 @@ export function patchRoutine(text: string, fallbackName: string, patch: RoutineP
   const held = patch.heldAt === undefined ? undefined : r.level !== undefined && !levelAbove(r.level, patch.heldAt) ? r.level : patch.heldAt;
   if (r.agent === undefined && does) { drop("level"); if (held !== undefined) lines.push(`level: ${held}`); }
   if (r.agent === undefined && (patch.schedule !== undefined || patch.trigger !== undefined)) drop("timezone");
+  if (patch.byItself === null) { drop("byItself"); drop("own"); }
   if (patch.unasked !== undefined) {
     const at = keyRange(lines, "unasked");
     if (at !== undefined) lines.splice(at[0], at[1] - at[0]);
@@ -343,7 +345,7 @@ export function patchRoutine(text: string, fallbackName: string, patch: RoutineP
     effort: patch.effort === undefined ? r.effort : patch.effort === null ? undefined : patch.effort.trim(),
     agent: patch.agent === undefined ? r.agent : patch.agent.trim(), folder: patch.folder === undefined ? r.folder : patch.folder.trim(),
     name: patch.name === undefined ? r.name : patch.name.trim(),
-    paused: patch.paused ?? r.paused === true, thread: patch.thread ?? r.thread, byItself: r.byItself,
+    paused: patch.paused ?? r.paused === true, thread: patch.thread ?? r.thread, byItself: patch.byItself === null ? undefined : r.byItself,
     unasked: patch.unasked === undefined ? r.unasked : patch.unasked ?? undefined, ran: patch.schedule === undefined && patch.trigger === undefined ? r.ran : undefined,
     body: patch.instructions === undefined ? r.body : n.body,
     triggers: patch.trigger !== undefined ? [patch.trigger.type === "webhook" ? { type: "webhook" } : patch.trigger.type === "schedule" ? { type: "schedule", spec: patch.trigger.fields["spec"] } : { type: patch.trigger.type, fields: patch.trigger.fields }] : r.triggers.map((t) => (t.type === "schedule" && "spec" in t && patch.schedule !== undefined ? { type: "schedule", spec: patch.schedule.trim() } : triggerKey(t))),

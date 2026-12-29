@@ -224,6 +224,8 @@ export interface RoutineEngineOptions {
   cannot?(bot: string): Promise<WhyNot | undefined>;
   /** Whether a routine its bot made by itself may run now (`bots/own-work.ts`: the plan): when not, that time is passed over. */
   mayRunOwn?(bot: string): Promise<boolean>;
+  /** Why the routines a bot made by itself stand paused, while its switch "Sets routines by itself" is off. */
+  ownOff?(bot: string): string | undefined;
   warn?: (message: string) => void;
 }
 
@@ -1292,6 +1294,9 @@ export class RoutineEngine {
     return await this.#o.cannot?.(l.bot) ?? (l.routine.byItself === true && await this.#o.mayRunOwn?.(l.bot) === false ? "plan" : undefined);
   }
 
+  /** Whether its bot's switch "Sets routines by itself" is off, and it is one of those: it stands as paused. */
+  #switchedOff(l: Loaded): boolean { return l.routine.byItself === true && this.#o.ownOff?.(l.bot) !== undefined; }
+
   #forgetTry(id: string): void {
     if (this.#state.trying?.[id] === undefined) return;
     delete this.#state.trying[id];
@@ -1353,7 +1358,7 @@ export class RoutineEngine {
   }
 
   #owe(l: Loaded, why: WhyNot, o: { at: number; runs?: number; said?: string; came?: Came[] }): void {
-    if (!this.#ofBot(l) || this.#o.bots.wake === undefined) return;
+    if (!this.#ofBot(l) || this.#o.bots.wake === undefined || this.#switchedOff(l)) return;
     const once = onceOf(l.routine) !== undefined, owed = (this.#state.notRun ??= { due: {} });
     // (One time is one run, however often it is found late.)
     if (once && this.#didntRun(l) !== undefined) return;
@@ -1392,7 +1397,7 @@ export class RoutineEngine {
         const l = this.#loaded.get(id), often = o.why.includes("often"), going = o.why.every((w) => w === "going");
         // Paused or taken away since, or MOSS's own pause taken back: there is nothing to say of it.
         // (A one-time one that got a new moment runs then.)
-        if (l === undefined || l.state !== (often ? "paused" : "active") || o.once === true && this.#didntRun(l) === undefined) { delete due[id]; continue; }
+        if (l === undefined || this.#switchedOff(l) || l.state !== (often ? "paused" : "active") || o.once === true && this.#didntRun(l) === undefined) { delete due[id]; continue; }
         // Not over yet: its run is going, it is tried again, or it is one the bot made by itself while its plan is nearly used up.
         if (this.#running.has(id) || this.#state.trying?.[id] !== undefined || l?.routine.byItself === true && await this.#o.mayRunOwn?.(bot) === false) continue;
         if (going && now - (this.#state.goingTold?.[id] ?? -DAY_MS) < DAY_MS) continue;
@@ -1439,6 +1444,7 @@ export class RoutineEngine {
     let ended = false, began = false;
     const opened = (session: string): void => { began = true; onSession?.(session); };
     try {
+      if (!manual && this.#switchedOff(l)) return { routine: id, session: "none", startedAt: this.#o.clock.now(), outcome: "skipped", summary: "Its bot sets no routines by itself just now." };
       const cannot = await this.#cannot(l);
       if (cannot !== undefined && manual) return { routine: id, session: "none", startedAt: this.#o.clock.now(), outcome: "skipped", summary: `It can't run now: ${WHY_NOT[cannot]}.` };
       if (cannot !== undefined) return due === undefined ? this.#notRun(l, cannot, { at: this.#o.clock.now(), ...(came === undefined ? {} : { came }) }) : this.#tryAgain(l, due, cannot, undefined);
@@ -1592,7 +1598,7 @@ export class RoutineEngine {
   }
 
   #view(l: Loaded): RoutineView {
-    const last = this.#state.lastRunAt[l.routine.id];
+    const last = this.#state.lastRunAt[l.routine.id], off = l.state === "active" && l.routine.byItself === true ? this.#o.ownOff?.(l.bot) : undefined;
     const didnt = l.state === "active" ? this.didntRun(l.routine.id) : undefined;
     const how = l.state === "duplicate" ? undefined : this.lately(l.routine.id);
     return {
@@ -1600,9 +1606,10 @@ export class RoutineEngine {
       file: `home/${this.#o.computer}/.moss/routines/${botSegment(l.bot)}/${basename(l.path)}`,
       triggers: l.routine.triggers.map((t) => (t.type === "webhook" && !this.webhooksAvailable() ? { type: "webhook", summary: WEBHOOK_NOT_AVAILABLE_NOTE }
         : t.type !== "schedule" && t.type !== "webhook" && this.#triggerSaid.get(l.routine.id)?.summary !== undefined ? { type: t.type, summary: this.#triggerSaid.get(l.routine.id)!.summary! } : triggerSummary(t))),
-      level: l.level, state: didnt === undefined ? l.state : "paused",
-      ...(l.state === "active" && this.#triggerSaid.get(l.routine.id)?.why !== undefined ? { pausedWhy: `Nothing starts it now: ${this.#triggerSaid.get(l.routine.id)!.why!}`.slice(0, 300) } : {}),
+      level: l.level, state: off === undefined && didnt === undefined ? l.state : "paused",
+      ...(off === undefined && l.state === "active" && this.#triggerSaid.get(l.routine.id)?.why !== undefined ? { pausedWhy: `Nothing starts it now: ${this.#triggerSaid.get(l.routine.id)!.why!}`.slice(0, 300) } : {}),
       ...(didnt === undefined ? {} : { pausedWhy: `It didn't run: ${didnt.why}. Its bot is told as soon as it can work.` }),
+      ...(off === undefined ? {} : { pausedWhy: off.slice(0, 300) }),
       ...(onceOf(l.routine) === undefined ? {} : { once: true as const }), ...(l.routine.thread === undefined ? {} : { thread: l.routine.thread }), ...(l.routine.timezone === undefined || l.routine.timezone === (this.#o.userTimeZone?.() ?? "UTC") ? {} : { zone: l.routine.timezone }), ...(l.routine.thread === "fork" ? { chat: true as const } : {}),
       ...(l.state === "paused" && this.#passedWhilePaused(l.routine) ? { pausedWhy: new Intl.DateTimeFormat().resolvedOptions().locale.startsWith("ja")
         ? "一時停止中に予定時刻を過ぎました。新しい時刻を設定してください。"
@@ -1610,7 +1617,7 @@ export class RoutineEngine {
       ...(how === undefined || how.runs === 0 ? {} : { lately: { runs: how.runs, brought: how.brought } }),
       ...(l.state === "paused" && this.#state.pausedWhy?.[l.routine.id] !== undefined ? { pausedWhy: this.#state.pausedWhy[l.routine.id]!.slice(0, 300) } : {}),
       ...(last === undefined ? {} : { lastRunAt: last }),
-      ...(l.state === "active" && didnt === undefined && l.nextRunAt !== undefined ? { nextRunAt: l.nextRunAt } : {}),
+      ...(l.state === "active" && off === undefined && didnt === undefined && l.nextRunAt !== undefined ? { nextRunAt: l.nextRunAt } : {}),
     };
   }
 }

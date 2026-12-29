@@ -96,6 +96,9 @@ export const BotRecord = z.looseObject({
   /** The "visual answers" switch: the bot's instructions carry the catalogue of buttons, charts and forms it may draw in
    *  a reply. Absent reads as on; only an explicit `false` turns it off. */
   visualAnswers: z.boolean().optional(),
+  /** "Sets routines by itself": whether it makes routines without being asked. Off, those it made by itself stand paused. Absent reads as on; only an explicit
+   *  `false` turns it off. (Until 2026-12-29 the same switch was "Starts things by itself", and a saved `false` still holds.) */
+  ownWork: z.boolean().optional(),
   greeting: utf16(20_000).optional(),
   face: BotFace.optional(),
   madeBy: BotMaker,
@@ -120,6 +123,8 @@ export const BotPatch = z.object({
   effort: utf16(32).nullable().optional(),
   /** `null` clears it back to on. */
   visualAnswers: z.boolean().nullable().optional(),
+  /** `null` clears it back to on. */
+  ownWork: z.boolean().nullable().optional(),
   greeting: utf16(20_000).nullable().optional(),
   face: BotFaceInput.nullable().optional(),
 });
@@ -137,6 +142,7 @@ export const MakeBotInput = z.strictObject({
   effort: utf16(32).optional(),
   greeting: utf16(20_000).optional(),
   visualAnswers: z.boolean().optional(),
+  ownWork: z.boolean().optional(),
 });
 export type MakeBotInput = z.infer<typeof MakeBotInput>;
 export const MakeBotResult = z.discriminatedUnion("outcome", [

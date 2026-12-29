@@ -20,7 +20,7 @@ import { DEFAULT_BOT_INSTRUCTIONS } from "../../../src/bots/default-bot";
 import { BOT_TURN_LINE, withBotReplies } from "../../../src/bots/basic-replies";
 import { inOwnThread } from "../../../src/bots/messages/ways";
 import { aloneWords, copyWords, taskWords } from "../../../src/runtime-sdk/turn-loop/copied-chat";
-import { ASK_FROM_BESIDE, HARNESS_TAG_NAMES, ROUTINES_LINE, THROUGH_LINE } from "../../../src/runtime-sdk/turn-loop/prompt";
+import { ASK_FROM_BESIDE, HARNESS_TAG_NAMES, ROUTINES_ASKED_LINE, ROUTINES_LINE, THROUGH_LINE } from "../../../src/runtime-sdk/turn-loop/prompt";
 import { defuseTagNames } from "../../../src/runtime-sdk/turn-loop/defuse";
 
 const caller: Caller = { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" };
@@ -29,7 +29,7 @@ const session: HookSession = { id: "b_luna", kind: "bot", caller, bot: "luna", c
 /** Every text a bot is given to work by, as it is built: its own conversation with its tools and without them, a side thread, what each kind of run is told, and the default
  *  bot's own instructions. */
 const given = (): [string, string][] => {
-  const said = withBotReplies(DEFAULT_BOT_INSTRUCTIONS), base = { computer: "Studio", proposes: true, forks: true, routines: true } as const;
+  const said = withBotReplies(DEFAULT_BOT_INSTRUCTIONS), base = { computer: "Studio", proposes: true, forks: true, routines: "itself" } as const;
   const bot = (instructions: string) => ({ id: "nova", name: "Nova", instructions });
   return [
     ["its conversation", harnessPrompt({ ...base, bot: bot(inOwnThread(said)), kind: "bot", open: true })],
@@ -37,6 +37,7 @@ const given = (): [string, string][] => {
     ["a conversation without the messaging tools", harnessPrompt({ computer: "Studio", bot: bot(said), kind: "bot" })],
     ["a side thread", harnessPrompt({ computer: "Studio", bot: bot(said), kind: "side-thread", routine: "r" })],
     ["a copy's run", copyWords("r")], ["a run that knows nothing", aloneWords("r", "Studio")], ["a task", taskWords("t")], ["beside a message", BOT_TURN_LINE],
+    ["its conversation, where it sets no routines by itself", harnessPrompt({ ...base, routines: "asked", bot: bot(inOwnThread(said)), kind: "bot", open: true })],
   ];
 };
 
@@ -61,7 +62,10 @@ describe("what a bot is told of how it works", () => {
 
   test("that it sets its routines itself, where it can make them, and that nothing else wakes it", () => {
     expect(ROUTINES_LINE).toMatch(/only your routines do.*set routines yourself, without being asked.*Delete those that have no use any more/);
-    expect(given().map(([, text]) => text.includes(ROUTINES_LINE))).toEqual([true, true, false, false, false, false, false, false]);
+    expect(given().map(([, text]) => text.includes(ROUTINES_LINE))).toEqual([true, true, false, false, false, false, false, false, false]);
+    // The person turned that off: it is told so, and nowhere to set them unasked.
+    expect(given().map(([, text]) => text.includes(ROUTINES_ASKED_LINE))).toEqual([false, false, false, false, false, false, false, false, true]);
+    expect(ROUTINES_ASKED_LINE).toMatch(/only when they ask for it.*wait until they turn it on again/);
   });
 });
 

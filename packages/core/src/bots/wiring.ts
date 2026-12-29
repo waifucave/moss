@@ -30,7 +30,7 @@ import { BotProviderConsent } from "./provider-consent";
 import { botQuestions, type BotQuestions } from "./questions";
 import { BotGate } from "./gate";
 import { soleComputer, type MainComputer } from "./main-computer";
-import { OwnWork, type OwnWorkDeps } from "./own-work";
+import { OWN_OFF, OwnWork, setsOwnRoutines, type OwnWorkDeps } from "./own-work";
 import { unaskedTurn } from "./unasked";
 import { sentOffNow } from "../approvals/sent-off";
 import { isLocalModel } from "../local-model/address";
@@ -554,6 +554,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       return net !== undefined && !net.local() && await net.none(id) ? "internet" : undefined;
     },
     mayRunOwn: async (id) => (await ownWork?.mayRunOwn(id)) ?? true,
+    ownOff: (id) => (setsOwnRoutines(records?.get(id)) ? undefined : OWN_OFF()),
     ...(o.routines.userTimeZone === undefined ? {} : { userTimeZone: o.routines.userTimeZone }),
     ...(o.routines.secrets === undefined ? {} : { secrets: o.routines.secrets }),
     ...(o.routines.webhookBase === undefined ? {} : { webhookBase: o.routines.webhookBase }),
@@ -614,6 +615,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
         ...(p?.inputPerMTokUsd === undefined || p.cacheReadPerMTokUsd === undefined ? {} : { prices: { input: p.inputPerMTokUsd, output: p.outputPerMTokUsd ?? 0, cacheRead: p.cacheReadPerMTokUsd, ...(p.cacheWritePerMTokUsd === undefined ? {} : { cacheWrite: p.cacheWritePerMTokUsd }) } }),
       });
     },
+    mayOwn: (bot: string) => setsOwnRoutines(records?.get(bot)),
   };
   // Lane J's terminals close with their session.
   const ended = new Set<string>();

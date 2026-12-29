@@ -1,7 +1,7 @@
 // The routines a bot makes by itself, and what comes of a run (tool.ts, engine.ts): over the real bot side with a clock the test moves and drivers it answers for.
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import type { TurnInput } from "../../contracts/session-host";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { boot, removeTemps, tempDir } from "../../bots/tests/fixtures";
@@ -45,6 +45,59 @@ async function world(o: { plan?: () => number } = {}) {
   return { b, clock, home, id: v.id, main, engine, call: as(), as, tells, ends, run, sides, reports, mine, settle };
 }
 const WATCH = { name: "Parcel", instructions: "Look where the parcel is.", schedule: "every 6h", thread: "fork" };
+
+describe("the switch \"Sets routines by itself\"", () => {
+  test("off: those the bot made by itself stand paused and say why, and it makes none unasked; what the person asks for goes; on again they go on", async () => {
+    const w = await world(), state = () => w.mine().map((r) => [r.name, r.state, r.pausedWhy, r.nextRunAt !== undefined]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))), WHY = "\"Sets routines by itself\" is off for this bot";
+    // (Its first turn, which nobody asked for.)
+    await w.call("CreateRoutine", WATCH);
+    await w.b.bots.records!.edit(w.id, { ownWork: false });
+    expect(await w.call("CreateRoutine", { ...WATCH, name: "Unasked" })).toMatchObject({ isError: true, text: expect.stringContaining("only if they ask for it") });
+    await w.ends("Hi.");
+    await w.tells("Look every three hours.");
+    await w.call("CreateRoutine", { ...WATCH, name: "Asked", schedule: "every 3h" });
+    await w.ends();
+    expect(state()).toEqual([["Asked", "active", undefined, true], ["Parcel", "paused", WHY, false]]);
+    w.clock.advance(7 * HOUR); await w.settle();
+    expect(w.sides("Parcel")).toEqual([]);
+    expect(w.sides("Asked").length).toBeGreaterThan(0);
+    await w.tells("And one for the post, please.");
+    expect((await w.call("CreateRoutine", { ...WATCH, name: "Post" })).isError).toBe(false);
+    await w.ends();
+    await w.b.bots.records!.edit(w.id, { ownWork: true });
+    expect(state().filter(([name]) => name === "Parcel")).toEqual([["Parcel", "active", undefined, true]]);
+    w.clock.advance(7 * HOUR); await w.settle();
+    expect(w.sides("Parcel")).toHaveLength(1);
+    await w.b.shutdown();
+  });
+
+  test("a no saved when the switch was \"Starts things by itself\" still holds after the update; a bot nobody touched has it on", async () => {
+    for (const ownWork of [false, undefined]) {
+      const w = await world();
+      await w.call("CreateRoutine", WATCH);
+      await w.ends("Hi.");
+      await w.b.shutdown();
+      const file = join(w.home, "bots", w.id, "bot.json"), saved = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+      expect(saved["ownWork"]).toBeUndefined();
+      writeFileSync(file, JSON.stringify({ ...saved, ...(ownWork === undefined ? {} : { ownWork }) }));
+      const back = await boot({ home: w.home, clock: w.clock, plugins: [], botSource: "records", defaultBot: false, routines: { watchFiles: false, userTimeZone: () => "UTC" }, hasKeyFor: () => true, modelOffer: () => "offered" as never, ownWork: { plans: async () => [] } } as never);
+      await w.settle();
+      expect(back.side.routines!.list(w.id).map((r) => r.state)).toEqual([ownWork === undefined ? "active" : "paused"]);
+      await back.shutdown();
+    }
+  });
+
+  test("one the person resumes while it is off is theirs from then on, and runs", async () => {
+    const w = await world();
+    await w.call("CreateRoutine", WATCH);
+    await w.ends("Hi.");
+    await w.b.bots.records!.edit(w.id, { ownWork: false });
+    const id = w.mine()[0]!.id, edit = routineMethods({ routines: w.engine })["routine.edit"]!;
+    await edit({ bot: w.id, id, patch: { paused: false } }, { caller: { kind: "user", client: "app" } } as never);
+    expect([w.mine()[0]!.state, w.engine.file(id)!.byItself]).toEqual(["active", undefined]);
+    await w.b.shutdown();
+  });
+});
 
 describe("a routine a bot makes by itself", () => {
   test("the engine knows by the turn which those are, and the list says so; one the person asked for has no such word", async () => {

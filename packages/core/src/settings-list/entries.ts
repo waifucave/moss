@@ -352,7 +352,7 @@ export async function gatherSettings(s: SettingsSources, state: Pick<Awaited<Ret
   return {
     ui, pluginUi, model, keys, fields, botFields, tools,
     // What the list shows of a bot, and no more: its instructions' size isn't there, so a change to them is none of the list's.
-    bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, visualAnswers: b.visualAnswers, face: b.face, toolType: s.toolType?.(b.id), lan: s.botLan?.(b.id) })),
+    bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, visualAnswers: b.visualAnswers, ownWork: b.ownWork, face: b.face, toolType: s.toolType?.(b.id), lan: s.botLan?.(b.id) })),
     toolType: s.toolType?.(),
     coding: s.coding && await quiet(async () => ({ instructions: await s.coding!.instructions(), memory: s.coding!.memory(), branchPrefix: s.coding!.branchPrefix(), transcript: s.coding!.transcript(), notices: s.coding!.notices?.(), statusLabels: s.coding!.statusLabels?.() })),
   };
@@ -766,6 +766,9 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     putToolType(bot.toolType, bot.id);
     put({ id: `bot:${bot.id}.visualAnswers`, section, title: `${name}: visual answers`, help: "Links, photos, maps and sessions in its replies.", apps: MOSS, kind: "toggle", value: bot.visualAnswers !== false, belongs, rule: "open" }, async (value) => {
       await s.call("bot.edit", { id: bot.id, patch: { visualAnswers: value } });
+    });
+    put({ id: `bot:${bot.id}.ownWork`, section, title: `${name}: sets routines by itself`, help: "It sets a routine without being asked, for what is worth watching or doing again. Off: those it made by itself wait, and it sets one only when you ask.", apps: MOSS, kind: "toggle", value: bot.ownWork !== false, belongs, rule: "open" }, async (value) => {
+      await s.call("bot.edit", { id: bot.id, patch: { ownWork: value } });
     });
     if (bot.lan !== undefined) put({ id: `bot:${bot.id}.lan`, section, title: `${name}: local network`, help: "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.", apps: MOSS, kind: "toggle", value: bot.lan, belongs, rule: "open" }, async (value) => {
       if (typeof value !== "boolean") throw new ContractError("invalid", "Choose on or off.");

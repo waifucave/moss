@@ -11,6 +11,7 @@ import { setWindowsMountLeaser, windowsLeaser, windowsMountPieceAsync, windowsMo
 import { MountStatusTracker, mountStatusSource } from "./mount/mount-status";
 import { installWinFspWithPrompt, runLinesOf } from "./mount/winfsp-setup";
 import { strictestLevel } from "./contracts/approval-broker";
+import { setsOwnRoutines } from "./bots/own-work";
 import type { MountManager, SessionMounts } from "./mount/manager";
 import { MountInvalidators } from "./mount/invalidators";
 import { backfillEntryHomes, RECORDED_ENTRIES_MAX, RECORDED_LIVE_MAX, setEntryRecords } from "./mount/entry-records";
@@ -7214,6 +7215,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         home: mossHome,
         countTool: sessionToolCount(id => side()?.host.get(id), () => daemonParts?.usage, telemetry.tool),
         rest: opts.parts?.botRest ?? { clock: partsClock },
+        setsRoutines: (bot) => setsOwnRoutines(side()?.bots.records?.get(bot)),
         execTool: (bot) => scriptToolFrom(settings, bot),
         readRules: personReads,
         ...(localNetwork === undefined ? {} : { localNetwork }),

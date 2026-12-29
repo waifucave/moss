@@ -2134,7 +2134,7 @@ export class MossEngine {
     const b = r?.bots.find((x) => x.id === id) ?? (this.records.get(id) as BotRecordView | undefined);
     if (b === undefined || (r !== undefined && !this.records.has(id) && this.removedBots.has(id))) return { waiting: true };
     const isDefault = b.madeBy?.kind === "default" || (b.madeBy?.kind === "move" && b.madeBy.plugin === "alpha");
-    return { id: b.id, name: textOf(b.name), ...(toolType ? { toolType: toolType.entry } : {}), ...(lan ? { lan: lan.on } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), isDefault, ...(b.visualAnswers !== undefined ? { visualAnswers: b.visualAnswers } : {}), ...(b.face !== undefined ? { face: b.face } : {}), instructionsBytes: b.instructionsBytes };
+    return { id: b.id, name: textOf(b.name), ...(toolType ? { toolType: toolType.entry } : {}), ...(lan ? { lan: lan.on } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), isDefault, ...(b.visualAnswers !== undefined ? { visualAnswers: b.visualAnswers } : {}), ...(b.ownWork !== undefined ? { ownWork: b.ownWork } : {}), ...(b.face !== undefined ? { face: b.face } : {}), instructionsBytes: b.instructionsBytes };
   }
 
   async botInstructions(id: string): Promise<{ text: string } | { waiting: true }> {

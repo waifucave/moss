@@ -5,7 +5,8 @@
 // * It has no level, model or effort of its own: it runs as its bot does. One made from inside a run that works lower than its environment is held to that
 //   run's level all the same (what an agent makes goes by its session's level, never above it), and such a run changes nothing that works above it.
 // * The bot changes and deletes any of its routines, also one the person asked for, in every kind of turn (the owner, 2026-12-27).
-// * What it makes in a turn nobody asked for is marked by the engine (`byItself`): twenty at a time, a quarter of an hour apart at the closest.
+// * What it makes in a turn nobody asked for is marked by the engine (`byItself`): twenty at a time, a quarter of an hour apart at the closest, and none while the
+//   person has "Sets routines by itself" off for it.
 import { namedFields } from "./file";
 import { levelAbove, ROUTINE_THREADS, type Level, type RoutineThread, type RoutineView } from "@waifucave/moss-protocol";
 import type { CoreToolDef } from "../bots/tools";
@@ -20,6 +21,8 @@ export interface RoutineToolDeps {
   routines: Pick<RoutineEngine, "create" | "webhook" | "webhooksAvailable" | "list" | "read" | "didntRun" | "edit" | "runs" | "remove" | "running" | "file" | "lately" | "done" | "fixed" | "triggersOffered" | "checkTrigger">;
   /** The level of this environment, which the bot's routines have. */
   level(): Level;
+  /** Whether the bot may make routines by itself: its switch "Sets routines by itself". */
+  mayOwn?(bot: string): boolean;
   /** The bot's routines that run on another environment (`hand-over.ts`: a service calls them there, or MOSS there is older). */
   elsewhere?(bot: string): Promise<{ id: string; name: string; computer: string; webhook: boolean }[]>;
   /** What a run that knows the conversation costs, where it is worth a word (`copy-cost.ts`). */
@@ -127,7 +130,9 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
       "- `fork`: beside your conversation, as a copy of you that knows it as it is then. For work that needs what was said here.",
       "- `new`: beside your conversation, knowing nothing but the instructions. For frequent checks that mostly find nothing: they cost a fraction.",
       "A run on `fork` or `new` can't message the person. It reports to you alone, and you tell them what matters; a run with nothing to say isn't reported.",
-      `Make them unasked too, for what is worth watching or doing again. At most ${OWN_MOST} of these at a time, every ${OWN_EVERY_MS / 60_000} minutes at the closest. None for a command or an agent that is running: its end wakes you anyway.`,
+      deps.mayOwn?.(caller.bot) === false
+        ? "Make one only when the person asks for it: they turned off that you set routines by yourself."
+        : `Make them unasked too, for what is worth watching or doing again. At most ${OWN_MOST} of these at a time, every ${OWN_EVERY_MS / 60_000} minutes at the closest. None for a command or an agent that is running: its end wakes you anyway.`,
       "It runs on the main environment, and attaches others by itself when it needs them. A run that can't happen (the computer was off, no internet) is skipped, and you are told.",
     ].join("\n"), given, ["name", "instructions", "thread"], async (i, words) => {
       const name = words("name"), instructions = words("instructions"), schedule = words("schedule"), thread = threadOf(i), unasked = caller.unasked?.() === true;
@@ -137,6 +142,7 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
       if (schedule !== "" && i["trigger"] !== undefined) return no(oneStart);
       if (schedule === "" && i["trigger"] === undefined) return no("Say when it runs: a schedule or a trigger.");
       if (unasked) {
+        if (deps.mayOwn?.(caller.bot) === false) return no("The person has turned off that you set routines by yourself, so make this one only if they ask for it.");
         if (routines.list(caller.bot).filter((r) => r.state !== "paused" && routines.file(r.id)?.byItself === true).length >= OWN_MOST) return no(`You have ${OWN_MOST} routines you made by yourself, which is the most. Delete one nobody needs any more first.`);
         const often = schedule === "" ? undefined : tooOften(schedule, deps);
         if (often !== undefined) return no(often);

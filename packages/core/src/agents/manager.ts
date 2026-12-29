@@ -108,6 +108,7 @@ import { ADAPTER_DECLINED, adapterDeclinedLine, adapterFailedLine, isAdapterBack
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
 import { inProcessBridgeServer } from "./bridge/in-process";
 import { EngineSessionMessenger } from "./bridge/messenger";
+import { startRefusal, STARTS_IN_A_ROW, startsBehind } from "./start-chain";
 import { filesNamedLine, GET_FILE_TOOL, givenTo } from "../sessions/get-file-tool";
 import { deliveryOutcome, sentWords, type BridgeMessage } from "../sessions/send-message";
 import type { MakesRoutine, StartsSession } from "../approvals/bot-check";
@@ -3930,9 +3931,7 @@ export class AgentManager {
               self: e.id, readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", ask: (call, params) => this.#o.sessionCalls!(call, params), opens: opensAt(this.#levelOf(e), this.#o.opensOn?.()), copy: (session) => this.#o.sessionCopy?.(session),
               ...(e.bot !== undefined && !this.#o.host.personWrote(e.id) ? { looksOnly: true } : {}),
               proposed: () => this.#o.proposals?.()?.of(e.id) ?? [],
-              ...((w) => (w === undefined ? {} : { watch: (session: string, off?: true) => {
-                return off === true ? w.unwatch(e.id, session) : w.watch(e.id, session);
-              } }))(this.#o.sessionWatches?.()),
+              ...((w) => (w === undefined ? {} : { watch: (session: string, off?: true) => (off === true ? w.unwatch(e.id, session) : w.watch(e.id, session)) }))(this.#o.sessionWatches?.()),
               propose: async (p, task) => {
                 const start = this.#startOf(e, p), at = this.#o.proposals?.();
                 if ("refused" in start) return start;
@@ -3940,6 +3939,7 @@ export class AgentManager {
               },
               ...(this.#o.sessionStart === undefined ? {} : {
                 begin: async (p, task) => {
+                  if (startsBehind(this.#o.host, e.id) >= STARTS_IN_A_ROW) return { refused: startRefusal };
                   if ((this.#o.host.get(e.id)?.waiting?.children ?? 0) >= STARTED_AT_ONCE) return { refused: `${STARTED_AT_ONCE} sessions you started are still at work. Start another once one is done.` };
                   const start = this.#startOf(e, p);
                   if ("refused" in start) return start;

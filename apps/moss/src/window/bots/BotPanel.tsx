@@ -1,7 +1,7 @@
 import { windowText } from "../window-text";
 // One bot's own settings, in a panel for that bot (the owner, 2026-12-16: "secondary click on them should open a settings pannel for
 // them"), drawn as Settings is (the owner, 2026-12-18: "organize the bots settings by tab like we do normal settings"): the same frame,
-// list of tabs and page (SettingsFrame). First MOSS's own tabs (model, visual answers, the local network, instructions, memory, archive and
+// list of tabs and page (SettingsFrame). First MOSS's own tabs (model, visual answers, routines, the local network, instructions, memory, archive and
 // delete; the name and the face are a page of their own, BotLook); then, under a thin line, one tab per plugin that has settings for a bot, its rows drawn from each setting's schema. It
 // opens from the bot's menu in the list (a secondary click, Shift+F10 or the menu key), from the top of its conversation, and from
 // the side panel. Settings holds no bots.
@@ -21,9 +21,9 @@ import { Card, Pending, Waiting } from "../settings/card";
 import { modelRowText, type BotEdit, type BotFace, type BotRecordRow, type BotRow, type BotSetting, type MemoryFileRow, type ModelRow } from "../../shared/view";
 
 /** MOSS's own tabs of a bot's panel, in their order; every open starts at the first. */
-export const BOT_TABS = ["model", "visual-answers", "local-network", "instructions", "memory", "archive"] as const;
+export const BOT_TABS = ["model", "visual-answers", "routines", "local-network", "instructions", "memory", "archive"] as const;
 export type BuiltInTab = (typeof BOT_TABS)[number];
-export const BOT_TAB_TITLES: Record<BuiltInTab, string> = { get model() { return windowText("moss.bots.bot_tab_titles.model"); }, get "visual-answers"() { return windowText("moss.bots.bot_tab_titles.visual-answers"); }, get "local-network"() { return windowText("moss.bots.bot_tab_titles.local-network"); }, get instructions() { return windowText("moss.bots.bot_tab_titles.instructions"); }, get memory() { return windowText("moss.bots.bot_tab_titles.memory"); }, get archive() { return windowText("moss.bots.bot_tab_titles.archive"); } };
+export const BOT_TAB_TITLES: Record<BuiltInTab, string> = { get model() { return windowText("moss.bots.bot_tab_titles.model"); }, get "visual-answers"() { return windowText("moss.bots.bot_tab_titles.visual-answers"); }, get routines() { return windowText("moss.bots.bot_tab_titles.routines"); }, get "local-network"() { return windowText("moss.bots.bot_tab_titles.local-network"); }, get instructions() { return windowText("moss.bots.bot_tab_titles.instructions"); }, get memory() { return windowText("moss.bots.bot_tab_titles.memory"); }, get archive() { return windowText("moss.bots.bot_tab_titles.archive"); } };
 /** A plugin's tab: `plugin:` and the plugin's id. */
 export const pluginTab = (pluginId: string): string => `plugin:${pluginId}`;
 
@@ -109,6 +109,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
   const help: Partial<Record<BuiltInTab, string>> = {
     model: next,
     "visual-answers": windowText("moss.bots.dynamic.visual", { next }),
+    routines: windowText("moss.bots.dynamic.ownRoutines", { name }),
     "local-network": windowText("moss.bots.localNetworkHelp"),
     instructions: windowText("moss.bots.dynamic.instructions", { next }),
     memory: windowText("moss.bots.dynamic.memory", { name }),
@@ -177,6 +178,21 @@ function BuiltIn(props: {
               <input
                 type="checkbox" role="switch" data-visual-answers checked={rec.visualAnswers !== false} aria-label={windowText("moss.bots.named.visualAnswers", { name: rec.name })}
                 onChange={(e) => void edit({ visualAnswers: e.target.checked }, e.target.checked ? windowText("moss.bots.dynamic.visualsOn") : windowText("moss.bots.dynamic.visualsOff"))}
+              />
+              <span aria-hidden="true" />
+            </label>
+          </div>
+        </section>
+      );
+    case "routines":
+      return (
+        <section className="settings-section" data-settings="routines">
+          <div className="ma2-row">
+            <span className="ma2-row__label">{windowText("moss.bots.setsRoutinesByItself")}</span>
+            <label className="ma2-switch">
+              <input
+                type="checkbox" role="switch" data-own-routines checked={rec.ownWork !== false} aria-label={windowText("moss.bots.named.setsRoutines", { name: rec.name })}
+                onChange={(e) => void edit({ ownWork: e.target.checked }, windowText(e.target.checked ? "moss.bots.dynamic.ownRoutinesOn" : "moss.bots.dynamic.ownRoutinesOff", { name: rec.name }))}
               />
               <span aria-hidden="true" />
             </label>

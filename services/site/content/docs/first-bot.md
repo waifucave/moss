@@ -61,7 +61,7 @@ A routine can also start when a web page changes or a webhook arrives. It uses t
 
 A new bot begins by itself: it says hello and does a first small thing for you. After that it wakes for your messages, for what it started, and for its [routines](/docs/routines/#ones-your-bot-makes-by-itself), which it sets itself for what is worth watching or doing again. MOSS doesn't wake it at any other time. When a routine finds nothing, it says nothing.
 
-Its routines are in the strip on the right, where you can pause, change or remove each. They use the model provider you set up and count towards your usage there.
+Its routines are in the strip on the right, where you can pause, change or remove each. To have it set none by itself, turn off **Sets routines by itself** in its settings. They use the model provider you set up and count towards your usage there.
 
 ## The strip on the right
 
@@ -79,7 +79,7 @@ You can read everything a bot keeps in its settings, on the **Memory** tab. To c
 
 Press the bot's name at the top of its conversation to change its [look](/docs/faces/) and its name.
 
-Open its settings from **Settings** at the foot of the strip on the right, or with a right click on its face in the strip on the left. They are laid out as MOSS's Settings: a list of tabs on the left, the open tab's settings on the right. Each open starts on **Model**. MOSS's own tabs are **Model**, **Visual answers**, **Local network**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own, named after the plugin; with no such plugin there is no line. Changes apply from the bot's next turn.
+Open its settings from **Settings** at the foot of the strip on the right, or with a right click on its face in the strip on the left. They are laid out as MOSS's Settings: a list of tabs on the left, the open tab's settings on the right. Each open starts on **Model**. MOSS's own tabs are **Model**, **Visual answers**, **Routines**, **Local network**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own, named after the plugin; with no such plugin there is no line. Changes apply from the bot's next turn.
 
 On **Model**, choose [Tool type](/docs/plugins/#tool-type) for this bot. Only your first bot can [manage settings and use saved secrets](/docs/settings/).
 

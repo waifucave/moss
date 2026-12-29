@@ -62,7 +62,7 @@ export interface BotProposal {
 export interface BotRecords {
   list(): BotRecordView[];
   get(id: string): BotRecordView | undefined;
-  create(input: { name: Text; instructions?: string; model?: string; effort?: string; greeting?: string; visualAnswers?: boolean; face?: BotFace }, by: BotMaker): Promise<BotRecordView>;
+  create(input: { name: Text; instructions?: string; model?: string; effort?: string; greeting?: string; visualAnswers?: boolean; ownWork?: boolean; face?: BotFace }, by: BotMaker): Promise<BotRecordView>;
   /** The `MakeBot` tool: `setUp` is the models the person has set up. */
   proposeByBot(maker: string, input: MakeBotInput, setUp: readonly string[]): Promise<{ proposal: BotProposal; card: true } | Extract<MakeBotResult, { outcome: "refused" }>>;
   proposals(): BotProposal[];

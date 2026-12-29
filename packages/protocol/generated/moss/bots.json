@@ -65,6 +65,9 @@
                 "visualAnswers": {
                   "type": "boolean"
                 },
+                "ownWork": {
+                  "type": "boolean"
+                },
                 "greeting": {
                   "type": "string",
                   "maxLength": 20000
@@ -426,6 +429,9 @@
               "visualAnswers": {
                 "type": "boolean"
               },
+              "ownWork": {
+                "type": "boolean"
+              },
               "greeting": {
                 "type": "string",
                 "maxLength": 20000
@@ -681,6 +687,12 @@
                 ]
               },
               "visualAnswers": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "ownWork": {
                 "type": [
                   "boolean",
                   "null"
@@ -1074,6 +1086,9 @@
                 "maxLength": 32
               },
               "visualAnswers": {
+                "type": "boolean"
+              },
+              "ownWork": {
                 "type": "boolean"
               },
               "greeting": {
@@ -2141,6 +2156,9 @@
                 "maxLength": 32
               },
               "visualAnswers": {
+                "type": "boolean"
+              },
+              "ownWork": {
                 "type": "boolean"
               },
               "greeting": {

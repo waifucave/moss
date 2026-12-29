@@ -527,6 +527,8 @@ export interface BotRecordRow {
   isDefault?: boolean;
   /** The "visual answers" switch: absent reads as on. */
   visualAnswers?: boolean;
+  /** "Sets routines by itself": absent reads as on. */
+  ownWork?: boolean;
   /** Whether its pages may open what is on the local network (the settings list's entry); absent where that can't be changed. */
   lan?: boolean;
   face?: BotFace;
@@ -541,6 +543,7 @@ export interface BotEdit {
   effort?: string | null;
   /** `null` is on again (the switch's default). */
   visualAnswers?: boolean | null;
+  ownWork?: boolean | null;
   face?: BotFace | null;
 }
 

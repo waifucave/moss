@@ -213,18 +213,23 @@ describe("runs that didn't happen", () => {
     await w.b.shutdown();
   });
 
-  test("nothing is told of one that is paused or was taken away", async () => {
+  test("nothing is told of one that is paused, was taken away, or whose bot sets none by itself any more", async () => {
     const w = await world();
     await w.three();
     const call = (tool: string, input: Record<string, unknown>) => w.b.side.tools(w.main).find((t) => t.name === tool)!.run(input), id = (name: string) => w.engine.list(w.id).find((r) => r.name === name)!.id;
+    const own = routineFilePath(w.home, w.id, "parcel");
+    mkdirSync(dirname(own), { recursive: true });
+    writeFileSync(own, "---\nid: r_7k2m9q4x1c8v\nname: Parcel\nbyItself: true\ntriggers:\n  - schedule: every 1h\n---\nLook.\n");
+    await w.engine.rescan();
     w.now.online = false;
     await w.passes(3 * HOUR);
     await call("EditRoutine", { id: id("Mail"), paused: true });
     await call("DeleteRoutine", { id: id("Prices") });
+    await w.b.bots.records!.edit(w.id, { ownWork: false });
     w.now.online = true;
     await w.passes(2 * MIN);
     expect(w.told()).toHaveLength(1);
-    expect(["Mail", "Prices", "Dentist"].filter((n) => w.told()[0]!.includes(`"${n}"`))).toEqual(["Dentist"]);
+    expect(["Mail", "Prices", "Parcel", "Dentist"].filter((n) => w.told()[0]!.includes(`"${n}"`))).toEqual(["Dentist"]);
     await w.b.shutdown();
   });
 

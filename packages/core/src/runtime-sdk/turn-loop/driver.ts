@@ -348,6 +348,8 @@ export interface BotDriverDeps {
   /** Set for the local model's driver alone. */
   small?: SmallSession;
   execTool?(bot: string): boolean;
+  /** Whether the bot sets routines by itself (its own switch; on where nobody says): its instructions say so, and it is opened anew when that changes. */
+  setsRoutines?(bot: string): boolean;
   /** The MOSS home: this driver's state; the runtime's own home (`MOSS_HOME`) and its transcripts are its store home under it (`storeHomeFor`). */
   home: string;
   profile?: string;
@@ -1026,6 +1028,8 @@ export class BotSessionDriver implements SessionDriver {
   /** The person's read rules the open runtime was given (their signature): the runtime takes its managed tier only when it
    *  opens, so a rule added or taken away reopens it at the next turn start (`#ensureOpen`). */
   #builtPerson: string | undefined;
+  /** Whether it was told to set routines by itself when it was built. */
+  #builtRoutines = true;
   /** The open runtime's per-command sandbox (lane XC), ended with it. */
   #commandSandbox: { end(reason: string): void } | undefined;
 
@@ -2547,6 +2551,7 @@ export class BotSessionDriver implements SessionDriver {
     // The person's read rules this runtime holds (read with the sandbox at the turn's start, or now for a direct open).
     const person = hostSandbox !== undefined ? hostSandbox.person : this.#d.readRules?.();
     this.#builtPerson = person?.signature;
+    this.#builtRoutines = this.#setsRoutines();
     // A resumed chat keeps exactly its cached beginning, including the memory and environments as they stood.
     // Only an actual copy gets the routine's behaviour and shares another session's cache key.
     const previous = copied ?? (resume ? kept : undefined);
@@ -2554,7 +2559,7 @@ export class BotSessionDriver implements SessionDriver {
     const reuse = previous !== undefined && previous.open === open;
     const systemPrompt = small !== undefined ? small.prompt(ctx) : reuse ? previous.prompt : harnessPrompt({
       bot: { id: bot.id, name: typeof bot.name === "string" ? bot.name : (bot.name as { en: string }).en, instructions: ownThread ? inOwnThread(bot.instructions) : bot.instructions },
-      ...(ownThread && others().some((t) => t.name === "CreateRoutine") ? { routines: true as const } : {}),
+      ...(ownThread && others().some((t) => t.name === "CreateRoutine") ? { routines: this.#builtRoutines ? "itself" as const : "asked" as const } : {}),
       kind: asBot ? "bot" : ctx.kind, computer: ctx.computer, memory: ctx.memoryBlock(this.#router === undefined ? undefined : { shell: this.#router.shell }),
       ...(this.#router?.shell === "attached" ? { attached: true, attachedTo: this.#router.attachedTo } : {}),
       ...(this.#attachedNoteLine() === undefined ? {} : { attachedNote: this.#attachedNoteLine()! }),
@@ -2900,6 +2905,7 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   /** Whether this driver's runtime gets the messaging tools: a bot's own conversation, on a model that can call them. */
+  #setsRoutines(): boolean { return this.#d.setsRoutines?.(this.#ctx.botId) !== false; }
   #takesMessages(): boolean {
     if (this.#d.messages === undefined || this.#d.small !== undefined || this.#ctx.kind !== "bot") return false;
     const row = rowForTag(this.#ctx.current().model);
@@ -3418,7 +3424,7 @@ export class BotSessionDriver implements SessionDriver {
         }
       }
     }
-    const toolsChanged = check && this.#d.small === undefined && (this.#builtExec !== (this.#d.execTool?.(this.#ctx.botId) === true) || this.#ownThread !== this.#takesMessages());
+    const toolsChanged = check && this.#d.small === undefined && (this.#builtExec !== (this.#d.execTool?.(this.#ctx.botId) === true) || this.#ownThread !== this.#takesMessages() || (this.#ownThread && this.#builtRoutines !== this.#setsRoutines()));
     // The local model's small context is nearly full: its next turn starts a new, short conversation.
     const smallFull = open && this.#smallFull;
     const repair = this.#repairHistory && !this.goesOn() && !this.#chatCopies;
