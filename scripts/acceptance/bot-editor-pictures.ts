@@ -236,7 +236,9 @@ export async function editorPictures(x: MossUnitCtx, out: string) {
     await win.type('textarea[aria-label="Message MOSS"]', "Check the pictures and tables.");
     await win.click("button.send");
     for (const { ext, ready } of copies) {
-      const button = '.sent-files button[title="Sample.' + ext + '"]';
+      // Staging gives images a numbered name and prefixes other files with
+      // their position. One of each extension was sent in this conversation.
+      const button = '.sent-files button[title$=".' + ext + '"]';
       await win.waitFor("sent " + ext, "!!document.querySelector(" + JSON.stringify(button) + ")");
       await win.click(button);
       const src = await win.waitFor<string>(ext + " frame", "document.querySelector('.editor-tab:not([hidden]) iframe')?.src");
