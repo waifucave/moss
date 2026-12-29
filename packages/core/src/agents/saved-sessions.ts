@@ -154,7 +154,7 @@ class FileSessions {
     const s = this.o.decl.signedIn;
     if (s === undefined) return undefined;
     const env = this.o.env() as Record<string, string>;
-    const path = resolveProgram(s.program, env["PATH"] ?? env["Path"]);
+    const path = await resolveProgram(s.program, env["PATH"] ?? env["Path"]);
     if (path === undefined) return false;
     const said = await runCapture(path, [...s.identity.versionArgs], env, 10_000).catch(() => undefined);
     if (said === undefined || !new RegExp(s.identity.versionPattern, "m").test(said.trim())) return false;
