@@ -84,7 +84,7 @@ internal class BotFigureModel(
         /** Her files are here and the page begins. */
         data object Begins : State
         data object Stands : State
-        /** She can't be drawn here: the face stays. */
+        /** She can't be drawn here: her picture or the face stays. */
         data object Failed : State
         /** Here, but nothing moves now: her picture stands. */
         data object Rests : State

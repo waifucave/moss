@@ -2048,6 +2048,10 @@ pub async fn bots(c: &impl Caller) -> Result<Vec<Bot>, CoreError> {
 /// The most bots whose looks a connection keeps: a computer naming endless ids costs a fixed amount.
 pub const FACES_KEPT_MAX: usize = 2048;
 
+/// What a computer sends of its bots' pictures in one list, and the largest of one, in characters (`BOT_PORTRAITS_MAX`, `BOT_PORTRAIT_MAX`).
+const PORTRAITS_LISTED: usize = 524_288;
+const PORTRAIT_SENT: usize = 16_384;
+
 /// The last known look of each bot, and the last view of it, kept by a connection across calls, reconnects and events.
 ///
 /// `bot_changed` carries a `BotView`, which has no face: without this a bot's first state change would arrive faceless and
@@ -2095,8 +2099,26 @@ impl Faces {
     }
 
     /// `bot.records` answered: every listed record's face is taken. Returns the bots already shown whose look changed.
+    ///
+    /// The computer leaves pictures out of the list once they come to [`PORTRAITS_LISTED`] together: in a list that full, a record without one says
+    /// nothing of it, and the picture its own change brought stays.
     pub fn records(&mut self, r: &Value) -> Vec<Bot> {
-        arr(r, "bots").iter().filter_map(|rec| self.record(rec)).collect()
+        let list = arr(r, "bots");
+        let full = list.iter().filter_map(|rec| raw_str(rec, "portrait")).map(str::len).sum::<usize>() + PORTRAIT_SENT > PORTRAITS_LISTED;
+        list.iter()
+            .filter_map(|rec| {
+                let left_out = full && raw_str(rec, "portrait").is_none();
+                let kept = if left_out { raw_str(rec, "id").and_then(|id| self.portraits.get(id)).cloned() } else { None };
+                match kept {
+                    Some(p) => {
+                        let mut whole = rec.clone();
+                        whole["portrait"] = Value::String(p);
+                        self.record(&whole)
+                    }
+                    None => self.record(rec),
+                }
+            })
+            .collect()
     }
 
     /// One record (`bot.records`' entry, `bot_record_changed`'s `bot`): its face is the bot's. Returns the bot as last shown

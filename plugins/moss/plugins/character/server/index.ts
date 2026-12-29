@@ -78,10 +78,10 @@ export async function phoneFigure(args: unknown, ctx: HandlerContext): Promise<R
   if (own !== undefined) return { shared: own.file, name: own.name, about: { format: own.format } };
   const [, plugin, entry] = /^pack:([^#]+)#(.+)$/.exec(pick) ?? [];
   if (plugin === undefined || entry === undefined) return null;
-  const pack = (await ctx.api.points.entries<{ name?: unknown; format?: unknown }>(PACKS_POINT)).find((e) => e.pluginId === plugin && e.entryId === entry);
+  const pack = (await ctx.api.points.entries<{ name?: unknown; format?: unknown; face?: unknown }>(PACKS_POINT)).find((e) => e.pluginId === plugin && e.entryId === entry);
   if (typeof pack?.value?.format !== "string") return null;
   const name = pack.value.name;
-  return { point: PACKS_POINT, plugin, entry, field: "file", name: typeof name === "string" ? name : ((name as { en?: string } | null)?.en ?? entry), about: { format: pack.value.format } };
+  return { point: PACKS_POINT, plugin, entry, field: "file", name: typeof name === "string" ? name : ((name as { en?: string } | null)?.en ?? entry), about: { format: pack.value.format, ...(typeof pack.value.face === "object" && pack.value.face !== null ? { face: pack.value.face } : {}) } };
 }
 
 export const ui = {

@@ -159,10 +159,8 @@ internal fun BotHead(bot: Bot, mood: FaceMood, size: Dp, figure: BotFigureModel,
     LaunchedEffect(figure, mood) { figure.moves(mood.name) }
     LaunchedEffect(figure, front, still, saves, visible) { figure.rests(BotFigureModel.Rest(hidden = !front || !visible, saves = saves, still = still)) }
     Box(Modifier.size(size).trackVisibility { visible = it }) {
-        // One that can't be drawn here leaves the bot's face, never an empty place.
-        if (!stands) {
-            if (state == BotFigureModel.State.Failed || !showsPortrait(bot, figure)) BotFace(bot.name, bot.face, mood, size, face) else BotPicture(bot, size = size)
-        }
+        // One that can't be drawn here leaves her still picture or the bot's face, never an empty place.
+        if (!stands) { if (showsPortrait(bot, figure)) BotPicture(bot, size = size) else BotFace(bot.name, bot.face, mood, size, face) }
         (figure.page as? WebFigurePage)?.let { page ->
             InCircle(size, Modifier.alpha(if (stands) 1f else 0f).testTag("bot-character")) {
                 key(page) { AndroidView(factory = { FrameLayout(it).also { at -> (page.web.parent as? ViewGroup)?.removeView(page.web); at.addView(page.web) } }, onRelease = { it.removeAllViews() }, modifier = Modifier.fillMaxSize()) }
@@ -180,7 +178,7 @@ internal fun BotHead(bot: Bot, mood: FaceMood, size: Dp, figure: BotFigureModel,
 @Composable
 internal fun showsPortrait(bot: Bot, figure: BotFigureModel): Boolean {
     val picture = remember(bot.portrait) { BotPortraits.picture(bot.portrait) }
-    return figure.state == BotFigureModel.State.Stands || (picture != null && figure.state != BotFigureModel.State.Failed)
+    return figure.state == BotFigureModel.State.Stands || picture != null
 }
 
 /** Her page in a web view of its own: nothing kept, no camera, microphone or place, no network, and no file but those the server names. */

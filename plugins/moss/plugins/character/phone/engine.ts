@@ -15,7 +15,7 @@ export const RENDERERS = [
 });
 
 /** The character as the app was told of it (`bot.figure`), with where the page reads its first file. */
-export interface PhoneFigure { bot: string; name: string; format: string; src: string }
+export interface PhoneFigure { bot: string; name: string; format: string; src: string; /** Where its pack says its face is. */ face?: Record<string, unknown> }
 const MOODS = ["idle", "listening", "thinking", "working", "asking", "stuck", "done", "asleep"] as const;
 export type Mood = (typeof MOODS)[number];
 export const moodOf = (v: unknown): Mood => (MOODS as readonly unknown[]).includes(v) ? (v as Mood) : "idle";
@@ -31,7 +31,8 @@ export class PhoneEngine {
   #next = 0;
   #mood: Mood = "idle";
   #since = Date.now();
-  constructor(private readonly figure: PhoneFigure, private readonly tell: Tell) {}
+  /** `failed`: a renderer said that her model can't be shown. */
+  constructor(private readonly figure: PhoneFigure, private readonly tell: Tell, private readonly failed: () => void = () => {}) {}
 
   api(plugin: string, method: string, params: unknown): Promise<unknown> {
     const p = (params ?? {}) as { call?: string; args?: unknown[]; watch?: string }, args = p.args ?? [];
@@ -51,9 +52,9 @@ export class PhoneEngine {
     switch (call) {
       case "settings.get": return args[0] === "botFigure" ? PICK : undefined;
       case "points.entries":
-        if (args[0] === PACKS) return [{ ...ENTRY, value: { id: ENTRY.entryId, name: this.figure.name, file: this.figure.src, format: this.figure.format } }];
+        if (args[0] === PACKS) return [{ ...ENTRY, value: { id: ENTRY.entryId, name: this.figure.name, file: this.figure.src, format: this.figure.format, ...(this.figure.face !== undefined ? { face: this.figure.face } : {}) } }];
         return args[0] === FORMATS ? RENDERERS.map((r) => ({ pluginId: r.plugin, entryId: r.format.id, value: r.format })) : [];
-      case "points.send": this.#send(plugin, String(args[0]), args[1], (args[2] as { to?: string } | null | undefined)?.to); return undefined;
+      case "points.send": if (plugin !== AVATAR && typeof (args[1] as { failed?: unknown } | null)?.failed === "string") this.failed(); this.#send(plugin, String(args[0]), args[1], (args[2] as { to?: string } | null | undefined)?.to); return undefined;
       case "activity.list": return args[0] === "bots" ? [this.#activity()] : [];
       default: return undefined;
     }

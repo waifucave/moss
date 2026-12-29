@@ -12,13 +12,20 @@ const PART = "BotFigure", SPOT = "moss.character.renderer", MOUNT = "phone";
 
 /** What the app says, one JSON object each. */
 export type Told =
-  | { type: "start"; bot: string; name: string; src: string; about?: { format?: unknown }; language?: string; dark?: boolean; mood?: string; paused?: boolean }
+  | { type: "start"; bot: string; name: string; src: string; about?: { format?: unknown; face?: unknown }; language?: string; dark?: boolean; mood?: string; paused?: boolean }
   | { type: "mood"; mood: string }
   | { type: "speech"; frames?: unknown; cut?: boolean }
   | { type: "paused"; paused: boolean }
   | { type: "dark"; dark: boolean };
 export type Heard = { type: "ready" } | { type: "stands"; stands: boolean };
 export type Modules = Record<string, Record<string, ComponentType>>;
+
+/** What her textures may take of a phone's graphics memory, in MiB: some 200 pixels are drawn, and the app and the page need the rest. */
+export const PHONE_TEXTURES = 64;
+const small = (parts: Record<string, ComponentType>) => Object.fromEntries(Object.entries(parts).map(([name, part]) => {
+  const Part = part as ComponentType<{ props?: object }>;
+  return [name, ((given: { props?: object }) => <Part {...given} props={{ ...given.props, textureBudget: PHONE_TEXTURES }} />) as ComponentType];
+}));
 
 const tokensOf = (dark: boolean) => { const appearance = dark ? "dark" : "light"; return { ...resolveTokens(appearance, []), appearance } as MountInfo["tokens"]; };
 
@@ -33,7 +40,10 @@ export class FigurePage {
   #root: Root | undefined;
   #receive: (m: LayerMessage) => void = () => {};
   #owners = new Map<string, string>([[MOUNT, AVATAR]]);
-  constructor(private readonly at: HTMLElement, private readonly modules: Modules, private readonly say: (m: Heard) => void) {}
+  private readonly renderers: Modules;
+  constructor(private readonly at: HTMLElement, modules: Modules, private readonly say: (m: Heard) => void) {
+    this.renderers = Object.fromEntries(Object.entries(modules).map(([plugin, parts]) => [plugin, small(parts)]));
+  }
 
   hear(raw: string): void {
     let m: Told;
@@ -56,7 +66,7 @@ export class FigurePage {
     const stands = (now: boolean) => this.say({ type: "stands", stands: now });
     const format = m.about?.format;
     if (this.#root !== undefined || typeof format !== "string" || !RENDERERS.some((r) => r.format.format === format)) return stands(false);
-    const engine = this.#engine = new PhoneEngine({ bot: m.bot, name: m.name, format, src: m.src }, (pluginId, method, params) => queueMicrotask(() => this.#receive({ type: "api-event", pluginId, method, params })));
+    const engine = this.#engine = new PhoneEngine({ bot: m.bot, name: m.name, format, src: m.src, ...(typeof m.about?.face === "object" && m.about.face !== null ? { face: m.about.face as Record<string, unknown> } : {}) }, (pluginId, method, params) => queueMicrotask(() => this.#receive({ type: "api-event", pluginId, method, params })), () => stands(false));
     engine.mood(moodOf(m.mood));
     pause(m.paused === true);
     document.documentElement.style.colorScheme = m.dark === true ? "dark" : "light";
@@ -83,7 +93,7 @@ export class FigurePage {
       api: (place, method, params) => engine.api(this.#owners.get(place) ?? AVATAR, method, params),
       reload: async () => undefined,
     };
-    configureLayer({ bridge, modules: { ...this.modules, [AVATAR]: { [PART]: () => <BotFigure bot={m.bot} stands={stands} /> } } });
+    configureLayer({ bridge, modules: { ...this.renderers, [AVATAR]: { [PART]: () => <BotFigure bot={m.bot} stands={stands} /> } } });
     this.#root = createRoot(this.at);
     this.#root.render(<LayerRoot info={root} />);
   }

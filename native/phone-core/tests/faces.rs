@@ -172,3 +172,31 @@ fn a_characters_picture_comes_with_the_record_and_goes_with_it() {
         assert!(f.record(&with(p)).is_none());
     }
 }
+
+#[test]
+fn a_picture_left_out_of_a_full_list_stays() {
+    let picture = |c: &str| json!(format!("data:image/webp;base64,{}", c.repeat(16_000)));
+    let rec = |id: &str, p: Option<Value>| {
+        let mut r = record(None);
+        r["id"] = json!(id);
+        if let Some(p) = p {
+            r["portrait"] = p;
+        }
+        r
+    };
+    let shown = |f: &mut Faces, id: &str| {
+        let mut v = view("idle");
+        v["id"] = json!(id);
+        f.view(engine::bot(&v).unwrap()).portrait
+    };
+    let mut f = Faces::default();
+    // Its own change brought the picture of the one the list has no room for.
+    f.record(&rec("last", Some(picture("B"))));
+    let mut list: Vec<Value> = (0..32).map(|i| rec(&format!("bot-{i}"), Some(picture("A")))).collect();
+    list.push(rec("last", None));
+    f.records(&json!({ "bots": list }));
+    assert!(shown(&mut f, "last").is_some() && shown(&mut f, "bot-3").is_some());
+    // In a list with room to spare, none means none.
+    f.records(&json!({ "bots": [rec("bot-3", Some(picture("A"))), rec("last", None)] }));
+    assert_eq!(shown(&mut f, "last"), None);
+}

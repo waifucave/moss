@@ -64,10 +64,9 @@ struct BotHead: View {
 
     var body: some View {
         ZStack {
-            // One that can't be drawn here leaves the bot's face, never an empty place.
+            // One that can't be drawn here leaves her still picture or the bot's face, never an empty place.
             if !stands {
-                if figure?.state == .failed { BotFaceView(name: bot.name, face: bot.face, mood: mood, size: size, tracksScroll: false).prepared(pose) }
-                else if bot.portrait != nil, BotPortraits.picture(bot.portrait) != nil { BotPicture(bot: bot, size: size) }
+                if BotPortraits.picture(bot.portrait) != nil { BotPicture(bot: bot, size: size) }
                 else { BotFaceView(name: bot.name, face: bot.face, mood: mood, size: size, tracksScroll: false).prepared(pose) }
             }
             if let figure, let web = figure.web {

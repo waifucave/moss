@@ -290,6 +290,6 @@ class BotFigurePictures(private val place: String, private val dark: Boolean, pr
     }
     companion object {
         @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} dark={1} largest={2}")
-        fun all() = listOf("chat", "panel").flatMap { p -> listOf(false, true).flatMap { d -> listOf(false, true).map { l -> arrayOf(p, d, l) } } }
+        fun all() = listOf("chat", "panel").flatMap { p -> listOf(false, true).flatMap { d -> listOf(false, true).map { l -> arrayOf<Any>(p, d, l) } } }
     }
 }
