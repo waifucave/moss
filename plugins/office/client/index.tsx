@@ -74,7 +74,6 @@ export function OfficePanel({ tab, privateChat, closing, aside, save, app, docum
   return (
     <div className="office" data-office-panel={app.id} data-office-state={started ? view.editor : `download-${view.fetched}`} data-kept={view.dirty ? view.kept ?? "none" : undefined} onPointerDown={() => ctl.touched()}>
       <KeptOffer offer={view.offer} why={view.offer?.why} onKeep={() => void ctl.keepOffer()} onDiscard={() => ctl.discardOffer()} />
-      <EditorLanguageNote started={ed.canvas?.lang} className="office__held" quiet="office__quiet" />
       {started ? null : view.fetched === "unbundled" ? <Unbundled app={app} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
       {view.held !== undefined ? (
         <div className="office__held" role="status" data-office-held={view.held.name}>
@@ -85,6 +84,7 @@ export function OfficePanel({ tab, privateChat, closing, aside, save, app, docum
       ) : null}
       {view.editor === "loading" ? <p className="office__line">{editorText("moss.kit.editor.starting", { app: app.title })}</p> : null}
       {view.editor === "failed" ? <p className="office__line office__line--error" role="alert">{editorText("moss.kit.editor.launchFailed", { app: app.title, why: view.editorError ?? editorText("moss.kit.editor.noReason") })}</p> : null}
+      <EditorLanguageNote started={ed.canvas?.lang} className="office__held" quiet="office__quiet" />
       <div className="office__work" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
         {started ? <QuietStrip app={app} view={view} ctl={ctl} editor={ed} appearance={appearance} /> : null}
         <div ref={stage} className="office__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />
