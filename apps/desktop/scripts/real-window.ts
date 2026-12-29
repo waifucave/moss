@@ -27,7 +27,7 @@ export async function placeWindow(to: Place, o: { largest?: boolean; ms?: number
   const placed = run(`tell application "System Events" to tell (first process whose name is "Electron")
     set frontmost to true
 ${o.largest === true ? `    set best to 1
-    repeat with i from 1 to count windows
+    repeat with i from 1 to (number of windows)
       if (item 1 of (get size of window i)) > (item 1 of (get size of window best)) then set best to i
     end repeat
 ` : ""}    set position of window ${n} to {${to.x}, ${to.y}}
