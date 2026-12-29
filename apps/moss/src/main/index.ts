@@ -300,9 +300,9 @@ let updater: Updater | undefined;
 /** Settled once `updater` is there. */
 let updaterStarts: Promise<void> | undefined;
 /** What came of the installs this version started. */
-const attempts = new InstallAttempts(home, "moss", app.getVersion(), (line) => log(line));
+const attempts = new InstallAttempts(home, "moss", app.getVersion(), log);
 /** Whether nothing answers on the engine's endpoint and its process has ended, within `maxMs`. */
-const noEngine = (maxMs?: number) => engineGone({ home, log: (line) => log(line), answers: async () => { const c = await dial(daemonEndpoint(home), 500); c?.close(); return c !== undefined; } }, maxMs);
+const noEngine = (maxMs?: number) => engineGone({ home, log: maxMs === undefined ? log : () => {}, answers: async () => { const c = await dial(daemonEndpoint(home), 500); c?.close(); return c !== undefined; } }, maxMs);
 /** When MOSS's downloaded update installs: at the engine's first idle moment, the engine (and the host) stopped first
  *  (release.ts `mossInstallGateDeps`); never at the person's Quit. */
 const installs = new InstallGate(mossInstallGateDeps({

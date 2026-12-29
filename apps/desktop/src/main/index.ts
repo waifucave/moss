@@ -344,7 +344,7 @@ let updater: Updater | undefined;
 /** Settled once `updater` is there. */
 let updaterStarts: Promise<void> | undefined;
 /** What came of the installs this version started. */
-const attempts = new InstallAttempts(home, "code", app.getVersion(), (line) => log(line));
+const attempts = new InstallAttempts(home, "code", app.getVersion(), log);
 // One release for everything (spec §3.1; release.ts). This app's release, its bundle (what its record names), and the two
 // things it can be told: it is behind the engine (it updates itself before it connects), or ahead of it (it asks for its
 // engine to be brought in and says it waits for work to finish).
@@ -409,7 +409,7 @@ function personAway(): boolean {
 const atDesk = new AtDesk(process.platform);
 let screenIsLocked = false;
 /** Whether nothing answers on the engine's endpoint and its process has ended, within `maxMs`. */
-const noEngine = (maxMs?: number) => engineGone({ home, log, answers: async () => { const c = await dialDaemon(daemonEndpoint(home), 500); c?.close(); return c !== undefined; } }, maxMs);
+const noEngine = (maxMs?: number) => engineGone({ home, log: maxMs === undefined ? log : () => {}, answers: async () => { const c = await dialDaemon(daemonEndpoint(home), 500); c?.close(); return c !== undefined; } }, maxMs);
 /** When a downloaded update installs (updater.ts): at the person's "Relaunch to update" or Quit; by itself only while nobody is there. */
 const installs = new InstallGate({
   status: async () => {

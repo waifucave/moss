@@ -93,6 +93,16 @@ const KEPT: string[] = [
   "release: asked the OS to start the new engine (failed, 3)",
   "release: asked the OS to start the new engine (failed, 1, no answer in time)",
   "release: the engine has no login item; registered it so the new engine starts under supervise (ok)",
+  "updater: an install of 0.125.0 came to nothing; it isn't tried again by itself yet",
+  "updater: no engine runs, so nothing can be cut off",
+  "updater: 0.126.0 takes the place of 0.125.0",
+  "updater: 0.125.0 is installed",
+  "updater: 0.125.0 can't be taken: this copy runs from a disk image",
+  "updater: 0.125.0 can't be taken: the disk is full",
+  "updater: the download stopped moving; the next check starts it anew",
+  "updater: the update server can't be reached",
+  "release: 0.125.0 was installed and isn't here: the person is told, and it is tried again later",
+  "release: the update downloaded but the app still runs; checking again later",
   "updater: installing 0.125.0 now the daemon is idle",
   "updater: installing 0.125.0 at the user's Quit",
   "updater: 0.125.0 waits for the person: this computer is in use",
@@ -295,6 +305,7 @@ const REDUCED: [string, string][] = [
   [`release: starting the new engine failed: ${SECRET}`, "release: starting the engine failed"],
   [`release: the login item was not re-registered from the home's engine: ${SECRET}`, "release: the login item was not re-registered from the home's engine"],
   [`updater: pair.exiting{update} refused or not answered: ${SECRET}`, "updater: pair.exiting{update} refused or not answered"],
+  [`updater: the attempt wasn't noted: ${SECRET}`, "updater: the attempt wasn't noted"],
   [`updater: the install threw: ${SECRET}`, "updater: the install threw"],
   [`updater: install.json not written: ${SECRET}`, "updater: install.json not written"],
   [`updater: 0.125.0 waits for an idle moment (${SECRET}, ${BOT})`, "updater: (text not kept in the file)"],
@@ -540,7 +551,7 @@ describe("what MOSS Code writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(?<![A-Za-z0-9_])(?:[#\w.]*\.)?log\(\s*[`"]/g)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "engine-gone.ts": 1, "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "leaving.ts": 1, "release.ts": 9, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 17 });
+    expect(counts).toEqual({ "engine-gone.ts": 1, "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "install-attempts.ts": 2, "leaving.ts": 1, "release.ts": 10, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 21 });
   });
 
   test("the shell's panel lines are kept as they are, and one that carries free text is not", () => {
