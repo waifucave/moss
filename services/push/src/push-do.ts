@@ -21,6 +21,10 @@ export interface Caller {
   device: string;
 }
 
+/** Who asks for a device's revocation: a device of the account, which must not be revoked itself, or the account service on its own token, which is no
+ *  device and is checked as none. */
+export type Revoker = Caller | { owner: string; device?: undefined };
+
 export type Target =
   | { kind: "apns"; token: string; env: "production" | "sandbox"; app: PushApp }
   | ({ kind: "fcm" } & FcmTarget)
@@ -101,10 +105,10 @@ export class PushDO extends DurableObject<Env> {
     return this.sql.exec("SELECT 1 AS x FROM revoked WHERE id = ? AND at > ?", id, Date.now() - REVOCATION_KEEP_MS).toArray().length > 0;
   }
 
-  private refuse(caller: Caller): Refusal | null {
+  private refuse(caller: Revoker): Refusal | null {
     if (this.erasedAt() !== undefined) return { ok: false, status: 410, error: "account_deleted" };
     if (!this.ownerMatches(caller.owner)) return { ok: false, status: 403, error: "wrong_account" };
-    if (this.isRevoked(caller.device)) return { ok: false, status: 403, error: "revoked" };
+    if (caller.device !== undefined && this.isRevoked(caller.device)) return { ok: false, status: 403, error: "revoked" };
     return null;
   }
 
@@ -159,7 +163,7 @@ export class PushDO extends DurableObject<Env> {
    * notify again with a token it holds. Revocations older than every token they guard against are pruned
    * here, so the list stays bounded by age.
    */
-  async revokeDevice(caller: Caller, id: string): Promise<{ ok: true } | Refusal> {
+  async revokeDevice(caller: Revoker, id: string): Promise<{ ok: true } | Refusal> {
     const refused = this.refuse(caller);
     if (refused) return refused;
     const now = Date.now();

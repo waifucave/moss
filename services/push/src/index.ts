@@ -158,7 +158,7 @@ async function toldOfRevoke(token: string, env: Env, id: string): Promise<Respon
   const identity = await verifyRevokeTokenFrom(token, env, env.PUSH_AUDIENCE, id);
   if (!identity) return null;
   const stub = await accountObject(env, identity.account);
-  const result = await stub.revokeDevice({ owner: b64u(await sha256(utf8(`owner|${identity.account}`))), device: identity.device }, id);
+  const result = await stub.revokeDevice({ owner: b64u(await sha256(utf8(`owner|${identity.account}`))) }, id);
   return result.ok ? new Response(null, { status: 204 }) : errorResponse(result.status, result.error);
 }
 

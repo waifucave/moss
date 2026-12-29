@@ -40,6 +40,16 @@ describe("a removed device", () => {
     expect(await targets(other.token)).toEqual([PHONE, OTHER]);
   });
 
+  it("the account service's own word is taken whatever a device has sent here before", async () => {
+    const account = uniqueAccount();
+    const phone = await device(account, PHONE), other = await device(account, OTHER);
+    expect((await call(phone.token, "PUT", "/v1/targets/self", own())).status).toBe(204);
+    await call(other.token, "DELETE", "/v1/devices/account-revoke");
+    expect((await call(await revoking(account, PHONE), "DELETE", `/v1/devices/${PHONE}`)).status).toBe(204);
+    expect(await targets(other.token)).toEqual([]);
+    expect((await call(phone.token, "GET", "/v1/targets")).status).toBe(403);
+  });
+
   it("isn't taken back from an environment that hasn't heard of it yet", async () => {
     const account = uniqueAccount();
     const studio = await accountToken({ account, device: "studio", deviceKind: "desktop" });
