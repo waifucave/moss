@@ -7,6 +7,7 @@ const t = windowWords(en.strings);
 export const S = {
   get noFigure() { return t("moss.character.noFigure"); },
   noRenderer: (format: string) => t("moss.character.noRenderer", { format }),
+  get tookTooLong() { return t("moss.character.tookTooLong"); },
   get settingsDetail() { return t("moss.character.settingsDetail"); },
   get pick() { return t("moss.character.pick"); },
   get none() { return t("moss.character.none"); },

@@ -595,8 +595,8 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
         // A value that feeds what the plugin runs or reaches asks on a card first: changed on the plugin's own page.
         rule: v.asks === true ? "no" : "open",
       };
-      const setter: OwnSetting["set"] = v.asks === true ? undefined : async (val) => {
-        const r = (await s.call("plugin.settings.set", { id: pluginId, key: v.key, value: val })) as { applied?: boolean };
+      const setter: OwnSetting["set"] = v.asks === true ? undefined : async (val, how) => {
+        const r = (await s.call("plugin.settings.set", { id: pluginId, key: v.key, value: val, ...(how.hand ? { byHand: true } : {}) })) as { applied?: boolean };
         if (r?.applied === false) throw new ContractError("refused", `${entry.title} asks on a card on ${self.name} first`);
       };
       (place.section.startsWith("plugin:") ? later : out).push({ entry, ...(setter ? { set: setter } : {}) });

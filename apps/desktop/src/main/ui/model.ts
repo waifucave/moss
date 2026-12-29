@@ -163,6 +163,7 @@ function readWhen(raw: unknown): UiWhen | undefined {
     ...(asStringList(w.os) ? { os: asStringList(w.os)! } : {}),
     ...(asStringList(w.session) ? { session: asStringList(w.session)! } : {}),
     ...(w.setting !== null && typeof w.setting === "object" ? { setting: w.setting as Record<string, unknown> } : {}),
+    ...(asStringList(w.anySetting) ? { anySetting: asStringList(w.anySetting)! } : {}),
   };
 }
 

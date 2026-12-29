@@ -126,7 +126,7 @@ export function useSetting<T>(key: string, bot?: string): T | undefined {
   const [value, setValue] = useState<T | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    const read = () => void api.settings.get<T>(key, bot === undefined ? undefined : { bot }).then((v) => live && setValue(v), () => undefined);
+    const read = () => void api.settings.get<T>(key, bot === undefined ? undefined : { bot }).then((v) => live && setValue(v ?? undefined), () => undefined);
     // The watch says which key changed; the value is read again. Subscribe first, then read: a change between the first
     // read's answer and the subscription taking effect would be lost for good (the figure stayed on its old pick).
     const stop = api.settings.watch(key, read);

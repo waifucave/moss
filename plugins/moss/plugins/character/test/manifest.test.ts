@@ -45,7 +45,7 @@ describe("moss.json (spec §5.9, format 1)", () => {
 
   test("it holds no retired capability; it reads the activity feed of sessions and of bots, floats over the screen (`overlay`) with a line in the tray that calls it back (`tray`), opens a bot's chat from its menu (`shell.control`), and reads the files the person picks for their own models (`files`)", () => {
     expect([...manifest.capabilities].sort()).toEqual(["activity.read.bots", "activity.read.sessions", "files", "overlay", "shell.control", "tray"]);
-    expect(manifest.settings.onScreen).toMatchObject({ type: "boolean", default: false, scope: "device" });
+    expect(manifest.settings.onScreen).toMatchObject({ type: "boolean", default: false, scope: "device", userOnly: true });
   });
 
   test("a bot is given a character on its look page; its window on the screen never takes the keyboard, is the person's to move, and is there only while something may stand on it", () => {

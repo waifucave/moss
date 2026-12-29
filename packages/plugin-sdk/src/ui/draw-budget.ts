@@ -50,9 +50,16 @@ export class DrawMeter {
   private timer: TimerQuery | null = null;
   private asked: { query: WebGLQuery; page: number } | undefined;
 
-  constructor(private readonly budget: DrawBudget, private readonly now: () => number = () => performance.now()) {}
+  /** `gpu`: what the drawing's own library says a picture took on the graphics processor, where it measures that itself. (A context has one such
+   *  measuring at a time, so none is made here then.) */
+  constructor(private readonly budget: DrawBudget, private readonly now: () => number = () => performance.now(), private readonly gpu?: () => number | undefined) {}
 
   draw(canvas: HTMLCanvasElement | null, run: () => void): void {
+    if (this.gpu !== undefined) {
+      const from = this.now();
+      run();
+      return this.budget.spent(Math.max(this.now() - from, this.gpu() ?? 0));
+    }
     if (this.gl === undefined && canvas !== null) {
       // (The canvas's own context: its first drawing has made it. Another kind of canvas answers null.)
       try { this.gl = canvas.getContext("webgl2"); } catch { this.gl = null; }

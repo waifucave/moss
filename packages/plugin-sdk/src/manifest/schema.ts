@@ -114,13 +114,14 @@ export const SettingSchema = z.strictObject({
   hidden: z.boolean().optional(),
   /** `look`: a value of a bot's about how it looks. MOSS shows it on the bot's look page, beside its face, not among the bot's settings.
    *  `portrait`: a hidden `bot` string that holds the bot's picture, which every list and small place then shows for the bot, in a circle, in
-   *  place of its drawn face, on the phones too. It `dependsOn` the setting it is a picture of, and holds that setting's value, a line break,
+   *  place of its drawn face. It `dependsOn` the setting it is a picture of, and holds that setting's value, a line break,
    *  and a square WebP or PNG as a `data:` URL: once that setting has another value, the picture isn't the bot's any more. "" for none. */
   about: z.enum(["look", "portrait"]).optional(),
   /** For a bot's value: another of this plugin's bot settings. This one is shown, and counts, only while that one differs from its default. */
   dependsOn: SettingKey.optional(),
-  /** Only the person can switch this `boolean` on, in MOSS on that environment: no bot, no tool and no other device can. One that `dependsOn` another setting goes
-   *  on by itself when the person picks that one there for the first time. */
+  /** Only the person can switch this `boolean` on, in MOSS on that environment: no bot, no tool and no other device can. The plugin's own page can, right
+   *  after their press in it. Its scope is `device` or `bot-device`, and its default isn't true. One that `dependsOn` another setting goes on by itself
+   *  when the person picks that one there for the first time, and off when that one goes back to its default. */
   userOnly: z.boolean().optional(),
 });
 

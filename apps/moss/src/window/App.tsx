@@ -2,6 +2,7 @@ import { showLanguage, windowText } from "./window-text";
 // MOSS's window (spec §6.10, the owner's picture of 2026-11-16): the bots on the left, the selected bot's one
 // conversation in the middle, its screen and routines on the right when asked for. Built in and fixed: no plugin part is
 // mounted in the chat document. Editors are separate frames on their own origins.
+import { followView } from "../shared/view-pictures";
 import { PortraitMaker } from "./faces/PortraitMaker";
 import { MenuPreview } from "./MenuPreview";
 import { MenuPanel } from "./MenuPanel";
@@ -176,11 +177,7 @@ export function App() {
   const edges = useEdges();
   const [, setTick] = useState(0);
   useEffect(() => {
-    let updated = false;
-    const show = (v: MossView) => { showLanguage(v.language); setView(v); };
-    const off = bridge().onView(v => { updated = true; show(v); });
-    void bridge().view().then(v => { if (!updated) show(v); });
-    return () => { updated = true; off(); };
+    return followView(bridge(), (v) => { showLanguage(v.language); setView(v); });
   }, []);
   // A bot's conversation the engine asked this window to show ("Open in MOSS" from MOSS Code): the one waiting at load, then each.
   useEffect(() => {

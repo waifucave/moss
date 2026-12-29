@@ -26,7 +26,7 @@ const policy = [
 /** What the frame's parts may ask the core, each on its own plugin's connection. */
 const CALLS = new Set(["plugin.layer.call", "plugin.layer.watch", "plugin.layer.unwatch", "events.subscribe", "events.unsubscribe"]);
 
-interface Open { info: FigureInfo; key: string; stale?: true; plugins: UiPluginView[]; links: LayerLinks; frame?: WebFrameMain }
+interface Open { said?: number; info: FigureInfo; key: string; stale?: true; plugins: UiPluginView[]; links: LayerLinks; frame?: WebFrameMain }
 interface Deps {
   client(): DaemonClient | undefined;
   token(): string | undefined;
@@ -34,6 +34,7 @@ interface Deps {
   assets: string;
   version: string;
   window(): BrowserWindow | undefined;
+  log?(line: string): void;
 }
 
 type Settings = readonly { pluginId: string; settings: readonly { key: string; value?: unknown; idle?: true }[] }[];
@@ -71,6 +72,12 @@ export class Figures {
   constructor(private readonly deps: Deps) {}
 
   private url(id: string): string { return `${FIGURE_SCHEME}://${id}/`; }
+  /** What a document's page said went wrong, a few lines of each. (A file that a character may do without isn't one of them.) */
+  trouble(src: string, why: string): void {
+    const doc = this.frames.get(src);
+    if (doc === undefined || /^Failed to load resource/.test(why) || (doc.said = (doc.said ?? 0) + 1) > 5) return;
+    this.deps.log?.(`character: ${doc.info.head.plugin}${doc.info.still === true ? " (a portrait)" : ""}: ${why.replace(/\s+/g, " ").slice(0, 300)}`);
+  }
   has(src: string): boolean { return this.frames.has(src); }
   drop(src: string): void { this.frames.get(src)?.links.closeAll(); this.frames.delete(src); }
   /** The engine is gone: what a document followed there is over, so the next asking gives another one. */
@@ -101,6 +108,7 @@ export class Figures {
       },
     });
     links.closeGone(new Set([head.plugin, ...parts.map((p) => p.plugin)]));
+    this.deps.log?.(`character: ${head.plugin} draws for a bot, with ${parts.map((p) => p.plugin).join(", ") || "nothing that draws a model"}`);
     this.frames.set(src, { info: { id, bot, ...(still ? { still: true as const } : {}), head, parts }, key, plugins, links });
     return { src, size };
   }
@@ -153,7 +161,8 @@ export class Figures {
     ipcMain.handle("moss:figure-api", (e, plugin, method, params) => {
       const doc = bound(e);
       if (typeof method !== "string" || !CALLS.has(method) || ![doc.info.head, ...doc.info.parts].some((p) => p.plugin === plugin)) throw new Error("Unknown request");
-      return doc.links.call(plugin as string, method, params);
+      // Nothing the person presses is here: a page's word that they did (`byHand`) goes no further.
+      return doc.links.call(plugin as string, method, method === "plugin.layer.call" ? { ...(params as object), byHand: undefined } : params);
     });
   }
 }

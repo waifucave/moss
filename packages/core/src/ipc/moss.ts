@@ -718,6 +718,11 @@ export function createMossServer(deps: MossServerDeps): MossServer {
         deps.log?.("[moss] MOSS Code quits alone: a MOSS window is up, so the engine keeps working");
         return { ok: true };
       }
+      // MOSS Code's Quit while a host owns the screen: it says so and goes; the host's menu stops everything.
+      if (conn.role === "app" && conn.surface === "code" && (hostOwns || deps.hostOwnsScreen?.() === true)) {
+        deps.log?.("[moss] MOSS Code quits alone: a host owns the screen, so the engine keeps working");
+        return { ok: true };
+      }
       // lane HS (S8): MOSS's Quit when it is the last of our windows and no host is live stops the engine exactly as MOSS
       // Code's does: otherwise nothing would stop an engine with no window, no host and no menu-bar icon. With another
       // window of ours up, or a host owning the screen (its menu stops everything), it stops nothing and MOSS just goes.

@@ -3,6 +3,7 @@
   "lang": "ja",
   "strings": {
     "moss.character.noFigure": "表示できるアバターがありません。「プラグイン」でアバターパックを追加してください。",
+    "moss.character.tookTooLong": "読み込みに時間がかかりすぎました。",
     "moss.character.noRenderer": "{format}に対応するプラグインを追加するか、オンにしてください。",
     "moss.character.settingsDetail": "セッションの横や画面上に1体ずつ表示できます。アバターパックから選んでください。",
     "moss.character.pick": "アバター",

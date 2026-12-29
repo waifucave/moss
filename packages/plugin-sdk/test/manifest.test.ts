@@ -105,7 +105,11 @@ describe("the envelope", () => {
     expect(codes({ figure, picture, shows: { type: "boolean", title: "On", scope: "bot-device", userOnly: true, dependsOn: "figure" } })).toEqual([]);
     expect(codes({ figure, a: { type: "boolean", title: "A", dependsOn: "figure" } })).toEqual(["setting_depends_on"]);
     expect(codes({ figure, a: { type: "boolean", title: "A", scope: "bot", dependsOn: "nothing" } })).toEqual(["setting_depends_on"]);
-    expect(codes({ a: { type: "string", title: "A", userOnly: true } })).toEqual(["setting_user_only"]);
+    // One that syncs, or is on by itself, would open without the person's hand: refused.
+    for (const a of [{ type: "string", scope: "device" }, { type: "boolean" }, { type: "boolean", scope: "bot" }, { type: "boolean", scope: "account" }, { type: "boolean", scope: "device", default: true }]) {
+      expect(codes({ a: { ...a, title: "A", userOnly: true } })).toEqual(["setting_user_only"]);
+      expect(validateManifest({ ...min(), settings: { a: { ...a, title: "A", userOnly: true } } }).ok).toBe(false);
+    }
     expect(codes({ figure, picture: { ...picture, hidden: false } })).toEqual(["setting_portrait"]);
     expect(codes({ a: { type: "string", title: "A", about: "look" } })).toEqual(["setting_about"]);
     const on = { type: "boolean", title: "On", scope: "device" };

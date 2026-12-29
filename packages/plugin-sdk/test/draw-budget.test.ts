@@ -38,4 +38,8 @@ test("the graphics processor's time counts where the driver says it, the page's 
   m.draw({ getContext: () => gl } as never, page);
   m.draw({ getContext: () => gl } as never, page);
   expect(costs).toEqual([3, 12]);
+  // A library that measures it by itself says it: no second measuring is begun in its context.
+  const own = new DrawMeter(budget, () => clock, () => 7);
+  own.draw({ getContext: () => { throw new Error("asked"); } } as never, page);
+  expect(costs).toEqual([3, 12, 7]);
 });

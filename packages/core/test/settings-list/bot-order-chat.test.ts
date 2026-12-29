@@ -68,3 +68,12 @@ describe("the bots' order from a chat", () => {
     expect(no.at.order).toEqual({ pinned: [] });
   });
 });
+
+test("a bot's picture is for the eye: what MOSS's own bot reads of the bots has none", async () => {
+  const bot = { id: "fig", name: "Fig", portrait: `data:image/webp;base64,${"A".repeat(16_000)}` };
+  const { say } = rig(undefined, { dispatch: async () => ({ bots: [bot], bot }) } as never);
+  for (const [params, action] of [[{}, "bot.records"], [{ id: "fig", patch: { name: "Fig" } }, "bot.edit"]] as const) {
+    const r = await say(params, action);
+    expect([action, r.isError, r.text.includes("Fig"), r.text.includes("base64")]).toEqual([action, false, true, false]);
+  }
+});

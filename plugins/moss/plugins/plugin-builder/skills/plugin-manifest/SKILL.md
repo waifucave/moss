@@ -136,7 +136,8 @@ person's press, e.g. a "Get the editor (14 MB from github.com)" button.
 - `scope`: `account` (default, synced), `device` (this environment only), `bot` (one value per bot, synced), `bot-device` (one value per bot on each environment, never synced).
 - `about: "look"` (scope `bot`): a value about how the bot looks; MOSS shows it on the bot's look page, beside its face. `about: "portrait"` (a `hidden` string of scope `bot`): the bot's picture, shown in a circle wherever the bot is small. It `dependsOn` the setting it is a picture of, and holds that setting's value, a line break, and a square WebP or PNG as a `data:` URL of at most 16,384 characters.
 - `dependsOn: "<key>"` (a bot's value): shown, and counted, only while that other setting of the bot differs from its default.
-- `userOnly: true` (a `boolean`): only the person can switch it on, in MOSS on that environment. With `dependsOn`, their first pick of that setting there switches it on.
+- `userOnly: true` (a `boolean` of scope `device` or `bot-device`, off by default): only the person can switch it on, in MOSS on that environment, or in the plugin's own page right after their press there. With `dependsOn`, their first pick of that setting there switches it on, and that setting back at its default switches it off.
+- `about`, `dependsOn`, `userOnly`, `bot-device` and `when.anySetting` came with version 1.1.0 of the plugin API: a plugin that uses one says `"engines": { "moss": "^1.1.0" }`. An older MOSS refuses it.
 - `hidden: true`: the plugin's own state (a place it remembers, a last choice): the plugin reads and writes it with
   `api.settings.get/set` as any setting, and Settings never lists it. Not for a `secret`.
 - `required: true`: the plugin waits until the user sets it. Avoid it unless the plugin can't work at all without it.

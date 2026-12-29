@@ -94,7 +94,7 @@ export const ui = {
     // Where the bot's own can't be shown, its line says why.
     const bot = (args as { bot?: unknown } | null)?.bot, of = typeof bot === "string" ? { bot } : undefined;
     const picked = of === undefined ? undefined : await ctx.api.settings.get<string>("botFigure", of);
-    const why = of === undefined || picked === undefined ? "" : failedNow(await ctx.api.settings.get<string>("botFigureFailed", of), picked);
+    const why = of === undefined || picked === undefined ? "" : failedNow(await ctx.api.settings.get<string>("botFigureFailed", of), picked) || failedNow(await ctx.api.settings.get<string>("botScreenFailed", of), picked);
     const said = <T extends { value: string; help?: string }>(c: T): T => (why !== "" && c.value === picked ? { ...c, help: [why, c.help].filter(Boolean).join(" ").slice(0, 500) } : c);
     return [
       { value: NO_FIGURE, title: "None" },

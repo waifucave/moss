@@ -3,6 +3,7 @@
   "lang": "en",
   "strings": {
     "moss.character.noFigure": "No figure to show yet. Add an avatar pack in Plugins.",
+    "moss.character.tookTooLong": "It took too long to load.",
     "moss.character.noRenderer": "Nothing here draws {format} figures. Add a plugin that does, or turn it on.",
     "moss.character.settingsDetail": "One figure at a time, beside your sessions and, if you like, on your screen. Figures come from avatar packs.",
     "moss.character.pick": "Figure",
