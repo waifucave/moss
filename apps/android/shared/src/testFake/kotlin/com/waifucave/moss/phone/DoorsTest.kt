@@ -203,7 +203,7 @@ class HandedTest {
         val m = box(c)
         fun photo(width: Int, height: Int, noise: Boolean): java.io.File {
             val file = com.waifucave.moss.phone.vm.TakenPhoto.file(context, com.waifucave.moss.phone.vm.TakenPhoto.name())
-            assertEquals("$own.replyfiles", com.waifucave.moss.phone.vm.TakenPhoto.uri(context, file.name).authority)
+            assertEquals("${context.packageName}.replyfiles", com.waifucave.moss.phone.vm.TakenPhoto.uri(context, file.name).authority)
             val random = java.util.Random(1)
             val pixels = IntArray(width * height) { if (noise) random.nextInt() or (0xff shl 24) else 0xff336699.toInt() }
             file.outputStream().use { Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 100, it) }

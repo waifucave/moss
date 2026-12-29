@@ -85,9 +85,9 @@ internal fun PagePointer(model: TabWatchModel, page: PageReading) {
         val at = marking ?: when (val chosen = model.chosen) { is PageChoice.Part -> page.parts.getOrNull(chosen.index)?.at; is PageChoice.Marked -> chosen.at; null -> null }
         if (at != null) {
             val w = maxWidth; val h = maxHeight
-            // Dark within light: it stands out on any page.
+            // A line of the text's colour with one of the ground's within: it stands out on any page.
             Box(Modifier.offset(w * (at.x / page.width).toFloat(), h * (at.y / page.height).toFloat()).size(w * (at.width / page.width).toFloat(), h * (at.height / page.height).toFloat())
-                .border(3.dp, c.background, RoundedCornerShape(4.dp)).border(2.dp, c.text, RoundedCornerShape(4.dp)).testTag("page-chosen"))
+                .border(2.dp, c.text, RoundedCornerShape(4.dp)).border(4.dp, c.background, RoundedCornerShape(4.dp)).testTag("page-chosen"))
         }
     }
 }

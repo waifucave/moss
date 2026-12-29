@@ -404,7 +404,7 @@ class TabWatchTest {
 
     private val box = mutableListOf<PointedPart>()
     private fun kotlinx.coroutines.test.TestScope.pointing(room: Boolean = true): Triple<TabWatchModel, FakeEngineClient, StubVideo> {
-        val client = FakeEngineClient(Scenario.browserTab).also { it.setTabScript(jpegScript(1000)) }
+        val client = FakeEngineClient(Scenario.browserTab).also { it.setTabScript(jpegScript(1000)); it.code.pagePicture = { byteArrayOf(1) } }
         val video = StubVideo()
         val m = TabWatchModel(SampleData.alphaTab, client, video, { TabPicture(null) }, backgroundScope, into = { if (room) box += it; room },
             cut = { _, at -> com.waifucave.moss.phone.vm.BoxPicture("${at.width.toInt()}x${at.height.toInt()}".toByteArray(), byteArrayOf(1)) })

@@ -12,7 +12,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
-import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.FakeLaunch
@@ -34,6 +33,7 @@ import com.waifucave.moss.phone.model.PhoneTalk
 import com.waifucave.moss.phone.model.TalkAudio
 import com.waifucave.moss.phone.model.TalkReady
 import com.waifucave.moss.phone.model.OpenTalk
+import com.waifucave.moss.phone.model.readStampedFile
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.FolderResults
 import com.waifucave.moss.phone.ui.FolderSearch
@@ -402,16 +402,39 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         compose.runOnIdle { fake.files["notes.md"] = "The agent wrote this".toByteArray() to 7L }
         compose.onNodeWithTag("edit-save").performClick()
         there("edit-clash")
-        // (Drawn alone: a picture of the whole screen has the sheet over it.)
-        fun dialog(tag: String, name: String) { compose.waitForIdle(); compose.onNodeWithTag(tag).captureRoboImage("build/outputs/roborazzi/code-tools-$device-file-$name-${if (dark) "dark" else "light"}.png") }
-        dialog("edit-clash", "changed")
         compose.runOnIdle { assertEquals("The agent wrote this", fake.files.getValue("notes.md").first.decodeToString()) }
         compose.onNodeWithText("Keep editing").performClick()
         compose.onNodeWithText("Done").performClick()
         there("edit-unsaved")
-        dialog("edit-unsaved", "unsaved")
         compose.onNodeWithTag("edit-drop").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("panel-Files").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneFileAsks() = fileAsks("phone", 1f)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneFileAsksLargest() = fileAsks("phone-largest", 2f)
+
+    /** What is asked over a file, without the sheet it stands in: a picture of the whole screen draws that sheet over the question. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun fileAsks(device: String, scale: Float) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        lettersEverywhere(scale)
+        val fake = com.waifucave.moss.phone.client.FakeEngineClient()
+        val edit = kotlinx.coroutines.runBlocking { requireNotNull(com.waifucave.moss.phone.vm.FileEdit.of(fake, "c1", "notes.md", fake.readStampedFile("c1", "notes.md"))) }
+        compose.setContent { Themed(dark, scale) { MossTheme(dark) { Surface { com.waifucave.moss.phone.ui.FileEditor(edit) {} } } } }
+        fun picture(name: String) { compose.waitForIdle(); captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-file-$name-${if (dark) "dark" else "light"}.png") }
+        compose.onNodeWithTag("file-editor").performTextInput("Draft. ")
+        compose.runOnIdle { edit.clash = com.waifucave.moss.phone.model.FileSaved.Not(gone = false) }
+        compose.onNodeWithTag("clash-replace").assertIsDisplayed()
+        picture("changed")
+        compose.runOnIdle { edit.clash = com.waifucave.moss.phone.model.FileSaved.Not(gone = true) }
+        compose.onNodeWithText("Save it again").assertIsDisplayed()
+        picture("gone")
+        compose.onNodeWithText("Keep editing").performClick()
+        compose.onNodeWithTag("edit-close").performClick()
+        compose.onNodeWithTag("edit-drop").assertIsDisplayed()
+        picture("unsaved")
     }
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
@@ -442,7 +465,7 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         compose.onNodeWithTag("page-pointer").performTouchInput { swipe(androidx.compose.ui.geometry.Offset(width * 0.1f, height * 0.1f), androidx.compose.ui.geometry.Offset(width * 0.7f, height * 0.6f)) }
         compose.onNodeWithTag("page-chosen-name").assertTextEquals("Marked area")
         compose.onNodeWithTag("point-add").performClick()
-        compose.waitUntil(10_000) { left }
+        compose.waitUntil(10_000) { compose.waitForIdle(); left }
         assertEquals("Marked area", box.single().name)
         fake.code.onShowAs = { d -> d?.let { fake.watches.last().resize(it.width, it.height, SampleData.tabJPEG(217, "Quarterly report")) } }
         compose.onNodeWithContentDescription("Device").performClick()
