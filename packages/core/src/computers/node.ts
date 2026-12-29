@@ -91,6 +91,8 @@ export interface ComputerNodeOptions {
   reviewer?: PeerReviewer;
   /** The write roots a bot's shell has here at a level with no card (`levelShellRoots`): the holder lets another computer's file write through at accept edits only inside them. */
   peerEditRoots?: (level: Level) => readonly string[];
+  /** Tests only: `LocalHolderOptions.patchStep`. */
+  patchStep?: (path: string, done: number) => void | Promise<void>;
   /** Test seam: the system whose levels open it (`fence/open-level.ts`). */
   opensOn?: () => OpensOn;
   /** MCP across computers (lanes B and D's host): where each server runs, the fields the session's prompt gave its
@@ -400,7 +402,9 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     ...(o.answers ? { answers: o.answers } : {}),
     ...(o.fileIdKey ? { fileIdKey: o.fileIdKey } : {}),
     ...(o.personReads ? { personReads: o.personReads } : {}),
+    ...(o.patchStep ? { patchStep: o.patchStep } : {}),
   });
+  holder.settlePatches(o.log ?? ((line) => console.error(line)));
   const mayCall = (device: string) => {
     const d = o.devices.get(device);
     return d !== undefined && d.revokedAt === undefined && d.runsCore;

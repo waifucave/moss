@@ -16,10 +16,11 @@
 // shown; a long path goes whole into code, and a long name shows its beginning and its end with its length.
 import {
   TREE_TRANSFER, callBindingInput, canonicalJson,
-  type CallBinding, type CardContent, type CardOption, type Level, type SealedValue, type TreeTransferParams,
+  type CallBinding, type CardContent, type CardOption, type Level, type SealedValue, type TreePatchChange, type TreeTransferParams,
 } from "@waifucave/moss-protocol";
 import { plainOf } from "../approvals/strings";
 import type { CallCardRenderer } from "../contracts/approval-broker";
+import { computeLineDiff } from "../diffs/myers";
 
 /** The longest code a card shows in one field (the sealed limit is 64,000; the rest is room for escapes). */
 export const CALL_CARD_CODE_MAX = 48_000;
@@ -69,6 +70,33 @@ function codeOr(code: string, what: string): { command?: SealedValue; detail?: S
   return { detail: { type: "rows", rows: [{ label: what, value: `${code.length} characters, too long to show on this card` }] } };
 }
 
+/** What a patch does to one file, in its line on the card. */
+function changeSaid(c: TreePatchChange): string {
+  if (c.now === null) return `Remove ${c.path}`;
+  if (c.from !== undefined) return `Move ${c.from.path} to ${c.path}${c.was === null ? "" : ", replacing the file there"}`;
+  return `${c.was === null ? "Add" : "Change"} ${c.path}`;
+}
+
+/** The largest texts compared line by line for a card. */
+const COMPARED_MAX = 512 * 1024;
+
+/** Every file's changed lines, under its number in the list. A change too long for what room is left isn't cut: it says how long it is and that it
+ *  isn't shown, and the ones after it still are. */
+function changesShown(changes: readonly TreePatchChange[]): string {
+  let left = CALL_CARD_CODE_MAX;
+  return changes.map((c, i) => {
+    const before = c.from?.was ?? c.was ?? "", after = c.now ?? "";
+    const head = changes.length === 1 ? "" : `${i + 1}.\n`;
+    const lines = c.now === null ? undefined : before.length + after.length > COMPARED_MAX ? undefined : before === after ? "(its text stays as it is)\n" : shownCommand(computeLineDiff(before, after, 1).patch);
+    if (lines !== undefined && lines.length <= left) {
+      left -= lines.length;
+      return `${head}${lines}`;
+    }
+    const size = c.now === null ? `the whole file goes, ${before.length} characters` : `${after.length} characters, ${before === "" ? "" : `${before.length} before, `}too long to show on this card`;
+    return `${head}(${size})\n`;
+  }).join("\n").trimEnd();
+}
+
 /** A name as a card shows it: plain; one longer than a line shows its beginning and its end, with its length. */
 function named(s: string | undefined, fallback: string): string {
   const p = s === undefined ? "" : plainOf(s);
@@ -114,6 +142,14 @@ function fieldsFor(computer: string, method: string, params: unknown, open = fal
         title: text("Move from another environment"), what: text("Move this?"), computer: on,
         paths: pathsField([str(p.from), str(p.to)]),
       } };
+    case "tree.patch": {
+      const changes = (Array.isArray(p.changes) ? p.changes : []) as TreePatchChange[];
+      return { kind: "tool", fields: {
+        title: text("Change files from another environment"),
+        what: text(changes.length === 1 ? "Make this change?" : `Make these ${changes.length} changes? All of them are made, or none.`),
+        computer: on, paths: pathsField(changes.map((c, i) => `${changes.length === 1 ? "" : `${i + 1}. `}${changeSaid(c)}`)), command: { type: "code", code: changesShown(changes) },
+      } };
+    }
     case "tree.mkdir":
       return { kind: "tool", fields: { title: text("Make a folder from another environment"), what: text("Make this folder?"), computer: on, paths: pathsField([str(p.path)]) } };
     case "tree.symlink":

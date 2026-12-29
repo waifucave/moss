@@ -36,6 +36,8 @@ Paths without a folder are under `packages/core/src`.
 - **The one door.** A person's call names a thing: a session, a project, a routine, a bot, an environment. The door looks up where that thing lives. If it is here, the call runs here; if not, it goes there as it is and runs with that environment's own checks. A list is asked of every environment that can answer, and the ones that couldn't are named in it.
 - **The lease.** The main holds a lease and renews it. An environment without the lease refuses to act for a bot, so two never run one bot at once.
 - **Approvals follow the files.** Work on another environment is judged there, at the stricter of the two levels ([permission-cards.md](permission-cards.md)).
+- **A change to a file there says what was read.** `tree.write` carries `was`, and the environment that has the file looks again right before it writes: what changed while a card waited is refused, not written over.
+- **A patch to another environment is one call** (`tree.patch`, `tree/patch.ts`, `LocalHolder.patch`): every file is let through as its own write or removal is, all are judged once on one card that names each of them, and all are written or none. What stood there is kept in `run/tree-patches/` until the last one is written, and put back when a write fails or when an engine that stopped in the middle starts again (`tree/patch-journal.ts`). A lost link says that it may have been done; the same patch sent again finds out. Where the MOSS there is older, a script is told to update it, and a coding agent's patch goes file by file.
 
 ## What to watch for
 

@@ -1304,6 +1304,7 @@
       "tree.list",
       "tree.mkdir",
       "tree.move",
+      "tree.patch",
       "tree.read",
       "tree.readlink",
       "tree.receive",

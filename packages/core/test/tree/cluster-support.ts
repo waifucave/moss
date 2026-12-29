@@ -139,6 +139,8 @@ export interface ClusterOptions {
   phones?: (name: string, transport: LinkTransport, computers: () => readonly string[]) => ComputerNodeOptions["phones"] | undefined;
   /** The read rules the person wrote on a computer (`fence/person-reads.ts`): they protect its files from every bot, its own and another computer's. */
   personReads?: (name: string, home: string) => ComputerNodeOptions["personReads"] | undefined;
+  /** Called before each file a patch changes there (`LocalHolderOptions.patchStep`). */
+  patchStep?: (path: string, done: number) => void | Promise<void>;
   /** A computer's own fence in place of the fake one (the real `MossFence` over its home, for the rows that prove what the holder refuses). */
   fence?: (name: string, home: string, mossHome: string) => Pick<Fence, "check" | "fencedSet"> | undefined;
 }
@@ -200,7 +202,7 @@ export class Cluster {
       devices,
       ...(answers ? { answers } : {}),
       ...(askUser ? { askUser } : {}), ...(opts.asked ? { asked: opts.asked } : {}), ...(opts.carry ? { carry: opts.carry } : {}),
-      ...(reviewer ? { reviewer } : {}),
+      ...(reviewer ? { reviewer } : {}), ...(opts.patchStep ? { patchStep: opts.patchStep } : {}),
       ...(terminals ? { terminals } : {}),
       ...(mcp ? { mcp } : {}),
       lease: lease ?? null,

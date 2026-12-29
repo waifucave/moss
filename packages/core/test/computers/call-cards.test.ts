@@ -103,6 +103,22 @@ describe("the call cards", () => {
     expect(cardContentInput(other)).not.toBe(cardContentInput(card));
   });
 
+  test("a patch: one card names every file and what happens to it, with its changed lines; a change too long for the card says so, and the ones after it still show", () => {
+    const at = (name: string) => `home/Studio/${name}`;
+    const card = render({ computer: "Studio", method: "tree.patch", params: { changes: [
+      { path: at("a.txt"), was: "one\ntwo\n", now: "one\nTWO\n" }, { path: at("new.txt"), was: null, now: "n\n" }, { path: at("big.txt"), was: null, now: "x".repeat(CALL_CARD_CODE_MAX) },
+      { path: at("to.txt"), was: null, now: "m\n", from: { path: at("from.txt"), was: "m\n" } }, { path: at("over.txt"), was: "o\n", now: "m\n", from: { path: at("from2.txt"), was: "m\n" } }, { path: at("old.txt"), was: "gone", now: null },
+    ] } })!;
+    expect((card.fields.what as { text: string }).text).toBe("Change files from another environment. Make these 6 changes? All of them are made, or none.");
+    expect(card.fields.paths).toEqual({ type: "list", items: ["1. Change home/Studio/a.txt", "2. Add home/Studio/new.txt", "3. Add home/Studio/big.txt", "4. Move home/Studio/from.txt to home/Studio/to.txt", "5. Move home/Studio/from2.txt to home/Studio/over.txt, replacing the file there", "6. Remove home/Studio/old.txt"] });
+    expect((card.fields.command as { code: string }).code).toBe([
+      "1.", "@@ -1,2 +1,2 @@", " one", "-two", "+TWO", "", "2.", "@@ -0,0 +1,1 @@", "+n", "", "3.", `(${CALL_CARD_CODE_MAX} characters, too long to show on this card)`, "",
+      "4.", "(its text stays as it is)", "", "5.", "(its text stays as it is)", "", "6.", "(the whole file goes, 4 characters)",
+    ].join("\n"));
+    const one = render({ computer: "Studio", method: "tree.patch", params: { changes: [{ path: at("a.txt"), was: "a\n", now: "b\n" }] } })!;
+    expect([(one.fields.what as { text: string }).text, one.fields.paths]).toEqual(["Change files from another environment. Make this change?", { type: "list", items: ["Change home/Studio/a.txt"] }]);
+  });
+
   test("the same call renders the same card on any environment with these tables; another call never matches it", () => {
     const a = render({ computer: "Studio", method: "tree.remove", params: { path: "home/Studio/old.log" } })!;
     const again = callCardRenderer(sha256)({ computer: "Studio", method: "tree.remove", params: { path: "home/Studio/old.log" } })!;
