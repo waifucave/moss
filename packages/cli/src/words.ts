@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import stringWidth from "string-width";
-import { resolveMossHome } from "@waifucave/moss-core";
+import { resolveMossHome } from "../../core/src/moss-dir";
 import en from "./locales/en.json" with { type: "json" };
 import ja from "./locales/ja.json" with { type: "json" };
 
