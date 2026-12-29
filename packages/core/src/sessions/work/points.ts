@@ -204,7 +204,7 @@ export class FolderPoints {
         if (f.what !== "goes") continue;
         const at = join(place.top, f.path);
         await rm(at, { force: true }).catch((err: unknown) => { stuck ??= err; });
-        for (let d = dirname(at); d.startsWith(place.top + sep); d = dirname(d)) { try { await rmdir(d); } catch { break; } }
+        for (let d = dirname(at); d.startsWith(resolve(place.top) + sep); d = dirname(d)) { try { await rmdir(d); } catch { break; } }
       }
       const write = all.filter((f) => f.what !== "goes").map((f) => f.path);
       // git writes every file for anyone to read: one that was the person's alone stays so.
