@@ -25,13 +25,16 @@ struct CodeHome: View {
     /// The box shows more than its one resting line.
     private var roomy: Bool { focused || spoken }
 
+    /// Nothing was read yet. A later reading (another agent or environment) leaves the box, its words and the keyboard where they are.
+    private var unread: Bool { model.backends.isEmpty && (model.loading || model.loadFailed) }
+
     private var names: [String] {
         Set([host.name] + environments.map(\.name) + sessions.sessions.map(\.computer)).sorted()
     }
 
     var body: some View {
         Group {
-            if !browsing && (model.loading || model.loadFailed) {
+            if !browsing && unread {
                 DaybreakConnecting(loading: phoneText("Opening Home"), failed: model.loadFailed, retry: { await model.load() })
             } else if browsing {
                 composer
@@ -81,7 +84,7 @@ struct CodeHome: View {
 
     private var composer: some View {
         VStack(spacing: 10) {
-            if model.loading { Text("Opening Home").foregroundStyle(Theme.subtle) }
+            if model.loading && model.backends.isEmpty { Text("Opening Home").foregroundStyle(Theme.subtle) }
             else if model.loadFailed {
                 if !compact { UnreachableNotice(onRetry: { Task { await model.load() } }) }
                 // Under a list that says it can't reach the environment nothing is said twice; only when the list is fine.
