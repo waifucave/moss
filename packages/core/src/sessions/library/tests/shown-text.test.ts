@@ -8,7 +8,7 @@ import type { NamedFilesDeps } from "../../named-files";
 import { outdirPath } from "../../outdir";
 import type { Library } from "../index";
 import { libraryMethods } from "../rpc";
-import { shownText } from "../text";
+import { shownText } from "@waifucave/moss-protocol/shown-text";
 
 const home = mkdtempSync(join(tmpdir(), "moss-shown-text-"));
 afterAll(() => rmSync(home, { recursive: true, force: true }));

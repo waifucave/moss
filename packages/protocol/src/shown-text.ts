@@ -1,4 +1,5 @@
-// The words of a text file as a person reads them, whatever wrote it. Only for showing: a file is never written back from this.
+// The words of a text file as a person reads them, whatever wrote it, for the engine's library and the apps' previews. Only for showing: a
+// file is never written back from this.
 
 /** UTF-8; UTF-16 where the first two bytes say so (Excel's "Unicode text"); Shift_JIS where that makes Japanese of it (Excel's CSV on a
  *  Japanese computer); else western (Windows-1252). `cut`: these are a file's beginning, which may end inside a letter. */
