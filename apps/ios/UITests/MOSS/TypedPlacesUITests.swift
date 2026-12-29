@@ -141,13 +141,14 @@ final class TypedPlacesUITests: XCTestCase {
     private func longAddress(_ look: String) {
         let app = launch(["-screen", "settings", "-settingsTab", "opensky"] + (look == "dark" ? ["-dark"] : [])
             + (look == "largest" ? ["-UIPreferredContentSizeCategoryName", AuditRunner.largest] : []))
-        // A field that grows is a text view to the test tool in one place and a text field in another.
-        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType IN %@", "Your proxy's address",
-            [XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.textField.rawValue])).firstMatch
+        let field = app.textFields.matching(NSPredicate(format: "label == %@", "Your proxy's address")).firstMatch
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 40))
-        for _ in 0..<15 where !(field.exists && field.isHittable) { app.swipeUp(velocity: .slow) }
-        if !(field.exists && field.isHittable) { picture("address-not-found-\(look)") }
-        XCTAssertTrue(field.exists && field.isHittable, "the address is on the page")
+        // Whole on the screen, its last line too: that one is tapped.
+        let screen = app.windows.firstMatch.frame
+        func stands() -> Bool { field.exists && field.frame.minY > screen.minY + 100 && field.frame.maxY < screen.maxY - 60 && field.isHittable }
+        for _ in 0..<15 where !stands() { app.swipeUp(velocity: .slow) }
+        if !stands() { picture("address-not-found-\(look)") }
+        XCTAssertTrue(stands(), "the address is on the page")
         let before = field.frame.height
         let whole = "socks5://proxy.workshop-in-the-old-harbour.example:1080"
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.9)).tap()
