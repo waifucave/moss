@@ -20,7 +20,7 @@ const full: SettingsSources = {
   telemetry: { available: true, values: () => ({}), set() {}, preview: () => "[]" },
   alerts: { ready: () => false, sessions: () => [{ id: "s_1", title: "Changelog" }], values: () => ({}), set: async () => {} },
   keyTaken: () => true,
-  toolType: () => "normal", setToolType: async () => {}, helperLimit: () => 60, setHelperLimit: async () => {}, agentsPerBot: () => 6, setAgentsPerBot: async () => {}, smallWindow: () => true, setSmallWindow: async () => {}, attachedPointer: () => true, setAttachedPointer: async () => {}, talks: () => false, setTalks: async () => {},
+  toolType: () => "normal", setToolType: async () => {}, helperLimit: () => 60, setHelperLimit: async () => {}, agentsPerBot: () => 6, setAgentsPerBot: async () => {}, smallWindow: () => true, setSmallWindow: async () => {}, attachedPointer: () => true, setAttachedPointer: async () => {}, browserProxy: () => ({ mode: "off", address: "" }), setBrowserProxy: async () => {}, botLan: () => false, talks: () => false, setTalks: async () => {},
   appearance: () => [{ pluginId: "moss/base-theme", name: "Plain", themes: [{ id: "base" }], locales: [{ lang: "de" }] }],
   coding: { instructions: async () => "Be brief.", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {}, statusLabels: () => false, setStatusLabels: async () => {}, transcript: () => "standard", setTranscript: async () => {}, notices: () => "all", setNotices: async () => {} },
   defaultModel: () => "anthropic/claude-x",

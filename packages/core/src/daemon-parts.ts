@@ -387,6 +387,8 @@ export interface DaemonBrowserInput {
   hostInput?: (tab: string, events: TabInputEvent[]) => Promise<boolean>;
   /** The proxy setting (`browser.proxy`), read live, and its changes. The bots on the local network are the bot side's own. */
   proxy?: { now(): BrowserProxySetting; changed(fn: () => void): () => void };
+  /** Told when either changed, for the settings list that shows them. */
+  networkChanged?(): void;
   /** No app runs on this computer at all; by default, never (a desktop's tabs live in its app). */
   headless?: boolean;
   /** The browser's events (`tab_changed`, `tab_closed`), for the MOSS server's core events. */
@@ -1546,6 +1548,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const next = networkNow();
         if (JSON.stringify(next) === JSON.stringify(network)) return;
         network = next;
+        o.networkChanged?.();
         // (Told again before the next tab opens, if the pages' program didn't take it now.)
         br.configure(next).catch((e: unknown) => log(`[browser] the network settings didn't reach the open tabs: ${e instanceof Error ? e.message : String(e)}`));
       };

@@ -116,6 +116,27 @@ describe("the browser's network settings", () => {
     expect(app.asked.filter((a) => a.method === "app.tab.open").length).toBe(1);
   });
 
+  test("changed in Settings, both reach an open tab at once, are kept in settings.json, and read back in the list", async () => {
+    const { program, openTab, home } = await boot();
+    const app = await program();
+    const bot = (await app.request("bot.create", { name: "Luna", model: "winter-test/calls" })).result.bot.id as string;
+    await openTab(app, { kind: "bot", bot });
+    const set = async (id: string, value: unknown) => (await app.request("settings.set", { computer: "Studio", id, value }));
+    expect((await set("browser.proxyAddress", PROXY.url)).result.entry.value).toBe(PROXY.url);
+    expect(app.told().at(-1)).toEqual({ proxy: PROXY, lanBots: [] });
+    expect((await set(`bot:${bot}.lan`, true)).result.entry.value).toBe(true);
+    await until("the bot's local network", () => app.told().at(-1)!.lanBots.length === 1);
+    expect(app.told().at(-1)).toEqual({ proxy: PROXY, lanBots: [bot] });
+    expect((await set("browser.proxyAddress", "http://me:hunter2@proxy.test:1")).error?.message).toContain("can't use a proxy with a name and password");
+    expect((await set("browser.proxy", "off")).result.entry.value).toBe("off");
+    expect(app.told().at(-1)).toEqual({ proxy: { mode: "off" }, lanBots: [bot] });
+    const kept = readFileSync(join(home, "settings.json"), "utf8");
+    expect(JSON.parse(kept).browser).toEqual({ proxy: { mode: "off", url: PROXY.url } });
+    expect(kept).not.toContain("hunter2");
+    const rows = (await app.request("settings.list", { computer: "Studio" })).result.computers[0].entries as { id: string; value: unknown }[];
+    expect(["browser.proxy", "browser.proxyAddress", `bot:${bot}.lan`].map((id) => rows.find((e) => e.id === id)?.value)).toEqual(["off", PROXY.url, true]);
+  });
+
   test("the program that comes back is told before its first tab; one from before these settings opens its tabs as it did", async () => {
     const { program, openTab, write } = await boot();
     const first = await program();

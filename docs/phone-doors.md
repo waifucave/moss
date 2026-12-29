@@ -259,7 +259,7 @@ operation. The phone releases the watch when it leaves the picture.
 
 ## What a phone still cannot do
 
-Remove, restore or move a bot, or edit more of it than its instructions and its entries of the settings list (above: name, model, visual answers, whether it starts things by itself); set a bot's user layer;
+Remove, restore or move a bot, or edit more of it than its instructions and its entries of the settings list (above: name, model, visual answers, whether it starts things by itself, its local network); set more of a bot's user layer than that;
 pair another device or read and write the general folder tree. It can read a session's folder through `session.files`.
 Bot deletion, plugin logs, key renewal, main handover and the desktop browser's internal controls stay off the phone list.
 The remote role's list is the whole of it, and a test fails if a call is added to or taken from it.

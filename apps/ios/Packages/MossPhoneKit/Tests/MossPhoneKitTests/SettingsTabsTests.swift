@@ -66,7 +66,7 @@ final class SettingsTabsTests: XCTestCase {
         XCTAssertFalse(model.appSections.contains { $0.id.hasPrefix("bot:") })
         XCTAssertFalse(model.search("visual").contains { $0.tabID.hasPrefix("bot:") })
         XCTAssertEqual(model.botTabs("alpha").map(\.id), ["look", "conversation"])
-        XCTAssertEqual(model.botTabs("alpha").flatMap(\.entries).map(\.id), ["bot:alpha.name", "bot:alpha.shape", "bot:alpha.color", "bot:alpha.eyes", "bot:alpha.temper", "bot:alpha.material", "bot:alpha.visualAnswers", "bot:alpha.ownWork"])
+        XCTAssertEqual(model.botTabs("alpha").flatMap(\.entries).map(\.id), ["bot:alpha.name", "bot:alpha.shape", "bot:alpha.color", "bot:alpha.eyes", "bot:alpha.temper", "bot:alpha.material", "bot:alpha.visualAnswers", "bot:alpha.ownWork", "bot:alpha.lan"])
         XCTAssertTrue(model.botTabs("luna").flatMap(\.entries).isEmpty)
     }
 

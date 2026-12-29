@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { APP_ENTRY, AppMark } from "./AppMark";
 import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
 import { IconCheck, IconSearch } from "./icons";
-import { modelWords } from "./listed-words";
+import { modelWords, refusal } from "./listed-words";
 import { placeOf, type SettingsAppName } from "./places";
 import { Choice, marks, Row, RowToCome, Saves, Subhead, TextBox, Toggle, useDraft } from "./rows";
 import { SetUp, useSetUp } from "./SetUp";
@@ -21,11 +21,11 @@ export const ownEntry = (door: SettingsDoor | undefined, id: string): ListedSett
 
 /** One change at a time per row: what is being saved, the line it left, and whether it wasn't kept. */
 function useChange(id: string) {
-  const [state, setState] = useState<{ value?: SettingInput; busy?: true; failed?: true; note?: string }>({});
+  const [state, setState] = useState<{ value?: SettingInput; busy?: true; failed?: true; why?: string; note?: string }>({});
   const run = (work: () => Promise<string | undefined | void>, value?: SettingInput): void => {
     if (state.busy) return;
     setState({ busy: true, ...(value !== undefined ? { value } : {}) });
-    void work().then((note) => setState(typeof note === "string" ? { note } : {}), () => setState({ failed: true }));
+    void work().then((note) => setState(typeof note === "string" ? { note } : {}), (err: unknown) => { const why = refusal(err); setState({ failed: true, ...(why === undefined ? {} : { why }) }); });
   };
   const saves = { busy: new Set(state.busy ? [id] : []), failed: new Set(state.failed ? [id] : []) };
   return { state, run, saves };
@@ -172,7 +172,7 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
       <Row label={title} {...(entry.help ? { help: entry.help } : {})} {...(change.state.note ?? (!open ? entry.hereLine : undefined) ? { detail: (change.state.note ?? entry.hereLine)! } : {})} mark={marks(item, entry.id)} stacked={stacked} wraps={wraps} {...(entry.id.startsWith(APP_ENTRY) ? { icon: <AppMark door={door} computer={computer} id={entry.id} name={title} /> } : {})}>{control}</Row>
     </Saves.Provider>
   );
-  const failed = change.state.failed ? <span className="cl-settings__save-failed" role="alert">{S.choiceFailed(title)}</span> : null;
+  const failed = change.state.failed ? <span className="cl-settings__save-failed" role="alert">{change.state.why ?? S.choiceFailed(title)}</span> : null;
   if (entry.id === "telemetry.preview") {
     const choices = door.environments.find(e => e.computer === computer)?.entries.filter(e => e.section === "telemetry").map(e => e.value);
     return <TelemetryPreview key={JSON.stringify([computer, choices])} title={title} computer={computer} door={door} detail={String(value)} />;

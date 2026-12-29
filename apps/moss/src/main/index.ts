@@ -1564,6 +1564,10 @@ function wireBridge(): void {
     if (!bot || (a.value !== "normal" && a.value !== "script") || !personPressed(w)) return false;
     return engine.setBotToolType(bot, a.value);
   });
+  handle("moss:set-bot-lan", (w, a) => {
+    const bot = str(a.bot, 64);
+    return bot !== undefined && typeof a.on === "boolean" && personPressed(w) ? engine.setBotLan(bot, a.on) : false;
+  });
   handle("moss:bot-instructions", (_w, a) => engine.botInstructions(str(a.id, 64) ?? ""));
   handle("moss:edit-bot", (w, a) => {
     const id = str(a.id, 64);
