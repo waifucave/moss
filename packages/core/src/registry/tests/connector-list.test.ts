@@ -72,6 +72,8 @@ describe("the connectors MOSS knows", () => {
   test("an address is known with or without its last slash, and another path of the same maker isn't", () => {
     expect([connectorAt("https://mcp.vercel.com/")?.id, connectorAt("https://huggingface.co/mcp?login")?.id]).toEqual(["vercel", "hugging-face"]);
     expect([connectorAt("https://gitlab.com/someone"), connectorAt("not an address")]).toEqual([undefined, undefined]);
+    // AWS greets anybody at its bare address; this one asks for the sign-in at once, so "Connect" opens it.
+    expect(connectorList([]).find((c) => c.id === "aws")?.address).toBe("https://aws-mcp.us-east-1.api.aws/mcp?oauth=initialize");
   });
 
   test("a maker's logo stands for its service, as the file the notices name with its page and day; every other has its letter", () => {

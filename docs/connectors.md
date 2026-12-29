@@ -174,7 +174,26 @@ Read on 2026-12-25. No sign-in of these was begun: that takes an app or a key of
   was refused, so it takes the id of a Meta app of the person's own, which needs no secret. Writing posts on Instagram or Facebook has no server of Meta's. Marks: not shown.
 * **Render** (`moss/render`, https://render.com/docs/mcp-server): apps can't register themselves, but a key made in the account's settings works as a header. Marks: yes (https://github.com/render-oss/render-mcp-server).
 
+## Read again on 2026-12-29
+
+Each server of the list and of what is set up once was asked without any credential (one `initialize`, and the public sign-in metadata it points to), and each maker's page was read. No
+account was made and MOSS was registered nowhere. All 54 answered but Replicate's (see Held back). What changed:
+
+* **AWS** has `?oauth=initialize` on its address: without it the server greets and lists eight public tools to anybody and asks for a sign-in only at a call, so "Connect" opened none
+  (https://docs.aws.amazon.com/agent-toolkit/latest/userguide/getting-started-aws-mcp-server.html). Who added AWS before removes it and connects it again.
+* **Google's four servers** (Gmail, Calendar, Drive, Google Cloud) greet and list to anybody too, and there is no such parameter. A connector that names the person's own app now waits
+  for a sign-in from the start (`agent/mcp/connector-sign-in.ts`), so the setup's "Sign-ins" is there.
+* **GitLab**: its server is generally available, on every tier, and on by default for a group.
+* **ElevenLabs**: an account kept in the EU, India or Singapore is at `api.eu`, `api.in` or `api.sg.residency.elevenlabs.io/v1/mcp` (https://elevenlabs.io/docs/eleven-agents/operate/hosted-mcp).
+* **Vercel**'s page moved.
+
+Seen and needing nothing now: Higgsfield takes only apps that name themselves by an address from 2027-01-01, which MOSS does there; Notion retires `/sse` on 2027-02-23 and MOSS is at
+`/mcp`; Atlassian turns v1 into v2 on 2027-03-01 and MOSS is at v2; Readwise's older server is being retired and MOSS is at `mcp2`; Slack still lets in only Marketplace and internal apps;
+Render signs in without a key too, but only apps it names. Calendly's page now says a way back on one's own computer "may be allowed per environment policy": the sign-in of 2026-12-24 was
+refused, so it stays held back until one is begun again.
+
 ## Held back
+
 
 * **Google for everyone** (Gmail, Calendar, Drive, and Docs, Sheets, Tasks, Contacts, Chat): Google's own servers, https://developers.google.com/workspace/guides/configure-mcp-servers. They take only an app registered with Google; a desktop app counts as public and its secret is optional (https://developers.google.com/identity/protocols/oauth2/native-app).
 * **Slack**: https://docs.slack.dev/ai/slack-mcp-server/. Only apps in Slack's Marketplace and apps internal to one workspace may use the server; the Marketplace asks for at least 10 active workspaces and 20 people a month.
