@@ -34,8 +34,8 @@ export interface OneAtATime {
   chosen?: ActiveRef;
 }
 
-/** An entry's id as the plugin API names it (`PointEntry.entryId`): its `id`, or its index in the contributing list. */
-export const entryIdOf = (c: Contribution): string => c.entryId ?? c.ref.slice(c.ref.lastIndexOf("/") + 1);
+export { entryIdOf } from "./entry-id";
+import { entryIdOf } from "./entry-id";
 
 export const refOf = (c: Contribution): ActiveRef => ({ pluginId: c.pluginId, entryId: entryIdOf(c) });
 
