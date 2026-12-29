@@ -106,6 +106,7 @@ export default defineConfig({
           AUTH_ANON_KEY: ANON_KEY,
           SIGNING_JWKS: signingJwks,
           AUTH_SERVICE_ROLE_KEY: SERVICE_ROLE_KEY,
+          DELETION_SERVICES: "hooks,push,handshake",
           HOOKS_URL: "https://hooks.test",
           PUSH_URL: "https://push.test",
           HANDSHAKE_URL: "https://handshake.test",

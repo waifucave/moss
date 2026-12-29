@@ -22,7 +22,8 @@
     "AUTH_URL": "",
     "AUTH_ANON_KEY": "",
     "AUDIENCES": "hooks.waifucave.com,push.waifucave.com,handshake.waifucave.com",
-    "DELETION_SERVICES": "hooks,push,handshake",
+    // None runs beside a local one: with a name here it would call that service's real address for each deletion and each removed device.
+    "DELETION_SERVICES": "",
     "EPHEMERAL_KEYS": "1",
     "DEV_MINT": "1"
   },
