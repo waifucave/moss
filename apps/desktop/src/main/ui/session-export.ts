@@ -93,7 +93,12 @@ export async function writeWhole(path: string, body: string | Buffer): Promise<v
   const beside = join(dirname(path), `.${basename(path).slice(0, 80)}-${randomBytes(6).toString("hex")}`);
   try {
     const file = await open(beside, "wx");
-    try { await file.writeFile(body, "utf8"); await file.sync(); } finally { await file.close(); }
+    try {
+      // In pieces: on Windows one write of a large file's whole contents waits for the disk.
+      const bytes = typeof body === "string" ? Buffer.from(body) : body;
+      for (let at = 0; at < bytes.length;) at += (await file.write(bytes, at, Math.min(8 * 1024 * 1024, bytes.length - at), at)).bytesWritten;
+      await file.sync();
+    } finally { await file.close(); }
     await rename(beside, path);
   } catch (err) {
     await rm(beside, { force: true }).catch(() => {});

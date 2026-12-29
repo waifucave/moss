@@ -1,10 +1,25 @@
 // What the plugin keeps in its own data folder: the recent projects (the folders the person picked, as the grants the app
 // holds for them) and the auto-saved copies of unsaved work, as Mochi Maker's desktop build keeps them: each copy under
 // `autosave/<key>/<time>/`, with `meta.json`, the newest five per project, a save of the project clearing its copies.
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isAutosaveKey, isRelativeInside, KEEP } from "../shared/project-files";
 import type { Files } from "../shared/blobs";
+
+/** On Windows one write of a large file's whole contents waits for the disk, for seconds when it is busy; pieces of 8 MB don't. */
+const WRITE_PIECE = 8 * 1024 * 1024;
+async function writeInPieces(path: string, bytes: Uint8Array): Promise<void> {
+  const file = await open(path, "w");
+  try {
+    for (let at = 0; at < bytes.byteLength;) {
+      const { bytesWritten } = await file.write(bytes, at, Math.min(WRITE_PIECE, bytes.byteLength - at), at);
+      if (bytesWritten === 0) throw new Error(`${path}: nothing more was written after ${at} of ${bytes.byteLength} bytes`);
+      at += bytesWritten;
+    }
+  } finally {
+    await file.close();
+  }
+}
 
 export interface RecentEntry { label: string; token: string; time: number }
 export interface AutosaveMeta { key: string; name: string; dir: string | null; time: number }
@@ -63,7 +78,7 @@ export class PluginData {
     for (const [path, bytes] of files) {
       const target = join(dir, "project", ...path.split("/"));
       await mkdir(join(target, ".."), { recursive: true });
-      await writeFile(target, bytes);
+      await writeInPieces(target, bytes);
     }
     const full: AutosaveMeta = { ...meta, time };
     await mkdir(dir, { recursive: true });
