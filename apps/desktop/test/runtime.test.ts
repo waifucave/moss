@@ -1320,6 +1320,8 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     const surface = readUiPlugins([folderView(join(FIXTURES, "fixture-surface"))] as never);
     const s = setup(surface);
     expect(s.rt.surfaceEntries().map((e) => e.id).sort()).toEqual(["fixture", "island", "on-screen", "pill"]);
+    // What the tray calls one that keeps stopping.
+    expect(s.rt.surfaceEntries().find((e) => e.id === "island")?.title).toBe("Island");
     s.rt.openWindow(7, { material: "none", surface: { id: "fixture", ref: "fixture-surface#fixture" } });
     const rootFrame = frame("moss-core://app/?surface=fixture");
     const root = s.rt.describe(rootFrame, 7, undefined);

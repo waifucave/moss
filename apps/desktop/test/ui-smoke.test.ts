@@ -518,10 +518,11 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     }, 120_000);
   }
 
-  test("a surface whose page ended four times is there again when its line in the tray's menu is pressed", () => {
-    const r = smoke(electron(), [root], "default", { MOSS_SMOKE_STOP: "surface" });
+  // The pill has a line of its own there; the island gets one while it is away.
+  for (const id of ["pill", "island"]) test(`the ${id}, whose page ended four times, is there again when its line in the tray's menu is pressed`, () => {
+    const r = smoke(electron(), [root], "default", { MOSS_SMOKE_STOP: `surface-${id}` });
     expect(r.facts?.surfaceBack, partLines(r)).toBe(true);
-    expect(r.all).toContain("surface: moss/pill#pill keeps stopping; it is opened again in 10 minutes, or when it is asked for");
+    expect(r.all).toContain(`surface: moss/${id}#${id} keeps stopping; it is opened again in 10 minutes, or when it is asked for`);
     expectShell(r);
   }, 120_000);
 

@@ -117,7 +117,7 @@ import { IconSessions } from "./icon-sessions";
 // lane HS: end
 import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs } from "./prefs";
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
-import { pairStatusLine, type TrayState } from "./tray-menu";
+import { pairStatusLine, type TrayLine, type TrayState } from "./tray-menu";
 import { readUiPlugins, type UiPluginExtras } from "./ui/model";
 import { CLICK_THROUGH_POLL_MS, ClickThrough, MenuGate, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
 import type { OpenTarget, SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
@@ -4092,15 +4092,22 @@ function stopWork(id: string): void {
   void pair?.client?.request("session.interrupt", { id }, 15_000).catch((err: unknown) => log(`tray: a stop wasn't done (${why(err)})`));
 }
 
-/** The tray's menu as the plugins' lines and the surfaces' states say. */
-function refreshTray(): void {
-  if (trayState === undefined) return;
+/** The plugins' lines in the tray's menu, as the surfaces' states say. A surface that keeps stopping (`gaveUp`) and has no line gets one while it is away:
+ *  its Show is the person's way to have it back. */
+function trayLines(): TrayLine[] {
   const lines = runtime.trayEntries().map((t) => {
     // A command's line says whose it is (a plugin's own words are not the menu's); a toggle's verb is MOSS's.
     if (t.surface === undefined) return { ref: t.ref, title: `${t.title} (${t.pluginName})` };
     const s = [...surfaces.values()].find((x) => x.ref === t.surface);
     return { ref: t.ref, title: t.title, hidden: s !== undefined && (modeOf(s) === "hidden" || gaveUp.has(s.ref)) };
   });
+  const away = runtime.surfaceEntries().filter((e) => gaveUp.has(e.ref) && surfaces.has(e.ref) && trayToggleOf(e.ref) === undefined);
+  return [...lines, ...away.map((e) => ({ ref: e.ref, title: e.title, hidden: true }))];
+}
+/** The tray's menu as it is now. */
+function refreshTray(): void {
+  if (trayState === undefined) return;
+  const lines = trayLines();
   const tapTitles = [...surfaces.values()].filter((s) => s.tap).map((s) => trayToggleOf(s.ref)?.title ?? s.id);
   trayState = { ...trayState, lines, tapTitles, atWork: atWorkRows, ...(touches !== null && touches !== undefined ? { fourFingerTap: prefs.fourFingerTap } : {}) };
   tray?.show(trayState);
@@ -4110,7 +4117,7 @@ function refreshTray(): void {
  *  core lists as this plugin's own (a line can't run another plugin's). */
 function runTrayLine(ref: string): void {
   const line = runtime.trayEntries().find((t) => t.ref === ref);
-  if (line === undefined) return;
+  if (line === undefined) { const s = surfaces.get(ref); if (s !== undefined) askedFor(s); return; }
   if (line.surface !== undefined) {
     const s = [...surfaces.values()].find((x) => x.ref === line.surface);
     if (s !== undefined && askedFor(s) === undefined) setSurfaceMode(s, afterTray(modeOf(s)), "from the tray");
@@ -4278,6 +4285,7 @@ function openAnew(ref: string): void {
   for (const w of [s?.win, b?.win]) if (w !== undefined && !w.isDestroyed()) w.destroy();
   if (s !== undefined) syncSurfaces();
   if (b !== undefined) syncBackgrounds();
+  refreshTray();
 }
 /** The surface as the person asks for it (the tray's line, the four-finger tap): one that gave up is there again, and not put away. */
 function askedFor(s: Surface): Surface | undefined {
@@ -5474,8 +5482,8 @@ async function smoke(): Promise<void> {
   // The window's own shell stops (`MOSS_SMOKE_STOP`, unpackaged runs only): `ends`, its process ends while words stand in its message box; `silent`, it
   // answers nothing from its start on; `page`, the process of the window's own page ends; `anew`, the window's page loads anew with such words, and the app looks for lost pages all the while. Nothing is
   // pressed after that: the run waits for the shell to be there again by itself. `held-own`, `held-above`, `held-window`: another part holds work that isn't
-  // saved, and its own process, the shell's or the window's page's ends: what the bell then says. `surface`: the pill's page ends four times, and its line
-  // in the tray's menu is pressed.
+  // saved, and its own process, the shell's or the window's page's ends: what the bell then says. `surface-<id>`: that surface's page ends four times,
+  // and its line in the tray's menu is pressed.
   const stopHow = app.isPackaged ? undefined : process.env.MOSS_SMOKE_STOP;
   const box = JSON.stringify(".cl-window textarea, .cl-window [contenteditable=true]");
   const unsent = "words that are not sent yet";
@@ -5542,9 +5550,9 @@ async function smoke(): Promise<void> {
         if (said.length > 0) toldOfLost = said;
       }
       if (toldOfLost === undefined) { await new Promise((r) => setTimeout(r, 200)); continue; }
-    } else if (stopHow === "surface" && drawn && surfaceBack !== true) {
-      const pill = [...surfaces.values()].find((x) => x.id === "pill");
-      const page = pill === undefined ? undefined : runtime.documents().find((x) => x.windowId === pill.win.id && x.layer === "core")?.frame.osPid;
+    } else if (stopHow?.startsWith("surface-") === true && drawn && surfaceBack !== true) {
+      const part = [...surfaces.values()].find((x) => x.id === stopHow.slice("surface-".length));
+      const page = part === undefined ? undefined : runtime.documents().find((x) => x.windowId === part.win.id && x.layer === "core")?.frame.osPid;
       if (surfaceEnds < 4 && page !== undefined && page !== surfacePid) {
         surfacePid = page;
         surfaceEnds++;
@@ -5553,9 +5561,9 @@ async function smoke(): Promise<void> {
         await new Promise((r) => setTimeout(r, 2_000));
         // It is not there by itself any more.
         surfaceBack = false;
-        const line = runtime.trayEntries().find((t) => t.surface === pill?.ref);
+        const line = trayLines().find((l) => l.hidden === true && (l.ref === part?.ref || l.ref === trayToggleOf(part?.ref ?? "")?.ref));
         if (line !== undefined) runTrayLine(line.ref);
-      } else if (surfaceBack === false && page !== undefined && page !== surfacePid && runtime.documents().some((x) => x.windowId === pill?.win.id && x.layer === "moss")) surfaceBack = true;
+      } else if (surfaceBack === false && page !== undefined && page !== surfacePid && runtime.documents().some((x) => x.windowId === part?.win.id && x.layer === "moss")) surfaceBack = true;
       if (surfaceBack !== true) { await new Promise((r) => setTimeout(r, 200)); continue; }
     } else if (stopHow !== undefined && stopHow !== "silent" && drawn && stoppedShell === undefined) {
       const f = windowShell();

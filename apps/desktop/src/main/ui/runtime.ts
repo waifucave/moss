@@ -256,7 +256,7 @@ export const TRAY_LINES_PER_PLUGIN = 3;
 export const TRAY_LINES_MAX = 12;
 
 /** A surface to open (see `surfaceEntries`). */
-export interface SurfaceEntry { id: string; ref: string; pluginId: string; window: NonNullable<UiEntry["window"]>; floats: boolean; cards: boolean; stepsAside: boolean; tap: boolean; /** Its `when.setting`: the surface is opened only while its plugin's settings hold these values. */ setting?: Readonly<Record<string, unknown>> }
+export interface SurfaceEntry { id: string; ref: string; pluginId: string; /** What it is called, in the app's language. */ title: string; window: NonNullable<UiEntry["window"]>; floats: boolean; cards: boolean; stepsAside: boolean; tap: boolean; /** Its `when.setting`: the surface is opened only while its plugin's settings hold these values. */ setting?: Readonly<Record<string, unknown>> }
 /** A line a plugin adds to the tray menu (see `trayEntries`): `surface` is the ref of the surface it hides and shows. */
 export interface TrayEntry { ref: string; pluginId: string; /** Its plugin's name (a command's line says whose it is). */ pluginName: string; title: string; surface?: string; command?: string }
 
@@ -1574,7 +1574,7 @@ export class UiRuntime {
         if (os !== undefined && !os.includes(this.opts.os)) continue;
         const caps = p.capabilities;
         out.push({
-          id: e.id, ref: entryRef(e), pluginId: p.id, window: e.window,
+          id: e.id, ref: entryRef(e), pluginId: p.id, title: String(this.entryFields(e).title ?? p.name ?? p.id), window: e.window,
           floats: caps.has("overlay"),
           cards: e.window.cards === true && caps.has("approvals") && caps.has("approvals.all"),
           stepsAside: e.window.front === "steps-aside",
