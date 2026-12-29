@@ -558,6 +558,10 @@ describe("MOSS with the background host (lane HS)", () => {
     // An unknown or answered card is never told.
     engine.notification("core.event", { type: "card_placed", card: "card_nobody", place: { kind: "elsewhere" } });
     expect(told).toHaveLength(2);
+    // It waits until its answer, wherever that is given: then its notification goes.
+    expect([engine.cardWaits("card_juniper_book"), engine.cardWaits("card_nobody")]).toEqual([true, false]);
+    engine.notification("core.event", { type: "card_resolved", id: "card_juniper_book", outcome: "approved" });
+    expect(engine.cardWaits("card_juniper_book")).toBe(false);
   });
 });
 

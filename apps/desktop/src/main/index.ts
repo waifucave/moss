@@ -77,7 +77,7 @@ import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { LostWork } from "./lost-work";
 import { automaticQuestion, joinWords, nativeText, pageQuestionWords, pageSaveWords } from "./native-words";
 import { AtDesk } from "./at-desk";
-import { clickPlace, KeptNotices, Notifications, type AboutSession } from "./notify";
+import { CardNotices, clickPlace, Notifications, type AboutSession } from "./notify";
 import { gateAnswer, RegistryReadOrder } from "./registry-gate";
 import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
@@ -1895,7 +1895,7 @@ function isOwnChange(cardId: string): boolean {
 /** A change the person made themselves (a device added from another computer, say) never raises, restores, shows,
  *  focuses or opens a window by itself: when no window of ours is in front, one silent system notification is shown
  *  instead, whose click brings MOSS Code's window forward (the card keeps waiting for the window's strip). */
-const ownChangeNotices = new KeptNotices<Notification>();
+const ownChangeNotices = new CardNotices<Notification>();
 const ownChangeNotifier = new OwnChangeNotifier({
   headless,
   notificationsSupported: () => Notification.isSupported(),
@@ -1912,8 +1912,10 @@ const ownChangeNotifier = new OwnChangeNotifier({
     }
     bringWindowForward(() => mainWindow, showMainWindow, openMainWindow);
   },
-  showNotification: (payload, onClick) => {
-    const n = ownChangeNotices.keep(new Notification(payload));
+  showNotification: (payload, onClick, card) => {
+    if (!sealed.isPending(card)) return;
+    const n = new Notification(payload);
+    ownChangeNotices.show(card, n);
     n.on("click", onClick);
     n.show();
   },
@@ -2269,6 +2271,7 @@ function makePair(): Pair {
         const gone = sealed.dropUnlisted(knownBefore, listed);
         if (gone.length === 0) return;
         for (const id of gone) { enginePlaces.delete(id); replacer.forget(id); disarmFallback(id); heldOffFallbacks.delete(id); cardArrived.delete(id); cardPlaces.delete(id); windowDraws.delete(id); }
+        ownChangeNotices.settle((id) => sealed.isPending(id));
         log(`card: ${gone.length} card(s) resolved while the connection was down, dropped`);
         if (program === "host") tellSurfaces();
         restack();
@@ -2538,6 +2541,7 @@ function makePair(): Pair {
         // What was written to go with an answer given in another place stays with the page that shows it, which says so.
         if (cardNotes.get(parsed.data.id) !== undefined) { log(`card: ${parsed.data.id} is over and its note didn't go`); cardNotes.drop(parsed.data.id); }
         ownChangeNotifier.forget(parsed.data.id);
+        ownChangeNotices.settle((id) => sealed.isPending(id));
         replacer.forget(parsed.data.id);
         windowDraws.delete(parsed.data.id);
         tellGuideAside();

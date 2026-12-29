@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { clickPlace, Notifications, shouldShow, type NotifyRequest } from "../src/main/notify";
+import { CardNotices, clickPlace, Notifications, shouldShow, type NotifyRequest } from "../src/main/notify";
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
 
 function setup() {
@@ -272,4 +272,18 @@ describe("MOSS Code never raises, restores, focuses or opens a window when a car
     expect(src).not.toContain("askCodeWindowForOwnChange");
     expect(src).not.toContain("brought the window forward");
   });
+});
+
+test("a card's notification: said again it takes the older one's place; it goes with its card, and the others stay to be pressed", () => {
+  const closed: string[] = [];
+  const n = (name: string) => ({ close: () => void closed.push(name) });
+  const notices = new CardNotices<{ close(): void }>();
+  for (let i = 0; i < 50; i++) notices.show(`card_${i}`, n(`${i}`));
+  expect(closed).toEqual([]);
+  notices.show("card_1", n("1 again"));
+  expect(closed).toEqual(["1"]);
+  notices.settle((card) => card !== "card_1" && card !== "card_7");
+  expect(closed.sort()).toEqual(["1", "1 again", "7"]);
+  notices.settle((card) => card !== "card_7");
+  expect(closed).toHaveLength(3);
 });

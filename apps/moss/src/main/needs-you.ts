@@ -67,19 +67,27 @@ export interface OwnChangeDeps {
   needsYouOn: () => Promise<boolean>;
   isFront: () => boolean;
   bringForward: () => void;
-  showNotification: (n: OwnChangeNotification, onClick: () => void) => void;
+  showNotification: (n: OwnChangeNotification, onClick: () => void, card: string) => void;
   log: (line: string) => void;
   appName?: string;
 }
 
-/** Notifications kept while they can still be pressed: one nobody holds is collected, and its click with it. A closed one may lie in the system's list and be pressed
- *  there, so they go by number, not by their closing. */
-export class KeptNotices<N> {
-  readonly #kept: N[] = [];
-  keep(n: N): N {
-    this.#kept.push(n);
-    if (this.#kept.length > 20) this.#kept.shift();
-    return n;
+/** The notifications about cards that wait, one for each card: said again, it takes the older one's place, and it goes once its card is over (answered here,
+ *  on another device, or withdrawn). Each is held until then: one nobody holds is collected, and its click with it. */
+export class CardNotices<N extends { close(): void }> {
+  readonly #shown = new Map<string, N>();
+  show(card: string, n: N): void {
+    this.#close(card);
+    this.#shown.set(card, n);
+  }
+  /** Takes away those whose card doesn't wait any more. */
+  settle(waits: (card: string) => boolean): void {
+    for (const card of [...this.#shown.keys()]) if (!waits(card)) this.#close(card);
+  }
+  #close(card: string): void {
+    const n = this.#shown.get(card);
+    this.#shown.delete(card);
+    try { n?.close(); } catch { /* already gone */ }
   }
 }
 
@@ -127,7 +135,7 @@ export class OwnChangeNotifier {
       : { title: windowText("moss.bots.dynamic.needsYou", { name: card.botName ?? appName }), body: windowText("moss.bots.notice.answer", { app: appName }), silent: true };
 
     try {
-      this.deps.showNotification(payload, () => this.deps.bringForward());
+      this.deps.showNotification(payload, () => this.deps.bringForward(), card.id);
       this.log(`card: ${card.id} (a change the person made) left the window as it was; notification shown`);
       return true;
     } catch {

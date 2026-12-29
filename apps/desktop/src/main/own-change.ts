@@ -72,7 +72,7 @@ export interface OwnChangeDeps {
   needsYouOn: () => Promise<boolean>;
   isFront: () => boolean;
   bringForward: () => void;
-  showNotification: (n: OwnChangeNotification, onClick: () => void) => void;
+  showNotification: (n: OwnChangeNotification, onClick: () => void, card: string) => void;
   log: (line: string) => void;
   appName?: string;
   strings?(): StringTable;
@@ -122,7 +122,7 @@ export class OwnChangeNotifier {
       : { ...needsWords(this.deps.strings?.(), card.botName ?? appName, appName), silent: true };
 
     try {
-      this.deps.showNotification(payload, () => this.deps.bringForward());
+      this.deps.showNotification(payload, () => this.deps.bringForward(), card.id);
       this.log(`card: ${card.id} (a change the person made) left the window as it was; notification shown`);
       return true;
     } catch {

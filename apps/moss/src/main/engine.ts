@@ -717,6 +717,9 @@ export class MossEngine {
     return n;
   }
 
+  /** Whether a card still waits for its answer. */
+  cardWaits(id: string): boolean { return this.sealed.isPending(id); }
+
   /** A card no window or island draws now (`elsewhere`): main tells the person (a notification that brings MOSS forward). */
   /** A change the person made themselves (a device added from another computer, say): when MOSS's window is not in front,
    *  MOSS leaves the window as it is and shows a silent notification instead; the island never draws it. */
