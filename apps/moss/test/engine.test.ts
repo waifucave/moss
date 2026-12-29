@@ -7,6 +7,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CORE_EVENT_NOTIFICATION } from "@waifucave/moss-protocol";
 import { daemonEndpoint, dial, type DaemonClient } from "../src/main/client";
 import { messageOf, MossEngine } from "../src/main/engine";
 import type { Message } from "../src/shared/view";
@@ -902,4 +903,16 @@ describe("the library, from the engine", () => {
     expect(await engine.openShown("juniper", { library: "k.file_1" }, "open")).toEqual({ ok: true });
     expect(await engine.openShown("juniper", { library: "o.c1.Budget.xlsx" }, "open")).toEqual({ ok: false, why: "Laptop can't be reached." });
   });
+});
+
+test("a bot's conversation the person deleted is read again, so its old messages leave the page", async () => {
+  const { engine, client } = await setup();
+  const { bots } = await client.request<{ bots: { id: string; mainSession: string }[] }>("bot.records", {});
+  const session = bots.find((b) => b.id === "juniper")!.mainSession;
+  const again: string[] = [];
+  engine.onConversationReset((bot) => again.push(bot));
+  engine.notification(CORE_EVENT_NOTIFICATION, { type: "session_removed", id: "s_elsewhere_1" });
+  expect(again).toEqual([]);
+  engine.notification(CORE_EVENT_NOTIFICATION, { type: "session_removed", id: session });
+  expect(again).toEqual(["juniper"]);
 });
