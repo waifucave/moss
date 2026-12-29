@@ -13,7 +13,7 @@
 // the bot is given at most `OUTPUT_MAX` characters (the Bash tool's own inline size: the start and the end of a longer
 // output) and, when that cut anything, a copy of the whole log in its scratch folder, made new (never written through a
 // link or over a file that is there).
-import { closeSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, writeSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, writeFileSync, writeSync } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { maskedForReadsLine, splitDenyPathsByGlobShape } from "@waifucave/clover-agent-runtime/sandbox";
@@ -293,7 +293,7 @@ export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
       src = openSync(log, "r");
       dst = openSync(path, "wx", 0o600);
       const buf = Buffer.alloc(1 << 20);
-      for (let n = readSync(src, buf, 0, buf.length, null); n > 0; n = readSync(src, buf, 0, buf.length, null)) writeSync(dst, buf, 0, n);
+      for (let n = readSync(src, buf, 0, buf.length, null); n > 0; n = readSync(src, buf, 0, buf.length, null)) writeFileSync(dst, buf.subarray(0, n));
       return path;
     } catch (err) {
       o.log?.(`[approvals] the output of ${job.taskId} couldn't be copied for its bot: ${err instanceof Error ? err.message : String(err)}`);

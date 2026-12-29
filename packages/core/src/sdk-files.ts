@@ -19,7 +19,7 @@
 // Callers in this process are single-threaded and every update is synchronous from read to rename, so
 // two in-process writers cannot interleave. A writer in ANOTHER process (the CLI with no daemon, the
 // user) is last-writer-wins — exactly claude's own discipline for these files (F15).
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { dirname } from "node:path";
 import { advanceAuthorityRevision } from "./authority-revision";
@@ -104,7 +104,8 @@ export function writeTextAtomic(path: string, body: string, o: { privateOnWindow
     // Windows: a file no bot of any install may read (`sdk\settings.json`, `sdk\.moss.json`: rule 8d's layer 1) gets its own list,
     // the person alone, while it is still empty; the rename keeps it.
     if (o.privateOnWindows === true && process.platform === "win32" && !lockToPersonSync(tmp)) throw new Error(`${path}: its new copy couldn't be given an access list of its own (the person alone)`);
-    writeSync(fd, body);
+    // (All of it or an error: one `writeSync` may write a part of it on a full disk, which the rename would keep.)
+    writeFileSync(fd, body);
     blocking("sdk file flush", () => fsyncSync(fd!));
     closeSync(fd);
     fd = undefined;

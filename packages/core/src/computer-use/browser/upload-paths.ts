@@ -10,7 +10,7 @@ import { assertDaemonPathAccess } from "../../runtime-sdk/daemon-path-fence";
 // is handed to `DOM.setFileInputFiles`. A path swapped after the checks therefore can't change what is uploaded. The
 // copies go when the session ends, and every leftover at the daemon's next start.
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve, sep } from "node:path";
 import { localReadRefusal } from "../local-reads";
@@ -166,7 +166,7 @@ export function stageUploads(files: readonly CheckedUpload[], home: string, sess
         if (n === 0) break;
         total += n;
         if (total > UPLOAD_MAX_BYTES) throw new AutomationFailure("NotAllowed", `upload() takes at most ${UPLOAD_MAX_BYTES / (1024 * 1024)} MiB of files at once`);
-        writeSync(dst, buf, 0, n);
+        writeFileSync(dst, buf.subarray(0, n));
       }
       out.push(dest);
     } catch (err) {
