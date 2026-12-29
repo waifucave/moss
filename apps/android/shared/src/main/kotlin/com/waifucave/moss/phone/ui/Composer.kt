@@ -361,15 +361,18 @@ private fun StagedStrip(model: ConversationModel) {
 private fun FileChip(file: com.waifucave.moss.phone.model.StagedFile, modifier: Modifier, onRemove: () -> Unit) {
     val c = MossTheme.colors
     Row(
-        modifier.background(c.softButton, RoundedCornerShape(18.dp)).border(0.5.dp, c.stroke, RoundedCornerShape(18.dp)).padding(start = 12.dp),
+        Modifier.background(c.softButton, RoundedCornerShape(18.dp)).border(0.5.dp, c.stroke, RoundedCornerShape(18.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(MossIcon.File.vector, null, tint = c.secondary, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.widthIn(max = 200.dp).semantics(mergeDescendants = true) {}) {
-            Text(file.name, style = MossType.line, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            Text(com.waifucave.moss.phone.model.byteCount(file.size), style = MossType.caption, color = c.secondary)
+        // The name opens the file. The trailing cross has its own separate touch target.
+        Row(modifier.heightIn(min = 44.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(MossIcon.File.vector, null, tint = c.secondary, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.widthIn(max = 200.dp).semantics(mergeDescendants = true) {}) {
+                Text(file.name, style = MossType.line, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(com.waifucave.moss.phone.model.byteCount(file.size), style = MossType.caption, color = c.secondary)
+            }
         }
         Box(
             Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onRemove)

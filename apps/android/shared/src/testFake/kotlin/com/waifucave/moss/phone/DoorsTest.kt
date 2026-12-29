@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -321,7 +322,11 @@ class SharingTest {
         waitFor("composer-input")
         compose.runOnIdle { Doors.handed = Handed("", listOf(other("sized/walk.mp4"))) }
         waitFor("staged-preview-walk.mp4")
-        compose.onNodeWithTag("staged-preview-walk.mp4", useUnmergedTree = true).performClick()
+        compose.onNodeWithTag("staged-preview-walk.mp4", useUnmergedTree = true).assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertTrue("A preview tap must not remove the file",
+            compose.onAllNodesWithTag("staged-preview-walk.mp4", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithTag("zoom", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         waitFor("zoom")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         waitForNo("zoom")
