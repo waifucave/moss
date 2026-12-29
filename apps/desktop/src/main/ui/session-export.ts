@@ -96,7 +96,11 @@ export async function writeWhole(path: string, body: string | Buffer): Promise<v
     try {
       // In pieces: on Windows one write of a large file's whole contents waits for the disk.
       const bytes = typeof body === "string" ? Buffer.from(body) : body;
-      for (let at = 0; at < bytes.length;) at += (await file.write(bytes, at, Math.min(8 * 1024 * 1024, bytes.length - at), at)).bytesWritten;
+      for (let at = 0; at < bytes.length;) {
+        const { bytesWritten } = await file.write(bytes, at, Math.min(8 * 1024 * 1024, bytes.length - at), at);
+        if (bytesWritten === 0) throw new Error(`nothing more was written after ${at} of ${bytes.length} bytes`);
+        at += bytesWritten;
+      }
       await file.sync();
     } finally { await file.close(); }
     await rename(beside, path);
