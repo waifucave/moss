@@ -1381,7 +1381,7 @@ public actor FakeEngineClient: EngineClient {
     private var privateChats: [String] = []
     private var schedules: [String: CodeSchedulePage] = [:]
     public func codeSchedules() async throws -> CodeSchedules {
-        guard scenario == .work else { throw SessionPanelUnavailable() }
+        guard scenario == .work || ProcessInfo.processInfo.arguments.contains("-everyPlace") else { throw SessionPanelUnavailable() }
         return CodeSchedules(routines: schedules.values.map(\.routine))
     }
     public func codeSchedule(_ row: CodeSchedule) async throws -> CodeSchedulePage {
