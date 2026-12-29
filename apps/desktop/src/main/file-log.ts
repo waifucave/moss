@@ -209,7 +209,7 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [new RegExp(`^sealed: press on ${CARD} \\S{1,40} in (?:${SURF}): fresh report (uncovered|none in time|covered) after (\\d{1,9}) ms$`), "sealed: a press: fresh report $1 after $2 ms"],
   [/^sealed: press on \S+ \S+ in .*/, "sealed: a press: (the page's word not kept)"],
   [/^sealed: a press over .* reached no sealed page; it says press again$/, "sealed: a press reached no sealed page; it says press again"],
-  [/^sealed: \S+ \S+ in .* said nothing visible (\d{1,9}) ms after it loaded: its frame (was hidden and shown again so its page reads itself again|wasn't found in its embedder)$/, "sealed: a card said nothing visible $1 ms after it loaded: its frame $2"],
+  [/^sealed: \S+ \S+ in .* said nothing visible (\d{1,9}) ms after it loaded: its frame (was hidden and shown again so its page reads itself again|was left alone, its page reads itself|wasn't found in its embedder)$/, "sealed: a card said nothing visible $1 ms after it loaded: its frame $2"],
   [new RegExp(`^card: ${CARD} (frames asked|a button visible) in (${SURF}) (\\d{1,9}) ms after it arrived$`), "card: $1 in $2 $3 ms after it arrived"],
   [new RegExp(`^card: ${CARD} first ask in (${SURF}) (before it arrived|\\d{1,9} ms after it arrived) \\(([a-z ]{1,16})\\)$`), "card: first ask in $1 $2 ($3)"],
   [new RegExp(`^card: ${CARD} asks in (${SURF}) before the first made: (\\d{1,9}) not yet, (\\d{1,9}) refused$`), "card: asks in $1 before the first made: $2 not yet, $3 refused"],

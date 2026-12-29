@@ -329,6 +329,7 @@ const REDUCED: [string, string][] = [
   [`sealed: press on ${CARD} own in the main window: ${SECRET}`, "sealed: a press: (the page's word not kept)"],
   [`sealed: a press over ${CARD} own in the main window reached no sealed page; it says press again`, "sealed: a press reached no sealed page; it says press again"],
   [`sealed: ${CARD} own in window 3 said nothing visible 900 ms after it loaded: its frame wasn't found in its embedder`, "sealed: a card said nothing visible 900 ms after it loaded: its frame wasn't found in its embedder"],
+  [`sealed: ${CARD} own in window 3 said nothing visible 900 ms after it loaded: its frame was left alone, its page reads itself`, "sealed: a card said nothing visible 900 ms after it loaded: its frame was left alone, its page reads itself"],
   [`card: ${CARD} frames asked in the main window 120 ms after it arrived`, "card: frames asked in the main window 120 ms after it arrived"],
   [`card: ${CARD} first ask in moss/pill#main before it arrived (made)`, "card: first ask in moss/pill#main before it arrived (made)"],
   [`card: ${CARD} asks in window 3 before the first made: 2 not yet, 1 refused`, "card: asks in window 3 before the first made: 2 not yet, 1 refused"],

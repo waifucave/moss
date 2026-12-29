@@ -1,5 +1,5 @@
 // What the app does for a card's button page that has not said it shows by a mark after its load (index.ts `watchSealedDraw`): its frame is hidden for a
-// moment and shown again, so a page Chromium left with a stale view of its frame reads itself again. The steps and the two scripts; index.ts gives the frames.
+// moment and shown again, so a page Chromium left with a stale view of its frame reads itself again; a page that answers is left alone. The steps and the two scripts; index.ts gives the frames.
 
 /** How long the frame stays hidden: two of the embedder's frames were not enough on a runner. */
 export const REDRAW_HIDDEN_MS = 200;
@@ -21,6 +21,12 @@ export type Redrawn = "settled" | "reads itself" | "hidden" | "not found";
 
 export async function redraw(p: RedrawPage): Promise<Redrawn> {
   if (p.settled()) return "settled";
+  // A page that has read a part of its button draws and knows its frame: it is slow, or its card is still coming in, and hiding it would take its buttons
+  // away just as they come. It is asked first; only one that doesn't answer, or reads nothing showing, is hidden.
+  if (p.hasRoom()) {
+    if (await p.lookAgain()) return "reads itself";
+    if (p.settled()) return "settled";
+  }
   return (await p.hide()) ? "hidden" : "not found";
 }
 

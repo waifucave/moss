@@ -140,7 +140,7 @@ import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFr
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
-import { hasRoom, hideScript, redraw } from "./sealed-redraw";
+import { hasRoom, hideScript, LOOK_AGAIN_MS, lookAgainScript, redraw } from "./sealed-redraw";
 import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, MAIN_WINDOW_MIN, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowButtons, windowColours, windowsHasAcrylic } from "./window";
 
 // First of all, before any window or daemon connection: a debugging switch on the signed app would drive its renderer
@@ -4577,11 +4577,11 @@ async function redrawSealed(processId: number, routingId: number, url: string, t
   const did = await redraw({
     settled,
     hasRoom: () => sealedHasRoom.has(token),
-    lookAgain: async () => false,
+    lookAgain: () => within(f.executeJavaScript(lookAgainScript(), false), LOOK_AGAIN_MS + 100),
     hide: async () => !f.detached && f.parent !== null && !f.parent.detached && within(f.parent.executeJavaScript(hideScript(url), false), 500),
   });
   if (did === "settled") return;
-  log(`sealed: ${cardId} ${sealed.elementOf(token) ?? "?"} in ${surfaceName(win.id)} said nothing visible ${at} ms after it loaded: its frame ${did === "hidden" ? "was hidden and shown again so its page reads itself again" : "wasn't found in its embedder"}`);
+  log(`sealed: ${cardId} ${sealed.elementOf(token) ?? "?"} in ${surfaceName(win.id)} said nothing visible ${at} ms after it loaded: its frame ${did === "hidden" ? "was hidden and shown again so its page reads itself again" : did === "reads itself" ? "was left alone, its page reads itself" : "wasn't found in its embedder"}`);
 }
 
 /** The screen add-on (macOS), for the camera housing; undefined where there is none. */
