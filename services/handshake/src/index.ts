@@ -17,7 +17,7 @@
 import { bearerToken } from "../../shared/account-token";
 import { b64u, fromB64u, sha256 } from "../../shared/encoding";
 import { errorResponse, json, readBodyCapped, TooLarge } from "../../shared/http";
-import { verifyAccountTokenFrom, verifyEraseTokenFrom } from "../../shared/jwks";
+import { checkAccountTokenFrom, checkEraseTokenFrom, KEYS_RETRY_SECONDS, KEYS_UNAVAILABLE } from "../../shared/jwks";
 import { addressKey, originsFrom, preflight, withCors } from "../../shared/web";
 import {
   admitStatement,
@@ -407,9 +407,13 @@ function accountOp(method: string, rest: string[], body: Record<string, unknown>
   return refuse(404, "not_found");
 }
 
+/** The account service's keys can't be had now: the token may be good, so the device asks again and keeps its sign-in. */
+const keysUnavailable = (): Response => errorResponse(503, "auth_unavailable", {}, { "retry-after": String(KEYS_RETRY_SECONDS) });
+
 async function accountCall(request: Request, env: Env, rest: string[]): Promise<Response> {
   const token = bearerToken(request);
-  const identity = token ? await verifyAccountTokenFrom(token, env, env.HANDSHAKE_AUDIENCE) : null;
+  const identity = token ? await checkAccountTokenFrom(token, env, env.HANDSHAKE_AUDIENCE) : null;
+  if (identity === KEYS_UNAVAILABLE) return keysUnavailable();
   if (!identity) return errorResponse(401, "unauthorized");
   if (!(await env.API_RATE.limit({ key: `account:${identity.account}|${identity.device}` })).success) rateLimited();
   const { op, args } = accountOp(request.method, rest, await readJson(request));
@@ -421,7 +425,8 @@ async function accountCall(request: Request, env: Env, rest: string[]): Promise<
  *  alone: a device's own token is refused here, and an erase token on every other call. */
 async function eraseAccount(request: Request, env: Env): Promise<Response> {
   const token = bearerToken(request);
-  const identity = token ? await verifyEraseTokenFrom(token, env, env.HANDSHAKE_AUDIENCE) : null;
+  const identity = token ? await checkEraseTokenFrom(token, env, env.HANDSHAKE_AUDIENCE) : null;
+  if (identity === KEYS_UNAVAILABLE) return keysUnavailable();
   if (!identity) return errorResponse(401, "unauthorized");
   return reply(await stubFor(env, "account", identity.account).eraseAccount());
 }
