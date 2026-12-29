@@ -10,6 +10,7 @@ import { EditPlace, type EditProps } from "../../../vendor/craft/edit";
 import { FileView, onlyLooks, shortWhy, type ViewProps } from "../../../vendor/craft/view";
 import { CreativeToolbar, LibraryToolbar } from "./toolbar";
 import { KeptOffer } from "../../office/client/kept-offer";
+import { inWords } from "../../office/client/said";
 import { PanelController, type PanelView } from "./controller";
 import { editorFor, type EditorLike } from "./editor";
 import { LibraryController, type LibraryView } from "./library";
@@ -70,7 +71,7 @@ export function CreativePanel({ tab, privateChat, closing, aside, save, app, doc
       {!started ? <DownloadCard app={app} view={view} ctl={ctl} /> : null}
       {view.sheet !== undefined ? (
         <div className="creative__sheet" role="dialog" aria-label={editorText("moss.kit.editor.saveAs")} data-creative-sheet="">
-          <p>{view.sheet.text}</p>
+          <p>{inWords(view.sheet.text)}</p>
           <button type="button" className="creative__primary" onClick={() => ctl.answerSheet(true)}>{editorText("moss.kit.editor.continue")}</button>
           <button type="button" className="creative__quiet" onClick={() => ctl.answerSheet(false)}>{editorText("moss.kit.editor.cancel")}</button>
         </div>
@@ -189,7 +190,7 @@ function OpenIn({ app, path, mediaType, wayIn }: { app: CreativeApp | undefined;
     <section className="creative__preview" data-creative-preview={app.id} {...(wayIn === true ? { "data-creative-open": "" } : {})}>
       <p className="creative__name">{baseName(props.path)}</p>
       <button type="button" className="creative__primary" onClick={press}>{editorText("moss.kit.editor.openIn", { app: app.title })}</button>
-      {said !== undefined ? <p className={`creative__line${said.error === true ? " creative__line--error" : ""}`} role="status">{said.text}</p> : null}
+      {said !== undefined ? <p className={`creative__line${said.error === true ? " creative__line--error" : ""}`} role="status">{inWords(said.text)}</p> : null}
     </section>
   );
 }
@@ -264,8 +265,8 @@ export function LibraryPanel({ session, editor }: { session?: string; editor?: L
       <div className="creative__work" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
         {started ? <LibraryToolbar view={view} ctl={ctl} canvas={ed.canvas} appearance={appearanceOf(tokens)} /> : null}
         {view.made !== undefined ? (
-          <div className="creative__ask" role="dialog" aria-label={view.made.text} data-library-made="">
-            <p role="status">{view.made.text}</p>
+          <div className="creative__ask" role="dialog" aria-label={inWords(view.made.text)} data-library-made="">
+            <p role="status">{inWords(view.made.text)}</p>
             <button type="button" className="creative__ask-main" disabled={view.busy !== undefined} onClick={() => void ctl.saveMade()}>{view.made.many ? editorText("moss.kit.editor.saveMany") : editorText("moss.kit.editor.saveOne")}</button>
             <button type="button" disabled={view.busy !== undefined} onClick={() => ctl.dropMade()}>{editorText("moss.kit.editor.noSave")}</button>
           </div>
@@ -276,7 +277,7 @@ export function LibraryPanel({ session, editor }: { session?: string; editor?: L
           </div>
         ) : null}
         <div ref={stage} className="creative__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
-          {view.editor === "ready" && !view.shown ? <div className="creative__cover" data-library-restoring="">{view.busy ?? editorText("moss.kit.editor.openingLibrary")}</div> : null}
+          {view.editor === "ready" && !view.shown ? <div className="creative__cover" data-library-restoring="">{view.busy !== undefined ? inWords(view.busy) : editorText("moss.kit.editor.openingLibrary")}</div> : null}
         </div>
       </div>
     </div>
@@ -306,7 +307,7 @@ export function LibraryOpen({ props }: { props: { path: string; extension?: stri
     <section className="creative__preview" data-creative-preview={LIBRARY.id} data-creative-open="">
       <p className="creative__name">{baseName(props.path)}</p>
       <button type="button" className="creative__primary" onClick={press}>{editorText("moss.kit.editor.openIn", { app: LIBRARY.title })}</button>
-      {said !== undefined ? <p className={`creative__line${said.error === true ? " creative__line--error" : ""}`} role="status">{said.text}</p> : null}
+      {said !== undefined ? <p className={`creative__line${said.error === true ? " creative__line--error" : ""}`} role="status">{inWords(said.text)}</p> : null}
     </section>
   );
 }

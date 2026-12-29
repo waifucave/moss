@@ -11,6 +11,7 @@ import { FileView, onlyLooks, shortWhy, type ViewProps } from "../../../vendor/c
 import { appearanceOf, editorTheme, type Appearance } from "./craft-theme";
 import { QuietBar, stepNames } from "./quiet-bar";
 import { KeptOffer } from "./kept-offer";
+import { inWords, saidParts } from "./said";
 
 type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string; tab?: string; privateChat?: boolean; closing?: boolean } };
 
@@ -156,12 +157,12 @@ function Notes({ app, view, ctl, about }: { app: OfficeApp; view: PanelView; ctl
     <>
       {about ? <p className="office__note" data-office-about="">{creditOf(app)}{editorText("moss.kit.editor.licence")}</p> : null}
       {view.busy !== undefined || view.note !== undefined ? (
-        <p className={`office__note${view.note?.error === true ? " office__note--error" : ""}`} role="status" data-office-note="">{view.busy ?? view.note?.text}</p>
+        <p className={`office__note${view.note?.error === true ? " office__note--error" : ""}`} role="status" data-office-note="">{inWords(view.busy ?? view.note?.text ?? "")}</p>
       ) : null}
       {view.busy === undefined && view.note?.saveAs === true ? (
         <button type="button" className="office__primary" disabled={!ready} onClick={() => void ctl.saveAs()} data-office-saveas-offer="">{editorText("moss.kit.editor.saveAs")}</button>
       ) : null}
-      {view.busy === undefined && view.note?.missing !== undefined ? <p className="office__note office__note--detail" data-office-missing="">{editorText("moss.kit.editor.missing", { name: view.note.missing })}</p> : null}
+      {view.busy === undefined && view.note?.missing !== undefined ? <p className="office__note office__note--detail" data-office-missing="">{editorText("moss.kit.editor.missing", { name: saidParts(view.note.missing) })}</p> : null}
     </>
   );
 }
@@ -225,7 +226,7 @@ export function OfficePreview({ props }: { props: { path: string; mediaType?: st
     <section className="office__preview" data-office-preview={app.id}>
       <p className="office__name">{baseName(props.path)}</p>
       <button type="button" className="office__primary" onClick={press}>{editorText("moss.kit.editor.openIn", { app: app.title })}</button>
-      {said !== undefined ? <p className={`office__line${said.error === true ? " office__line--error" : ""}`} role="status">{said.text}</p> : null}
+      {said !== undefined ? <p className={`office__line${said.error === true ? " office__line--error" : ""}`} role="status">{inWords(said.text)}</p> : null}
     </section>
   );
 }

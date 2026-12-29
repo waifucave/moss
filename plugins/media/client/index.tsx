@@ -12,6 +12,7 @@ import type { EditorLike } from "./editor";
 import { editorFor } from "./editors";
 import { QuietBar } from "./quiet-bar";
 import { KeptOffer } from "../../office/client/kept-offer";
+import { inWords } from "../../office/client/said";
 
 type PanelProps = { props?: { tab?: string; privateChat?: boolean; closing?: boolean; app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string } };
 
@@ -68,7 +69,7 @@ export function MediaPanel({ aside, tab, privateChat, closing, app, documentId, 
       ) : null}
       {view.sheet !== undefined ? (
         <div className="media__sheet" role="dialog" aria-label={editorText("moss.kit.editor.open")} data-media-sheet="">
-          <p>{view.sheet.text}</p>
+          <p>{inWords(view.sheet.text)}</p>
           <button type="button" className="media__primary" onClick={() => ctl.answerSheet(true)}>{editorText("moss.kit.editor.continue")}</button>
           <button type="button" className="media__quiet" onClick={() => ctl.answerSheet(false)}>{editorText("moss.kit.editor.cancel")}</button>
         </div>
@@ -76,7 +77,7 @@ export function MediaPanel({ aside, tab, privateChat, closing, app, documentId, 
       {view.missing.length > 0 ? (
         <ul className="media__missing" data-media-missing="" aria-label={editorText("moss.kit.editor.notFound")}>
           {view.missing.map((m) => (
-            <li key={`${m.recorded}`} data-media-missing-item={m.name}>{m.name}: {m.why}.{app.relinks ? editorText("moss.kit.editor.useImport") : ""}</li>
+            <li key={`${m.recorded}`} data-media-missing-item={m.name}>{m.name}: {inWords(m.why).replace(/(?<![。.])$/, ".")}{app.relinks ? editorText("moss.kit.editor.useImport") : ""}</li>
           ))}
         </ul>
       ) : null}
@@ -108,7 +109,7 @@ function QuietStrip({ app, view, ctl, editor, appearance }: { app: MediaApp; vie
       {about || says !== undefined ? (
         <div key={says ?? "about"} className="media__word" data-passing={(!about && view.busy === undefined && view.note?.error !== true) || undefined}>
           {about ? <p className="media__note" data-media-about="">{creditOf(app)}</p> : null}
-          {says !== undefined ? <p className={`media__note${view.note?.error === true ? " media__note--error" : ""}`} role="status" data-media-note="">{says}</p> : null}
+          {says !== undefined ? <p className={`media__note${view.note?.error === true ? " media__note--error" : ""}`} role="status" data-media-note="">{inWords(says)}</p> : null}
         </div>
       ) : undefined}
     </QuietBar>
@@ -213,7 +214,7 @@ export function MediaOpen({ props }: { props: { path: string; extension?: string
       <p className="media__name">{baseName(props.path)}</p>
       <button type="button" className="media__primary" onClick={press}>{editorText("moss.kit.editor.openIn", { app: app.title })}</button>
       {kind === "media" ? <p className="media__line">{editorText("moss.kit.editor.importInto")}</p> : null}
-      {said !== undefined ? <p className={`media__line${said.error === true ? " media__line--error" : ""}`} role="status">{said.text}</p> : null}
+      {said !== undefined ? <p className={`media__line${said.error === true ? " media__line--error" : ""}`} role="status">{inWords(said.text)}</p> : null}
     </section>
   );
 }
