@@ -661,7 +661,7 @@
     "moss.bots.dynamic.sections": "Sections",
     "moss.bots.dynamic.visualsOn": "Visual answers are on.",
     "moss.bots.dynamic.visualsOff": "Visual answers are off.",
-    "moss.bots.dynamic.ownRoutines": "{name} sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made on its own time, not while you talked, wait.",
+    "moss.bots.dynamic.ownRoutines": "{name} sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made with no message from you wait.",
     "moss.bots.dynamic.ownRoutinesOn": "{name} sets routines by itself.",
     "moss.bots.dynamic.ownRoutinesOff": "{name} sets a routine only when you ask. Those it made on its own time wait.",
     "moss.bots.dynamic.savedInstructions": "Instructions saved.",

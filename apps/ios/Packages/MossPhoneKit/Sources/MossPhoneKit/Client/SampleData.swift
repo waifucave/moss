@@ -976,7 +976,7 @@ public enum SampleData {
                         belongs: .bot("alpha"), change: .yes, asOf: studioAt),
                     SettingsEntry(
                         id: "bot:alpha.ownWork", section: "bot:alpha", title: "Alpha: sets routines by itself",
-                        help: "It sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made on its own time, not while you talked, wait.",
+                        help: "It sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made with no message from you wait.",
                         apps: ["moss"], kind: "toggle", value: .bool(true),
                         belongs: .bot("alpha"), change: .yes, asOf: studioAt),
                     SettingsEntry(
