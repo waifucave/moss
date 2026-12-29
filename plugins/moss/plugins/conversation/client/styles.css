@@ -563,9 +563,10 @@
 }
 
 .cl-conv-reply__download {
-  position: absolute;
-  inset-block-start: 8px;
-  inset-inline-end: 8px;
+  grid-area: 1 / 1;
+  place-self: start end;
+  margin: 8px;
+  z-index: 1;
   display: grid;
   place-items: center;
   width: 30px;
@@ -577,8 +578,7 @@
 }
 
 .cl-conv-reply__picture {
-  position: relative;
-  display: block;
+  display: grid;
   padding: 0;
   border: 0;
   background: none;
@@ -586,6 +586,7 @@
 }
 
 .cl-conv-reply__img {
+  grid-area: 1 / 1;
   display: block;
   max-width: 320px;
   max-height: 240px;
