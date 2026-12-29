@@ -898,15 +898,20 @@ final class ViewModelTests: XCTestCase {
     /// A photo held upright is stored lying, with a tag. Written again, its pixels stand upright and it has no tag to need.
     func testATurnedPhotoThatIsWrittenAgainStandsUpright() throws {
         let format = UIGraphicsImageRendererFormat.default(); format.scale = 1
-        let lying = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20), format: format).image { ctx in
-            UIColor.gray.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 40, height: 20))
+        // Grainy: a flat one this small weighs no less when it is written again.
+        let lying = UIGraphicsImageRenderer(size: CGSize(width: 80, height: 40), format: format).image { ctx in
+            for y in 0..<40 {
+                for x in 0..<80 {
+                    UIColor(white: CGFloat((x * 37 + y * 91 + x * y * 13) % 101) / 100, alpha: 1).setFill(); ctx.fill(CGRect(x: x, y: y, width: 1, height: 1))
+                }
+            }
         }
         let photo = try XCTUnwrap(UIImage(cgImage: try XCTUnwrap(lying.cgImage), scale: 1, orientation: .right).jpegData(compressionQuality: 1))
         let ready = try PicturePrep.prepare(photo, maxBytes: photo.count - 1)
         let source = try XCTUnwrap(CGImageSourceCreateWithData(ready.data as CFData, nil))
         let said = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
-        XCTAssertEqual(said[kCGImagePropertyPixelWidth] as? Int, 20)
-        XCTAssertEqual(said[kCGImagePropertyPixelHeight] as? Int, 40)
+        XCTAssertEqual(said[kCGImagePropertyPixelWidth] as? Int, 40)
+        XCTAssertEqual(said[kCGImagePropertyPixelHeight] as? Int, 80)
         XCTAssertEqual(said[kCGImagePropertyOrientation] as? Int ?? 1, 1)
     }
 
