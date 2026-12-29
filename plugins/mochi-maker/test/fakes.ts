@@ -199,15 +199,16 @@ export function startHost(o?: FakeFiles | { editorFolder: string }, files2?: Fak
 
 /** The panel's channel to the real host half's `ui` table, over the plugin channel's shape (`serveChannel` answers each request
  *  by name, with the bytes beside it). `limit` is the message size the panel's end allows (a test of the picture fallback). */
-export function channelFor(hub: Hub, limit = Infinity): { channel: PanelChannel; requests: { method: string; size: number }[] } {
+export function channelFor(hub: Hub, limit = Infinity): { channel: PanelChannel; requests: { method: string; size: number; path?: string }[] } {
   const listeners = (hub as Hub & { listeners: Set<(data: unknown, call?: CallOf) => void> }).listeners;
-  const requests: { method: string; size: number }[] = [];
+  const requests: { method: string; size: number; path?: string }[] = [];
   let handler: ((msg: unknown, bytes: Uint8Array | undefined, reply: never) => void | Promise<void>) | undefined;
   serveChannel(host.ui as Record<string, (a: unknown, bytes?: Uint8Array) => unknown>)({ on: (h) => { handler = h as typeof handler; return () => {}; } });
   const like: ChannelLike = {
     request: (msg, bytes) => new Promise((resolve, reject) => {
       const m = msg as { method: string; args?: unknown };
-      requests.push({ method: m.method, size: JSON.stringify(m.args ?? null).length + (bytes?.length ?? 0) });
+      const path = (m.args as { path?: string } | undefined)?.path;
+      requests.push({ method: m.method, size: JSON.stringify(m.args ?? null).length + (bytes?.length ?? 0), ...(path === undefined ? {} : { path }) });
       const reply = Object.assign(async (r: unknown) => resolve({ msg: r }), { fail: async (t: string) => reject(new Error(t)) });
       void handler?.(msg, bytes, reply as never);
     }),
