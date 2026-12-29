@@ -1866,7 +1866,7 @@ sessions/atomic-file.ts | readFileSync | 4 | NOT YET JUDGED (LS)
 sessions/atomic-file.ts | readdirSync | 2 | kept sync: what a cut save left beside settings.json or the trust list, once per save and start
 sessions/atomic-file.ts | readlinkSync | 1 | kept sync: where the person linked settings.json or the trust list, once per save
 sessions/atomic-file.ts | realpathSync | 1 | kept sync: where the person linked settings.json or the trust list, once per save
-sessions/atomic-file.ts | rmSync | 6 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | rmSync | 8 | NOT YET JUDGED (LS)
 sessions/atomic-file.ts | statSync | 2 | kept sync: the mode of settings.json or the trust list, once per save
 sessions/atomic-file.ts | unlinkSync | 1 | NOT YET JUDGED (LS)
 sessions/atomic-file.ts | writeSync | 4 | NOT YET JUDGED (LS)

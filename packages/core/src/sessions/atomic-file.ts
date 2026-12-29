@@ -118,18 +118,24 @@ function finishFrom(note: string): void {
   try { overwrite(fd, after); } finally { closeSync(fd); }
 }
 
-/** Finishes the saves into a file itself that a stop or a power cut left part way, from the notes in `folder`. */
+/** Finishes the saves into a file itself that a stop or a power cut left part way, from the notes in `folder`. A note is judged by what
+ *  it says and the file it names, however old it is and whoever has its program's number now: finishing one that another program is
+ *  still saving writes the same text that program writes. */
 export function finishCutSaves(folder: string): void {
   let names: string[];
   try { names = readdirSync(folder); } catch { return; }
   for (const n of names) {
-    const made = /\.next-(\d+)-[0-9a-f]{8}$/.exec(n);
+    const made = /\.next-(\d+)-[0-9a-f]{8}(\.part)?$/.exec(n);
     if (made === null) continue;
     const note = join(folder, n);
     try {
-      if (stillSaving(Number(made[1]), note)) continue;
-      finishFrom(note);
-      rmSync(note, { force: true });
+      // (A note still being written says nothing yet, and its file hasn't been touched: it goes once nobody is writing it.)
+      if (made[2] !== undefined) {
+        if (!stillSaving(Number(made[1]), note)) rmSync(note, { force: true });
+      } else {
+        finishFrom(note);
+        rmSync(note, { force: true });
+      }
     } catch (err) {
       console.error(`a save that was cut couldn't be finished yet (${(err as NodeJS.ErrnoException).code ?? "error"}): ${note} is kept`);
     }
@@ -144,18 +150,24 @@ function writeOver(target: string, data: Buffer, notes: string): void {
   const bytes = Buffer.from(JSON.stringify(kept), "utf8");
   mkdirSync(notes, { recursive: true, mode: 0o700 });
   const note = join(notes, `${basename(target)}.next-${process.pid}-${randomBytes(4).toString("hex")}`);
+  const part = `${note}.part`;
   const drop = (): void => {
-    try { rmSync(note, { force: true }); } catch { /* found and dropped at the next start: the file is whole */ }
+    try {
+      rmSync(part, { force: true });
+      rmSync(note, { force: true });
+    } catch { /* found and dropped at the next start: the file is whole */ }
   };
   let fd: number;
   try {
-    const noted = openSync(note, "wx", 0o600);
+    // Written whole before it has a note's name, so what is read as a note is never one half written.
+    const noted = openSync(part, "wx", 0o600);
     try {
       writeAll(bytes.length, (at) => writeSync(noted, bytes, at, bytes.length - at));
       syncFile(noted);
     } finally {
       closeSync(noted);
     }
+    renameOverSync(part, note);
     try { syncDir(notes); } catch { /* a drive that can't flush a folder: the note is written all the same */ }
     fd = openSync(target, "r+");
   } catch (err) {

@@ -2,7 +2,7 @@
 // accounts can read than the one it was in, with nothing left behind by a save that was cut, and a save that landed is not called failed.
 import { expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { saveAnswerInProject } from "../src/agent/saved-answers";
@@ -275,4 +275,21 @@ test.skipIf(process.platform === "win32")("\"Allow in this project\" saves into 
   if (process.getuid?.() === 0) return;
   chmodSync(p.path, 0o400);
   expect(() => saveAnswerInProject({ root: p.at, mossHome: at, trusted: true, engine: true }, "Bash(git:*)")).toThrow("read-only");
+});
+
+/** The notes as another program's that is running now would have left them: what a number given out again looks like. */
+function ofARunningProgram(at: string): void {
+  for (const folder of [at, join(at, "run", "cut-saves")]) {
+    for (const n of existsSync(folder) ? readdirSync(folder) : []) {
+      if (n.includes(".next-")) renameSync(join(folder, n), join(folder, n.replace(`.next-${process.pid}-`, `.next-${process.ppid}-`)));
+    }
+  }
+}
+
+test("a note is judged by what it says, whatever its age and whoever has its program's number now", () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  ofARunningProgram(at);
+  bootstrapMossDir(at);
+  expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more"], []]);
 });
