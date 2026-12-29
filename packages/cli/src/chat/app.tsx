@@ -143,7 +143,7 @@ export function ChatApp({ door, style, leave, now = Date.now }: { door: Door; st
     <Static items={printed}>{draw}</Static>
     {choosing ? <Box flexDirection="column" marginTop={1}>
       <Text bold={style}>{t("cli.chat.who")}</Text>
-      {door.bots.map((b, i) => <Text key={b.id} wrap="truncate-end">{`${i === at ? ">" : " "} ${i + 1}  ${plain(b.name)}`}</Text>)}
+      {door.bots.map((b, i) => <Text key={b.id} wrap="truncate-end">{`${i === at ? ">" : " "} ${i + 1}  ${plain(b.name)}`}<Text dimColor={style}>{`  ${b.id}`}</Text></Text>)}
       <Text dimColor={style}>{t("cli.chat.arrows")}</Text>
     </Box> : <>
       {chat.live !== "" && <Box flexDirection="column" marginTop={1}><Text bold={style}>{t("cli.chat.speaker", { name: plain(bot.name) })}</Text><Text>{lastRows(plain(chat.live), columns, Math.max(4, rows - 12))}</Text></Box>}

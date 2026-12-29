@@ -45,7 +45,7 @@
     "cli.delete.session": "the session {id}",
     "cli.delete.sessionGoes": "its messages, the files staged for it or sent to it, its outputs, its side chats, the side threads and agents it started, its runtime state and logs",
     "cli.delete.sessionStays": "files it wrote in your folders, and what an agent of another maker keeps in its own files; a bot's conversation starts again, empty",
-    "cli.delete.bot": "the bot {id}",
+    "cli.delete.bot": "the bot {bot}",
     "cli.delete.botGoes": "its instructions and settings, its conversation and side threads, its memory, scratch files, agents' transcripts, routines, your changes to it, and the rules you saved for it",
     "cli.delete.botStays": "files it wrote in your folders, other bots, and what an agent of another maker keeps in its own files",
     "cli.delete.terminal": "run this in your own terminal: it asks you to type {word}",
@@ -648,6 +648,21 @@
     "cli.mcp.whyReadOnly": "default: read-only",
     "cli.mcp.whyDefault": "default: not read-only (code sessions follow their approval policy)",
     "cli.mcp.alsoReadOnly": ", read-only",
-    "cli.mcp.codeOnly": " (code sessions only)"
+    "cli.mcp.codeOnly": " (code sessions only)",
+    "cli.failure.unreadable": "This command can't read MOSS's answer, though both are version {version}",
+    "cli.failure.otherVersion": "This command can't read MOSS's answer: MOSS is another version ({engine}) than this command ({own}). Restart MOSS, or update it, then try again",
+    "cli.failure.unknownVersion": "not known",
+    "cli.task.tooLong": "the text is too long: a task takes {most} characters at most, and this one has {count}. Put it in a file and name the file",
+    "cli.mcp.hidden": "Values that may be keys are hidden: {shown} stands for one.",
+    "cli.claude.marketNoneYet": "no marketplace is added yet (moss plugin claude marketplace add <source>)",
+    "cli.claude.marketNoneNamed": "no marketplace is named \"{name}\": none is added yet (moss plugin claude marketplace add <source>)",
+    "cli.delete.named": "{name} ({id})",
+    "cli.delete.namedArchived": "{name} ({id}, archived)",
+    "cli.delete.notMeant": "Not meant: {bots}.",
+    "cli.delete.sameName": "{count} bots are named {name}: give the id of the one you mean ({ids})",
+    "cli.delete.idArchived": "{id}, archived",
+    "cli.delete.noBot": "there is no bot {name} to delete (a bot a plugin brings goes with its plugin)",
+    "cli.delete.botsHere": ". The bots here: {bots}",
+    "cli.delete.noSession": "there is no session {id}"
   }
 }

@@ -107,6 +107,12 @@ export function pickBot(bots: readonly BotRow[], wanted: string): BotRow {
   throw new TaskError(`${say("cli.task.noBot", { name: wanted })}${known ? say("cli.task.botsHere", { names: known }) : ""}`, "unknown_bot");
 }
 
+/** What a message or a prompt may hold (`UserMessageInput.text`, `agent.start`'s `prompt`): the engine refuses a longer one without saying why. */
+export const TASK_TEXT_MAX = 1_000_000;
+function fits(text: string): void {
+  if (text.length > TASK_TEXT_MAX) throw new TaskError(say("cli.task.tooLong", { most: TASK_TEXT_MAX.toLocaleString("en-US"), count: text.length.toLocaleString("en-US") }), "too_long");
+}
+
 export interface StartBotTask {
   bot: string;
   text: string;
@@ -116,6 +122,7 @@ export interface StartBotTask {
 
 export async function startBotTask(deps: TaskDeps, a: StartBotTask): Promise<{ task: string; kind: "bot"; session: string; seq: number; bot: { id: string; name: string } }> {
   if (a.text.trim() === "") throw new TaskError(say("cli.task.empty"), "empty");
+  fits(a.text);
   const listed = (await deps.call("bot.list", {})) as { bots?: BotRow[] };
   const bot = pickBot(listed.bots ?? [], a.bot);
   const files = (a.files ?? []).map((path, i) => ({ n: i + 1, path }));
@@ -186,6 +193,7 @@ export interface StartedAgentTask {
 
 export async function startAgentTask(deps: TaskDeps, a: StartAgentTask): Promise<StartedAgentTask> {
   if (a.prompt.trim() === "") throw new TaskError(say("cli.task.empty"), "empty");
+  fits(a.prompt);
   if (a.level !== undefined && !isTaskLevel(a.level)) throw unknownLevel(a.level);
   let computer = a.computer ?? (a.env ?? process.env)["MOSS_COMPUTER"];
   // A folder that names its environment (`home/<Name>/…`) says where; anything else runs on this computer when it is the only one.
@@ -230,6 +238,7 @@ export async function startAgentTask(deps: TaskDeps, a: StartAgentTask): Promise
 export async function editTask(deps: TaskDeps, task: string, text: string, level?: string) {
   const { kind, session } = parseTaskId(task);
   if (!text.trim() && level === undefined) throw new TaskError(say("cli.task.editEmpty"), "empty");
+  fits(text);
   let applies: "now" | "at-turn-end" | undefined;
   if (level !== undefined) {
     if (!isTaskLevel(level)) throw unknownLevel(level);

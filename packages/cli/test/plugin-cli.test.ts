@@ -157,6 +157,16 @@ describe("no-daemon path (the adapter directly)", () => {
   });
 });
 
+test("remove and update with no marketplace added say so, with and without an engine", async () => {
+  const mossHome = mkdtempSync(join(tmpdir(), "moss-plugin-cli-none-"));
+  const raw = async () => { throw new Error("ENOENT: no such file or directory, mkdir '/x/plugins/known_marketplaces.json.lock' (code -32603)"); };
+  const door = { pluginMarketplaceRemove: raw, pluginMarketplaceUpdate: raw, pluginMarketplaceList: async () => ({ ok: true, marketplaces: [] }) } as unknown as PluginDoor;
+  for (const d of [{ cwd: mossHome, mossHome }, { cwd: mossHome, mossHome, door }]) {
+    expect(await runPluginMarketplaceRemoveRoute(d, "m")).toEqual({ ok: false, message: 'no marketplace is named "m": none is added yet (moss plugin claude marketplace add <source>)' });
+    expect(await runPluginMarketplaceUpdateRoute(d)).toEqual({ ok: false, message: "no marketplace is added yet (moss plugin claude marketplace add <source>)" });
+  }
+});
+
 describe("daemon path (a fake door)", () => {
   function fakeDoor(): PluginDoor & { calls: string[] } {
     const calls: string[] = [];

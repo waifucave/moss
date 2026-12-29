@@ -10,7 +10,7 @@ import { ContractError } from "../contracts/common";
 import { awayWords, type OutOf } from "../links/away";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import { FILE_IDS, givenAs, isFileId, type FileRecord } from "./file-by-id";
-import type { KeptFiles } from "./kept-files";
+import { writeFilePiece, type KeptFiles } from "./kept-files";
 
 export const GET_FILE_TOOL = "get_file";
 export { FILE_IDS };
@@ -64,7 +64,7 @@ export function getFileTool(d: GetFileDeps): CoreToolDef {
             if (extra?.signal?.aborted) throw new ContractError("cancelled", "stopped");
             const piece = await kept.piece(w, at, PIECE, d.session);
             if (piece.length === 0) throw new ContractError("failed", "the file ended early");
-            await h.write(piece, 0, piece.length, at);
+            await writeFilePiece(h, piece, at);
             at += piece.length;
           }
         } finally { await h.close(); }

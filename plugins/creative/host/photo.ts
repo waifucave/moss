@@ -374,11 +374,15 @@ export class Photo extends Desks<Copy> {
     const f = extOf(path);
     if (!(PHOTO.copies as readonly string[]).includes(f)) refuse(`PhotoCraft's program can make copies as ${PHOTO.copies.map((x) => `.${x}`).join(", ")}; ${baseName(path)} isn't one of them`);
     await this.#notHeld(path, true);
-    if ((given === undefined || !replace) && (await this.d.files.stat(path)) !== null) {
+    const free = async (): Promise<void> => {
+      if ((given !== undefined && replace) || (await this.d.files.stat(path)) === null) return;
       refuse(given === undefined ? `Not saved: ${baseName(path)} is already there: save with a path of another name ending .psd` : `Not saved: ${baseName(path)} is already there and isn't the open picture. Pass replace: true to write over it, or give another path.`);
-    }
+    };
+    await free();
     const { file, data } = await this.#converted(c, f);
     try {
+      // Asked again right before the write: two calls may have found the same name free.
+      await free();
       await this.#write(path, data, by);
     } catch (e) {
       rmSync(join(c.dir, file), { force: true });

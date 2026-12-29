@@ -84,3 +84,13 @@ test("a film, a sound and an original GIF are served by range for the life of th
     expect(views.serve(request, {})?.status).toBe(403);
   }
 });
+
+test("a text's page reads whatever wrote it: a Japanese Excel's CSV and its Unicode text", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "moss-shown-encoding-"));
+  try {
+    // "品名,数量" in Shift_JIS, and in UTF-16 with its first two bytes.
+    writeFileSync(join(dir, "stock.csv"), new Uint8Array([0x95, 0x69, 0x96, 0xbc, 0x2c, 0x90, 0x94, 0x97, 0xca]));
+    writeFileSync(join(dir, "stock.txt"), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("品名,数量", "utf16le")]));
+    for (const name of ["stock.csv", "stock.txt"]) expect(await lookAt(join(dir, name), async () => undefined)).toEqual({ text: "品名,数量" });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

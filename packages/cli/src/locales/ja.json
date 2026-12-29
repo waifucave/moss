@@ -45,7 +45,7 @@
     "cli.delete.session": "セッション{id}",
     "cli.delete.sessionGoes": "メッセージ、添付や送信したファイル、出力、サイドチャット、開始したスレッドとエージェント、実行データとログ",
     "cli.delete.sessionStays": "自分のフォルダに書き込まれたファイルと、他社のエージェントが自身のファイルに保存した内容。ボットの会話は空の状態から始まります",
-    "cli.delete.bot": "ボット{id}",
+    "cli.delete.bot": "ボット{bot}",
     "cli.delete.botGoes": "指示と設定、会話とスレッド、メモリ、作業用ファイル、エージェントの記録、ルーチン、ボットに加えた変更、ボット用に保存したルール",
     "cli.delete.botStays": "自分のフォルダに書き込まれたファイル、他のボット、他社のエージェントが自身のファイルに保存した内容",
     "cli.delete.terminal": "自分のターミナルで実行してください。確認のため{word}の入力が必要です",
@@ -648,6 +648,21 @@
     "cli.mcp.whyReadOnly": "既定：読み取り専用",
     "cli.mcp.whyDefault": "既定：読み取り専用ではない（コーディングセッションは承認レベルに従います）",
     "cli.mcp.alsoReadOnly": "、読み取り専用",
-    "cli.mcp.codeOnly": "（コーディングセッションのみ）"
+    "cli.mcp.codeOnly": "（コーディングセッションのみ）",
+    "cli.failure.unreadable": "MOSSの応答を読み取れません。MOSSもこのコマンドもバージョン{version}です",
+    "cli.failure.otherVersion": "MOSSの応答を読み取れません。MOSSのバージョン（{engine}）とこのコマンドのバージョン（{own}）が異なります。MOSSを再起動するか更新してから、もう一度お試しください",
+    "cli.failure.unknownVersion": "不明",
+    "cli.task.tooLong": "テキストが長すぎます。タスクは{most}文字までですが、{count}文字あります。ファイルに保存し、そのファイルを指定してください",
+    "cli.mcp.hidden": "キーの可能性がある値は隠し、{shown}と表示しています。",
+    "cli.claude.marketNoneYet": "マーケットプレイスはまだ追加されていません（moss plugin claude marketplace add <source>）",
+    "cli.claude.marketNoneNamed": "「{name}」というマーケットプレイスはありません。まだ1つも追加されていません（moss plugin claude marketplace add <source>）",
+    "cli.delete.named": "「{name}」（ID：{id}）",
+    "cli.delete.namedArchived": "「{name}」（ID：{id}、アーカイブ済み）",
+    "cli.delete.notMeant": "次のボットは削除しません：{bots}。",
+    "cli.delete.sameName": "「{name}」という名前のボットが{count}個あります。削除するボットのIDを指定してください（{ids}）",
+    "cli.delete.idArchived": "{id}（アーカイブ済み）",
+    "cli.delete.noBot": "削除できるボット「{name}」はありません（プラグインが追加したボットは、プラグインと一緒に削除されます）",
+    "cli.delete.botsHere": "。この環境のボット：{bots}",
+    "cli.delete.noSession": "セッション{id}はありません"
   }
 }

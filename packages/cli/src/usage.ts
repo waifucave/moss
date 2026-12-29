@@ -1,5 +1,5 @@
 // The help of the `moss` command: the whole list, and one command's part of it for `moss <command> --help`.
-import { CORE_VERSION } from "@waifucave/moss-core";
+import { CORE_VERSION, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE, ERASE_USAGE, QUARANTINE_USAGE } from "@waifucave/moss-core";
 import { t, usage as usageLine, usageOfCore } from "./words";
 
 export const mainUsage = (version: string): string => `${t("cli.help.title", { version })}
@@ -14,7 +14,7 @@ export const mainUsage = (version: string): string => `${t("cli.help.title", { v
   credentials [list] [providerId] | credentials set <providerId> [index] | credentials remove <providerId> [index]
   login --api-key | --anthropic-key · logout --openai | --anthropic   ${t("cli.help.console")}
   model [provider/model]                       ${t("cli.help.model")}
-  session delete <id> | bot delete <id> | account delete | erase   ${t("cli.help.delete")}
+  session delete <id> | bot delete <name|id> | account delete | erase   ${t("cli.help.delete")}
   app screenshot|frames|open|where | engine reset | --version
   agents                                          ${t("cli.help.agents")}
   code [folder] --backend <id> [--model <m>] [--effort <e>] [--computer <Name>] [-p <prompt>]   ${t("cli.help.code")}
@@ -47,6 +47,7 @@ export const mainUsage = (version: string): string => `${t("cli.help.title", { v
 export const MCP_USAGE = usageLine("moss mcp [list] | get <name> | login <name> [--yes] [--confirm-issuer-change] | logout <name> [--forget-client] | set-secret <name> [--from-clipboard [--issuer <issuer>]] | add [-s local|user|project] [-t stdio|sse|http] [-e KEY=value...] [-H \"Name: value\"...] [--version-negotiation legacy|auto|<revision>] <name> <commandOrUrl> [-- args...] | add-json [-s local|user|project] <name> <json> | remove <name> [-s local|user|project] | rename <old> <new> [-s local|user|project] | permissions <server> [<tool> | '*'] [allow|ask|deny|default] | serve [--help]");
 export const CLAUDE_PLUGIN_USAGE = usageLine("moss plugin claude list | install <plugin>[@<marketplace>] [-s user|project|local] | uninstall <plugin>[@<marketplace>] [-s ...] | enable <plugin>[@<marketplace>] [-s ...] | disable <plugin>[@<marketplace>] [-s ...] | update <plugin>[@<marketplace>] | marketplace add|remove|list|update | restart <name>");
 export const TRUST_USAGE = usageLine("moss trust <dir> | moss trust --list | moss trust list | moss trust remove <path>");
+export const ENGINE_PREPARE_USAGE = usageLine("moss-core engine prepare --app <the app's bundle path> [--build <id>] [--start]");
 export const BG_USAGE = usageLine("moss bg list <session> | bg peek <session> <taskId> | bg kill <session> <taskId>");
 export const ROUTINES_USAGE = usageLine('moss routines [list] | routines create "<spec>" [--policy auto|plan] -- <prompt…> | routines delete <id> | routines enable <id> | routines disable <id>');
 export const DOCTOR_USAGE = usageLine(
@@ -85,7 +86,6 @@ export function helpAsked(argv: readonly string[]): boolean {
 /** What `moss <command> --help` prints: the command's own usage where it has one, else its lines in the whole list. */
 export async function usageOf(argv: readonly string[], autostart: string): Promise<string> {
   const command = argv[0]!;
-  const core = () => import("@waifucave/moss-core");
   switch (command) {
     case "app": return (await import("./app-cli")).APP_USAGE;
     case "autostart": return autostart;
@@ -93,11 +93,11 @@ export async function usageOf(argv: readonly string[], autostart: string): Promi
     case "code": return (await import("./code-cli")).CODE_USAGE;
     case "device": return (await import("./device-cli")).DEVICE_USAGE;
     case "doctor": return DOCTOR_USAGE;
-    case "engine": return [(await core()).ENGINE_INSTALL_USAGE, (await core()).ENGINE_RESET_USAGE].map(usageOfCore).join("\n");
-    case "erase": return usageOfCore((await core()).ERASE_USAGE);
+    case "engine": return [usageOfCore(ENGINE_INSTALL_USAGE), ENGINE_PREPARE_USAGE, usageOfCore(ENGINE_RESET_USAGE)].join("\n");
+    case "erase": return usageOfCore(ERASE_USAGE);
     case "mcp": return MCP_USAGE;
     case "plugin": return argv[1] === "claude" ? CLAUDE_PLUGIN_USAGE : (await import("./moss-plugin-cli")).PLUGIN_USAGE;
-    case "quarantine": return usageOfCore((await core()).QUARANTINE_USAGE);
+    case "quarantine": return usageOfCore(QUARANTINE_USAGE);
     case "routines": return ROUTINES_USAGE;
     case "server": return (await import("./server-install")).SERVER_USAGE;
     case "session": case "bot": case "account": return (await import("./delete-cli")).DELETE_USAGE;

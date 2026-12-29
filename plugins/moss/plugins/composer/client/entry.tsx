@@ -204,6 +204,12 @@ export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 export type PictureMediaType = "image/png" | "image/jpeg" | "image/webp";
 
+/** Whether these bytes begin as such a picture does. A name can say otherwise (a HEIC or a text called .jpg), and the engine refuses one
+ *  named as another kind: such a file is no picture, whatever it is called. */
+const beginsAsPicture = (b: Uint8Array): boolean =>
+  (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) || (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) ||
+  String.fromCharCode(...b.subarray(0, 4), ...b.subarray(8, 12)) === "RIFFWEBP";
+
 /** The picture type a name (and, when the picker or clipboard gives one, a MIME type) is, or undefined when it is not a
  *  PNG, JPEG or WebP picture — the only kinds a message to a session can carry. */
 export function pictureMediaType(name: string, type?: string): PictureMediaType | undefined {
@@ -391,7 +397,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     let on = true;
     void stands.files(id).then((came) => {
       if (!on) return;
-      bringFiles(id, came, (name) => pictureMediaType(name));
+      // One too large to go as a picture stood as a file (`take`), and stands as one again.
+      bringFiles(id, came, (name, data) => (data.length > MAX_PICTURE_BYTES || !beginsAsPicture(data) ? undefined : pictureMediaType(name)));
       bringing.files = 0;
       drawFiles();
     });
@@ -449,7 +456,17 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       if (item.size !== undefined && item.size > MAX_PICTURE_BYTES) { say(S.attachPictureTooBig); continue; }
       if (room <= 0) { say(S.attachTooManyPictures(most)); continue; }
       room--;
-      keep.push({ id: nextFileId(), name: item.name, mediaType, ...(item.previewUrl !== undefined ? { previewUrl: item.previewUrl } : {}), bytes: item.bytes, ...(item.lies !== undefined ? { lies: item.lies } : {}) });
+      const id = nextFileId();
+      keep.push({ id, name: item.name, mediaType, ...(item.previewUrl !== undefined ? { previewUrl: item.previewUrl } : {}), bytes: item.bytes, ...(item.lies !== undefined ? { lies: item.lies } : {}) });
+      item.bytes.then((b) => {
+        if (beginsAsPicture(b) || !held.current.some((f) => f.id === id)) return;
+        const files = held.current.filter((f) => f.mediaType === undefined || f.words !== undefined).length;
+        if (b.length > 0 && takesFiles && files < MAX_FILES) held.current = held.current.map((f) => { if (f.id !== id) return f; const { mediaType: _, previewUrl: __, ...file } = f; return file; });
+        else {
+          drop((f) => f.id === id);
+          setNotice(b.length === 0 ? S.attachUnread(item.name) : takesFiles ? S.attachTooManyFiles : S.attachPicturesOnly);
+        }
+      }, () => undefined);
     }
     if (keep.length > 0) held.current = [...held.current, ...keep];
     if (said.length > 0) setNotice(said.join(" "));
@@ -1021,9 +1038,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
           const images: { mediaType: PictureMediaType; data: Uint8Array }[] = [];
           const files: { name: string; data: Uint8Array }[] = [];
           for (const f of going) {
-            if (f.mediaType !== undefined) images.push({ mediaType: f.mediaType, data: await f.bytes });
+            const data = await f.bytes;
+            // (A part of a page is a picture the app made itself.)
+            const picture = f.mediaType !== undefined && (!takesFiles || f.place !== undefined || beginsAsPicture(data));
+            if (picture) images.push({ mediaType: f.mediaType!, data });
             if (f.words !== undefined) files.push(f.words);
-            if (f.mediaType === undefined) files.push({ name: f.name, data: await f.bytes });
+            if (!picture) files.push({ name: f.name, data });
           }
           return { ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}) };
         })();

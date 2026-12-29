@@ -52,7 +52,7 @@ const quoted = (text: string, max: number) => JSON.stringify(text.length > max ?
 function lineOf(r: RoutineView, { routines }: RoutineToolDeps): string {
   const last = routines.runs(r.id, { limit: 1 }).runs[0], did = routines.lately(r.id), file = routines.file(r.id), didnt = routines.didntRun(r.id);
   return `- ${[
-    r.id, quoted(r.name, 200), ...r.triggers.map((t) => (t.type === "schedule" && r.zone !== undefined ? `${t.summary} (${r.zone} time)` : t.summary)), didnt === undefined ? r.state : `didn't run at ${timeWords(didnt.at)}: ${didnt.why}`, `thread ${r.thread ?? "new"}`,
+    r.id, quoted(r.name, 200), ...r.triggers.map((t) => (t.type === "schedule" && r.zone !== undefined ? `${t.summary} (${r.zone} time)` : t.summary)), didnt === undefined ? r.once && r.pausedWhy ? `${r.state} · ${r.pausedWhy}` : r.state : `didn't run at ${timeWords(didnt.at)}: ${didnt.why}`, `thread ${r.thread ?? "new"}`,
     ...(file?.level !== undefined && file.level === r.level ? [`works at ${r.level}, below you, until it is changed`] : []),
     ...(file?.byItself === true ? ["you made it by yourself"] : []), ...(routines.running(r.id) ? ["running now"] : []),
     ...(did.runs === 0 || r.once === true ? [] : [`${did.brought} of its last ${did.runs} runs brought something`]),
@@ -182,12 +182,23 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
       if (id === "") {
         const there = await deps.elsewhere?.(caller.bot).catch(() => []) ?? [];
         const mine = routines.list(caller.bot), done = routines.done(caller.bot).slice(0, 5);
-        return yes(...(mine.length === 0 ? ["You have no routine."] : mine.map((r) => lineOf(r, deps))), done.length === 0 ? undefined : `Ran once, and gone: ${done.map((d) => `${d.id} ${quoted(d.name, 100)} at ${timeWords(d.at)}`).join(", ")}`,
+        // A reminder leaves the list also when it was missed and the bot has been told.
+        const past = done.map((d) => {
+          const last = routines.runs(d.id, { limit: 1 }).runs[0];
+          const name = `${d.id} ${quoted(d.name, 100)}`;
+          if (last?.outcome === "done") return `Ran once, and gone: ${name} at ${timeWords(last.startedAt)}`;
+          return `No longer scheduled: ${name} · ${last === undefined ? "no run recorded" : outcomeWord(last.outcome)}`;
+        });
+        return yes(...(mine.length === 0 ? ["You have no routine."] : mine.map((r) => lineOf(r, deps))), ...past,
           there.length === 0 ? undefined : `On other environments, where they run and where only the person changes them:\n${there.map((r) => `- ${r.id} · ${quoted(r.name, 100)} · on ${r.computer} · ${r.webhook ? "it stays there: the service that calls it has that environment's address and key" : "the main environment hasn't taken it yet: MOSS on one of the two is older, or it can't run what starts it"}`).join("\n")}`);
       }
       const runLines = (runs: ReturnType<typeof routines.runs>["runs"]) => runs.map((r) => `- ${timeWords(r.startedAt)} · ${outcomeWord(r.outcome)} · session ${r.session}${r.summary === undefined ? "" : ` · ${quoted(r.summary, 300)}`}`).join("\n");
       const gone = routines.done(caller.bot).find((d) => d.id === id);
-      if (gone !== undefined) return yes(`${id} ${quoted(gone.name, 200)} ran once and is gone from your list.`, runLines(routines.runs(id, { limit: 10 }).runs));
+      if (gone !== undefined) {
+        const { runs } = routines.runs(id, { limit: 10 });
+        const what = runs[0]?.outcome === "done" ? "ran once and " : "";
+        return yes(`${id} ${quoted(gone.name, 200)} ${what}is gone from your list.`, runLines(runs));
+      }
       const { routine, instructions } = routines.read(id, caller.bot), { runs, next } = routines.runs(id, { limit: 10 });
       const starts = (routines.file(id)?.triggers ?? []).flatMap((t) => ("fields" in t ? [`Its trigger: ${JSON.stringify({ type: t.type, ...namedFields(t.fields) })}`] : []));
       return yes([[lineOf(routine, deps), ...starts].join("\n"), `What each run is told:\n${instructions.trim()}`, runs.length === 0 ? (routines.running(id) ? "Its first run is going on now." : "It hasn't run yet.")

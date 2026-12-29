@@ -83,6 +83,11 @@ export function ruleKeyHash(ruleKey: string): string {
   return createHash("sha256").update(`clover-saved-rule-v1\u0000${ruleKey}`).digest("hex");
 }
 
+/** Sealed fields must stay well-formed when their display limit falls inside an emoji. */
+export function cardPrefix(text: string, limit: number): string {
+  return text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "");
+}
+
 /** The longest display string a saved rule keeps. */
 export const RULE_DISPLAY_MAX = 200;
 
@@ -92,5 +97,5 @@ export function ruleDisplay(ruleKey: string): string {
   let shown = shownCode(ruleKey).replace(/[\n\t]/g, " ");
   shown = shown.replace(HEX_RUN, "…").replace(B64_RUN, (m) => (randomLooking(m) ? "…" : m));
   shown = shown.replace(/((?:token|key|secret|passw(?:or)?d|pwd|credential|auth|sig|signature)s?=)[^\s&;"')]+/gi, "$1…");
-  return shown.length > RULE_DISPLAY_MAX ? `${shown.slice(0, RULE_DISPLAY_MAX - 1)}…` : shown;
+  return shown.length > RULE_DISPLAY_MAX ? `${cardPrefix(shown, RULE_DISPLAY_MAX - 1)}…` : shown;
 }

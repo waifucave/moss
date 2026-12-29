@@ -446,6 +446,21 @@ export const BROWSER_METHODS = {
     params: z.object({}), result: z.object({ tabs: z.array(TabView) }),
     doc: "The app's tabs, after either side restarted.",
   }),
+  appBrowserConfigure: defineMethod({
+    name: "app.browser.configure", owner: "L", roles: ["app"], direction: "from-daemon",
+    params: z.object({
+      /** An explicit proxy's address holds no user and no password: the engine refuses one that does. */
+      proxy: z.discriminatedUnion("mode", [
+        z.object({ mode: z.literal("off") }),
+        z.object({ mode: z.literal("system") }),
+        z.object({ mode: z.literal("explicit"), url: utf16(2048, 1), bypass: z.array(utf16(256, 1)).max(256).optional() }),
+      ]),
+      /** The bots whose tabs may reach the local network. */
+      lanBots: z.array(BotId).max(10_000),
+    }),
+    result: Ok,
+    doc: "The browser's network settings, whole: told at each change and before the first tab, to an app that lists the feature `browser.network`.",
+  }),
   browserReport: defineMethod({
     name: "browser.report", owner: "L", roles: ["app"],
     params: z.object({

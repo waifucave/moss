@@ -346,3 +346,27 @@ describe("saving", () => {
     expect(applyOp(doc.doc, { op: "setModel", ref: "nope", path: "x.glb" })).toMatchObject({ error: expect.stringContaining("no node") });
   });
 });
+
+describe("edits that aren't saved", () => {
+  test("a stroke counts until it is saved or let go, and a mesh that left the scene counts no more", () => {
+    const root = new Group(), a = ball(4), b = ball(4), h = hooks();
+    a.userData.nodeId = "n1";
+    b.userData.nodeId = "n2";
+    root.add(a, b);
+    const editors = new Editors(h, camera);
+    expect(editors.unsaved).toBe(false);
+    expect(editors.paintNode(a, "n1", "#ff0000").ok).toBe(true);
+    expect(editors.unsaved).toBe(true);
+    editors.markSaved(a, "n1");
+    expect(editors.unsaved).toBe(false);
+    editors.paintNode(a, "n1", "#00ff00");
+    editors.release(a, "n1");
+    expect(editors.unsaved).toBe(false);
+    editors.paintNode(b, "n2", "#0000ff");
+    editors.keepUnder(root);
+    expect(editors.unsaved).toBe(true);
+    b.removeFromParent();
+    editors.keepUnder(root);
+    expect(editors.unsaved).toBe(false);
+  });
+});

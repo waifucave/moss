@@ -20,17 +20,18 @@ export function paused(before: ReturnType<typeof sample>, after: ReturnType<type
 }
 
 /** Charge on-time slices to this call. Repeat only a delayed slice after a pause.
+ *  A pause shorter than the wait is seen only with slices shorter than it (`sliceMs`).
  *  No permanent polling timer, and cancellation removes the currently armed slice. */
-export function afterRunning(ms: number, fn: () => void, clock: WaitClock = system): () => void {
+export function afterRunning(ms: number, fn: () => void, clock: WaitClock = system, sliceMs = SLICE_MS): () => void {
   let left = Math.max(0, ms);
   let last = sample(clock);
-  let step = Math.min(left, SLICE_MS);
+  let step = Math.min(left, sliceMs);
   const tick = () => {
     const now = sample(clock);
     if (!paused(last, now, step)) left -= Math.max(step, now.mono - last.mono);
     if (!(left > 0)) { fn(); return; }
     last = now;
-    step = Math.min(left, SLICE_MS);
+    step = Math.min(left, sliceMs);
     timer = clock.setTimeout(tick, step);
   };
   let timer = clock.setTimeout(tick, step);
