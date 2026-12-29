@@ -1,12 +1,13 @@
 // A background command of a coding session goes with the engine, or with its agent's runtime: the conversation says it
 // stopped, once, and the agent hears of it with its next message.
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { DurableSessionHost } from "../durable-host";
+import { SessionLogFile } from "../event-log";
 
 const flush = async (): Promise<void> => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); };
 const said = (text: string, id = `m-${text}`) => ({ text, device: "phone0000000000000", sentAt: 1, clientMessageId: id });
@@ -115,4 +116,21 @@ test("an agent whose turn was cut off before it finished hears of it again", asy
   await again.sendUser("s_code", said("Well?"));
   await until(() => next.turns.length >= 2);
   expect(next.heard.at(-1)).toContain("Run the dev server");
+});
+
+test("a stopped command whose line can't be written at one start is said at the next", async () => {
+  const { home, clock } = await running();
+  const real = SessionLogFile.prototype.append;
+  const spy = spyOn(SessionLogFile.prototype, "append").mockImplementation(function (this: SessionLogFile, record, opts) {
+    if (record.type === "driver" && record.event.type === "bg_task_exited") throw new Error("no room");
+    return real.call(this, record, opts);
+  });
+  try {
+    await new DurableSessionHost({ home, clock, warn: () => {} }).close();
+  } finally {
+    spy.mockRestore();
+  }
+  const again = new DurableSessionHost({ home, clock });
+  await saidStopped(again, "task_server");
+  expect(stopped(again).filter((e) => e["taskId"] === "task_server")).toHaveLength(1);
 });

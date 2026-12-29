@@ -2002,8 +2002,9 @@ export class DurableSessionHost implements SessionHost {
     const commands = s.meta.commands;
     const cut = commands?.filter((c) => c.cut !== true && (engineStarted || c.engine !== true)) ?? [];
     if (commands === undefined || cut.length === 0) return;
-    for (const c of cut) this.#tryRecord(s, { type: "driver", event: { type: "bg_task_exited", taskId: c.id, title: c.title, exitCode: null, failed: false, killed: true } }, true);
-    this.#keepCommands(s, commands.map((c) => (cut.includes(c) ? { ...c, cut: true as const } : c)));
+    // One whose line couldn't be written is kept as running, and said at the next look.
+    const said = cut.filter((c) => this.#tryRecord(s, { type: "driver", event: { type: "bg_task_exited", taskId: c.id, title: c.title, exitCode: null, failed: false, killed: true } }, true));
+    if (said.length > 0) this.#keepCommands(s, commands.map((c) => (said.includes(c) ? { ...c, cut: true as const } : c)));
   }
 
   /** `TurnControl.takeStopped` for the running turn of `id`: for an agent that starts its runtime again inside the turn. */
