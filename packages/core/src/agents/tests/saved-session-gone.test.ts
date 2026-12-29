@@ -15,8 +15,8 @@ afterEach(async () => { await odd?.close(); odd = undefined; });
 const ENDS = `on["session/prompt"] = () => { say("the first answer"); if (first("ended")) setTimeout(() => process.exit(0), 50); return { stopReason: "end_turn" }; };`;
 const again = async (o: OddWorld) => { await o.send("one"); await o.ended(1); await waitFor(() => !o.alive(o.pids()[0]!) || undefined, "its program's end"); };
 
-for (const code of [-32602, -32002, -32603]) {
-  test(`it refuses its saved session with ${code}: told once, then it goes on from the conversation`, async () => {
+for (const [code, what] of [[-32602, "-32602"], [-32002, "-32002, which always read so"], [-32603, "-32603, which always read so"]] as const) {
+  test(`it refuses its saved session with ${what}: told once, then it goes on from the conversation`, async () => {
     const o = (odd = await oddWorld(`${ENDS} on["session/load"] = () => { throw Object.assign(new Error("Session not found"), { code: ${code} }); };`));
     await again(o);
     await o.send("two");
