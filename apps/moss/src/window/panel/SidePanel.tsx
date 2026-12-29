@@ -14,6 +14,7 @@ import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { PanelTabRow } from "../../../../../plugins/moss/plugins/shell/client/PanelTabRow";
 import { PanelOptions } from "../../../../../plugins/moss/plugins/shell/client/PanelOptions";
 import { PanelHost } from "../../../../../plugins/moss/plugins/shell/client/PanelHost";
+import { unsaved } from "../../../../../plugins/moss/plugins/settings/client/unsaved";
 import * as T from "../../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { IconGlobe, IconScreen, IconClock, IconMemory } from "../../../../../plugins/moss/plugins/shell/client/icons";
 import { fileSign } from "../fileSign";
@@ -546,7 +547,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
   };
   return (
     <form className="routine__form" data-routine-form onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <label>{windowText("moss.bots.name")}<input data-routine-name autoFocus={fresh} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></label>
+      <label>{windowText("moss.bots.name")}<input data-routine-name {...unsaved(name !== r.name)} autoFocus={fresh} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></label>
       {fresh && (props.starts.length > 0 || missing) ? <label>{windowText("moss.bots.routine.starts")}
         <select data-routine-start disabled={saving} value={kind} onChange={e => { setKind(e.target.value); setWhy(undefined); }}>
           <option value="schedule">{windowText("moss.bots.schedule")}</option>
@@ -569,7 +570,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
       {r.zone !== undefined && !/^(every|at) /.test(schedule) && schedule === scheduleShown(r.scheduleSpec ?? "") ? <small className="routine__zone" data-routine-zone>{windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) })}</small> : null}
       <label>{windowText("moss.bots.whatItDoes")}
         {instructions === undefined ? <span className="muted">{why === undefined ? windowText("moss.bots.reading") : ""}</span>
-          : <textarea data-routine-instructions rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
+          : <textarea data-routine-instructions {...unsaved(instructions !== (loaded ?? ""))} rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
       </label>
       <fieldset className="routine__thread" data-routine-thread>
         <legend>{windowText("moss.bots.pages.thread")}</legend>
