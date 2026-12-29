@@ -77,6 +77,9 @@ test("how many can be rubbed out and typed again, and nothing is saved while the
   const count = () => q("[data-routine-count]")!;
   await change("[data-routine-count]", "");
   expect([count().value, save().disabled]).toEqual(["", true]);
+  // Leaving the field keeps it as it is: nothing puts the old number back under a press on Save.
+  await act(async () => { fireEvent.blur(count()); });
+  expect([count().value, save().disabled]).toEqual(["", true]);
   await change("[data-routine-count]", "5");
   expect([count().value, save().disabled]).toEqual(["5", false]);
   await press("[data-routine-save]");
