@@ -3,6 +3,7 @@
 import { scheduleWords as intervalWords, windowLanguage, windowList } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "../window-text";
 import { shortTime } from "../bridge";
+import { instantOf } from "../../../../../plugins/moss/plugins/trigger-schedule/src/zone";
 
 export type When =
   | { form: "at"; hour: number; minute: number; /** 0 is Sunday. */ days: readonly number[] }
@@ -73,6 +74,17 @@ export const scheduleShown = (spec: string, timeZone?: string): string => {
   const parts = Object.fromEntries(format.formatToParts(d).map(p => [p.type, p.value]));
   return `at ${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
 };
+
+/** A moved one-time reminder may still show the file's own clock. Editing
+ *  drops the file override, so carry the instant the person saw across that edit. */
+export function scheduleSent(line: string, zone?: string): string {
+  const match = /^at (\d{4}-\d\d-\d\d) (\d\d:\d\d)$/.exec(line.trim());
+  if (!match || !zone) return line.trim();
+  const wall = Date.parse(match[1] + "T" + match[2] + ":00Z");
+  if (!Number.isFinite(wall)) return line.trim();
+  const at = instantOf(wall, zone) ?? instantOf(wall + 3_600_000, zone);
+  return at === undefined ? line.trim() : "at " + new Date(at).toISOString();
+}
 
 /** A schedule in words ("Every 12 hours", "Weekdays at 7:00 AM"), as the phones say it; a line of any other form stays as it is written. */
 export const scheduleWords = (spec: string): string => {

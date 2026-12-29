@@ -28,7 +28,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 const { act, cleanup, render, fireEvent } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { SidePanel, inertFrame } = await import("../src/window/panel/SidePanel");
-const { scheduleShown, scheduleWords, specOf, tomorrow, whenOf } = await import("../src/window/panel/when");
+const { scheduleSent, scheduleShown, scheduleWords, specOf, tomorrow, whenOf } = await import("../src/window/panel/when");
 const { PluginsPage, WHAT_MOSS_SHOWS } = await import("../src/window/plugins/PluginsPage");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 const { BotPanel } = await import("../src/window/bots/BotPanel");
@@ -1571,6 +1571,8 @@ describe("the side panel's routines", () => {
     await act(async () => { fireEvent.change(at("instructions"), { target: { value: "Remind me." } }); });
     expect([...(at("often") as unknown as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(["At a time", "Every", "Once", "Written"]);
     await act(async () => { fireEvent.change(at("often"), { target: { value: "once" } }); });
+    expect(scheduleSent("at 2027-01-03 18:30", "America/New_York")).toBe("at 2027-01-03T23:30:00.000Z");
+    expect(scheduleSent("at 2027-07-03 18:30", "America/New_York")).toBe("at 2027-07-03T22:30:00.000Z");
     expect(scheduleShown("at 2026-12-29T23:30:00Z", "Asia/Tokyo")).toBe("at 2026-12-30 08:30");
     const day = tomorrow();
     expect([at("day").value, at("time").value, r.container.querySelector("[data-routine-form] .routine__days")]).toEqual([day, "09:00", null as never]);

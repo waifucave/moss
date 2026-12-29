@@ -6,7 +6,7 @@ import en from "../locales/en.json" with { type: "json" };
 // says it reached nothing (watch only) and sends nothing on. Where the screen is a bot's browser tab and main serves the
 // take-over port, the person can take it over (`TakeOverScreen.tsx`, the owner's ruling of 2026-12-10): their input goes to the
 // tab, which holds it, and "Give back" returns it. Every other picture stays watch only (a tool's screen, item 106).
-import { clockOf, dayName, onceAt, scheduleShown, scheduleWords, specOf, tomorrow, WEEK, whenOf, zoneName, type When } from "./when";
+import { clockOf, dayName, onceAt, scheduleSent, scheduleShown, scheduleWords, specOf, tomorrow, WEEK, whenOf, zoneName, type When } from "./when";
 import { Face } from "../faces/Face";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -512,7 +512,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
   const patchOf = (): RoutineEdit => {
     const patch: RoutineEdit = {};
     if (name.trim() !== "" && name.trim() !== r.name) patch.name = name.trim();
-    if (schedule.trim() !== "" && schedule.trim() !== scheduleShown(r.scheduleSpec ?? "", r.zone)) patch.schedule = schedule.trim();
+    if (schedule.trim() !== "" && schedule.trim() !== scheduleShown(r.scheduleSpec ?? "", r.zone)) patch.schedule = scheduleSent(schedule, r.once ? r.zone : undefined);
     if (instructions !== undefined && instructions.trim() !== "" && instructions.trim() !== (loaded ?? "").trim()) patch.instructions = instructions.trim();
     if (thread !== r.thread) patch.thread = thread;
     const shown = triggerShown(trigger), changed = trigger?.form.filter((f) => (values[f.key] ?? "").trim() !== (shown[f.key] ?? "").trim()).map((f) => [f.key, (values[f.key] ?? "").trim()]) ?? [];
@@ -567,7 +567,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
         }} />}
       {webhook !== undefined ? <AddressField bot={props.bot} id={r.id} webhook={webhook} /> : null}
       {/* Another time is one in the person's own zone. */}
-      {r.zone !== undefined && !/^(every|at) /.test(schedule) && schedule === scheduleShown(r.scheduleSpec ?? "", r.zone) ? <small className="routine__zone" data-routine-zone>{windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) })}</small> : null}
+      {r.zone !== undefined && r.zone !== Intl.DateTimeFormat().resolvedOptions().timeZone && !schedule.startsWith("every ") && ((r.once && schedule.startsWith("at ")) || schedule === scheduleShown(r.scheduleSpec ?? "", r.zone)) ? <small className="routine__zone" data-routine-zone>{windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) })}</small> : null}
       <label>{windowText("moss.bots.whatItDoes")}
         {instructions === undefined ? <span className="muted">{why === undefined ? windowText("moss.bots.reading") : ""}</span>
           : <textarea data-routine-instructions {...unsaved(instructions !== (loaded ?? ""))} rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
