@@ -4023,7 +4023,6 @@ const presence = new PresenceReporter({
     if (client === undefined) return "failed";
     if (client !== presenceClient) { presenceClient = client; presence.reconnected(); }
     try {
-      void reportDeviceZone(client, report.windows.some(w => w.focused && w.visible));
       await client.request("presence.report", report, 5_000);
       return "sent";
     } catch (err) {
@@ -5132,6 +5131,7 @@ function watchWindow(win: BrowserWindow): void {
       sends.release(id, { kind: "key", key: input.key, ...(f !== null && !f.detached ? { frame: `${f.processId}:${f.routingId}` } : {}) });
     }
     if (input.type === "keyDown" || input.type === "rawKeyDown") {
+      if (!input.isAutoRepeat && !isBackgroundWindow(id)) void reportDeviceZone(pair?.client, "input");
       menus.input(id);
       // The frames the key went down in (the focused frame and the frames it sits in): a key held down repeats, which is no new press.
       if (isBackgroundWindow(id)) sends.input(id);
@@ -5149,6 +5149,7 @@ function watchWindow(win: BrowserWindow): void {
     }
   });
   win.webContents.on("before-mouse-event", (_event, mouse) => {
+    if (mouse.type === "mouseDown" && !isBackgroundWindow(id)) void reportDeviceZone(pair?.client, "input");
     const at = { x: mouse.globalX ?? 0, y: mouse.globalY ?? 0 };
     if (mouse.type === "mouseUp") {
       // A click sends on its release: the release the main process saw counts as the input too, so a person who holds the

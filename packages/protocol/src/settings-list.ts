@@ -328,16 +328,16 @@ export const SETTINGS_LIST_EVENTS = {
   }),
 } as const;
 
-/** Report once on focus, reconnection or a zone change. A still-open window in another
- *  place must not keep setting the clock back on every presence heartbeat. */
-export function deviceZoneReporter(zone = ownTimeZone) {
+/** Only a press can make this device the person's clock. Coalesce bursts of typing. */
+export function deviceZoneReporter(zone = ownTimeZone, now = Date.now) {
   type Client = { request<T>(method: string, params: unknown): Promise<T> };
-  let last: { client: Client; zone: string } | undefined;
-  return async (client: Client | undefined, focused: boolean): Promise<void> => {
-    if (!client || !focused) { last = undefined; return; }
+  let last: { client: Client; zone: string; at: number } | undefined;
+  return async (client: Client | undefined, event: "input" | "focus" | "connected"): Promise<void> => {
+    if (!client || event !== "input") return;
+    const at = now();
+    if (client === last?.client && at >= last.at && at - last.at < 5_000) return;
     const here = zone();
-    if (client === last?.client && here === last.zone) return;
-    const turn = last = { client, zone: here };
+    const turn = last = { client, zone: here, at };
     try {
       const result = await client.request<{ computers: SettingsComputerList[] }>("settings.list", {});
       const self = result.computers.find(c => c.self);

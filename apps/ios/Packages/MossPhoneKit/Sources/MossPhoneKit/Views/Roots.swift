@@ -1,4 +1,36 @@
 import SwiftUI
+import UIKit
+
+/// Observe the first touch or key press, including in sheets. Fail immediately so
+/// this observer never competes with the controls underneath it.
+private final class ClockInput: UIGestureRecognizer {
+    var used: (() -> Void)?
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed; used?() }
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) { state = .failed; used?() }
+}
+
+private struct WindowInput: UIViewRepresentable {
+    let client: any EngineClient
+    final class Anchor: UIView {
+        let input = ClockInput(target: nil, action: nil)
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            input.view?.removeGestureRecognizer(input)
+            window?.addGestureRecognizer(input)
+        }
+    }
+    func makeUIView(context: Context) -> Anchor {
+        let view = Anchor()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+    func updateUIView(_ view: Anchor, context: Context) {
+        view.input.used = { [client] in Task { await client.userInput() } }
+    }
+    static func dismantleUIView(_ view: Anchor, coordinator: ()) {
+        view.input.view?.removeGestureRecognizer(view.input)
+    }
+}
 
 /// What the process was asked to show, for pictures and tests of the apps (`-screen`, `-scenario`). Real runs pass none.
 /// The launch arguments are read in a Debug build only: a Release build ignores every one of them, so there is no debugging door in it.
@@ -663,6 +695,7 @@ public struct MossRoot: View {
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
         .environment(\.linkReconnecting, link.reconnecting)
+        .background { if real { WindowInput(client: client) } }
         .modifier(CardsHearTheApp(cards: cards))
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -1341,6 +1374,7 @@ public struct MossCodeRoot: View {
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
         .environment(\.linkReconnecting, link.reconnecting)
+        .background { if real { WindowInput(client: client) } }
         .modifier(CardsHearTheApp(cards: cards))
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, checked, real else { return }

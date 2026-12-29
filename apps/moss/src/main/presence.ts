@@ -44,6 +44,8 @@ export class PresenceReporter {
     }
   }
 
+  input(): void { void this.reportZone(this.client, "input"); }
+
   disconnected(): void {
     this.client = undefined;
   }
@@ -58,7 +60,6 @@ export class PresenceReporter {
     const client = this.client;
     if (client === undefined) return;
     const report = this.report();
-    void this.reportZone(client, this.reading?.focused === true && this.reading.visible);
     const text = JSON.stringify(report);
     if (!beat && text === this.lastSent) return;
     this.lastSent = text;

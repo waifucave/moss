@@ -235,6 +235,7 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     func tryAgain() async
     /// The app is in front of the person, or was put away: in front, an environment that comes back is found within seconds.
     func inFront(_ front: Bool) async
+    func userInput() async
     /// The sessions the tab bar keeps live: the client never drops one of them to make room for another conversation.
     func keepFollowing(_ sessions: [String]) async
     /// A conversation that is neither on the bar nor on screen any more: no longer followed live.
@@ -360,6 +361,7 @@ public extension EngineClient {
     func linkReach() async -> LinkReach { await connectionState() == .connected ? .up : .cantReach }
     func tryAgain() async { await networkChanged() }
     func inFront(_ front: Bool) async {}
+    func userInput() async {}
     func keepFollowing(_ sessions: [String]) async {}
     func stopFollowing(session: String) async {}
     func send(session: String, text: String, clientMessageId: String) async throws {

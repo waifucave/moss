@@ -24,22 +24,25 @@ test("the newest foreground device moves an existing eight o’clock schedule, a
   expect(() => reportZone(latest, "auto")).toThrow();
 });
 
-test("a foreground report wins once, until focus or the clock changes", async () => {
-  let here = "Europe/London";
-  const report = deviceZoneReporter(() => here);
+test("only input reports a zone, another input after travel can reclaim it", async () => {
   const sent: unknown[] = [];
+  let here = "Europe/London", now = 0;
+  const report = deviceZoneReporter(() => here, () => now);
   const client = {
     request: async <T>(method: string, params: unknown): Promise<T> => {
       if (method === "settings.set") sent.push(params);
       return { computers: [{ self: true, computer: "Studio", entries: [{ id: "ui.deviceTimeZone" }] }] } as T;
     },
   };
-  await report(client, false);
-  await report(client, true);
-  await report(client, true);
+  await report(client, "focus");
+  await report({ ...client }, "connected");
+  expect(sent).toHaveLength(0);
+  await report(client, "input");
+  await report(client, "input");
+  now += 60000;
   here = "Europe/Paris";
-  await report(client, true);
-  await report(client, false);
-  await report(client, true);
+  await report(client, "input");
+  now += 60000;
+  await report(client, "input");
   expect(sent).toEqual(["Europe/London", "Europe/Paris", "Europe/Paris"].map(value => ({ computer: "Studio", id: "ui.deviceTimeZone", value })));
 });

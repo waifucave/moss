@@ -114,6 +114,14 @@ class CoreEngineClient(
     @Volatile private var inFront = false
     private val registering = Mutex()
 
+    private var lastZoneCheck: Long? = null
+    fun userInput() {
+        val at = android.os.SystemClock.elapsedRealtime()
+        if (!inFront || lastZoneCheck?.let { at - it < 5_000 } == true) return
+        lastZoneCheck = at
+        scope.launch { reportZone() }
+    }
+
     private suspend fun reportZone() {
         val link = lock.withLock { conn } ?: return
         if (!inFront || link.state() != LinkState.UP || "settings.list" !in link.features()) return
@@ -130,7 +138,6 @@ class CoreEngineClient(
     fun pushForeground(front: Boolean) {
         phoneBrowser.inFront(front)
         inFront = front
-        if (front) scope.launch { reportZone() }
         pulse?.cancel()
         pulse = scope.launch {
             if (front) runCatching { PhonePush.gateway()?.token?.addOnSuccessListener { refreshPush(it) } }
@@ -429,7 +436,6 @@ class CoreEngineClient(
                 lastUp = System.currentTimeMillis()
                 setState(ConnectionState.Connected)
                 firstUp.complete(Unit)
-                scope.launch { reportZone() }
                 scope.launch {
                     runCatching { lock.withLock { conn }?.pushPresence(inFront, false) }
                     runCatching {
