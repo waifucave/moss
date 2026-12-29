@@ -220,6 +220,17 @@ export function emptyPutAways(mossHome: string, days: number, now: Date = new Da
 
 export const QUARANTINE_USAGE = "usage: moss-core quarantine list | restore <id> | empty --days <n> [--dry-run]   (run in your own terminal)";
 
+/** What follows `quarantine empty`: `--days <n>` and `--dry-run`, each once. Anything else is refused: this empties for good, and a misspelled
+ *  `--dry-run` passed over would empty what the person only wanted to see. */
+export function parseEmptyArgs(args: readonly string[]): { days: number; dryRun: boolean } | undefined {
+  const rest = [...args];
+  const dry = rest.indexOf("--dry-run");
+  if (dry !== -1) rest.splice(dry, 1);
+  const [flag, value, ...stray] = rest;
+  if (flag !== "--days" || value === undefined || !/^\d+(\.\d+)?$/.test(value) || stray.length > 0) return undefined;
+  return { days: Number(value), dryRun: dry !== -1 };
+}
+
 /** A held name that is not the same file after a command, or is not at its name any more (`replaced` / `gone`): nothing was moved or put back. */
 export interface HeldChange {
   readonly kind: "replaced" | "gone";
