@@ -184,7 +184,7 @@ export type ScreenInput = z.infer<typeof ScreenInput>;
 
 export const ScreenClipType = z.enum(["text", "png"]);
 export type ScreenClipType = z.infer<typeof ScreenClipType>;
-const clipPart = { id: z.number().int().min(0).max(2 ** 31), type: ScreenClipType, data: z.string().max(SCREEN_CLIP_PART).regex(/^[A-Za-z0-9+/]*={0,2}$/), last: z.literal(true).optional() };
+const clipPart = { id: z.number().int().min(0).max(2 ** 31), type: ScreenClipType, data: utf16(SCREEN_CLIP_PART).regex(/^[A-Za-z0-9+/]*={0,2}$/), last: z.literal(true).optional() };
 /** One piece of something copied: the pieces of one `id` come in order, the last says so. */
 export type ScreenClipPart = { id: number; type: ScreenClipType; data: string; last?: true | undefined };
 /** What the person pastes, viewer to computer, before the paste keys. */
@@ -197,7 +197,7 @@ export type ScreenControlClip = z.infer<typeof ScreenControlClip>;
 /** One event, computer to viewer, a line of the control stream. */
 export const ScreenControlEvent = z.discriminatedUnion("ev", [
   z.object({ ev: z.literal("cursor"), x: z.number().finite(), y: z.number().finite(), shapeId: utf16(128) }),
-  z.object({ ev: z.literal("cursorShape"), shapeId: utf16(128), /** The picture at the pointer's own size, base64 PNG: one pixel is one point of the display, and the hot spot is in points. */ png: z.string().max(2 * 1024 * 1024), hotspot: z.object({ x: z.number().finite(), y: z.number().finite() }), /** The same picture with `scale` pixels a point, for a sharp display. */ sharp: z.object({ png: z.string().max(2 * 1024 * 1024), scale: z.number().finite().gt(1).max(8) }).optional() }),
+  z.object({ ev: z.literal("cursorShape"), shapeId: utf16(128), /** The picture at the pointer's own size, base64 PNG: one pixel is one point of the display, and the hot spot is in points. */ png: utf16(2 * 1024 * 1024), hotspot: z.object({ x: z.number().finite(), y: z.number().finite() }), /** The same picture with `scale` pixels a point, for a sharp display. */ sharp: z.object({ png: utf16(2 * 1024 * 1024), scale: z.number().finite().gt(1).max(8) }).optional() }),
 ]);
 export type ScreenControlEvent = z.infer<typeof ScreenControlEvent>;
 
@@ -337,7 +337,7 @@ export const SCREEN_BOT_METHODS = {
     result: z.object({
       /** Null: the bot uses nothing on that environment's screen now. */
       now: ScreenBot.nullable(),
-      image: z.object({ number: z.number().int().min(1), width: z.number().int().positive(), height: z.number().int().positive(), /** A JPEG, base64. */ data: z.string().max(Math.ceil(SCREEN_BOT_PICTURE_MAX / 3) * 4) }).optional(),
+      image: z.object({ number: z.number().int().min(1), width: z.number().int().positive(), height: z.number().int().positive(), /** A JPEG, base64. */ data: utf16(Math.ceil(SCREEN_BOT_PICTURE_MAX / 3) * 4) }).optional(),
     }),
     doc: "What a bot does on the screen of this environment, or of another one (`computer`), with the newest picture it took itself. Nothing is captured for this call.",
   }),
@@ -465,7 +465,7 @@ export const STREAM_DOOR_METHODS = {
   streamWrite: defineMethod({
     name: "stream.write", owner: "L", roles: ["app"], userOnly: true, windowOnly: true,
     chat: NOT_A_SETTING.programs,
-    params: z.object({ stream: StreamId, data: z.string().max(STREAM_WRITE_B64_MAX) }), result: Ok,
+    params: z.object({ stream: StreamId, data: utf16(STREAM_WRITE_B64_MAX) }), result: Ok,
     doc: "One piece of a stream the window writes (base64, at most 32 KiB); answered when the engine has room.",
   }),
   streamAck: defineMethod({

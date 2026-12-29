@@ -6,7 +6,7 @@
 //   GET    /.well-known/jwks.json   the public keys account tokens are checked against
 //   POST   /v1/devices              {device, t, sig}: registers this device, signed by its link key
 //   GET    /v1/devices              {devices}: the account's devices, the revoked ones with `revokedAt`
-//   DELETE /v1/devices/<id>         revokes a device of the account
+//   DELETE /v1/devices/<id>         revokes a device of the account, and tells the other services
 //   POST   /v1/devices/leave        {dev, t, sig}: this device leaves the account at sign-out, signed by its link key
 //   POST   /v1/account/delete       {dev, t, sig} -> {deletion}: deletes the account, signed by a device of it
 //   POST   /v1/tokens               {aud, dev, t, sig} -> {token, expiresAt}: a token for one service, 5 minutes
@@ -182,7 +182,7 @@ async function signedByDevice(request: Request, env: Env, account: string, what:
 }
 
 async function revoke(env: Env, account: string, id: string): Promise<Response> {
-  return answer(await accountObject(env, account).revoke(id, Date.now()));
+  return answer(await accountObject(env, account).revoke(account, id, Date.now()));
 }
 
 function audiencesOf(env: Env): Set<string> {

@@ -160,13 +160,19 @@ struct SessionsSidebar: View {
                         // The system's menu is lower than the screen: with three environments ten rows are all it shows without scrolling, nine in the menus within it.
                         Menu {
                             // No section of their own: the system drops the identifiers of a menu's rows within one.
-                            if let back { Button(phoneText("Back"), menu: .arrowLeft, action: back).keyboardShortcut("[", modifiers: .command) }
-                            if let forward { Button(phoneText("Forward"), menu: .arrowRight, action: forward).keyboardShortcut("]", modifiers: .command) }
+                            // Beside each other in one row with Search, or Settings would be out of sight.
+                            if back != nil || forward != nil {
+                                ControlGroup {
+                                    if let back { Button(phoneText("Back"), menu: .arrowLeft, action: back).keyboardShortcut("[", modifiers: .command) }
+                                    if let forward { Button(phoneText("Forward"), menu: .arrowRight, action: forward).keyboardShortcut("]", modifiers: .command) }
+                                    search
+                                }
+                                .controlGroupStyle(.compactMenu)
+                            }
                             Button(phoneText("New session"), menu: .edit, action: onNew).keyboardShortcut("n")
                             Button(phoneText("New project"), menu: .peopleAdd, action: onNewProject)
                                 .accessibilityIdentifier("new-project")
-                            Button(phoneText("Search"), menu: .search) { searching = true }.keyboardShortcut("f")
-                                .accessibilityIdentifier("sessions-search")
+                            if back == nil, forward == nil { search }
                             if cards.waitingCount > 0 {
                                 Button(phoneText("Needs you ({0})", cards.waitingCount), menu: .bell, action: onBell)
                             }
@@ -233,6 +239,11 @@ struct SessionsSidebar: View {
         }
     }
 
+    private var search: some View {
+        Button(phoneText("Search"), menu: .search) { searching = true }.keyboardShortcut("f")
+            .accessibilityIdentifier("sessions-search")
+    }
+
     /// What the list shows, and in which order.
     @ViewBuilder private var shown: some View {
         CodeSessionOrderMenu(order: $order, newestFirst: $newestFirst)
@@ -241,12 +252,12 @@ struct SessionsSidebar: View {
             selected = nil
             query = ""
         }
+        if let openTabs { Button(phoneText("Session tabs"), menu: .tabGroup, action: openTabs) }
     }
 
-    /// The other places, the ones a person goes to most first.
+    /// The other places, the ones a person goes to most first. The nine rows a menu within the menu shows at once are used up: a new one goes in a menu within it.
     @ViewBuilder private var places: some View {
         Section {
-            if let openTabs { Button(phoneText("Session tabs"), menu: .tabGroup, action: openTabs) }
             if !archived { Button(phoneText("Library"), menu: .library) { showLibrary = true } }
             if !available.isEmpty {
                 Button(phoneText("Projects"), menu: .folder) { place = .projects }

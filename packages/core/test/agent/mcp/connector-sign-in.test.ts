@@ -45,7 +45,7 @@ async function until<T>(what: string, f: () => T | undefined | Promise<T | undef
 }
 
 /** `open`: this many methods answer without a bearer (a connector that lets anybody say hello). `key`: the only bearer it takes. */
-async function world(o: { as?: FixtureAsOptions; /** One of MOSS's own parts with a sign-in for a person's own app, and what they filled in. */ own?: { appId?: string; secret?: string; port: number; issuer?: string; host?: "localhost" }; headers?: Record<string, string>; open?: readonly string[]; key?: string; addedFrom?: string; current?: CurrentServer; /** The kept sign-ins can't be read. */ unread?: boolean } = {}) {
+async function world(o: { as?: FixtureAsOptions; /** One of MOSS's own parts with a sign-in for a person's own app, and what they filled in. */ own?: { appId?: string; secret?: string; port: number; issuer?: string; host?: "localhost" }; headers?: Record<string, string>; open?: readonly string[]; key?: string; addedFrom?: string; current?: CurrentServer; /** The kept sign-ins can't be read. */ unread?: boolean; /** The tools it has now, for one that takes a key, and how it says one isn't there. */ has?: () => { tools: string[]; gone: "error" | "result" } } = {}) {
   const service = startFixtureAs(o.as);
   const requests: { method?: string; auth: string | null }[] = [];
   const here = (s: string) => s.replaceAll(SITE, service.origin).replaceAll(encodeURIComponent(SITE), encodeURIComponent(service.origin)), there = (s: string) => s.replaceAll(service.origin, SITE).replaceAll(encodeURIComponent(service.origin), encodeURIComponent(SITE));
@@ -55,10 +55,16 @@ async function world(o: { as?: FixtureAsOptions; /** One of MOSS's own parts wit
     if (!url.startsWith(SITE)) throw new Error(`nothing else is reached: ${new URL(url).host}`);
     const auth = new Headers(init?.headers).get("authorization");
     if (url === URL_ && init?.method !== "DELETE") {
-      const m = JSON.parse(String(init?.body)) as { id?: number; method: string; params?: { protocolVersion?: string } };
+      const m = JSON.parse(String(init?.body)) as { id?: number; method: string; params?: { protocolVersion?: string; name?: string } };
       requests.push({ method: m.method, auth });
       const answer = (result: unknown) => m.id === undefined ? new Response(null, { status: 202 }) : Response.json({ jsonrpc: "2.0", id: m.id, result });
       if (auth === null ? o.open?.includes(m.method) : auth === o.key) {
+        const has = o.has?.();
+        if (has !== undefined && m.method === "tools/list") return answer({ tools: has.tools.map((name) => ({ name, inputSchema: { type: "object" } })) });
+        if (has !== undefined && m.method === "tools/call" && !has.tools.includes(m.params!.name!)) {
+          return has.gone === "result" ? answer({ isError: true, content: [{ type: "text", text: `MCP error -32602: Tool ${m.params!.name} not found` }] })
+            : Response.json({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: `Unknown tool: ${m.params!.name}` } });
+        }
         return answer(m.method === "initialize" ? { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "notes", version: "1" } } : m.method === "tools/list" ? { tools: [{ name: "whoami", inputSchema: { type: "object" } }] } : { content: [{ type: "text", text: "by key" }] });
       }
       if (o.key !== undefined) return new Response("no", { status: 401 });
@@ -104,6 +110,7 @@ async function world(o: { as?: FixtureAsOptions; /** One of MOSS's own parts wit
     doors: () => doors, store, refresh: (r) => refreshMcpOAuthToken({ ...r, fetch: outside as typeof fetch }), nameOf: () => "Notes",
     changed: (id, server) => { void auth.announceConnector(id, server); cards.asks(id, server); }, relist: (id, servers) => void mcp?.relist(id, servers),
     ended: (id, server, why) => cards.ended(id, server, why),
+    dropped: (id, server) => cards.dropped(id, server),
   });
   const doors = new McpOAuthDoors({
     home, store: () => store, fetch: outside as typeof fetch, log,
@@ -153,6 +160,13 @@ async function world(o: { as?: FixtureAsOptions; /** One of MOSS's own parts wit
     call: (tool = "whoami") => mcpNow.call({ server: mcpNow.servers("bot").find((s) => s.plugin === ID)?.server ?? "notes-tools-notes", tool, input: {}, as: BOT, session: "b_alpha" } as never),
     /** The person's browser: the sign-in page says yes. */
     browser,
+    /** The person's browser, where they say no on the page. */
+    refuses: async (url: string) => {
+      const back = new URL(there((await fetch(here(url), { redirect: "manual" })).headers.get("location")!));
+      back.searchParams.delete("code");
+      back.searchParams.set("error", "access_denied");
+      await fetch(back, { redirect: "manual" });
+    },
     card: () => broker.cards()[0],
     signedIn: async () => browser((await signIns.signIn(ID, "notes")).authorizeUrl),
     /** Every token and code of the run stays out of what was logged and told. */
@@ -186,6 +200,16 @@ describe("a connector that asks for a sign-in", () => {
     expect(w.mcp.waitsFor(ID)).toBeUndefined();
     expect((await w.call()).content).toEqual([{ type: "text", text: "PONG-ok-read" }]);
     expect(await w.quiet()).toBe(true);
+  }, 60_000);
+
+  test("a no on the sign-in's own page is said as a no, and the next press signs in", async () => {
+    const w = await world();
+    const { authorizeUrl } = await w.auth.signIn(w.id, 0);
+    await w.refuses(authorizeUrl!);
+    await until("the refusal", async () => ((await w.auth.list(w.id))[0]?.state === "failed" ? true : undefined));
+    expect((await w.auth.list(w.id))[0]!.reason).toBe("The sign-in was refused on its page.");
+    await w.signedIn();
+    await until("its tools", () => w.tools());
   }, 60_000);
 
   test("a token that ended is renewed by itself, once; a sign-in that ended is said as such, and signing in again brings it back", async () => {
@@ -272,6 +296,21 @@ describe("a connector that asks for a sign-in", () => {
     expect((await key.call()).content).toEqual([{ type: "text", text: "by key" }]);
   }, 60_000);
 
+  // A connector is listed once and the engine runs for weeks: a maker's change would otherwise stand until the next start.
+  test("a tool its maker renamed since: the old name is answered as gone, and the server is listed again", async () => {
+    let has: { tools: string[]; gone: "error" | "result" } = { tools: ["whoami"], gone: "error" };
+    const w = await world({ key: "Bearer k", headers: { Authorization: "Bearer k" }, has: () => has });
+    expect(w.tools()).toEqual(["whoami"]);
+    has = { tools: ["who_am_i"], gone: "error" };
+    await expect(w.call("whoami")).rejects.toThrow("Unknown tool: whoami");
+    await until("the new list", () => (w.tools()?.join() === "who_am_i" ? true : undefined), 5_000);
+    // And where the server says it in the tool's own answer.
+    has = { tools: ["me"], gone: "result" };
+    expect((await w.call("who_am_i")).isError).toBe(true);
+    await until("the list after that", () => (w.tools()?.join() === "me" ? true : undefined), 5_000);
+    expect((await w.call("me")).content).toEqual([{ type: "text", text: "by key" }]);
+  }, 60_000);
+
   test("one that takes a plain key goes on as it was: no sign-in, and a wrong key is said to be one", async () => {
     const good = await world({ headers: { Authorization: "Bearer dummy-key" }, key: "Bearer dummy-key" });
     expect(good.tools()).toEqual(["whoami"]);
@@ -345,6 +384,18 @@ describe("the session's card", () => {
     await until("asked again", async () => { await w.call().catch(() => undefined); return w.card(); });
   }, 60_000);
 
+  test("signed out while the page it opened still waits, the next call asks again", async () => {
+    const w = await world({ open: ["initialize", "notifications/initialized", "tools/list"] });
+    await w.call().catch(() => undefined);
+    await press(w, "sign-in");
+    await until("its page", () => w.opened[0]);
+    await w.auth.signOut(w.id, 0);
+    await Bun.sleep(100);
+    expect(w.card()).toBeUndefined();
+    await w.call().catch(() => undefined);
+    await until("asked again", () => w.card(), 3_000);
+  }, 60_000);
+
   test("a sign-in that can't start is said on the next card", async () => {
     const w = await world({ as: { dcr: false }, open: ["initialize", "notifications/initialized", "tools/list"] });
     await w.call().catch(() => undefined);
@@ -373,6 +424,44 @@ describe("a service that lets only registered apps in, reached with the person's
     expect((await w.call()).content).toEqual([{ type: "text", text: "PONG-ok-read" }]);
     expect(w.service.tokenPosts.slice(posts)).toEqual(["refresh_token"]);
     expect([await w.quiet(), JSON.stringify([w.lines, w.events]).includes(secret)]).toEqual([true, false]);
+  }, 60_000);
+
+  // Google's servers are such: they greet and list for anybody. The setup's last step is "sign in under Sign-ins", so one has to be there.
+  test("one that greets and lists for anybody still offers Sign in once it is on, and says signed in once that is done", async () => {
+    const port = 20_000 + Math.floor(Math.random() * 20_000);
+    const w = await world({ own: { appId: "own-app", secret, port }, open: ["initialize", "notifications/initialized", "tools/list"],
+      as: { dcr: false, preregistered: [{ clientId: "own-app", clientSecret: secret, redirectUris: [`http://127.0.0.1:${port}/callback`] }] } });
+    expect(await until("its sign-in", async () => { const rows = await w.auth.list(w.id); return rows.length > 0 ? rows : undefined; }, 5_000)).toEqual([{ index: 0, method: "oauth-pkce", state: "signed-out" }]);
+    expect(w.mcp.signInsNeeded("bot")).toEqual([{ plugin: w.id, server: "notes" }]);
+    await w.signedIn();
+    await until("signed in", async () => ((await w.auth.list(w.id))[0]?.state === "signed-in" ? true : undefined));
+    expect(w.mcp.signInsNeeded("bot")).toEqual([]);
+    expect((await w.call()).content).toEqual([{ type: "text", text: "PONG-ok-read" }]);
+  }, 60_000);
+
+  // Slack, Canva and Meta give one port to the way back. A person who closed the page and presses again gets a new page.
+  test("one broken off in the browser is started again at once, on its app's one port, and the second page signs in", async () => {
+    const w = await ready({ appId: "own-app", secret });
+    await until("its sign-in", async () => ((await w.auth.list(w.id)).length > 0 ? true : undefined));
+    await w.auth.signIn(w.id, 0);
+    const second = await w.auth.signIn(w.id, 0);
+    // The first one's end is not the second's: the row waits on, and nothing says it failed.
+    await Bun.sleep(100);
+    expect(await w.auth.list(w.id)).toEqual([{ index: 0, method: "oauth-pkce", state: "refreshing" }]);
+    expect(w.events.filter((e) => e.state === "failed")).toEqual([]);
+    await w.browser(second.authorizeUrl!);
+    expect(await until("its tools", () => w.tools())).toEqual(["whoami", "step_up"]);
+    expect(await w.auth.list(w.id)).toEqual([{ index: 0, method: "oauth-pkce", state: "signed-in" }]);
+  }, 60_000);
+
+  test("signing out while its page is still open leaves it waiting, with no failure said", async () => {
+    const w = await ready({ appId: "own-app", secret });
+    await until("its sign-in", async () => ((await w.auth.list(w.id)).length > 0 ? true : undefined));
+    await w.auth.signIn(w.id, 0);
+    await w.auth.signOut(w.id, 0);
+    await Bun.sleep(100);
+    expect(await w.auth.list(w.id)).toEqual([{ index: 0, method: "oauth-pkce", state: "signed-out" }]);
+    expect(w.events.filter((e) => e.state === "failed")).toEqual([]);
   }, 60_000);
 
   test("a service that takes no way back but localhost is given that one", async () => {

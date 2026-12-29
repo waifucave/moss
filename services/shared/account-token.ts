@@ -18,6 +18,9 @@ export interface AccountIdentity {
    *  account service itself while it deletes the account, never for a device. Good for one call alone, the service's
    *  account wipe (`verifyEraseTokenFrom`); every other call refuses it (`verifyAccountTokenFrom`). */
   erase?: true;
+  /** A revoke token (services/accounts PROTOCOL.md, "Revocation"): minted only by the account service itself, for the one device it names,
+   *  which the person removed. Good for that device's revocation at a service alone (`verifyRevokeTokenFrom`); every other call refuses it. */
+  revoke?: string;
 }
 
 export interface AccountTokenConfig {
@@ -118,7 +121,7 @@ export async function verifyAccountToken(token: string, config: AccountTokenConf
   if (iat > now + skew) return null;
   if (exp - iat > maxLifetime) return null;
   if (nbf !== undefined && (typeof nbf !== "number" || nbf > now + skew)) return null;
-  return { account: sub, device: dev, ...(typeof claims.deviceKind === "string" ? { deviceKind: claims.deviceKind } : {}), expiresAt: exp, ...(claims.erase === true ? { erase: true as const } : {}) };
+  return { account: sub, device: dev, ...(typeof claims.deviceKind === "string" ? { deviceKind: claims.deviceKind } : {}), expiresAt: exp, ...(claims.erase === true ? { erase: true as const } : {}), ...(claims.revoke !== undefined ? { revoke: String(claims.revoke) } : {}) };
 }
 
 /** The bearer token in an Authorization header, or null. */

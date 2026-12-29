@@ -266,7 +266,7 @@ public actor FakeEngineClient: EngineClient {
     public func setFail(_ f: Failure?) { failNext = f }
 
     public func voiceReady() async throws -> Bool {
-        ProcessInfo.processInfo.arguments.contains("-botVoiceSheet") || ProcessInfo.processInfo.arguments.contains("-botVoiceReady")
+        ProcessInfo.processInfo.arguments.contains("-botVoiceSheet") || ProcessInfo.processInfo.arguments.contains("-botVoiceReady") || ProcessInfo.processInfo.arguments.contains("-everyPlace")
     }
 
     public func startVoice(_ session: String) async throws -> String {
@@ -1462,7 +1462,9 @@ public actor FakeEngineClient: EngineClient {
     }
     public func phoneControls() async throws -> PhoneControls {
         guard scenario == .work || ProcessInfo.processInfo.arguments.contains("-everyPlace") else { throw SessionPanelUnavailable() }
-        return PhoneControls(features: ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession"], privateChats: privateChats)
+        // What only some environments have: where every place is asked for.
+        let rare = ProcessInfo.processInfo.arguments.contains("-everyPlace") ? ["simulator", "talk"] : []
+        return PhoneControls(features: rare + ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession"], privateChats: privateChats)
     }
     private var terminals: [String: String] = [:]
     private var readers: [String: AsyncStream<TerminalText>.Continuation] = [:]
