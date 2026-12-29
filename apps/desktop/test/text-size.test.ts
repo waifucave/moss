@@ -6,8 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_PREFS, readPrefs, writePrefs } from "../src/main/prefs";
 import { buttonsRoom, leastSize, pointInWindow, rectInWindow, TEXT_FACTORS, TEXT_SIZES, textSizeIn, trafficLights } from "../src/main/text-size";
-import { NARROW_BELOW } from "../src/main/ui/runtime";
+import { readUiEntry, readUiPlugins, type UiPlugin } from "../src/main/ui/model";
+import { NARROW_BELOW, UiRuntime } from "../src/main/ui/runtime";
 import { mainWindowPlan, TITLE_BAR_HEIGHT, windowButtons } from "../src/main/window";
+import { alphaView, mossViews } from "./fake-core/registry";
 import { wholePixels } from "../../../packages/plugin-sdk/src/ui/whole-pixels";
 
 /** The window's own document: the app asks it where a part's frame stands (at 200, 40), and it answers. */
@@ -91,9 +93,10 @@ describe("what stands over the page", () => {
     const views: unknown[] = [];
     let again: ((windowId: number) => void) | undefined;
     const runtime = {
-      partOf: () => { if (gone.now) throw new Error("no such part"); return "acme/part"; }, capabilitiesOf: () => new Set(["browser", "sessions.read"]),
+      // A web page is no part of the document that places it: only `webOf` answers for it.
+      partOf: (_f: unknown, mount: string) => { if (gone.now || mount.startsWith("web")) throw new Error("that part isn't in this document"); return "acme/part"; }, capabilitiesOf: () => new Set(["browser", "sessions.read"]),
       placeOf: () => ({ windowId: 7, steps: [{ parent: { processId: 1, routingId: 1 }, child: "m1" }] }),
-      webOf: () => ({ windowId: 7, plugin: { id: "acme/part" }, web: {} }),
+      webOf: () => { if (gone.now) throw new Error("that web part isn't in this document"); return { windowId: 7, plugin: { id: "acme/part" }, web: {} }; },
       ownDocument: () => ({ windowId: 7, frame }),
     };
     const hooks = {
@@ -111,7 +114,7 @@ describe("what stands over the page", () => {
   test("a view, a web page and an app's page stand at their part's place in the window's points", async () => {
     const t = await setup({ now: 1.125 });
     heard.get("moss:view-frame")!(event, { mount: "m1", name: "browser", rect });
-    heard.get("moss:web-frame")!(event, { mount: "m1", rect });
+    heard.get("moss:web-frame")!(event, { mount: "web1", rect });
     await handlers.get("moss:app-view")!(event, { mount: "m1", session: "s_1", callId: "c1", rect });
     await settle();
     const at = { x: 225, y: 56.25, width: 450, height: 337.5 };
@@ -128,9 +131,9 @@ describe("what stands over the page", () => {
     const factor = { now: 1 };
     const t = await setup(factor);
     heard.get("moss:view-frame")!(event, { mount: "m1", name: "browser", rect });
-    heard.get("moss:web-frame")!(event, { mount: "m1", rect });
+    heard.get("moss:web-frame")!(event, { mount: "web1", rect });
     await settle();
-    heard.get("moss:web-frame")!(event, { mount: "m1", rect: null });
+    heard.get("moss:web-frame")!(event, { mount: "web1", rect: null });
     t.views.length = 0;
     factor.now = 0.9;
     t.again(8);
@@ -144,7 +147,7 @@ describe("what stands over the page", () => {
     const factor = { now: 1 }, gone = { now: false };
     const t = await setup(factor, gone);
     heard.get("moss:view-frame")!(event, { mount: "m1", name: "browser", rect });
-    heard.get("moss:web-frame")!(event, { mount: "m1", rect });
+    heard.get("moss:web-frame")!(event, { mount: "web1", rect });
     await handlers.get("moss:app-view")!(event, { mount: "m1", session: "s_1", callId: "c1", rect });
     await settle();
     t.views.length = 0;
@@ -153,6 +156,46 @@ describe("what stands over the page", () => {
     t.again(7);
     await settle();
     expect(t.views).toEqual([]);
+  });
+  test("a plugin's web page that stands is put again with the size, by the windows' own runtime; one that went is not", async () => {
+    const { installIpc } = await import("../src/main/ui/electron");
+    const web = {
+      id: "acc-page", topId: "acc-page", layer: "acc-page", treeHash: "0".repeat(64), assetBase: "/plugins/acc-page", css: [], source: "installed", enabledAt: 1000, capabilities: new Set(["sessions.read", "conversation.read"]),
+      bots: "all", isBot: false, themes: [], locales: [], dataFiles: [], entries: [readUiEntry("acc-page", { spot: "conversation", web: { entry: "page.html", partition: "main" } })!],
+    } as unknown as UiPlugin;
+    let n = 0, again: ((windowId: number) => void) | undefined, factor = 1;
+    const rt = new UiRuntime({ os: "macos", platform: "darwin", token: () => `t${++n}`, send: (_f, m) => { if (m.type === "rect-query") page.send("", m as never); } });
+    rt.setRegistry([...readUiPlugins([...mossViews(), alphaView()] as never), web]);
+    rt.openWindow(7, { material: "vibrancy" });
+    const rootFrame = { processId: 1, routingId: 1, url: "moss-core://app/", osPid: 9, parent: null };
+    const root = rt.describe(rootFrame, 7, undefined);
+    const shell = rt.resolve(rootFrame, root.mount, "app.root").items[0] as { layer: string; url: string };
+    const token = new URL(shell.url).searchParams.get("mount")!;
+    rt.serveDocument(shell.layer, token);
+    const shellFrame = { processId: 2, routingId: 2, url: shell.url, osPid: 10, parent: rootFrame };
+    const info = rt.describe(shellFrame, 7, token);
+    const tab = rt.resolve(shellFrame, info.mount, "main", "agent").items[0]!;
+    const part = rt.resolve(shellFrame, tab.mount, "conversation").items.find((i) => i.kind === "web")!;
+    expect(() => rt.partOf(shellFrame, part.mount)).toThrow("that part isn't in this document");
+    const views: unknown[] = [];
+    installIpc(rt, {
+      textFactor: () => factor, placesAgain: (f: (windowId: number) => void) => { again = f; },
+      webFrame: (_w: number, mount: string, _web: unknown, bounds: unknown) => views.push([mount, bounds]),
+    } as never, () => {});
+    heard.get("moss:web-frame")!({ senderFrame: { ...shellFrame, osProcessId: 10, detached: false, parent: top }, sender: {} }, { mount: part.mount, rect });
+    await settle();
+    expect(views).toEqual([[part.mount, { x: 200, y: 50, width: 400, height: 300 }]]);
+    views.length = 0;
+    factor = 1.125;
+    again!(7);
+    await settle();
+    expect(views).toEqual([[part.mount, { x: 225, y: 56.25, width: 450, height: 337.5 }]]);
+    views.length = 0;
+    rt.release(shellFrame, [part.mount]);
+    factor = 0.9;
+    again!(7);
+    await settle();
+    expect(views).toEqual([]);
   });
   test("a point of the page is the same place in the window", () => {
     expect(pointInWindow({ x: 100, y: 41 }, 1.125)).toEqual({ x: 113, y: 46 });

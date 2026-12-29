@@ -803,8 +803,8 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   hooks.placesAgain?.((windowId) => {
     for (const [key, p] of [...placed]) {
       if (p.windowId !== windowId) continue;
-      // (Its document may be gone, or in another place: then it says so itself, if it is there at all. A part that went with its panel can't: `partOf`
-      // throws for it, and nothing is put back.)
+      // (Its document may be gone, or in another place: then it says so itself, if it is there at all. A part that went with its panel can't: `partOf`,
+      // for a web page `webOf`, throws for it, and nothing is put back.)
       try { p.again(); } catch { placed.delete(key); }
     }
   });
@@ -857,7 +857,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     }
     const put = (): void => {
       const place = runtime.placeOf(s.frame);
-      placed.set(`web|${mount}`, { windowId: place.windowId, again: () => { runtime.partOf(s.frame, mount); put(); } });
+      placed.set(`web|${mount}`, { windowId: place.windowId, again: () => { runtime.webOf(s.frame, mount); put(); } });
       void Promise.all(place.steps.map((step) => askRect(step.parent, step.child))).then((chain) => {
         if (webSeq.get(mount) !== seq) return;
         hooks.webFrame(place.windowId, mount, web, inPoints(r, chain, place.windowId));
