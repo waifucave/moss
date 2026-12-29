@@ -491,13 +491,15 @@ fun SettingsScreen(
 
     // Dialogs
     if (model.confirmingUnpair) {
+        // The one the question names, taken as it is drawn: a press never lands on another that took its place meanwhile.
+        val asked = model.computer
         AlertDialog(
             onDismissRequest = { model.confirmingUnpair = false },
-            title = { Text(if (model.leavesAll) phoneText("Leave your devices?") else phoneText("Unpair from {0}?", model.computer?.name ?: phoneText("this environment"))) },
+            title = { Text(if (model.leavesAll) phoneText("Leave your devices?") else phoneText("Unpair from {0}?", asked?.name ?: phoneText("this environment"))) },
             text = { Text(if (model.leavesAll) phoneText("This phone forgets all of your environments. Remove it there too, in Settings, Devices.") else phoneText("You will have to scan the code on your environment again.")) },
             confirmButton = {
                 TextButton(onClick = {
-                    val removedID = model.computer?.id
+                    val removedID = asked?.id
                     scope.launch {
                         if (!model.unpair(removedID)) return@launch
                         // (Where the next one can't be asked for, the list still says which it is.)
