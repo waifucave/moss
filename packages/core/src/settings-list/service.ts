@@ -72,7 +72,10 @@ export interface SettingsRecordStore {
 /** The most bytes a record's text may have (the stream's own cap is 64 KiB). */
 export const SETTINGS_RECORD_MAX_BYTES = 60 * 1024;
 
-const RecordText = z.array(z.unknown()).max(512);
+/** The most entries a list may have (the protocol's `SettingsComputerList`). */
+const SETTINGS_ENTRIES_MAX = 512;
+
+const RecordText = z.array(z.unknown()).max(SETTINGS_ENTRIES_MAX);
 /** A record's rule as a class. The rule is an open string: one this MOSS doesn't know (a newer MOSS's) is read as
  *  `here`, changeable only on its own environment (shown, not editable from elsewhere), never as free to change. */
 export const toRule = (r: string): EntryClass => ((SETTING_RULES as readonly string[]).includes(r) ? (r as EntryClass) : "here");
@@ -197,19 +200,23 @@ export class SettingsList {
   }
 
   #take(own: OwnSetting[]): void {
-    // What goes in the record: the entries in order, within the cap (the last ones are left out, and said once).
+    // Here every entry is shown. The record the other environments read is bounded: the entries in order, within the cap (the last ones
+    // are left out of it, and said once).
     const texts: string[] = [];
     const shown = new Map<string, { text: string; entry: SettingsRecordEntry }>();
     const ids: string[] = [];
-    let size = 2;
-    for (const o of own) {
-      const t = JSON.stringify(o.entry);
-      if (size + bytes(t) + 1 > SETTINGS_RECORD_MAX_BYTES) {
-        this.#o.log?.(`[settings list] ${own.length - texts.length} entries don't fit this environment's record`);
+    let size = 2, fits = true;
+    for (const [i, o] of own.entries()) {
+      if (shown.size >= SETTINGS_ENTRIES_MAX) {
+        this.#o.log?.(`[settings list] ${own.length - i} entries are more than a list holds`);
         break;
       }
-      size += bytes(t) + 1;
-      texts.push(t);
+      const t = JSON.stringify(o.entry);
+      if (fits && size + bytes(t) + 1 > SETTINGS_RECORD_MAX_BYTES) {
+        this.#o.log?.(`[settings list] ${own.length - i} entries don't fit this environment's record`);
+        fits = false;
+      }
+      if (fits) { size += bytes(t) + 1; texts.push(t); }
       // As the record reads back; one unchanged since last time was checked then.
       const before = this.#shown.get(o.entry.id);
       const entry = before?.text === t ? before.entry : SettingsRecordEntry.safeParse(JSON.parse(t)).data;
@@ -219,12 +226,12 @@ export class SettingsList {
     }
     for (const id of this.#shown.keys()) if (!shown.has(id)) ids.push(id);
     this.#shown = shown;
-    const text = `[${texts.join(",")}]`;
-    if (text === this.#ownText) return;
+    const text = `[${texts.join(",")}]`, published = text !== this.#ownText;
+    if (!published && ids.length === 0) return;
     this.#ownText = text;
     this.#publishedAt = this.#o.now();
     const self = this.#self();
-    this.#o.published?.(self.device);
+    if (published) this.#o.published?.(self.device);
     this.#o.emit({ type: "settings_changed", ts: this.#o.now(), computer: self.name, ids: ids.slice(0, 512) });
   }
 

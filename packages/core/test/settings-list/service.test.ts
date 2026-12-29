@@ -951,3 +951,17 @@ test("instructions as long as a setting takes are saved, and can be changed agai
   await w.list.refresh();
   expect((await w.list.list(app, "Studio"))[0]!.entries.find((e) => e.id === id)).toMatchObject({ kind: "state", value: "Too long to change here" });
 });
+
+test("with many bots this environment's own list shows every one of their settings, though the record the others read holds only so much", async () => {
+  const w = world();
+  const bots = Array.from({ length: 30 }, (_, i) => ({ id: `bot${i}`, name: `ボット ${i}`, mainSession: `s_${i}`, instructionsBytes: 0, madeBy: { kind: "user" as const }, createdAt: 1, ownWork: true }));
+  w.sources.botsHere = async () => bots;
+  const last = async () => (await w.list.list(app, "Studio"))[0]!.entries.find((e) => e.id === "bot:bot29.ownWork");
+  expect(await last()).toMatchObject({ value: true });
+  expect(new TextEncoder().encode(await w.list.recordSource().read(SELF)).length).toBeLessThanOrEqual(60 * 1024);
+  // A change past what the record holds is told all the same.
+  bots[29]!.ownWork = false;
+  await w.list.refresh();
+  expect(await last()).toMatchObject({ value: false });
+  expect(w.events.at(-1)).toEqual({ computer: "Studio", ids: ["bot:bot29.ownWork"] });
+});
