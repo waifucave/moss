@@ -72,7 +72,7 @@ internal class FigureServer(figure: BotFigure, private val files: FigureFiles, i
 internal class BotFigureModel(
     val bot: Bot, private val client: EngineClient, private val files: FigureFiles, private val scope: CoroutineScope,
     private val metered: () -> Boolean, private val words: Words, private val fits: Boolean = true,
-    private val io: CoroutineDispatcher = Dispatchers.IO, private val patienceMs: Long = 30_000,
+    private val io: CoroutineDispatcher = Dispatchers.IO, /** How long the page has to show her: a little over the minute it gives a model to load. */ private val patienceMs: Long = 65_000,
     private val make: (FigureServer, FigureSays) -> FigurePage,
 ) {
     sealed interface State {

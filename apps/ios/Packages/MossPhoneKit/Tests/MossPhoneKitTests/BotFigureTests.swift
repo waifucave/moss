@@ -107,7 +107,7 @@ final class BotFigureTests {
 
     @Test func oneThatSaysNothingLeavesTheFaceAfterAWhile() async throws {
         BotFigureModel.patience = .seconds(1)
-        defer { BotFigureModel.patience = .seconds(30) }
+        defer { BotFigureModel.patience = .seconds(65) }
         let (model, _) = await made(SampleCharacter(page: Data("throw new Error('broken')".utf8))), window = shown(model)
         defer { window.isHidden = true; window.rootViewController = nil }
         model.open()

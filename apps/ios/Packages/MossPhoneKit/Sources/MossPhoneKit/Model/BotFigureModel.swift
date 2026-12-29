@@ -81,8 +81,8 @@ final class BotFigureModel: NSObject {
     static let asksFrom: Int64 = 3 * 1024 * 1024
     /// Under so much memory her textures and the page don't fit beside the app: the picture stands. (Her textures are held to 64 MB, see the page.)
     static let leastMemory: UInt64 = 3 * 1024 * 1024 * 1024
-    /// How long the page has to show her.
-    static var patience: Duration = .seconds(30)
+    /// How long the page has to show her: a little over the minute it gives a model to load.
+    static var patience: Duration = .seconds(65)
     private static let answered = "figureOnMobileData"
 
     init(bot: Bot, client: any EngineClient) { self.bot = bot; self.client = client; super.init() }
