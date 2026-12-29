@@ -4,7 +4,7 @@
 // sessions' sync leaves them (mirrored here by the runner's tap into the other's `ingest`), and the person's message from the
 // other computer is relayed to the runner as the daemon relays it.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SESSIONS_METHODS, SessionView, type Caller } from "@waifucave/moss-protocol";
 import { SystemClock } from "../../clock/system-clock";
@@ -297,6 +297,32 @@ describe("a record bot's definition on the person's two environments", () => {
     await until("back on Laptop", () => w.laptop.bots.records!.has(made.id));
     expect(w.laptop.bots.records!.archived().some((a) => a.id === made.id)).toBe(false);
     expect(instructionsOn(w.laptop, made.id)).toBe("Kept.");
+  });
+
+  test("a bot whose folder the disk can't open when an environment starts isn't archived on the other", async () => {
+    const w = await computers();
+    const made = (await w.laptop.call("bot.create", { name: "Nova", instructions: "Kept." })).bot as { id: string };
+    await until("Nova on Studio", () => listed(w.studio, made.id));
+    await w.laptop.stop();
+    // A link that leads to itself in the folder's place: looking behind it is an error, not an absence.
+    const folder = join(w.laptop.home, "bots", made.id);
+    renameSync(folder, `${folder}-aside`);
+    symlinkSync(folder, folder);
+    w.tick();
+    const again = await w.restart(w.laptop);
+    await again.sync.stream.scan();
+    await Bun.sleep(100);
+    expect(again.sync.stream.meta(made.id)?.deleted).toBe(false);
+    expect(w.studio.bots.records!.has(made.id)).toBe(true);
+    expect(w.studio.bots.records!.archived()).toEqual([]);
+  });
+
+  test("a bots' folder the disk can't list says so to the sync, never that there are no bots; one that isn't there holds none", () => {
+    const home = tempDir(), bots = join(home, "bots");
+    expect(new BotRecordStore({ home, clock: wall }).storedRecord("nova")).toBeUndefined();
+    rmSync(bots, { recursive: true, force: true });
+    symlinkSync(bots, bots);
+    expect(() => new BotRecordStore({ home, clock: wall }).storedRecord("nova")).toThrow("unreadable bot record");
   });
 
   test("the same bot made on both before they met: the later one is kept, this environment's replaced instructions are kept in a file, and the person is told once, not twice (at the first meeting, a bot whose replaced instructions were kept gives one notice)", async () => {

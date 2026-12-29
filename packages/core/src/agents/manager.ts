@@ -1,3 +1,4 @@
+import { missing, type TellsMissing } from "../sessions/missing";
 import { attachFirst } from "../tree/attach-first";
 // The agent manager: what the `Agent` and `TaskStop` tools, lane D's session hooks, the bridge and the `agent.*` methods do
 // (spec §9.3, plan §4 K-M1). It owns no session state of its own beyond each agent's wiring; the session host keeps
@@ -1189,6 +1190,9 @@ export class AgentManager {
   async #madeBefore(req: Pick<AgentRequest, "id" | "caller" | "prompt">): Promise<StartedAgent | undefined> {
     const { id, caller, prompt } = req;
     const made = id === undefined ? undefined : this.#o.host.get(id);
+    // (Made before, and it can't be read now: what is written of it stays, its folder and its agent's record too.)
+    const host = this.#o.host as TellsMissing;
+    if (id !== undefined && made === undefined && host.unsure?.(id, { bot: caller.kind === "bot" ? caller.bot : undefined }) === true) throw missing(host, id);
     if (made === undefined || caller.kind !== "user") return undefined;
     // (Under the same message id: one that is there already is not said twice.)
     if (prompt.length > 0) await this.#o.host.sendUser(made.id, { text: prompt, device: caller.device, clientMessageId: caller.clientMessageId, sentAt: caller.sentAt ?? this.#o.clock.now() });

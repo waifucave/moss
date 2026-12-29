@@ -40,6 +40,7 @@
 //
 // The driver of each session comes from `DriverFactory`: lane A's embedded runtime once A-M1 merges; tests use the
 // contracts' FakeSessionDriver.
+import { missing } from "../sessions/missing";
 import { notRunningReason } from "../runtime-sdk/model-plugins/local-servers";
 import { NO_DEFAULT_MODEL_CODE, noDefaultModelReason } from "../default-model";
 import {
@@ -489,10 +490,24 @@ export class BotService {
     await this.#queueSync();
     // Runs a crash cut off whose bot is no longer installed: ended too, with the result posted for when it returns.
     const host = this.#o.host;
-    const orphans = new Set(host.list({ kind: "side-thread" }).filter((s) => s.bot !== undefined && !this.#bots.has(s.bot)).map((s) => s.bot!));
-    for (const bot of orphans) await this.#endCutOffRuns(bot, mainSessionIdFor(bot));
-    const dormant = [...host.list({ kind: "agent" }), ...host.list({ kind: "coding" })]
-      .filter((v) => !host.isAttached(v.id) && v.status !== "stopped" && v.status !== "failed");
+    await this.#goOn(host.list({ kind: "side-thread" }).filter((s) => s.bot !== undefined && !this.#bots.has(s.bot)), [...host.list({ kind: "agent" }), ...host.list({ kind: "coding" })]);
+  }
+
+  /** Sessions that couldn't be read until now (`DurableSessionHost.onReturned`): a bot whose conversation is among them opens, and the rest go on as
+   *  they would have at the start. */
+  async returned(views: readonly SessionView[]): Promise<void> {
+    if (!this.#started) return;
+    // (Also when none came: a folder that holds nothing keeps no bot waiting.)
+    await this.#queueSync();
+    if (!this.#started) return;
+    const now = views.flatMap((v) => this.#o.host.get(v.id) ?? []);
+    await this.#goOn(now.filter((v) => v.kind === "side-thread" && v.bot !== undefined), now.filter((v) => v.kind === "agent" || v.kind === "coding"));
+  }
+
+  async #goOn(runs: readonly SessionView[], agents: readonly SessionView[]): Promise<void> {
+    const host = this.#o.host;
+    for (const bot of new Set(runs.map((s) => s.bot!))) await this.#endCutOffRuns(bot, mainSessionIdFor(bot));
+    const dormant = agents.filter((v) => !host.isAttached(v.id) && v.status !== "stopped" && v.status !== "failed");
     if (dormant.length > 0 && this.#o.reattach) {
       try {
         await this.#o.reattach(dormant);
@@ -557,8 +572,8 @@ export class BotService {
    */
   awaitingView(session: string): SessionView | undefined {
     const id = [...this.#awaitingCopy].find((b) => mainSessionIdFor(b) === session && !this.#bots.has(b) && this.#records?.has(b) === true);
-    const runner = this.#remoteRunner();
-    if (id === undefined || runner === undefined) return undefined;
+    const runner = this.#runner();
+    if (id === undefined) return undefined;
     const eff = this.#effective(this.#waitingLive(id));
     const at = this.#records?.get(id)?.createdAt ?? this.#o.clock.now();
     const icon = this.#o.host.icons.get(session);
@@ -594,6 +609,7 @@ export class BotService {
       });
       const timer = setTimeout(() => {
         if (done()) return finish();
+        if (this.#o.host.unsure(session)) return finish(missing(this.#o.host, session));
         const runner = this.#remoteRunner() ?? "the environment running the bots";
         finish(new ContractError("bot_asleep", `can't reach ${runner}, the environment running ${bot}; the draft is kept`));
       }, ms);
@@ -1542,7 +1558,8 @@ export class BotService {
     // another computer, while the runner is elsewhere): its conversation is the runner's, and comes here as its copy. Opening
     // it here first would write this computer's own opening (its ready, its greeting) where the runner writes its own, and
     // the two logs would part there. So it opens when the copy arrives (`#onSession`), or when this computer runs the bots.
-    if (plugin === undefined && this.#remoteRunner() !== undefined && host.get(live.mainSession) === undefined) {
+    // (Or it is here and can't be read now: it opens once it can be, `returned`.)
+    if (plugin === undefined && host.get(live.mainSession) === undefined && (this.#remoteRunner() !== undefined || host.unsure(live.mainSession))) {
       // Listed here at once, from its record (`list`); a message to it waits for the copy (`awaitConversation`).
       if (!this.#awaitingCopy.has(id)) {
         this.#awaitingCopy.add(id);

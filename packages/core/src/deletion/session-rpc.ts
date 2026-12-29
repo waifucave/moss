@@ -1,6 +1,8 @@
 // `session.delete` (the deletion lane, item 3): the person deletes a session or a bot's conversation, from an app (on
 // the engine's card) or their own terminal. The host deletes the transcript (and the sessions it started); what is kept
 // beside each goes after (`session-files.ts`); a bot's conversation then opens again, empty.
+import { missing } from "../sessions/missing";
+import { journalUnread, noneUnread } from "./journal";
 import { SESSIONS_METHODS, type SessionView } from "@waifucave/moss-protocol";
 import type { PhoneMay } from "../rpc/phone-door";
 import { awayError } from "../links/away";
@@ -32,6 +34,10 @@ export interface SessionDeletionMethodsDeps {
     /** Whether it is the copy of a session another environment keeps. */
     runsElsewhere?(id: string): boolean;
     keptHere?(id: string): boolean;
+    /** Whether one that isn't in the list may be here all the same (`DurableSessionHost.unsure`). */
+    unsure?(id: string): boolean;
+    /** Whether every session here is in the list (`DurableSessionHost.wholeList`). */
+    wholeList?(): boolean;
     /** The person's session icons: a deleted session's icon record is cleared, so the other computers drop it too. */
     icons?: { set(id: string, icon: undefined): boolean };
   };
@@ -75,7 +81,7 @@ const isMain = (deps: SessionDeletionMethodsDeps, v: SessionView): boolean => {
 /** Deletes one session and what it started, then what is kept beside each. */
 export async function deleteSession(deps: SessionDeletionMethodsDeps, id: string): Promise<string[]> {
   const v = deps.host.get(id);
-  if (!v) throw new ContractError("not_found", `no session ${id}`);
+  if (!v) throw missing(deps.host, id);
   const main = isMain(deps, v) ? v.bot : undefined;
   const at = deps.now?.() ?? Date.now();
   // Before anything goes: sync never brings it back (a conversation reopens empty under its id, so only what was
@@ -85,7 +91,14 @@ export async function deleteSession(deps: SessionDeletionMethodsDeps, id: string
   else if (v.private !== true) tombstoneSessions(deps.home, [id], at);
   // The journal first: a stop from here on is finished at the next start. With each, the runtime's saved sessions that go with it, which
   // only its record names.
-  const going = deps.host.goesWith(id).map((s) => ({ id: s.id, ...(s.bot === undefined ? {} : { bot: s.bot }), kind: s.kind as string }));
+  const with_ = deps.host.goesWith(id);
+  // What of it can't be read now goes once it can be (`clearDeleted`): a side chat, an agent, or another version of a chat, its first one too.
+  const roots = deps.host.wholeList?.() !== false || v.private === true ? undefined : with_.flatMap((s) => s.chat?.version?.root ?? []).filter((r, i, all) => all.indexOf(r) === i && !with_.some((s) => s.id === r));
+  if (roots !== undefined) {
+    tombstoneSessions(deps.home, roots, at);
+    journalUnread(deps.home, [...with_.map((s) => ({ id: s.id, ...(s.id === id && main !== undefined ? { before: at } : {}) })), ...roots.map((r) => ({ id: r }))]);
+  }
+  const going = with_.map((s) => ({ id: s.id, ...(s.bot === undefined ? {} : { bot: s.bot }), kind: s.kind as string }));
   const saved = await agentSessionsOf(deps.home, going);
   journalSessionDeletion(deps.home, going.map((s) => ({ ...s, saved: saved.get(s.id) ?? [] })));
   if (deps.placed !== undefined) orderThere(deps.home, (await placedOf(deps.home, going, deps.placed.self())).map((p) => ({ ...p, saved: saved.get(p.id) ?? [] })));
@@ -95,7 +108,7 @@ export async function deleteSession(deps: SessionDeletionMethodsDeps, id: string
   } catch (err) {
     // Those still there are off the journal, so a start never removes a live session's files.
     const stays = going.map((s) => s.id).filter((s) => deps.host.get(s) !== undefined);
-    unjournalSessions(deps.home, stays);
+    unjournalSessions(deps.home, stays.includes(id) ? [...stays, ...(roots ?? [])] : stays);
     unorderThere(deps.home, stays);
     throw err;
   }
@@ -135,8 +148,35 @@ export async function deleteKeptHere(deps: SessionDeletionMethodsDeps, id: strin
   if (v !== undefined) {
     if ((v.kind !== "coding" && v.kind !== "agent") || deps.computer === undefined || v.computer !== deps.computer() || deps.host.runsElsewhere?.(id) === true) throw new ContractError("refused", "That session isn't kept here.");
     await deleteSession(deps, id);
+  } else if (deps.host.unsure?.(id) === true) {
+    // It can't be read now: written down as deleted, so it never comes back, and removed once it can be (`clearDeleted`).
+    tombstoneSessions(deps.home, [id], deps.now?.() ?? Date.now());
+    journalUnread(deps.home, [{ id }]);
+    deps.gone?.([id]);
   }
   return { ok: true };
+}
+
+/** What the person deleted while it couldn't be read here, and can be now: gone as if it had been read then, with what goes with it. Never throws; what
+ *  couldn't be removed is on the journal, tried again at the next start. */
+export async function clearDeleted(deps: SessionDeletionMethodsDeps & { host: { takeLeftDeleted(): { id: string; bot?: string; kind: string }[]; removeRecord(s: { id: string; bot?: string }): void; wholeList(): boolean } }): Promise<void> {
+  const left = deps.host.takeLeftDeleted();
+  try {
+    if (left.length === 0) { if (deps.host.wholeList()) noneUnread(deps.home); return; }
+    // (What a deleted session had started goes for good too.)
+    tombstoneSessions(deps.home, left.map((s) => s.id), deps.now?.() ?? Date.now());
+    const saved = await agentSessionsOf(deps.home, left), going = left.map((s) => ({ ...s, saved: saved.get(s.id) ?? [] }));
+    journalSessionDeletion(deps.home, going);
+    for (const s of left) deps.host.removeRecord(s);
+    await removeSessionFiles(filesOf(deps), going);
+    for (const s of left) deps.bots?.sessionRemoved(s.id);
+    // What they had started, and could be read all along.
+    const gone = new Set(left.map((s) => s.id));
+    for (const s of deps.host.list?.() ?? []) if ((gone.has(s.parent ?? "") || gone.has(s.sideOf ?? "")) && deps.host.get(s.id) !== undefined) await deleteSession(deps, s.id);
+    if (deps.host.wholeList()) noneUnread(deps.home);
+  } catch (err) {
+    deps.log?.(`[sessions] what was deleted while it couldn't be read: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 /** This environment's copies of sessions another one keeps, let go of (`PutAway`): the conversation's copy and its place on the list. No file beside it goes
@@ -203,7 +243,7 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
       // (Asked of the person where they pressed it, on another of their environments.)
       if (ctx.from !== undefined) return { applied: true as const, ...(await deleteKeptHere(deps, p.id)) };
       const v = deps.host.get(p.id);
-      if (!v) throw new ContractError("not_found", `no session ${p.id}`);
+      if (!v) throw missing(deps.host, p.id);
       const main = isMain(deps, v);
       /** The other environment that keeps it. */
       let kept: string | undefined;

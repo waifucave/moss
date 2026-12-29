@@ -4,7 +4,7 @@
 // older format to the newest one (§5.1 "Formats").
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
-import { backgroundOkLines, contributionLabels, describeOk, hookOkLines, parseJsonc, upgradeDocument, validateTree, type ManifestReport, fillsOkLines } from "@waifucave/moss-plugin-sdk";
+import { backgroundOkLines, contributionLabels, declaredPointWords, type PointWords, describeOk, hookOkLines, parseJsonc, upgradeDocument, validateTree, type ManifestReport, fillsOkLines } from "@waifucave/moss-plugin-sdk";
 import type { ValidationIssue } from "@waifucave/moss-protocol";
 import { folderLoaderReach, loaderOutsideIssues } from "./loader-config";
 import { outsideHomeIssues } from "./outside-homes";
@@ -56,7 +56,7 @@ const summary = (r: ManifestReport, fallback: string, labels: string[]): PluginS
   settings: r.settings, fetchesCode: r.fetchesCode, labels, ok: r.ok,
 });
 
-export async function validatePluginFolder(folder: string, opts: { os?: "macos" | "windows" | "linux"; bundled?: boolean; homes?: { userHome: string; mossHome: string } } = {}): Promise<FolderValidation> {
+export async function validatePluginFolder(folder: string, opts: { points?: ReadonlyMap<string, PointWords>; os?: "macos" | "windows" | "linux"; bundled?: boolean; homes?: { userHome: string; mossHome: string } } = {}): Promise<FolderValidation> {
   const name = basename(folder);
   const issues: ValidationIssue[] = [];
   let hash: string | undefined;
@@ -79,12 +79,14 @@ export async function validatePluginFolder(folder: string, opts: { os?: "macos" 
   const here = opts.os === undefined || opts.os === (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
   const hostNetworkHeld = here && opts.os === "macos" && pluginFenceAvailable();
   const okText = tree.top.manifest ? [...describeOk(tree.top, { ...(opts.os ? { os: opts.os } : {}), restylesCards: tree.restylesCards, restylesWindow: tree.restylesWindow, hostNetworkHeld, platform: here ? thisPlatform() : platformsOfOs(opts.os!), ...(here ? { sandboxed: pluginFenceAvailable() } : {}) }), ...fillsOkLines([tree.top, ...tree.children.map((c) => c.report)]), ...hookOkLines([tree.top, ...tree.children.map((c) => c.report)]), ...backgroundOkLines([tree.top, ...tree.children.map((c) => c.report)]), ...agentEnvLines(folder, tree)] : [];
+  const manifests = [tree.top.manifest, ...tree.children.map(c => c.report.manifest)];
+  const points = new Map([...declaredPointWords(manifests), ...(opts.points ?? [])]);
   return {
     folder,
     ok: hash !== undefined && tree.ok && issues.every((i) => i.severity !== "error"),
     ...(hash ? { treeHash: hash } : {}),
-    ...(tree.top.manifest ? { plugin: summary(tree.top, name, contributionLabels([tree.top.manifest, ...tree.children.map((c) => c.report.manifest)])) } : {}),
-    children: tree.children.map((c) => ({ ...summary(c.report, `${name}/${c.folder}`, contributionLabels([c.report.manifest])), folder: c.folder, ok: c.ok })),
+    ...(tree.top.manifest ? { plugin: summary(tree.top, name, contributionLabels(manifests, points)) } : {}),
+    children: tree.children.map((c) => ({ ...summary(c.report, `${name}/${c.folder}`, contributionLabels([c.report.manifest], points)), folder: c.folder, ok: c.ok })),
     ...(tree.bareItem ? { bareItem: tree.bareItem } : {}),
     restylesCards: tree.restylesCards,
     restylesWindow: tree.restylesWindow,
