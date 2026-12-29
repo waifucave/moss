@@ -60,7 +60,7 @@ export function CreativePanel({ tab, privateChat, closing, aside, save, app, doc
   useEffect(() => aside?.onDirty(holds, kept), [holds, kept]);
   const target = view.target?.path ?? (view.target?.kind === "grant" ? view.target.token : undefined);
   useEffect(() => { if (target) aside?.place.file(target, ctl.savedVersion); }, [target, ctl.savedVersion]);
-  useEffect(() => { if (save !== undefined) void ctl.save().then((r) => aside?.onSaved(save, r.saved)); }, [save]);
+  useEffect(() => { if (save !== undefined) void ctl.save().then((r) => aside?.onSaved(save, r.saved && !ctl.view.dirty)); }, [save]);
   useHoldAwake(holds, { kept });
 
   const started = view.fetched === "ready" && view.editor !== "idle";

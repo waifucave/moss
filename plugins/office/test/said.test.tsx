@@ -38,6 +38,7 @@ test("an English window has the line as it was written; a Japanese one has it in
     [`Opened Plan.docx. ${keptNote("charts, pivot tables (2)")} ${FALLBACK_NOTE}`, "Plan.docxを開きました。この書類には、エディタで保持できない内容（グラフ、ピボットテーブル (2)）があります。「別名で保存」を使ってください。エディタが何を保持したかを確認できなかったため、内容が失われる保存はここではできません。「別名で保存」を使ってください。"],
     ["Vector saves .svg files; choose a name ending in .svg", "Vectorで保存できるのは.svgです。末尾が.svgの名前にしてください。"],
     ["Opened Film.fcproj. 3 media file(s), all online.", "Film.fcprojを開きました。メディアファイル3個はすべて利用できます。"],
+    ["Not renamed: there is already a Logo.svg here", "名前を変更できませんでした。ここにはすでにLogo.svgがあります。"],
     // An editor's or the system's own words for an error stay as they are.
     ["Not saved: ENOSPC: no space left on device", "保存していません。ENOSPC: no space left on device。"],
     ["something nobody wrote down", "something nobody wrote down"],
@@ -53,7 +54,7 @@ const NOT_LINES = ["cancelled", "nothing was picked", "X. Choose where to save."
 
 test("every line the panels write has its Japanese", () => {
   japanese();
-  const own = ["a.psd is already there. Choose where to save.", "Added 1 photo.", "Added 2 photos: x.txt isn't a photo format Photo library takes", UNREADABLE_NOTE, TOO_BIG_NOTE, FIG_COPY, JSON_READ_ONLY, SVG_NOTE, SAVE_GUARD_SENTENCE, WHY_DOTDOT, WHY_ABSOLUTE, exportExists("a.jpg"), madeText(["a.jpg"]), madeText(["a.jpg", "b.jpg"]), lostText(["a.jpg"]), lostText(["a.jpg", "b.zip"]),
+  const own = ["Not renamed: there is already a Logo.svg here", "a.psd is already there. Choose where to save.", "Added 1 photo.", "Added 2 photos: x.txt isn't a photo format Photo library takes", UNREADABLE_NOTE, TOO_BIG_NOTE, FIG_COPY, JSON_READ_ONLY, SVG_NOTE, SAVE_GUARD_SENTENCE, WHY_DOTDOT, WHY_ABSOLUTE, exportExists("a.jpg"), madeText(["a.jpg"]), madeText(["a.jpg", "b.jpg"]), lostText(["a.jpg"]), lostText(["a.jpg", "b.zip"]),
     `${restoreFailed("why")} ${HELD_NOTE}`, keptWords("a.png"), keptWords("a.png", "a.psd"), ...(["unchecked", "changed", "removed", undefined] as const).map((how) => refusalLine({ kinds: "charts", ...(how !== undefined ? { how } : {}) }))];
   const written: string[] = [];
   for (const file of ["office/client/controller.ts", "office/client/index.tsx", "creative/client/controller.ts", "creative/client/index.tsx", "creative/client/library.ts", "media/client/controller.ts", "media/client/index.tsx"]) {
