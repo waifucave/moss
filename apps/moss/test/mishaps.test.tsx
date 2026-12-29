@@ -49,6 +49,18 @@ test("a plugin's address added twice while it is read installs it once", async (
   expect(button().map((b) => b.disabled)).toEqual([true, false, false]);
 });
 
+test("the Return that takes a word from an input method adds no plugin", async () => {
+  const add = held({ ok: true as const });
+  bridge({ plugins: async () => [], addPlugin: add.call as never });
+  const r = render(h(PluginsPage, {}));
+  await settle();
+  const field = r.container.querySelector<HTMLInputElement>(".add__row input")!;
+  await act(async () => { fireEvent.change(field, { target: { value: "npm:moss-tides" } }); });
+  await act(async () => { fireEvent.keyDown(field, { key: "Enter", isComposing: true }); });
+  await act(async () => { fireEvent.keyDown(field, { key: "Enter", keyCode: 229 }); });
+  expect(add.calls).toEqual([]);
+});
+
 test("the plugins are read again when something of them changed, such as the OK on their card", async () => {
   let on = false;
   bridge({ plugins: async () => [{ id: "tides", name: "Tides", enabled: on, tools: [] }] });

@@ -54,7 +54,7 @@ export function PluginsPage(props: { strip?: React.ReactNode; /** Moves when a s
     }
   };
   const onLinkKey = (e: KeyboardEvent<HTMLInputElement>): void => {
-    if (e.key === "Enter" && link.trim() !== "") { e.preventDefault(); void add({ link: link.trim() }); }
+    if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && link.trim() !== "") { e.preventDefault(); void add({ link: link.trim() }); }
   };
   const availability = async (t: ToolRow, a: ToolAvailability): Promise<void> => {
     if (a !== t.availability && await bridge().setAvailability(t.server, t.tool, a)) load();
