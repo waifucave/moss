@@ -24,7 +24,8 @@ import { z } from "zod";
 import { ContractError } from "../contracts/common";
 import { blocking, during } from "../loop-watch";
 import type { RecordFrom, RecordSource } from "../sync/record-stream";
-import { botLevelSetting, gatherSettings, readSettingsState, settingsEntries, checkValue, plainText, pluginOfChoiceList, type OwnSetting, type SettingsParts, type SettingsSources } from "./entries";
+import { botLevel } from "../bots/level";
+import { gatherSettings, readSettingsState, settingsEntries, checkValue, plainText, pluginOfChoiceList, type OwnSetting, type SettingsParts, type SettingsSources } from "./entries";
 import { changeFor, refusalOf, type EntryClass, type SettingsCaller } from "./who";
 
 /** One environment as the list knows it: from the device list and the environments' registry. */
@@ -96,8 +97,9 @@ export function recordEntries(text: string): SettingsRecordEntry[] {
 export function entryFor(e: SettingsRecordEntry, caller: SettingsCaller, asOf: number): SettingsEntry {
   const { rule, ...rest } = e;
   const change: SettingChange = changeFor(toRule(rule), caller);
-  if (e.id === "computer.level" && (e.choices?.length !== 2 || (e.value !== "automatic" && e.value !== "ask-risky"))) {
-    return { ...rest, ...botLevelSetting(e.value), change, asOf };
+  // Older engines send their five real choices. They have not adopted the new bot policy.
+  if (e.id === "computer.level" && e.choices?.length === 2 && e.choices.some(c => c.value === "ask-risky") && e.choices.some(c => c.value === "automatic")) {
+    return { ...rest, value: botLevel(e.value), change, asOf };
   }
   return { ...rest, change, asOf };
 }
@@ -306,7 +308,7 @@ export class SettingsList {
     }
     if (p.secretOnly && e.kind !== "secret") throw new ContractError("refused", "Choose a secret field.");
     // A cached record can lag a local change. Judge a raise again at its destination.
-    if (p.byBot && !p.confirmed && e.id === "computer.level" && changePolicy["computer.level"](e, p.value)) {
+    if (p.byBot && !p.confirmed && (e.id === "computer.level" || e.id === "coding.startLevel") && changePolicy["computer.level"](e, p.value)) {
       throw new ContractError("refused", "The level changed. Read it again before raising it.");
     }
     // Asked where the agent runs. One from before that card says no yes, and gets none here.
@@ -315,7 +317,7 @@ export class SettingsList {
     }
     const chosen = e.choices?.find((x) => x.value === p.value);
     const toConfirm = chosen?.confirm === true && e.value !== p.value;
-    const why = refusalOf(toRule(e.rule), caller, { title: e.title, ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}), toConfirm, ...(e.hereLine !== undefined ? { hereLine: e.hereLine } : {}) });
+    const why = refusalOf(toRule(e.rule), caller, { title: e.title, ...(chosen ? { choice: chosen.title } : {}), ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}), toConfirm, ...(e.hereLine !== undefined ? { hereLine: e.hereLine } : {}) });
     if (why !== null) throw new ContractError("refused", why);
     if (found.set === undefined) throw new ContractError("refused", `${e.title} can't be changed from Settings`);
     if (found.already?.(p.value) === true) return { applied: true, entry: entryFor(e, caller, this.#publishedAt) };

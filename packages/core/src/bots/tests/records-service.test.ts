@@ -571,6 +571,14 @@ describe("the instructions file is the bot's to write, so the core reads it as u
 });
 
 describe("bot changes", () => {
+  test("a bot without an environment level remains held", async () => {
+    const b = await boot({ home: tempDir(), plugins: [], botSource: "records", levelOf: () => undefined });
+    try {
+      await b.bots.createBot({ name: "Alpha" }, { kind: "user" });
+      expect(b.drivers.made.find(m => m.ctx.sessionId === "b_alpha")!.ctx.level).toBe("read-only");
+    } finally { await b.shutdown(); }
+  });
+
   test("an open bot follows the environment without changing the saved choice", async () => {
     let saved: import("@waifucave/moss-protocol").Level = "ask";
     const b = await boot({ home: tempDir(), plugins: [], botSource: "records", levelOf: () => saved });

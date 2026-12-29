@@ -160,6 +160,8 @@ export interface BotSideOptions {
   agents?: (deps: { host: DurableSessionHost; levelOf: (computer: string) => Level | undefined }) => AgentsHandle;
   /** Each computer's approval level (lane J's computer registry), for lane K's agents and the routines. */
   levelOf?: (computer: string) => Level | undefined;
+  /** The environment can distinguish an unknown stored value from the former Read only choice. */
+  botLevelOf?: (computer: string) => Level | undefined;
   /** Lane B's plugin workshop (§5.6): `PluginValidate`, `PluginInstall` and `PluginStatus` in a bot's own sessions. */
   workshop?: PluginWorkshop;
   /** `AppScreenshot` in a bot's own sessions: a look at a place in this computer's app (bots/app-screenshot.ts). */
@@ -491,6 +493,11 @@ export function createBotSide(o: BotSideOptions): BotSide {
   // land first, never only at the next backoff.
   const offRunnerKick = relay?.flush === undefined ? undefined : main.watch(() => relay.flush!());
   const levelOf = o.levelOf ?? (() => undefined);
+  const botAt = (computer: string, routine?: Level): Level => {
+    if (!o.botLevelOf) return botLevel(levelOf(computer), routine);
+    const current = o.botLevelOf(computer);
+    return current === "automatic" || current === "ask-risky" ? botLevel(current, routine) : "read-only";
+  };
   const limiter = new SendLimiter(() => o.clock.now());
   const agents = o.agents?.({ host, levelOf });
   const hooks = agents?.sessionHooks();
@@ -535,7 +542,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
   const bots = new BotService({
     source, ...(records === undefined ? {} : { records }), ...(o.defaultBot === undefined ? {} : { defaultBot: o.defaultBot }),
     home: o.home, computer: o.computer, registry: o.registry, host, gate, drivers: o.drivers, clock: o.clock,
-    botLevel: (computer, routine) => botLevel(levelOf(computer), routine),
+    botLevel: botAt,
     ...(o.canMount === undefined ? {} : { canMount: o.canMount }),
     ...(o.shellMode === undefined ? {} : { shellMode: o.shellMode }),
     providerConsent: o.providerConsent ?? new BotProviderConsent(grants === undefined ? {} : { grants }),
@@ -555,10 +562,10 @@ export function createBotSide(o: BotSideOptions): BotSide {
   });
   letGo = (bot) => bots.letGo(bot);
   botsUp = bots;
-  const computerLevel = (): Level => botLevel(levelOf(o.computer));
+  const computerLevel = (): Level => botAt(o.computer);
   let ingress: WebhookIngress | undefined;
   const routines: RoutineEngine | undefined = o.routines === undefined ? undefined : new RoutineEngine({
-    home: o.home, computer: o.computer, clock: o.clock, computerLevel,
+    home: o.home, computer: o.computer, clock: o.clock, computerLevel, botLevelKnown: () => computerLevel() !== "read-only",
     bots: {
       archived: () => records?.archived().map((bot) => bot.id) ?? [],
       has: (id) => bots.has(id), runSideThread: (id, run) => bots.runSideThread(id, run), wake: (id, w) => bots.wake(id, w), onEvent: (fn) => bots.onEvent(fn),

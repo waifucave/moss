@@ -1,3 +1,4 @@
+import { sessionActor, targetLevel } from "./session-level";
 // THE DOOR: where a call that goes to another computer is checked and run, whichever session asked and however the call
 // came, so a bot (`BotSessionDriver`) and a coding session (`MossCodeBackend`) get the same level, cards, floors, pause,
 // holder judgement and read rules. A session hands it a `DoorHost`: who it is, its router, how it is paused, how this
@@ -10,7 +11,6 @@ import { isPictureName, writtenPlace, type Keeping, type ReplyFilesDeps, type Se
 import { checkFiles, sendFileTool, showFiles, type Given, type SendFileToolDeps, type Shown } from "../sessions/send-file-tool";
 import type { TurnOrigin } from "@waifucave/moss-protocol";
 import { strictestLevel } from "../contracts/approval-broker";
-import { botLevel } from "../bots/level";
 import { opensAt } from "../fence/open-level";
 import type { BotSessionContext } from "../bots/service";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
@@ -194,9 +194,11 @@ export class TreeDoor {
    *  session's own (a side thread's or a routine's), the bot's level on the computer it runs on, the holder's. */
   #levelFor(computers: readonly string[]): Level {
     const dir = this.#tree.directory;
-    const local = dir.get(this.#h.computer)?.level;
-    const isBot = this.#h.sessionKind === "bot" || this.#h.sessionKind === "side-thread";
-    const levels = [this.#h.level, isBot && local !== undefined ? botLevel(local) : local, ...computers.map((c) => dir.get(c)?.level)].filter((l): l is Level => l !== undefined);
+    const actor = sessionActor(this.#h.sessionKind, this.#h.bot);
+    const levels = [this.#h.level, ...[this.#h.computer, ...computers].map(name => {
+      const c = dir.get(name);
+      return c && targetLevel(c, actor);
+    })].filter((l): l is Level => l !== undefined);
     return strictestLevel(levels) ?? "read-only";
   }
 

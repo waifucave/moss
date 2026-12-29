@@ -11,7 +11,6 @@ import { setWindowsMountLeaser, windowsLeaser, windowsMountPieceAsync, windowsMo
 import { MountStatusTracker, mountStatusSource } from "./mount/mount-status";
 import { installWinFspWithPrompt, runLinesOf } from "./mount/winfsp-setup";
 import { strictestLevel } from "./contracts/approval-broker";
-import { botLevel } from "./bots/level";
 import { ownWorkOn } from "./bots/own-work";
 import type { MountManager, SessionMounts } from "./mount/manager";
 import { MountInvalidators } from "./mount/invalidators";
@@ -6844,7 +6843,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const approvedCtxOf = (job: { sessionId: string; bot: string | undefined }): BotSessionContext => {
           const bot = job.bot ?? "";
           return {
-            sessionId: job.sessionId, botId: bot, kind: "bot", computer: main.self, level: botLevel(node?.registry.get(main.self)?.level), paths: botPaths(mossHome, bot),
+            sessionId: job.sessionId, botId: bot, kind: "bot", computer: main.self, level: node?.registry.effectiveBotLevel() ?? "read-only", paths: botPaths(mossHome, bot),
             caller: { kind: "session", sessionId: job.sessionId, sessionKind: "bot", bot },
           } as unknown as BotSessionContext;
         };
@@ -6870,10 +6869,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             ...(winSpawner === undefined ? {} : { windows: (job: { sessionId: string; bot: string | undefined }) => ({ sandbox: approvedReach(job) }) }),
           }),
           here: () => main.self,
-          levelOf: (computer) => {
-            const saved = node?.registry.get(computer)?.level;
-            return saved === undefined ? undefined : botLevel(saved);
-          },
+          levelOf: (computer) => node?.peers.directory().get(computer)?.botLevel,
           gate: {
             get paused() { return side()?.gate.paused ?? false; },
             main: { runsHere: () => side()?.gate.main.runsHere() ?? false },
@@ -7073,8 +7069,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // Bot conversations read the same two choices for file tools as for commands.
         // The agent bridge keeps the unmodified session policy and all five levels.
         const botCheckOpts = { ...checkOpts, levelOf: (computer: string) => {
-          const saved = checkOpts.levelOf?.(computer);
-          return saved === undefined ? undefined : botLevel(saved);
+          const known = node?.peers.directory().get(computer);
+          return known?.botLevel ?? known?.level;
         } };
         const check = broker === undefined ? undefined : botApprovalCheck(broker, checkOpts);
         const checkBot = broker === undefined ? undefined : botApprovalCheck(broker, botCheckOpts);
@@ -7227,7 +7223,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             if (ctx === undefined) return undefined;
             // As the tree hand-off's (driver.ts): the strictest of the session's own level and this computer's (the
             // target computer's is added by the tree's reach itself).
-            const level = strictestLevel([judgedLevel(ctx), botLevel(node?.registry.get(ctx.computer)?.level)].filter((l): l is Level => l !== undefined));
+            const level = strictestLevel([judgedLevel(ctx), node?.peers.directory().get(ctx.computer)?.botLevel].filter((l): l is Level => l !== undefined));
             return { as: ctx.caller, ...(level === undefined ? {} : { level }) };
           },
         });

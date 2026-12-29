@@ -253,6 +253,8 @@ export interface AgentManagerOptions {
   trash?: typeof toTrash;
   /** A computer's level (§9.1), for an agent that acts without asking; read-only when it isn't known. */
   levelOf?: (computer: string) => Level | undefined;
+  codingStart?: (computer: string) => Level | undefined;
+  botLevelOf?: (computer: string) => Level | undefined;
   /** Where a session's finished plan is put to the person (`bots/questions.ts`); absent: no session plans. */
   plans?: () => (Pick<BotQuestions, "askPlan" | "endPlans"> & Partial<Pick<BotQuestions, "canUseTool">>) | undefined;
   /** Opens a page the person said yes to (an agent's sign-in), where they are. */
@@ -1360,7 +1362,7 @@ export class AgentManager {
     const shellMode = req.chat === true ? undefined : backend.id === MOSS_CODE_ID || this.#o.group !== undefined ? (this.#o.shellMode === undefined ? undefined : newSessionShellMode(this.#o.shellMode())) : undefined;
     const attachedComputer = shellMode === "attached" && parent !== undefined ? this.#o.attachedOf?.(parent) : undefined;
     // Only a coding session has its own level; a bot's agent follows its bot and its computer, as ever.
-    const startLevel = bot === undefined ? startsAt(this.#o.levelOf?.(computer), req.by?.atMost ?? req.atMost) : undefined;
+    const startLevel = bot === undefined ? startsAt((this.#o.codingStart ?? this.#o.levelOf)?.(computer), req.by?.atMost ?? req.atMost) : undefined;
     const shows = this.#o.transcript?.();
     const spec: SessionSpec = {
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: backend.id, root: req.root,
@@ -1461,7 +1463,7 @@ export class AgentManager {
     const visual = req.visual === true && req.caller.kind === "user" ? { visual: true as const } : {};
     // A coding session's own approval level starts as its computer's now; that computer, which judges the agent's requests, is told.
     // A bot's agent has none.
-    const startLevel = bot === undefined ? startsAt(this.#o.levelOf?.(computer), req.by?.atMost ?? req.atMost) : undefined;
+    const startLevel = bot === undefined ? startsAt((this.#o.codingStart ?? this.#o.levelOf)?.(computer), req.by?.atMost ?? req.atMost) : undefined;
     const chosen = startLevel !== undefined && (LEVELS as readonly string[]).includes(startLevel) ? (startLevel as Level) : undefined;
     const daemon: DaemonAgentRecord = { v: 1, sessionId: id, backend: req.backend, computer, root: req.root, startedAt, ...who, ...(lead ? { projectMember: true } : {}), ...(level === undefined ? {} : { level }), ...(chosen === undefined ? {} : { chosen }), ...definition, ...visual };
     const record: AgentRecordFile = {
@@ -2252,10 +2254,11 @@ export class AgentManager {
   /** The level in force: the session's own (a raise still waiting for its turn's end is not yet), else its computer's now, else
    *  read-only; a bot's agent is never above what its bot asked. */
   #levelOf(e: Entry): Level {
-    if (e.bot !== undefined && e.level !== undefined) {
-      // A delegated task carries its bot’s level. An unknown environment keeps the session fallback.
-      const saved = this.#o.levelOf?.(e.computer);
-      if (saved !== undefined) return botLevel(saved, e.level);
+    if (e.bot !== undefined) {
+      // A delegated task from an older version may have no recorded cap.
+      const current = this.#o.botLevelOf ? this.#o.botLevelOf(e.computer) : botLevel(this.#o.levelOf?.(e.computer));
+      if (current !== "automatic" && current !== "ask-risky") return "read-only";
+      return botLevel(current, e.level ?? "ask-risky");
     }
     const own = e.heldBack ?? this.#chosenOf(e) ?? this.#o.levelOf?.(e.computer) ?? "read-only";
     return peerLevel(e.level, own);
@@ -2263,7 +2266,7 @@ export class AgentManager {
 
   /** The level a broker request carries: a routine's, or the session's own; none says the computer's level decides. */
   #routineLevelOf(e: Entry): Level | undefined {
-    if (e.level === undefined && this.#chosenOf(e) === undefined) return undefined;
+    if (e.bot === undefined && e.level === undefined && this.#chosenOf(e) === undefined) return undefined;
     return this.#levelOf(e);
   }
 

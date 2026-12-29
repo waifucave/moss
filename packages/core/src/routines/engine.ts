@@ -183,6 +183,8 @@ export interface RoutineEngineOptions {
   computerLevel(): Level;
   /** Coding routines keep the full range of session levels. */
   coding?: true;
+  /** Already projected by the owner, including an unknown-level hold. */
+  botLevelKnown?(): boolean;
   /** The user's time zone (an account setting); `UTC` until there is one. */
   userTimeZone?(): string;
   secrets?: Pick<SecretStore, "get" | "set" | "delete">;
@@ -947,7 +949,7 @@ export class RoutineEngine {
 
   #levelOf(f: { routine: RoutineFile; bot: string; path: string; hash: string }): Level {
     const computer = this.#o.computerLevel(), want = f.routine.level;
-    if (!this.#o.coding) return botLevel(computer, want);
+    if (!this.#o.coding) return computer === "read-only" && this.#o.botLevelKnown?.() === false ? "read-only" : botLevel(computer, want);
     return want === undefined || levelAbove(want, computer) ? computer : want;
   }
 

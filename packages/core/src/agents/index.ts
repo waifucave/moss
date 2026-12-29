@@ -137,6 +137,8 @@ export interface AgentsOptions {
   glossary?: AgentManagerOptions["glossary"];
   /** A computer's level, for the read-only mode of an agent that acts without asking; read-only when unknown. */
   levelOf?: (computer: string) => Level | undefined;
+  codingStart?: (computer: string) => Level | undefined;
+  botLevelOf?: (computer: string) => Level | undefined;
   /** Where a session's finished plan is put to the person (`AgentManagerOptions.plans`). */
   plans?: import("./manager").AgentManagerOptions["plans"];
   /** The person's stored `computers.mode`, live (`AgentManagerOptions.shellMode`). */
@@ -290,6 +292,8 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.openPage ? { openPage: o.openPage } : {}),
     ...(o.hooks ? { hooks: o.hooks } : {}),
     ...(o.levelOf ? { levelOf: o.levelOf } : {}),
+    ...(o.codingStart ? { codingStart: o.codingStart } : {}),
+    ...(o.botLevelOf ? { botLevelOf: o.botLevelOf } : {}),
     ...(o.plans ? { plans: o.plans } : {}),
     ...(o.watchLevels ? { watchLevels: o.watchLevels } : {}),
     ...(o.pause ? { pause: o.pause } : {}),

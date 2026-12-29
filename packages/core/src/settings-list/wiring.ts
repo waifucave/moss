@@ -65,6 +65,9 @@ const REGISTRY_EVENTS = new Set(["computer_changed", "computer_removed", "lease_
 export interface SettingsComputersNode {
   registry: {
     self(): ComputerView;
+    codingStart?(): Level;
+    effectiveBotLevel?(): Level;
+    setCodingStart?(level: Level, proof?: "terminal" | "confirmed"): void;
     list(): ComputerView[];
     setLevel(name: string, level: Level, proof?: { via: "terminal" } | { via: "confirmed" }): Promise<void>;
   };
@@ -196,7 +199,7 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     ...(o.localFiles && o.setLocalFiles ? { localFiles: o.localFiles, setLocalFiles: o.setLocalFiles } : {}),
     self() {
       const s = node().registry.self();
-      return { name: s.name, device: s.device, os: s.os, level: s.level };
+      return { name: s.name, device: s.device, os: s.os, level: s.level, codingStart: node().registry.codingStart?.() ?? s.level, heldBot: node().registry.effectiveBotLevel?.() === "read-only" };
     },
     mainName: () => o.node()?.registry.list().find((c) => c.isMain)?.name,
     call: (method, params) => {
@@ -230,7 +233,12 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
       }
       return o.dispatch(method, params);
     },
-    setLevel: (level, proof) => node().registry.setLevel(node().registry.self().name, level, { via: proof }),
+    setCodingStart: async (level, proof) => {
+      const registry = node().registry;
+      if (!registry.setCodingStart) throw new Error("This environment cannot change the starting level.");
+      registry.setCodingStart(level, proof);
+    },
+    setLevel: (level, proof) => node().registry.setLevel(node().registry.self().name, level, proof ? { via: proof } : undefined),
     attach: () => o.attach(),
     setAttach: (mode) => o.setAttach(mode),
     pluginsWithSettings: () => pluginFacts().settings,

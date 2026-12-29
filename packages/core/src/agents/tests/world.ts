@@ -119,6 +119,7 @@ export interface WorldOptions {
   script?: FakeAcpStep[][];
   history?: AgentEvent[];
   level?: Level;
+  codingStart?: () => Level;
   pluginTools?: BridgeToolSource;
   /** No approvals wired at all (the daemon without a plugin registry): no bridge tool source, so a bot's agent's `SendMessage` is refused.
    *  Otherwise a world answers every bot's agent's `SendMessage` with "allowed" (the judge's own cases are in agent-message-approval.test.ts). */
@@ -319,6 +320,7 @@ export class World {
       ...(o.childCommandsHeld === undefined ? {} : { childCommandsHeld: o.childCommandsHeld }),
       ...(o.pathFolders === undefined ? {} : { pathFolders: o.pathFolders }),
       levelOf: () => this.level,
+      ...(o.codingStart ? { codingStart: o.codingStart } : {}),
       watchLevels: (fn) => {
         this.#levelWatchers.add(fn);
         return () => void this.#levelWatchers.delete(fn);
@@ -341,7 +343,7 @@ export class World {
 
   async delegate(prompt = "Fix the tests.", extra: { root?: string; backend?: string; computer?: string; model?: string; definition?: { pluginId: string; id: string } } = {}) {
     return this.manager.start({
-      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" },
+      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: this.level },
       backend: extra.backend ?? "fake", prompt, root: extra.root ?? "home/Studio/project1", title: "Fix the tests",
       ...(extra.computer ? { computer: extra.computer } : {}), ...(extra.model ? { model: extra.model } : {}),
       ...(extra.definition ? { definition: extra.definition } : {}),

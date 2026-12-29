@@ -174,7 +174,7 @@ export async function boot(opts: {
     ...(opts.reattach === undefined ? {} : { reattach: opts.reattach }),
     ...(opts.userHome === undefined ? {} : { userHome: opts.userHome }),
     ...(opts.agents === undefined ? {} : { agents: opts.agents }),
-    ...(opts.levelOf === undefined ? {} : { levelOf: opts.levelOf }),
+    levelOf: opts.levelOf ?? (() => "ask-risky"),
     ...(opts.routines === undefined ? {} : { routines: opts.routines }),
     ...(opts.onSessionEnded === undefined ? {} : { onSessionEnded: opts.onSessionEnded }),
     ...(opts.updateGate === undefined ? {} : { updateGate: opts.updateGate }),

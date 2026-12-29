@@ -1850,7 +1850,7 @@ export class BotService {
     const runsOn = (): string => (kind === "bot" ? this.#runner() : computer);
     const currentLevel = this.#o.botLevel;
     return {
-      get level() { return currentLevel?.(runsOn(), level) ?? level ?? "ask-risky"; },
+      get level() { return currentLevel?.(runsOn(), level) ?? level ?? "read-only"; },
       ...(shellMode === undefined ? {} : { shellMode }),
       ...(attachedComputer === undefined ? {} : { attachedComputer }),
       attachedChanged: (device: string) => {
