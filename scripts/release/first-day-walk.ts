@@ -3,9 +3,10 @@
 // bot working the way people ask it to, with names and words in other alphabets, long paths, a file another program holds, Windows line
 // endings, no git, and the engine started again. The model is the acceptance run's pretend one (fake-anthropic.ts): no provider is called.
 //
-//   bun scripts/release/first-day-walk.ts --engine <installed moss-core> [--stage first|again|nogit] [--app <installed app>]...
+//   bun scripts/release/first-day-walk.ts --engine <installed moss-core> [--stage first|one|again|nogit] [--app <installed app>]...
 //
-// `again` is the same home after an uninstall and a new install: what was there the first day must still be there. `nogit` is the
+// `one` is the same home with one of the two apps removed; `again` after both were removed and installed again: what was there the first day
+// must still be there. `nogit` is the
 // same home on a computer with no git at all (the wrapper takes git off the runner first).
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
@@ -127,8 +128,9 @@ async function says(session: string, what: string, tool: string, input: Record<s
 async function listsKeys(what: string): Promise<void> {
   for (let i = 1; i <= 3; i++) {
     const listed = cli(["credentials", "list"]);
-    const good = listed.status === 0 && /anthropic/i.test(listed.out);
-    check(`${what} (\`moss credentials list\`, time ${i})`, good, clip(listed.out));
+    // Its state too: a plugin whose key was lost is listed as signed out.
+    const good = listed.status === 0 && /model-anthropic\s+\d+\s+\S+\s+signed-in/.test(listed.out);
+    check(`${what} (\`moss credentials list\`, time ${i})`, good, clip(listed.out.split("\n").filter((l) => /anthropic/.test(l)).join("; ") || listed.out));
     if (good) continue;
     const token = (await new KeychainSecretStore().get(TOKEN_NAMES.harness))!;
     const asked = async (id: string): Promise<string> => mossCall(coreEndpoint(home), { role: "cli", token, clientName: "first-day-probe" }, "plugin.auth.list", { id }, 30_000).then(() => "", (e: Error & { code?: number }) => `${id}: ${e.code ?? ""} ${e.message}`);
@@ -142,15 +144,22 @@ async function listsKeys(what: string): Promise<void> {
   }
 }
 
-/** Each installed app, started without a window beside the running engine: it stays up, it reaches the engine, and `--quit` ends it. */
+/** Each installed app given, started without a window beside the running engine: it stays up, it reaches the engine, and `--quit` ends it. */
 async function bothApps(): Promise<void> {
   const logs = join(home, "logs");
+  const engineLog = join(logs, "daemon.log");
+  const before = existsSync(engineLog) ? readFileSync(engineLog, "utf8").length : 0;
   const open = apps.map((exe) => {
     const out = openSync(join(logs, `first-day-app-${basename(exe)}.out`), "a");
     return { exe, proc: spawn(exe, ["--moss-headless"], { stdio: ["ignore", out, out], windowsHide: true }) };
   });
   await Bun.sleep(30_000);
   for (const { exe, proc } of open) check(`${basename(exe)} starts for this person and is still running after 30 s`, proc.exitCode === null && proc.signalCode === null, `exit ${proc.exitCode} ${proc.signalCode}`);
+  const since = existsSync(engineLog) ? readFileSync(engineLog, "utf8").slice(before) : "";
+  for (const { exe } of open) {
+    const name = /code/i.test(basename(exe)) ? "MOSS Code" : "MOSS";
+    check(`${basename(exe)} reaches the engine, which counts it as this person`, new RegExp(`app connection \\d+ \\(${name} \\d[^)]*\\) counts as user`).test(since));
+  }
   for (const n of ["app.log", "moss-app.log", "daemon.log"]) {
     const file = join(logs, n);
     if (existsSync(file)) for (const line of readFileSync(file, "utf8").split("\n").filter((l) => l.trim() !== "" && (n !== "daemon.log" || /pair|hello|refus|caller|app/i.test(l))).slice(-20)) console.log(`first-day:   ${n}: ${clip(line, 300)}`);
@@ -211,8 +220,9 @@ async function codingSession(folder: string): Promise<string> {
 
 async function main(): Promise<void> {
   await start();
-  if (stage === "again") {
-    await listsKeys("after uninstalling and installing again, the key is still listed");
+  if (stage === "again" || stage === "one") {
+    const after = stage === "one" ? "with one app removed" : "after uninstalling and installing again";
+    await listsKeys(`${after}, the key is still listed`);
     const bots = await client.request<{ bots: { name: string; mainSession: string }[] }>("bot.list", {});
     const mine = bots.bots.find((b) => b.name === "Юна");
     check("the bot made on the first day is still there", mine !== undefined, JSON.stringify(bots.bots.map((b) => b.name)));
@@ -221,6 +231,7 @@ async function main(): Promise<void> {
       check("its conversation is still there", (await history(mine.mainSession)).some((e) => JSON.stringify(e).includes("こんにちは")));
       await says(mine.mainSession, "and it still runs a command", SHELL, { command: "echo again" }, ["again"]);
     }
+    if (apps.length > 0) await bothApps();
     await stop();
     return;
   }
@@ -265,8 +276,10 @@ async function main(): Promise<void> {
     await run("PowerShell: a file named in other alphabets is listed by its name", "Get-ChildItem -Name", ["отчёт 報告.txt"]);
     await run("PowerShell: a UTF-8 file's words are read", "Get-Content -Encoding UTF8 'отчёт 報告.txt'", [WORDS]);
     await run("PowerShell: an error names the file as written", "Get-Item 'нет 無い.txt' 2>&1 | Out-String; 'asked'", ["нет 無い.txt", "asked"]);
-    await run("cmd: its own words come back", `cmd /c echo ${WORDS}`, [WORDS]);
-    await run("cmd: dir names the file", "cmd /c dir /b", ["отчёт 報告.txt"]);
+    // An older batch file in the console's code page (437 here: "é" is the byte 0x82) still finds the folder it names.
+    mkdirSync(join(work, "Café"), { recursive: true });
+    writeFileSync(join(work, "old.bat"), Buffer.from("@echo off\r\ncd /d \"%~dp0Caf\x82\"\r\necho batch-ran\r\n", "latin1"));
+    await run("cmd: a batch file saved in the console's code page runs as before", ".\\old.bat", ["batch-ran"]);
     await run("Git Bash, the Bash tool: words and names come back as written", `echo '${WORDS}'; ls`, [WORDS, "отчёт 報告.txt"], "Bash");
   } else {
     await run("the shell: words in other alphabets come back as written", `echo '${WORDS}'; ls; cat 'отчёт 報告.txt'`, [WORDS, "отчёт 報告.txt"]);
@@ -295,13 +308,14 @@ async function main(): Promise<void> {
 
   if (win) {
     // Another program holds a file open and shares it with nobody, as a spreadsheet program does.
-    const held = join(work, "held.txt");
+    const held = join(work, "figures.csv");
     writeFileSync(held, "one\r\ntwo\r\n");
     await says(bot, "a file another program will hold is read first", "Read", { file_path: held }, ["two"]);
     const holder = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `$f=[IO.File]::Open($env:HELD,'Open','ReadWrite','None'); Write-Output held; Start-Sleep 120`], { env: { ...process.env, HELD: held }, stdio: ["ignore", "pipe", "inherit"] });
     await new Promise((r) => holder.stdout!.once("data", r));
     const r = await call(bot, "Edit", { file_path: held, old_string: "two", new_string: "2" });
-    check("a file another program holds: the change is refused and says why", r.isError && /held|used by another|busy|in use|EBUSY|EPERM|denied|locked/i.test(r.output), JSON.stringify(clip(r.output)));
+    console.log(`first-day: note: Edit on the held file: ${JSON.stringify(clip(r.output, 300))}`);
+    check("a file another program holds: the change is refused and says why", r.isError && /used by another|busy|in use|EBUSY|EPERM|locked|sharing violation/i.test(r.output), JSON.stringify(clip(r.output)));
     const w = await call(bot, "Write", { file_path: held, content: "over\n" });
     console.log(`first-day: note: Write on the held file: isError ${w.isError}, ${JSON.stringify(clip(w.output, 300))}`);
     holder.kill();

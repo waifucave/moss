@@ -1,7 +1,7 @@
 # A person's first day on Windows, on a GitHub-hosted runner only (installer-smoke.yml's `first-day-windows`): an ordinary account whose name
-# is not in Latin letters, Japanese formats, Tokyo time; both per-user installers run by that account into a folder on drive D: named in
-# other letters; then first-day-walk.ts as that account. Removed, installed again (the person's data is still there), and once more with git
-# taken off the computer.
+# is not in Latin letters, Japanese formats, Tokyo time; both per-user installers run by that account, first into its own usual place, then
+# into a folder on drive D: named in other letters; first-day-walk.ts as that account. One app removed while the other stays, both removed
+# and installed again (the person's data is still there), and once more with git taken off the computer.
 #
 #   pwsh scripts/release/first-day-win.ps1 -Dist <the build's folder>
 param([Parameter(Mandatory)][string]$Dist, [string]$AsUser = "", [string]$Stage = "", [string]$Actions = "", [string]$Hosted = "")
@@ -26,9 +26,10 @@ if ($AsUser -eq "") {
   Copy-Item (Get-Command bun).Source "$root\bun.exe"
   Copy-Item "$Dist\*.exe" $root
   foreach ($d in $root, $apps) { icacls $d /grant "*S-1-5-32-545:(OI)(CI)M" /T /Q | Out-Null }
-  $fails = 0
+  $fails = 0; $turn = 0
   function Invoke-Stage([string]$stage) {
-    $out = "$root\$stage.out"; $err = "$root\$stage.err"
+    $script:turn++
+    $out = "$root\$($script:turn)-$stage.out"; $err = "$root\$($script:turn)-$stage.err"
     $p = Start-Process -FilePath (Get-Command pwsh).Source -Credential $cred -LoadUserProfile -UseNewEnvironment -WorkingDirectory $root -PassThru `
       -RedirectStandardOutput $out -RedirectStandardError $err `
       -ArgumentList "-NoProfile", "-NonInteractive", "-File", "`"$repo\scripts\release\first-day-win.ps1`"", "-Dist", $root, "-AsUser", $name, "-Stage", $stage, "-Actions", $env:GITHUB_ACTIONS, "-Hosted", $env:RUNNER_ENVIRONMENT
@@ -38,8 +39,14 @@ if ($AsUser -eq "") {
     Get-Content -Encoding UTF8 $out, $err -ErrorAction SilentlyContinue | Out-Host
     if ($p.ExitCode -ne 0) { $script:fails++ }
   }
+  # First where a person's one-click install puts them, inside the profile; then one app removed and the other kept, both ways round;
+  # then both removed and installed into a folder of their own on drive D:.
   Invoke-Stage "install"
   Invoke-Stage "first"
+  Invoke-Stage "without-moss"
+  Invoke-Stage "one"
+  Invoke-Stage "without-code"
+  Invoke-Stage "one"
   Invoke-Stage "reinstall"
   Invoke-Stage "again"
   # Git off this computer, as on a person's who never installed it (this runner is thrown away).
@@ -56,29 +63,34 @@ if ($AsUser -eq "") {
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $installers = @{ "moss-code" = (Get-ChildItem "$Dist\*.exe" | Where-Object { $_.Name -like 'MOSS-Code-Setup-*' } | Select-Object -First 1)
                  "moss" = (Get-ChildItem "$Dist\*.exe" | Where-Object { $_.Name -like 'MOSS-Setup-*' } | Select-Object -First 1) }
-$engine = "$apps\moss-code\resources\daemon\moss-core.exe"
+$usual = "$env:LOCALAPPDATA\Programs"
+$products = @{ "moss-code" = "MOSS Code.exe"; "moss" = "MOSS.exe" }
+# Where an app is installed now: the folder on D:, else its own folder under the profile's Programs.
+function Find-App([string]$app) {
+  if (Test-Path "$apps\$app\$($products[$app])") { return "$apps\$app" }
+  $found = Get-ChildItem $usual -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName $products[$app]) } | Select-Object -First 1
+  if ($found) { return $found.FullName }
+}
 $failed = 0
 function Say([bool]$ok, [string]$what) { if ($ok) { Write-Output "first-day: ok: $what" } else { Write-Output "first-day: FAILED: $what"; $script:failed++ } }
-function Install-Both {
-  foreach ($app in "moss-code", "moss") {
-    $exe = $installers[$app]
-    if ($null -eq $exe) { Say $false "no installer for $app in $Dist ($((Get-ChildItem $Dist -Filter *.exe).Name -join ', '))"; continue }
-    # /D= is read last and unquoted.
-    $p = Start-Process -FilePath $exe.FullName -ArgumentList "/S /D=$apps\$app" -PassThru -Wait
-    $product = if ($app -eq "moss") { "MOSS.exe" } else { "MOSS Code.exe" }
-    for ($i = 0; $i -lt 90 -and -not (Test-Path "$apps\$app\$product"); $i++) { Start-Sleep 1 }
-    Say (Test-Path "$apps\$app\$product") "$($exe.Name) installs into $apps\$app (exit $($p.ExitCode))"
-  }
+function Install-App([string]$app, [string]$into) {
+  $exe = $installers[$app]
+  if ($null -eq $exe) { Say $false "no installer for $app in $Dist ($((Get-ChildItem $Dist -Filter *.exe).Name -join ', '))"; return }
+  # /D= is read last and unquoted; without it the installer picks a person's usual place.
+  $switches = if ($into) { "/S /D=$into\$app" } else { "/S" }
+  $p = Start-Process -FilePath $exe.FullName -ArgumentList $switches -PassThru -Wait
+  for ($i = 0; $i -lt 90 -and -not (Find-App $app); $i++) { Start-Sleep 1 }
+  $at = Find-App $app
+  Say ([bool]$at) "$($exe.Name) installs into $at (exit $($p.ExitCode))"
 }
-function Remove-Both {
-  foreach ($app in "moss", "moss-code") {
-    $un = Get-ChildItem "$apps\$app" -Filter "Uninstall*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($null -eq $un) { Say $false "no uninstaller in $apps\$app"; continue }
-    Start-Process -FilePath $un.FullName -ArgumentList "/S" -Wait
-    $product = if ($app -eq "moss") { "MOSS.exe" } else { "MOSS Code.exe" }
-    for ($i = 0; $i -lt 90 -and (Test-Path "$apps\$app\$product"); $i++) { Start-Sleep 1 }
-    Say (-not (Test-Path "$apps\$app\$product")) "$app uninstalls"
-  }
+function Remove-App([string]$app) {
+  $at = Find-App $app
+  if (-not $at) { Say $false "$app is not installed, so it can't be removed"; return }
+  $un = Get-ChildItem $at -Filter "Uninstall*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($null -eq $un) { Say $false "no uninstaller in $at"; return }
+  Start-Process -FilePath $un.FullName -ArgumentList "/S" -Wait
+  for ($i = 0; $i -lt 90 -and (Test-Path (Join-Path $at $products[$app])); $i++) { Start-Sleep 1 }
+  Say (-not (Test-Path (Join-Path $at $products[$app]))) "$app uninstalls from $at"
   Say (Test-Path "$env:USERPROFILE\.moss\settings.json") "the person's home stays after uninstalling"
 }
 switch ($Stage) {
@@ -86,13 +98,24 @@ switch ($Stage) {
     Set-Culture ja-JP
     Write-Output "first-day: account $env:USERNAME, profile $env:USERPROFILE, culture $((Get-Culture).Name), console code page $([Console]::InputEncoding.CodePage) (OEM $((Get-Culture).TextInfo.OEMCodePage))"
     Say (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole("Administrators")) "the account is an ordinary user"
-    Install-Both
+    foreach ($app in "moss-code", "moss") { Install-App $app "" }
+    Say ([bool](Find-App "moss") -and (Find-App "moss").StartsWith($env:USERPROFILE)) "the usual place is inside the person's own profile ($usual)"
   }
-  "reinstall" { Remove-Both; Install-Both }
+  "without-moss" { Remove-App "moss"; Say ([bool](Find-App "moss-code")) "MOSS Code stays" }
+  "without-code" { Install-App "moss" ""; Remove-App "moss-code"; Say ([bool](Find-App "moss")) "MOSS stays" }
+  "reinstall" {
+    Remove-App "moss"
+    foreach ($app in "moss-code", "moss") { Install-App $app $apps }
+  }
   default {
     Set-Location $repo
     Write-Output "first-day: culture $((Get-Culture).Name), PowerShell $($PSVersionTable.PSVersion), git $(if (Get-Command git -ErrorAction SilentlyContinue) { 'there' } else { 'not there' })"
-    & "D:\first-day\bun.exe" "$repo\scripts\release\first-day-walk.ts" --engine $engine --stage $Stage --app "$apps\moss-code\MOSS Code.exe" --app "$apps\moss\MOSS.exe" 2>&1 | ForEach-Object { "$_" }
+    # The apps that are there now; the engine of the first of them.
+    $there = @("moss-code", "moss" | Where-Object { Find-App $_ })
+    $engine = "$(Find-App $there[0])\resources\daemon\moss-core.exe"
+    $appArgs = @($there | ForEach-Object { "--app"; "$(Find-App $_)\$($products[$_])" })
+    Write-Output "first-day: apps here: $($there -join ', '); engine $engine"
+    & "D:\first-day\bun.exe" "$repo\scripts\release\first-day-walk.ts" --engine $engine --stage $Stage @appArgs 2>&1 | ForEach-Object { "$_" }
     if ($LASTEXITCODE -ne 0) { $failed++ }
   }
 }
