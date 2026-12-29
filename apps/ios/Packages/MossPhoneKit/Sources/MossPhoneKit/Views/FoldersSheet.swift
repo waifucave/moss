@@ -48,7 +48,6 @@ struct FoldersSheet: View {
         }
         .tint(.primary)
         .presentationDetents([.medium, .large])
-        .interactiveDismissDisabled(!model.typed.isEmpty)
         // Its words stand over a conversation: a bright bubble doesn't shine through them.
         .presentationBackground(Color(uiColor: .systemBackground))
         .task { await model.load() }

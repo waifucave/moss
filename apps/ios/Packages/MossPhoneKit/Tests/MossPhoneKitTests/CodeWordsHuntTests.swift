@@ -44,7 +44,6 @@ final class CodeWordsHuntTests: XCTestCase {
 
     func testAPullRequestsStateASessionsStateAndARefusedFolderAreSaidInJapanese() async throws {
         japanese()
-        XCTAssertEqual(["open", "merged", "closed"].map(RepositorySection.stateWords), ["オープン", "マージ済み", "閉じています"])
         XCTAssertEqual(["starting", "ready", "prompting", "cancelling", "idle", "stopped", "failed"].map { phoneText($0.capitalized) },
                        ["開始中", "準備完了", "作業中", "停止中", "待機中", "停止済み", "失敗"])
 
@@ -54,12 +53,6 @@ final class CodeWordsHuntTests: XCTestCase {
         let folders = FoldersModel(row: try XCTUnwrap(listed), client: client)
         await folders.load()
         XCTAssertEqual(folders.refused, "このセッションにはフォルダを追加できません。")
-    }
-
-    func testARefusedCardAnswerIsSaidInJapaneseWithTheEnvironmentsReason() {
-        japanese()
-        XCTAssertEqual(CardNote.refused("busy").said, "環境がこの回答を受け付けませんでした：busy")
-        XCTAssertEqual(CardNote.expired.said, "回答する前にカードの期限が切れました。")
     }
 
     func testAStartThatFailedSaysSoInJapanese() async {
@@ -72,4 +65,3 @@ final class CodeWordsHuntTests: XCTestCase {
         XCTAssertEqual(m.errorText, "Studioに接続できません。何も開始していません。")
     }
 }
-

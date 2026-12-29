@@ -40,11 +40,8 @@ struct ProjectStartSheet: View {
                 NewSessionScreen(model: draft, onStarted: open, onCancel: { close(nil) })
             }
         }
-        // A swipe doesn't throw away what is written; Cancel closes it.
-        .interactiveDismissDisabled(draft.starting || opening || written)
+        .interactiveDismissDisabled(draft.starting || opening)
     }
-
-    private var written: Bool { created == nil && !(draft.projectName + draft.firstMessage + draft.typedFolder).isEmpty }
 
     private func open(_ id: String) {
         guard !opening else { return }
