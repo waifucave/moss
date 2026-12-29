@@ -9,6 +9,7 @@ import { settingsTools, type SettingsTools } from "../../src/settings-list/bot-t
 import { SecretPrompts, ref } from "../../src/settings-list/secret-prompts";
 import { secretsTool, type SecretUse } from "../../src/settings-list/secrets-tool";
 import { SettingsList } from "../../src/settings-list/service";
+import { modelsCovered } from "../../src/runtime-sdk/plugin-auth";
 import { pinnedFetch, type PlatformFetch } from "../../src/plugin-host/pinned-fetch";
 import { FakePluginHost } from "../../src/contracts/fakes/plugin-host";
 import { FakeClock } from "../../src/contracts/fakes/clock";
@@ -86,6 +87,8 @@ describe("what the engine didn't write isn't repeated to the bot", () => {
   test("a path under the home folder is written from ~", async () => {
     const r = await action(deps({ dispatch: throws(new ContractError("refused", `a file in ${homedir()}/notes/data is still in use`)) }))("plugin.setEnabled", { id: "moss/voice", enabled: true });
     expect(r.text).toBe("Not done: a file in ~/notes/data is still in use");
+    const win = await action(deps({ dispatch: throws(new ContractError("refused", `a file in ${homedir()}\\notes is still in use`)) }))("plugin.setEnabled", { id: "moss/voice", enabled: true });
+    expect(win.text).toBe("Not done: a file in ~\\notes is still in use");
   });
 });
 
@@ -172,6 +175,18 @@ describe("Secrets says what happened", () => {
     const short = await spaced.call({ action: "provider", name: "openai", provider: "moss/model-openai" });
     expect(short.text).toContain("[masked]");
     expect(short.text).not.toContain("sk-sam");
+  });
+  test("removing one secret doesn't wait on reading the others", async () => {
+    const w = await secrets();
+    await w.store.set(ref("broken"), "not a saved secret", { synced: false });
+    expect(await w.call({ action: "remove", name: "openai" })).toMatchObject({ isError: false });
+    expect(await w.call({ action: "remove", name: "openai" })).toEqual({ isError: true, text: "There is no saved secret openai here: list shows them." });
+  });
+  test("a key that serves no model isn't said to bring models", async () => {
+    const w = await secrets({ dispatch: async () => ({ state: "signed-in" }) }, { models: () => false });
+    expect(await w.call({ action: "provider", name: "openai", provider: "moss/provider-hetzner" })).toEqual({ isError: false, text: "Signed in with it. Use plugin.auth.signOut to disconnect." });
+    expect(modelsCovered({ manifest: { contributes: { computerProviders: [{ auth: [{ method: "api-key", secret: "t" }] }] } } } as never, 0)).toBe(false);
+    expect(modelsCovered({ manifest: { contributes: { models: [{ provider: "openai", auth: [{ method: "api-key", secret: "k" }] }] } } } as never, 0)).toBe(true);
   });
   test("a signed-in provider's models are still to be chosen", async () => {
     const w = await secrets({ dispatch: async () => ({ state: "signed-in" }) });

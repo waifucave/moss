@@ -472,7 +472,7 @@ import { CONNECTOR_ROW } from "./registry/ok-words";
 import { SUGGEST_DESCRIPTION, SUGGEST_NAME, SUGGEST_SCHEMA, Suggestions, lastSaid, type SuggestDeps } from "./registry/suggest";
 import { underWish } from "./approvals/wanted-by";
 import { DOWNLOAD_LIMITS, httpsFetch, INDEX_FETCH_TIMEOUT_MS } from "./registry/indexes/client";
-import { announceAuthOnOrigins, createPluginAuth, pluginAuthMethods, type PluginAuth } from "./runtime-sdk/plugin-auth";
+import { announceAuthOnOrigins, createPluginAuth, pluginAuthMethods, type PluginAuth, modelsCovered } from "./runtime-sdk/plugin-auth";
 import { credentialDisplayNameFor, evictSessionsForCredential, evictSessionsForModelCatalog } from "./runtime-sdk/credentials";
 import { activeCatalog, installedModelPlugins, modelProviderKey, onModelCatalogChange } from "./runtime-sdk/model-plugins";
 import { isLocalServerProvider, localModelOffer, localRecommendation, localServerEndpoints, localServers, LocalServers, setLocalServers } from "./runtime-sdk/model-plugins/local-servers";
@@ -6850,6 +6850,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             window: windowSettings,
           };
           return [...settingsTools(deps), secretsTool(deps, {
+            models: (id, index) => { const record = partsRegistry?.registry.get(id); return record === undefined || modelsCovered(record, index); },
             open: () => openSession(ctx), prompts: secretPrompts, computer: ctx.computer, blocked: () => dangerousDomainsAdded() ?? [],
             async command(command, variable, value, signal) {
               const job = { sessionId: ctx.sessionId, bot: ctx.botId, signal };

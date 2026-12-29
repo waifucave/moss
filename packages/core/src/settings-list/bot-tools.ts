@@ -150,7 +150,7 @@ export function refusalOf(err: unknown, hide: (text: string) => string = (text) 
   }
   if (!said) return undefined;
   const { message } = err as Error, home = homedir();
-  return hide(home.length > 1 ? message.replaceAll(`${home}/`, "~/") : message).slice(0, 600);
+  return hide(home.length > 1 ? message.replaceAll(`${home}/`, "~/").replaceAll(`${home}\\`, "~\\") : message).slice(0, 600);
 }
 /** A failure after the call had gone out (the link lost while it was in flight, no answer in time): what it asked for may be done. */
 function mayHaveRun(err: unknown): boolean {

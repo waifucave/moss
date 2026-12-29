@@ -47,6 +47,8 @@ export interface SecretUse {
   blocked(): readonly string[];
   fetch?: PlatformFetch;
   command(command: string, variable: string, value: string, signal: AbortSignal): Promise<FencedRunResult>;
+  /** Whether that sign-in of a plugin's covers a model provider (a voice's or a cloud computer's key doesn't); taken to when not told. */
+  models?(plugin: string, index: number): boolean;
   /** Whether such a command runs with no sandbox now (`fence/open-level.ts`): then it isn't held to anything, and is judged as any command. */
   open?(): boolean;
 }
@@ -113,7 +115,8 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
           return await use.prompts.ask(d.bot, n, p.purpose, d.granted, signal) ? ok("Saved, but nothing uses it yet: provider signs a model provider in with it, setting puts it in a setting. Request again to replace, or remove to delete.") : no(`The person entered nothing for ${n}. Nothing was saved.`);
         }
         if (p.action === "remove") {
-          if (!(await use.prompts.saved()).some((s) => s.name === n)) return no(`There is no saved secret ${n} here: list shows them.`);
+          // This one alone is looked for: one that can't be read is still there to be removed.
+          if (await store.get(ref(n)).then((found) => found === null, () => false)) return no(`There is no saved secret ${n} here: list shows them.`);
           if (changePolicy["secret.remove"] === "ask" && !await confirmChange(d, "Delete this saved secret?", { Name: n }, signal)) return NOT_ALLOWED;
           await use.prompts.remove(n);
           d.changed?.("secrets");
@@ -146,7 +149,8 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
         if (p.action === "provider") {
           const r = await d.dispatch("plugin.auth.signIn", { id: p.provider, index: p.index ?? 0, key: value }) as {state?: string};
           if (r.state !== "signed-in") return no(`The provider ${String(p.provider)} didn't sign in with it.`);
-          result = "Provider signed in: its models can be chosen now (model.default). Use plugin.auth.signOut to disconnect.";
+          const models = use.models?.(String(p.provider), p.index ?? 0) ?? true;
+          result = `${models ? "Provider signed in: its models can be chosen now (model.default)." : "Signed in with it."} Use plugin.auth.signOut to disconnect.`;
         } else if (p.action === "setting") {
           const at = p.environment_id === undefined ? undefined : (d.environments ?? PLAIN_ENVIRONMENTS).nameOf(p.environment_id);
           if (at !== undefined && "refused" in at) return no(at.refused);
