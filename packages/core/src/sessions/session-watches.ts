@@ -13,6 +13,7 @@
 // * hasn't begun on what waits for it after `HELD_MS` (paused, its program missing), or never showed that it took the message.
 // It counts from the turn that takes the message it was asked with, and carries a depth of its own (`exchange-depth.ts`): it is one message further
 // than the one it answers.
+import type { TellsMissing } from "./missing";
 import { sessionMotion, type SessionView } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import type { Unsubscribe } from "../contracts/common";
@@ -45,7 +46,7 @@ export const isIdleNotice = (v: unknown): v is IdleNotice => {
   return typeof n === "object" && n !== null && typeof n.session === "string" && n.session.length > 0 && n.session.length <= 200 && Number.isFinite(n.at) && Number.isInteger(n.depth) && n.depth! >= 0 && (n.seen === undefined || Number.isFinite(n.seen)) && (n.reports === undefined || n.reports === true);
 };
 
-export interface SessionWatchesHost {
+export interface SessionWatchesHost extends TellsMissing {
   list(): readonly SessionView[];
   get(id: string): SessionView | undefined;
   watch(fn: (view: SessionView) => void): Unsubscribe;
@@ -203,7 +204,7 @@ export class SessionWatches implements IdleNotices {
   /** The person's engine heard that a message didn't reach `session` after all, and told `asking` so: with nothing else to wait for there, that ends its notice. */
   undelivered(asking: string, session: string): void {
     const n = this.#noticesOf(asking).find((x) => x.session === session);
-    if (n?.seen !== undefined && this.atRest(session)) this.unwatch(asking, session);
+    if (n?.seen !== undefined && this.o.host.unsure?.(session) !== true && this.atRest(session)) this.unwatch(asking, session);
   }
 
   // ---- inside ----
@@ -256,6 +257,8 @@ export class SessionWatches implements IdleNotices {
       else this.#again(Math.min(left, LOOK_MS));
     };
     const unknown = (): Told => ({ how: "has nothing left to do as far as is known here; it never showed that it took your message", status: "event" });
+    // (Here, but it can't be read now: looked at again.)
+    if (v === undefined && this.o.host.unsure?.(n.session) === true) return this.#again(LOOK_MS);
     // (A bot's conversation may not be listed here yet when it is written to.)
     if (v === undefined) return n.seen === 0 ? once("unheard", HELD_MS, unknown) : void this.#notice(asking, n, v, { how: "isn't there any more", status: "stopped" });
     const off = this.o.off?.(v), here = this.#here(v.id);

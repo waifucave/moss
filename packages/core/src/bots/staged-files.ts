@@ -255,7 +255,7 @@ export interface StagerOptions {
   stagePicture?: (session: string, mediaType: string, dataBase64: string) => string;
   /** The clock the sweep's timer runs on. Without one nothing is swept between calls (the sweep still runs at each call). */
   clock?: Clock;
-  /** Whether this computer's host still holds a session. A coding session it no longer holds (removed, or let go with its bot) has its
+  /** Whether this computer's host still holds a session, one that can't be read now too. A coding session it no longer holds (removed, or let go with its bot) has its
    *  folder in the received folder deleted by the next sweep. Without it no session is ever taken for gone. */
   known?: (session: string) => boolean;
   /** A test seam for moving a folder away (`fs.renameSync`'s shape), to make it fail the way another volume's does. */

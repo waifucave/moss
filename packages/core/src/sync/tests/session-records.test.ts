@@ -64,6 +64,26 @@ class MemoryHost implements SessionHostForSync {
     return this.sessions.get(id)?.records.length ?? 0;
   }
 
+  /** As lane D's host: a record is told of once the drive holds it. `hold` keeps the drive busy with what is written from then on; what
+   *  waited is held by the drive once `free` is called. */
+  #drive: { told: Map<string, number>; free: PromiseWithResolvers<void> } | undefined;
+  hold(): void {
+    this.#drive = { told: new Map([...this.sessions].map(([id, s]) => [id, s.records.length])), free: Promise.withResolvers<void>() };
+  }
+  /** The drive holds the first `n` by now. */
+  holds(id: string, n: number): void { this.#drive?.told.set(id, n); }
+  free(): void {
+    this.#drive?.free.resolve();
+    this.#drive = undefined;
+  }
+  length(id: string): number {
+    return this.#drive === undefined ? this.head(id) : this.#drive.told.get(id) ?? 0;
+  }
+  async settled(_id: string): Promise<boolean> {
+    await this.#drive?.free.promise;
+    return true;
+  }
+
   /** As lane D's host: a record at a held seq is skipped when it's the same, a different one is a fork (`conflict`),
    *  checked whole before anything is written. */
   ingest(view: SessionView, records: SessionRecord[], opts: { from: string; late: boolean }): void {
@@ -108,6 +128,7 @@ class MemoryHost implements SessionHostForSync {
       this.lateRefusals++;
       throw new ContractError("busy", "a turn is running here: ask again once it ended");
     }
+    if (records.length === 0) return;
     this.lateRuns.push(opts.earlierId);
     const s = this.sessions.get(id)!;
     for (const r of records) {
@@ -158,6 +179,7 @@ async function world(names: string[], opts: { stale?: (name: string, epoch: numb
   const c = await makeLinkCluster(names, { clock });
   stops.push(() => c.close());
   const hosts = new Map<string, MemoryHost>();
+  const syncs = new Map<string, SessionRecordSync>();
   const start = (n: string) => {
     const d = c.devices.get(n)!;
     const host = new MemoryHost();
@@ -168,11 +190,12 @@ async function world(names: string[], opts: { stale?: (name: string, epoch: numb
       ...(opts.holder ? { holder: opts.holder } : {}),
       lateRetryMs: 50, log: (l: string) => void syncLogs.push(`${n} ${l}`),
     });
+    syncs.set(n, sync);
     stops.push(() => sync.close());
   };
   // `later`: its links are there before its sessions are, as an engine starts; the test starts them (`start`).
   for (const n of names) if (!opts.later?.includes(n)) start(n);
-  return { c, hosts, start, h: (n: string) => hosts.get(n)! };
+  return { c, hosts, start, h: (n: string) => hosts.get(n)!, sync: (n: string) => syncs.get(n)! };
 }
 
 describe("sessions' records across environments", () => {
@@ -257,6 +280,118 @@ describe("sessions' records across environments", () => {
     const lines = syncLogs.filter((l) => l.startsWith("Laptop ") && l.includes("first sync with"));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/^Laptop \[sync\] first sync with Studio done \(\d+ records, \d+\.\d s\)$/);
+  });
+
+  /** 40 records of half a million characters each: more than the link takes in one message. */
+  const LARGE = "x".repeat(512 * 1024);
+  const fill = (h: MemoryHost, n: number, of: string, epoch?: number) => { for (let i = 0; i < n; i++) h.record("b_alpha", { type: "driver", event: { type: "assistant_message", text: `${of} ${i} ${LARGE}` } }, epoch); };
+
+  test("a conversation of large records reaches an environment that links later, and so do the ones after it", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.h("Studio");
+    studio.open(view("Studio"));
+    fill(studio, 40, "large");
+    studio.open({ ...view("Studio"), id: "b_beta", bot: "beta" } as SessionView);
+    studio.record("b_beta", { type: "driver", event: { type: "assistant_message", text: "small" } });
+    await w.c.devices.get("Laptop")!.transport.connect(w.c.devices.get("Studio")!.id);
+    await waitFor(() => w.h("Laptop").head("b_alpha") === 40 && w.h("Laptop").head("b_beta") === 1, 20_000);
+    expect(w.h("Laptop").bodies("b_alpha")).toEqual(studio.bodies("b_alpha"));
+  }, 30_000);
+
+  test("large records written at once reach the others live", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.c.devices.get("Studio")!.transport.connect(w.c.devices.get("Laptop")!.id);
+    const studio = w.h("Studio");
+    studio.open(view("Studio"));
+    studio.record("b_alpha", { type: "turn_started", origin: "user" });
+    await waitFor(() => w.h("Laptop").head("b_alpha") === 1);
+    fill(studio, 40, "large");
+    await waitFor(() => w.h("Laptop").head("b_alpha") === 41, 20_000);
+    expect(w.h("Laptop").bodies("b_alpha")).toEqual(studio.bodies("b_alpha"));
+  }, 30_000);
+
+  for (const way of ["a catch-up brings", "its own push brings"]) test(`a record written while the pages of the ones before it are on their way arrives once: ${way} it`, async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const [studio, laptop] = [w.h("Studio"), w.h("Laptop")];
+    const at = w.c.devices.get("Studio")!.id;
+    await w.c.devices.get("Laptop")!.transport.connect(at);
+    studio.open(view("Studio"));
+    studio.record("b_alpha", { type: "turn_started", origin: "user" });
+    await waitFor(() => laptop.head("b_alpha") === 1);
+    await w.sync("Laptop").catchUpFrom(at);
+    // The laptop's drive takes its time: the first page is there, and its answer waits.
+    laptop.hold();
+    fill(studio, 20, "large");
+    await waitFor(() => laptop.head("b_alpha") > 1);
+    expect(laptop.head("b_alpha")).toBeLessThan(21);
+    const next = { type: "driver", event: { type: "assistant_message", text: "written meanwhile" } } as SessionRecordBody;
+    if (way === "its own push brings") {
+      laptop.holds("b_alpha", 6);
+      studio.record("b_alpha", next);
+      await Bun.sleep(300);
+    } else {
+      studio.sessions.get("b_alpha")!.records.push({ ...next, seq: 21, sessionId: "b_alpha", ts: Date.now(), epoch: 1 } as SessionRecord);
+      await w.sync("Laptop").catchUpFrom(at);
+      expect(laptop.head("b_alpha")).toBe(22);
+    }
+    laptop.free();
+    await waitFor(() => laptop.head("b_alpha") >= 22);
+    await Bun.sleep(300);
+    expect(laptop.asides).toEqual([]);
+    expect(studio.lateRuns).toEqual([]);
+    expect(studio.head("b_alpha")).toBe(22);
+    expect(laptop.bodies("b_alpha")).toEqual(studio.bodies("b_alpha"));
+  }, 30_000);
+
+  for (const where of ["Studio", "Laptop"]) test(`a conversation that can't be read on the ${where} keeps none of the others from syncing`, async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.h("Studio"), broken = w.h(where);
+    for (const bot of ["alpha", "beta"]) {
+      studio.open({ ...view("Studio"), id: `b_${bot}`, bot } as SessionView);
+      studio.record(`b_${bot}`, { type: "driver", event: { type: "assistant_message", text: bot } });
+    }
+    for (const name of ["head", "history"] as const) {
+      const real = broken[name].bind(broken) as (id: string, ...more: never[]) => unknown;
+      (broken as unknown as Record<string, unknown>)[name] = (id: string, ...more: never[]) => { if (id === "b_alpha") throw new Error("EIO: i/o error, read"); return real(id, ...more); };
+    }
+    await w.c.devices.get("Laptop")!.transport.connect(w.c.devices.get("Studio")!.id);
+    await waitFor(() => w.h("Laptop").sessions.get("b_beta")?.records.length === 1);
+    expect(syncLogs.some((l) => l.startsWith(`${where} [sync] session b_alpha isn't kept alike now: EIO`))).toBe(true);
+  });
+
+  test("a log that got shorter than it was told is sent to its end once, not over and over", async () => {
+    const w = await world(["Studio", "Laptop"]), studio = w.h("Studio"), laptop = w.h("Laptop");
+    await w.c.devices.get("Studio")!.transport.connect(w.c.devices.get("Laptop")!.id);
+    studio.open(view("Studio"));
+    // Written with no word of it, so the push of the next one is asked for again from history.
+    for (let i = 0; i < 3; i++) studio.sessions.get("b_alpha")!.records.push({ type: "driver", event: { type: "assistant_message", text: `m${i}` }, seq: i, sessionId: "b_alpha", ts: i + 1, epoch: 1 } as SessionRecord);
+    studio.length = (id) => studio.head(id) + 2;
+    const history = studio.history.bind(studio);
+    let reads = 0;
+    studio.history = (...a) => { if (++reads > 50) throw new Error("asked for over and over"); return history(...a); };
+    studio.record("b_alpha", { type: "turn_started", origin: "user" });
+    await waitFor(() => laptop.head("b_alpha") === 4);
+    await Bun.sleep(200);
+    expect(reads).toBeLessThan(10);
+    expect(laptop.bodies("b_alpha")).toEqual(studio.bodies("b_alpha"));
+  });
+
+  test("why a conversation doesn't sync is said once while it lasts, and again when it comes back after it had worked", async () => {
+    const w = await world(["Studio", "Laptop"]), laptop = w.h("Laptop"), at = w.c.devices.get("Studio")!.id;
+    w.h("Studio").open(view("Studio"));
+    w.h("Studio").record("b_alpha", { type: "turn_started", origin: "user" });
+    await w.c.devices.get("Laptop")!.transport.connect(at);
+    await waitFor(() => laptop.head("b_alpha") === 1);
+    const said = () => syncLogs.filter((l) => l.startsWith("Laptop [sync] session b_alpha isn't kept alike now")).length;
+    const real = laptop.head.bind(laptop);
+    for (let times = 1; times <= 2; times++) {
+      laptop.head = () => { throw new Error("EIO: i/o error, read"); };
+      await w.sync("Laptop").catchUpFrom(at);
+      await w.sync("Laptop").catchUpFrom(at);
+      expect(said()).toBe(times);
+      laptop.head = real;
+      await w.sync("Laptop").catchUpFrom(at);
+    }
   });
 
   test("the link is up before the sessions are, as an engine starts: it catches up at once, not when the link next drops", async () => {
@@ -532,6 +667,54 @@ describe("forks: two environments that wrote the same place", () => {
     expect((laptop.history("b_alpha")[10] as unknown as { event: { text: string } }).event.text).toBe("A10");
     expect(laptop.history("b_alpha")).toHaveLength(11);
   });
+
+  test("large records written on both while apart: the old main's go to the main, late, and both hold the same log", async () => {
+    const { w, studioDev, laptopDev } = await shared();
+    const studio = w.h("Studio"), laptop = w.h("Laptop"), text = "x".repeat(512 * 1024);
+    for (let i = 0; i < 40; i++) {
+      studio.record("b_alpha", { type: "driver", event: { type: "assistant_message", text: `A${i} ${text}` } }, 1);
+      laptop.record("b_alpha", { type: "driver", event: { type: "assistant_message", text: `B${i} ${text}` } }, 2);
+    }
+    w.c.net.heal(studioDev.key.publicKey, laptopDev.key.publicKey);
+    await reconnect(laptopDev, studioDev);
+    await waitFor(() => laptop.head("b_alpha") === 90 && studio.head("b_alpha") === 90, 20_000);
+    expect(laptop.history("b_alpha").map((r) => (r as { event?: { text?: string } }).event?.text?.split(" ")[0])).toEqual([
+      ...Array.from({ length: 10 }, () => "shared"), ...Array.from({ length: 40 }, (_, n) => `B${n}`), ...Array.from({ length: 40 }, (_, n) => `A${n}`),
+    ]);
+    expect(studio.bodies("b_alpha")).toEqual(laptop.bodies("b_alpha"));
+    expect(studio.asides).toHaveLength(1);
+  }, 30_000);
+
+  for (const [size, n, text] of [["many small records, more than a page holds", 1_100, "x"], ["more than the link takes in one message", 40, "x".repeat(512 * 1024)]] as const) {
+    test(`a set-aside run of ${size} stands unbroken in the main's log, though the main starts a turn as it arrives`, async () => {
+      const { w, studioDev, laptopDev } = await shared();
+      const studio = w.h("Studio"), laptop = w.h("Laptop");
+      for (let i = 0; i < n; i++) studio.record("b_alpha", { type: "driver", event: { type: "assistant_message", text: `A${i} ${text}` } }, 1);
+      laptop.record("b_alpha", { type: "driver", event: { type: "assistant_message", text: "B" } }, 2);
+      // As soon as the main is asked to take the first of them, a turn of its own starts.
+      const append = laptop.appendLate.bind(laptop);
+      let asked = false;
+      laptop.appendLate = (...args) => {
+        append(...args);
+        if (asked) return;
+        asked = true;
+        laptop.record("b_alpha", { type: "turn_started", origin: "user" }, 2);
+        laptop.busy = true;
+        setTimeout(() => { laptop.record("b_alpha", { type: "turn_ended", end: { reason: "end_turn" } }, 2); laptop.busy = false; }, 300);
+      };
+      w.c.net.heal(studioDev.key.publicKey, laptopDev.key.publicKey);
+      await reconnect(laptopDev, studioDev);
+      const all = 10 + 1 + 2 + n;
+      await waitFor(() => laptop.head("b_alpha") === all && studio.head("b_alpha") === all, 20_000);
+      const at = laptop.history("b_alpha").flatMap((r, i) => ((r as { late?: boolean }).late === true ? [i] : []));
+      expect(at).toHaveLength(n);
+      expect(at.at(-1)! - at[0]!).toBe(n - 1);
+      expect(laptop.history("b_alpha").slice(at[0]!, at.at(-1)! + 1).map((r) => (r as { event?: { text?: string } }).event?.text?.split(" ")[0])).toEqual(Array.from({ length: n }, (_, i) => `A${i}`));
+      expect(studio.bodies("b_alpha")).toEqual(laptop.bodies("b_alpha"));
+      expect(studio.asides).toHaveLength(1);
+      expect(studio.asides[0]!.delivered).toEqual(expect.any(Number));
+    }, 30_000);
+  }
 
   test("a grant and its copy are the same record, by their key (#297 S1)", () => {
     const at = { seq: 6, sessionId: "b_alpha", ts: 1_006, epoch: 1 };

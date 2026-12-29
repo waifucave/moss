@@ -155,14 +155,25 @@ describe("the elevated half", () => {
       expect(existsSync(c.places.copy)).toBe(false);
       expect(setupThere(c.places)).toEqual([c.places.marker, c.places.pool, ...c.places.logs]);
     }
-    // With a protected copy there, it is said that something is left; an owner that can't be read counts as another's here.
+    // With a protected copy there, it is said that something is left, and why.
     const c = computer("foreign-copy", [SID]);
-    const h = half(c, { sddl: () => null });
+    const h = half(c, { sddl: () => PERSONS });
     expect(await h.run()).toBe(UNINSTALL_EXIT.OWNER);
     expect(h.said).toHaveLength(1);
-    expect(h.said[0]).toContain(`nothing was removed: ${c.places.records}`);
+    expect(h.said[0]).toContain(`nothing was removed: ${c.places.records} doesn't belong to Windows' administrators any more`);
     expect(h.ran).toEqual([]);
     expect(readFileSync(join(c.places.copy, "moss-core.exe"), "utf8")).toBe("old engine");
+  });
+  test("an owner Windows doesn't tell: nothing is removed, and the sentence says just that, not that the folder is somebody else's", async () => {
+    for (const copy of [true, false]) {
+      const c = computer(`untold-${copy}`, [SID]);
+      if (!copy) rmSync(c.places.copies, { recursive: true });
+      const h = half(c, { sddl: () => null });
+      expect(await h.run()).toBe(UNINSTALL_EXIT.STAYS);
+      expect(h.ran).toEqual([]);
+      expect(h.said).toEqual([`sandbox uninstall: nothing was removed: Windows didn't say whom ${c.places.records} belongs to, so MOSS doesn't use what is in it; try again in a moment`]);
+      expect(existsSync(c.places.marker)).toBe(true);
+    }
   });
   test("nothing set up: done, and no protected copy is made", async () => {
     const c = computer("empty", []);
@@ -222,7 +233,34 @@ describe("whose it is", () => {
     await takeMarker(places.marker, places.pool, next);
     expect((await markerToRemove(places.marker, places.pool)).marker?.ownerSid).toBe(SID);
     rmSync(places.pool, { recursive: true });
-    expect(await markerToRemove(places.marker, places.pool)).toEqual({ marker: null, earlier: [] });
+    expect(await markerToRemove(places.marker, places.pool)).toEqual({ marker: null, earlier: [], shut: [] });
+  });
+  test("the launcher's list of shut system folders is kept with it: a removal cut while the list is empty has it at its next run, and after a new setup", async () => {
+    const { places } = computer("cut", [SID]);
+    const marker = JSON.stringify({ version: 2, ownerSid: SID, members: [{ principal: "moss-sb-0a1b2c-1", principalSid: "S-1-5-21-1-2-3-1", sublayer: "g" }] });
+    const shut = ["C:\\ProgramData", "C:\\Windows\\Temp"];
+    writeFileSync(places.marker, marker);
+    await takeMarker(places.marker, places.pool, { ...(await markerToRemove(places.marker, places.pool)), shut });
+    expect((await markerToRemove(places.marker, places.pool)).shut).toEqual(shut);
+    writeFileSync(places.marker, marker);
+    expect((await markerToRemove(places.marker, places.pool)).shut).toEqual(shut);
+  });
+  test("the record is replaced whole: while the new one can't be written, the old one and the marker stay as they were", async () => {
+    const { places } = computer("whole", [SID]);
+    const members = [{ principal: "moss-sb-0a1b2c-1", principalSid: "S-1-5-21-1-2-3-1", sublayer: "g" }];
+    const marker = JSON.stringify({ version: 2, ownerSid: SID, members });
+    writeFileSync(places.marker, marker);
+    await takeMarker(places.marker, places.pool, await markerToRemove(places.marker, places.pool));
+    const record = readFileSync(join(places.pool, "removing.json"), "utf8");
+    expect(readdirSync(places.pool)).not.toContain("removing.json.new");
+    writeFileSync(places.marker, marker);
+    mkdirSync(join(places.pool, "removing.json.new"));
+    await expect(takeMarker(places.marker, places.pool, { ...(await markerToRemove(places.marker, places.pool)), shut: ["C:\\x"] })).rejects.toThrow();
+    expect(readFileSync(join(places.pool, "removing.json"), "utf8")).toBe(record);
+    expect(existsSync(places.marker)).toBe(true);
+  });
+  test("the command that gives the folder back doesn't go through a link in it", () => {
+    expect(giveBackCommand("C:\\ProgramData\\MOSS Sandbox")).toBe('takeown /a /r /skipsl /f "C:\\ProgramData\\MOSS Sandbox"');
   });
   test("a removal that stopped part way, then a new setup: its removal takes the first accounts' SIDs too, through another stop as well", async () => {
     const { places } = computer("again", [SID]);
