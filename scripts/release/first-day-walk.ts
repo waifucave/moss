@@ -16,6 +16,7 @@ import { KeychainSecretStore } from "../../packages/core/src/auth/secret-store";
 import { TOKEN_NAMES } from "../../packages/core/src/auth/tokens";
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { hello, type MossClient } from "../acceptance/client";
+import { mossCall } from "../../packages/core/src/ipc/moss-client";
 import { coreEndpoint } from "../acceptance/win";
 import { startFakeAnthropic } from "../acceptance/fake-anthropic";
 
@@ -77,7 +78,7 @@ async function stop(): Promise<void> {
   for (let i = 0; i < 100 && daemon!.exitCode === null && daemon!.signalCode === null; i++) await Bun.sleep(100);
 }
 
-type Ev = { seq: number; type: string; callId?: string; name?: string; argsJson?: string; output?: string; isError?: boolean; text?: string };
+type Ev = { seq: number; type: string; callId?: string; name?: string; argsJson?: string; output?: string; isError?: boolean; text?: string; message?: string };
 const history = async (id: string) => (await client.request<{ events: Ev[] }>("session.history", { id, limit: 200 }, 60_000)).events;
 
 /** One tool call of the bot's (or a session's), as the model would make it; its result as the model reads it. */
@@ -107,7 +108,7 @@ async function call(session: string, tool: string, input: Record<string, unknown
     if (request !== undefined && !request.tools.some((t) => t === tool || t.endsWith(`__${tool}`))) return { output: `the model is offered no ${tool} here; it has: ${request.tools.join(" ")}`, isError: true };
     await Bun.sleep(300);
   }
-  const said = seen.map((e) => (e.type === "tool_call" ? `tool_call ${e.name} ${clip(e.argsJson ?? "", 200)}` : e.type === "tool_result" ? `tool_result ${e.isError ? "error " : ""}${clip(e.output ?? "", 200)}` : e.type));
+  const said = seen.map((e) => (e.type === "tool_call" ? `tool_call ${e.name} ${clip(e.argsJson ?? "", 200)}` : e.type === "tool_result" ? `tool_result ${e.isError ? "error " : ""}${clip(e.output ?? "", 200)}` : e.type === "agent_error" ? `agent_error ${clip(JSON.stringify(e), 500)}` : e.type));
   const reached = fake.requests.slice(asked).map((r) => r.answered).join(" ");
   let lines = "";
   try { lines = readFileSync(join(home, "logs", "daemon.log"), "utf8").split("\n").slice(-40).join("\n"); } catch { /* none */ }
@@ -122,6 +123,25 @@ async function says(session: string, what: string, tool: string, input: Record<s
   return r.output;
 }
 
+/** What a person sees when they ask which keys they have, more than once; on a failure, the engine's own answer for each plugin, alone and six at a time. */
+async function listsKeys(what: string): Promise<void> {
+  for (let i = 1; i <= 3; i++) {
+    const listed = cli(["credentials", "list"]);
+    const good = listed.status === 0 && /anthropic/i.test(listed.out);
+    check(`${what} (\`moss credentials list\`, time ${i})`, good, clip(listed.out));
+    if (good) continue;
+    const token = (await new KeychainSecretStore().get(TOKEN_NAMES.harness))!;
+    const asked = async (id: string): Promise<string> => mossCall(coreEndpoint(home), { role: "cli", token, clientName: "first-day-probe" }, "plugin.auth.list", { id }, 30_000).then(() => "", (e: Error & { code?: number }) => `${id}: ${e.code ?? ""} ${e.message}`);
+    const ids = (await client.request<{ plugins: { id: string; enabled: boolean }[] }>("plugin.list", {}, 60_000)).plugins.filter((p) => p.enabled).map((p) => p.id);
+    const alone: string[] = [];
+    for (const id of ids) alone.push(await asked(id));
+    const together: string[] = [];
+    for (let n = 0; n < ids.length; n += 6) together.push(...(await Promise.all(ids.slice(n, n + 6).map(asked))));
+    console.log(`first-day: note: of ${ids.length} plugins, one at a time these failed: ${clip(JSON.stringify(alone.filter(Boolean)), 900)}; six at a time: ${clip(JSON.stringify(together.filter(Boolean)), 900)}`);
+    return;
+  }
+}
+
 /** Each installed app, started without a window beside the running engine: it stays up, it reaches the engine, and `--quit` ends it. */
 async function bothApps(): Promise<void> {
   const logs = join(home, "logs");
@@ -133,7 +153,7 @@ async function bothApps(): Promise<void> {
   for (const { exe, proc } of open) check(`${basename(exe)} starts for this person and is still running after 30 s`, proc.exitCode === null && proc.signalCode === null, `exit ${proc.exitCode} ${proc.signalCode}`);
   for (const n of ["app.log", "moss-app.log", "daemon.log"]) {
     const file = join(logs, n);
-    if (existsSync(file)) console.log(`first-day: ${n}, last lines:\n${readFileSync(file, "utf8").split("\n").filter((l) => n !== "daemon.log" || /pair|hello|refus|caller|app/i.test(l)).slice(-20).join("\n")}`);
+    if (existsSync(file)) for (const line of readFileSync(file, "utf8").split("\n").filter((l) => l.trim() !== "" && (n !== "daemon.log" || /pair|hello|refus|caller|app/i.test(l))).slice(-20)) console.log(`first-day:   ${n}: ${clip(line, 300)}`);
   }
   for (const { exe, proc } of open) {
     spawnSync(exe, ["--moss-headless", "--quit"], { timeout: 60_000, windowsHide: true });
@@ -150,9 +170,10 @@ async function startsWithTheSystem(bot: string): Promise<void> {
   const status = cli(["autostart", "status", "--json"]);
   console.log(`first-day: note: autostart status: ${clip(status.out, 900)}`);
   if (win) {
-    const task = spawnSync("schtasks", ["/Query", "/TN", "\\MOSS\\moss-core", "/XML"], { encoding: "utf8", windowsHide: true });
-    console.log(`first-day: note: the logon task runs: ${/<Command>[^<]*<\/Command>(\s*<Arguments>[^<]*<\/Arguments>)?/.exec(task.stdout ?? "")?.[0] ?? clip(`${task.status} ${task.stderr}`)}`);
-    check("and the logon task is there", task.status === 0, clip(task.stderr ?? ""));
+    const task = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding $false; (Get-ScheduledTask -TaskPath '\\MOSS\\' -TaskName 'moss-core').Actions | ForEach-Object { $_.Execute; $_.Arguments; $_.WorkingDirectory }"], { encoding: "utf8", windowsHide: true });
+    const [program = "", args = ""] = (task.stdout ?? "").split(/\r?\n/);
+    console.log(`first-day: note: the logon task runs: ${program} ${args}`);
+    check("and the logon task names a program that is there, its folder's letters as they are", task.status === 0 && existsSync(program.replace(/^"|"$/g, "")), clip(`${task.stdout} ${task.stderr}`));
   } else {
     await stop();
     const started = spawnSync("systemctl", ["--user", "start", "moss-core.service"], { encoding: "utf8", timeout: 60_000 });
@@ -191,8 +212,7 @@ async function codingSession(folder: string): Promise<string> {
 async function main(): Promise<void> {
   await start();
   if (stage === "again") {
-    const listed = cli(["credentials", "list"]);
-    check("after uninstalling and installing again, the key is still stored", /anthropic/i.test(listed.out), clip(listed.out));
+    await listsKeys("after uninstalling and installing again, the key is still listed");
     const bots = await client.request<{ bots: { name: string; mainSession: string }[] }>("bot.list", {});
     const mine = bots.bots.find((b) => b.name === "Юна");
     check("the bot made on the first day is still there", mine !== undefined, JSON.stringify(bots.bots.map((b) => b.name)));
@@ -227,6 +247,7 @@ async function main(): Promise<void> {
   // The key, as a person adds it in a terminal.
   const set = cli(["credentials", "set", "anthropic"], `${key}\n`);
   check("`moss credentials set anthropic` stores the key", set.status === 0, clip(set.out));
+  await listsKeys("and the key is listed");
   const computer = (await client.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]!.name;
   console.log(`first-day: this environment is named ${computer}`);
   await client.request("computer.setLevel", { name: computer, level: "automatic" }, 60_000);
@@ -292,7 +313,6 @@ async function main(): Promise<void> {
   await run("the command's clock is the environment's", win ? "Get-Date -Format yyyy-MM-dd" : "date +%F", [today]);
 
   await startsWithTheSystem(bot);
-  if (apps.length > 0) await bothApps();
 
   // A coding session in a folder, then the engine started again.
   const coding = await codingSession("Документы/проект 日本");
@@ -302,6 +322,8 @@ async function main(): Promise<void> {
   await client.request("session.attach", { id: bot });
   check("after the engine starts again the conversation is there", (await history(bot)).some((e) => JSON.stringify(e).includes("こんにちは")));
   await says(bot, "and the bot still runs a command", SHELL, { command: "echo after-restart" }, ["after-restart"]);
+  // Last: quitting the last app of ours stops the engine, as a person's Quit does.
+  if (apps.length > 0) await bothApps();
   await stop();
 }
 
