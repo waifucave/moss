@@ -94,7 +94,7 @@ public struct TabWatchScreen: View {
                     RoundedRectangle(cornerRadius: filled ? 0 : 10, style: .continuous).strokeBorder(Color.primary.opacity(0.15)).allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
-            .background { TabKeyboard(active: model.held && model.pointing == nil, onText: { model.type($0) }, onReturn: { model.pressReturn() }, onBackspace: { model.pressBackspace() }).frame(width: 1, height: 1).accessibilityHidden(true) }
+            .background { TabKeyboard(active: model.typesIntoPage, onText: { model.type($0) }, onReturn: { model.pressReturn() }, onBackspace: { model.pressBackspace() }).frame(width: 1, height: 1).accessibilityHidden(true) }
             .accessibilityIdentifier(model.pointing == nil ? "tab-picture" : "page-pointer")
     }
 

@@ -104,8 +104,7 @@ struct PointControls: View {
 
 /// The page as its environment has it, or as a phone's or a tablet's: turned, or at a size of the person's choosing.
 struct PageSizeMenu: View {
-    let model: TabWatchModel
-    @State private var asks = false
+    @Bindable var model: TabWatchModel
     @State private var width = ""
     @State private var height = ""
     var body: some View {
@@ -118,7 +117,7 @@ struct PageSizeMenu: View {
             if let device = model.device {
                 Section(phoneText("{0} × {1}", device.width, device.height)) {
                     Button(phoneText("Rotate"), moss: .rotateDevice) { Task { await model.show(device.turned) } }
-                    Button(phoneText("Size"), moss: .expand) { width = "\(device.width)"; height = "\(device.height)"; asks = true }
+                    Button(phoneText("Size"), moss: .expand) { width = "\(device.width)"; height = "\(device.height)"; model.asksSize = true }
                 }
             }
         } label: {
@@ -127,7 +126,7 @@ struct PageSizeMenu: View {
         .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
         .accessibilityLabel(phoneText("Device")).accessibilityIdentifier("page-device")
         .accessibilityValue(model.device.map { phoneText("{0} × {1}", $0.width, $0.height) } ?? phoneText("Fit"))
-        .alert("Size", isPresented: $asks) {
+        .alert("Size", isPresented: $model.asksSize) {
             TextField("Width", text: $width).keyboardType(.numberPad)
             TextField("Height", text: $height).keyboardType(.numberPad)
             Button("Apply") { if let size = model.device?.sized(width, height) { Task { await model.show(size) } } }.disabled(model.device?.sized(width, height) == nil)

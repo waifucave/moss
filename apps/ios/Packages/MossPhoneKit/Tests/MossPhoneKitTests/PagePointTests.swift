@@ -146,6 +146,10 @@ final class PagePointTests: XCTestCase {
         XCTAssertFalse(model.canResize, "in pictures it is as its environment has it")
         await model.takeOver()
         await until("live") { model.canResize && model.framesShown == 3 }
+        XCTAssertTrue(model.typesIntoPage)
+        model.asksSize = true
+        XCTAssertFalse(model.typesIntoPage, "the size that is asked for has the keyboard")
+        model.asksSize = false
         await model.show(.usual(.phone))
         await until("the page has the phone's shape") { model.size == CGSize(width: 390, height: 844) }
         await model.show(PageDevice.usual(.phone).turned)

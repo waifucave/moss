@@ -78,11 +78,14 @@ struct TabKeyboard: UIViewRepresentable {
 
     func updateUIView(_ v: KeyInputView, context: Context) {
         v.onText = onText; v.onReturn = onReturn; v.onBackspace = onBackspace
-        if active, !v.isFirstResponder { DispatchQueue.main.async { _ = v.becomeFirstResponder() } }
+        v.wanted = active
+        if active, !v.isFirstResponder { DispatchQueue.main.async { if v.wanted { _ = v.becomeFirstResponder() } } }
         if !active, v.isFirstResponder { _ = v.resignFirstResponder() }
     }
 
     final class KeyInputView: UIView, UIKeyInput {
+        /// The page still has the keyboard when its turn to take it comes.
+        var wanted = false
         var onText: (String) -> Void = { _ in }
         var onReturn: () -> Void = {}
         var onBackspace: () -> Void = {}

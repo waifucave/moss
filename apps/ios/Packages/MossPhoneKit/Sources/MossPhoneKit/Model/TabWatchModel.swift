@@ -150,6 +150,10 @@ public final class TabWatchModel {
     var canResize: Bool { watch != nil && state == .live && offered?.contains("browserDevice") == true }
     /// What the page is shown as; nil: as its environment has it.
     private(set) var device: PageDevice?
+    /// A size is being typed: the keyboard is that question's, not the page's.
+    var asksSize = false
+    /// What is typed goes to the page.
+    var typesIntoPage: Bool { held && pointing == nil && !asksSize }
     func show(_ wanted: PageDevice?) async {
         guard let w = watch, wanted != device else { return }
         let had = device
@@ -176,7 +180,7 @@ public final class TabWatchModel {
         task?.cancel(); task = nil
         changing = false
         let w = watch; watch = nil
-        let wasHeld = held; held = false
+        let wasHeld = held; held = false; asksSize = false
         stopPointing()
         guard let w else { return }
         if wasHeld {
@@ -304,7 +308,7 @@ public final class TabWatchModel {
     /// What the stream showed last stays until the next picture is here.
     private func endStream() {
         let w = watch; watch = nil
-        held = false
+        held = false; asksSize = false
         number = nil
         clearInputNote()
         w?.stop()
@@ -452,7 +456,7 @@ public final class TabWatchModel {
         }
     }
 
-    private func finish() { stopPointing(); watch = nil; task?.cancel(); task = nil; held = false; clearInputNote() }
+    private func finish() { stopPointing(); asksSize = false; watch = nil; task?.cancel(); task = nil; held = false; clearInputNote() }
 
     private func show(codec: TabVideoCodec?, key: Bool, timestamp: Int64, data: Data, watch: TabWatching) async {
         switch codec {
