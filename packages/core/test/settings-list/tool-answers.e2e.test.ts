@@ -110,10 +110,10 @@ describeWithEmbeddedRuntime("what a bot is told back", () => {
     return out;
   }
   test("a plugin that waits for a token is said to wait, by the field's title", async () => {
-    const waits = "Tracker waits for the person to set Token under Settings, Plugins, Tracker: its tools come once they have.";
+    const waits = "Tracker waits for the person to set Token under Settings, Plugins, Tracker: what needs it comes once they have.";
     expect(await say("SettingsAction", { action: "plugin.list", params: {} })).toContain(waits);
     expect(await say("Glossary", { load: "tracker" })).toContain(waits);
-    expect(await say("Glossary", { query: "tracker issues" })).toContain("tracker (plugin): Can't be used yet.");
+    expect(await say("Glossary", { query: "tracker issues" })).toContain("tracker (plugin): Tracker waits for the person");
   }, 120_000);
   test("a refusal says why, and what the action takes", async () => {
     expect(await say("SettingsAction", { action: "plugin.setEnabled", params: { id: "nothing-here", enabled: true } })).toBe("ERR Not done: nothing-here isn't installed");

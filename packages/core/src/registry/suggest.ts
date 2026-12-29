@@ -248,7 +248,7 @@ export class Suggestions {
     const there = find.source.from === "wrap" ? plugins.find((p) => p.id === addedAs(plugins, find.key)) : plugins.find((p) => p.id === (find.source as { id: string }).id);
     if (there !== undefined) {
       const waits = RUNNING_STATES.has(there.state) ? this.#o.waiting?.(session, there.id) : undefined;
-      if (waits !== undefined) return { text: `${there.id} is added already, but not usable yet: ${waits}`, isError: false };
+      if (waits !== undefined) return { text: `${there.id} is added already. ${waits}`, isError: false };
       return { text: there.state === "found" ? `${there.id} is there already and waits for the user's OK on the Plugins page.`
         : there.state === "refused" ? `The user said no to ${there.id} before. They can allow it on the Plugins page.`
         : there.state === "off" ? `${there.id} is added already, but switched off: the user can switch it on on the Plugins page.`

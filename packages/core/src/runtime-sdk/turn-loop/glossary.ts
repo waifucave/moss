@@ -313,7 +313,8 @@ export function glossaryIndex(deps: GlossaryDeps): GlossaryItem[] {
       children.length > 0 ? `${children.length} child plugin${children.length === 1 ? "" : "s"}` : undefined,
     ].filter((x): x is string => x !== undefined);
     const waits = running ? deps.waiting?.(p.id, false) : undefined;
-    const headline = `${waits === undefined ? "" : "Can't be used yet. "}${name}${description ? `: ${description}` : ""}`;
+    // What it waits for stands first: it names the plugin itself.
+    const headline = waits === undefined ? `${name}${description ? `: ${description}` : ""}` : `${waits}${description ? ` ${description}` : ""}`;
     if (gives.length === 0) {
       // Nothing for bots (a theme, a layout): what it is, as before.
       items.push({

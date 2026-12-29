@@ -1852,7 +1852,8 @@ export class PluginMcp {
     const signIn = mine.find(([, c]) => (c.value as HostServerEntry).type === "http" && this.#o.signInNeeded?.(pluginId, this.#nameOf(c)) !== undefined);
     if (signIn !== undefined) return { why: "sign-in", server: this.#nameOf(signIn[1]) };
     for (const [key] of mine) { const name = this.#unset.get(key); if (name !== undefined) return { why: "value", name }; }
-    return mine.some(([key]) => this.#failed.has(key) && !this.#listed.has(key)) ? { why: "unlisted" } : undefined;
+    const unlisted = mine.filter(([key]) => this.#failed.has(key) && !this.#listed.has(key));
+    return unlisted.length === 0 ? undefined : { why: "unlisted", ...(unlisted.some(([key]) => this.#retries.get(key)?.timer !== undefined) ? { retrying: true } : {}) };
   }
 
   /** The remote servers a session of this kind would get that wait for the person's sign-in, listed before or never. */

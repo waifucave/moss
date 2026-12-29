@@ -382,6 +382,6 @@ describe("proposing what is added already", () => {
     w.answer("mcp-1", "running");
     w.records.get("mcp-1")!.manifest = { contributes: { mcpServers: { a: { type: "http", url: "https://mcp.linear.app/mcp" } } } };
     const r = await w.s.run("s2", { id: "linear", why: "read the issue" });
-    expect(r).toEqual({ isError: false, text: `mcp-1 is added already, but not usable yet: ${waits}` });
+    expect(r).toEqual({ isError: false, text: `mcp-1 is added already. ${waits}` });
   });
 });

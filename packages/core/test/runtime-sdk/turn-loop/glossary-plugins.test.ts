@@ -275,10 +275,10 @@ describe("Glossary: a plugin that waits for the person", () => {
     tools: () => [], registry, waiting: (id, ask) => { asked.push(ask); return id === "notes" ? `Notes waits for the person to sign in, so its tools aren't here yet. ${ask ? 'MOSS shows them "Sign in" here.' : "They sign in under Settings, Keys and sign-ins."}` : undefined; },
   });
 
-  test("a search says it can't be used yet, and shows no one a card", async () => {
+  test("a search says what it waits for, and shows no one a card", async () => {
     const asked: boolean[] = [];
     const r = await glossary(asked).run({ query: "notes" });
-    expect(r.text).toContain("notes (plugin): Can't be used yet. Notes: Your notes");
+    expect(r.text).toContain("notes (plugin): Notes waits for the person to sign in");
     expect(asked).not.toContain(true);
   });
 
