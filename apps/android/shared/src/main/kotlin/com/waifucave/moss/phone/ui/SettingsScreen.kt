@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.files.MossFolder
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.vm.asComputer
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.PairingModel
 import com.waifucave.moss.phone.vm.SettingsModel
@@ -498,8 +499,9 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     val removedID = model.computer?.id
                     scope.launch {
-                        if (!model.unpair()) return@launch
-                        val next = model.computer
+                        if (!model.unpair(removedID)) return@launch
+                        // (Where the next one can't be asked for, the list still says which it is.)
+                        val next = model.computer ?: model.hosts.firstOrNull { it.isActive }?.asComputer()
                         if (next != null) {
                             onHostChanged?.invoke(next, removedID)
                         } else {

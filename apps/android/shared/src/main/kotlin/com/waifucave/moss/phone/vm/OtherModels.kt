@@ -377,6 +377,9 @@ data class PendingSettingConfirmation(
 )
 
 /** Result of confirming a host removal in Settings. */
+/** A listed environment as the one in use, where it can't be asked for itself. */
+internal fun PairedHost.asComputer() = PairedComputer(name, deviceName, lastSeen, id = id)
+
 data class HostRemovalResult(
     val removedID: String,
     val nextActive: PairedComputer?,
@@ -688,7 +691,12 @@ class SettingsModel(
         val wasActive = target.isActive
         val next = try { client.removeHost(target.id) }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { hostError = REMOVE_FAILED; return null }
+            catch (_: Exception) {
+                // It may be gone all the same: what is so now is read, and gone on from.
+                val left = knownHosts()
+                if (left == null || left.any { it.id == target.id }) { load(); hostError = REMOVE_FAILED; return null }
+                left.firstOrNull { it.isActive }?.asComputer()
+            }
         if (wasActive) resetHostSettings()
         load()
         return HostRemovalResult(target.id, next, wasActive)
@@ -948,13 +956,26 @@ class SettingsModel(
         if (up && me != null) host.leave(me) else confirmingUnpair = true
     }
 
-    /** The person confirmed. Forgets the active host; switches to another if one remains, or back to the pairing screen. `false`: the phone
-     *  couldn't, which [hostError] says, and nothing of that environment is to be cleared away. */
-    suspend fun unpair(): Boolean {
+    /** The environments as the phone has them now; `null` where they can't be read. */
+    private suspend fun knownHosts(): List<PairedHost>? =
+        try { client.hosts() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+
+    /**
+     * The person confirmed, on the environment [pressed]. Forgets it; switches to another if one remains, or back to the pairing screen.
+     * `false`: it is still here, which [hostError] says where the phone tried and couldn't, and nothing of it is to be cleared away.
+     */
+    suspend fun unpair(pressed: String? = computer?.id): Boolean {
         hostError = null
+        // The engine forgets the environment in use: only while that is still the one the person pressed it on.
+        val inUse = knownHosts()?.firstOrNull { it.isActive }?.id
+        if (pressed != null && inUse != null && inUse != pressed) { confirmingUnpair = false; resetHostSettings(); load(); return false }
         try { client.unpair() }
         catch (e: CancellationException) { throw e }
-        catch (_: Exception) { hostError = REMOVE_FAILED; confirmingUnpair = false; return false }
+        catch (_: Exception) {
+            val left = knownHosts()
+            // What is so now is shown: it may be gone all the same, and another be in use.
+            if (left == null || left.any { it.id == pressed }) { load(); hostError = REMOVE_FAILED; confirmingUnpair = false; return false }
+        }
         resetHostSettings()
         load()
         confirmingUnpair = false
