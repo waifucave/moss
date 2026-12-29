@@ -202,11 +202,20 @@ describe("attachmentIds", () => {
     expect([(await get(LUNA).run({ id })).isError, (await get("s_agent").run({ id })).isError]).toEqual([false, true]);
   });
 
+  test("a library id copied with its name works and empty entries leave titles in place", async () => {
+    const w = await world(), plan = w.file("plan.pdf", "%PDF");
+    await w.turn(async () => {
+      const id = ID.exec((await w.upload(plan)).text)![0];
+      expect((await w.send({ attachmentIds: [" ", `plan.pdf (${id})`, "", id], attachmentTitles: [{}, { title: "Plan" }] })).isError).toBe(false);
+      expect(w.files()).toMatchObject([{ files: [{ file: id, title: "Plan", written: plan }] }]);
+    });
+  });
+
   test("a path refuses the whole message before its words or files go out", async () => {
     const w = await world(), plan = w.file("plan.txt", "plan");
     await w.turn(async () => {
       const id = ID.exec((await w.upload(plan)).text)![0];
-      for (const path of [plan, "plan.txt", "C:\\reports\\plan.txt", "file_bad", "plan.txt (" + id + ")"]) {
+      for (const path of [plan, "plan.txt", "C:\\reports\\plan.txt", "file_bad", "/tmp/plan.txt (" + id + ")"]) {
         const r = await w.send({ body: "The plan.", attachmentIds: [id, path] });
         expect(r).toMatchObject({ isError: true, text: expect.stringMatching(/UploadFiles.*id/) });
       }

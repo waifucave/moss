@@ -78,9 +78,12 @@ function attachments(i: Record<string, unknown>): Given[] | undefined {
   if (!listed.every((f) => typeof f === "string")) return undefined;
   const words = Array.isArray(i["attachmentTitles"]) ? i["attachmentTitles"].map(fields) : [];
   return (listed as string[]).map((f, n) => {
-    const title = said(words[n]?.["title"]), caption = said(words[n]?.["caption"]), given = f.trim();
+    const title = said(words[n]?.["title"]), caption = said(words[n]?.["caption"]);
+    // Reports write "name (file_…)". Only a name may precede the id, never a path.
+    const raw = f.trim();
+    const given = /^[^/\\\r\n]+ \((file_[0-9a-f]{32})\)$/.exec(raw)?.[1] ?? raw;
     return { given, ...(title === undefined ? {} : { title }), ...(caption === undefined ? {} : { caption }) };
-  });
+  }).filter((f) => f.given !== "");
 }
 /** The message a `replyTo` names, by its id, and after a space the words of it that are answered, where it has any; undefined for one beside the thread, and for
  *  what names none. */
