@@ -56,11 +56,11 @@ export function plainWords(text: string): string {
 }
 
 /** What a person typed to find something, as the words that all have to be there. What stands between quotes is one word, spaces and all; while it is
- *  typed the closing one may still be missing. A quote inside a word (27") is a sign like any other. */
+ *  typed the closing one may still be missing. A quote inside a word (27") is a sign like any other; the Japanese 「…」 and 『…』 stand without spaces around them. */
 export function searchWords(query: string): string[] {
   const words: string[] = [];
-  for (const m of plainWords(query).replace(/[“”„]/g, "\"").matchAll(/(?<=^|\s)"(.*?)(?:"(?=\s|$)|$)|\S+/g)) {
-    const word = (m[1] ?? (m[0].startsWith("\"") ? "" : m[0])).trim();
+  for (const m of plainWords(query).replace(/[“”„]/g, "\"").matchAll(/「([^」]*)」?|『([^』]*)』?|(?<=^|[\s」』])"(.*?)(?:"(?=\s|$)|$)|[^\s「『]+/g)) {
+    const word = (m[1] ?? m[2] ?? m[3] ?? m[0]).trim();
     if (word !== "") words.push(word);
   }
   return words;
@@ -69,7 +69,8 @@ export function searchWords(query: string): string[] {
 /** Where in `text` the place `at` of `plainWords(text)` is. */
 export function placeInText(text: string, at: number): number {
   let plain = 0, i = 0;
-  for (const [sign] of text.matchAll(/\s+|\P{M}\p{M}*|\p{M}+/gu)) {
+  // (A half-width letter's voiced mark, ｶﾞ, is a letter of its own to Unicode.)
+  for (const [sign] of text.matchAll(/\s+|\P{M}[\p{M}\uff9e\uff9f]*|\p{M}+/gu)) {
     const next = plain + plainWords(sign).length;
     if (next > at) return i;
     plain = next;
