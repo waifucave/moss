@@ -64,6 +64,9 @@ export interface AppendIo {
   ftruncateSync(fd: number, length: number): void;
 }
 
+/** The calls a repair puts its file in place with, so a test can fail one. */
+export const repairIo = { rename: renameSync, cut: ftruncateSync, flushFile: syncFile, flushFolder: syncDir };
+
 const FS_IO: AppendIo = { writeSync: (fd, b, o, l, p) => writeSync(fd, b, o, l, p), ftruncateSync };
 
 /** Flushes an open log to the drive itself, off the main thread. macOS: only `syncFile` has the drive's own cache written out too (a few ms, on
@@ -244,18 +247,13 @@ export class SessionLogFile {
     ].join(", ");
     const repair = (): void => {
       const aside = what === "" ? undefined : this.#copyAside();
-      if (middle) {
-        // (Not in place: the file is still as it was, so its copy is of no use, and the next try makes another.)
-        try { this.#rewrite(ends, lost); } catch (err) { this.#drop(aside!); throw err; }
-      }
-      else if (cutAt !== undefined) {
-        const out = openSync(this.path, "r+");
-        try {
-          ftruncateSync(out, cutAt);
-          syncFile(out);
-        } finally {
-          closeSync(out);
-        }
+      try {
+        if (middle) this.#rewrite(ends, lost);
+        else if (cutAt !== undefined) this.#cutFile(cutAt);
+      } catch (err) {
+        // (Both throw only while the file is still as it was: its copy is of no use, and the next try makes another.)
+        if (aside !== undefined) this.#drop(aside);
+        throw err;
       }
       if (aside !== undefined) this.#warn(`session ${this.#sessionId}: its log had ${what}; the file was copied to ${aside} first`);
       if (repaired === "torn-tail") this.#warn(`session ${this.#sessionId}: dropped an unfinished last line from its log (a crash during a write)`);
@@ -302,7 +300,21 @@ export class SessionLogFile {
     return { type: "driver", event: { type: LOST_EVENT_TYPE }, seq, sessionId: this.#sessionId, ts } as SessionRecord;
   }
 
-  /** Writes the log again with only its records: each good line as it was, a placeholder for each lost one. */
+  /** Cuts the file's bad end off. Throws only when it is still there. */
+  #cutFile(size: number): void {
+    const fd = openSync(this.path, "r+");
+    try {
+      repairIo.cut(fd, size);
+      // Cut, whether the drive says so or not: the next record that must last flushes the file, and until then a power cut can only bring
+      // the bad end back, which the next load cuts again.
+      try { repairIo.flushFile(fd); } catch (err) { this.#warn(`session ${this.#sessionId}: its repaired log couldn't be flushed yet: ${err instanceof Error ? err.message : String(err)}`); }
+    } finally {
+      closeSync(fd);
+    }
+  }
+
+  /** Writes the log again with only its records: each good line as it was, a placeholder for each lost one. Throws only when the new file isn't in
+   *  its place, and leaves nothing of it then. */
   #rewrite(ends: number[], lost: ReadonlyMap<number, number>): void {
     const tmp = `${this.path}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
     const offsets: number[] = [];
@@ -321,14 +333,23 @@ export class SessionLogFile {
       syncFile(out);
     } catch (err) {
       closeSync(out);
-      rmSync(tmp, { force: true });
+      this.#drop(tmp);
       throw err;
     }
     closeSync(out);
-    renameSync(tmp, this.path);
-    syncDir(dirname(this.path));
+    try {
+      repairIo.rename(tmp, this.path);
+    } catch (err) {
+      this.#drop(tmp);
+      throw err;
+    }
     this.#offsets = offsets;
     this.#size = size;
+    // In its place already, so this is no failed repair: the folder is flushed again with the next record that must last.
+    try { repairIo.flushFolder(dirname(this.path)); } catch (err) {
+      this.#newFolders = true;
+      this.#warn(`session ${this.#sessionId}: the folder of its repaired log couldn't be flushed yet: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   /** Cuts the log back to its first `to` records, flushed to the drive (a fork set aside, `DurableSessionHost.setAside`).

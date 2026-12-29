@@ -6,11 +6,14 @@ import { closeSync, constants, ftruncateSync, mkdirSync, mkdtempSync, openSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionRecord } from "../../contracts/session-host";
-import { appendLine, FlushError, logFlushForTests, logFlushesForTests, LOST_EVENT_TYPE, MAX_RECORD_BYTES, SessionLogFile, shrinkRecord, type AppendIo } from "../event-log";
+import { fsWriteIo } from "../../file-writes";
+import { appendLine, FlushError, logFlushForTests, logFlushesForTests, LOST_EVENT_TYPE, MAX_RECORD_BYTES, repairIo, SessionLogFile, shrinkRecord, type AppendIo } from "../event-log";
 
 const dirs: string[] = [];
+const realRepairIo = { ...repairIo };
 afterEach(() => {
   logFlushForTests();
+  Object.assign(repairIo, realRepairIo);
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 function logPath(): string {
@@ -293,5 +296,71 @@ describe("loading", () => {
         now.mockRestore();
       }
     }
+  });
+
+  /** What lies beside the log: the copies of what it was, and a repair's own files. */
+  const beside = (path: string) => readdirSync(join(path, "..")).filter((f) => f !== "b_alpha.ndjson");
+  const damaged = line(0) + "not a record\n" + line(2) + line(3);
+
+  test("a repair whose folder can't be flushed is done: the log reads and goes on, and its copy stays", () => {
+    const path = logPath();
+    writeFileSync(path, damaged);
+    let flushes = 0;
+    repairIo.flushFolder = () => { flushes++; throw new Error("EIO: i/o error, fsync"); };
+    const { log } = loaded(path);
+    expect(log.read(0).map((r) => r.seq)).toEqual([0, 1, 2, 3]);
+    log.append(record(4), { durable: false });
+    log.append(record(5), { durable: false });
+    expect(flushes).toBe(1);
+    expect(log.read(0).map((r) => r.seq)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(beside(path)).toEqual([expect.stringContaining(".corrupt-")]);
+    expect(readFileSync(join(path, "..", beside(path)[0]!), "utf8")).toBe(damaged);
+    const again: string[] = [];
+    expect(loaded(path, again).result).toEqual({ records: 6 });
+    expect(again).toEqual([]);
+  });
+
+  test("the folder a repair couldn't flush is flushed with the next record that must last", async () => {
+    const path = logPath();
+    writeFileSync(path, damaged);
+    repairIo.flushFolder = () => { throw new Error("EIO: i/o error, fsync"); };
+    const flush = fsWriteIo.flush!, folders: string[] = [];
+    fsWriteIo.flush = async (at, kind) => { if (kind === "folder") folders.push(at); await flush(at, kind); };
+    try {
+      const { log } = loaded(path);
+      log.append(record(4), { durable: true });
+      await logFlushesForTests();
+      expect(log.told).toBe(5);
+      expect(folders).toContain(join(path, ".."));
+    } finally { fsWriteIo.flush = flush; }
+  });
+
+  test("a repair that keeps failing leaves the log as it is and no files beside it", () => {
+    for (const [text, call] of [[damaged, "rename"], [line(0) + line(1) + "not a record\n", "cut"]] as const) {
+      const path = logPath();
+      writeFileSync(path, text);
+      repairIo[call] = () => { throw new Error("EACCES: permission denied"); };
+      const { log } = loaded(path);
+      const held = log.length;
+      expect(log.read(0).map((r) => r.seq)).toEqual(Array.from({ length: held }, (_, n) => n));
+      for (let i = 0; i < 3; i++) expect(() => log.append(record(held), { durable: false })).toThrow("EACCES");
+      expect(beside(path)).toEqual([]);
+      expect(readFileSync(path, "utf8")).toBe(text);
+      Object.assign(repairIo, realRepairIo);
+      log.append(record(held), { durable: false });
+      expect(loaded(path).result).toEqual({ records: held + 1 });
+      expect(beside(path)).toEqual([expect.stringContaining(".corrupt-")]);
+    }
+  });
+
+  test("bad lines cut from the end stay cut, and their copy stays, though the cut couldn't be flushed", () => {
+    const path = logPath(), text = line(0) + line(1) + "not a record\n";
+    writeFileSync(path, text);
+    repairIo.flushFile = () => { throw new Error("EIO: i/o error, fsync"); };
+    const { log } = loaded(path);
+    log.append(record(2), { durable: false });
+    log.append(record(3), { durable: false });
+    expect(beside(path).map((f) => readFileSync(join(path, "..", f), "utf8"))).toEqual([text]);
+    expect(loaded(path).result).toEqual({ records: 4 });
   });
 });
