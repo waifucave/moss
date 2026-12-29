@@ -149,7 +149,7 @@ export const SAVED_FILE_EXT: Readonly<Record<string, string>> = Object.fromEntri
 export function savedFileName(callId: string, i: number, c: McpContent): string {
   // Bounded by its bytes: a letter can be three or four, and a disk takes 255 of them for a name.
   const safe = (s: string, n: number) => {
-    let out = s.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}_-]/gu, "_").slice(0, n);
+    let out = [...s.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}_-]/gu, "_")].slice(0, n).join("");
     while (Buffer.byteLength(out) > n * 2) out = [...out].slice(0, -1).join("");
     return out;
   };

@@ -176,9 +176,12 @@ describe("what another environment's saved files leave behind, kept by the engin
     // Long in any script, it is still a name a disk takes (255 bytes), and the other computer's folder takes it.
     const long = of(`https://example.com/${encodeURIComponent("長".repeat(200))}.pdf`, "application/pdf");
     expect(Buffer.byteLength(long)).toBeLessThanOrEqual(160);
+    // A letter of two units at the cut goes whole or not at all.
+    const halved = of(`https://example.com/${encodeURIComponent("a".repeat(59) + "\u{20BB7}b")}.pdf`, "application/pdf");
+    expect(halved).toBe(`call_1-0-${"a".repeat(59)}\u{20BB7}.pdf`);
     const h = home();
     const dir = ensurePeerFolder(h, "dev_a");
-    for (const name of [long, hostile, "call_1-0-見積書.xlsx"]) writePeerFile(dir, name, { base64: true, data: "AAAA" });
+    for (const name of [long, halved, hostile, "call_1-0-見積書.xlsx"]) writePeerFile(dir, name, { base64: true, data: "AAAA" });
     for (const name of ["../escape.png", ".hidden", "a/b.png", "a\\b.png", ""]) expect(() => writePeerFile(dir, name, { base64: false, data: "x" })).toThrow("not a name");
   });
 
