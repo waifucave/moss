@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.vm
 
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import com.waifucave.moss.phone.model.AskQuestion
 
 /** What the person has picked and written on a question that waits ([QuestionRun], [CodeQuestionRun]). */
@@ -7,7 +9,8 @@ interface WaitingAnswer { val question: AskQuestion }
 
 /**
  * Unsent conversation drafts kept in memory per `(hostID, sessionID)` so switching hosts keeps each host's drafts
- * separate without writing message text to disk.
+ * separate without writing message text to disk. Android may end the app's process while it is put away: the drafts and quotes
+ * go along in the state it hands back ([Saver]), which it holds in memory too.
  */
 class HostDraftStore {
     private val drafts = HashMap<String, String>()
@@ -46,5 +49,27 @@ class HostDraftStore {
         drafts.clear()
         quotes.clear()
         answers.clear()
+    }
+
+    /** What is handed to Android, three entries for each: what it is, whose, the words. Android ends an app that hands over too much, so
+     *  what doesn't fit in [SAVED_LETTERS] stays behind, whole. */
+    internal fun saved(): List<String> {
+        var room = SAVED_LETTERS
+        return (drafts.map { Triple(DRAFT, it.key, it.value) } + quotes.map { Triple(QUOTE, it.key, it.value) }).flatMap { (kind, key, words) ->
+            if (words.length > room) emptyList() else { room -= words.length; listOf(kind, key, words) }
+        }
+    }
+
+    companion object {
+        /** Far more than anyone types on a phone, and a fifth of what Android takes. */
+        const val SAVED_LETTERS = 100_000
+        private const val DRAFT = "draft"
+        private const val QUOTE = "quote"
+
+        internal fun of(saved: List<String>) = HostDraftStore().apply {
+            saved.chunked(3).filter { it.size == 3 }.forEach { (kind, key, words) -> (if (kind == QUOTE) quotes else drafts)[key] = words }
+        }
+
+        val Saver: Saver<HostDraftStore, Any> = listSaver(save = { it.saved() }, restore = { of(it) })
     }
 }

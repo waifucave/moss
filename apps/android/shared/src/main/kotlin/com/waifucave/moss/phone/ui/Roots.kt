@@ -199,7 +199,7 @@ fun MossApp(
     val client = engine
     val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val active by rememberUpdatedState(inFront())
-    val draftStore = remember { HostDraftStore() }
+    val draftStore = rememberSaveable(saver = HostDraftStore.Saver) { HostDraftStore() }
     val environmentScreen = remember { mutableStateOf<com.waifucave.moss.phone.vm.EnvironmentScreenModel?>(null) }
     val pairing = remember { PairingModel(client, PhoneApp.moss) }
     var activeHost by remember { mutableStateOf(sample?.let { if (it.unpaired) null else PairedComputer(it.computerName, "Phone") }) }
@@ -564,7 +564,7 @@ fun MossCodeApp(
     val client = engine
     val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val active by rememberUpdatedState(inFront())
-    val draftStore = remember { HostDraftStore() }
+    val draftStore = rememberSaveable(saver = HostDraftStore.Saver) { HostDraftStore() }
     val environmentScreen = remember { mutableStateOf<com.waifucave.moss.phone.vm.EnvironmentScreenModel?>(null) }
     val pairing = remember { PairingModel(client, PhoneApp.code) }
     var activeHost by remember { mutableStateOf(sample?.let { if (it.unpaired) null else PairedComputer(it.computerName, "Phone") }) }
