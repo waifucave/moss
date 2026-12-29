@@ -72,6 +72,8 @@ data class Bot(
     val state: BotState? = null,
     val computer: String? = null,
     val mainSession: String,
+    /** The still picture of its character (`data:image/…;base64,…`), where it has one. */
+    val portrait: String? = null,
 )
 
 /** One line of the bots list (`BotSummary`): the bot's last line, its time and whether the user has read it. */

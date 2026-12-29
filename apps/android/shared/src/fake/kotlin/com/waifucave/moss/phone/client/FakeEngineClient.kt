@@ -835,8 +835,20 @@ class FakeEngineClient(
     var knowsOthers = true
     /** Tests: whether another environment can be reached. */
     fun setOnline(computer: String, online: Boolean) { settingsEnvironments.replaceAll { if (it.computer == computer) it.copy(online = online) else it } }
+    private var character: SampleCharacter? = null
+    private var characterOf = ""
+    /** Gives one bot a character; null: this environment is from before characters. */
+    fun setCharacter(c: SampleCharacter?, of: String, portrait: String?) {
+        character = c; characterOf = of
+        botList.replaceAll { if (it.id == of) it.copy(portrait = portrait) else it }
+    }
     override suspend fun <T> host(request: HostRequest<T>): T {
         maybeFail()
+        if (request.method == "bot.figure" || request.method == "bot.figureRead") {
+            hostCalls.add(request.method to request.params.toString())
+            val c = character ?: throw HostSettingsNotOffered()
+            return request.answer(if (request.params.optString("bot") == characterOf) c.answer(request.method, request.params) else "{}") { it }
+        }
         if (!offersHostPages || !offersSettingsList || keepsInstructions && request.method == "bot.instructions.set") throw HostSettingsNotOffered()
         hostCalls.add(request.method to request.params.toString())
         if (request.method == "routine.edit" && request.params.optJSONObject("patch")?.has("trigger") == true || request.method == "routine.create" && request.params.has("trigger")) checksHeld?.await()

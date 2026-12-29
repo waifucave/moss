@@ -374,7 +374,7 @@ fun MossApp(
                     }
                 }
                 if (sample == null && bots.loaded && !bots.loadFailed) {
-                    val newest = remember(bots.rows) { bots.rows.sortedByDescending { it.lastAt }.take(AppShortcuts.PLACES).map { ShortcutPlace(it.id, it.bot.name, bot = true, face = it.bot.face) } }
+                    val newest = remember(bots.rows) { bots.rows.sortedByDescending { it.lastAt }.take(AppShortcuts.PLACES).map { ShortcutPlace(it.id, it.bot.name, bot = true, face = it.bot.face, portrait = it.bot.portrait) } }
                     LaunchedEffect(newest) { AppShortcuts.put(context, hostID, "New message", newest) }
                 }
                 val top = stack.last()
@@ -525,7 +525,7 @@ fun MossApp(
                     if (landing.choosing || writing) {
                         val sharing = landing.choosing
                         PlaceSheet(if (sharing) phoneText("Share with") else phoneText("New message"), (bots.pinned + bots.others).map { row ->
-                            DoorPlace(row.id, row.bot.name) { BotFace(row.bot.name, row.bot.face, FaceMood.idle, 36.dp) }
+                            DoorPlace(row.id, row.bot.name) { BotPicture(row.bot, FaceMood.idle, 36.dp) }
                         }, none = phoneText("No bots yet."), here = if (sharing) landing.aim else null,
                             close = { if (sharing) landing.closeChoice() else writing = false }) { id ->
                             val bot = bots.rows.firstOrNull { it.id == id }?.bot

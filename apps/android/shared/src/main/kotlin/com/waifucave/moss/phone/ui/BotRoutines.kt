@@ -118,7 +118,7 @@ private fun RoutineCard(model: RoutinesModel, rows: List<PhoneRoutine>, isOpen: 
     val bot = model.bot
     RowsCard(Modifier.testTag("routines-of-" + bot.id)) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { BotFace(bot.name, bot.face, (bot.state ?: BotState.idle).faceMood, 28.dp) }
+            Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { BotPicture(bot, (bot.state ?: BotState.idle).faceMood, 28.dp) }
             Spacer(Modifier.width(12.dp))
             Box(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) { NameText(bot.name, MossType.chat.copy(fontWeight = FontWeight.SemiBold), c.text) }
             IconButton(onNew, Modifier.testTag("routine-new-" + bot.id)) { Icon(MossIcon.Plus.vector, phoneText("New routine for {0}", bot.name), Modifier.size(22.dp), tint = c.text) }

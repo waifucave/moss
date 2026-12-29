@@ -111,14 +111,14 @@ internal fun BotSearch(model: BotsListModel, onOpen: (Bot) -> Unit, onMatch: (Bo
             LazyColumn(Modifier.fillMaxSize().testTag("search-found"), contentPadding = PaddingValues(vertical = 6.dp)) {
                 items(bots, key = { "bot-" + it.id }) { row ->
                     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(row.bot) }.heightIn(min = 56.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                        BotFace(row.bot.name, row.bot.face, (row.bot.state ?: BotState.idle).faceMood, 32.dp)
+                        BotPicture(row.bot, (row.bot.state ?: BotState.idle).faceMood, 32.dp)
                         Spacer(Modifier.width(14.dp))
                         NameText(row.bot.name, MossType.chat, c.text)
                     }
                 }
                 items(messages, key = { "said-" + it.id }) { hit ->
                     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onMatch(hit.bot, hit.message.id) }.heightIn(min = 56.dp).padding(start = 20.dp).testTag("match-" + hit.message.id)) {
-                        Box(Modifier.padding(top = 12.dp)) { BotFace(hit.bot.name, hit.bot.face, size = 32.dp) }
+                        Box(Modifier.padding(top = 12.dp)) { BotPicture(hit.bot, size = 32.dp) }
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Column(Modifier.padding(end = 20.dp, top = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {

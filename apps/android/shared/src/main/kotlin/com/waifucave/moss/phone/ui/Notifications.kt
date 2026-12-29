@@ -80,7 +80,7 @@ internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (C
             items(cards.cards, key = { "card-" + it.id }) { card ->
                 val id = "card-" + card.id; val whose = bot(card)
                 NotificationLine(id, Sealed.visible(card.about()?.question ?: card.heading()), whose?.name ?: who(card), open == id, still, { open = if (open == id) null else id },
-                    sign = { if (whose != null) BotFace(whose.name, whose.face, size = 30.dp) else NotificationSign(MossIcon.Hand) }) {
+                    sign = { if (whose != null) BotPicture(whose, size = 30.dp) else NotificationSign(MossIcon.Hand) }) {
                     CardView(card, card.id in cards.answering, cards.note(card),
                         onAnswer = { o -> scope.launch { cards.answer(card, o) } },
                         onSettle = { if (cards.note(card) == CardNote.failed) cards.clearFailure(card) else cards.dismiss(card) },
