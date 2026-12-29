@@ -68,7 +68,7 @@ final class SayingUITests: XCTestCase {
         try each(looks) {
             open(["-screen", "conversation", "-open", "ember"])
             let said = labelled("label CONTAINS %@", "platform 3, not 5"), mine = labelled("label == %@", "Your reaction: ✅")
-            func hold() {
+            @MainActor func hold() {
                 XCTAssertTrue(said.wait(for: \.isHittable, toEqual: true, timeout: 40))
                 said.press(forDuration: 1)
                 XCTAssertTrue(app.buttons["Another reaction"].wait(for: \.isHittable, toEqual: true, timeout: 10))
