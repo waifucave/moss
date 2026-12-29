@@ -77,6 +77,7 @@ export async function projectCall(host: SessionHost, manager: AgentManager, lead
     const belongs = (v?: SessionView) => v?.kind === "coding" && v.id !== lead.id && v.project?.id === lead.id;
     if (name === "ProjectList") {
       const { member } = list.parse(input);
+      if (member !== undefined && !belongs(host.get(member))) return result("Choose a member of this project.", true);
       return result(JSON.stringify(host.list({ kind: "coding" }).filter((v) => belongs(v) && (!member || v.id === member)).map((v) => ({
         member: v.id, role: v.title, backend: v.backend, model: v.model, folder: v.root,
         environment: v.computer, status: v.status, failure: v.failure, needsYou: v.needsYou, waiting: v.waiting, report: latest(host, lead.id, v.id, !!member),
@@ -103,8 +104,8 @@ export async function projectCall(host: SessionHost, manager: AgentManager, lead
       host.setProject(p.member, undefined);
       return result("Released.");
     }
-    await manager.stop(p.member);
-    return result("Stopped.");
+    const { hadEnded } = await manager.stop(p.member);
+    return result(hadEnded ? "It had already ended, so there was nothing to stop." : "Stopped.");
   } catch (e) {
     return result(e instanceof z.ZodError ? "Check the project tool's arguments." : e instanceof Error ? e.message : "Project action failed.", true);
   }

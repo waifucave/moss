@@ -6,9 +6,10 @@
 // has to be got from another environment first isn't ready then: it is dragged inside the window alone. On a Mac the system may move what
 // is dragged, so it is given a copy (a clone, which takes no room on the disk); Windows and Linux only copy.
 import { constants } from "node:fs";
-import { copyFile, mkdir, mkdtemp, open, realpath, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, open, realpath, rm, type FileHandle } from "node:fs/promises";
 import { rmSync } from "node:fs";
 import { basename, join } from "node:path";
+import { shownText } from "@waifucave/moss-protocol/shown-text";
 import type { FileLook, ShownFile } from "../shared/view";
 import { MADE_PAGE_CSP, MADE_PAGE_MAX } from "../../../desktop/src/main/ui/app-page";
 import { FileGrants, grantMediaType, grantResponse, TOKEN_PREFIX } from "../../../desktop/src/main/ui/file-grants";
@@ -44,14 +45,16 @@ export class FilePreviews {
       const file = await open(path, "r");
       try {
         const { size } = await file.stat();
-        if (size > MADE_PAGE_MAX) return {};
+        // One too large to be shown as a page is read as its source, as far as a text's page goes.
+        if (size > MADE_PAGE_MAX) return { text: await beginning(file) };
         const data = Buffer.alloc(size);
         for (let at = 0; at < size;) {
           const { bytesRead } = await file.read(data, at, size - at, at);
           if (!bytesRead) return {};
           at += bytesRead;
         }
-        return { page: this.pages.add({ html: new TextDecoder().decode(data), csp: MADE_PAGE_CSP }) };
+        const html = shownText(data);
+        return { page: this.pages.add({ html, csp: MADE_PAGE_CSP }), text: html.slice(0, SHOWN_TEXT) };
       } finally { await file.close(); }
     }
     if (!plays(path)) return lookAt(path, draw);
@@ -73,13 +76,16 @@ export class FilePreviews {
 }
 /** The most of a text its page shows. */
 export const SHOWN_TEXT = 500_000;
+async function beginning(file: FileHandle): Promise<string> {
+  const { bytesRead, buffer } = await file.read(Buffer.alloc(SHOWN_TEXT), 0, SHOWN_TEXT, 0);
+  return shownText(buffer.subarray(0, bytesRead), bytesRead === SHOWN_TEXT);
+}
 /** What a file's page shows of it: a text as it is, of anything else the picture the system draws of it (a document's first page). */
 export async function lookAt(path: string, draw: (path: string) => Promise<string | undefined>): Promise<{ picture?: string; text?: string }> {
   if (!TEXT.test(path)) { const picture = DRAWN.test(path) ? await draw(path) : undefined; return picture === undefined ? {} : { picture }; }
   const file = await open(path, "r");
   try {
-    const { bytesRead, buffer } = await file.read(Buffer.alloc(SHOWN_TEXT), 0, SHOWN_TEXT, 0);
-    return { text: new TextDecoder().decode(buffer.subarray(0, bytesRead), { stream: bytesRead === SHOWN_TEXT }) };
+    return { text: await beginning(file) };
   } finally { await file.close(); }
 }
 

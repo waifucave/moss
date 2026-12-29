@@ -120,6 +120,8 @@ struct Dictates: ViewModifier {
             }
         }
     }
+    /// The field the person writes in.
+    static var responder: UIResponder? { current as? UIResponder }
     private static var current: (any UITextInput)? {
         field = nil
         UIApplication.shared.sendAction(#selector(UIResponder.mossIsFirstResponder), to: nil, from: nil, for: nil)

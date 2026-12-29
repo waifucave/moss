@@ -303,12 +303,18 @@ export interface RunFirstRunDeps {
   programFiles: string;
   /** A launcher file's problem against the pin. */
   problemOf(path: string): string | null;
-  /** Runs the copy's `sandbox setup` (and `--force`), answering its exit code; its output goes to `say`. */
+  /** Whether the launcher already keeps notes in this person's app data. Asked before the launcher is put where a running engine finds it: from
+   *  then on the engine's own use makes them, and setup couldn't tell whose they are (`LauncherRecord.stores`). */
+  hasLauncherNotes?(ownerSid: string): Promise<boolean>;
   /** `--wait`: says this step has started, and answers whether the engine that asked for it said go. */
   waitForGo?(ownerSid: string, token: string): Promise<boolean>;
-  runSetup(copyEngine: string, force: boolean, say: (line: string) => void): Promise<number>;
+  /** Runs the copy's `sandbox setup` with these flags, answering its exit code; its output goes to `say`. */
+  runSetup(copyEngine: string, flags: readonly string[], say: (line: string) => void): Promise<number>;
   say(line: string): void;
 }
+
+/** `sandbox setup`'s flag from `first-run`: the person had no launcher notes before the launcher came. */
+export const NO_NOTES_YET = "--no-notes-yet";
 
 const sha = (p: string): string => createHash("sha256").update(readFileSync(p)).digest("hex");
 
@@ -344,6 +350,7 @@ export async function runFirstRun(args: readonly string[], d: RunFirstRunDeps): 
   const problem = d.problemOf(launcher);
   if (problem !== null) { say(`sandbox first-run refused: ${problem}`); return SANDBOX_EXIT.HASH_MISMATCH; }
   const dir = P.join(d.programFiles, "MOSS Sandbox", owner);
+  const noNotesYet = !existsSync(P.join(dir, "srt-win.exe")) && (await d.hasLauncherNotes?.(owner)) === false;
   // Only the pinned installer (an older one left beside the engine is not carried on).
   const extras = readdirSync(from).filter((f) => f === WINFSP_PIN.file);
   try {
@@ -361,7 +368,7 @@ export async function runFirstRun(args: readonly string[], d: RunFirstRunDeps): 
   if (copied !== null) { say(`sandbox first-run refused: the copied launcher: ${copied}`); return SANDBOX_EXIT.HASH_MISMATCH; }
   const engine = P.join(dir, "moss-core.exe");
   if (installerTargetSid(engine) !== owner) { say("sandbox first-run: the protected copy's path doesn't name the person"); return 1; }
-  const code = await d.runSetup(engine, args.includes("--force"), say);
+  const code = await d.runSetup(engine, [...(args.includes("--force") ? ["--force"] : []), ...(noNotesYet ? [NO_NOTES_YET] : [])], say);
   say(code === 0 ? "sandbox first-run: done" : `sandbox first-run: setup exited ${code}`);
   return code;
 }

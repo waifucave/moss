@@ -60,15 +60,17 @@ export interface BrowserProxyRow { mode: BrowserProxySetting["mode"]; address: s
 export type LocalFilesAct = "on" | "paused" | "removed" | "again";
 
 /** The one line of the local model's files: where they stand is its value, and what can be done about it are its other choices. */
-export function localFilesChoices(s: ModelFilesState): { value: string; choices: SettingChoice[] } {
+/** `off`: the local model is switched off, so nothing is fetched whatever is asked for; what is here can go. */
+export function localFilesChoices(s: ModelFilesState, off = false): { value: string; choices: SettingChoice[] } {
   const size = bytesText(s.total);
   const far = "bytes" in s ? `${Math.floor((s.bytes / s.total) * 100)}% of ${size}` : size;
   const pause = { value: "paused", title: "Pause" }, remove = { value: "removed", title: "Remove" };
+  if (off && "bytes" in s) return { value: s.at, choices: [{ value: s.at, title: `Off, with ${far} downloaded` }, remove] };
   switch (s.at) {
-    case "here": return { value: "here", choices: [{ value: "here", title: `On this environment, ${size}` }, { value: "again", title: "Download again" }, remove] };
+    case "here": return { value: "here", choices: [{ value: "here", title: `On this environment, ${size}` }, ...(off ? [] : [{ value: "again", title: "Download again" }]), remove] };
     case "coming": return { value: "coming", choices: [{ value: "coming", title: `Downloading, ${far}` }, pause, remove] };
     case "waiting": return { value: "waiting", choices: [{ value: "waiting", title: s.why ?? (s.bytes > 0 ? `Goes on by itself, ${far}` : "Starts by itself in a few minutes") }, { value: "on", title: "Download now" }, pause, remove] };
-    case "stopped": return { value: "stopped", choices: [{ value: "stopped", title: s.why }, { value: "on", title: "Try again" }, remove] };
+    case "stopped": return { value: "stopped", choices: [{ value: "stopped", title: cut(s.why, 200) }, { value: "on", title: "Try again" }, remove] };
     case "paused": return { value: "paused", choices: [{ value: "paused", title: `Paused, ${far}` }, { value: "on", title: "Go on" }, remove] };
     case "removed": return { value: "removed", choices: [{ value: "removed", title: "Not on this environment" }, { value: "on", title: `Download, ${size}` }] };
   }
@@ -431,10 +433,11 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     });
     // Off, and nothing of it here: there is nothing to say.
     if (files !== undefined && s.setLocalFiles !== undefined && (own.state !== "off" || files.at === "here" || ("bytes" in files && files.bytes > 0))) {
-      const { value, choices } = localFilesChoices(files);
+      const { value, choices } = localFilesChoices(files, own.state === "off");
       put({ id: "model.localFiles", ...size, section: "models", title: "Local model download", help: "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.", apps: BOTH, kind: "choice", choices, value, belongs: "computer", rule: "open" }, async (value) => {
         if (value === files.at) return;
         if (value !== "on" && value !== "paused" && value !== "removed" && value !== "again") throw new ContractError("invalid", "Choose download, pause or remove.");
+        if (own.state === "off" && value !== "removed") throw new ContractError("invalid", "The local model is off. Turn it on first.");
         await s.setLocalFiles!(value);
       }, (value) => value === "on" && (files.at === "coming" || files.at === "here"));
     }
