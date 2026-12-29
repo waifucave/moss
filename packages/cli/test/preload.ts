@@ -51,6 +51,9 @@ process.env.WINTER_HOME = mkdtempSync(join(tmpdir(), "moss-test-sdk-home-"));
 process.env.WINTER_TMPDIR = mkdtempSync(join(tmpdir(), "moss-test-sdk-tmp-"));
 process.env.WINTER_TEST_KEYCHAIN = "memory";
 // (`MOSS_TMPDIR`, where a session's scratch folder and the runtime's temp folder go, is this run's own root: per-process-tmp.ts sets it.)
+// The command speaks the person's language (src/words.ts); the tests read its English, whatever this machine's locale is. A row about
+// Japanese sets its own.
+process.env.MOSS_LANG = "en";
 // Login-shell PATH: the SAME switch packages/core/test/preload.ts sets — a CLI test that spawns
 // `daemon run` (or boots `startDaemon()` in-process) must never run the developer's real login shell.
 process.env.MOSS_LOGIN_SHELL_PATH = "off";

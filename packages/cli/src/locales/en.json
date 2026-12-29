@@ -1,0 +1,7 @@
+{
+  "locale": 1,
+  "lang": "en",
+  "strings": {
+    "cli.usage": "usage: {syntax}"
+  }
+}
