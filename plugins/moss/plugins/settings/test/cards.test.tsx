@@ -1,6 +1,7 @@
 // What the person started (a device, a plugin, a setting) is placed over the page's body, and only that: a change says its subject.
 // An agent's request, a bot's, a routine's and a change with no subject are the window's or the island's, never this page's.
 import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { act, cleanup, render } from "@testing-library/react";
 import { card, fakeApi, fakeApprovals, fakeCore, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { SettingsCards, isOwnChange } from "../client/SettingsCards";
@@ -58,6 +59,30 @@ describe("the cards Settings places", () => {
     act(() => approvals.set([card("card-old", { kind: "plugin-ok", issuedAt: Date.now() - 60_000 }), card("card-new", { kind: "plugin-ok", issuedAt: Date.now() + 5 })]));
     await act(() => settle(10));
     expect([...view.container.querySelectorAll("[data-moss-card]")].map((e) => e.getAttribute("data-moss-card"))).toEqual(["card-new"]);
+  });
+
+  test("a plugin's points stand once, in plain words; the technical words for them are a press away, and a card that has none has no press for them", async () => {
+    const approvals = fakeApprovals();
+    const words: Record<string, string> = { "field:title": "Add this plugin?", "field:source": "You added it in the app.", "field:what": "It runs code on your environments.", "field:detail": "word-count runs code on your environments." };
+    const runtime = runtimeWith({
+      spot: () => undefined, entries: [], component: () => undefined, api: () => fakeApi({}), core: () => fakeCore({}), approvals,
+      sealedText: (id: string, element: string) => (id === "card-bare" && element === "field:detail" ? undefined : words[element]),
+    } as never);
+    const view = render(<TestLayer runtime={runtime}><SettingsCards /></TestLayer>);
+    await act(() => settle(10));
+    act(() => approvals.set([card("card-new", { kind: "plugin-ok", issuedAt: Date.now() + 5 }), card("card-bare", { kind: "plugin-ok", issuedAt: Date.now() + 5 })]));
+    await act(() => settle(20));
+    const more = (id: string) => view.container.querySelector<HTMLElement>(`[data-moss-card="${id}"] .cl-settings__card-more`)!;
+    const text = more("card-new").querySelector<HTMLElement>(":scope > div")!, press = more("card-new").querySelector("button")!;
+    // The frame is inside the fold alone; closed, the fold takes no room, and nothing in it can be reached.
+    expect(view.container.querySelectorAll('[data-moss-card="card-new"] iframe[data-moss-sealed="field:detail"]')).toHaveLength(1);
+    expect([text.querySelector("iframe") !== null, press.getAttribute("aria-expanded"), text.hasAttribute("data-open")]).toEqual([true, "false", false]);
+    act(() => press.click());
+    expect([press.getAttribute("aria-expanded"), text.hasAttribute("data-open")]).toEqual(["true", true]);
+    expect(more("card-bare").querySelector("iframe")).toBeNull();
+    const css = readFileSync(new URL("../client/styles.css", import.meta.url), "utf8");
+    expect(css).toContain(".cl-settings__card-more:not(:has(iframe)) { display: none }");
+    expect(css).toContain(".cl-settings__card-more > div:not([data-open]) { height: 0; overflow: hidden; visibility: hidden }");
   });
 
   test("the card whose row behind the bell was pressed is asked, however long it waited; an agent's never is", async () => {

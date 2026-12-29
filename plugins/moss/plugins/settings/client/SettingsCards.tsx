@@ -7,6 +7,7 @@ import { useState } from "react";
 import type { CardMeta } from "@waifucave/moss-plugin-sdk";
 import { Card as CardRoot, CardApprove, CardDeny, CardField, useApprovals } from "@waifucave/moss-plugin-sdk/ui";
 import { personsCard } from "@waifucave/moss-plugin-sdk/card-starter";
+import { IconChevron } from "./icons";
 import { S } from "./strings";
 
 /** The sealed card and its frames (the SDK's). */
@@ -15,6 +16,18 @@ const Card = Object.assign(CardRoot, { Field: CardField, Approve: CardApprove, D
 /** Whether this page places the card: what the person started; a change says its subject. */
 export function isOwnChange(c: Pick<CardMeta, "kind" | "origin" | "subject" | "session" | "bot">): boolean {
   return personsCard(c) && (c.kind !== "change" || c.subject !== undefined);
+}
+
+/** What a plugin's card says once more in technical words: the core puts there only what its list above says plainly, so it is a press away. Its frame is
+ *  there from the start (the card shows once every frame of it is ready), and a card with no such words has no press for them. */
+function MoreWords() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="cl-settings__card-more">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{S.pluginOpen}<IconChevron /></button>
+      <div data-open={open || undefined}><Card.Field name="detail" /></div>
+    </div>
+  );
 }
 
 /** `asked`: the card whose row behind the bell the person pressed. */
@@ -37,8 +50,9 @@ export function SettingsCards({ asked }: { asked?: string } = {}) {
                   carries a name): a plugin's stand first in `source`, a device's in `detail`. */}
               {c.subject === "device-add" ? <Card.Field name="what" />
                 : c.subject === "device-revoke" ? <><Card.Field name="detail" lines={8} /><Card.Field name="what" /></>
-                : <><Card.Field name="source" lines={6} /><Card.Field name="what" /><Card.Field name="detail" lines={8} /></>}
+                : <><Card.Field name="source" lines={6} /><Card.Field name="what" />{c.kind === "plugin-ok" ? null : <Card.Field name="detail" lines={8} />}</>}
               {c.subject === "device-add" ? null : <Card.Field name="reason" lines={2} />}
+              {c.kind === "plugin-ok" ? <MoreWords /> : null}
             </div>
             {/* No key presses an answer here: the app gives a key to an agent's request alone, and most of these can't be taken back. */}
             <div className="cl-settings__card-buttons">

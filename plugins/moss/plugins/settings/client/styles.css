@@ -865,6 +865,12 @@
 .cl-settings__card { display: flex; flex-direction: column; gap: var(--moss-space-s); max-width: 520px }
 .cl-settings__card-body { display: flex; flex-direction: column; gap: var(--moss-space-m) }
 .cl-settings__card-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; justify-content: flex-end }
+/* What a plugin's card says once more in technical words, a press away. Closed, its frame keeps its width and takes no height. */
+.cl-settings__card-more:not(:has(iframe)) { display: none }
+.cl-settings__card-more > button { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--moss-color-text-muted); font: inherit; font-size: var(--moss-font-size-label, 13px); line-height: 20px; cursor: pointer }
+.cl-settings__card-more > button:hover { color: var(--moss-color-text) }
+.cl-settings__card-more > div:not([data-open]) { height: 0; overflow: hidden; visibility: hidden }
+.cl-settings__card-more > div[data-open] { padding-top: var(--moss-space-s) }
 /* A plugin's card has a Review, which opens the whole card: a quiet word at the card's foot, across from the answers (the kit draws it after the card's own parts). */
 .cl-settings__cards [data-moss-card] { display: grid; max-width: 100% }
 .cl-settings__cards [data-moss-card] > * { grid-area: 1 / 1 }
