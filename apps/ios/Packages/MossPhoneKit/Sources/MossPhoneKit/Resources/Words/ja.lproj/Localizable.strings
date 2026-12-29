@@ -265,7 +265,11 @@
 "Apps" = "アプリ";
 "Apricot" = "アプリコット";
 "Archive" = "アーカイブ";
+"Archive {0}?" = "{0}をアーカイブしますか？";
+"Archive %@?" = "%1$@をアーカイブしますか？";
+"Archive %lld?" = "%1$lldをアーカイブしますか？";
 "Archived" = "アーカイブ済み";
+"Archived bots" = "アーカイブ済みのボット";
 "Armed" = "準備完了";
 "Arrow" = "矢印";
 "Ask" = "確認";
@@ -388,6 +392,7 @@
 "Breathing" = "呼吸";
 "Bright" = "明るい";
 "Bring back" = "復元";
+"Bring it back with its conversation, memory and routines in Settings." = "「設定」から会話やメモリ、ルーチンと一緒に元に戻せます。";
 "Brown" = "茶";
 "Browse" = "参照";
 "Browse folders" = "フォルダを参照";
@@ -3984,6 +3989,3 @@
 "%@’s screen" = "%1$@の画面";
 "%lld’s screen" = "%1$lldの画面";
 "“every 2h”, or five cron fields: minute, hour, day, month, weekday. At least five minutes apart." = "「every 2h」またはcronの5項目（分、時、日、月、曜日）で指定します。間隔は5分以上です。";
-"Archived bots" = "アーカイブ済みのボット";
-"Archive {0}?" = "{0}をアーカイブしますか？";
-"Bring it back with its conversation, memory and routines in Settings." = "「設定」から会話やメモリ、ルーチンと一緒に元に戻せます。";
