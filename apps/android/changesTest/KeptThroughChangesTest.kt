@@ -36,7 +36,7 @@ class KeptThroughChangesTest {
 
     @Test fun darkAtSunsetAndALargerTextKeepTheScreenAndItsWords() {
         val context = instrumentation.targetContext
-        val intent = Intent().setClassName(context, context.packageName + ".MainActivity").putExtra("screen", "conversation")
+        val intent = Intent().setClassName(context, context.packageName + ".MainActivity").putExtra("screen", "conversation").putExtra("scenario", "quiet")
         ActivityScenario.launch<ComponentActivity>(intent).use { app ->
             fun now(): Activity { lateinit var activity: Activity; app.onActivity { activity = it }; return activity }
             fun words() = compose.onNodeWithTag("composer-input").assertTextContains("Half a thought", substring = true)

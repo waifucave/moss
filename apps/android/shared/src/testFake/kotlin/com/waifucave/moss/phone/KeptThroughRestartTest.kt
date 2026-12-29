@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextInput
+import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.MossApp
@@ -27,7 +28,8 @@ class KeptThroughRestartTest {
 
     private fun comesBackWithItsWords(code: Boolean) {
         val restart = StateRestorationTester(compose)
-        val start = FakeLaunch.of(Screen.conversation).still()
+        // (With nothing waiting: a card or a question would stand where the message box is.)
+        val start = FakeLaunch.of(Screen.conversation, Scenario.quiet).still()
         val client = start.client()
         restart.setContent { if (code) MossCodeApp(client, start.launch) else MossApp(client, start.launch) }
         compose.onNodeWithTag("composer-input").performTextInput("Half a thought, まだ途中")
