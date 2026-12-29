@@ -255,8 +255,12 @@ export function App() {
   const pairing = bot && view.pairing?.bot === bot.id ? view.pairing : bot && view.chatPairResult?.bot === bot.id ? view.chatPairResult : undefined;
   // A device confirmation has no session. Use the same sealed frame in the
   // initiating chat, or keep it in the window strip when that chat is away.
-  // While Settings or a bot's panel is open, what the person started is asked in it, as in MOSS Code: it was most often started there.
-  const inDialog = settings === undefined && botPanel === undefined ? [] : shownView.cards.filter((c) => c.own === true || c.mine === true);
+  // While Settings or a bot's panel is open, what the person starts is asked in it, as in MOSS Code: it was most often started there. One that waited
+  // already when they opened it stays where it was, in the strip and behind the bell: they came for something else.
+  const dialogOpen = settings !== undefined || botPanel !== undefined;
+  if (!dialogOpen) cardsAtOpen.current = undefined;
+  else if (cardsAtOpen.current === undefined) cardsAtOpen.current = new Set(shownView.cards.map((c) => c.id));
+  const inDialog = !dialogOpen ? [] : shownView.cards.filter((c) => (c.own === true || c.mine === true) && !cardsAtOpen.current!.has(c.id));
   const inConversation = bot === undefined ? [] : shownView.cards.filter(c => !inDialog.includes(c)).filter(c =>
     (c.place === "conversation" && c.bot === bot.id) || (c.own && view.pairing?.bot === bot.id));
   // Every bot's waiting cards go behind the bell. Keep the person's own confirmations in reach, even without a chat.
@@ -268,9 +272,6 @@ export function App() {
   const guideAside = shownView.cards.length > 0 || shownView.setupWaits === true;
   // Settings and a bot's panel step aside only for another's card that arrived while they were open, never for the cards already waiting when the
   // person opened them, nor for what the person started themselves (a level, a device, a deletion), which they show.
-  const dialogOpen = settings !== undefined || botPanel !== undefined;
-  if (!dialogOpen) cardsAtOpen.current = undefined;
-  else if (cardsAtOpen.current === undefined) cardsAtOpen.current = new Set(shownView.cards.map((c) => c.id));
   // A bot's question, a private entry it needs and a card from before are no card that came: one line over the dialog says that they wait, and a
   // press on it leads to that bot with the dialog aside.
   const asking = needsYou(shownView);

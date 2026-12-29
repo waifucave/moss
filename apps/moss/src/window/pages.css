@@ -210,6 +210,9 @@
    opacity or transform here: a card's page counts as hidden under one. */
 .dialog-cards { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: safe center; box-sizing: border-box; padding: 24px; background: var(--scrim); }
 .dialog-cards > .strip { box-sizing: border-box; width: min(480px, 100%); padding: 12px 16px 14px; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--surface); box-shadow: none; }
+/* One card is its own frame and says itself what it asks. */
+.dialog-cards > .strip:has(> .strip__item:only-child) { padding: 0; border: 0; background: none; }
+.dialog-cards .strip__item:only-child > .strip__who:not(:has(.text-button)) { display: none; }
 /* The line that a bot waits under it stands in the room above the window. */
 .settings-layer { --cl-over-waits-room: 48px; }
 .settings-layer:has(> [data-app-settings]) { --cl-over-waits-room: var(--bar-h); }

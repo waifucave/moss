@@ -1959,7 +1959,7 @@ function placeCardNow(cardId: string): void {
   if (isOwnChange(cardId)) {
     if (program === "code" && ownChangeMayDraw(enginePlaces.get(cardId))) notifyOwnChange(cardId);
     tellBell();
-    if (!ownChangeMayDock(sealed.get(cardId), enginePlaces.get(cardId))) { disarmFallback(cardId); return; }
+    if (!ownChangeMayDock(program, sealed.get(cardId), enginePlaces.get(cardId))) { disarmFallback(cardId); return; }
   }
   const own = fallbacks.get(cardId);
   const act = netMove(before, now, fallbacks.isOpen(cardId));
@@ -2593,7 +2593,7 @@ function fallbackHere(cardId: string): boolean {
   // Pairing uses only the embedded confirmation in MOSS or Code's Devices page. Anything else the person started stands in this app's window when it is
   // placed there.
   if (isPairingCard(sealed.get(cardId))) return false;
-  if (isOwnChange(cardId)) return ownChangeMayDock(sealed.get(cardId), enginePlaces.get(cardId));
+  if (isOwnChange(cardId)) return ownChangeMayDock(program, sealed.get(cardId), enginePlaces.get(cardId));
   return fallbackMayDraw(enginePlaces.get(cardId), fallbackHereOf(mountNow, islandGone()));
 }
 

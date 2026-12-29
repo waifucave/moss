@@ -3,6 +3,7 @@
 // What the card says is the core's: this page places its sealed frames (the title, the words, the buttons) and reads none of it.
 // It places only what the person started (`personsCard`), also from a terminal or a phone while this page is open; an agent's or a bot's request is
 // the window's or the island's, never this page's.
+import { useState } from "react";
 import type { CardMeta } from "@waifucave/moss-plugin-sdk";
 import { Card as CardRoot, CardApprove, CardDeny, CardField, useApprovals } from "@waifucave/moss-plugin-sdk/ui";
 import { personsCard } from "@waifucave/moss-plugin-sdk/card-starter";
@@ -18,7 +19,9 @@ export function isOwnChange(c: Pick<CardMeta, "kind" | "origin" | "subject" | "s
 
 export function SettingsCards() {
   const { cards } = useApprovals();
-  const mine = cards.filter(isOwnChange);
+  // A plugin or a sign-in that waited already when the person opened Settings doesn't cover it: the window has it at its top, and the bell.
+  const [openedAt] = useState(() => Date.now());
+  const mine = cards.filter((c) => isOwnChange(c) && (c.kind === "change" || c.issuedAt >= openedAt));
   if (mine.length === 0) return null;
   return (
     <section className="cl-settings__cards" aria-label={S.cardsLabel} data-settings-cards>

@@ -925,16 +925,19 @@ async function ticksRow(s: UnitState): Promise<string> {
   const page = (await s.w.cdp.evaluate((await s.w.cardFrame(ok.id)).session, "({ from: Math.round(performance.timeOrigin), drawn: Math.round(performance.timeOrigin + (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN)) })").catch(() => undefined)) as { from: number; drawn: number } | undefined;
   if (page !== undefined) console.error(`acceptance: MOSS card with boxes: its page first drawn ${page.drawn - page.from} ms after it began; its frame's heights ${times.filter(([, h]) => h !== "").map(([at, h]) => `${h} at ${at - page.from} ms`).join(", ")}`);
   if (stillTicked) s.x.fail("a click on the second box reached it and left it ticked");
-  // The person looks at another app and comes back: the card is drawn anew, its boxes as they left them.
+  // The person looks at another app and comes back: a plugin they added stays in MOSS's window meanwhile (never on the island), its boxes as they left them.
   const left = Object.fromEntries(ids.map((id) => [id, id !== `${installed.id}/beta`]));
   writeFileSync(s.front, "back");
   try {
-    await s.w.waitFor("the card out of MOSS's window while MOSS is behind", `!document.querySelector('iframe[data-card-frame=${JSON.stringify(ok.id)}]')`, 20_000);
+    await new Promise((r) => setTimeout(r, 3_000));
+    const behind = await placementOf(s.c, ok.id);
+    if (behind?.kind !== "strip" && behind?.kind !== "conversation") s.x.fail(`with MOSS behind, a plugin's OK card went ${placeWords(behind)}, not staying in MOSS`);
+    if (!(await s.w.eval<boolean>(`document.querySelector('iframe[data-card-frame=${JSON.stringify(ok.id)}]') !== null`))) s.x.fail("with MOSS behind, the card left its window");
   } finally {
     writeFileSync(s.front, "front");
   }
   let again: Record<string, boolean> = {};
-  await s.x.until("the three boxes drawn again", 20_000, async () => Object.keys((again = await s.w.boxes(ok.id))).length === 3 || undefined, 300);
+  await s.x.until("the three boxes still drawn", 20_000, async () => Object.keys((again = await s.w.boxes(ok.id))).length === 3 || undefined, 300);
   if (!ids.every((id) => again[id] === left[id])) s.x.fail(`MOSS behind and in front again: the card's boxes are ${JSON.stringify(again)}, not as the person left them (${JSON.stringify(left)})`);
   await s.w.pressApprove(ok.id);
   const states = await s.x.until("the plugin and its ticked boxes running, the unticked one off", 60_000, async () => {

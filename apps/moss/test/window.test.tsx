@@ -1055,6 +1055,13 @@ describe("MOSS's window", () => {
     await at([]);
     expect([layer.hidden, layer.querySelector("[data-dialog-cards]")]).toEqual([false, null]);
     s.unmount();
+    // One that waited already never stands in the way of Settings: it stays in the strip under it.
+    viewTo = [];
+    const w = await draw(view({ cards: [card] }), { bot: "juniper", hasMore: false, messages: [] });
+    await act(async () => { for (const fn of showTo) fn({ page: "settings" }); await new Promise((res) => setTimeout(res, 30)); });
+    expect([w.container.querySelector<HTMLElement>("[data-settings-layer]")!.hidden, w.container.querySelector("[data-dialog-cards]")]).toEqual([false, null]);
+    expect(w.container.querySelector(".strip [data-card=card_plug]")).not.toBeNull();
+    w.unmount();
   });
 
   test("a change the person made themselves (a device added) stands in the strip with no \"needs you\" over it", async () => {

@@ -53,6 +53,13 @@ describe("the cards Settings places", () => {
     }
   });
 
+  test("a plugin added while Settings is open is asked in it; one that waited before Settings was opened doesn't cover it", async () => {
+    const { approvals, view } = await mount();
+    act(() => approvals.set([card("card-old", { kind: "plugin-ok", issuedAt: Date.now() - 60_000 }), card("card-new", { kind: "plugin-ok", issuedAt: Date.now() + 5 })]));
+    await act(() => settle(10));
+    expect([...view.container.querySelectorAll("[data-moss-card]")].map((e) => e.getAttribute("data-moss-card"))).toEqual(["card-new"]);
+  });
+
   test("a removal says which one before what happens; what leaves everything as it is stands before the button that does it", async () => {
     const { approvals, view } = await mount();
     act(() => approvals.set([card("card-remove", { subject: "device-revoke" }), card("card-plugin", { subject: "plugin-remove" })]));

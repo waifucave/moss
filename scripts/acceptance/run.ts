@@ -76,6 +76,7 @@ import { bundledFailure } from "./bundled-failed";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHash, createPublicKey, generateKeyPairSync, type KeyObject, randomBytes, randomUUID, sign } from "node:crypto";
 import { createSocket } from "node:dgram";
+import { personsCard } from "../../packages/protocol/src/card-starter";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, chmodSync, closeSync, lstatSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -709,8 +710,24 @@ mkdirSync(join(root, "tmp"), { recursive: true, mode: 0o700 });
 
 let watchWindowsThread: ReturnType<typeof windowsThreadWatch> | undefined;
 
+/** By an app's log: the file that says whether its window is in front (`MOSS_TEST_MAIN_FRONT_FILE`), for the apps that have one. */
+const frontFiles = new Map<string, string>();
+/** A card about what the person started (a plugin's OK, a removal) is only in a window of the app: a headless app's is hidden, so it is brought to the front for
+ *  the press, as a person does, and goes back after. */
+async function inFrontFor(card: Card, appLog: string): Promise<() => void> {
+  const file = frontFiles.get(appLog);
+  if (file === undefined || !personsCard(card)) return () => {};
+  const was = (existsSync(file) ? readFileSync(file, "utf8").trim() : "") || "back";
+  if (was === "front") return () => {};
+  writeFileSync(file, "front");
+  await until(`the window having ${card.id}`, scaled(10_000), () => (/^(strip|conversation)$/.test([...readLog(appLog).matchAll(new RegExp(`router: ${card.id} placed (\\w+)`, "g"))].at(-1)?.[1] ?? "") ? true : undefined), 100).catch(() => undefined);
+  return () => writeFileSync(file, was);
+}
 function startChild(name: string, cmd: string, args: string[], env: Record<string, string>, cwd = REPO): { proc: ChildProcess; log: string } {
   const log = join(logs, `${name}.log`);
+  // Every headless app can be told its window is in front (the file isn't there until something asks for it).
+  if (env.MOSS_TEST_MAIN_FRONT_FILE === undefined && args.includes("--moss-headless")) env = { ...env, MOSS_TEST_MAIN_FRONT_FILE: join(root, `${name}-in-front`) };
+  if (env.MOSS_TEST_MAIN_FRONT_FILE !== undefined) frontFiles.set(log, env.MOSS_TEST_MAIN_FRONT_FILE);
   const fd = openSync(log, "a");
   const proc = spawn(cmd, args, { cwd, env, detached: true, windowsHide: true, stdio: ["ignore", fd, fd] });
   closeSync(fd);
@@ -997,7 +1014,7 @@ async function overlayStandsDownForCard(c: MossClient, hostCdp: Cdp, hostLog: st
   for (const id of parts) {
     await c.request("plugin.install", { source: { from: "folder", path: join(import.meta.dir, "fixtures", id) } }, 60_000);
     const ok = await until(`${id}'s OK card`, 60_000, async () => (await cards(c)).find((k) => k.kind === "plugin-ok" && k.pluginId === id), 300);
-    await approveInWindow(c, ok);
+    await approveInWindow(c, ok, hostLog);
     await until(`${id}'s part in the host`, 60_000, async () => ((await hostCdp.documents()).some((d) => d.url.startsWith(`moss-plugin://${id}/`)) ? true : undefined), 500);
     await until(`${id}'s part back once its OK card is answered`, 30_000, () => (new RegExp(`surface: ${refs[id]} back \\(no card pending here\\)`).test(readLog(hostLog)) ? true : undefined), 300).catch(() => undefined);
   }
@@ -1006,7 +1023,7 @@ async function overlayStandsDownForCard(c: MossClient, hostCdp: Cdp, hostLog: st
   await c.request("plugin.install", { source: { from: "folder", path: join(import.meta.dir, "fixtures", other) } }, 60_000);
   const card = await until("a third plugin's OK card", 60_000, async () => (await cards(c)).find((k) => k.kind === "plugin-ok" && k.pluginId === other), 300);
   for (const id of parts) await until(`${id}'s part hidden while the card is pending`, 30_000, () => (readLog(hostLog).slice(from).includes(`surface: ${refs[id]} hidden while a card is pending`) ? true : undefined), 300);
-  await approveInWindow(c, card);
+  await approveInWindow(c, card, hostLog);
   for (const id of parts) await until(`${id}'s part back once the card is answered`, 30_000, () => (readLog(hostLog).slice(from).includes(`surface: ${refs[id]} back (no card pending here)`) ? true : undefined), 300);
   await until("the engine hearing where the host's surfaces are", 30_000, () => (/\[host\] surfaces: \d+ on the screen/.test(readLog(daemonLog)) ? true : undefined), 300);
   for (const id of [...parts, other]) await c.request("plugin.remove", { id, deleteData: true }, 30_000).catch(() => undefined);
@@ -1898,7 +1915,6 @@ async function turn(c: MossClient, session: string, text: string, timeoutMs = 12
             // lane HS: a run with a host picks where to press by the card's placement.
             const by = by0 !== undefined && "pick" in by0 && typeof by0.pick === "function" ? { ...by0, ...(await by0.pick(card)) } : by0;
             if (by === undefined) fail("the first app has no DevTools connection (step 1), so the card can't be pressed the real way");
-            if ((by as { inWindow?: boolean }).inWindow === true) { await approveInWindow(c, card); seenCards.push(`a ${card.kind} card, approved in a window of the app`); continue; }
             if (by!.onIsland === true) {
               const always = (by as { always?: boolean }).always === true && card.options.some((x) => x.kind === "approve" && (x as { remember?: string }).remember === "always");
               const how = await pressOnIsland(by!.cdp, card, by!.log, always ? "always" : "approve");
@@ -1952,7 +1968,7 @@ const errorsOf = (events: Ev[]): string[] => events.filter((e) => e.type === "ag
 const stopOf = (events: Ev[]): string => String(events.find((e) => e.type === "turn_completed")?.stopReason ?? "?");
 
 // ── the cards ────────────────────────────────────────────────────────────────────────────────────────────────────
-type Card = { id: string; hash: string; kind: string; change?: string; session?: string; bot?: string; pluginId?: string; options: { id: string; kind: string; remember?: string }[]; children?: { id: string; checked: boolean }[]; fields?: Record<string, unknown> };
+type Card = { id: string; hash: string; kind: string; origin?: string; change?: string; session?: string; bot?: string; pluginId?: string; options: { id: string; kind: string; remember?: string }[]; children?: { id: string; checked: boolean }[]; fields?: Record<string, unknown> };
 /** The app itself was told of the card (its `card_requested`, which it logs with the card's id): a card the run reads
  *  over RPC but the app never heard of is a card the user would never see (the first packaged run's daemon sent none:
  *  its events didn't parse). Waits a moment for the app's log. */
@@ -1981,6 +1997,7 @@ async function approve(c: MossClient, card: Card, o: { always?: boolean; log?: s
   const always = o.always === true ? card.options.find((x) => x.kind === "approve" && (x as { remember?: string }).remember === "always") : undefined;
   const option = always ?? card.options.find((x) => x.kind === "approve");
   if (option === undefined) fail(`card ${card.kind} has no approve option`);
+  return await fromOpenWindow(c, card, async () => {
   const frame = await c.request<{ channel: string }>("card.frame", { id: card.id });
   const children = card.children?.filter((ch) => ch.checked).map((ch) => ch.id);
   const r = await c.request<{ accepted: boolean; reason?: string }>("card.answer", {
@@ -1990,13 +2007,21 @@ async function approve(c: MossClient, card: Card, o: { always?: boolean; log?: s
   });
   if (!r.accepted) fail(`card.answer refused the approval of the ${card.kind} card: ${r.reason ?? "no reason"}`);
   return always !== undefined ? "always" : "once";
+  });
+}
+/** A card about what the person started is answered only in an open window of the app (`own` in core's surfaces/routing.ts): this connection reports its main
+ *  window open and in front while it answers one, as the app does, and closed after. (A connection that reports no window, the packaged run's `cli`, needs none.) */
+async function fromOpenWindow<T>(c: MossClient, card: Card, answer: () => Promise<T>): Promise<T> {
+  if (!personsCard(card)) return await answer();
+  const reported = await c.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] }).then(() => true, () => false);
+  try { return await answer(); } finally { if (reported) await c.request("presence.report", { windows: [] }).catch(() => undefined); }
 }
 /** `approve` as a person gives it to a card about what they started, which shows in an open window of the app only (a plugin's OK, a device; `own` in core's surfaces/routing.ts):
  *  this connection reports its main window open and in front while the card is answered, as the app does, and closed after. */
-async function approveInWindow(c: MossClient, card: Card): Promise<void> {
+async function approveInWindow(c: MossClient, card: Card, log?: string): Promise<void> {
   await c.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] });
   try {
-    await approve(c, card);
+    await approve(c, card, log === undefined ? {} : { log });
   } finally {
     await c.request("presence.report", { windows: [] });
   }
@@ -2010,12 +2035,14 @@ async function deny(c: MossClient, card: Card, log?: string): Promise<void> {
 /** Answers a card with one of its options, the same way. */
 async function answerWith(c: MossClient, card: Card, option: string, log?: string): Promise<void> {
   await appGotCard(card, log);
+  await fromOpenWindow(c, card, async () => {
   const frame = await c.request<{ channel: string }>("card.frame", { id: card.id });
   const r = await c.request<{ accepted: boolean; reason?: string }>("card.answer", {
     id: card.id, hash: card.hash, option,
     proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() },
   });
   if (!r.accepted) fail(`card.answer refused "${option}" on the ${card.kind} card: ${r.reason ?? "no reason"}`);
+  });
 }
 /** The first app's DevTools connection (step 1), for the run's one real press. */
 let pressCdp: Cdp | undefined;
@@ -2030,6 +2057,10 @@ const PLAIN_APPROVE = ".seal-button[data-kind=approve]:not(.quiet):not([data-rem
 /** Thrown by `pressApprove` when its `moved` check says the card is no longer where this press looks for it (a card the router moved from the window to the host's island while the window was searched: the caller presses where the card is now). */
 class CardMoved extends Error {}
 async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), moved?: () => boolean, which: "approve" | "always" = "approve"): Promise<"island" | "fallback"> {
+  const back = await inFrontFor(card, appLog);
+  try { return await pressApproveThere(cdp, card, appLog, moved, which); } finally { back(); }
+}
+async function pressApproveThere(cdp: Cdp, card: Card, appLog: string, moved?: () => boolean, which: "approve" | "always" = "approve"): Promise<"island" | "fallback"> {
   const BUTTON = which === "always" ? ".seal-button[data-kind=approve].quiet, .seal-button[data-kind=approve][data-remember]" : PLAIN_APPROVE;
   await appGotCard(card, appLog);
   const from = readLog(appLog).length;
@@ -8075,14 +8106,12 @@ async function browserOnlyRun(app: { exe: string; args: string[] }, o: { withHos
     let windowPresses = 0;
     const lastPlace = (card: Card) => [...readLog(log).matchAll(new RegExp(`router: ${card.id} placed (\\w+)`, "g"))].at(-1)?.[1];
     const onHostIsland = (card: Card) => hostCdp !== undefined && lastPlace(card) === "island";
-    // What the person started (a plugin's OK, a removal) with no window of the app open: it waits for one, on no island.
-    const waitsForWindow = (card: Card) => hostCdp !== undefined && lastPlace(card) === "elsewhere";
     // The card is seen over RPC the moment the engine raises it, and the window's log hears of it (and of its placement) a beat
     // later, 290 ms on a runner (run 44815142351): a pick made before that line took the window for a card on the host's island
     // and pressed where its buttons are not for 60 s. The pick waits for the router's word first, as `pressWhereHeld` does.
     const pick = async (card: Card) => {
       if (hostCdp !== undefined) await until(`the router placing ${card.id}`, 20_000, () => (lastPlace(card) !== undefined ? true : undefined), 200).catch(() => undefined);
-      return onHostIsland(card) ? { cdp: hostCdp!, log: hostLog, onIsland: true } : waitsForWindow(card) ? { cdp: cdp!, log, inWindow: true } : { cdp: cdp!, log };
+      return onHostIsland(card) ? { cdp: hostCdp!, log: hostLog, onIsland: true } : { cdp: cdp!, log };
     };
     const pressWhereHeld = async (card: Card) => {
       if (hostCdp !== undefined) await until(`the router placing ${card.id}`, 20_000, () => (lastPlace(card) !== undefined ? true : undefined), 200).catch(() => undefined);
@@ -8090,7 +8119,6 @@ async function browserOnlyRun(app: { exe: string; args: string[] }, o: { withHos
       // to the strip and back to the island, and the window's search ran its whole time on documents that were never going to hold it):
       // the window's search lets go when the card is on the host's island, and the press is made where the card is now.
       for (let attempt = 0; ; attempt++) {
-        if (waitsForWindow(card)) { windowPresses++; await approveInWindow(rpc, card); return; }
         if (onHostIsland(card)) { hostPresses++; await pressOnIsland(hostCdp!, card, hostLog); return; }
         windowPresses++;
         try { await pressApprove(cdp!, card, log, () => onHostIsland(card)); return; } catch (err) { if (!(err instanceof CardMoved) || attempt >= 4) throw err; windowPresses--; }
@@ -8262,7 +8290,7 @@ async function botHoldRun(app: { exe: string; args: string[] }): Promise<void> {
     const installVoice = async (): Promise<void> => {
       const { id } = await driver.request<{ id: string }>("plugin.install", { source: { from: "folder", path: join(import.meta.dir, "fixtures", "acceptance-voice") } }, 60_000);
       const ok = await until("the fixture voice's OK card", 30_000, async () => (await cards(driver)).find((k) => k.kind === "plugin-ok" && k.pluginId === id), 500);
-      await approveInWindow(driver, ok);
+      await approveInWindow(driver, ok, join(home, "logs", "host.out.log"));
       await until(`${id} running`, 60_000, async () => ((await driver.request<{ plugin: { state: string } }>("plugin.get", { id }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
     };
     const front = join(root, "bot-hold-moss-front");
@@ -8329,7 +8357,7 @@ async function notificationClickRun(app: { exe: string; args: string[] }): Promi
           ...baseEnv(), MOSS_USER_DATA: join(root, "notification-moss-user-data"), MOSS_TEST_DEBUG: "1", MOSS_TEST_ANSWER_KEY: join(root, "notification-moss-answer-key"), MOSS_TEST_MAIN_FRONT_FILE: front,
         });
       },
-      approve: async (id) => { const card = await until("the deletion's card", 30_000, async () => (await cards(driver)).find((k) => k.id === id), 300); await approveInWindow(driver, card); },
+      approve: async (id) => { const card = await until("the deletion's card", 30_000, async () => (await cards(driver)).find((k) => k.id === id), 300); await approveInWindow(driver, card, hostLog); },
       freePort, endChild: (p) => endChild(p), alive, readLog, until, fail,
     }));
   } catch (err) {
@@ -8375,11 +8403,11 @@ async function hostGaveUpRun(app: { exe: string; args: string[] }): Promise<void
     const r = await c.request<{ id: string }>("plugin.install", { source: { from: "folder", path: fixture } }, 60_000);
     const card = await until("the plugin's OK card", 30_000, async () => (await cards(c!)).find((x) => x.kind === "plugin-ok" && x.pluginId === r.id), 300);
     const place = await until("the router placing the card", 20_000, () => [...readLog(proc.log).matchAll(new RegExp(`router: ${card.id} placed (\\w+)`, "g"))].at(-1)?.[1], 200);
-    if (place !== "elsewhere" && place !== "island") fail(`the card was placed ${place}, not with no island and no window in front`);
+    if (place !== "strip") fail(`the card was placed ${place}, not in MOSS Code's open window`);
     const how = await pressApprove(appCdp, card, proc.log);
     if (how !== "fallback") fail(`the card was pressed on the ${how}, not on the window's fallback card`);
     await until("the plugin running after the press", 60_000, async () => ((await c!.request<{ plugin: { state: string } }>("plugin.get", { id: r.id }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
-    record(n, "PASS", `the engine gave up on a host that never started; the card placed ${place} with no window in front was shown on MOSS Code's window's fallback card and a real press there answered it`);
+    record(n, "PASS", `the engine gave up on a host that never started; with no window in front the card was shown in MOSS Code's open window and a real press there answered it`);
   } catch (err) {
     record(n, statusOf(err), why(err));
   } finally {
@@ -8458,7 +8486,7 @@ async function hostOnlyRun(app: { exe: string; args: string[] }): Promise<void> 
     await until(`the router placing ${ok.id}`, 20_000, () => (new RegExp(`router: ${ok.id} placed elsewhere`).test(readLog(appLogFile)) ? true : undefined), 200);
     await sleep(4_000);
     if (new RegExp(`(fallback card|window's strip) for ${ok.id}[^\n]*(is shown|drawn offscreen)|router: ${ok.id} placed island`).test(readLog(appLogFile))) fail("a plugin's OK card opened over the screen with no window of the app open");
-    await approveInWindow(c!, ok);
+    await approveInWindow(c!, ok, appLogFile);
     lines.push("with no window open a plugin's OK card waited, on no island and in no window of its own, and was answered in one");
     await until(`${id} running`, 30_000, async () => ((await c!.request<{ plugin: { state: string } }>("plugin.get", { id }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
     const num = (a: Record<string, string>, k: string) => Number(a[`data-${k}`]);

@@ -163,8 +163,10 @@ describe("MOSS Code never raises, restores, focuses or opens a window when a car
     // Docked in this app's own window where the engine placed it there; on the island's account or with no window open, nowhere. A device's never.
     const plugin = { kind: "plugin-ok", origin: "user" }, device = { kind: "change", origin: "user", change: "device-add" };
     expect([isPairingCard(plugin), isPairingCard(device)]).toEqual([false, true]);
-    expect([{ kind: "strip", program: "code" }, { kind: "strip", program: "moss" }, { kind: "elsewhere" }, { kind: "island" }, undefined].map((p) => ownChangeMayDock(plugin, p))).toEqual([true, false, false, false, false]);
-    expect(ownChangeMayDock(device, { kind: "strip", program: "code" })).toBe(false);
+    expect([{ kind: "strip", program: "code" }, { kind: "strip", program: "moss" }, { kind: "elsewhere" }, { kind: "island" }, undefined].map((p) => ownChangeMayDock("code", plugin, p))).toEqual([true, false, false, false, false]);
+    expect(ownChangeMayDock("code", device, { kind: "strip", program: "code" })).toBe(false);
+    // The background host hears the same placement and draws nothing: one card in one place.
+    expect(ownChangeMayDock("host", plugin, { kind: "strip", program: "code" })).toBe(false);
   });
 
   test("(1) window hidden + card arrives: no show/restore/focus/open call, one silent notification", async () => {

@@ -26,9 +26,10 @@ export function isPairingCard(card: { kind: string; origin?: string; change?: st
   return card !== undefined && card.kind === "change" && card.origin === "user" && card.change === "device-add";
 }
 
-/** Whether MOSS Code may put its own card for it at the top of its window (docked in it, never by itself): the engine placed it in one of this app's windows. */
-export function ownChangeMayDock(card: { kind: string; origin?: string; change?: string } | undefined, placed: { kind: string; program?: string } | undefined): boolean {
-  return !isPairingCard(card) && (placed?.kind === "strip" || placed?.kind === "conversation") && placed.program === "code";
+/** Whether this program may put its own card for it at the top of its window (docked in it, never by itself): MOSS Code, for one the engine placed in one of its
+ *  windows. The background host has no window, so never. */
+export function ownChangeMayDock(program: "code" | "host", card: { kind: string; origin?: string; change?: string } | undefined, placed: { kind: string; program?: string } | undefined): boolean {
+  return program === "code" && !isPairingCard(card) && (placed?.kind === "strip" || placed?.kind === "conversation") && placed.program === "code";
 }
 
 /** Whether the notifier's `needsYou` switch is on (`moss/notifications`). Off means no notification; with no answer
