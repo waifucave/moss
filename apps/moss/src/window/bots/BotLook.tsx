@@ -5,8 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { bridge } from "../bridge";
 import { Face } from "../faces/Face";
 import { KeyCap } from "../ReturnSign";
-import { FacePicker } from "./BotPanel";
-import type { BotEdit, BotFace, BotRecordRow, BotRow } from "../../shared/view";
+import { FacePicker, pluginGroups, PluginTab } from "./BotPanel";
+import type { BotEdit, BotFace, BotRecordRow, BotRow, BotSetting } from "../../shared/view";
 
 export function BotLook({ bot, rev, aside, onClose }: { bot: BotRow; /** Moves when a setting changed anywhere. */ rev: number; aside?: boolean; onClose: () => void }) {
   const [rec, setRec] = useState<BotRecordRow | "waiting">();
@@ -18,7 +18,10 @@ export function BotLook({ bot, rev, aside, onClose }: { bot: BotRow; /** Moves w
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.focus(); }, []);
   const load = (): Promise<void> => bridge().botRecord(bot.id).then((r) => setRec("waiting" in r ? "waiting" : r));
-  useEffect(() => { void load(); }, [bot.id, rev]);
+  // What a plugin adds to how the bot looks (a setting it declares `about: "look"`), such as a character.
+  const [looks, setLooks] = useState<BotSetting[]>([]);
+  const loadLooks = (): Promise<void> => bridge().botSettings(bot.id).then((r) => { if (!("waiting" in r)) setLooks(r.filter((s) => s.about === "look")); }, () => undefined);
+  useEffect(() => { void load(); void loadLooks(); }, [bot.id, rev]);
   const known = rec === undefined || rec === "waiting" ? undefined : rec;
   const now = known?.name ?? bot.name, face = picked ?? known?.face ?? bot.face;
   useEffect(() => { setName(now); }, [now]);
@@ -56,6 +59,12 @@ export function BotLook({ bot, rev, aside, onClose }: { bot: BotRow; /** Moves w
           <input className="bot-look__name" value={name} maxLength={80} aria-label={windowText("moss.bots.theBotSName")} onChange={(e) => setName(e.target.value)} />
           {rec === "waiting" ? <p role="status">{windowText("moss.bots.itsLookShowsOnceYourEnvironmentAnswers")}</p>
             : <FacePicker name={now} {...(face !== undefined ? { face } : {})} onPick={(f) => void wear(f)} />}
+          {pluginGroups(looks).map((g) => (
+            <div key={g.pluginId} className="bot-look__more" role="group" aria-label={g.name}>
+              <h3>{g.name}</h3>
+              <PluginTab pluginId={g.pluginId} rows={g.rows} onSet={(r, value) => void bridge().setBotSetting(bot.id, r.pluginId, r.key, value).then((ok) => { setFailed(!ok); if (ok) void loadLooks(); })} />
+            </div>
+          ))}
           {failed ? <p role="alert">{windowText("moss.bots.itCouldnTBeSavedTryAgain")}</p> : null}
         </div>
       </div>

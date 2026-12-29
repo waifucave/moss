@@ -89,7 +89,8 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
   const setSetting = async (r: BotSetting, value: unknown): Promise<void> => {
     if (await bridge().setBotSetting(id, r.pluginId, r.key, value)) loadRows();
   };
-  const groups = rows === undefined || rows === "waiting" ? [] : pluginGroups(rows);
+  // (What is about its look stands on its look page, BotLook.)
+  const groups = rows === undefined || rows === "waiting" ? [] : pluginGroups(rows.filter((r) => r.about !== "look"));
   const tabs: SettingsTab[] = [
     ...BOT_TABS.map((t, i) => {
       const Icon = BOT_TAB_ICONS[t];
@@ -434,7 +435,7 @@ export function FacePicker(props: { name: string; face?: BotFace; onPick: (face:
 
 /** One plugin's settings for this bot. Each field is drawn from its schema alone (its type, title, description, options,
  *  min and max), so any plugin's settings show the same way. */
-function PluginTab(props: { pluginId: string; rows: BotSetting[]; onSet: (row: BotSetting, value: unknown) => void }) {
+export function PluginTab(props: { pluginId: string; rows: BotSetting[]; onSet: (row: BotSetting, value: unknown) => void }) {
   return (
     <section className="settings-section" data-plugin-settings={props.pluginId}>
       <ul className="kv ma2-plugin-settings">
@@ -479,12 +480,13 @@ function Pick(props: { value: string; label: string; options: readonly { value: 
 function Control(props: { row: BotSetting; onSet: (value: unknown) => void }) {
   const r = props.row;
   if (r.type === "enum") {
+    // (A plugin's host half, which names its choices, doesn't know the language: its plain "None" is said in ours.)
     const opts = r.options ?? [];
     const value = typeof r.value === "string" ? r.value : "";
     return (
       <Pick
         value={value} label={r.title} onSave={(v) => props.onSet(v)}
-        options={[...(value === "" || !opts.some((o) => o.value === value) ? [{ value, label: windowText("moss.bots.choose"), disabled: true }] : []), ...opts.map((o) => ({ value: o.value, label: o.detail !== undefined ? `${o.title} · ${o.detail}` : o.title, ...(o.help !== undefined ? { help: o.help } : {}) }))]}
+        options={[...(!opts.some((o) => o.value === value) ? [{ value, label: windowText("moss.bots.choose"), disabled: true }] : []), ...opts.map((o) => ({ value: o.value, label: o.detail !== undefined ? `${o.title} · ${o.detail}` : o.value === "" && o.title === "None" ? windowText("moss.bots.noneChosen") : o.title, ...(o.help !== undefined ? { help: o.help } : {}) }))]}
       />
     );
   }

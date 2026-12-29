@@ -514,6 +514,8 @@ export interface BotSetting {
   max?: number;
   value?: unknown;
   set: boolean;
+  /** `look`: about how the bot looks, so it stands on its look page. */
+  about?: "look";
 }
 
 /** A bot's own record for its Edit view (the person's: name, model, effort, face pins). The instructions' text is read on
@@ -660,6 +662,9 @@ export interface MossBridge {
   openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }>;
   editorOpen?(file: ShownFile, mode: "draft" | "open" | "preview"): Promise<string | undefined>;
   editorClose?(src: string): void;
+  /** The document of a bot's character, or undefined where it has none; `have`: the one shown now, answered again while it still holds. */
+  figureOpen?(bot: string, have?: string): Promise<string | undefined>;
+  figureClose?(src: string): void;
   fileLook?(file: ShownFile): Promise<FileLook>;
   libraryPage?(id: string): Promise<string | undefined>;
   /** A small preview of one of the library's files: a picture (a data URL) or a text's beginning. */
@@ -873,7 +878,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   dragOut: "none",
   fileInFront: "none",
   openShown: "none",
-  editorOpen: "none", editorClose: "none",
+  editorOpen: "none", editorClose: "none", figureOpen: "none", figureClose: "none",
   fileLook: "none",
   libraryPage: "none",
   libraryPreview: "none",

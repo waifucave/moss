@@ -5,6 +5,7 @@
 // only for what the bridge lists, and nothing it can reach answers a card or signs.
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { EditorPort } from "../shared/editors";
+import type { FigurePort } from "../shared/figures";
 import { readDrop } from "./dropped";
 import { atRoot } from "./at-root";
 import type { Attached, MossBridge, MossView, Message, PictureFrameView, ShowWhat, ShownFile } from "../shared/view";
@@ -22,6 +23,21 @@ if (where === "moss-editor:" && window.parent === window.top && window !== windo
     place: (name, extension) => ipcRenderer.invoke("moss:editor-place", name, extension),
   };
   contextBridge.exposeInMainWorld("editor", editor);
+}
+
+// The document a bot's character is drawn in (figures.ts): its plugins' calls, and whether anyone can see the window. Main identifies the frame.
+if (where === "moss-figure:" && window.parent === window.top && window !== window.top) {
+  const figure: FigurePort = {
+    info: () => ipcRenderer.invoke("moss:figure-info"),
+    api: (plugin, method, params) => ipcRenderer.invoke("moss:figure-api", plugin, method, params),
+    event: receive => { ipcRenderer.on("moss:figure-event", (_e, plugin, method, params) => receive(plugin, method, params)); },
+  };
+  contextBridge.exposeInMainWorld("figure", figure);
+  const pause = atRoot(document, paused => {
+    document.documentElement.toggleAttribute("data-moss-paused", paused === true);
+    document.dispatchEvent(new Event("moss:visibilitychange"));
+  });
+  ipcRenderer.on("moss:window-paused", (_e, paused: unknown) => pause(paused));
 }
 
 // The trusted pointer-down report (§5.5): in every frame, a trusted pointerdown in this frame's own document is reported
@@ -114,6 +130,8 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     openShown: (file, action) => ipcRenderer.invoke("moss:open-shown", { file: named(file), action }),
     libraryPreview: (id) => ipcRenderer.invoke("moss:library-preview", { id }),
     editorOpen: (file, mode) => ipcRenderer.invoke("moss:editor-open", { file: named(file), mode }),
+    figureOpen: (bot, have) => ipcRenderer.invoke("moss:figure-open", { bot, have }),
+    figureClose: (src) => ipcRenderer.send("moss:figure-close", { src }),
     editorClose: (src) => ipcRenderer.send("moss:editor-close", { src }),
     fileLook: (file) => ipcRenderer.invoke("moss:file-look", { file: named(file) }),
     libraryPage: (id) => ipcRenderer.invoke("moss:library-page", { id }),

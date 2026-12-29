@@ -474,6 +474,10 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 }
 /* Nothing is drawn behind the face (the owner, 2026-12-21: "nothing should be there"). */
 .conversation__who .face { position: relative; }
+/* A bot's character stands in the face's own room: wider and a little higher, for shoulders and hair, and its lower end goes out behind the name. */
+.bot-head { position: relative; width: 64px; height: 64px; }
+.bot-head__character { position: absolute; bottom: 0; left: 50%; width: 112px; height: 68px; margin-left: -56px; border: 0; background: transparent; color-scheme: light dark; pointer-events: none; opacity: 0; mask-image: linear-gradient(to bottom, black 80%, transparent), linear-gradient(to right, transparent, black 14%, black 86%, transparent); mask-composite: intersect; }
+.bot-head[data-character] .bot-head__character { opacity: 1; }
 .conversation__capsule {
   position: relative;
   display: flex;

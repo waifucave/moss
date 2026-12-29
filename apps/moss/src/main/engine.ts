@@ -1891,6 +1891,8 @@ export class MossEngine {
   /** Every plugin's bot-scoped settings for one bot (a voice plugin's voice), with this bot's values (`bot.pluginSettings`),
    *  for the window to draw from their schema. A secret is never drawn here. */
   async botSettings(bot: string): Promise<BotSetting[] | { waiting: true }> {
+    // A plugin's own words in the window's language, where it has them.
+    const lang = this.language, wordsOf = (t: string | { en: string }): string => (typeof t === "string" ? t : (t as Record<string, string>)[lang ?? "en"] ?? t.en);
     type Row = Omit<BotSetting, "pluginId" | "pluginName" | "options"> & { scope?: string; choices?: true; options?: (string | { value: string; title: string | { en: string } })[]; title: string | { en: string }; description?: string | { en: string } };
     const r = await this.read<{ plugins: { pluginId: string; name: string | { en: string }; settings: Row[] }[] }>("bots", "bot.pluginSettings", { id: bot });
     if (r === undefined) return { waiting: true };
@@ -1902,12 +1904,12 @@ export class MossEngine {
         // A field whose choices its plugin names (`settings.choices`): drawn as a choice; as text where they can't be read.
         const named = choices === true ? await this.pluginChoices(`plugin:${p.pluginId}.${s.key}@${bot}`) : undefined;
         if (named !== undefined) {
-          out.push({ ...rest, type: "enum", options: named, title: textOf(title), ...(description !== undefined ? { description: textOf(description) } : {}), pluginId: p.pluginId, pluginName: textOf(p.name) });
+          out.push({ ...rest, type: "enum", options: named, title: wordsOf(title), ...(description !== undefined ? { description: wordsOf(description) } : {}), pluginId: p.pluginId, pluginName: wordsOf(p.name) });
           continue;
         }
         out.push({
-          ...rest, title: textOf(title), ...(description !== undefined ? { description: textOf(description) } : {}), pluginId: p.pluginId, pluginName: textOf(p.name),
-          ...(options !== undefined ? { options: options.map((o) => typeof o === "string" ? { value: o, title: o } : { value: o.value, title: textOf(o.title) }) } : {}),
+          ...rest, title: wordsOf(title), ...(description !== undefined ? { description: wordsOf(description) } : {}), pluginId: p.pluginId, pluginName: wordsOf(p.name),
+          ...(options !== undefined ? { options: options.map((o) => typeof o === "string" ? { value: o, title: o } : { value: o.value, title: wordsOf(o.title) }) } : {}),
         });
       }
     }
@@ -1924,7 +1926,10 @@ export class MossEngine {
   }
 
   async setBotSetting(bot: string, pluginId: string, key: string, value: unknown): Promise<boolean> {
-    return (await this.read("plugins", "plugin.settings.set", { id: pluginId, key, value, bot, noSecret: true })) !== undefined;
+    const set = (await this.read("plugins", "plugin.settings.set", { id: pluginId, key, value, bot, noSecret: true })) !== undefined;
+    // What the window draws from it (a bot's character) reads it again.
+    if (set) { this.settingsRev++; this.changed(); }
+    return set;
   }
 
   // Pairing (spec §8.1). The engine owns the pairing; this keeps the steps it sends for the page. Adding the device is the engine's

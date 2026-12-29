@@ -234,6 +234,9 @@
 .bot-look__head h2 { margin: 0; font-size: 17px; font-weight: 600; }
 .bot-look__page { min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px 24px 24px; overflow-y: auto; }
 .bot-look__page > .face { flex: none; }
+.bot-look__more { flex: none; width: 100%; }
+.bot-look__more > h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.bot-look__more > .settings-section { margin: 0; }
 .bot-look__page > p { margin: 0; color: var(--muted); font-size: 13px; }
 .bot-look__name { flex: none; box-sizing: border-box; width: 240px; height: 40px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--mark-fill); color: var(--text); font: inherit; font-size: 17px; font-weight: 600; text-align: center; }
 .bot-look .ma2-face { align-self: stretch; }

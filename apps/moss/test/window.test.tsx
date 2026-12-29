@@ -126,6 +126,36 @@ test("removing a bot while its look is open closes the editor even after Bring b
   r.unmount();
 });
 
+test("a bot's character stands in the place of its face once it can be drawn, and the face comes back when it can't; a bot without one keeps its face", async () => {
+  const asked: string[] = [], closed: string[] = [];
+  const src = "moss-figure://one/";
+  const v = view(), api = stub(v, { bot: "juniper", messages: [], hasMore: false });
+  let has = true;
+  Object.assign(api, { figureOpen: async (bot: string) => { asked.push(bot); return has && bot === "juniper" ? src : undefined; }, figureClose: (s: string) => { closed.push(s); } });
+  window.moss = api;
+  const r = render(h(App));
+  await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=juniper]")!); await new Promise((res) => setTimeout(res, 10)); });
+  const head = () => r.container.querySelector(".conversation__who")!;
+  const frame = head().querySelector("iframe") as HTMLIFrameElement;
+  expect([frame.getAttribute("src"), frame.getAttribute("aria-hidden"), head().querySelector(".face") !== null]).toEqual([src, "true", true]);
+  const say = (stands: boolean, origin = "moss-figure://one") => act(async () => { window.dispatchEvent(Object.assign(new Event("message"), { data: { stands }, origin, source: frame.contentWindow })); });
+  await say(true, "https://example.com");
+  expect(head().querySelector(".face")).not.toBeNull();
+  await say(true);
+  expect([head().querySelector(".face"), head().querySelector("[data-character]") !== null]).toEqual([null, true]);
+  await say(false);
+  expect(head().querySelector(".face")).not.toBeNull();
+  await say(true);
+  // Taken away in its look page: the settings changed, and it is asked again.
+  has = false;
+  await act(async () => { viewTo.at(-1)!({ ...v, settingsRev: 1 }); await new Promise((res) => setTimeout(res, 10)); });
+  expect([head().querySelector("iframe"), head().querySelector(".face") !== null, closed]).toEqual([null, true, [src]]);
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=kite]")!); await new Promise((res) => setTimeout(res, 10)); });
+  expect([asked.at(-1), head().querySelector("iframe"), head().querySelector(".face") !== null]).toEqual(["kite", null, true]);
+  r.unmount();
+});
+
 describe("the person's order of the bots", () => {
   const four = () => view({ bots: [
     { id: "fig", name: "Fig", mood: "idle", unread: false, pinned: true },
