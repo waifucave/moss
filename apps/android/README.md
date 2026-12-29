@@ -136,6 +136,13 @@ Every dependency is checked against `gradle/verification-metadata.xml`. A new on
 For a picture of one state on a device (the fake build), the activity takes the iPhone's launch arguments as extras, for example
 `adb shell am start -n com.waifucave.moss.android/.MainActivity --es screen conversation --es scenario midTurn`.
 
+## The walks
+
+`WalkTest` (in `:shared`'s JVM tests) taps, types into, scrolls and goes back from every control it finds, from a few starts on every run;
+with `MOSS_WALK=up` or `MOSS_WALK=lost` in the environment it walks every start much longer, the second time with the link lost.
+`scripts/walk.sh <folder> [moss|code]` does the same kind of thing on an emulator that is up, with the fake build installed: dark and
+light, the largest text, a turned device, leaving and coming back, the process ended while away, and random touches.
+
 ## Minimum Android version: 8.0 (API 26)
 
 - It covers practically every phone in use today: Google's own distribution figures put Android 8.0 and newer at well over
