@@ -73,12 +73,13 @@ describeWithEmbeddedRuntime("a script in a session attached to an environment", 
     return { driver, scratch: ctx.paths.scratch };
   }
 
-  darwinTest("a call that names an environment in a field is refused, telling to attach first, and runs nowhere", async () => {
+  darwinTest("a call that names an environment in a field is refused and runs nowhere", async () => {
     const { alpha, beta } = await twoComputers();
     const { driver, scratch } = driverOn(alpha);
     try {
       const out = await script(driver, [tried('tools.exec_command({cmd: "touch ran && cat ~/who", computer: "Beta"})'), tried('tools.write_file({path: "new.txt", content: "x", computer: "Beta"})')].join("\n"));
-      expect(out).toMatch(/^refused: .*attach_environment with Beta first.*\nrefused: .*attach_environment with Beta first/);
+      // Which words it reads depends on the runtime: one that refuses the field itself says so before MOSS's own check (`tree-attached.test.ts`) is asked.
+      expect(out).toMatch(/^refused: .*computer.*\nrefused: .*computer/);
       for (const at of [scratch, alpha.home, beta.home]) for (const f of ["ran", "new.txt"]) expect(existsSync(join(at, f))).toBe(false);
     } finally { await driver.stop(); }
   }, 60_000);
@@ -91,11 +92,14 @@ describeWithEmbeddedRuntime("a script in a session attached to an environment", 
         tried('tools.exec_command({cmd: "cat ~/who"})'),
         tried('tools.attach_environment({environment_id: "Beta"})'),
         tried('tools.exec_command({cmd: "cat who"})'),
+        tried('tools.exec_command({cmd: "echo said; exit 3"})'),
         tried('tools.write_file({path: "made.txt", content: "by a script"})'),
         tried('tools.apply_patch("*** Begin Patch\\n*** Add File: patched.txt\\n+x\\n*** End Patch")'),
       ].join("\n"));
       expect(out).toContain("Attached to Beta");
       expect(out.slice(out.indexOf("Attached to Beta"))).toContain("Beta\n");
+      // As the script is told: there a command's output is plain text, and one that fails throws.
+      expect(out).toMatch(/\nrefused: [^\n]*(\n[^\n]*)?said/);
       expect(readFileSync(join(beta.home, "made.txt"), "utf8")).toBe("by a script");
       // The runtime's patch tool has only the session's own disk: refused there, never written to the wrong one.
       expect(out).toMatch(/refused: .*apply_patch works only on Alpha/);
