@@ -282,6 +282,8 @@ export class AcpAgentSession implements AgentSession {
   #planning = false;
   readonly #modeFloor: ModeFloorFor | undefined;
   readonly #levelModes: LevelModes | undefined;
+  /** The mode it was last asked into and answered for without naming it since. */
+  #modeAsked: string | undefined;
   /** The mode it began in, its own default: where it goes back to at a level it lists no mode for. */
   #ownMode: string | undefined;
   #levelWork: Promise<void> = Promise.resolve();
@@ -916,22 +918,34 @@ export class AcpAgentSession implements AgentSession {
     const offered = this.offeredModes();
     const wanted = (m.modes?.[level] ?? []).filter((v) => offered.includes(v));
     const tries = wanted.length > 0 ? wanted : this.#ownMode !== undefined && offered.includes(this.#ownMode) && !modeAbove(m, this.#ownMode, level) ? [this.#ownMode] : [];
-    for (const to of tries) if (await this.#toMode(to)) return;
-    const stays = this.#currentModes().find((v) => modeAbove(m, v, level));
+    // What it said it is in, or (it says none since its last switch) the mode it was last asked into.
+    const was = this.#currentModes();
+    for (const to of tries) {
+      const now = await this.#toMode(to);
+      // One that answers a switch and never names the mode after it (Gemini) is taken at its answer; not where it did say it is in one above this level.
+      if (now === "said" || (now === "answered" && !was.some((v) => modeAbove(m, v, level)))) return;
+    }
+    const stays = [...was, ...this.#currentModes(), ...(this.#modeAsked === undefined ? [] : [this.#modeAsked])].find((v) => modeAbove(m, v, level));
     if (stays !== undefined) throw new ContractError("refused", `the agent is in its ${stays.slice(0, 64)} mode, which this level doesn't allow, and didn't confirm leaving it, so its session was ended`);
   }
 
-  /** Switches the agent to `to`; whether it then says that it is in it. */
-  async #toMode(to: string): Promise<boolean> {
+  /** Switches the agent to `to`: `said`, it then names it as the one it is in; `answered`, it took the switch and named none. */
+  async #toMode(to: string): Promise<"said" | "answered" | undefined> {
     const option = this.#config.find((c) => c.id === PLAN_MODE.option);
     if (option !== undefined) {
       if (option.currentValue !== to) await this.#setOption(option.id, to).catch((err: unknown) => { if (this.#exited || this.#peer.closed) throw err; });
-      return this.#config.find((c) => c.id === option.id)?.currentValue === to;
+      return this.#config.find((c) => c.id === option.id)?.currentValue === to ? "said" : undefined;
     }
-    if (this.#modes?.current === to) return true;
+    if (this.#modes?.current === to) return "said";
+    if (this.#modeAsked === to) return "answered";
     const confirmed = this.#confirmMode((v) => v === to);
     const taken = await this.#call("session/set_mode", { sessionId: this.#agentSessionId, modeId: to }, CONFIG_TIMEOUT_MS).then(() => true, (err: unknown) => { if (this.#exited || this.#peer.closed) throw err; return false; });
-    return taken && confirmed;
+    if (!taken) return undefined;
+    if (await confirmed) return "said";
+    // It isn't known to be in the mode it named before any more: a later level sets its own, whatever that was.
+    this.#modeAsked = to;
+    if (this.#modes) delete this.#modes.current;
+    return "answered";
   }
 
   /** Holds the floor: a mode it doesn't allow is switched to its fallback (the `mode` config option, whose answer
@@ -1291,6 +1305,7 @@ export class AcpAgentSession implements AgentSession {
           const id = str(update?.["currentModeId"]) ?? str(update?.["modeId"]);
           if (id) {
             this.#modes.current = id;
+            this.#modeAsked = undefined;
             for (const w of [...this.#modeWaiters]) w();
             // The agent left its read-only mode on its own: MOSS no longer counts on it.
             if (this.#readOnly && !this.#heldMode?.values.includes(id)) {
