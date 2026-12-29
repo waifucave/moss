@@ -618,11 +618,14 @@ test("a note dropped because its file still holds the old text is said in the lo
   expect([readFileSync(p.path, "utf8"), notes(at)]).toEqual([p.before, []]);
 });
 
-test.skipIf(process.platform === "linux")("a save that spells the path in another case finds its file's note", () => {
+test("a save that spells the path in another case finds its file's note where the disk takes the two for one", () => {
   const at = home(), p = project();
   powerCut(() => addLocalDir(p.at, "/more", at));
+  const cut = readFileSync(p.path, "utf8");
   finishCutSaves(cutSaveNotes(at), p.path.toUpperCase());
-  expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more"], []]);
+  // On Linux they are two files, and this save is the other one's.
+  if (process.platform === "linux") expect([readFileSync(p.path, "utf8"), notes(at).length]).toEqual([cut, 1]);
+  else expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more"], []]);
 });
 
 test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a session is told once of the file whose rules may be missing, however often its run folder is built", async () => {
