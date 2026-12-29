@@ -12,6 +12,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as codePages from "../src/main/sealed-pages";
+import { closingRun } from "./card-closing";
 import * as mossPages from "../../moss/src/main/sealed-pages";
 
 const root = join(import.meta.dir, "..");
@@ -165,4 +166,20 @@ describe.if(enabled)("a waiting card's page has the card's ground while the look
       rmSync(dir, { recursive: true, force: true });
     }
   }, 180_000);
+});
+
+// The app's own card window is put away (its card's buttons are in sight again) while it is about to be shown. Electron shows a window that is on its way out
+// by asking contents that are gone, which ends the whole app; `isDestroyed()` is still false then. On CI alone: these windows are really shown.
+describe.if(ci)("a card window put away as it comes (real Electron)", () => {
+  test("the app lives through every moment of it, a window put away is never shown, and a card that isn't put away is", async () => {
+    const got = await closingRun(electron(), 200);
+    const seen = `the last thing written: ${got.last}\n${got.printed}`;
+    expect([got.signal, got.status], seen).toEqual([null, 0]);
+    expect(got.rounds).toHaveLength(200);
+    expect(got.rounds.filter((r) => r.ended !== true), seen).toEqual([]);
+    expect(got.rounds.filter((r) => r.known !== undefined && r.known.startsWith("ours false"))).toEqual([]);
+    // The sweep met both sides of it: windows put away before they were shown, and after.
+    expect([got.rounds.some((r) => r.shown === true), got.rounds.some((r) => r.shown !== true)]).toEqual([true, true]);
+    expect(got.kept).toEqual({ visible: true, height: 230 });
+  }, 260_000);
 });

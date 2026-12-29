@@ -19,6 +19,7 @@ import { moveNotificationSettings } from "./notification-settings";
 import { themeSourceOf } from "./theme-source";
 import { buttonsRoom, leastSize, rectInWindow, TEXT_FACTOR, TEXT_FACTOR_NOW, TEXT_FACTOR_TAKEN, TEXT_FACTORS, TEXT_SIZE_PLUGIN, textSizeIn, trafficLights, type TextSize } from "./text-size";
 import { isCardFrame, schemeOf, tellCardPages } from "./sealed-scheme";
+import { readThenShow } from "./card-window";
 import { captureOne, captureWindows, surfaceName as captureName, type CaptureDeps, type WindowLike } from "./capture";
 import { openWindow, OPEN_TARGETS } from "./open";
 import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, type RenderHandle } from "./render";
@@ -2135,14 +2136,11 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
     sealed.bindChannel(mint.token, `m:${main.processId}:${main.routingId}`);
     // What the page said of its height while it loaded came before its channel was bound and wasn't taken: read once now, before it shows,
     // so a card taller than the window's first size isn't cut.
-    const tall: unknown = await win.webContents.executeJavaScript("document.documentElement.scrollHeight").catch(() => undefined);
-    if (win.isDestroyed()) return;
-    if (typeof tall === "number" && Number.isFinite(tall) && tall > 0) fitFallback(cardId, win, Math.ceil(tall));
-    if (!win.isDestroyed() && offscreenPress) {
-      log(`card: ${strip ? "the window's strip" : "the fallback card"} for ${cardId} (${card.kind}) is drawn offscreen for the test's press (not shown)`);
-      return;
-    }
-    if (!win.isDestroyed()) {
+    await readThenShow(win, { ours: () => fallbacks.get(cardId)?.win === win, fit: (height) => fitFallback(cardId, win, height), show: () => {
+      if (offscreenPress) {
+        log(`card: ${strip ? "the window's strip" : "the fallback card"} for ${cardId} (${card.kind}) is drawn offscreen for the test's press (not shown)`);
+        return;
+      }
       if (!headless && strip && !mainWindowFront(mainState())) {
         win.close();
         fallbacks.delete(cardId);
@@ -2154,8 +2152,8 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
         log(`window: shown invisible while headless (the sealed smoke's fallback card ${cardId}: opacity 0, ignores the mouse)`);
       } else win.showInactive();
       restack();
-    }
-  }).catch(() => win.close());
+    } });
+  }).catch(() => { if (!win.isDestroyed()) win.close(); });
   held.win = win;
   held.token = mint.token;
 }
