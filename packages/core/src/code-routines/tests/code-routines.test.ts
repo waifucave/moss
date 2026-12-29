@@ -1,6 +1,6 @@
 // The person's coding routines (code-routines/service.ts): two environments, each with a real manager and a real session host, over an
 // in-memory link. The schedule, the missed runs and the hourly bookkeeping are the bots' engine's, whose rows are in `routines/tests`.
-import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, expect, setDefaultTimeout, test, spyOn } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CodeRoutineView, RoutineRunView } from "@waifucave/moss-protocol";
@@ -192,6 +192,25 @@ test("a run that MOSS's own restart cut off still ends in the list, and the next
   await a.host.stop(session, "stopped by the user");
   expect((await ended(a, routine.id, 1))[0]).toMatchObject({ session, outcome: "failed" });
   expect((await a.call("runNow", { computer: "Studio", id: routine.id })).session).not.toBe(session);
+});
+
+test("a run whose session can't be read after a restart goes on being the routine's, and its end is read once the session is back", async () => {
+  const { a } = await world([[{ wait: true }]]);
+  const { routine } = await a.call("create", here);
+  const { session } = await a.call("runNow", { computer: "Studio", id: routine.id });
+  const get = a.host.get.bind(a.host);
+  let back = (): void => {};
+  const spies = [
+    spyOn(a.host, "get").mockImplementation((id) => (id === session ? undefined : get(id))), spyOn(a.host, "unsure").mockImplementation((id) => id === session),
+    spyOn(a.host, "onReturned").mockImplementation((fn) => { back = () => fn([]); return () => {}; }),
+  ];
+  await a.again();
+  await Bun.sleep(50);
+  expect(await only(a)).toMatchObject({ running: session });
+  for (const s of spies) s.mockRestore();
+  back();
+  await a.host.stop(session, "stopped by the user");
+  expect((await ended(a, routine.id, 1))[0]).toMatchObject({ session, outcome: "failed" });
 });
 
 test("paused, it doesn't run; changed, the next run has the new words; removed, its sessions stay", async () => {

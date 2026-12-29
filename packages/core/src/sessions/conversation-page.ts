@@ -12,6 +12,8 @@ const WORK = new Set(["tool_call", "tool_result", "thinking_block"]);
 /** The messages a page that reaches further back has when it stops, and the events it adds at most once it has one. */
 const REACH_MESSAGES = 12;
 const REACH_EVENTS = 200;
+/** What a page's events take together at most, but for one that is larger by itself: with that one still under what a link takes in one answer (16 MiB). */
+const PAGE_BYTES = 6 * 1024 * 1024;
 
 /** The person's words and files, and the bot's. */
 function isSaid(e: WireEvent): boolean {
@@ -29,7 +31,8 @@ export interface ConversationPageHost {
 /** Back from `before` (a seq the page starts before; none: from the newest) until the page holds `limit` events;
  *  records with no event (status changes) don't count. `scanStep` records are read at a time. `reach` (a bot's conversation
  *  only): a page with few messages, because a turn worked long, goes on back to the messages before that work, without the
- *  work itself. What it leaves out lies inside the page, so the next one still starts before this one's first event or message. */
+ *  work itself. What it leaves out lies inside the page, so the next one still starts before this one's first event or message.
+ *  A page of large events (a pasted book, whole files) holds fewer: the newest, up to `PAGE_BYTES`, and the next one goes on from there. */
 export function conversationPage(
   host: ConversationPageHost,
   id: string,
@@ -38,7 +41,24 @@ export function conversationPage(
   scanStep: number,
 ): { events: WireEvent[]; hasMore: boolean } {
   const got = lastEvents(host, id, page, opts, scanStep);
-  return page.reach === true && got.hasMore ? reachBack(host, id, got.events, opts, scanStep) : got;
+  return fitting(page.reach === true && got.hasMore ? reachBack(host, id, got.events, opts, scanStep) : got, page.reach === true);
+}
+
+/** The newest of `page` that fit. `reach`: work that doesn't is passed over as there, so the page has a message to go on from. */
+function fitting(page: { events: WireEvent[]; hasMore: boolean }, reach: boolean): { events: WireEvent[]; hasMore: boolean } {
+  const kept: WireEvent[] = [];
+  let bytes = 0, said = false;
+  for (let i = page.events.length - 1; i >= 0; i--) {
+    const e = page.events[i]!, size = Buffer.byteLength(JSON.stringify(e));
+    if (bytes + size > PAGE_BYTES && kept.length > 0) {
+      if (reach && WORK.has(e.type)) continue;
+      if (!reach || said) return { events: kept.reverse(), hasMore: true };
+    }
+    kept.push(e);
+    bytes += size;
+    said ||= isSaid(e);
+  }
+  return kept.length === page.events.length ? page : { events: kept.reverse(), hasMore: page.hasMore };
 }
 
 /** `events` and what lies before them, back to `REACH_MESSAGES` messages, or fewer after `REACH_EVENTS` more events; never none while there is one. */

@@ -2,12 +2,12 @@
 // network: computers with their own settings.json, plugin settings and plugin stores. Throwaway folders, dummy values only.
 import { SYNCED_STORE_LIMIT_BYTES, type Manifest } from "@waifucave/moss-plugin-sdk";
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdtempSync as makeTemp, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync as makeTemp, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakePluginRegistry } from "../../contracts/fakes/plugin-registry";
 import { filePluginSettings, memoryPluginSettings, PluginSettings } from "../../plugin-host/api/settings";
-import { memorySyncedStores, SyncedStores } from "../../plugin-host/api/storage";
+import { fileSyncedStores, memorySyncedStores, SyncedStores } from "../../plugin-host/api/storage";
 import { computersModeFrom, DEVICE_LOCAL_SETTINGS_KEYS, loadSettings, saveSettings, Settings, SYNCED_SETTINGS_KEYS } from "../../settings";
 import { shellModeOf } from "../../tree/route";
 import { SettingsWatcher } from "../../settings-watcher";
@@ -53,7 +53,7 @@ async function waitFor(cond: () => boolean, ms = 8_000): Promise<void> {
   }
 }
 
-async function world(names: string[], phones: string[] = [], o: { scanEveryMs?: number } = {}) {
+async function world(names: string[], phones: string[] = [], o: { scanEveryMs?: number; /** Its settings and stores are files in its home, as the engine's are. */ files?: true } = {}) {
   const cluster = await makeLinkCluster([...names, ...phones], { clock, pairAll: phones.length === 0 });
   if (phones.length > 0) {
     // Computers paired with each other; each phone is a phone (no core) in every computer's registry, and knows them as desktops.
@@ -68,7 +68,8 @@ async function world(names: string[], phones: string[] = [], o: { scanEveryMs?: 
     }
   }
   stops.push(() => cluster.close());
-  let now = DAY;
+  // (A damaged file is named by the time of day, so with files the clock is that too.)
+  let now = o.files === true ? Date.now() : DAY;
   const tick = () => (now += 1_000);
   const computers = new Map<string, Awaited<ReturnType<typeof computer>>>();
   const computer = async (name: string) => {
@@ -77,31 +78,35 @@ async function world(names: string[], phones: string[] = [], o: { scanEveryMs?: 
     const path = join(home, "settings.json");
     saveSettings(path, { schemaVersion: 3 } as Settings);
     const registry = new FakePluginRegistry({ plugins: [luna()] } as never);
-    const backend = memoryPluginSettings();
+    const backend = o.files === true ? filePluginSettings(home) : memoryPluginSettings();
     const host = new PluginSettings({ registry, backend });
-    const storeBackend = memorySyncedStores();
+    const storeBackend = o.files === true ? { ...fileSyncedStores(home), data: new Map<string, Record<string, unknown>>() } : memorySyncedStores();
     const stores = new SyncedStores(storeBackend);
     const log: string[] = [];
     const listeners = new Set<() => void>();
     const notices: { kind: string; text: string; where?: { computer?: string } }[] = [];
     const gate = new BotGate({ home, main: { watch: () => () => {}, runsHere: () => true } as unknown as MainComputer }), moved = new Set<() => void>();
     const pauseMoved = (paused: boolean): void => { if (gate.setPaused(paused, now)) for (const f of [...moved]) f(); };
-    const sync: SettingsSync = await startSettingsSync({
+    const secrets = new MemorySecretStore();
+    const start = (): Promise<SettingsSync> => startSettingsSync({
       pause: { ...syncedPause({ home, now: () => now, bots: () => ({ pauseMoved }) }), watch: (fn) => { moved.add(fn); return () => void moved.delete(fn); } },
       notices: { add: (n) => void notices.push({ kind: n.kind, text: n.text, ...(n.where ? { where: n.where } : {}) }) }, conflictBurstMs: 150,
       settingsPath: path, pendingPath: join(home, "settings", "plugin-settings-pending.json"), registry, pluginSettings: backend, pluginSettingsHost: () => host, stores, log: (m) => log.push(m),
       onSettingsChanged: (fn) => { listeners.add(fn); return () => void listeners.delete(fn); },
-      stream: { home, self: d.id, key: d.key, store: new MemorySecretStore(), transport: d.transport, registry: d.registry, now: () => now, ...(o.scanEveryMs ? { scanEveryMs: o.scanEveryMs } : {}) },
+      stream: { home, self: d.id, key: d.key, store: secrets, transport: d.transport, registry: d.registry, now: () => now, ...(o.scanEveryMs ? { scanEveryMs: o.scanEveryMs } : {}) },
     });
-    stops.push(() => sync.stop());
-    return {
-      d, home, path, registry, backend, host, stores, storeBackend, log, sync, notices, gate,
+    const me = {
+      d, home, path, registry, backend, host, stores, storeBackend, log, sync: await start(), notices, gate,
+      /** The engine stops and starts again. */
+      async restart() { await me.sync.stop(); me.sync = await start(); },
       /** The person presses the pause switch here (`bots.pause`). */
       pause(on: boolean) { tick(); pauseMoved(on); },
       /** The settings watcher's apply, as the daemon wires it. */
       fire() { tick(); for (const f of [...listeners]) f(); },
       edit(f: (s: Settings) => Settings) { saveSettings(path, f(loadSettings(path))); this.fire(); },
     };
+    stops.push(() => me.sync.stop());
+    return me;
   };
   for (const n of names) computers.set(n, await computer(n));
   const phoneDevice = (n: string) => cluster.devices.get(n)!;
@@ -395,6 +400,99 @@ describe("plugin synced stores", () => {
     expect(b.stores.get("luna", "notes") === notes).toBe(true);
     expect(a.stores.get("luna", "notes") === notes).toBe(true);
     expect(b.sync.stream.meta("t:luna")).toEqual(a.sync.stream.meta("t:luna")!);
+  });
+
+  test("a plugin's settings or store the disk can't read now is no removal for the sync, and is there again once it can", async () => {
+    const home = tmp(), registry = new FakePluginRegistry({ plugins: [luna()] } as never);
+    const backend = filePluginSettings(home), stores = new SyncedStores(fileSyncedStores(home));
+    new PluginSettings({ registry, backend }).set("luna", "greeting", "hello");
+    stores.set("luna", "score", 3);
+    await stores.written("luna");
+    const settings = pluginSettingsSource({ registry, backend, settings: () => undefined }), kept = pluginStoresSource({ registry, stores });
+    const [greeting] = settings.list() as [string];
+    const files = ["plugins", "plugin-stores"].map((d) => join(home, "settings", d, "luna.json"));
+    // A link that leads to itself in the file's place: reading it is an error, not an absence.
+    for (const f of files) { renameSync(f, `${f}-aside`); symlinkSync(f, f); }
+    for (let look = 0; look < 2; look++) {
+      expect(() => settings.read(greeting)).toThrow("can't be read now");
+      await expect(Promise.resolve(kept.read("luna"))).rejects.toThrow("can't be read now");
+    }
+    for (const f of files) { rmSync(f); renameSync(`${f}-aside`, f); }
+    expect(settings.read(greeting)).toBe("hello");
+    expect(await kept.read("luna")).toEqual({ score: 3 });
+  });
+
+  for (const [what, text] of [["empty", ""], ["damaged", "{\"account\": {\"gre"]] as const) for (const reader of ["sync", "plugin"]) {
+    test(`a plugin's ${what} settings and store file is no removal, whoever reads it first (the ${reader}): the other environment keeps its values, and later changes go both ways`, async () => {
+      const w = await world(["Studio", "Laptop"], [], { files: true }), a = w.at("Studio"), b = w.at("Laptop");
+      await w.link("Studio", "Laptop");
+      a.host.set("luna", "greeting", "hello");
+      a.host.set("luna", "order", "tea");
+      a.stores.set("luna", "score", 3);
+      const held = () => [b.host.get("luna", "greeting"), b.host.get("luna", "order"), b.stores.get("luna", "score")];
+      await waitFor(() => JSON.stringify(held()) === '["hello","tea",3]');
+      await a.stores.written("luna");
+      for (const d of ["plugins", "plugin-stores"]) writeFileSync(join(a.home, "settings", d, "luna.json"), text);
+      // (The file's name says the time to the millisecond; the values were set before it.)
+      await Bun.sleep(5);
+      if (reader === "plugin") {
+        expect(() => a.host.get("luna", "greeting")).toThrow("starts empty");
+        expect(() => a.stores.get("luna", "score")).toThrow("starts empty");
+      }
+      for (let i = 0; i < 3; i++) await a.sync.stream.scan();
+      await Bun.sleep(150);
+      expect(held()).toEqual(["hello", "tea", 3]);
+      // Set again here, it goes there, and the ones not set again stay there.
+      w.tick(); w.tick(); w.tick(); w.tick();
+      a.host.set("luna", "greeting", "again");
+      await waitFor(() => b.host.get("luna", "greeting") === "again");
+      expect(b.host.get("luna", "order")).toBe("tea");
+      // A reset by the person is a removal as ever, and a change there comes here.
+      w.tick();
+      a.host.set("luna", "greeting", null);
+      await waitFor(() => b.host.get("luna", "greeting") === "hi");
+      w.tick();
+      b.host.set("luna", "order", "coffee");
+      await waitFor(() => a.host.get("luna", "order") === "coffee");
+      b.stores.set("luna", "score", 4);
+      await waitFor(() => a.stores.get("luna", "score") === 4);
+    });
+  }
+
+  for (const restarted of [false, true]) test(`a value that came after a damaged file is removed everywhere when the person resets it${restarted ? ", also after a restart" : ""}`, async () => {
+    const w = await world(["Studio", "Laptop"], [], { files: true }), a = w.at("Studio"), b = w.at("Laptop");
+    b.host.set("luna", "order", "tea");
+    a.host.set("luna", "greeting", "hello");
+    await a.sync.stream.scan(); await b.sync.stream.scan();
+    await Bun.sleep(5);
+    writeFileSync(join(a.home, "settings", "plugins", "luna.json"), "");
+    for (let i = 0; i < 2; i++) await a.sync.stream.scan();
+    // Set there before the file here was damaged, and it comes only now.
+    await w.link("Studio", "Laptop");
+    await waitFor(() => a.host.get("luna", "order") === "tea");
+    if (restarted) await a.restart();
+    w.tick();
+    a.host.set("luna", "order", null);
+    await a.sync.stream.scan();
+    await waitFor(() => b.host.get("luna", "order") !== "tea");
+  });
+
+  test("a file of waiting values that is damaged is no removal of them", async () => {
+    const w = await world(["Studio", "Laptop"], [], { files: true }), a = w.at("Studio"), b = w.at("Laptop");
+    a.registry.remove("luna");
+    await w.link("Studio", "Laptop");
+    b.host.set("luna", "greeting", "hello");
+    const waiting = join(a.home, "settings", "plugin-settings-pending.json");
+    await waitFor(() => existsSync(waiting) && readFileSync(waiting, "utf8").includes("hello"));
+    const source = () => pluginSettingsSource({ registry: a.registry, backend: a.backend, settings: () => a.host, pendingPath: waiting });
+    const [id] = source().list() as [string];
+    writeFileSync(waiting, "");
+    const next = source();
+    expect(() => next.list()).toThrow("starts empty");
+    expect(next.list()).toEqual([]);
+    expect(next.read(id)).toBeUndefined();
+    expect(next.lostAt!(id)).toBeGreaterThan(Date.now() - 60_000);
+    expect(next.settle()).toEqual([]);
   });
 
   test("a store syncs whole, its moss. keys stay on each environment, and the later write wins", async () => {
