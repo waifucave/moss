@@ -36,6 +36,13 @@ describe("targets", () => {
     expect(await response.json()).toEqual({ publicKey: env.VAPID_PUBLIC_KEY });
   });
 
+  it("says it isn't set up where no VAPID key is set, as it does for a phone without credentials", async () => {
+    for (const key of ["", "not a key"]) {
+      const response = await push.fetch(new Request(`${ORIGIN}/v1/vapid`), { ...env, VAPID_PUBLIC_KEY: key } as typeof env);
+      expect([key, response.status, await response.json()]).toEqual([key, 503, { error: "not_configured" }]);
+    }
+  });
+
   it("needs a token for this service", async () => {
     expect((await call(null, "GET", "/v1/targets")).status).toBe(401);
     const { token } = await device(uniqueAccount(), "phone");
