@@ -85,6 +85,7 @@ final class SmallestPhoneUITests: XCTestCase {
             var before: [CGRect] = [], still = 0
             for _ in 0..<25 {
                 let now = try entries(with: seen + [holds])
+                print("IW AT \(name) \(up ? "down" : "up"): \(now.map { "\($0.label.prefix(14))@\(Int($0.frame.minY))" }.joined(separator: " "))")
                 XCTAssertFalse(now.isEmpty, "\(name): the menu is gone after \(seen)", line: line)
                 for entry in now {
                     if !seen.contains(entry.label) { seen.append(entry.label) }
@@ -127,14 +128,24 @@ final class SmallestPhoneUITests: XCTestCase {
 
     // MARK: MOSS Code
 
+    /// A session of the list, scrolled to: with one seen before it the menus hold Back as well.
+    private func see(_ session: String) {
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'list-row' AND label BEGINSWITH %@", session)).firstMatch
+        XCTAssertTrue(app.buttons["sessions-more"].firstMatch.waitForExistence(timeout: 40))
+        // A row below the screen may not be made yet.
+        for _ in 0..<12 where !row.waitForExistence(timeout: 2) || !row.isHittable { app.swipeUp(velocity: .slow) }
+        press(row)
+    }
     private func list() {
         open(["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace"])
+        see("Fix the flaky pairing test")
+        press(app.buttons["sidebar-open"].firstMatch)
         press(app.buttons["sessions-more"].firstMatch)
     }
     func testTheListsMenu() throws {
         guard code else { return }
         list()
-        try reach("list", holds: "New session", ends: ["New session", "Settings"], then: "More")
+        try reach("list", holds: "New session", ends: ["New session", "Back", "Search", "Settings"], then: "More")
         try reach("list-more", holds: "Library", ends: ["Library", "Account"], then: "Account")
         try reach("list-account", holds: "Usage", ends: ["Usage", "Phone apps"])
     }
@@ -145,16 +156,18 @@ final class SmallestPhoneUITests: XCTestCase {
         try reach("list-view", holds: "Priority", ends: ["Priority", "Session tabs"])
     }
 
-    /// With every entry there is, the way forward too, and what its rows open.
+    /// With every entry there is, the ways back and forward too, and what its rows open.
     func testTheSessionsMenu() throws {
         guard code else { return }
         open(["-screen", "session", "-scenario", "branches", "-open", "c1", "-everyPlace"])
+        press(app.buttons["sidebar-open"].firstMatch)
+        see("Move the settings page")
         press(app.buttons["session-more"].firstMatch)
         XCTAssertTrue(app.buttons["Files"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["Files"].firstMatch.tap()
         press(app.buttons["Done"].firstMatch)
         press(app.buttons["session-more"].firstMatch)
-        try reach("session", holds: "New session", ends: ["New session", "More"], then: "More")
+        try reach("session", holds: "New session", ends: ["New session", "Back", "Forward", "More"], then: "More")
         try reach("session-more", holds: "Side chats", ends: ["Side chats", "Session controls"], then: "More")
         try bring("Organize", known: ["New session"])
         try reach("session-organize", holds: "Move", ends: ["Move", "Export session"])
