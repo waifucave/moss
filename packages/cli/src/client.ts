@@ -80,6 +80,11 @@ export interface ConnectOptions {
   onWorkspaceWatchError?: (subscriptionId: string, error: unknown) => void;
 }
 
+/** Calls for which the engine starts or asks a person's MCP servers before it answers: it gives one 10 s, past this client's usual wait, and
+ *  the command said that nothing answered while the server was being added. */
+const ASKS_MCP_SERVERS: ReadonlySet<string> = new Set([METHODS.mcpAdd, METHODS.mcpRename, METHODS.mcpList]);
+const MCP_WAIT_MS = 30_000;
+
 export class MossClient {
   private decoder = new LineDecoder();
   private disconnected = false;
@@ -199,7 +204,7 @@ export class MossClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         if (this.pending.delete(id)) reject(new Error(NO_ANSWER));
-      }, this.timeoutMs);
+      }, ASKS_MCP_SERVERS.has(method) ? Math.max(this.timeoutMs, MCP_WAIT_MS) : this.timeoutMs);
       this.pending.set(id, {
         resolve: (v) => { clearTimeout(timer); resolve(v); },
         reject: (e) => { clearTimeout(timer); reject(e); },
