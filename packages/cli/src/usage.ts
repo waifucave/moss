@@ -1,5 +1,5 @@
 // The help of the `moss` command: the whole list, and one command's part of it for `moss <command> --help`.
-import { CORE_VERSION } from "@waifucave/moss-core";
+import { CORE_VERSION, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE, ERASE_USAGE, QUARANTINE_USAGE } from "@waifucave/moss-core";
 
 export const mainUsage = (version: string): string => `moss ${version} — commands:
   (none)                                       talk with your bots in this terminal
@@ -84,7 +84,6 @@ export function helpAsked(argv: readonly string[]): boolean {
 /** What `moss <command> --help` prints: the command's own usage where it has one, else its lines in the whole list. */
 export async function usageOf(argv: readonly string[], autostart: string): Promise<string> {
   const command = argv[0]!;
-  const core = () => import("@waifucave/moss-core");
   switch (command) {
     case "app": return (await import("./app-cli")).APP_USAGE;
     case "autostart": return autostart;
@@ -92,11 +91,11 @@ export async function usageOf(argv: readonly string[], autostart: string): Promi
     case "code": return (await import("./code-cli")).CODE_USAGE;
     case "device": return (await import("./device-cli")).DEVICE_USAGE;
     case "doctor": return DOCTOR_USAGE;
-    case "engine": return [(await core()).ENGINE_INSTALL_USAGE, (await core()).ENGINE_RESET_USAGE].join("\n");
-    case "erase": return (await core()).ERASE_USAGE;
+    case "engine": return [ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE].join("\n");
+    case "erase": return ERASE_USAGE;
     case "mcp": return MCP_USAGE;
     case "plugin": return argv[1] === "claude" ? CLAUDE_PLUGIN_USAGE : (await import("./moss-plugin-cli")).PLUGIN_USAGE;
-    case "quarantine": return (await core()).QUARANTINE_USAGE;
+    case "quarantine": return QUARANTINE_USAGE;
     case "routines": return ROUTINES_USAGE;
     case "server": return (await import("./server-install")).SERVER_USAGE;
     case "session": case "bot": case "account": return (await import("./delete-cli")).DELETE_USAGE;
