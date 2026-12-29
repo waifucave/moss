@@ -11,16 +11,21 @@
 // later, with the same command from the engine's copy in the person's home.
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import { posix, win32 } from "node:path";
-import { heldWait } from "../platform/rename-retry";
-import { readFile, mkdir, unlink, writeFile } from "node:fs/promises";
+import { heldWait, renameOverSync } from "../platform/rename-retry";
+import { open, readFile, mkdir, unlink } from "node:fs/promises";
 import { sddlOf } from "../platform/win-acl";
 import { copyIfDifferent, ELEVATION_DECLINED, FIRST_RUN_FILES, OPTIONAL_COPY, SID_SHAPE, type FirstRunPlan } from "./win-first-run";
-import { deleteProfileArgs, installMarkerPath, parseInstallMarker, poolStateDir, psEncodedArgs, removeDirArgs, SANDBOX_EXIT, type InstallMarker } from "./win-sandbox";
+import { deleteProfileArgs, installMarkerPath, parseInstallMarker, poolStateDir, psEncodedArgs, removeDirArgs, SANDBOX_EXIT, type InstallMarker, type PoolMemberRecord } from "./win-sandbox";
 
 const P = process.platform === "win32" ? win32 : posix;
 
-/** `sandbox uninstall`'s exit codes, which the installers' hook reads: all gone; the sandbox is still set up; only files of it are left. */
-export const UNINSTALL_EXIT = { GONE: 0, STAYS: 1, FILES: 5 } as const;
+/** `sandbox uninstall`'s exit codes, which the installers' hook reads: all gone; the sandbox is still set up; only files of it are left; the sandbox is
+ *  still set up because its folder of records no longer belongs to the administrators, which the person can put right (`giveBackCommand`). */
+export const UNINSTALL_EXIT = { GONE: 0, STAYS: 1, FILES: 5, OWNER: 6 } as const;
+
+/** What gives the folder of records back to the administrators, run as one. `/skipsl`: without it `/r` goes on through a link in the folder and takes what
+ *  it leads to as well (measured on Windows Server 2025, run 52620840677: a junction and a symbolic link). */
+export const giveBackCommand = (records: string): string => `takeown /a /r /skipsl /f "${records}"`;
 
 /** Where a person's setup lies. */
 export interface SandboxPlaces {
@@ -60,27 +65,47 @@ export function recordsNotSetups(p: SandboxPlaces, o: { sddl?: (path: string) =>
   return undefined;
 }
 
+/** Why nothing was removed, for such a folder: it belongs to somebody else since, or Windows didn't say. */
+export const notSetupsReason = (f: { path: string; why: "another" | "unread" }): string =>
+  f.why === "another" ? `${f.path} doesn't belong to Windows' administrators any more, as MOSS's setup left it, so MOSS doesn't use what is in it`
+    : `Windows didn't say whom ${f.path} belongs to, so MOSS doesn't use what is in it; try again in a moment`;
+
 // ------------------------------------------------------------------------------------------------------------------------------------
 // The accounts' SIDs, kept until the removal has finished
 // ------------------------------------------------------------------------------------------------------------------------------------
 
 /** The install marker's contents while a removal is under way: the marker goes first (from then on no command gets an account), and a removal that stops
- *  part way needs the SIDs of the accounts it took (their profiles, their entries on the Startup folders) at its next run. It goes with the pool's folder. */
+ *  part way needs the SIDs of the accounts it took (their profiles, their entries on the Startup folders) and the launcher's list of shut system folders, which
+ *  the launcher empties with each account (`shutFoldersArgs`), at its next run. It goes with the pool's folder. */
 const removalRecord = (poolDir: string): string => P.join(poolDir, "removing.json");
 
+/** What a removal takes away: the setup, and the accounts of an earlier setup that a removal took without finishing (the sandbox was set up again after
+ *  it, and the accounts have new SIDs since). `shut`: the system folders an unfinished removal knew to be shut to the accounts. */
+export interface ToRemove { readonly marker: InstallMarker | null; readonly earlier: readonly PoolMemberRecord[]; readonly shut: readonly string[] }
+
 /** The setup to remove: its marker, or what an unfinished removal kept of it. */
-export async function markerToRemove(markerFile: string, poolDir: string): Promise<InstallMarker | null> {
-  for (const f of [markerFile, removalRecord(poolDir)]) {
-    const m = parseInstallMarker(await readFile(f, "utf8").catch(() => null));
-    if (m !== null) return m;
-  }
-  return null;
+export async function markerToRemove(markerFile: string, poolDir: string): Promise<ToRemove> {
+  const read = (f: string): Promise<string | null> => readFile(f, "utf8").catch(() => null);
+  const marker = parseInstallMarker(await read(markerFile));
+  const text = await read(removalRecord(poolDir));
+  const kept = parseInstallMarker(text);
+  if (kept === null || (marker !== null && marker.ownerSid !== kept.ownerSid)) return { marker, earlier: [], shut: [] };
+  const more = JSON.parse(text!) as { earlier?: unknown; shut?: unknown };
+  const before = parseInstallMarker(JSON.stringify({ ...kept, members: more.earlier ?? [] }))?.members ?? [];
+  const shut = Array.isArray(more.shut) ? more.shut.filter((x): x is string => typeof x === "string") : [];
+  if (marker === null) return { marker: kept, earlier: before, shut };
+  const now = new Set(marker.members.map((m) => m.principalSid));
+  return { marker, shut, earlier: [...before, ...kept.members].filter((m, i, all) => m.principalSid !== null && !now.has(m.principalSid) && all.findIndex((x) => x.principalSid === m.principalSid) === i) };
 }
-/** The marker taken away, its contents kept for this removal's end. Throws when either can't be done. */
-export async function takeMarker(markerFile: string, poolDir: string, marker: InstallMarker | null): Promise<void> {
+/** The marker taken away, its contents kept for this removal's end: written beside the record an earlier removal left and put in its place whole, so that a
+ *  computer that goes off meanwhile has the one or the other. Throws when either can't be done. */
+export async function takeMarker(markerFile: string, poolDir: string, { marker, earlier, shut }: ToRemove): Promise<void> {
   if (marker !== null) {
     await mkdir(poolDir, { recursive: true });
-    await writeFile(removalRecord(poolDir), JSON.stringify(marker), "utf8");
+    const file = removalRecord(poolDir), fresh = `${file}.new`;
+    const h = await open(fresh, "w");
+    try { await h.writeFile(JSON.stringify({ ...marker, earlier, shut }), "utf8"); await h.sync(); } finally { await h.close(); }
+    renameOverSync(fresh, file);
   }
   await unlink(markerFile).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
 }
@@ -246,8 +271,9 @@ export async function uninstallSandbox(d: PersonUninstallDeps): Promise<number> 
   if (await d.forget() !== 0) d.say("sandbox uninstall: some of the folders bots' commands used may keep an entry of an account that is gone");
   const code = await d.startElevated({ file: d.execPath, args: ["sandbox", "uninstall", "--owner", d.ownerSid, ...(d.logFile !== undefined ? ["--log", d.logFile] : [])] });
   for (const line of (d.readLog?.() ?? "").split(/\r?\n/)) if (line !== "") d.say(line);
-  if (code === UNINSTALL_EXIT.GONE) { d.say("sandbox uninstall: nothing MOSS set up in Windows for its sandbox is left"); return code; }
-  if (code === UNINSTALL_EXIT.FILES) return code;
+  // The elevated half has said it, whatever it was.
+  if (code === UNINSTALL_EXIT.GONE || code === UNINSTALL_EXIT.FILES) return code;
+  if (code === UNINSTALL_EXIT.OWNER) { d.say(`sandbox uninstall: if you changed the owner yourself, enter this in a terminal opened as administrator: ${giveBackCommand(places.records)}. Then remove the sandbox: "${d.finishWith}" sandbox uninstall`); return code; }
   d.say(`sandbox uninstall: ${code === ELEVATION_DECLINED ? "Windows' question was answered No" : `it didn't finish (exit ${code})`}. Still there: the accounts whose names begin with moss-sb-, the tasks MOSS Sandbox Reset and MOSS Sandbox Reap, ${places.copy} and ${places.records}. To remove them: "${d.finishWith}" sandbox uninstall`);
   return UNINSTALL_EXIT.STAYS;
 }
@@ -283,8 +309,10 @@ export async function runSandboxUninstall(args: readonly string[], d: ElevatedUn
   const p = sandboxPlaces(d.programFiles, d.programData, owner);
   const foreign = recordsNotSetups(p, d.sddl !== undefined ? { sddl: d.sddl } : {});
   if (foreign !== undefined) {
-    say(`sandbox uninstall: ${foreign.path} isn't owned by this computer's administrators, as MOSS's setup leaves it, so nothing in it is used and nothing was removed`);
-    return existsSync(p.copy) ? UNINSTALL_EXIT.STAYS : UNINSTALL_EXIT.GONE;
+    if (foreign.why === "unread") { say(`sandbox uninstall: nothing was removed: ${notSetupsReason(foreign)}`); return UNINSTALL_EXIT.STAYS; }
+    if (!existsSync(p.copy)) { say(`sandbox uninstall: no sandbox is set up for this person here; ${foreign.path} doesn't belong to Windows' administrators, so it isn't MOSS's and stays`); return UNINSTALL_EXIT.GONE; }
+    say(`sandbox uninstall: nothing was removed: ${notSetupsReason(foreign)}`);
+    return UNINSTALL_EXIT.OWNER;
   }
   if (setupThere(p).length === 0) { say("sandbox uninstall: no sandbox is set up for this person here"); return UNINSTALL_EXIT.GONE; }
   const engine = P.join(p.copy, "moss-core.exe");
@@ -310,7 +338,7 @@ export async function runSandboxUninstall(args: readonly string[], d: ElevatedUn
   }
   removeEmptyFolders([p.copy, p.copies, ...p.folders, p.records]);
   const left = setupThere(p);
-  if (left.length === 0) { say("sandbox uninstall: done"); return UNINSTALL_EXIT.GONE; }
+  if (left.length === 0) { say("sandbox uninstall: done: nothing MOSS set up in Windows for its sandbox is left"); return UNINSTALL_EXIT.GONE; }
   say(`sandbox uninstall: the sandbox is gone, and these are left; you can delete them: ${left.join(", ")}`);
   return UNINSTALL_EXIT.FILES;
 }

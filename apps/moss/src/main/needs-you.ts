@@ -1,5 +1,5 @@
-// Whether MOSS shows its "<Bot> needs you" notification: the notifier's own needsYou switch (the `moss/notifications`
-// plugin's field, which Settings in MOSS and MOSS Code edits). Off means no notification. With no answer from the engine the
+// Whether MOSS shows its "<Bot> needs you" notification: the notifier's own needsYou switch (the desktop notifier's
+// field, which Settings in MOSS and MOSS Code edits). Off means no notification. With no answer from the engine the
 // notification shows, so a card is never left unseen because a read failed.
 //
 // An arriving card never shows, restores, un-hides, focuses or opens MOSS's window by itself (`OwnChangeNotifier`): when

@@ -8,6 +8,7 @@
 // * Names, sizes and times only: no file is copied to make the list, and one on an environment that is off stays listed.
 // * What was sent is kept on the main environment (`kept-files/`): such a file opens wherever it came from, and stays listed when its
 //   conversation is deleted, until the person deletes it here.
+import type { TellsMissing } from "../missing";
 import { open, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -43,7 +44,7 @@ const CHUNK = 256 * 1024;
 export interface LibraryDeps {
   home: string;
   self(): string;
-  host: { list(): SessionView[]; movedOf(id: string): readonly Moved[] | undefined; runsElsewhere(id: string): boolean };
+  host: { list(): SessionView[]; movedOf(id: string): readonly Moved[] | undefined; runsElsewhere(id: string): boolean } & TellsMissing;
   /** The folder of the person's own files here, and a file's tree path. */
   own?: { dir: string; said: string; pathOf(name: string): string | undefined };
   /** The files the library keeps. */
@@ -229,7 +230,7 @@ export class Library {
     await this.#loaded;
     const views = this.o.host.list();
     const there = new Set(views.map((v) => v.id));
-    for (const id of [...this.#known.keys()]) if (!there.has(id)) this.forget(id);
+    for (const id of [...this.#known.keys()]) if (!there.has(id) && this.o.host.unsure?.(id) !== true) this.forget(id);
     // The main environment may be away. Publish the local folders as they arrive,
     // and keep asking true until every source has had its say.
     const reads = await Promise.allSettled([this.#sessionFiles(views), this.#keptFiles(),

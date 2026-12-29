@@ -65,11 +65,12 @@ test("the Library keeps the file list and preview when its Markdown reader throw
 });
 
 test("the seven shared creation tiles and Open use the window's editor tabs, keeping Reveal separate", async () => {
-  const { OpenEditor } = await import("../src/window/editor/Deck");
+  const { sample } = await import("./editor-sample");
+  const { OpenEditor, Catalogue } = await import("../src/window/editor/Deck");
   const ed: [string, string | undefined][] = [];
   Object.assign(window.moss!, { editorOpen: async () => "moss-editor://preview/" });
-  const page = render(h(OpenEditor.Provider, { value: (name, item) => { ed.push([name, item?.id]); } },
-    h(Library, { bots, onBot: () => {} })));
+  const page = render(h(Catalogue.Provider, { value: sample }, h(OpenEditor.Provider, { value: (name, item) => { ed.push([name, item?.id]); } },
+    h(Library, { bots, onBot: () => {} }))));
   await settle();
   const tiles = [...page.container.querySelectorAll<HTMLButtonElement>(".cl-page__make")];
   expect(tiles).toHaveLength(7);

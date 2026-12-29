@@ -131,6 +131,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     onHanded: (fn) => listen<[string, Attached[], string | undefined]>("moss:handed", fn),
     openShown: (file, action) => ipcRenderer.invoke("moss:open-shown", { file: named(file), action }),
     libraryPreview: (id) => ipcRenderer.invoke("moss:library-preview", { id }),
+    editorCatalogue: () => ipcRenderer.invoke("moss:editor-catalogue"),
     editorOpen: (file, mode) => ipcRenderer.invoke("moss:editor-open", { file: named(file), mode }),
     figureOpen: (bot, have, still) => ipcRenderer.invoke("moss:figure-open", { bot, have, still }),
     figureClose: (src) => ipcRenderer.send("moss:figure-close", { src }),

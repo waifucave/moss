@@ -36,6 +36,7 @@ import {
 import { createMouseFilter, isMouseArtifact } from "./input-model";
 import { mountFullscreen, type RenderLike } from "./mount";
 import { theme } from "./theme";
+import { fitColumns, padColumns, t } from "../words";
 
 const TITLE_WIDTH = 40;
 const STATE_WIDTH = 10;
@@ -46,8 +47,7 @@ const readRows = (): number => (typeof process.stdout.rows === "number" ? proces
 
 /** Truncated with a trailing "…" only when actually cut short — `routinePromptHead`'s own rule. */
 function titleCell(row: AgentRow): string {
-  const text = row.title ?? row.sessionId;
-  return text.length > TITLE_WIDTH ? `${text.slice(0, TITLE_WIDTH - 1)}…` : text.padEnd(TITLE_WIDTH);
+  return fitColumns(row.title ?? row.sessionId, TITLE_WIDTH);
 }
 
 function AgentRowView({ row, selected, nowMs, home, oneLine }: { row: AgentRow; selected: boolean; nowMs: number; home: string; oneLine?: boolean }) {
@@ -65,7 +65,7 @@ function AgentRowView({ row, selected, nowMs, home, oneLine }: { row: AgentRow; 
       </Text>
       {titleCell(row)}
       <Text dimColor={!selected}>
-        {`  ${formatForColumn(row, nowMs).padStart(8)}  ${formatCwdColumn(row.cwd, home).padEnd(CWD_WIDTH)}  ${row.sessionId}`}
+        {`  ${formatForColumn(row, nowMs).padStart(8)}  ${padColumns(formatCwdColumn(row.cwd, home), CWD_WIDTH)}  ${row.sessionId}`}
       </Text>
     </Text>
   );
@@ -101,11 +101,11 @@ export function AgentsView({ state, nowMs, home = homedir(), frameRows, listStar
         ? <Text dimColor>{AGENTS_EMPTY_STATE}</Text>
         : (
           <>
-            {plan?.markers ? <Text dimColor>{above > 0 ? `  … ↑ ${above} more` : " "}</Text> : null}
+            {plan?.markers ? <Text dimColor>{above > 0 ? `  … ${t("cli.agents.above", { count: above })}` : " "}</Text> : null}
             {state.rows.slice(start, end).map((r) => (
               <AgentRowView key={r.sessionId} row={r} selected={r.sessionId === state.selectedId} nowMs={nowMs} home={home} oneLine={fullscreen} />
             ))}
-            {plan?.markers ? <Text dimColor>{below > 0 ? `  … ↓ ${below} more` : " "}</Text> : null}
+            {plan?.markers ? <Text dimColor>{below > 0 ? `  … ${t("cli.agents.below", { count: below })}` : " "}</Text> : null}
           </>
         )}
       {fullscreen ? <Box flexGrow={1} /> : null}

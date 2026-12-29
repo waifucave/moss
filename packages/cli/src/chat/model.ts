@@ -3,6 +3,8 @@
 // line here is read from its events.
 import { stripVTControlCharacters } from "node:util";
 import { stepOfTool } from "@waifucave/moss-protocol/status-line";
+import { cardLine, cardQuestion } from "../engine-words";
+import { t } from "../words";
 
 export type Event = Record<string, unknown>;
 
@@ -36,7 +38,7 @@ export function plain(text: string): string {
 
 const VISUAL = /^ {0,3}(`{3,}|~{3,})[ \t]*(?:openui-lang|moss-bot)\b[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*$|(?![\s\S]))/gm;
 /** A bot's reply: what it draws in MOSS (a chart, buttons, a form) is named, not printed as code. */
-export const replyText = (text: string): string => plain(text).replace(VISUAL, "(Shown in MOSS.)").trim();
+export const replyText = (text: string): string => plain(text).replace(VISUAL, t("cli.chat.shown")).trim();
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 const main = (e: Event): boolean => e.threadId === undefined || e.threadId === "main" || e.threadId === e.sessionId;
@@ -64,10 +66,10 @@ export function lineOf(e: Event, past = false): Line | undefined {
   switch (e.type) {
     case "user_message": return text === undefined ? undefined : { id, kind: "you", text: plain(text).trim() };
     case "assistant_message": {
-      const files = names(e.files), said = replyText(text ?? ""), all = [said, files === "" ? "" : `Files: ${files}`].filter((t) => t !== "").join("\n");
+      const files = names(e.files), said = replyText(text ?? ""), all = [said, files === "" ? "" : t("cli.chat.files", { names: files })].filter((t) => t !== "").join("\n");
       return !main(e) || all === "" ? undefined : { id, kind: "bot", text: all };
     }
-    case "reply_files": { const files = names(e.files); return files === "" ? undefined : { id, kind: "bot", text: [str(e.caption) === undefined ? "" : plain(str(e.caption)!), `Files: ${files}`].filter((t) => t !== "").join("\n") }; }
+    case "reply_files": { const files = names(e.files); return files === "" ? undefined : { id, kind: "bot", text: [str(e.caption) === undefined ? "" : plain(str(e.caption)!), t("cli.chat.files", { names: files })].filter((t) => t !== "").join("\n") }; }
     case "tool_call": {
       const name = str(e.name);
       // The question it asks stands there itself.
@@ -76,7 +78,7 @@ export function lineOf(e: Event, past = false): Line | undefined {
     }
     case "agent_error": { const message = str(e.message); return message === undefined ? undefined : { id, kind: "note", text: plain(message).slice(0, 500) }; }
     case "continuity_warning": return text === undefined ? undefined : { id, kind: "note", text: plain(text).slice(0, 500) };
-    case "turn_completed": return e.stopReason === "error" && main(e) ? { id, kind: "note", text: "The turn ended with an error." } : e.stopReason === "aborted" && main(e) && !past ? { id, kind: "note", text: "Stopped." } : undefined;
+    case "turn_completed": return e.stopReason === "error" && main(e) ? { id, kind: "note", text: t("cli.chat.turnError") } : e.stopReason === "aborted" && main(e) && !past ? { id, kind: "note", text: t("cli.chat.stopped") } : undefined;
     default: return undefined;
   }
 }
@@ -117,14 +119,18 @@ type Value = { type?: string; text?: string; code?: string; items?: string[]; ro
 const valueText = (v: Value | undefined): string => (v === undefined ? "" : v.text ?? v.code ?? v.items?.join("\n") ?? v.rows?.map((r) => `${r.label}: ${r.value}`).join("\n") ?? "");
 const ACT_LINES = 8, ACT_LINE = 400;
 
-/** A card in a few lines: what is asked, by whom, and the command or the file. */
-export function cardShown(card: Event): CardShown | undefined {
+/** A card in a few lines: what is asked, by whom, and the command or the file. `bot`: the name of the bot whose card it is. */
+export function cardShown(card: Event, bot?: string): CardShown | undefined {
   const id = str(card.id);
   if (id === undefined) return undefined;
-  const say = (card.say ?? {}) as { title?: string; line?: string; ask?: string; acts?: string[] }, fields = (card.fields ?? {}) as Record<string, Value>;
+  const say = (card.say ?? {}) as { title?: string; line?: string; ask?: string; acts?: string[]; words?: string }, fields = (card.fields ?? {}) as Record<string, Value>;
   const line = say.line ?? say.ask ?? valueText(fields.title);
-  const all = (say.acts ?? ["command", "paths"]).flatMap((name) => plain(valueText(fields[name])).split("\n")).filter((l) => l.trim() !== "").map((l) => (l.length > ACT_LINE ? `${l.slice(0, ACT_LINE)} (the rest in MOSS)` : l));
-  return { id, title: plain(say.title ?? "Your OK is needed"), line: plain(line), acts: all.length > ACT_LINES ? [...all.slice(0, ACT_LINES), `(${all.length - ACT_LINES} more lines in MOSS)`] : all };
+  const places = [card.computer, valueText(fields.computer)].filter((p): p is string => typeof p === "string" && p !== "");
+  const names = Object.values(fields).flatMap((v) => [v.text ?? "", ...(v.rows ?? []).map((r) => r.value ?? "")]);
+  // `words` says that the sentence is what the bot wrote of its own call: it stays as it was written.
+  const asked = say.words === undefined ? cardLine(line, { ...(bot === undefined ? {} : { name: bot }), places }) : line;
+  const all = (say.acts ?? ["command", "paths"]).flatMap((name) => plain(valueText(fields[name])).split("\n")).filter((l) => l.trim() !== "").map((l) => (l.length > ACT_LINE ? `${l.slice(0, ACT_LINE)} ${t("cli.chat.rest")}` : l));
+  return { id, title: plain(say.title === undefined ? t("cli.chat.needsOk") : cardQuestion(say.title, names)), line: plain(asked), acts: all.length > ACT_LINES ? [...all.slice(0, ACT_LINES), t("cli.chat.moreLines", { count: all.length - ACT_LINES })] : all };
 }
 
 /** What the person typed under a question: its numbers as the choices they stand for, anything else as their own words. */

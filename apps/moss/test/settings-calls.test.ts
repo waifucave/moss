@@ -3,6 +3,12 @@ import { MOSS_METHODS } from "@waifucave/moss-protocol";
 import { SETTINGS_CALLS, settingsParams } from "../src/main/settings-calls";
 
 describe("Settings' own calls", () => {
+  test("applying a plugin update or changing its pin needs a press", () => {
+    expect(SETTINGS_CALLS["plugin.update"]).toBe("press");
+    expect(SETTINGS_CALLS["plugin.pin"]).toBe("press");
+    expect(settingsParams("plugin.update", { id: "maps" })).toEqual({ id: "maps", card: true });
+    expect(settingsParams("plugin.update", { list: true, id: "maps" })).toEqual({ list: true });
+  });
   test("each is a method the app may call; what only reads is a read, and everything else waits for the person's press", () => {
     for (const [method, kind] of Object.entries(SETTINGS_CALLS)) {
       expect([method, MOSS_METHODS.get(method)?.roles.includes("app")]).toEqual([method, true]);

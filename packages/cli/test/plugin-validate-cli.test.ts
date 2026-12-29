@@ -74,3 +74,13 @@ describe("moss plugin validate", () => {
     expect((await runPluginValidate(["--nope"])).code).toBe(2);
   });
 });
+
+test("offline validation uses bundled and installed point declarations", async () => {
+  const home = mkdtempSync(join(tmpdir(), "moss-point-words-"));
+  const owner = join(home, "plugins", "atlas");
+  mkdirSync(owner, { recursive: true });
+  writeFileSync(join(owner, "moss.json"), manifest({ id: "atlas", host: { entry: "host.js", declares: { "atlas.layers": { shape: "list", title: "Layer" } } } }));
+  const root = folder({ "moss.json": manifest({ contributes: { "atlas.layers": [{ id: "one" }], "moss.voice.providers": [{ id: "sample" }] } }) });
+  const result = await runPluginValidate([root, "--json"], root, home);
+  expect(JSON.parse(result.output).plugin.labels).toEqual(["Layer", "Voice"]);
+});

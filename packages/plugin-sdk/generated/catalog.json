@@ -1114,6 +1114,50 @@
             "maxLength": 1024,
             "format": "path",
             "description": "A path relative to the plugin folder, with `/`; it must resolve inside it."
+          },
+          "simulator": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+                "format": "handler",
+                "description": "An export of `host.entry`: a function, or for a service (a `webhook.ingress` entry, a notifier) an object of functions, whose caller names the one it calls."
+              },
+              "open": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+                "format": "handler",
+                "description": "An export of `host.entry`: a function, or for a service (a `webhook.ingress` entry, a notifier) an object of functions, whose caller names the one it calls."
+              },
+              "input": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+                "format": "handler",
+                "description": "An export of `host.entry`: a function, or for a service (a `webhook.ingress` entry, a notifier) an object of functions, whose caller names the one it calls."
+              },
+              "close": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+                "format": "handler",
+                "description": "An export of `host.entry`: a function, or for a service (a `webhook.ingress` entry, a notifier) an object of functions, whose caller names the one it calls."
+              }
+            },
+            "required": [
+              "status",
+              "open",
+              "input",
+              "close"
+            ],
+            "additionalProperties": false
           }
         }
       },
@@ -2299,6 +2343,7 @@
       "shape": "list",
       "declaredBy": "pill",
       "botsOffer": false,
+      "acceptsText": true,
       "context": [
         "surface"
       ],

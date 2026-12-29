@@ -40,6 +40,8 @@ export const PointDeclSchema = z.strictObject({
   /** The point's own title: Settings' picker for a one-at-a-time point is titled by it ("Voice", "Stage"), and a
    *  `fills` line names the point by it. */
   title: Text.optional(),
+  /** A short label on each contributor's row when its point title is not the name of the contribution. */
+  label: Text.optional(),
   /** The line its fillers' OK cards show (`fillsOkLines`): what a plugin that fills this point is given or does, in the
    *  declarer's words, shown as plain text and attributed to the declarer. `warns`: shown as a caution. A point declared
    *  without it carries no point messages: `points.send` and `points.onMessage` on it are refused, since no OK card told

@@ -11,6 +11,7 @@
 // * A plain `mv A B` or `cp -r A B` whose ends are on different computers (no shell sees both: nothing is mounted)
 //   takes the tree's direct path instead (the owner's item 89): the files go holder to holder.
 // * A computer that is off answers `computer_offline` at once.
+import { createHash } from "node:crypto";
 import { fenceParam, type ActFence } from "./fencing";
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -18,13 +19,14 @@ import type { HereJudge } from "./here-judge";
 import { secretReadPlaces } from "../contracts/fence";
 import { pathWithin } from "../fence/fold";
 import { backgroundTimeoutMs } from "../fence/command-timeout";
-import { TOOL_INPUT_MAX_BYTES, type Caller, type Level, type SessionKind, type SignedCardAnswer } from "@waifucave/moss-protocol";
+import { TOOL_INPUT_MAX_BYTES, type Caller, type Level, type SessionKind, type SignedCardAnswer, type TreeWas } from "@waifucave/moss-protocol";
 import { TOOL_INPUT_CLOSED } from "./tool-input";
 import { strictestLevel } from "../contracts/approval-broker";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import { splitTreePath, type TreeData } from "../contracts/tree";
-import { notText, strictText, type LocalHolder } from "./holder";
+import { changedSinceRead, notText, strictText, type LocalHolder } from "./holder";
+import { editNotebook } from "./notebook";
 import { askedParam, type AskedOf, offlineAs } from "./remote";
 import { incompleteCdMessage, movesFolder, parseLeadingCd, withWorkdir } from "./leading-cd";
 import { runKey, type ToolExecutor } from "./service";
@@ -35,7 +37,7 @@ import type { CoreTree, TreeDirectory } from "./tree";
 import { blocking } from "../loop-watch";
 
 /** The tools this layer runs on tree paths. */
-export const TREE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"] as const;
+export const TREE_TOOLS = ["Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "Bash"] as const;
 export type TreeToolName = (typeof TREE_TOOLS)[number];
 
 /** Whom a call is for and how it reaches the holder. */
@@ -384,7 +386,7 @@ export class TreeTools {
   owns(tool: string, input: unknown, cwd?: string): boolean {
     if (!(TREE_TOOLS as readonly string[]).includes(tool)) return false;
     const i = (input ?? {}) as Record<string, unknown>;
-    const path = i.file_path ?? i.path ?? (tool === "Bash" ? undefined : cwd);
+    const path = i.file_path ?? i.notebook_path ?? i.path ?? (tool === "Bash" ? undefined : cwd);
     if (tool === "Bash") {
       try {
         return isTreePath(bashTarget(String(i.command ?? ""), cwd).cwd);
@@ -427,6 +429,24 @@ export class TreeTools {
       },
       remove: (path) => tree.remove(path, opts),
     };
+  }
+
+  /** A file read, changed and written back whole (an Edit's, a NotebookEdit's): `change` gives its new text, or throws. */
+  async #rewrite(path: string, opts: NonNullable<Parameters<CoreTree["write"]>[2]>, change: (before: string) => { after: string; said: string }): Promise<string> {
+    const tree = this.#o.tree;
+    // The bytes, checked strictly here: an edit never rewrites bytes it couldn't decode (a NUL, or not UTF-8), and a
+    // leading BOM is kept as U+FEFF, so the write puts it back.
+    const raw = await tree.readPart(path, { ...opts, encoding: "base64" });
+    const { after, said } = change(editableText(raw, path));
+    // A read, then a separate write (lane XC's review), with a card for the person maybe in between: the holder looks again right at the write
+    // (`was`), and what changed meanwhile refuses the edit rather than being lost. One whose MOSS is from before that writes without a look, so
+    // the file is read once more here first; what changes there while its card waits is then still written over.
+    if (base64Of(await tree.readPart(path, { ...opts, encoding: "base64" })) !== base64Of(raw)) {
+      throw changedSinceRead(path);
+    }
+    this.#fitsOneMessage(path, after);
+    await tree.write(path, { encoding: "utf8", text: after }, { ...opts, was: { sha256: createHash("sha256").update(Buffer.from(base64Of(raw), "base64")).digest("hex") } });
+    return said;
   }
 
   async run(tool: string, input: unknown, ctx: TreeToolContext): Promise<TreeToolResult> {
@@ -489,7 +509,11 @@ export class TreeTools {
           const path = treePathFor(str(i.file_path, "file_path"), ctx.cwd);
           const content = str(i.content, "content", true);
           this.#fitsOneMessage(path, content);
-          await tree.write(path, { encoding: "utf8", text: content }, opts);
+          // What stands there now, so that a change made while the write waits for its card isn't written over. A place that only takes writes
+          // says nothing of it.
+          const st = await tree.stat(path, opts).catch(() => undefined);
+          const was: TreeWas | undefined = st === null ? { absent: true } : st?.type === "file" ? { size: st.size, modifiedAt: st.modifiedAt } : undefined;
+          await tree.write(path, { encoding: "utf8", text: content }, was === undefined ? opts : { ...opts, was });
           return { output: `Wrote ${path}`, isError: false, computer: where(path) };
         }
         case "Edit": {
@@ -497,23 +521,19 @@ export class TreeTools {
           const oldS = str(i.old_string, "old_string", true);
           const newS = str(i.new_string, "new_string", true);
           if (oldS === newS) throw new ContractError("invalid", "old_string and new_string are the same");
-          // The bytes, checked strictly here: an Edit never rewrites bytes it couldn't decode (a NUL, or not UTF-8), and a
-          // leading BOM is kept as U+FEFF, so the write puts it back.
-          const raw = await tree.readPart(path, { ...opts, encoding: "base64" });
-          const before = editableText(raw, path);
-          const count = oldS === "" ? 0 : before.split(oldS).length - 1;
-          if (count === 0) throw new ContractError("invalid", `old_string isn't in ${path}`);
-          if (count > 1 && i.replace_all !== true) throw new ContractError("invalid", `old_string is in ${path} ${count} times; give more of it, or replace_all`);
-          const after = i.replace_all === true ? before.split(oldS).join(newS) : before.replace(oldS, () => newS);
-          // A read, then a separate write (lane XC's review): the file is read once more right before the write, and a
-          // change made meanwhile refuses the edit rather than being lost. A change in the instant between that read
-          // and the write is still possible (the holder has no conditional write yet): said here, not hidden.
-          if (base64Of(await tree.readPart(path, { ...opts, encoding: "base64" })) !== base64Of(raw)) {
-            throw new ContractError("conflict", `${path} changed since it was read; read it again and redo the edit`);
-          }
-          this.#fitsOneMessage(path, after);
-          await tree.write(path, { encoding: "utf8", text: after }, opts);
-          return { output: `Edited ${path} (${i.replace_all === true ? count : 1} replacement${count > 1 && i.replace_all === true ? "s" : ""})`, isError: false, computer: where(path) };
+          const said = await this.#rewrite(path, opts, (before) => {
+            const count = oldS === "" ? 0 : before.split(oldS).length - 1;
+            if (count === 0) throw new ContractError("invalid", `old_string isn't in ${path}`);
+            if (count > 1 && i.replace_all !== true) throw new ContractError("invalid", `old_string is in ${path} ${count} times; give more of it, or replace_all`);
+            const after = i.replace_all === true ? before.split(oldS).join(newS) : before.replace(oldS, () => newS);
+            return { after, said: `${i.replace_all === true ? count : 1} replacement${count > 1 && i.replace_all === true ? "s" : ""}` };
+          });
+          return { output: `Edited ${path} (${said})`, isError: false, computer: where(path) };
+        }
+        case "NotebookEdit": {
+          const path = treePathFor(str(i.notebook_path, "notebook_path"), ctx.cwd);
+          const said = await this.#rewrite(path, opts, (before) => editNotebook(before, i, path));
+          return { output: `Edited ${path} (${said})`, isError: false, computer: where(path) };
         }
         case "Glob": {
           const cwd = treePathFor(typeof i.path === "string" ? i.path : (ctx.cwd ?? ""), ctx.cwd);
@@ -543,7 +563,7 @@ export class TreeTools {
         // named a disk path, says "update"; every other `invalid` (an Edit that found no old_string, a folder read as a file, a write
         // over the cap…) keeps its own message and detail.
         if (e.code === "invalid" && e.detail === undefined && OLD_HOLDER_PATH_REFUSAL.test(e.message) && computer !== this.#o.directory.self()
-          && ([i.file_path, i.path, i.pattern, i.glob, i.workdir, ctx.cwd].some((p) => typeof p === "string" && p.startsWith("disk/")) || bashRunsInDisk(tool, i, ctx.cwd))) {
+          && ([i.file_path, i.notebook_path, i.path, i.pattern, i.glob, i.workdir, ctx.cwd].some((p) => typeof p === "string" && p.startsWith("disk/")) || bashRunsInDisk(tool, i, ctx.cwd))) {
           return { output: { error: e.code, message: OLDER_HOLDER_DISK(computer), detail: { computer, reason: "older_holder" } }, isError: true, computer };
         }
         return { output: { error: e.code, message: e.message, ...(e.detail ? { detail: e.detail } : {}) }, isError: true, computer };
@@ -1049,7 +1069,7 @@ function safeWhere(where: (p: string) => string, i: Record<string, unknown>, ctx
   if (tool === "Bash" && typeof i.command === "string") {
     try { own.push(bashTarget(i.command, ctx.cwd).cwd); } catch { /* no folder to name */ }
   }
-  for (const p of [...own, i.file_path, i.path, ctx.cwd]) {
+  for (const p of [...own, i.file_path, i.notebook_path, i.path, ctx.cwd]) {
     if (typeof p !== "string") continue;
     try {
       return where(treePathFor(p, ctx.cwd));

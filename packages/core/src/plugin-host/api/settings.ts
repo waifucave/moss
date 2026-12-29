@@ -15,8 +15,7 @@
 import { BEDROCK_PLUGIN, bedrockFields } from "../../runtime-sdk/model-plugins/bedrock";
 import { BOT_PORTRAIT, BOT_PORTRAIT_MAX, BotId, PLUGINS_METHODS, type ChangeResult, type PluginSettingView } from "@waifucave/moss-protocol";
 import { verbs } from "../../approvals/verbs";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
 import type { PluginRegistry } from "../../contracts/plugin-registry";
 import type { SecretStore } from "../../contracts/secret-store";
@@ -25,8 +24,7 @@ import type { CardOpener } from "../../devices/rpc";
 import { handler, requireUser, type MethodHandler } from "../../rpc/handler";
 import { isPhoneCaller } from "../../rpc/phone-door";
 import { pluginPath } from "./storage";
-import { readJsonOrKeepAside } from "../paths";
-import { randomUUID } from "node:crypto";
+import { lastKeptAside, readJsonOrKeepAside, writeJsonFlushed } from "../paths";
 import { listenerArg, stringArg, type ApiHandlers } from "./router";
 import { blocking } from "../../loop-watch";
 import { onCardYes, type CardYesOutput } from "../card-yes";
@@ -58,6 +56,8 @@ export interface PluginSettingValues {
 export interface PluginSettingsBackend {
   read(pluginId: string): PluginSettingValues;
   write(pluginId: string, values: PluginSettingValues): void;
+  /** When the plugin's file was last found damaged and moved aside: what it held then is gone without having been removed. */
+  damagedAt?(pluginId: string): number | undefined;
 }
 
 const empty = (): PluginSettingValues => ({ account: {}, device: {}, bot: {} });
@@ -72,7 +72,6 @@ export function filePluginSettings(mossHome: string): PluginSettingsBackend {
   return {
     read(id) {
       const f = file(id);
-      if (!existsSync(f)) return empty();
       const v = readJsonOrKeepAside(f, `${id}'s settings`);
       const { account, device, bot, ...other } = v;
       const values = { account: isObject(account) ? account : {}, device: isObject(device) ? device : {}, bot: isObject(bot) ? (bot as PluginSettingValues["bot"]) : {} };
@@ -80,12 +79,9 @@ export function filePluginSettings(mossHome: string): PluginSettingsBackend {
       return values;
     },
     write(id, values) {
-      const f = file(id);
-      mkdirSync(dirname(f), { recursive: true, mode: 0o700 });
-      const tmp = `${f}.${process.pid}.${randomUUID()}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ ...sections.get(values), ...values }), { mode: 0o600 });
-      renameSync(tmp, f);
+      writeJsonFlushed(file(id), { ...sections.get(values), ...values });
     },
+    damagedAt: (id) => lastKeptAside(file(id)),
   };
 }
 

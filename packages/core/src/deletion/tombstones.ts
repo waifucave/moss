@@ -96,6 +96,12 @@ export function isDeletedSession(home: string, id: string): boolean {
   return f.damaged === true || Object.hasOwn(f.sessions, id);
 }
 
+/** Whether the person deleted this session here, for certain: not while the record can't be read. */
+export function wasDeleted(home: string, id: string): boolean {
+  const f = read(home);
+  return f.damaged !== true && Object.hasOwn(f.sessions, id);
+}
+
 /** Written BEFORE anything is removed, so a sync that lands in the middle is already refused. */
 export function tombstoneBot(home: string, bot: string, at: number): void {
   const f = writable(home, [bot]);

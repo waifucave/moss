@@ -26,6 +26,7 @@ const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwA
 
 const LIGHTS: Contribution = { point: "ui", pluginId: "home", ref: "ui/0", entryId: "lights", value: { spot: "pill.target", component: "Lights", title: "Lights", handler: "lights" }, state: "active" };
 const OFF: Contribution = { ...LIGHTS, entryId: "fan", value: { ...(LIGHTS.value as object), handler: "fan" }, state: "waiting" };
+const PANEL: Contribution = { ...LIGHTS, entryId: "panel", value: { spot: "panel", handler: "panel" } };
 
 async function setup(withTargets = true) {
   // The user's home folder holds MOSS's own (`~/.moss`), as on a real computer, so a bot's scratch folder has a tree path.
@@ -42,7 +43,7 @@ async function setup(withTargets = true) {
     sessions: { ...sessions, "session.stageImage": async (params, ctx) => (staged.push((params as { id: string }).id), sessions["session.stageImage"]!(params, ctx)) },
     sentAs: (id, clientMessageId) => b.host.sentAs(id, clientMessageId),
     files: { home, userHome, computer: "Studio" },
-    ...(withTargets ? { targets: { registry: { entries: (point: string) => (point === "ui" ? [LIGHTS, OFF] : []) }, host: { invoke: async <R,>(r: InvokeRequest): Promise<R> => (invoked.push(r), undefined as R) } } } : {}),
+    ...(withTargets ? { targets: { registry: { entries: (point: string) => (point === "ui" ? [LIGHTS, OFF, PANEL] : []) }, host: { invoke: async <R,>(r: InvokeRequest): Promise<R> => (invoked.push(r), undefined as R) } } } : {}),
   });
   const call = async <S extends MethodSpec>(spec: S, params: unknown, caller: Caller = theUser): Promise<z.output<S["result"]>> =>
     spec.result.parse(await methods[spec.name]!(params, { caller } as MethodContext)) as z.output<S["result"]>;
@@ -121,6 +122,7 @@ describe("user.send", () => {
     expect(await call(M.userSend, { to: { target: "home#lights" }, text: "dim to 30%", clientMessageId: "c-5" })).toEqual({});
     expect(invoked).toEqual([{ pluginId: "home", handler: "lights", method: "send", args: { text: "dim to 30%", device: "studio0000000000000" }, caller: { kind: "plugin", pluginId: "home" } }]);
     expect((await fails({ to: { target: "home#fan" }, text: "x", clientMessageId: "c-6" })).code).toBe(MOSS_ERR.NOT_INSTALLED);
+    expect((await fails({ to: { target: "home#panel" }, text: "x", clientMessageId: "c-panel" })).code).toBe(MOSS_ERR.NOT_INSTALLED);
     expect((await fails({ to: { target: "home#nothing" }, text: "x", clientMessageId: "c-7" })).code).toBe(MOSS_ERR.NOT_INSTALLED);
     expect((await fails({ to: { target: "home#lights" }, text: "x", images: [{ mediaType: "image/png", data: PNG }], clientMessageId: "c-8" })).code).toBe(ERR.INVALID_PARAMS);
     // Nothing reached a bot.

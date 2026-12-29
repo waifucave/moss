@@ -1,5 +1,5 @@
-// The scene document: what one session's 3D scene IS, as data. It lives in `storage.synced` (one JSON value per
-// session, see contract.ts), so it is small by rule: the document never holds geometry, textures or file bytes, only
+// The scene document: what one session's 3D scene IS, as data. It is one JSON value per
+// session (see contract.ts), small by rule: the document never holds geometry, textures or file bytes, only
 // references (a model is a file path plus an optional node path inside that file). Both halves read it: the panel
 // draws it and the host's bot tools edit it, through the pure operations in ops.ts.
 //
@@ -12,11 +12,8 @@
 //  * The selection is NOT in the document: it is the panel's own state (a bot selecting would fight the person).
 //  * Units are metres, +Y up, as in glTF.
 //
-// Limits (the synced store holds 1 MB of JSON for the WHOLE plugin, all sessions together: SYNCED_STORE_LIMIT_BYTES in
-// packages/plugin-sdk/src/api/plugin-api.ts:29, enforced in packages/core/src/plugin-host/api/storage.ts:122; a
-// `ui.send` value and a component's call carry at most 64 KiB: daemon-host.ts:207 and plugin-host/ui.ts:162). So one
-// document is held to MAX_DOC_BYTES (56 KiB, which fits a `ui.send` with its envelope) and MAX_NODES nodes; the host
-// prunes old sessions' documents when the store as a whole is full (3D-2's part).
+// Limits: a `ui.send` value and a component's call carry at most 64 KiB (daemon-host.ts, plugin-host/ui.ts in the core), so
+// one document is held to MAX_DOC_BYTES (56 KiB, which fits a `ui.send` with its envelope) and MAX_NODES nodes.
 import { z } from "zod";
 
 export const DOC_VERSION = 1 as const;
