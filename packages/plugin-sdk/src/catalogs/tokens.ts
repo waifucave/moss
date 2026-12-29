@@ -133,7 +133,7 @@ export const TOKENS: readonly TokenInfo[] = [
   // Sealed approval cards: the only tokens their frames take.
   t("card.background", "color", "#FFFFFF", "#202020", "An approval card's face."),
   t("card.text", "color", "#1F1F1F", "#F2F2F2", "What the card asks."),
-  t("card.muted", "color", "#6B6B6B", "#9E9E9E", "The card's meta: the computer, the tool."),
+  t("card.muted", "color", "#6B6B6B", "#9E9E9E", "The card's meta: the environment, the tool."),
   t("card.rim", "color", "#D9D9D9", "#3F3F3F", "The card's rim."),
   t("card.radius", "dimension", "12px", undefined, "The card's corner."),
   t("card.padding", "dimension", "16px", undefined, "The card's inset."),

@@ -47,7 +47,7 @@ export function cleanTemplateName(name: string): string {
 
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 
-const readme = (name: string, body: string): string => `# ${name}\n\n${body}\n\nCheck it with \`moss plugin validate\`, and try it on this computer with \`moss plugin dev .\`.\n`;
+const readme = (name: string, body: string): string => `# ${name}\n\n${body}\n\nCheck it with \`moss plugin validate\`, and try it on this environment with \`moss plugin dev .\`.\n`;
 
 /** A model row's capability evidence, as the provider's own documentation states it (provider-catalog's shape). */
 const evidence = (value: unknown) => ({ value, source: "official-doc", confidence: "declared" });

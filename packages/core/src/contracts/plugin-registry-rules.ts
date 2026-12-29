@@ -64,7 +64,7 @@ export function platformsOff(held: Pick<RegistryPlugin, "manifest">, top: Pick<R
   if (platform === undefined) return undefined;
   const listed = (held.manifest as { platforms?: unknown }).platforms ?? (top?.manifest as { platforms?: unknown } | undefined)?.platforms;
   if (!Array.isArray(listed) || listed.length === 0 || listed.includes(platform)) return undefined;
-  return `Not for this computer: it supports ${listed.join(", ")}`;
+  return `Not for this environment: it supports ${listed.join(", ")}`;
 }
 
 export interface RegistrySnapshot {

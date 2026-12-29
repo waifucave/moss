@@ -333,7 +333,7 @@ function nameOf(written: string, place: Written | undefined): string {
 export const REASONS = {
   missing: "The file isn't there.",
   folder: "That is a folder, not a file.",
-  offline: "The computer holding it can't be reached now.",
+  offline: "The environment holding it can't be reached now.",
   tooLarge: "Too large to send to a phone.",
   unchecked: "Not checked yet.",
   unnamed: "That isn't a place MOSS can name.",

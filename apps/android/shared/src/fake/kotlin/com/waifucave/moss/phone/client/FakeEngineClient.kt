@@ -191,6 +191,7 @@ class FakeEngineClient(
 
     private var paired: PairedComputer?
     private var botList = SampleData.bots.toMutableList()
+    private val archivedBots = mutableMapOf<String, Pair<Bot, BotSummary?>>()
     private var summaryList = SampleData.summaries.toMutableList()
     private val conversations = mutableMapOf<String, MutableList<ChatMessage>>()
     private val sessionList = SampleData.sessions.toMutableList()
@@ -215,6 +216,8 @@ class FakeEngineClient(
             trait("color", "coral", "mint", "gold", "violet", "ink"),
             trait("eyes", "round", "tall", "dot", "calm", "capsule"),
             trait("temper", "steady", "restless", "slow", "bright"),
+            trait("speed", "standard", "fast"),
+            trait("effort", "default", "low", "high"),
             trait("material", "flat", "glow", "clay", "glass", "fold"),
             SettingsEntry("bot:alpha.model", "bot:alpha", "Alpha: model", apps = listOf("moss"), kind = "state",
                 value = SettingValue.Text("Default"), belongs = SettingBelongs.Bot("alpha")),
@@ -846,6 +849,28 @@ class FakeEngineClient(
         maybeFail()
         if (!offersHostPages || !offersSettingsList || keepsInstructions && request.method == "bot.instructions.set") throw HostSettingsNotOffered()
         hostCalls.add(request.method to request.params.toString())
+        if (request.method in setOf("bot.remove", "bot.archived", "bot.restore")) {
+            val id = request.params.optString("id")
+            fun row(bot: Bot) = org.json.JSONObject().put("id", bot.id).put("name", bot.name)
+            val reply = org.json.JSONObject()
+            when (request.method) {
+                "bot.remove" -> {
+                    val bot = botList.firstOrNull { it.id == id } ?: throw NotSaved()
+                    archivedBots[id] = bot to summaryList.firstOrNull { it.id == id }
+                    removeBot(id)
+                    reply.put("ok", true)
+                }
+                "bot.restore" -> {
+                    val (bot, summary) = archivedBots.remove(id) ?: throw NotSaved()
+                    botList.add(bot)
+                    emit(EngineEvent.BotChanged(bot))
+                    if (summary != null) { summaryList.add(summary); emit(EngineEvent.BotSummaryChanged(summary)) }
+                    reply.put("bot", row(bot))
+                }
+                else -> reply.put("bots", org.json.JSONArray(archivedBots.values.map { row(it.first) }))
+            }
+            return request.answer(reply.toString()) { it }
+        }
         if (request.method == "routine.edit" && request.params.optJSONObject("patch")?.has("trigger") == true || request.method == "routine.create" && request.params.has("trigger")) checksHeld?.await()
         // Three calls may name another environment, which answers them itself.
         val named = if (request.method in setOf("plugin.list", "plugin.setEnabled", "plugin.auth.list")) request.params.opt("computer") as? String else null

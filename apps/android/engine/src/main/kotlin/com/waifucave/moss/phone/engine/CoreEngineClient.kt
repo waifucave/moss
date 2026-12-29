@@ -1393,13 +1393,20 @@ class CoreEngineClient(
             page(read(), if (before == null) read else null)
         }
 
-    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = io {
+    private suspend fun sending(call: suspend () -> Unit) = io {
+        try { call() } catch (e: CoreException.Rpc) {
+            if (e.computersWords == EnvironmentRefused.ARCHIVED_SESSION) throw EnvironmentRefused(e.computersWords)
+            throw e
+        }
+    }
+
+    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = sending {
         // Signed by the core with this phone's answer key. The same client id makes a resend the same message, so a retry
         // after a timeout (which doesn't mean the computer didn't get it) is never a second message.
         c().sendMessage(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files)
     }
 
-    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>, replyTo: String?, on: HeldBubble?): Unit = io {
+    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>, replyTo: String?, on: HeldBubble?): Unit = sending {
         if (replyTo == null) send(session, text, clientMessageId, images, files)
         else c().sendReply(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files, replyTo, on?.let { com.waifucave.moss.phonecore.HeldBubble(it.piece, it.words) })
     }
@@ -1413,7 +1420,7 @@ class CoreEngineClient(
         MessagePage(p.session, p.items.mapNotNull { message(it) }, p.hasMore)
     }
 
-    override suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = io {
+    override suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = sending {
         c().sendWaitingMessage(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files)
     }
 

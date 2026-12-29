@@ -245,6 +245,22 @@ fun SettingsScreen(
                         }
                     }
                 }
+                if (model.app == PhoneApp.moss && model.host.archivedBots.isNotEmpty() && (q.isEmpty() || "Archived bots".matchesSetting(q))) {
+                    SettingsSectionHeader(phoneText("Archived bots"))
+                    SettingsGroup {
+                        model.host.archivedBots.forEachIndexed { index, archived ->
+                            if (index > 0) RowLine(16.dp)
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                Text(archived.name, color = c.text)
+                                val row = "restore:" + archived.id
+                                TextButton(enabled = row !in model.host.busy, onClick = { scope.launch { model.host.restore(archived) } }) {
+                                    Text(phoneText("Bring back"), color = c.text)
+                                }
+                                model.host.notes[row]?.let { Text(phoneText(it), color = c.secondary) }
+                            }
+                        }
+                    }
+                }
                 if (model.app == PhoneApp.code && model.there == null && model.environments.any { it.isSelf && !it.older } &&
                     (q.isEmpty() || phoneText("Settings as JSON").matchesSetting(q))) {
                     Spacer(Modifier.height(16.dp))
@@ -401,7 +417,25 @@ fun SettingsScreen(
                     }
                 }
             }
-            if (bot != null && page == "conversation") OwnWorkLooks(bot, model)
+            if (bot != null && page == "conversation") {
+                OwnWorkLooks(bot, model)
+                var archiving by remember(bot.id) { mutableStateOf(false) }
+                val row = "archive:" + bot.id
+                Spacer(Modifier.height(16.dp))
+                SettingsGroup {
+                    TextButton(onClick = { archiving = true }, enabled = row !in model.host.busy && model.instructions?.changed != true,
+                        modifier = Modifier.fillMaxWidth().testTag("archive-bot")) { Text(phoneText("Archive"), color = c.text) }
+                    model.host.notes[row]?.let { Text(phoneText(it), color = c.secondary, modifier = Modifier.padding(16.dp)) }
+                }
+                if (archiving) AlertDialog(onDismissRequest = { archiving = false }, containerColor = c.card,
+                    title = { Text(phoneText("Archive {0}?", bot.name)) },
+                    text = { Text(phoneText("Bring it back with its conversation, memory and routines in Settings.")) },
+                    confirmButton = { TextButton(onClick = {
+                        archiving = false
+                        scope.launch { if (model.host.archive(bot)) onBack() }
+                    }) { Text(phoneText("Archive"), color = c.text) } },
+                    dismissButton = { TextButton(onClick = { archiving = false }) { Text(phoneText("Cancel"), color = c.text) } })
+            }
             if (page == "keys" && model.hostHere && bot == null) KeysTabMore(model, openPage)
             if (page == "") {
                 // Pairing

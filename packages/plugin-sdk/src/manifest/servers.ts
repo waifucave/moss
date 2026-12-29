@@ -155,7 +155,7 @@ export function outsideProgramLabel(program: string): string {
 }
 
 /** The OK line saying a plugin's panel shows what its servers serve. */
-export const OUTSIDE_SERVERS_PANEL_LINE = "Its panel shows pages its own servers serve on this computer.";
+export const OUTSIDE_SERVERS_PANEL_LINE = "Its panel shows pages its own servers serve on this environment.";
 
 /** The OK card's lines for a plugin's servers, each a warning: what runs as the person outside the sandbox, and that its
  *  panel shows the pages its own servers serve on this computer. Nothing for a plugin with none. A server whose program
@@ -167,7 +167,7 @@ export function outsideServersOkLines(servers: readonly OutsideServer[], downloa
     return d === undefined || downloadHere === undefined || downloadHere(d.name);
   });
   if (here.length === 0) return [];
-  const lines = here.map((s) => `Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running as a server on this computer: ${outsideProgramLabel(s.program)} (its server "${s.name}"). It has your own access: your files, your network and your sign-ins.`);
+  const lines = here.map((s) => `Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running as a server on this environment: ${outsideProgramLabel(s.program)} (its server "${s.name}"). It has your own access: your files, your network and your sign-ins.`);
   lines.push(OUTSIDE_SERVERS_PANEL_LINE);
   return lines;
 }

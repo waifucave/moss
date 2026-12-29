@@ -23,7 +23,7 @@ export function pluginsInstallApi(door: () => ComponentInstallDoor | undefined):
       // server is granted as the user's (any host), so a plugin never brings one.
       if (parsed.data.from !== "index" && parsed.data.from !== "npm") throw new ContractError("refused", PLUGINS_INSTALL_SOURCES);
       const install = door();
-      if (install === undefined) throw new ContractError("refused", "plugins.install isn't open yet on this computer: its plugins are still starting");
+      if (install === undefined) throw new ContractError("refused", "plugins.install isn't open yet on this environment: its plugins are still starting");
       const r = await install(ctx.pluginId, parsed.data);
       return { id: r.id, state: r.state, ...(r.card !== undefined ? { card: r.card } : {}) };
     },

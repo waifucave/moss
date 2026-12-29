@@ -61,8 +61,8 @@ export interface Link {
 export interface LinkTransport {
   /** This device's id. */
   readonly self: string;
-  /** The link to `peer`, dialling it if needed. */
-  connect(peer: string, opts?: { signal?: AbortSignal }): Promise<Link>;
+  /** The link to `peer`. A delivery needs a fresh dial when disconnected, even after a recent failure. */
+  connect(peer: string, opts?: { signal?: AbortSignal; fresh?: boolean }): Promise<Link>;
   /** Serves a method for every peer. A second handler for a method replaces the first. */
   handle(method: string, fn: (params: unknown, from: string) => unknown | Promise<unknown>): Unsubscribe;
   onNotify(method: string, fn: (params: unknown, from: string) => void): Unsubscribe;

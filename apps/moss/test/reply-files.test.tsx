@@ -43,6 +43,24 @@ const drawn = async (files: Attachment[], bridge: Record<string, unknown> = {}) 
   return { r, row: () => all(".basic-photos__track > button"), words: () => all(".basic-photos__words"), alone: () => all(".reply-files__row > button") };
 };
 
+test("a remote picture offers a download on its own and in a row", async () => {
+  for (const files of [[picture(1)], [picture(1), picture(2)]]) {
+    const opened: number[] = [];
+    const { r } = await drawn(files, {
+      openReplyFile: async (_b: string, _s: number, n: number, action: string) => {
+        if (action === "open") opened.push(n);
+        return { ok: true, exists: true, ...(n === 1 && action === "stat" ? { on: "Studio" } : {}) };
+      },
+    });
+    const signs = r.container.querySelectorAll(".reply-files__download");
+    expect(signs).toHaveLength(1);
+    await act(async () => { fireEvent.click(signs[0]!); });
+    expect(opened).toEqual([1]);
+    expect(r.container.querySelector(".reply-files__download")).toBeNull();
+    r.unmount();
+  }
+});
+
 test("one picture stands as it did; two or more are a row, each with its place in it, and none has an empty line for words", async () => {
   for (const many of [1, 2, 5, 11]) {
     const { r, row, words, alone } = await drawn(Array.from({ length: many }, (_, i) => picture(i + 1)));

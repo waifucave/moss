@@ -34,6 +34,10 @@ const full: SettingsSources = {
       case "device.relay.get": return { mode: "n0" };
       case "screen.permissions": return { available: true, screenRecording: true, accessibility: true };
       case "sandbox.state": return { supported: true, kind: "ready", say: "Set up" };
+      case "models.list": return { models: [
+        { id: "anthropic/claude-x", signedIn: true, efforts: ["low", "high"] },
+        { id: "anthropic/claude-x-fast", signedIn: true, efforts: ["low"], variantOf: { model: "anthropic/claude-x", label: "fast" } },
+      ] };
       case "ui.settings": return { picks: [], lists: [] };
       case "plugin.settings.get": {
         const { id } = params as { id: string };
@@ -84,6 +88,8 @@ describe("everything the settings list holds can be changed from a chat", () => 
 describe("a place in Settings for everything MOSS can change", () => {
   test("every setting the list gives is on a page of each app, or left out for a reason", async () => {
     const ids = await listed();
+    expect(ids).toContain("bot:pip.speed");
+    expect(ids).toContain("bot:pip.effort");
     expect(ids.filter((id) => placeOf(id, "moss") === undefined || placeOf(id, "code") === undefined)).toEqual([]);
   });
 
