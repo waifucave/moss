@@ -213,7 +213,7 @@ A dot when something waits or is new, never a number. It stands at the bell's up
 | What | How |
 |---|---|
 | The file | runs to the window's foot, no blur and no cut edge; its end scrolls 84 clear of the foot; a picture stands whole in the middle |
-| Open, Show in folder | two glass circles of 36 with signs of 20, 8 apart, 14 from the page's upper right corner; their names under the pointer |
+| Open, Show in folder | two glass circles of 36 with signs of 20, 8 apart, 14 from the page's upper right corner; their names under the pointer. A page (HTML) has a third before them, Source: pressed, it is a step darker and the page's source stands in its place; pressed again, the page |
 | The message box | the chat's own, at the foot at the left: 344 wide, 40 high, 16 from both edges, nearly solid (90 % of the bubble's grey) so it reads over white paper; it writes to the bot the file is from, and that bot is the one marked in the list |
 | What is written there | takes the file along with the first message; the words and the bot's answer stand over the box in a panel as wide (corner 21 continuous, at most 360 high, it scrolls); a press on the file puts the panel away; the chat has it all |
 

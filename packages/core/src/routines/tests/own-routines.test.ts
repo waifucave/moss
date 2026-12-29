@@ -136,6 +136,7 @@ describe("what comes of a run", () => {
     expect(w.reports()[0]!.text).toBe("It comes tomorrow.");
     expect(w.reports()[0]!.lately).toContain("it ran 4 times and 1 brought something");
     expect(w.reports()[0]!.lately).toContain('"Price" (every 30d)');
+    expect(w.reports()[0]!.lately).toContain("Remove with DeleteRoutine what you made yourself");
     expect(w.engine.get(id)!.lately).toEqual({ runs: 4, brought: 1 });
     await w.b.shutdown();
   });

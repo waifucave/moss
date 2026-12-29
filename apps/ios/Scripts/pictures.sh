@@ -853,11 +853,12 @@ for AP in light dark; do
   shoot $AP code $CODE notices-row -screen sessions -scenario notices
   shoot $AP code $CODE notices -screen notices -scenario notices
   # MOSS Code's tab bar (the system's own: at most four session tabs and the search tab): four sessions; the list with it; a
-  # session not on the bar (shown in the search tab); the icon picker; and Edit bar with a search over sixty more sessions.
+  # session not on the bar (shown in the search tab); the open tabs with their agents; and the shard editor.
   shoot $AP code $CODE bar-four -screen session -open c2 -scenario tabBar
   shoot $AP code $CODE bar-home -screen sessions -scenario tabBar
   shoot $AP code $CODE bar-seven-scrolled -screen session -open m2 -scenario tabBarMany
   shoot $AP code $CODE bar-icons -screen barIcons -open c2 -scenario tabBar
+  shoot $AP code $CODE bar-icons-largest -screen barIcons -open c2 -scenario tabBar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE bar-edit -screen barEdit -scenario tabBarMany
   # The system's glass selection and the sessions sidebar: the selection on each of the tabs in turn; a session not on the bar
   # (in the search tab); the app opened plainly (on the latest session); the sidebar slid out over a session; no session at

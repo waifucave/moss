@@ -8,7 +8,7 @@
 //   `taskkill /T` tree, for anything that escaped), and the job is closed when the process exits. Bun can't start a
 //   process suspended, so the job is assigned right after the spawn; `AgentJob.assign` also takes the processes it
 //   started in that moment, and one that escaped anyway fails the bridge's check (K-M2 review 10). A `.cmd` (an npm
-//   bin) runs through `cmd.exe` (`spawnPlan`), since `node:child_process` won't start one without a shell. The job is also
+//   bin) runs through `cmd.exe` (`programPlan`), since `node:child_process` won't start one without a shell. The job is also
 //   the bridge's caller check there (`contains`), since a Windows process tree proves nothing.
 // * Its environment comes from an allow-list (edit 4): a small base set every program needs, plus the names the
 //   backend's quirks allow and set. Nothing named `MOSS_*` from the daemon's own environment passes. The bridge
@@ -20,6 +20,7 @@
 //   S5 measured exited on SIGTERM.
 import { spawn, type ChildProcess } from "node:child_process";
 import { noteSpawned } from "../../auth/moss-caller";
+import { programPlan } from "../program-path";
 import { spawnPlan } from "./spawn-plan";
 import { descendantsOf, readProcessTable, type ProcessTableReader } from "./table";
 
@@ -95,7 +96,7 @@ export { spawnPlan };
 
 export function launchContained(spec: LaunchSpec, opts: { table?: ProcessTableReader; job?: AgentJobLike } = {}): LaunchedAgent {
   const posix = process.platform !== "win32";
-  const plan = spawnPlan(spec.command, spec.args);
+  const plan = programPlan(spec.command, spec.args, spec.env);
   const child = spawn(plan.file, plan.args, {
     windowsVerbatimArguments: plan.verbatim,
     cwd: spec.cwd,

@@ -27,15 +27,26 @@ export class InstallAttempts {
   #read(): Attempt | undefined {
     try {
       const a = JSON.parse(readFileSync(this.#path, "utf8")) as Partial<Attempt> | null;
-      return typeof a?.from === "string" && typeof a.to === "string" && Number.isSafeInteger(a.tries) && typeof a.at === "number" ? a as Attempt : undefined;
+      return typeof a?.from === "string" && typeof a.to === "string" && Number.isSafeInteger(a.tries) && a.tries! >= 1 && typeof a.at === "number" ? a as Attempt : undefined;
     } catch {
       return undefined;
     }
   }
 
-  /** An install of `version` starts now. Never throws. */
-  began(version: string): void {
-    this.#write({ from: this.current, to: version, tries: this.failed(version) + 1, at: this.now() });
+  /** What was noted before the last `began`, for `withdrawn`. */
+  #before: Attempt | undefined;
+
+  /** An install of `version` starts now. False when it couldn't be noted (a disk too full for one line): the next start wouldn't know of it, so the
+   *  app doesn't install by itself then. Never throws. */
+  began(version: string): boolean {
+    this.#before = this.#read();
+    return this.#write({ from: this.current, to: version, tries: this.failed(version) + 1, at: this.now() });
+  }
+
+  /** The one that just began was called off before anything stopped for it: as if it hadn't been. */
+  withdrawn(): void {
+    if (this.#before !== undefined) { this.#write(this.#before); return; }
+    try { rmSync(this.#path, { force: true }); } catch { /* it counts as a try then */ }
   }
 
   /** The one that just began never came to its install. */
@@ -49,14 +60,17 @@ export class InstallAttempts {
     return this.failed(version) > 0 && this.#read()?.notBegun !== true;
   }
 
-  #write(attempt: Attempt): void {
+  #write(attempt: Attempt): boolean {
     const text = `${JSON.stringify(attempt)}\n`;
     try {
       mkdirSync(this.home, { recursive: true });
       writeFileSync(`${this.#path}.tmp`, text, { mode: 0o600 });
       renameSync(`${this.#path}.tmp`, this.#path);
+      return true;
     } catch (err) {
+      try { rmSync(`${this.#path}.tmp`, { force: true }); } catch { /* nothing was written */ }
       this.log(`updater: the attempt wasn't noted: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
     }
   }
 

@@ -449,7 +449,6 @@
 "Change applied." = "Change applied.";
 "Change files?" = "Change files?";
 "Change folder" = "Change folder";
-"Change icon" = "Change icon";
 "Change image" = "Change image";
 "Change where Claude runs." = "Change where Claude runs.";
 "Change working folder" = "Change working folder";
@@ -508,7 +507,6 @@
 "Choose a part of the page, or drag over an area. It goes into your message." = "Choose a part of the page, or drag over an area. It goes into your message.";
 "Choose a recent folder or enter a path relative to your home folder." = "Choose a recent folder or enter a path relative to your home folder.";
 "Choose a session" = "Choose a session";
-"Choose an icon" = "Choose an icon";
 "Choose another" = "Choose another";
 "Choose another bot" = "Choose another bot";
 "Choose another session" = "Choose another session";
@@ -631,6 +629,8 @@
 "Continue only if you opened the code in your own environment." = "Continue only if you opened the code in your own environment.";
 "Continue without asking" = "Continue without asking";
 "Control" = "Control";
+"Control is allowed on that Mac now." = "Control is allowed on that Mac now.";
+"Control isn't allowed on that Mac yet. In MOSS's Settings there, under Devices, press Allow… beside Screen viewing. Viewing works." = "Control isn't allowed on that Mac yet. In MOSS's Settings there, under Devices, press Allow… beside Screen viewing. Viewing works.";
 "Controls when MOSS asks for your approval before running commands." = "Controls when MOSS asks for your approval before running commands.";
 "Conversation" = "Conversation";
 "Conversation header" = "Conversation header";
@@ -641,6 +641,7 @@
 "Copied." = "Copied.";
 "Copy" = "Copy";
 "Copy ID" = "Copy ID";
+"Copy and paste work only inside that environment." = "Copy and paste work only inside that environment.";
 "Copy answer" = "Copy answer";
 "Copy branch" = "Copy branch";
 "Copy code" = "Copy code";
@@ -669,7 +670,6 @@
 "Couldn’t answer. Try again." = "Couldn’t answer. Try again.";
 "Couldn’t archive this session" = "Couldn’t archive this session";
 "Couldn’t change mode." = "Couldn’t change mode.";
-"Couldn’t change the icon" = "Couldn’t change the icon";
 "Couldn’t change the icon." = "Couldn’t change the icon.";
 "Couldn’t change this" = "Couldn’t change this";
 "Couldn’t change this session’s project." = "Couldn’t change this session’s project.";
@@ -755,7 +755,6 @@
 "Couldn’t save the file." = "Couldn’t save the file.";
 "Couldn’t save the section order." = "Couldn’t save the section order.";
 "Couldn’t save the shard. Try again." = "Couldn’t save the shard. Try again.";
-"Couldn’t save this icon." = "Couldn’t save this icon.";
 "Couldn’t save. Check the environment, folder, agent and schedule." = "Couldn’t save. Check the environment, folder, agent and schedule.";
 "Couldn’t save. Your previous look is back." = "Couldn’t save. Your previous look is back.";
 "Couldn’t send input to the simulator." = "Couldn’t send input to the simulator.";
@@ -1039,6 +1038,7 @@
 "File: %lld, %lld" = "File: %1$lld, %2$lld";
 "Files" = "Files";
 "Files and pictures" = "Files and pictures";
+"Files aren't copied between the two screens." = "Files aren't copied between the two screens.";
 "Files can't be added here." = "Files can't be added here.";
 "Files in your working folders will stay." = "Files in your working folders will stay.";
 "Fill in {0} first: the steps on {1}'s page say where it comes from." = "Fill in {0} first: the steps on {1}'s page say where it comes from.";
@@ -1323,6 +1323,7 @@
 "It reached its spending limit and stopped. Send a message to go on." = "It reached its spending limit and stopped. Send a message to go on.";
 "It stopped after too many steps. Send a message to go on." = "It stopped after too many steps. Send a message to go on.";
 "It waits for a connection that isn't paid by the amount." = "It waits for a connection that isn't paid by the amount.";
+"It was allowed there." = "It was allowed there.";
 "It wasn't deleted. Try again." = "It wasn't deleted. Try again.";
 "It wasn't removed. Try again." = "It wasn't removed. Try again.";
 "It wasn't saved. Try again." = "It wasn't saved. Try again.";
@@ -1815,6 +1816,8 @@
 "Not available in this build yet" = "Not available in this build yet";
 "Not configured" = "Not configured";
 "Not connected" = "Not connected";
+"Not copied: that is more than 256 KB, the most through a relay." = "Not copied: that is more than 256 KB, the most through a relay.";
+"Not copied: that is more than 8 MB." = "Not copied: that is more than 8 MB.";
 "Not delivered" = "Not delivered";
 "Not moved." = "Not moved.";
 "Not now" = "Not now";
@@ -2137,6 +2140,7 @@
 "Picture: %lld, from %@" = "Picture: %1$lld, from %2$@";
 "Picture: %lld, from %lld" = "Picture: %1$lld, from %2$lld";
 "Pictures" = "Pictures";
+"Pictures aren't copied while the connection goes through a relay." = "Pictures aren't copied while the connection goes through a relay.";
 "Pictures only: this phone can't play the video" = "Pictures only: this phone can't play the video";
 "Pieces" = "Pieces";
 "Pill" = "Pill";
@@ -2437,7 +2441,6 @@
 "Save changes" = "Save changes";
 "Save directly to your environment’s keychain. The value stays out of chat and the model never sees it." = "Save directly to your environment’s keychain. The value stays out of chat and the model never sees it.";
 "Save file?" = "Save file?";
-"Save icon" = "Save icon";
 "Save instructions" = "Save instructions";
 "Save it again" = "Save it again";
 "Save label" = "Save label";
@@ -2539,7 +2542,6 @@
 "Session actions" = "Session actions";
 "Session controls" = "Session controls";
 "Session files" = "Session files";
-"Session icon" = "Session icon";
 "Session is {0}" = "Session is {0}";
 "Session is %@" = "Session is %1$@";
 "Session is %lld" = "Session is %1$lld";
@@ -2931,7 +2933,6 @@
 "The four words: {0}" = "The four words: {0}";
 "The four words: %@" = "The four words: %1$@";
 "The four words: %lld" = "The four words: %1$lld";
-"The icon wasn't changed." = "The icon wasn't changed.";
 "The key wasn't taken." = "The key wasn't taken.";
 "The last turn failed." = "The last turn failed.";
 "The library can't be read now" = "The library can't be read now";
@@ -3281,7 +3282,6 @@
 "Use the agent’s helpers" = "Use the agent’s helpers";
 "Use the bot’s sign-in" = "Use the bot’s sign-in";
 "Use the bot’s sign-in (bot)" = "Use the bot’s sign-in (bot)";
-"Use the default icon" = "Use the default icon";
 "Use the icon that comes with each update." = "Use the icon that comes with each update.";
 "Use the key saved for Google Vertex AI" = "Use the key saved for Google Vertex AI";
 "Use the plugin’s default" = "Use the plugin’s default";
@@ -3397,6 +3397,8 @@
 "What the bot does" = "What the bot does";
 "What the page says.txt" = "What the page says.txt";
 "What this session changed in its folder" = "What this session changed in its folder";
+"What you copied isn't here yet. If macOS asks about it on that screen, allow it." = "What you copied isn't here yet. If macOS asks about it on that screen, allow it.";
+"What you copied there couldn't be put on this environment's clipboard." = "What you copied there couldn't be put on this environment's clipboard.";
 "What you copied there couldn't be put on this phone's clipboard." = "What you copied there couldn't be put on this phone's clipboard.";
 "What your bots and agents make shows here" = "What your bots and agents make shows here";
 "What your bots and agents make, and what you send them, shows up here." = "What your bots and agents make, and what you send them, shows up here.";
@@ -3551,6 +3553,7 @@
 "change %lld%lld" = "change %1$lld%2$lld";
 "chat" = "chat";
 "chats and " = "chats and ";
+"control isn't offered on this desktop" = "control isn't offered on this desktop";
 "current commit" = "current commit";
 "day" = "day";
 "done" = "done";
@@ -3576,10 +3579,16 @@
 "in {0} minutes" = "in {0} minutes";
 "in %@ minutes" = "in %1$@ minutes";
 "in %lld minutes" = "in %1$lld minutes";
+"install libopenh264-6 for smooth video" = "install libopenh264-6 for smooth video";
+"install libopenh264-7 for smooth video" = "install libopenh264-7 for smooth video";
+"install libopenh264-8 for smooth video" = "install libopenh264-8 for smooth video";
+"install openh264 for smooth video" = "install openh264 for smooth video";
+"install your system's openh264 package for smooth video" = "install your system's openh264 package for smooth video";
 "just now" = "just now";
 "macOS asks on {0}. Connect it there: MOSS, Settings, Plugins." = "macOS asks on {0}. Connect it there: MOSS, Settings, Plugins.";
 "macOS asks on %@. Connect it there: MOSS, Settings, Plugins." = "macOS asks on %1$@. Connect it there: MOSS, Settings, Plugins.";
 "macOS asks on %lld. Connect it there: MOSS, Settings, Plugins." = "macOS asks on %1$lld. Connect it there: MOSS, Settings, Plugins.";
+"macOS doesn't let MOSS Screen read the clipboard there. System Settings there, Privacy & Security, allows it." = "macOS doesn't let MOSS Screen read the clipboard there. System Settings there, Privacy & Security, allows it.";
 "model" = "model";
 "n0's public relays" = "n0's public relays";
 "needs-you" = "needs-you";
@@ -3612,9 +3621,15 @@
 "start %lld%lld" = "start %1$lld%2$lld";
 "starting" = "starting";
 "teal" = "teal";
+"that window runs as an administrator, or it is a Windows security screen, so it can't be controlled from here" = "that window runs as an administrator, or it is a Windows security screen, so it can't be controlled from here";
+"the H.264 video encoder could not start, so the screen is sent as still pictures" = "the H.264 video encoder could not start, so the screen is sent as still pictures";
 "the bot" = "the bot";
+"the display changed size and the video encoder could not follow it, so the screen is sent as still pictures" = "the display changed size and the video encoder could not follow it, so the screen is sent as still pictures";
 "the new name" = "the new name";
+"the view is back" = "the view is back";
+"this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video" = "this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video";
 "this environment" = "this environment";
+"this environment is locked or showing a Windows security prompt; the view comes back when it closes" = "this environment is locked or showing a Windows security prompt; the view comes back when it closes";
 "ticked" = "ticked";
 "to queue" = "to queue";
 "unknown" = "unknown";
@@ -3624,6 +3639,7 @@
 "use %lld%@, whatever it is given" = "use %1$lld%2$@, whatever it is given";
 "use %lld%lld, whatever it is given" = "use %1$lld%2$lld, whatever it is given";
 "waiting" = "waiting";
+"waiting for someone at the environment to allow it" = "waiting for someone at the environment to allow it";
 "was stopped" = "was stopped";
 "what it should do" = "what it should do";
 "y · {0} to {1}" = "y · {0} to {1}";

@@ -71,6 +71,8 @@ interface EngineClient {
     suspend fun memory(bot: String): List<com.waifucave.moss.phone.model.BotMemoryFile> = emptyList()
     suspend fun memoryText(bot: String, path: String): String = ""
     suspend fun botActivity(): List<BotActivity> = emptyList()
+    /** Activity already received before the session tabs subscribed. */
+    fun sessionActivity(): List<BotActivity> = emptyList()
     suspend fun bots(): List<Bot>
     suspend fun botSummaries(): List<BotSummary>
     /** `bot.conversation`: a page of the bot's one conversation, newest last. */

@@ -1108,7 +1108,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.deviceLine ? { deviceLine: a.deviceLine } : {}),
             ...(a.pageContext ? { pageContext: a.pageContext } : {}),
             ...(a.tellPerson ? { tellPerson: a.tellPerson } : {}),
-            ...(a.sessionCalls ? { sessionCalls: a.sessionCalls } : {}),
+            ...(a.sessionCalls ? { sessionCalls: a.sessionCalls } : {}), sessionCopy: (id) => there?.copy(id),
             ...(a.sessionStart ? { sessionStart: a.sessionStart } : {}),
             ...(a.proposals ? { proposals: a.proposals } : {}),
             workspace: () => workspace,
@@ -1147,8 +1147,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         tree: node.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: runner.self, personReads, out: outOf, kept: () => keptFiles,
       };
       function replyCallerOf(sessionId: string, kind: SessionMeta["kind"], bot: string | undefined) { return { kind: "session" as const, sessionId, sessionKind: kind, ...(bot === undefined ? {} : { bot }) }; }
-      // Windows: whether the sandbox is set up is looked at off the event loop here; the bot side made next asks for it at once.
-      await bashSpawner?.look?.().catch(() => undefined);
+      // Windows: whether the sandbox is set up is looked at off the event loop here; the bot side made next asks for it at once. Linux: bubblewrap is
+      // asked ahead for the first command, which waits for the answer itself; the start doesn't (a bubblewrap that hangs takes its whole limit).
+      const looked = bashSpawner?.look?.().catch(() => undefined);
+      if (hostOs() !== "linux") await looked;
       const s = blocking("parts: the bot side made", () => createBotSide({
         home: input.mossHome, computer: runner.self, clock: input.clock, registry: b.registry, main: runner,
         ...(node === undefined ? {} : { environments: namesOf(node) }),
@@ -1324,7 +1326,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const otherComputers = () => (links?.registry.list() ?? []).flatMap((d) => (d.revokedAt === undefined && d.runsCore && d.id !== links?.key.id && d.computer !== undefined && d.computer.toLowerCase() !== runner.self.toLowerCase() ? [d.computer] : []));
         const elsewhere = there = new KeptThere({
           botOn: (bot) => s.bots.computerFor(bot),
-          host: s.host, log, others: otherComputers, up: isUp, out: (computer) => links != null && outOfDevices(links.registry, computer), send: (computer, id, input, message, person) => s.bots.sendUserToSession(computer, id, input, message, person), settled: async (id) => moves?.settled(id), opened: (id) => moves?.opened(id),
+          host: s.host, log, others: otherComputers, up: isUp, out: (computer) => links != null && outOfDevices(links.registry, computer), seenAt: (computer) => links?.registry.list().find((d) => d.computer?.toLowerCase() === computer.toLowerCase())?.lastSeenAt, send: (computer, id, input, message, person) => s.bots.sendUserToSession(computer, id, input, message, person), settled: async (id) => moves?.settled(id), opened: (id) => moves?.opened(id),
           fetch: async (computer, id) => { const device = links === null || links === undefined ? undefined : deviceOfComputer(links.registry, computer); if (device !== undefined) await records?.fetch(device, id); },
           ask: async (computer, call, params) => {
             if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment.");

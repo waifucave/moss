@@ -43,6 +43,8 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     /// The bot has the screen again that this phone took over (`ScreenWatching.takeFrom`), and goes on.
     func giveBackScreen(bot: String, on: String?) async throws
     func botMoods() async -> [String: String]
+    /// Activity already received before the session tabs subscribed.
+    func sessionActivity() async -> [PhoneActivity]
     /// `bot.list` joined with `bot.summaries`.
     func bots() async throws -> [Bot]
     func botSummaries() async throws -> [BotSummary]
@@ -333,6 +335,7 @@ public extension EngineClient {
     func act(session: String, _ act: BoxAct) async throws -> String? { throw MessageBoxNotOffered() }
     func memberActivity(session: String) async throws -> String? { nil }
     func botMoods() async -> [String: String] { [:] }
+    func sessionActivity() async -> [PhoneActivity] { [] }
     func botOrder() async throws -> BotOrder? { nil }
     func setBotOrder(_ order: BotOrder) async throws -> BotOrder? { nil }
     func sessionConnections() async throws -> [SessionConnection] { [] }

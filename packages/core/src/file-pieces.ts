@@ -6,6 +6,7 @@
 // and Node's calls, awaited or not, are all the same there, and a synchronous one holds the engine's main thread for that long.
 // `copyFile` has no such wait.
 import { closeSync, openSync, writeFileSync, writeSync } from "node:fs";
+import { open, writeFile } from "node:fs/promises";
 
 /** The most one call reads or writes. */
 export const FILE_PIECE = 8 * 1024 * 1024;
@@ -22,5 +23,20 @@ export function writeFileInPiecesSync(path: string, data: Uint8Array | string, o
     }
   } finally {
     closeSync(fd);
+  }
+}
+
+/** `writeFile` (`node:fs/promises`) for contents that may be large. */
+export async function writeFileInPieces(path: string, data: Uint8Array, o: { mode?: number; flag?: string } = {}): Promise<void> {
+  if (data.byteLength <= FILE_PIECE) return writeFile(path, data, o);
+  const file = await open(path, o.flag ?? "w", o.mode);
+  try {
+    for (let at = 0; at < data.byteLength;) {
+      const { bytesWritten } = await file.write(data, at, Math.min(FILE_PIECE, data.byteLength - at), at);
+      if (bytesWritten === 0) throw new Error(`nothing more was written after ${at} of ${data.byteLength} bytes`);
+      at += bytesWritten;
+    }
+  } finally {
+    await file.close();
   }
 }

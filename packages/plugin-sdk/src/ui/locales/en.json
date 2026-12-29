@@ -184,7 +184,7 @@
     "moss.kit.setup.reach": "Can’t reach {name}",
     "moss.kit.setup.here": "this environment",
     "moss.kit.setup.starting": "Still starting",
-    "moss.kit.setup.failed": "{product} hasn’t started. Quit it and open it again.",
+    "moss.kit.setup.failed": "{product} hasn’t started. Quit it and open it again. If it still doesn’t start, install the newest release from moss.waifucave.com; your data stays.",
     "moss.kit.setup.waiting": "This is taking a little longer.",
     "moss.kit.setup.retry": "Try again",
     "moss.kit.setup.change": "Switch environment",

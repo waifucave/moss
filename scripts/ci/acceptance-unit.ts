@@ -24,6 +24,7 @@ const NOT_ON_WINDOWS_NOTICE = "isn't available on Windows yet";
 import { expandUnitIds, units, type UnitId } from "../acceptance/shards";
 import { ROWS_JOURNAL, RUN_ROOT_FILE, describeEnd, installExitLine, noteWritten, waitForRun, writeSyncAll, type RunEnd } from "../acceptance/exit-line";
 import { pingSilences, silenceReport } from "../acceptance/ping-silences";
+import { personName } from "../acceptance/person";
 
 export interface Verdict {
   ok: boolean;
@@ -426,7 +427,7 @@ function keepRunFolderLogs(logsOut: string): number {
     if (!existsSync(file)) return 0;
     const root = readFileSync(file, "utf8").trim();
     if (root === "") return 0;
-    return copyMissing(join(root, "logs"), logsOut) + copyMissing(join(root, "user", ".moss", "logs"), logsOut);
+    return copyMissing(join(root, "logs"), logsOut) + copyMissing(join(root, personName(), ".moss", "logs"), logsOut);
   } catch { return 0; /* a folder a live engine still holds: the verdict never depends on the copy */ }
 }
 /** What the run wrote down each time an app stopped answering (stall-watch.ts: the machine's memory and load, the app's processes, names

@@ -8,6 +8,9 @@ if ($Set) {
   Write-Output "windows $([Environment]::OSVersion.Version), transparency $($p.EnableTransparency)"
 }
 if ($Shot) {
+  # In the screen's own pixels, whatever its scale (screen-scale.ps1).
+  Add-Type -Namespace W -Name D -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
+  [W.D]::SetProcessDPIAware() | Out-Null
   Add-Type -AssemblyName System.Windows.Forms, System.Drawing
   $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height

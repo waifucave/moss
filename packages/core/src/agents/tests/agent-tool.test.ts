@@ -413,6 +413,7 @@ describe("the bot keeps control", () => {
     expect(w.manager.sessionHooks().agents.list().map((v) => [v.id, v.kind])).toEqual([[id, "agent"]]);
     expect((await agent!.run({ prompt: "x" })).isError).toBe(true);
     expect(await taskStop!.run({ id })).toEqual({ text: `Stopped ${id}.`, isError: false });
+    expect(await taskStop!.run({ id })).toEqual({ text: `${id} had already ended, so there was nothing to stop.`, isError: false });
     expect((await taskStop!.run({ id: "agent_nope" })).isError).toBe(true);
   });
 

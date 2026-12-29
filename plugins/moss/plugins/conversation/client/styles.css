@@ -818,8 +818,14 @@
   background: none;
 }
 
+/* No word of a cell is broken: what then needs more than the column scrolls (`.cl-conv-md__table`). A path or an address may break anywhere. */
 .cl-conv-md table {
   border-collapse: collapse;
+  overflow-wrap: break-word;
+}
+
+.cl-conv-md table :is(code, a) {
+  overflow-wrap: anywhere;
 }
 
 .cl-conv-md th,

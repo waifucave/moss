@@ -17,9 +17,9 @@ const SEATBELT = "/usr/bin/sandbox-exec";
  *  a bubblewrap installed since, or the AppArmor advice followed, is found without restarting MOSS (a failed check stands for 30 s). */
 const bwrapCheck = new BwrapCheck();
 
-/** Whether the embedded runtime's sandbox can run here. */
-export function inProcessSandboxReady(): boolean {
-  if (process.platform === "linux") return bwrapCheck.state().ok;
+/** Whether the embedded runtime's sandbox can run here. On Linux the check runs beside the engine's event loop, and whoever asks waits for it. */
+export async function inProcessSandboxReady(): Promise<boolean> {
+  if (process.platform === "linux") return (await bwrapCheck.look()).ok;
   return process.platform === "darwin" && existsSync(SEATBELT);
 }
 

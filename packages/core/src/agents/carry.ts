@@ -14,6 +14,7 @@
 // * Where the other computer has a clone of the same repository, the copy is a worktree of that clone (`placeWorktree`).
 import { randomBytes } from "node:crypto";
 import { copyFile, link, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { writeFileInPieces } from "../file-pieces";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
@@ -76,7 +77,7 @@ async function takeLineEnds(top: string, had: "every" | "text", signal?: AbortSi
     if (named === "" ? had !== "every" || (here.every && here.crlf) : here.crlf && !/eol=lf/.test(named)) continue;
     signal?.throwIfAborted();
     const at = join(top, path);
-    await writeFile(at, Buffer.from((await readFile(at)).toString("latin1").replaceAll("\r\n", "\n"), "latin1"));
+    await writeFileInPieces(at, Buffer.from((await readFile(at)).toString("latin1").replaceAll("\r\n", "\n"), "latin1"));
   }
 }
 
