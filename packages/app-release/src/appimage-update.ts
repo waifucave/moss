@@ -2,7 +2,7 @@ import { closeSync, copyFileSync, fsyncSync, mkdtempSync, openSync, renameSync, 
 import { dirname, isAbsolute, join } from "node:path";
 
 function flush(path: string): void {
-  const fd = openSync(path, "r");
+  const fd = openSync(path, process.platform === "win32" ? "r+" : "r");
   try { fsyncSync(fd); } finally { closeSync(fd); }
 }
 
