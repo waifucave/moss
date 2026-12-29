@@ -77,6 +77,39 @@ describe("the terminal entry", () => {
     header.remove();
   });
 
+  test("a terminal that can't be opened is said, the first or another one, and Try again opens it", async () => {
+    let n = 0, refuse = true;
+    const api = fakeApi({
+      sessions: { list: async () => [], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
+      terminal: {
+        open: async () => { if (refuse) throw new Error("Laptop can't be reached"); return { terminalId: `t${++n}` }; },
+        input: async () => undefined, join: async () => ({ data: "" }), onData: () => () => undefined, resize: async () => undefined, close: async () => undefined,
+      },
+    });
+    const header = document.createElement("div");
+    document.body.append(header);
+    render(<TestLayer runtime={runtimeWith({ api: () => api })}><TerminalEntry props={{ session: "code-1", header }} /></TestLayer>);
+    await act(() => settle());
+    // The sheet draws a hint only where it is marked as one of those it shows.
+    expect([screen.getByRole("status").textContent, screen.getByRole("status").dataset.about]).toEqual(["The terminal couldn’t open. Try again", "failed"]);
+    refuse = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await act(() => settle());
+    expect(screen.queryByRole("status")).toBeNull();
+    refuse = true;
+    fireEvent.click(header.querySelector('[aria-label="New terminal"]')!);
+    await act(() => settle());
+    expect([screen.getByRole("status").textContent, screen.getByRole("status").dataset.about]).toEqual(["The terminal couldn’t open. Try again", "failed"]);
+    // The one that runs stays in sight.
+    expect(screen.getByRole("log")).toBeTruthy();
+    refuse = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await act(() => settle());
+    expect([...header.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Laptop 1", "Laptop 2"]);
+    expect(screen.queryByRole("status")).toBeNull();
+    header.remove();
+  });
+
   test("as a host's tab (the side panel draws each terminal as a tab): one terminal, no strip of its own, and the host's handle ends its shell", async () => {
     const closed: string[] = [];
     let n = 0;

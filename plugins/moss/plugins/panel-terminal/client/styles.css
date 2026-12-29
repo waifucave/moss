@@ -146,6 +146,7 @@
 }
 
 .cl-term__hint[data-about="away"],
+.cl-term__hint[data-about="failed"],
 .cl-term__screen:focus ~ .cl-term__hint[data-about="console"],
 .cl-term__screen[data-keys]:focus ~ .cl-term__hint {
   display: block;
