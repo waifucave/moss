@@ -973,7 +973,7 @@ function pickedPreview(image: Electron.NativeImage): string | undefined {
   return (Math.max(width, height) <= PICKED_SIDE ? image : image.resize(width >= height ? { width: PICKED_SIDE } : { height: PICKED_SIDE })).toDataURL();
 }
 /** A pasted picture too large to send, made smaller: the long edge a model looks at it with. */
-function smallerPicture(bytes: Buffer): Buffer | undefined {
+function smallerPicture(bytes: Buffer, flat?: boolean): Buffer | undefined {
   const image = nativeImage.createFromBuffer(bytes);
   if (image.isEmpty()) return undefined;
   const { width, height } = image.getSize();
@@ -983,7 +983,7 @@ function smallerPicture(bytes: Buffer): Buffer | undefined {
     seeThrough: () => { const px = sized.toBitmap(); for (let i = 3; i < px.length; i += 4) if (px[i] !== 255) return true; return false; },
     png: () => sized.toPNG(),
     jpeg: () => sized.toJPEG(85),
-  });
+  }, flat);
 }
 const takeAll = async (paths: readonly string[]) => (await Promise.all(paths.map((path) => attachments.takeShown(path, smallPicture)))).filter((t) => t !== undefined);
 /** A file's tab is in front of the chat (the window says so): W closes it, not the window. */

@@ -40,7 +40,7 @@ describe("the store of picked attachments", () => {
     };
     expect(await readDrop([heavy(1), heavy(2)], () => "")).toHaveLength(2);
     read = 0;
-    expect(await readDrop([heavy(1), heavy(2), heavy(3)], () => "")).toMatchObject({ why: expect.stringMatching(/too large/) });
+    expect(await readDrop([heavy(1), heavy(2), heavy(3)], () => "")).toMatchObject({ why: "Try attaching fewer files at once." });
     expect(read).toBe(2);
   });
 
@@ -151,6 +151,10 @@ describe("the store of picked attachments", () => {
     const sent = fitPictures(pasted, 10, small);
     expect(sent?.files).toEqual([]);
     expect(sent?.images.map((i) => i.mediaType).sort()).toEqual(["image/jpeg", "image/png"]);
+    // Four see-through window shots that stay PNGs and don't shrink: as JPEGs they fit, and none is refused.
+    const shots = [1, 2, 3, 4].map((n) => ({ name: `window ${n}.png`, mediaType: "image/png" as const, data: Buffer.alloc(1.8 * 1024 * 1024, n).toString("base64") }));
+    const flattened = fitPictures(shots, 10, (bytes, flat) => (flat ? small() : Buffer.concat([PNG, bytes.subarray(8)])));
+    expect(flattened?.images.map((i) => i.mediaType).sort()).toEqual(["image/jpeg", "image/png", "image/png", "image/png"]);
     // The words travel in the same request: beside many of them, one more is made smaller.
     expect(fitPictures(sent!.images, 10, small, "x".repeat(STAGE_IMAGE_B64_MAX_LENGTH - 1024))?.images.map((i) => i.mediaType)).toEqual(["image/jpeg", "image/jpeg"]);
     // Nothing left to try: said, not sent.

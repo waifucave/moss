@@ -22,7 +22,8 @@ export async function readDrop(files: readonly File[], pathOf: (file: File) => s
       return { why: "MOSS couldn't read this paste. Try a PNG, JPEG or WebP picture." };
     }
     if (++pictures > USER_SEND_PICTURES_MAX) return { why: `Paste up to ${USER_SEND_PICTURES_MAX} pictures at a time.` };
-    if (file.size > PASTE_MAX_BYTES || (weight += file.size) > PASTE_ALL_MAX_BYTES) return { why: "This picture is too large to paste. Attach it as a file instead." };
+    if (file.size > PASTE_MAX_BYTES) return { why: "This picture is too large to paste. Attach it as a file instead." };
+    if ((weight += file.size) > PASTE_ALL_MAX_BYTES) return { why: "Try attaching fewer files at once." };
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (!bytes.length) return { why: UNREADABLE };

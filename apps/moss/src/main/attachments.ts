@@ -22,14 +22,14 @@ export const PICTURE_MAX_BYTES = STAGE_IMAGE_MAX_BYTES;
 /** `path` is where it was picked from; a pasted one has none. It stays in main. */
 export type PickedImage = { name: string; mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string; path?: string };
 export type PickedFile = { name: string; path: string };
-/** A smaller copy of a picture (`smallerCopy`), or undefined when none can be made. */
-export type Shrink = (bytes: Buffer) => Buffer | undefined;
+/** A smaller copy of a picture (`smallerCopy`), or undefined when none can be made. `flat`: as a JPEG whatever it shows through. */
+export type Shrink = (bytes: Buffer, flat?: boolean) => Buffer | undefined;
 
 /** A picture made smaller as Electron writes it, keeping what would be missed: one with see-through parts stays a PNG where that fits
  *  (a JPEG has none: they came out black), and a JPEG that says how it lies says so again (`nativeImage` reads and writes no such tag),
  *  by which the engine turns it upright. */
-export function smallerCopy(original: Buffer, made: { seeThrough: () => boolean; png: () => Buffer; jpeg: () => Buffer }): Buffer {
-  if (made.seeThrough()) {
+export function smallerCopy(original: Buffer, made: { seeThrough: () => boolean; png: () => Buffer; jpeg: () => Buffer }, flat = false): Buffer {
+  if (!flat && made.seeThrough()) {
     const png = made.png();
     if (png.length <= PICTURE_MAX_BYTES) return png;
   }
@@ -135,15 +135,17 @@ export class PickedAttachments {
 
 /** One message's pictures made to fit the one request they travel in, beside its words. While together they don't, the largest goes another way: one
  *  with a file of its own as that file (the bot opens it, whole), a pasted one smaller. `room`: how many more files the message
- *  takes. Undefined when they can't be made to fit. */
+ *  takes. Undefined when they can't be made to fit. A see-through one kept as a PNG that still doesn't fit goes as a JPEG after all. */
 export function fitPictures(images: readonly PickedImage[], room: number, shrink: Shrink, words = ""): { images: PickedImage[]; files: PickedFile[] } | undefined {
   const kept = [...images], files: PickedFile[] = [], made = new Set<PickedImage>();
   while (kept.length > 0 && kept.reduce((n, i) => n + i.data.length, Buffer.byteLength(words)) > STAGE_IMAGE_B64_MAX_LENGTH) {
     let at = -1;
-    kept.forEach((image, i) => {
-      const can = image.path !== undefined ? files.length < room : !made.has(image);
-      if (can && (at < 0 || image.data.length > kept[at]!.data.length)) at = i;
+    const largest = (can: (image: PickedImage) => boolean): void => kept.forEach((image, i) => {
+      if (can(image) && (at < 0 || image.data.length > kept[at]!.data.length)) at = i;
     });
+    largest((image) => (image.path !== undefined ? files.length < room : !made.has(image)));
+    const flat = at < 0;
+    if (flat) largest((image) => made.has(image) && image.mediaType === "image/png");
     const big = kept[at];
     if (big === undefined) return undefined;
     if (big.path !== undefined) {
@@ -151,7 +153,7 @@ export function fitPictures(images: readonly PickedImage[], room: number, shrink
       files.push({ name: big.name, path: big.path });
       continue;
     }
-    const smaller = shrink(Buffer.from(big.data, "base64"));
+    const smaller = shrink(Buffer.from(big.data, "base64"), flat);
     if (smaller === undefined) return undefined;
     const next: PickedImage = { name: big.name, mediaType: rasterType(smaller) ?? "image/jpeg", data: smaller.toString("base64") };
     made.add(next);
