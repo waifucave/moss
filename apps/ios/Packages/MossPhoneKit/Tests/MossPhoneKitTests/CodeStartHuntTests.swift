@@ -49,5 +49,18 @@ final class CodeStartHuntTests: XCTestCase {
         XCTAssertEqual(UnsavedInstructions.open(place, file: "Theirs.").draft, "Theirs.")
         XCTAssertFalse(UnsavedInstructions.open(place, file: "Theirs.").changed)
     }
+
+    func testTheListJustReadSaysWhereTheCreatedSessionIs() async {
+        let client = FakeEngineClient(), sessions = SessionsListModel(client: client)
+        await sessions.load()
+        let m = NewSessionModel(client: client, computer: "Studio")
+        m.pendingID = "nowhere"
+        XCTAssertNil(m.listed("nowhere", in: sessions, asked: true))
+        XCTAssertEqual(m.errorText, "That session isn't there any more.")
+        XCTAssertNil(m.pendingID)
+        let there = sessions.sessions[0]
+        XCTAssertEqual(m.listed(there.id, in: sessions, asked: false)?.id, there.id)
+        XCTAssertNil(m.errorText)
+    }
 }
 

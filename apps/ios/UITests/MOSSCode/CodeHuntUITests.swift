@@ -80,15 +80,93 @@ final class CodeHuntUITests: XCTestCase {
         XCTAssertTrue(entry.wait(for: \.isHittable, toEqual: true, timeout: 20), name)
         entry.tap()
     }
-    private func more(_ entry: String) {
+    /// A place or an action by the list's search, where its row is on the screen at once.
+    private func search(_ words: String) {
         press("sessions-more")
-        press("More")
-        press(entry)
+        let open = app.buttons.matching(identifier: "sessions-search").firstMatch
+        XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 60))
+        open.tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 20))
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        field.typeText(words)
+    }
+    /// From the sheet's bar to the foot of the screen: a swipe within the bar is too short to move a sheet.
+    private func swipeAway(_ bar: String) {
+        app.navigationBars[bar].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+    }
+    private func type(_ words: String, in field: XCUIElement) {
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        field.typeText(words)
+    }
+
+    func testASideQuestionWaitsAfterItsSheetIsClosed() {
+        launch(["-screen", "session", "-open", "c1", "-scenario", "sideChats"])
+        func openSideChats() {
+            press("session-more")
+            press("Side chats")
+        }
+        let field = app.descendants(matching: .any)["side-ask-field"].firstMatch
+        openSideChats()
+        type("How long does it take? どのくらい", in: field)
+        press("Done")
+        XCTAssertTrue(field.waitForNonExistence(timeout: 10))
+        openSideChats()
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        XCTAssertTrue(field.wait(for: \.stringValue, toEqual: "How long does it take? どのくらい", timeout: 10))
+    }
+
+    func testANewProjectWithANameStaysUnderASwipe() {
+        launch(["-screen", "home", "-scenario", "projects"])
+        press("new-project")
+        let name = app.textFields["project-name"]
+        type("Cart 買い物", in: name)
+        swipeAway("New project")
+        XCTAssertFalse(name.waitForNonExistence(timeout: 3), "the typed name is not thrown away by a swipe")
+        XCTAssertEqual(name.value as? String, "Cart 買い物")
+        press("Cancel")
+        XCTAssertTrue(name.waitForNonExistence(timeout: 10))
+    }
+
+    func testAProjectsChangesStayUnderASwipeAndItsMessageOverAStepBack() {
+        launch(["-screen", "sessions", "-scenario", "work"])
+        search("shop")
+        press("search-project-c3")
+        let bar = app.navigationBars["Shop"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 15))
+        app.segmentedControls.buttons["Context"].firstMatch.tap()
+        press("Edit project")
+        let name = app.textFields["Name"].firstMatch
+        type(" 2", in: name)
+        let typed = name.value as? String
+        swipeAway("Edit project")
+        XCTAssertFalse(name.waitForNonExistence(timeout: 3), "the change is not thrown away by a swipe")
+        XCTAssertEqual(name.value as? String, typed)
+        press("Cancel")
+        XCTAssertTrue(name.waitForNonExistence(timeout: 10))
+
+        app.segmentedControls.buttons["Sessions"].firstMatch.tap()
+        let message = app.descendants(matching: .any).matching(NSPredicate(format: "(elementType == %d OR elementType == %d) AND placeholderValue == %@",
+            XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.textView.rawValue, "Message")).firstMatch
+        for _ in 0..<4 where !message.isHittable { app.swipeUp() }
+        type("Stop after the tests.", in: message)
+        bar.buttons.firstMatch.tap()
+        let row = app.buttons["search-project-c3"].firstMatch
+        if !row.waitForExistence(timeout: 5) { search("shop") }
+        press("search-project-c3")
+        XCTAssertTrue(bar.waitForExistence(timeout: 15))
+        for _ in 0..<4 where !message.isHittable { app.swipeUp() }
+        XCTAssertTrue(message.wait(for: \.stringValue, toEqual: "Stop after the tests.", timeout: 10))
     }
 
     func testWrittenInstructionsNotSavedAreThereAfterAStepBack() {
         launch(["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace"])
-        more("Instructions and memory")
+        search("Instructions")
+        press("Instructions and memory")
         press("Personal instructions")
         let words = app.textViews.firstMatch
         XCTAssertTrue(words.waitForExistence(timeout: 15))
