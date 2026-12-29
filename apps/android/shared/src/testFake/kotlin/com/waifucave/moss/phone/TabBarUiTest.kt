@@ -18,9 +18,7 @@ import androidx.compose.ui.test.performTouchInput
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
-import com.waifucave.moss.phone.client.tabBarSessions
 import com.waifucave.moss.phone.ui.BarEditorContent
-import com.waifucave.moss.phone.ui.IconPickerContent
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.TabBar
 import com.waifucave.moss.phone.vm.MemoryBarStore
@@ -55,7 +53,7 @@ class TabBarUiTest {
 
     @Test fun eachItemIsNamedByItsTitleAndComputerAndSaysNeedsYouAndWhichIsSelected() {
         val bar = model(Scenario.tabBar)
-        compose.setContent { MossTheme(false) { TabBar(bar, "c2", {}, {}, {}) } }
+        compose.setContent { MossTheme(false) { TabBar(bar, "c2", {}, {}) } }
         compose.onNodeWithContentDescription("Move the settings page to the new form, ${SampleData.computerName}").assertIsSelected().assert(needsYou)
         compose.onNodeWithContentDescription("Fix the flaky pairing test, ${SampleData.computerName}").assertIsNotSelected()
         compose.onNodeWithContentDescription("Which colour for the new tag?, ${SampleData.computerName}").assert(needsYou)
@@ -64,17 +62,14 @@ class TabBarUiTest {
 
     @Test fun aTapSelectsAndALongPressOpensTheMenu() {
         val bar = model(Scenario.tabBar)
-        val picked = ArrayList<String>(); val iconFor = ArrayList<String>(); var edited = 0
-        compose.setContent { MossTheme(false) { TabBar(bar, "c2", { picked.add(it.id) }, { iconFor.add(it.id) }, { edited++ }) } }
+        val picked = ArrayList<String>(); var edited = 0
+        compose.setContent { MossTheme(false) { TabBar(bar, "c2", { picked.add(it.id) }, { edited++ }) } }
         compose.onNodeWithTag("bar-item-c1").performClick()
         assertEquals(listOf("c1"), picked)
         compose.onNodeWithTag("bar-item-c3").performTouchInput { longClick() }
-        compose.onNodeWithText("Change icon").assertExists()
+        compose.onNodeWithText("Change icon").assertDoesNotExist()
         compose.onNodeWithText("Move left").assertExists()
         compose.onNodeWithText("Remove from bar").assertExists()
-        compose.onNodeWithText("Change icon").performClick()
-        assertEquals(listOf("c3"), iconFor)
-        compose.onNodeWithTag("bar-item-c3").performTouchInput { longClick() }
         compose.onNodeWithText("Edit bar…").performClick()
         assertEquals(1, edited)
         compose.onNodeWithTag("bar-item-c3").performTouchInput { longClick() }
@@ -85,7 +80,7 @@ class TabBarUiTest {
 
     @Test fun aStoredListOfSevenDrawsItsFirstFour() {
         val bar = model(Scenario.tabBarMany, listOf("c1", "c2", "c3", "c4", "c5", "m1", "m2"))
-        compose.setContent { MossTheme(false) { TabBar(bar, "c2", {}, {}, {}) } }
+        compose.setContent { MossTheme(false) { TabBar(bar, "c2", {}, {}) } }
         for (id in listOf("c1", "c2", "c3", "c4")) compose.onNodeWithTag("bar-item-$id").assertExists()
         for (id in listOf("c5", "m1", "m2")) compose.onNodeWithTag("bar-item-$id").assertDoesNotExist()
         assertEquals(4, compose.onAllNodes(SemanticsMatcher("a bar item") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("bar-item-") == true }).fetchSemanticsNodes().size)
@@ -94,20 +89,17 @@ class TabBarUiTest {
 
     @Test fun anEmptyBarDrawsNothing() {
         val bar = model(Scenario.empty)
-        compose.setContent { MossTheme(false) { TabBar(bar, null, {}, {}, {}) } }
+        compose.setContent { MossTheme(false) { TabBar(bar, null, {}, {}) } }
         compose.onNodeWithTag("tab-bar").assertDoesNotExist()
     }
 
-    @Test fun theIconPickerShowsTheSetWithTheCurrentOneSelectedAndAPickAppliesAtOnce() {
-        val row = SampleData.tabBarSessions[0]
-        val picked = ArrayList<String>(); var default = 0
-        compose.setContent { MossTheme(false) { IconPickerContent(row, "bug", { picked.add(it) }, { default++ }, {}) } }
-        compose.onNodeWithTag("icon-bug").assertIsSelected()
-        compose.onNodeWithTag("icon-code").assertIsNotSelected()
-        compose.onNodeWithTag("icon-code").performClick()
-        assertEquals(listOf("code"), picked)
-        compose.onNodeWithText("Use the default icon").performClick()
-        assertEquals(1, default)
+    @Test fun theBarDrawsTheAgentAndSharedShardWithTheirStatus() {
+        val bar = model(Scenario.tabBar)
+        compose.setContent { MossTheme(true) { TabBar(bar, "c2", {}, {}) } }
+        compose.onNodeWithTag("tab-agent-c1", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("tab-shard-c2", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("bar-item-c1").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Running"))
+        compose.onNodeWithTag("bar-item-c2").assert(needsYou)
     }
 
     @Test fun editBarSearchFindsASessionAmongSixtyOthers() {

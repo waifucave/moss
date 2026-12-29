@@ -1,6 +1,10 @@
 package com.waifucave.moss.phone.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
+import com.waifucave.moss.phone.model.PhoneApp
 import androidx.compose.foundation.background
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -73,7 +77,7 @@ internal fun PhoneTabs(tabs: List<PhoneTab>, selected: PhoneTab, select: (PhoneT
                         icon = {
                             Box(Modifier.alpha(if (active) 1f else .5f)) {
                                 when {
-                                    tab == PhoneTab.Home -> TabShard(phoneText(tab.title))
+                                    tab == PhoneTab.Home -> CodeAppIcon(phoneText(tab.title))
                                     active -> SolidTabSign(tab.icon, phoneText(tab.title), Modifier.testTag("tab-solid"))
                                     else -> Icon(tab.icon.vector, phoneText(tab.title), modifier = Modifier.size(24.dp))
                                 }
@@ -86,11 +90,12 @@ internal fun PhoneTabs(tabs: List<PhoneTab>, selected: PhoneTab, select: (PhoneT
     }
 }
 
-/** MOSS Code's first tab is the person's own shard, in its design and colour, and keeps still there. */
+/** The rounded MOSS Code app tile, using the same master as the launch screen. */
 @Composable
-private fun TabShard(title: String) {
-    CompositionLocalProvider(LocalStill provides true) {
-        Box(Modifier.testTag("tab-shard").semantics { contentDescription = title }) { PersonalShard(null, 25.dp) }
+private fun CodeAppIcon(title: String) {
+    Canvas(Modifier.size(25.dp).testTag("tab-code-icon").semantics { contentDescription = title }) {
+        drawRoundRect(Color(0xFF221D1C), cornerRadius = CornerRadius(size.width * .225f))
+        with(StartMark) { mark(center, size.width * .72f) { gold(PhoneApp.code, 1f) } }
     }
 }
 

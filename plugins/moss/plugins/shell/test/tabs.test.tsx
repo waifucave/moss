@@ -75,3 +75,29 @@ describe("the session tab strip's scroll", () => {
     expect(markOf({ status: "failed" })).toBe("failed");
   });
 });
+
+describe("the pictures in the tab strip", () => {
+  test("Home uses the app icon and a project keeps its picture ahead of its agent", async () => {
+    const { container } = render(<SessionTabs tabs={[{ id: "p", title: "Work", backend: { id: "other", name: "Other" }, picture: <i data-project="" /> }]} startSelected onStart={noop} onSelect={noop} onClose={noop} />);
+    const src = container.querySelector(".cl-tab--start img")?.getAttribute("src");
+    const master = await Bun.file(import.meta.dir + "/../../../../../assets/brand/moss-code/app-icon/app-icon-rounded.svg").text();
+    expect(src).toBe("data:image/svg+xml;charset=utf-8," + encodeURIComponent(master));
+    expect(container.querySelector("[data-tab=p] [data-project]")).not.toBeNull();
+    expect(container.querySelector("[data-tab=p] [data-agent-mark]")).toBeNull();
+  });
+
+  test("a mark stays in its 16px slot with a working, waiting, done or error badge", () => {
+    const backend = { id: "outside", name: "Other" };
+    const tabs: OpenTab[] = [
+      { id: "busy", title: "Build", backend, mark: "running" },
+      { id: "ask", title: "Review", backend, mark: "needs-you" },
+      { id: "end", title: "Done", backend, mood: "done" },
+      { id: "error", title: "Tests", backend, mark: "failed" },
+    ];
+    const { container } = render(<SessionTabs tabs={tabs} startSelected onStart={noop} onSelect={noop} onClose={noop} />);
+    const marks = [...container.querySelectorAll<HTMLElement>(".cl-tab__agent")];
+    expect(marks.map(m => m.querySelector("[data-agent-mark=letter]")?.textContent)).toEqual(["O", "O", "O", "O"]);
+    expect(marks.map(m => m.querySelector("[data-status]")?.getAttribute("data-status"))).toEqual(["running", "needs-you", "done", "failed"]);
+    expect(marks.every(m => m.querySelector<HTMLElement>("[data-agent-mark]")?.style.width === "16px")).toBe(true);
+  });
+});

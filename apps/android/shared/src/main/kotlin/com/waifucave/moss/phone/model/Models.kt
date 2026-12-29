@@ -451,7 +451,7 @@ data class SessionRow(
     val waiting: SessionWaiting? = null,
     val archived: Boolean? = null,
     val pinned: Boolean = false,
-    /** The icon the person gave this session (an id of [SessionIcons]); `null` shows the default pick. */
+    /** Legacy session icon, retained for compatibility. Tabs derive their mark from the backend. */
     val icon: String? = null,
     /** The coding session's own approval level (an id of [PermissionLevel]); `null` when the engine gives none: it follows its computer's level. */
     val level: String? = null,
@@ -684,7 +684,7 @@ sealed class EngineEvent {
     /** The environments this phone has changed: one came in or went, or has another name. */
     data object HostsChanged : EngineEvent()
     data class SessionLink(val from: String, val to: String) : EngineEvent()
-    data class Activity(val row: BotActivity) : EngineEvent()
+    data class Activity(val row: BotActivity, val kind: String = "bots") : EngineEvent()
     data class BotChanged(val bot: Bot) : EngineEvent()
     data class BotSummaryChanged(val summary: BotSummary) : EngineEvent()
     /** The person moved, pinned or unpinned a bot, here or elsewhere. */

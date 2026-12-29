@@ -509,6 +509,7 @@ val PICTURES = listOf(
     code("30-bar-four", FakeLaunch.of(Screen.session, scenario = Scenario.tabBar)),
     code("31-bar-seven-scrolled", FakeLaunch.of(Screen.session, scenario = Scenario.tabBarMany, openID = "m2")),
     code("32-bar-icons", FakeLaunch.of(Screen.barIcons, scenario = Scenario.tabBar)),
+    code("32-bar-icons-largest", FakeLaunch.of(Screen.barIcons, scenario = Scenario.tabBar), fontScale = 2f),
     code("33-bar-edit", FakeLaunch.of(Screen.barEdit, scenario = Scenario.tabBarMany)),
     code("34-bar-home", FakeLaunch.of(scenario = Scenario.tabBar)),
     code("35-bar-four-largest", FakeLaunch.of(Screen.session, scenario = Scenario.tabBar), fontScale = 2f),
