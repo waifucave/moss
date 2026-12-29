@@ -314,6 +314,7 @@ const installs = new InstallGate(mossInstallGateDeps({
   install: (relaunch) => updater?.install(relaunch) ?? false,
   mayTry: (version) => attempts.mayTry(version),
   began: (version) => attempts.began(version),
+  withdrawn: () => attempts.withdrawn(),
   notBegun: (version) => attempts.notBegun(version),
   recover: (relaunch, why) => {
     log(`updater: ${why}; ${relaunch ? "starting again" : "quitting"}`);

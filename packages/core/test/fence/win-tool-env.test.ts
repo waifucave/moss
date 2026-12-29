@@ -70,10 +70,10 @@ describe("the person's tools for a fenced command (registry)", () => {
     expect(JSON.stringify(vars)).not.toMatch(/dummy|-Xmx|evil|\.\.|gone/);
   });
 
-  test("a moved credential file the person can't change (an administrator's machine-wide npm prefix) is left out of the by-name denies and said once; one in the home, one they can write, one that isn't there stay", () => {
+  test("a moved credential file the person can't change (an administrator's machine-wide npm prefix) is left out of the by-name denies and said once; one in the home, one they can write, one that isn't there stay", async () => {
     const said: string[] = [];
     const there = new Set(["c:\\npm\\prefix\\etc\\npmrc", "d:\\mine\\npmrc"]);
-    const out = stampableStoreSecrets(["C:\\npm\\prefix\\etc\\npmrc", "D:\\mine\\npmrc", `${HOME}\\x\\npmrc`, "E:\\gone\\npmrc"], {
+    const out = await stampableStoreSecrets(["C:\\npm\\prefix\\etc\\npmrc", "D:\\mine\\npmrc", `${HOME}\\x\\npmrc`, "E:\\gone\\npmrc"], {
       home: HOME, exists: (p) => there.has(p.toLowerCase()), writable: (p) => p.toLowerCase().startsWith("d:"), say: (l) => said.push(l),
     });
     expect(out).toEqual(["D:\\mine\\npmrc", `${HOME}\\x\\npmrc`, "E:\\gone\\npmrc"]);
@@ -271,23 +271,23 @@ describe("the person's dependency stores for a fenced command", () => {
 });
 
 describe("whether the person can change a credential file's permissions", () => {
-  const run = (answers: { opened: boolean; error: number }[]) => {
+  const run = async (answers: { opened: boolean; error: number }[]) => {
     let i = 0, slept = 0;
-    const r = canChangePermissions(() => answers[Math.min(i++, answers.length - 1)]!, { sleep: () => { slept++; } });
+    const r = await canChangePermissions(() => answers[Math.min(i++, answers.length - 1)]!, { sleep: async () => { slept++; } });
     return { r, tries: i, slept };
   };
-  test("only access denied is a no; a lock is tried again and, still busy, counts as changeable so the stamp decides", () => {
-    expect(run([{ opened: true, error: 0 }])).toEqual({ r: true, tries: 1, slept: 0 });
-    expect(run([{ opened: false, error: 5 }])).toEqual({ r: false, tries: 1, slept: 0 });
+  test("only access denied is a no; a lock is tried again and, still busy, counts as changeable so the stamp decides", async () => {
+    expect(await run([{ opened: true, error: 0 }])).toEqual({ r: true, tries: 1, slept: 0 });
+    expect(await run([{ opened: false, error: 5 }])).toEqual({ r: false, tries: 1, slept: 0 });
     // A sharing violation that clears: changeable after a retry.
-    expect(run([{ opened: false, error: 32 }, { opened: true, error: 0 }])).toEqual({ r: true, tries: 2, slept: 1 });
+    expect(await run([{ opened: false, error: 32 }, { opened: true, error: 0 }])).toEqual({ r: true, tries: 2, slept: 1 });
     // One that clears into access denied: a no.
-    expect(run([{ opened: false, error: 33 }, { opened: false, error: 5 }])).toEqual({ r: false, tries: 2, slept: 1 });
+    expect(await run([{ opened: false, error: 33 }, { opened: false, error: 5 }])).toEqual({ r: false, tries: 2, slept: 1 });
     // Still busy after the retries: changeable (never "can't change", which would leave the file undenied).
-    expect(run([{ opened: false, error: 32 }])).toEqual({ r: true, tries: 4, slept: 3 });
+    expect(await run([{ opened: false, error: 32 }])).toEqual({ r: true, tries: 4, slept: 3 });
     // Any other error (gone, a name Windows can't open) is no answer about the permissions.
-    expect(run([{ opened: false, error: 2 }]).r).toBe(true);
-    expect(run([{ opened: false, error: 123 }]).r).toBe(true);
+    expect((await run([{ opened: false, error: 2 }])).r).toBe(true);
+    expect((await run([{ opened: false, error: 123 }])).r).toBe(true);
   });
 
   test("only the launcher’s access denial changing this global npm file's read permissions counts", () => {

@@ -131,12 +131,12 @@ async function main(): Promise<void> {
   const req = createRequire(join(DESKTOP, "package.json"));
   const pkgDir = dirname(req.resolve("electron/package.json"));
   const exe = join(pkgDir, "dist", readFileSync(join(pkgDir, "path.txt"), "utf8").trim());
-  // One start of the app with its own debugging port, and the client on it. PROBE_APP_ENV may name the run's folder as @ROOT@.
+  // One start of the app with its own debugging port, and the client on it. PROBE_APP_ENV may name the run's folder as @ROOT@; PROBE_APP_ARGS adds switches.
   let app: ChildProcess;
   const startWindow = async (bots = false): Promise<{ cdp: Cdp; proc: ChildProcess }> => {
     const port = 9300 + Math.floor(Math.random() * 500);
     const data = join(root, bots ? "moss-user-data" : "user-data");
-    const proc = start(bots ? "moss" : "app", exe, [bots ? join(REPO, "apps", "moss") : DESKTOP, ...(REAL_WINDOW ? [`--user-data-dir=${data}`] : ["--moss-headless", ...(process.env.PROBE_NO_CAPTURE === "1" ? [] : [`--moss-capture=${join(root, "cap.png")}`])]), "--use-mock-keychain", `--remote-debugging-port=${port}`], {
+    const proc = start(bots ? "moss" : "app", exe, [bots ? join(REPO, "apps", "moss") : DESKTOP, ...(REAL_WINDOW ? [`--user-data-dir=${data}`] : ["--moss-headless", ...(process.env.PROBE_NO_CAPTURE === "1" ? [] : [`--moss-capture=${join(root, "cap.png")}`])]), "--use-mock-keychain", ...(process.env.PROBE_APP_ARGS ?? "").split(" ").filter((a) => a !== ""), `--remote-debugging-port=${port}`], {
       ...(bots ? { MOSS_USER_DATA: data } : {}),
       ...env(), MOSS_DAEMON_BIN: stubBin, MOSS_DEV_DEBUG: "1", ...(JSON.parse((process.env.PROBE_APP_ENV ?? "{}").replaceAll("@ROOT@", root.replaceAll("\\", "/"))) as Record<string, string>),
     });

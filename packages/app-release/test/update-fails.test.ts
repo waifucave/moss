@@ -1,7 +1,7 @@
 // An update that doesn't work: the server that takes the connection and says nothing, the download that stops, the disk that is full, the install that
 // comes to nothing. The app says so, stays as it is, and never restarts itself again and again for it. Stand-ins only: no feed is asked.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRelease, ReleaseCatchUp, type ReleaseNotice, type UpdateOutcome } from "../src/release";
@@ -46,6 +46,46 @@ describe("an install that came to nothing", () => {
     expect([attempts.cameToNothing("1.1.0"), attempts.mayTry("1.1.0")]).toEqual([false, false]);
     attempts.began("1.1.0");
     expect(attempts.cameToNothing("1.1.0")).toBe(true);
+  });
+  test("that can't be noted (a disk too full for one line) isn't started by the app itself, and the engine isn't asked; a press still is", async () => {
+    const h = home();
+    const full = join(h, "full");
+    writeFileSync(full, "a file where the home should be");
+    const attempts = new InstallAttempts(full, "moss", "1.0.0"), did: string[] = [];
+    const g = new InstallGate({
+      status: async () => ({ idle: true, busy: [] }), apply: async () => { did.push("apply"); return "now"; }, exiting: async () => true, stopApp: () => {}, daemonGone: async () => true,
+      install: () => { did.push("install"); return true; }, recover: () => {}, after: () => {}, every: () => () => {}, log: () => {}, began: (v) => attempts.began(v), withdrawn: () => attempts.withdrawn(),
+    });
+    await g.downloaded("1.1.0");
+    expect(did).toEqual([]);
+    await g.press();
+    expect(did).toEqual(["apply", "install"]);
+    // An app behind its engine says the disk is full, and goes on looking.
+    const notices: (ReleaseNotice | undefined)[] = [];
+    new ReleaseCatchUp({ check: async () => ({ kind: "ready", version: "1.1.0" }), install: () => { did.push("catch-up"); return true; }, began: (v) => attempts.began(v), notice: (n) => notices.push(n), after: () => {}, log: () => {} }).start("1.1.0");
+    await settle();
+    expect(did).not.toContain("catch-up");
+    expect(notices.at(-1)).toEqual({ kind: "cannot", needs: "1.1.0", way: "room" });
+  });
+  test("called off before anything stopped isn't counted; a record that makes no sense is none", async () => {
+    const h = home(), attempts = new InstallAttempts(h, "moss", "1.0.0");
+    let at: "now" | "when-idle" = "when-idle";
+    const g = new InstallGate({
+      status: async () => ({ idle: true, busy: [] }), apply: async () => at, exiting: async () => false, stopApp: () => {}, daemonGone: async () => true,
+      install: () => true, recover: () => {}, after: () => {}, every: () => () => {}, log: () => {}, began: (v) => attempts.began(v), withdrawn: () => attempts.withdrawn(),
+    });
+    await g.downloaded("1.1.0");
+    expect(attempts.failed("1.1.0")).toBe(0);
+    at = "now";
+    await g.check();
+    expect(attempts.failed("1.1.0")).toBe(0);
+    attempts.began("1.1.0");
+    await g.check();
+    expect(attempts.failed("1.1.0")).toBe(1);
+    for (const tries of [0, -3, 1.5]) {
+      writeFileSync(join(h, "update-attempt-moss"), JSON.stringify({ from: "1.0.0", to: "1.1.0", tries, at: 1 }));
+      expect(attempts.failed("1.1.0")).toBe(0);
+    }
   });
   test("restarts the app once, not for ever: each start finds the same download and an idle engine", async () => {
     const h = home();
@@ -121,6 +161,21 @@ describe("an engine that doesn't start", () => {
     await yes.g.press();
     await yes.poll(PRESSED_POLL_MS, 6);
     expect(yes.did).toEqual(["asks", "install, then start"]);
+  });
+  test("that comes up while the person thinks about the question is asked again before anything stops for it", async () => {
+    let up = false;
+    const did: string[] = [], ticks = new Map<number, () => void>();
+    const g = new InstallGate({
+      status: async () => up ? { idle: false, busy: ["turns:1"] } : undefined, apply: async () => { did.push("apply"); return "now"; }, exiting: async () => true,
+      stopApp: () => { did.push("stop"); }, daemonGone: async () => true, install: () => { did.push("install"); return true; }, recover: () => {}, after: () => {}, log: () => {},
+      every: (ms, fn) => { ticks.set(ms, fn); return () => { ticks.delete(ms); }; },
+      engineDown: async () => !up, unsavedHere: () => true, unsavedMayGo: async () => { up = true; return true; }, unsavedHeldAgain: () => { did.push("held again"); },
+    });
+    await g.downloaded("1.1.0");
+    await g.press();
+    for (let i = 0; i < 5; i++) { ticks.get(PRESSED_POLL_MS)?.(); await settle(); }
+    expect(did).toEqual(["held again"]);
+    expect(g.stand).toEqual({ kind: "waiting", busy: ["turns:1"] });
   });
   test("one that runs and only doesn't answer is never installed over", async () => {
     const h = gate(() => false);

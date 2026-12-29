@@ -628,7 +628,7 @@ private fun PendingConfirmationDialog(model: SettingsModel) {
         text = {
             val bytes = pending.entry.downloadBytes
             Text(if (bytes != null) phoneText("Download the local model ({0}) on {1}?", byteCount(bytes), pending.computer)
-                else phoneText("Change {0} to {1}?", phoneText(pending.entry.title), phoneText(pending.choice.title)))
+                else phoneText("Change {0} to {1}?", phoneText(pending.entry.title), choiceWords(pending.entry.id, pending.choice.title)))
         },
         confirmButton = {
             TextButton(onClick = { scope.launch { model.confirmPending() } }) { Text(phoneText("Confirm"), color = c.text) }
@@ -758,7 +758,7 @@ internal fun SettingEntryRow(
             }
 
             SettingKind.choice -> {
-                val current = model.displayTitle(entry).let { if (entry.choicesFrom == null) phoneText(it) else it }
+                val current = model.displayTitle(entry).let { if (entry.choicesFrom == null) choiceWords(entry.id, it) else it }
                 if (preview != null && entry.id == "bot:${preview.id}.material" && !entry.choices.isNullOrEmpty()) {
                     SettingTitleBar(entry, onHelp)
                     MaterialSwatches(preview, model.choices(entry), entry.value, editable) { choice ->
@@ -817,7 +817,7 @@ internal fun SettingEntryRow(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 ) {
-                                                    FadingText(if (entry.choicesFrom == null) phoneText(choice.title) else choice.title, MossType.body, c.text, maxLines = 2, modifier = Modifier.weight(1f))
+                                                    FadingText(if (entry.choicesFrom == null) choiceWords(entry.id, choice.title) else choice.title, MossType.body, c.text, maxLines = 2, modifier = Modifier.weight(1f))
                                                     if (isCurrent) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(18.dp))
                                                 }
                                             },

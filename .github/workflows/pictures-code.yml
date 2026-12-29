@@ -55,6 +55,10 @@ on:
         description: "Only the glass on Windows (acrylic)"
         type: boolean
         default: false
+      scale_only:
+        description: "Only the screen's scale and the text size: Windows at 100, 125 and 150 %, a Mac at Small and Large, with a session in its own window and a web page"
+        type: boolean
+        default: false
       floating_only:
         description: "Only the floating picture: its real window on the three systems' own screens"
         type: boolean
@@ -81,7 +85,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: pictures-code-${{ github.ref }}-${{ inputs.floating_only && 'floating' || inputs.full_window_only && 'full-window' || inputs.page_only && 'page' || inputs.glass_windows && 'windows' || inputs.walk_only && format('walk-{0}', inputs.walk_on) || 'mac' }}${{ inputs.keep && format('-kept-{0}', github.run_id) || '' }}
+  group: pictures-code-${{ github.ref }}-${{ inputs.floating_only && 'floating' || inputs.scale_only && 'scale' || inputs.full_window_only && 'full-window' || inputs.page_only && 'page' || inputs.glass_windows && 'windows' || inputs.walk_only && format('walk-{0}', inputs.walk_on) || 'mac' }}${{ inputs.keep && format('-kept-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
@@ -116,7 +120,7 @@ env:
 jobs:
   moss-code:
     name: pictures · moss-code (${{ matrix.mode }})
-    if: ${{ !inputs.glass_windows && !inputs.floating_only && !inputs.walk_only }}
+    if: ${{ !inputs.glass_windows && !inputs.floating_only && !inputs.scale_only && !inputs.walk_only }}
     runs-on: macos-latest
     timeout-minutes: 80
     strategy:
@@ -634,6 +638,83 @@ jobs:
         run: |
           for f in "$RUNNER_TEMP/pc-logs/daemon.log" "$RUNNER_TEMP/pc-logs/app.log"; do echo "=== $f"; [ -f "$f" ] && tail -n 60 "$f" | cut -c1-300 || echo "(none)"; done
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code
+
+  # MOSS Code where its pixels aren't the screen's (apps/desktop/scripts/scale-probe.ts): Windows at three scales, a Mac at two text sizes.
+  scale:
+    name: pictures · the screen's scale (${{ matrix.on }}${{ matrix.scale && format(' {0} %', matrix.scale) || '' }})
+    if: ${{ inputs.scale_only }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ on: windows, scale: 100 }, { on: windows, scale: 125 }, { on: windows, scale: 150 }, { on: mac }]
+    runs-on: ${{ matrix.on == 'windows' && 'windows-latest' || 'macos-latest' }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      SCREEN_SCALE: ${{ matrix.scale }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Windows Defender off the work folders (this runner only)
+        if: ${{ matrix.on == 'windows' }}
+        shell: pwsh
+        run: scripts/ci/win-quiet.ps1
+      - name: The runner's own start-up work (Spotlight off)
+        if: ${{ matrix.on == 'mac' }}
+        run: scripts/ci/mac-quiet.sh
+        env:
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "0"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build MOSS Code (the acceptance build) and Electron's binary
+        working-directory: apps/desktop
+        run: |
+          set -e
+          bun run build --acceptance
+          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
+          [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
+          test -f "$pkg/path.txt"
+      - name: Photograph the window
+        timeout-minutes: 45
+        run: |
+          t="$RUNNER_TEMP"; [ "$RUNNER_OS" = Windows ] && t="$(cygpath -m "$RUNNER_TEMP")"
+          mkdir -p "$t/pc-logs" "$t/pc-out" "$t/probe-tmp"
+          export PROBE_LOGS="$t/pc-logs" PICTURES_OUT="$t/pc-out" PROBE_REAL_WINDOW=1 PROBE_HOME_IN_USER=1
+          if [ "$RUNNER_OS" = Windows ]; then
+            export TEMP="$(cygpath -w "$t/probe-tmp")" TMP="$(cygpath -w "$t/probe-tmp")"
+            said="$(powershell -NoProfile -ExecutionPolicy Bypass -File apps/desktop/scripts/screen-scale.ps1 -Width 1920 -Height 1080 -Scale "$SCREEN_SCALE" | tr -d '\r')"
+            echo "$said"
+            # Where the system doesn't take the scale, the app alone is drawn at it.
+            case "$said" in *"scale $SCREEN_SCALE"*) ;; *) echo "The screen didn't take $SCREEN_SCALE %: the app is told it instead"; export PROBE_APP_ARGS="--force-device-scale-factor=$(bun -e 'console.log(Number(process.env.SCREEN_SCALE) / 100)')" ;; esac
+          else
+            defaults write com.apple.dock autohide -bool true && killall Dock || true
+            clang -fobjc-arc -framework Cocoa apps/desktop/scripts/pictures-screen.m -o "$t/pictures-screen"
+            "$t/pictures-screen" > "$t/screen.txt" 2>&1 &
+            for i in $(seq 1 30); do grep -q READY "$t/screen.txt" && break; sleep 1; done
+            cat "$t/screen.txt"
+            export TMPDIR="$(cd "$t" && pwd -P)/probe-tmp"
+          fi
+          bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/scale-probe.ts
+      - name: The pictures, printed
+        if: ${{ !cancelled() }}
+        run: |
+          for f in "$RUNNER_TEMP/pc-logs/daemon.log" "$RUNNER_TEMP/pc-logs/app.log"; do echo "=== $f"; [ -f "$f" ] && tail -n 60 "$f" | cut -c1-300 || echo "(none)"; done
+          cd "$RUNNER_TEMP/pc-out"
+          for f in *.jpg; do
+            [ -f "$f" ] || continue
+            echo "@@BEGIN scale $f $(wc -c < "$f" | tr -d ' ') $({ sha256sum 2>/dev/null || shasum -a 256; } < "$f" | cut -d' ' -f1)"
+            base64 < "$f" | tr -d '\r\n' | fold -w 3000 | sed 's/^/@@D /'
+            echo; echo "@@END scale $f"
+          done
 
   # The small window that floats what the side panel shows (apps/desktop/scripts/float-live.ts): a real one above another window, on each system.
   floating:
