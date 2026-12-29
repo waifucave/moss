@@ -215,7 +215,6 @@ private struct ShardPlacements: View {
                 }
             }
             HStack {
-                ShardFrame(size: 23, time: nil)
                 VStack(alignment: .leading) {
                     Text("Session list").font(.subheadline.weight(.semibold))
                     Text("Field notes · Laptop").font(.caption).foregroundStyle(Theme.subtle)
@@ -236,6 +235,7 @@ private struct ShardPlacements: View {
                 Text("Tab row").font(.subheadline)
                 Spacer()
                 HStack(spacing: 20) {
+                    Image(uiImage: codeAppIcon(side: 23, scale: 2))
                     ShardFrame(size: 23, time: nil)
                     MossGlyph(.grid, size: 20)
                     MossGlyph(.monitor, size: 20)

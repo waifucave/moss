@@ -61,7 +61,7 @@ import { IconApp, IconArchive, IconExpand, IconFindSession, IconGear, IconNewSes
 import * as Way from "./places";
 import { RecentFiles } from "./RecentFiles";
 import { SearchWindow } from "./SearchWindow";
-import { asQuestion, reasonOf, sideChatsOf, sideTitle, useBesideAgent, useSideDrafts, type SideAsk } from "./beside";
+import { asQuestion, reasonOf, sideChatsOf, sideTitle, useTabAgents, useSideDrafts, type SideAsk } from "./beside";
 import { BranchDialog, type BranchPlace } from "./BranchDialog";
 import { SideChat } from "./SideChat";
 
@@ -414,7 +414,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     setEndsPrivate(undefined);
     (core === undefined ? Promise.reject(new Error("no engine")) : core.call("session.closePrivate", { id })).then(then, () => setEndsPrivate({ id, then }));
   };
-  const besideAgent = useBesideAgent(core as never, session?.kind === "coding" ? session.backend : undefined);
+  const openIds = new Set(tabIds);
+  const tabBackends = new Set(sessions?.filter(x => openIds.has(x.id)).map(x => x.backend).filter(Boolean));
+  const tabAgents = useTabAgents(core as never, [...tabBackends].sort().join(","));
+  const besideAgent = session?.kind === "coding" && session.backend ? tabAgents.get(session.backend) : undefined;
   const sideChats = useMemo(() => sideChatsOf(sessions ?? [], session?.id), [sessions, session?.id]);
   const [sideAsks, setSideAsks] = useState<Readonly<Record<string, SideAsk>>>({});
   const drafts = useSideDrafts();
@@ -659,7 +662,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       const environment = environments.length > 1 && actsOn?.link !== "self" ? actsOn?.name : undefined;
       const label = titleOfSession(x);
       const title = x?.project && x.project.id !== id ? `${label} · ${x.project.name}` : label;
-      return { id, title, ...(x?.project?.id === id ? { picture: <ProjectTabMark session={x} /> } : {}), ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
+      const backend = x?.backend && x.backend !== "moss" && x.backend !== "moss-code"
+        ? tabAgents.get(x.backend) ?? { id: x.backend, name: x.backend } : undefined;
+      return { id, title, backend, ...(x?.project?.id === id ? { picture: <ProjectTabMark session={x} /> } : {}), ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
     });
   // Closing a tab only closes the tab: the session stays in the sidebar. The selected tab's neighbour takes over (the right one, else the left),
   // or the start page with none; a panel of the tab shown that holds unsaved work asks first, as the sidebar's close does.
