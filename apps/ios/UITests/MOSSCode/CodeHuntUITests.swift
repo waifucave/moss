@@ -25,29 +25,25 @@ final class CodeHuntUITests: XCTestCase {
         app.launchArguments = arguments + ["-stillMotion"]
         app.launch()
     }
-    /// The box that says `label`, on one line or grown.
-    private func box(_ label: String) -> XCUIElement {
-        let said = NSPredicate(format: "label == %@", label)
-        let tall = app.textViews.matching(said).firstMatch
-        return tall.exists ? tall : app.textFields.matching(said).firstMatch
-    }
+    /// The start page's one box, on one line or grown.
+    private var words: XCUIElement { app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch }
 
     func testTheStartBoxStaysWithItsWordsWhileAnotherEnvironmentIsRead() {
         launch(["-screen", "home", "-scenario", "codeLayout", "-slowStart"])
-        let resting = app.textFields["Message"].firstMatch
-        XCTAssertTrue(resting.waitForExistence(timeout: 30))
-        resting.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
-        box("Message").typeText("Read the log")
         let here = app.buttons["Studio"].firstMatch
+        XCTAssertTrue(app.staticTexts["What shall we work on?"].waitForExistence(timeout: 40))
+        XCTAssertTrue(words.waitForExistence(timeout: 20))
+        words.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        words.typeText("Read the log")
         XCTAssertTrue(here.waitForExistence(timeout: 10))
         here.tap()
         let other = app.buttons["Notebook"].firstMatch
         XCTAssertTrue(other.waitForExistence(timeout: 10))
         other.tap()
         // The other environment takes three seconds to answer (`-slowStart`): the box is there all along.
-        XCTAssertFalse(box("Message").waitForNonExistence(timeout: 2), "the box stays while the other environment is read")
-        XCTAssertEqual(box("Message").value as? String, "Read the log")
+        XCTAssertFalse(words.waitForNonExistence(timeout: 2), "the box stays while the other environment is read")
+        XCTAssertEqual(words.value as? String, "Read the log")
     }
 
     func testWordsInASideChatsBoxStandAfterGoingBackToTheList() {
@@ -107,7 +103,7 @@ final class CodeHuntUITests: XCTestCase {
 
     func testASheetWithWordsInItStaysUnderASwipeAndCancelClosesIt() {
         launch(["-screen", "sessions", "-scenario", "work"])
-        more("Library")
+        press("open-library")
         press("library-new-file")
         let name = app.textFields["library-new-name"]
         XCTAssertTrue(name.waitForExistence(timeout: 10))
