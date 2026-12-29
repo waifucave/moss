@@ -412,8 +412,6 @@ export const letGoOfFocus = (page) =>
 export async function checkCrossAtRest(page, id, target) {
   await page.mouse.move(0, 0);
   const out = await page.evaluate((id) => {
-    // At rest is without the keyboard's focus too: after a story whose frame held it, the browser gives it back to the tab this check had focused.
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
     return [...story.querySelectorAll(".cl-tab:not(.cl-tab-float)")]
       .filter((t) => !t.matches("[data-selected], [data-active]") && [...t.querySelectorAll(".cl-tab__close")].some((e) => getComputedStyle(e).visibility !== "hidden"))
