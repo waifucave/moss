@@ -34,13 +34,14 @@ extension WebKitBrowserBackend {
             return try Self.json(["currentIndex": h.current, "entries": entries])
         case "Page.navigateToHistoryEntry":
             let h = history(of: tab)
-            let at = Int(num("entryId"))
+            // The numbers are the caller's: one no `Int` can hold ends the app if it is converted as it comes.
+            let at = Int(exactly: num("entryId")) ?? -1
             guard h.entries.indices.contains(at) else { throw PhoneBrowserError("app_failed", "There is no such history entry.") }
             // The page the view shows without a back-forward item of its own (see `history(of:)`) is the page already shown.
             if let item = h.entries[at].item { try await load(tab) { $0.go(to: item) } }
             return "{}"
         case "Input.dispatchMouseEvent":
-            try await mouse(tab, type: p["type"] as? String ?? "", x: num("x"), y: num("y"), clicks: Int(num("clickCount")), dx: num("deltaX"), dy: num("deltaY"))
+            try await mouse(tab, type: p["type"] as? String ?? "", x: num("x"), y: num("y"), clicks: Int(max(0, min(3, num("clickCount")))), dx: num("deltaX"), dy: num("deltaY"))
             return "{}"
         case "Input.insertText":
             try await insert(tab, text: p["text"] as? String ?? "")
