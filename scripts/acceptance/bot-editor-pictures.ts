@@ -213,6 +213,41 @@ export async function editorPictures(x: MossUnitCtx, out: string) {
     await capture("chat-edit", editable);
     if (!readFileSync(sent).equals(files["Report.docx"])) throw new Error("The sent document changed");
     if (!readdirSync(dir).some(n => n !== "Report.docx" && n.endsWith(".docx") && readFileSync(join(dir, n)).equals(files["Report.docx"]))) throw new Error("The Library copy is missing");
+    // A received photo, drawing or table has no writable path. Verify the
+    // declared byte viewer actually drew the saved copy, in its own frame.
+    await win.click(".top-tab[data-front] .top-tab__show");
+    await win.waitFor("chat in front", "!document.querySelector('.top-tab[data-front]')");
+    const copies = [
+      { ext: "png", bytes: files["Hill at dawn.png"], ready: "[data-creative-view=photocraft][data-shown]" },
+      { ext: "svg", bytes: files["Logo.svg"], ready: "[data-creative-view=vectorcraft][data-shown]" },
+      { ext: "csv", bytes: Buffer.from("Day,Miles\nMonday,12\nTuesday,18"), ready: ".work-preview .dp-report" },
+      { ext: "json", bytes: Buffer.from('[{"Day":"Monday","Miles":12}]'), ready: ".work-preview .dp-report" },
+    ];
+    const paths = copies.map(({ ext, bytes }) => {
+      const file = join(x.root, "Sample." + ext);
+      writeFileSync(file, bytes);
+      return file;
+    });
+    const target = await x.until("composer", 10000, () => cdp.centerOf(main, "[data-composer]"));
+    for (const type of ["dragEnter", "dragOver", "drop"]) await cdp.send("Input.dispatchDragEvent", {
+      type, x: target.x, y: target.y, data: { items: [], files: paths, dragOperationsMask: 1 },
+    }, main);
+    await win.waitFor("four files staged", "document.querySelectorAll('.staged__item').length === 4");
+    await win.type('textarea[aria-label="Message MOSS"]', "Check the pictures and tables.");
+    await win.click("button.send");
+    for (const { ext, ready } of copies) {
+      const button = '.sent-files button[title="Sample.' + ext + '"]';
+      await win.waitFor("sent " + ext, "!!document.querySelector(" + JSON.stringify(button) + ")");
+      await win.click(button);
+      const src = await win.waitFor<string>(ext + " frame", "document.querySelector('.editor-tab:not([hidden]) iframe')?.src");
+      const frame = await x.until("kept " + ext, 40000, async () => {
+        for (const d of await cdp.documents()) if (d.url === src &&
+          await cdp.evaluate(d.session, "!!document.querySelector('.editor-note button') && !!document.querySelector(" + JSON.stringify(ready) + ")")) return d.session;
+      });
+      await capture("kept-" + ext, frame);
+      await win.click(".top-tab[data-front] .top-tab__show");
+      await win.waitFor("back to chat", "!document.querySelector('.editor-tab:not([hidden])')");
+    }
   } catch (error) {
     if (browser) {
       for (const doc of await browser.documents().catch(() => [])) console.log("Page", doc.url.split(":")[0], doc.text.slice(0, 240));

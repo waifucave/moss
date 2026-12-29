@@ -17,7 +17,7 @@ export interface EditorCatalogue {
 
 type Offer = { pluginId: string; capabilities?: readonly string[]; isolated?: boolean; ui: readonly Record<string, unknown>[] };
 
-export function editorCatalogue(plugins: readonly Offer[], language = "en"): EditorCatalogue {
+export function editorCatalogue(plugins: readonly Offer[], language = "en", kept = false): EditorCatalogue {
   const editors: EditorCatalogue["editors"] = [], openers: Editor[] = [], viewers: EditorCatalogue["viewers"] = [];
   for (const { pluginId: plugin, capabilities, isolated, ui } of plugins) {
     if (!capabilities?.includes("files")) continue;
@@ -28,8 +28,9 @@ export function editorCatalogue(plugins: readonly Offer[], language = "en"): Edi
       if (!extensions.length) continue;
       const part = { plugin, ref: plugin + "#" + id, component, isolated };
       if (spot === "file.view") {
-        // Leave native SVG previews in place.
-        viewers.push({ ...part, fields: { extensions: extensions.filter(e => e !== "svg") } });
+        // The Library can display these directly. A kept copy has no path,
+        // so its read-only frame needs the plugin's byte viewer instead.
+        viewers.push({ ...part, fields: { extensions: kept ? extensions : extensions.filter(e => !nativePreview.has(e)) } });
       } else if (spot === "file.edit" || spot === "file.open") {
         const names = title as Record<string, string> | undefined;
         const text = typeof title === "string" ? title : names?.[language] ?? names?.[language.split("-")[0]!] ?? names?.en;
@@ -46,6 +47,13 @@ export function editorCatalogue(plugins: readonly Offer[], language = "en"): Edi
     if (extensions.length) editors.push({ ...opener, fields: { ...opener.fields, extensions } });
   }
   return { editors, viewers };
+}
+
+const nativePreview = new Set(["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg", "csv", "json"]);
+export function snapshotMedia(ext: string): "video" | "audio" | undefined {
+  if (["mp4", "m4v", "mov", "mkv", "webm", "avi"].includes(ext)) return "video";
+  if (["wav", "mp3", "m4a", "aac", "flac", "ogg", "aif", "aiff"].includes(ext)) return "audio";
+  return undefined;
 }
 
 export const extensionOf = (name: string) => /\.([a-z0-9+_-]+)$/i.exec(name)?.[1]?.toLowerCase() ?? "";

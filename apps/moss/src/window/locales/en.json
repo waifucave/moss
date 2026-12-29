@@ -2,6 +2,7 @@
   "locale": 1,
   "lang": "en",
   "strings": {
+    "moss.bots.editor.noPreview": "No preview for this file.",
     "moss.bots.editor.changed": "The file changed on disk.",
     "moss.bots.editor.keepBoth": "The file changed on disk. Save your changes as a copy to keep both versions.",
     "moss.bots.editor.name": "File name",

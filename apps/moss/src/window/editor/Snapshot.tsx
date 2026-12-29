@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState, type ComponentType } from "react";
 import type { ViewPiece, ViewProps } from "../../../../../vendor/craft/view";
-import { extensionOf, type EditorInfo } from "../../shared/editors";
+import { snapshotMedia, extensionOf, type EditorInfo } from "../../shared/editors";
 import { windowText } from "../../shared/window-words";
 
 export type Viewer = ComponentType<{ props: ViewProps }>;
@@ -18,7 +18,10 @@ export function Snapshot({ info, View }: { info: EditorInfo; View?: Viewer }) {
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
   }, [info]);
-  if (!View) return extension === "ecproj" || extension === "fcproj" ? null : <video controls src="/snapshot" />;
+  if (!View) {
+    const Player = snapshotMedia(extension);
+    return Player ? <Player controls src="/snapshot" /> : <p role="status">{windowText("moss.bots.editor.noPreview")}</p>;
+  }
   if (failed) return <p role="alert">{windowText("moss.bots.filesMoved")}</p>;
   const onNeed = async (id: string, ask: number, at: number) => {
     if (info.preview) { parent.postMessage({ ask, at }, "moss-app://app"); return; }

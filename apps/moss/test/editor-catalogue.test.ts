@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { editorCatalogue, findEditor } from "../src/shared/editors";
-import { sample } from "./editor-sample";
+import { editorCatalogue, findEditor, snapshotMedia } from "../src/shared/editors";
+import { sample, offers } from "./editor-sample";
 const { editors, viewers } = sample;
 const editorOf = (name: string) => findEditor(editors, name);
 
@@ -34,4 +34,19 @@ test("each file goes to a single bundled editor, including imports and project f
     "Animation.ecproj": "MotionEdit", "Ideas.whiteboard": "WhiteboardEdit", "Sales.datapage": "DataEdit", "Raw.csv": "DataEdit",
   })) expect(editorOf(file)?.component).toBe(component);
   for (const name of ["readme.md", "diagram.svg.txt", "index.html", "file"]) expect(editorOf(name)).toBeUndefined();
+});
+
+for (const [ext, component] of Object.entries({ png: "PhotoView", jpg: "PhotoView", gif: "PhotoView", webp: "PhotoView", tif: "PhotoView", bmp: "PhotoView", svg: "VectorView", csv: "DataView", json: "DataView" })) {
+  test("a kept ." + ext + " opens with its editor's read-only viewer", () => {
+    const kept = editorCatalogue(offers, "en", true);
+    const editor = findEditor(kept.editors, "Kept." + ext)!;
+    expect(kept.viewers.find(v => v.plugin === editor.plugin && v.fields.extensions.includes(ext))?.component).toBe(component);
+    expect(snapshotMedia(ext)).toBeUndefined();
+  });
+}
+
+test("only known media use the native player", () => {
+  expect(snapshotMedia("atlas")).toBeUndefined();
+  expect(snapshotMedia("webm")).toBe("video");
+  expect(snapshotMedia("wav")).toBe("audio");
 });

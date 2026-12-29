@@ -107,7 +107,7 @@ export class Editors {
     const client = this.deps.client(), name = (file as { name?: unknown })?.name;
     if (!client || typeof name !== "string" || !name || name.length > 255 || /[\\/\0]/.test(name)) return;
     const available = await this.available(client);
-    const { editors, viewers } = editorCatalogue(available, language);
+    const { editors, viewers } = editorCatalogue(available, language, mode === "open");
     for (const doc of this.frames.values()) doc.links.closeGone(new Set(available.filter(p => p.pluginId === doc.info.plugin).map(p => p.pluginId)));
     const editor = findEditor(editors, name);
     const viewer = viewers.find(v => v.fields.extensions.includes(extensionOf(name)) && (mode === "preview" || v.plugin === editor?.plugin));
