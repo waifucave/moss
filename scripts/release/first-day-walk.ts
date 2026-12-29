@@ -1,0 +1,237 @@
+// A person's first day on an INSTALLED engine, on a GitHub-hosted Windows or Linux runner (installer-smoke.yml's `first-day` jobs). It runs
+// as an ordinary user whose name is not in Latin letters, on that user's DEFAULT home: a model key added with the CLI, a bot made, and the
+// bot working the way people ask it to, with names and words in other alphabets, long paths, a file another program holds, Windows line
+// endings, no git, and the engine started again. The model is the acceptance run's pretend one (fake-anthropic.ts): no provider is called.
+//
+//   bun scripts/release/first-day-walk.ts --engine <installed moss-core> [--stage first|again|nogit]
+//
+// `again` is the same home after an uninstall and a new install: what was there the first day must still be there. `nogit` is the
+// same home on a computer with no git at all (the wrapper takes git off the runner first).
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { randomBytes } from "node:crypto";
+import { MOSS_PROTOCOL_VERSION } from "../../packages/protocol/src/index";
+import { KeychainSecretStore } from "../../packages/core/src/auth/secret-store";
+import { TOKEN_NAMES } from "../../packages/core/src/auth/tokens";
+import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
+import { hello, type MossClient } from "../acceptance/client";
+import { startFakeAnthropic } from "../acceptance/fake-anthropic";
+
+if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") {
+  console.log("first-day: refusing to run: it uses this account's own MOSS home, and runs only on a GitHub-hosted runner");
+  process.exit(2);
+}
+
+const arg = (name: string): string | undefined => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1]; };
+const engine = arg("--engine")!;
+const stage = arg("--stage") ?? "first";
+const win = process.platform === "win32";
+const home = join(homedir(), ".moss");
+let fails = 0;
+const ok = (what: string) => console.log(`first-day: ok: ${what}`);
+const bad = (what: string) => { fails++; console.log(`first-day: FAILED: ${what}`); };
+const check = (what: string, cond: boolean, said = "") => (cond ? ok(what) : bad(`${what}${said === "" ? "" : `: ${said}`}`));
+const clip = (s: string, n = 600) => (s.length > n ? `${s.slice(0, n)} [${s.length} characters]` : s).replace(/\r/g, "\\r");
+
+const key = `sk-ant-first-day-${randomBytes(8).toString("hex")}`;
+mkdirSync(join(home, "logs"), { recursive: true });
+const fake = startFakeAnthropic({ key, writePath: join(homedir(), "unused.txt"), writeContent: "x" });
+const settingsFile = join(home, "settings.json");
+const settings = existsSync(settingsFile) ? (JSON.parse(readFileSync(settingsFile, "utf8")) as Record<string, any>) : { schemaVersion: 1 };
+settings.providers = { ...settings.providers, anthropic: { ...settings.providers?.anthropic, baseUrl: fake.url } };
+writeFileSync(settingsFile, JSON.stringify(settings, null, 2));
+console.log(`first-day: user ${process.env.USERNAME ?? process.env.USER}, home ${homedir()}, engine ${engine}, stage ${stage}`);
+console.log(`first-day: time zone ${Intl.DateTimeFormat().resolvedOptions().timeZone}, locale ${Intl.DateTimeFormat().resolvedOptions().locale}`);
+
+const cli = (args: string[], input?: string) => {
+  const r = spawnSync(engine, args, { encoding: "utf8", input, timeout: 120_000, windowsHide: true });
+  return { status: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.replace(/\u001b\[[0-9;]*m/g, "").trim() };
+};
+
+let daemon: ReturnType<typeof spawn> | undefined;
+let client: MossClient;
+async function start(): Promise<void> {
+  const log = openSync(join(home, "logs", "first-day-engine.out"), "a");
+  daemon = spawn(engine, ["daemon", "run"], { stdio: ["ignore", log, log], windowsHide: true, env: { ...process.env, MOSS_NO_AUTOLAUNCH: "1", ...USAGE_INERT_ENV } });
+  let said = "";
+  for (let i = 0; i < 90; i++) {
+    said = cli(["status"]).out;
+    if (/moss-core v\S+.* up /.test(said)) break;
+    await Bun.sleep(1000);
+  }
+  check("the installed engine starts and `moss status` answers", /moss-core v\S+.* up /.test(said), clip(said));
+  const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness);
+  if (!token) throw new Error("no harness token in this account's secret store");
+  client = (await hello(join(home, "run", "core.sock"), "cli", token, "first-day", MOSS_PROTOCOL_VERSION)).client;
+}
+async function stop(): Promise<void> {
+  client.close();
+  const pid = daemon?.pid;
+  if (pid === undefined) return;
+  if (win) spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"]); else daemon!.kill("SIGTERM");
+  for (let i = 0; i < 100 && daemon!.exitCode === null && daemon!.signalCode === null; i++) await Bun.sleep(100);
+}
+
+type Ev = { seq: number; type: string; callId?: string; name?: string; output?: string; isError?: boolean; text?: string };
+const history = async (id: string) => (await client.request<{ events: Ev[] }>("session.history", { id, limit: 200 }, 60_000)).events;
+
+/** One tool call of the bot's (or a session's), as the model would make it; its result as the model reads it. */
+async function call(session: string, tool: string, input: Record<string, unknown>, waitMs = 90_000): Promise<{ output: string; isError: boolean }> {
+  const before = Math.max(0, ...(await history(session)).map((e) => e.seq));
+  await client.request("session.send", { id: session, message: { text: `ACCEPTANCE-CALL ${tool} ${JSON.stringify(input)}`, clientMessageId: crypto.randomUUID() } }, 60_000);
+  const end = Date.now() + waitMs;
+  let seen: Ev[] = [];
+  while (Date.now() < end) {
+    seen = (await history(session)).filter((e) => e.seq > before);
+    const made = seen.find((e) => e.type === "tool_call" && (e.name === tool || e.name?.endsWith(`__${tool}`)));
+    const got = made && seen.find((e) => e.type === "tool_result" && e.callId === made.callId);
+    if (got) {
+      // The turn ends on its own words; the next message must not fold into it.
+      for (let i = 0; i < 60; i++) {
+        if ((await history(session)).some((e) => e.seq > got.seq && /turn_(completed|finished|failed)|turn_end/.test(e.type))) break;
+        await Bun.sleep(250);
+      }
+      return { output: got.output ?? "", isError: got.isError === true };
+    }
+    await Bun.sleep(300);
+  }
+  return { output: `no result in ${waitMs / 1000} s; events: ${seen.map((e) => e.type).join(", ")}; fake: ${fake.requests.slice(-3).map((r) => `${r.answered} [${r.tools.slice(0, 40).join(" ")}]`).join(" | ")}`, isError: true };
+}
+
+async function says(session: string, what: string, tool: string, input: Record<string, unknown>, wants: readonly string[]): Promise<string> {
+  const r = await call(session, tool, input);
+  const missing = wants.filter((w) => !r.output.includes(w));
+  check(what, !r.isError && missing.length === 0, `${r.isError ? "an error; " : ""}${missing.length ? `missing ${JSON.stringify(missing)} in ` : ""}${JSON.stringify(clip(r.output))}`);
+  return r.output;
+}
+
+const WORDS = "こんにちは Zoë Юлия Ünal";
+const work = join(homedir(), "Документы", "проект 日本");
+
+async function main(): Promise<void> {
+  await start();
+  if (stage === "again") {
+    const listed = cli(["credentials", "list"]);
+    check("after uninstalling and installing again, the key is still stored", /anthropic/i.test(listed.out), clip(listed.out));
+    const bots = await client.request<{ bots: { name: string; mainSession: string }[] }>("bot.list", {});
+    const mine = bots.bots.find((b) => b.name === "Юна");
+    check("the bot made on the first day is still there", mine !== undefined, JSON.stringify(bots.bots.map((b) => b.name)));
+    if (mine) {
+      await client.request("session.attach", { id: mine.mainSession });
+      check("its conversation is still there", (await history(mine.mainSession)).some((e) => JSON.stringify(e).includes("こんにちは")));
+      await says(mine.mainSession, "and it still runs a command", "exec_command", { cmd: "echo again" }, ["again"]);
+    }
+    await stop();
+    return;
+  }
+
+  if (stage === "nogit") {
+    check("there is no git on this computer now", spawnSync("git", ["--version"], { encoding: "utf8" }).status !== 0);
+    const bots = await client.request<{ bots: { name: string; mainSession: string }[] }>("bot.list", {});
+    const mine = bots.bots.find((b) => b.name === "Юна")!.mainSession;
+    await client.request("session.attach", { id: mine });
+    await says(mine, "without git: a command runs", "exec_command", { cmd: `echo '${WORDS}'`, workdir: work }, [WORDS]);
+    if (win) {
+      const r = await call(mine, "exec_command", { cmd: "ls", shell: "bash", workdir: work });
+      check("without git: asking for Git Bash by name says in words that it isn't installed", r.isError && /isn't installed/.test(r.output), JSON.stringify(clip(r.output)));
+    }
+    const plain = join(homedir(), "Документы", "без git");
+    mkdirSync(plain, { recursive: true });
+    const made = await client.request<{ id: string }>("session.create", { scope: "no-git", cwd: plain, mode: "code", approvalPolicy: "bypass" }, 60_000);
+    await client.request("session.attach", { id: made.id });
+    await says(made.id, "without git: a coding session in a folder writes a file", "Write", { file_path: join(plain, "note.txt"), content: `${WORDS}\n` }, []);
+    await says(made.id, "and runs a command there", "exec_command", { cmd: win ? "Get-Content -Encoding UTF8 note.txt" : "cat note.txt", workdir: plain }, [WORDS]);
+    await stop();
+    return;
+  }
+
+  // The key, as a person adds it in a terminal.
+  const set = cli(["credentials", "set", "anthropic"], `${key}\n`);
+  check("`moss credentials set anthropic` stores the key", set.status === 0, clip(set.out));
+  const computer = (await client.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]!.name;
+  console.log(`first-day: this environment is named ${computer}`);
+  await client.request("computer.setLevel", { name: computer, level: "automatic" }, 60_000);
+
+  const bot = (await client.request<{ bot: { mainSession: string } }>("bot.create", { name: "Юна", instructions: `You are a helper. Say ${WORDS}.` }, 60_000)).bot.mainSession;
+  await client.request("session.attach", { id: bot });
+  mkdirSync(work, { recursive: true });
+  writeFileSync(join(work, "отчёт 報告.txt"), `${WORDS}\n`);
+  writeFileSync(join(work, "windows.txt"), "first\r\nsecond\r\nthird\r\n");
+
+  const run = (what: string, cmd: string, wants: readonly string[], more: Record<string, unknown> = {}) =>
+    says(bot, what, "exec_command", { cmd, workdir: work, ...more }, wants);
+
+  if (win) {
+    await run("PowerShell (the default shell): words in other alphabets come back as written", `Write-Output '${WORDS}'`, [WORDS]);
+    await run("PowerShell: a file named in other alphabets is listed by its name", "Get-ChildItem -Name", ["отчёт 報告.txt"]);
+    await run("PowerShell: a UTF-8 file's words are read", "Get-Content -Encoding UTF8 'отчёт 報告.txt'", [WORDS]);
+    await run("PowerShell: an error names the file as written", "Get-Item 'нет 無い.txt' 2>&1 | Out-String", ["нет 無い.txt"]);
+    await run("cmd: its own words come back", `cmd /c echo ${WORDS}`, [WORDS]);
+    await run("cmd: dir names the file", "cmd /c dir /b", ["отчёт 報告.txt"]);
+    await run("Git Bash, asked for by name", `echo '${WORDS}'; ls`, [WORDS, "отчёт 報告.txt"], { shell: "bash" });
+  } else {
+    await run("the shell: words in other alphabets come back as written", `echo '${WORDS}'; ls; cat 'отчёт 報告.txt'`, [WORDS, "отчёт 報告.txt"]);
+    await run("the shell the bot's commands run in", "echo \"shell=$0 login=$SHELL lang=$LANG\"", ["shell="]);
+    for (const sh of ["bash", "zsh", "fish"]) await run(`${sh}, run by the bot`, `${sh} -c 'echo ${sh}-says ${WORDS}'`, [`${sh}-says`, "こんにちは"]);
+  }
+
+  // A repository with a commit in another language.
+  const git = spawnSync("git", ["--version"], { encoding: "utf8" }).status === 0;
+  if (git) {
+    await run("git: a commit with a message in Japanese", `git init -q; git add -A; git -c user.name=walk -c user.email=walk@example.invalid commit -qm '最初の保存 Zoë'; git log -1 --format=%s`, ["最初の保存 Zoë"]);
+    if (win) await run("git's words, through a PowerShell pipe", "git log -1 --format=%s | Select-Object -First 1", ["最初の保存 Zoë"]);
+  }
+
+  // Files the bot changes.
+  const patch = (file: string, from: string, to: string) => `*** Begin Patch\n*** Update File: ${file}\n@@\n-${from}\n+${to}\n*** End Patch`;
+  await says(bot, "apply_patch changes a line of a file with Windows line endings", "apply_patch", { input: patch(join(work, "windows.txt"), "second", "changed") }, ["Success"]);
+  check("and its line endings are kept", readFileSync(join(work, "windows.txt"), "utf8") === "first\r\nchanged\r\nthird\r\n", JSON.stringify(readFileSync(join(work, "windows.txt"), "utf8")));
+  const deep = join(work, ...Array.from({ length: 6 }, (_, i) => `a-folder-with-a-rather-long-name-number-${i}`), "note.txt");
+  console.log(`first-day: the long path is ${deep.length} characters`);
+  await says(bot, "a file at a path over 260 characters is written", "Write", { file_path: deep, content: `${WORDS}\n` }, []);
+  await says(bot, "and read back", "Read", { file_path: deep }, [WORDS]);
+  await run("and a command reads it", win ? `Get-Content -Encoding UTF8 -LiteralPath '${deep}'` : `cat '${deep}'`, [WORDS]);
+  await run("a command runs in that long folder", win ? "Get-Content -Encoding UTF8 note.txt" : "cat note.txt", [WORDS], { workdir: join(deep, "..") });
+
+  if (win) {
+    // Another program holds a file open and shares it with nobody, as a spreadsheet program does.
+    const held = join(work, "held.txt");
+    writeFileSync(held, "one\r\ntwo\r\n");
+    const holder = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `$f=[IO.File]::Open($env:HELD,'Open','ReadWrite','None'); Write-Output held; Start-Sleep 90`], { env: { ...process.env, HELD: held }, stdio: ["ignore", "pipe", "inherit"] });
+    await new Promise((r) => holder.stdout!.once("data", r));
+    const r = await call(bot, "apply_patch", { input: patch(held, "two", "2") });
+    check("a file another program holds: the change is refused and says why", r.isError && /held|used by another|busy|in use|EBUSY|EPERM|denied|locked/i.test(r.output), JSON.stringify(clip(r.output)));
+    const w = await call(bot, "Write", { file_path: held, content: "over\n" });
+    console.log(`first-day: note: Write on the held file: isError ${w.isError}, ${JSON.stringify(clip(w.output, 300))}`);
+    holder.kill();
+    await new Promise((r2) => setTimeout(r2, 1000));
+    check("and the file is as it was, or as the bot was told", w.isError ? readFileSync(held, "utf8") === "one\r\ntwo\r\n" : readFileSync(held, "utf8") === "over\n", JSON.stringify(readFileSync(held, "utf8")));
+  }
+
+  const today = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  await run("the command's clock is the environment's", win ? "Get-Date -Format yyyy-MM-dd" : "date +%F", [today]);
+
+  // A coding session in a folder, then the engine started again.
+  const made = await client.request<{ id: string }>("session.create", { scope: "first-day", cwd: work, mode: "code", approvalPolicy: "bypass" }, 60_000);
+  await client.request("session.attach", { id: made.id });
+  await says(made.id, "a coding session in the folder runs a command there", "exec_command", { cmd: win ? `Write-Output '${WORDS}'; Get-ChildItem -Name` : `echo '${WORDS}'; ls`, workdir: work }, [WORDS, "отчёт 報告.txt"]);
+  await stop();
+  await start();
+  await client.request("session.attach", { id: bot });
+  check("after the engine starts again the conversation is there", (await history(bot)).some((e) => JSON.stringify(e).includes("こんにちは")));
+  await says(bot, "and the bot still runs a command", "exec_command", { cmd: "echo after-restart" }, ["after-restart"]);
+  await stop();
+}
+
+try {
+  await main();
+} catch (e) {
+  bad(`the walk stopped: ${e instanceof Error ? e.stack : String(e)}`);
+  try { console.log(readFileSync(join(home, "logs", "first-day-engine.out"), "utf8").split("\n").slice(-30).join("\n")); } catch { /* none */ }
+  await stop().catch(() => {});
+}
+fake.close();
+console.log(fails === 0 ? "first-day: all checks passed" : `first-day: ${fails} check(s) failed`);
+process.exit(fails === 0 ? 0 : 1);
