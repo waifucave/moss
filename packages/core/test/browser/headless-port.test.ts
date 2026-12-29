@@ -123,7 +123,7 @@ function fakeNetwork(): NetworkFilter {
   return { proxyFor: async (p: AddressPolicy) => `socks5://127.0.0.1:${1000 + (p.loopback ? 1 : 0) + (p.privateNetworks ? 2 : 0) + (p.linkLocal ? 4 : 0)}` } as unknown as NetworkFilter;
 }
 
-function setup(opts: { policyFor?: (o: TabOwner) => AddressPolicy; idleMs?: number; noSandbox?: boolean } = {}) {
+function setup(opts: { network?: NetworkFilter; writeWaitMs?: number; policyFor?: (o: TabOwner) => AddressPolicy; idleMs?: number; noSandbox?: boolean } = {}) {
   const browsers: FakeBrowser[] = [];
   const logs: string[] = [];
   const events: AppTabEvent[] = [];
@@ -134,7 +134,8 @@ function setup(opts: { policyFor?: (o: TabOwner) => AddressPolicy; idleMs?: numb
   const headless = new HeadlessBrowser({
     dir,
     computer: "Server",
-    network: fakeNetwork(),
+    network: opts.network ?? fakeNetwork(),
+    ...(opts.writeWaitMs !== undefined ? { writeWaitMs: opts.writeWaitMs } : {}),
     report: (e) => events.push(...e),
     streamData: (stream, chunk) => chunks.push({ stream, chunk }),
     install: async () => {
@@ -628,6 +629,59 @@ describe("HeadlessBrowser as the core's AppTabPort", () => {
     expect(events.some((e) => e.kind === "closed")).toBe(false);
     expect((await headless.list()).map((t) => t.id).sort()).toEqual(["t1", "t2"]);
     await headless.command("t1", { kind: "screenshot", format: "png" });
+  });
+
+  test("a proxy that changed ends the open pages' old connections, so none stays on the old way; the same one again ends none", async () => {
+    const calls: string[] = [];
+    const network = Object.assign(fakeNetwork(), { setUpstream: () => calls.push("the new way"), endOld: () => { calls.push("the old ones end"); return new Set(); } }) as unknown as NetworkFilter;
+    const { headless } = setup({ network });
+    await headless.configure({ proxy: { mode: "explicit", url: "http://proxy.test:1" }, lanBots: [] });
+    expect(calls).toEqual(["the new way", "the old ones end"]);
+    await headless.configure({ proxy: { mode: "explicit", url: "http://proxy.test:1" }, lanBots: ["alpha"] });
+    expect(calls.length).toBe(2);
+  });
+
+  test("a form or an order on its way as the proxy changes goes on over its connection until it is answered, and is given up after a while; reads hold none", async () => {
+    const ended: string[] = [];
+    let old = new Set<string>();
+    const network = Object.assign(fakeNetwork(), {
+      setUpstream: () => { old = new Set(["shop.test:443", "news.test:443"]); },
+      endOld: (busy: (place: string) => boolean) => { for (const place of old) if (!busy(place)) { old.delete(place); ended.push(place); } return new Set(old); },
+    }) as unknown as NetworkFilter;
+    const { headless, browsers } = setup({ network, writeWaitMs: 60 });
+    await headless.open({ id: "t1", owner: alpha, place: "headless" });
+    const b = browsers[0]!, page = [...b.targets.keys()][0]!;
+    const paused = (id: string, method: string, url: string, more: object = {}) => b.emit("Fetch.requestPaused", { requestId: `i-${id}`, networkId: id, frameId: page, request: { url, method }, resourceType: "Fetch", ...more });
+    const change = (port: number) => headless.configure({ proxy: { mode: "explicit", url: `http://proxy.test:${port}` }, lanBots: [] });
+    paused("1", "GET", "https://news.test/");
+    paused("2", "POST", "https://shop.test/pay");
+    // Only the one that changes something is stopped once more, at its answer.
+    expect(b.sent("Fetch.continueRequest").map((c) => c.params)).toEqual([{ requestId: "i-1" }, { requestId: "i-2", interceptResponse: true }]);
+    await change(1);
+    expect(ended).toEqual(["news.test:443"]);
+    paused("2", "POST", "https://shop.test/pay", { responseStatusCode: 307 });
+    expect(b.sent("Fetch.continueRequest").at(-1)!.params).toEqual({ requestId: "i-2" });
+    // Sent on elsewhere: the first place is free.
+    paused("2", "POST", "https://pay.test/", {});
+    expect(ended).toEqual(["news.test:443", "shop.test:443"]);
+    paused("2", "POST", "https://pay.test/", { responseStatusCode: 200 });
+    // One that is never answered: its page stops loading, and then its connection ends.
+    ended.length = 0;
+    paused("3", "POST", "https://shop.test/pay");
+    await change(2);
+    expect([ended, b.sent("Page.stopLoading").length]).toEqual([["news.test:443"], 0]);
+    await Bun.sleep(90);
+    expect([ended, b.sent("Page.stopLoading").map((c) => c.sessionId)]).toEqual([["news.test:443"], ["S1.1"]]);
+    paused("3", "POST", "https://shop.test/pay", { responseErrorReason: "Aborted" });
+    await Bun.sleep(1_100);
+    expect(ended).toEqual(["news.test:443", "shop.test:443"]);
+    // Its browser gone, nothing of it holds anything.
+    ended.length = 0;
+    paused("4", "POST", "https://shop.test/pay");
+    await change(3);
+    expect(ended).toEqual(["news.test:443"]);
+    b.die("a crash");
+    expect(ended).toEqual(["news.test:443", "shop.test:443"]);
   });
 
   test("a profile with no tabs stops after it idles; shutdown stops them all", async () => {

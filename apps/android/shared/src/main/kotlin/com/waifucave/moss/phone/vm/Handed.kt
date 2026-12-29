@@ -107,7 +107,7 @@ class HandedReader(private val resolver: ContentResolver, /** The memory this ph
         return off {
             val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(data, 0, data.size, size)
-            val original = data.takeIf { it.size <= BoxPicture.MAX_BYTES && size.outMimeType in originalTypes }
+            val original = data.takeIf { goesAsItIs(size.outMimeType, it.size) }
             if (original == null && whole) try {
                 val by = roomy(size.outWidth, size.outHeight, spare())
                 if (maxOf(size.outWidth, size.outHeight) / by > BoxPicture.LONG_EDGE) return@off decoded(data, size, 0, by)?.let(BoxPicture::whole)
@@ -178,7 +178,9 @@ class HandedReader(private val resolver: ContentResolver, /** The memory this ph
     }
 
     companion object {
-        private val originalTypes = setOf("image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/bmp")
+        /** The kinds every environment can show a model. A Mac alone can turn a HEIC or a BMP into one: those are written again as JPEG. */
+        private val originalTypes = setOf("image/jpeg", "image/png", "image/gif", "image/webp")
+        internal fun goesAsItIs(type: String?, size: Int): Boolean = size <= BoxPicture.MAX_BYTES && type in originalTypes
         /** By how much a picture's sides are cut so that it takes no more than half of [spare]: a phone with less ends an app that asks for more. */
         internal fun roomy(width: Int, height: Int, spare: Long): Int {
             // Four bytes a pixel, and as much again where one is turned after it is read.

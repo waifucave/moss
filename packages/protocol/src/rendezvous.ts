@@ -18,7 +18,7 @@ export async function engineEndpoint(endpoint: string, opts: { platform?: string
     let buf = "";
     let settled = false;
     const done = (fn: () => void): void => { if (settled) return; settled = true; clearTimeout(timer); socket.destroy(); fn(); };
-    const timer = setTimeout(() => done(() => reject(new Error("the engine did not answer the rendezvous"))), timeoutMs);
+    const timer = setTimeout(() => done(() => reject(new Error("MOSS did not answer in time"))), timeoutMs);
     socket.once("connect", () => { socket.write(RENDEZVOUS_REQUEST); });
     socket.on("data", (chunk) => {
       buf += chunk.toString("utf8");

@@ -1,6 +1,7 @@
 // A bot's routine goes to the person's main environment (`hand-over.ts`): several engines, each with a home of its own on this disk, and the link's own door
 // (`answerRoutines`) between them.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -89,6 +90,44 @@ describe("a bot's routine lives on the main environment", () => {
     expect(copies.map((c) => c.split("/").at(-1))).toEqual([`${ID}.md`]);
     await g.passes(HOUR); await g.passes(HOUR);
     expect(g.ran()).toEqual([2, 1]);
+    g.stop();
+  });
+
+  test("a disk that fills while its history arrives keeps no part of it, and the next try brings it whole", async () => {
+    const g = group(["Studio", "Laptop"]);
+    await g.start("Laptop"); g.off.add("Studio"); g.envs.delete("Studio");
+    await g.write("Laptop");
+    await g.passes(HOUR + MIN);
+    await g.start("Studio"); g.off.clear();
+    const history = () => [...new Bun.Glob("**/runs/*.ndjson").scanSync({ cwd: g.env("Studio").home, dot: true })];
+    // Room for half of the history, once.
+    const [write, file] = [fs.writeSync, fs.writeFileSync];
+    const noRoom = () => Object.assign(new Error("no room"), { code: "ENOSPC" });
+    let left = 2;
+    const isHistory = (data: unknown): boolean => left > 0 && String(data).includes(`"routine":"${ID}"`);
+    const spies = [
+      spyOn(fs, "writeSync").mockImplementation(((fd: number, data: Uint8Array, at: number, length: number) => {
+        if (!isHistory(data)) return write(fd, data, at, length);
+        if (left-- === 2) return write(fd, data, at, Math.floor(length / 2));
+        throw noRoom();
+      }) as typeof fs.writeSync),
+      spyOn(fs, "writeFileSync").mockImplementation(((path: string, data: string) => {
+        if (!isHistory(data)) return file(path, data);
+        left = 0;
+        file(path, data.slice(0, data.length / 2));
+        throw noRoom();
+      }) as typeof fs.writeFileSync),
+    ];
+    try {
+      g.env("Laptop").hand.soon();
+      await g.passes(3_000);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect([left, history()]).toEqual([0, []]);
+    await g.passes(HAND_AGAIN_MS);
+    expect(g.at()).toEqual(["Studio"]);
+    expect(g.env("Studio").engine.runs(ID).runs).toMatchObject([{ outcome: "done", summary: "Told them." }]);
     g.stop();
   });
 

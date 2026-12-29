@@ -113,6 +113,7 @@ import type { PlanSwitchOutcome } from "../runtime-sdk/handoff";
 import { recordNamesSelection } from "../runtime-sdk/handoff";
 import type { RuntimeSessionRecords } from "../runtime-state/records";
 import { imagesAcceptedBy, rowForTag, toolSearchSupportedBy } from "../runtime-sdk/provider-selection";
+import { uprightData } from "../agent/upright";
 import { StageImageRefusal, stageSessionImage, stagedPathsNamedBy, validateFileRefs, validateImageRefs } from "../agent/stage-image";
 import { parseModelTag, canonicalizeModelTag, splitTag, UNSTATED_TAG, type ModelTag } from "../runtime-sdk/model-tag";
 import type { CapabilityServerRecord, CapabilitySession } from "../capabilities";
@@ -3931,7 +3932,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
           const sessionId = p.sessionId;
           const keep = (): Set<string> => stagedPathsNamedBy(opts.store.readTail(sessionId, STAGED_IMAGE_KEEP_TAIL_BYTES));
           const staging = meta.mode === "dispatch" ? { keep } : {};
-          return { path: stageSessionImage({ sessionId, mediaType: p.mediaType, dataBase64: p.dataBase64 }, staging), imagesOnSend: true as const };
+          return { path: stageSessionImage({ sessionId, mediaType: p.mediaType, dataBase64: await uprightData(p.dataBase64) }, staging), imagesOnSend: true as const };
         } catch (err) {
           if (err instanceof StageImageRefusal) {
             throw new RpcFailure(err.internal ? ERR.INTERNAL : ERR.INVALID_PARAMS, err.message, { code: err.code });
@@ -4636,7 +4637,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
           throw new RpcFailure(added.kind === "not_found" ? ERR.NOT_FOUND : ERR.INVALID_PARAMS, added.error);
         }
         const persisted = p.persist && meta.cwd !== null;
-        if (persisted) addLocalDir(meta.cwd!, p.path);
+        if (persisted) addLocalDir(meta.cwd!, p.path, opts.mossHome);
         hub.append(p.sessionId, { type: "directory_added", sessionId: p.sessionId, threadId: "main", path: p.path, persisted });
         return { ok: true, roots: opts.dirs?.roots(p.sessionId) ?? [] };
       }

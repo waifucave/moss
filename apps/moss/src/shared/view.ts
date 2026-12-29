@@ -529,6 +529,8 @@ export interface BotRecordRow {
   visualAnswers?: boolean;
   /** Whether it starts things by itself: absent reads as on. */
   ownWork?: boolean;
+  /** Whether its pages may open what is on the local network (the settings list's entry); absent where that can't be changed. */
+  lan?: boolean;
   face?: BotFace;
   instructionsBytes: number;
 }
@@ -573,7 +575,7 @@ export function modelRowText(m: Pick<ModelRow, "title" | "provider" | "ready" | 
 
 /** What the window may ask MOSS's main process: a fixed list, never a generic call (preload.ts). */
 /** One thing picked or dropped for the composer: its name and id (never a path or bytes); `note` is one plain line to show
- *  (a picture over 10 MB goes as a file). */
+ *  (a picture over 5.8 MB goes as a file). */
 export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string; /** A small picture of it (a data URL), where there is one. */ preview?: string }
 
 /** What the main process asks the window to show: a bot's conversation, the settings page (the app menu's Settings item), or the panel a new bot is made in. */
@@ -639,7 +641,7 @@ export interface MossBridge {
   pageClose?(src: string): void;
   /** One JSON-RPC message from the page at `src`. Whether the person pressed in it is main's to say. */
   pageRequest?(bot: string, callId: string, message: unknown, src: string): Promise<{ messages: Record<string, unknown>[]; size?: { width: number; height: number }; openLink?: string } | undefined>;
-  /** The person picks what to attach (main's own file dialog, any file): a PNG, JPEG or WebP up to 10 MB is a picture (at most
+  /** The person picks what to attach (main's own file dialog, any file): a PNG, JPEG or WebP up to 5.8 MB is a picture (at most
    *  4), anything else a file (at most 10); their names and the ids `send` takes. Never their bytes or paths in the window. */
   pickAttachments(): Promise<Attached[]>;
   /** Files dropped or pasted, including pictures without paths. Main keeps them as it does the dialog's. */
@@ -742,6 +744,7 @@ export interface MossBridge {
    *  Settings. Absent on an older main process. */
   setAttachMode?(mode: string): Promise<boolean>;
   setBotToolType?(bot: string, value: string): Promise<boolean>;
+  setBotLan?(bot: string, on: boolean): Promise<boolean>;
   /** Pairing another device (spec §8.1), each the person's own press: show a code here, or enter the other device's. Only the host approves.
    *  The joining window shows the words for comparison. The engine's why on a refusal. */
   submitSecret(request: string, value: string | null): Promise<boolean>;
@@ -916,6 +919,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   settingsCall: "call",
   setAttachMode: "call",
   setBotToolType: "call",
+  setBotLan: "call",
   submitSecret: "call",
   pairBegin: "call",
   pairJoin: { hand: "pairJoin" },

@@ -13,16 +13,17 @@ type Text = { text: string; isError: boolean };
 
 /** The rows of every bot's page beside its record, as the one settings list has them. */
 function pages(bots: () => string[]) {
-  const held = new Map<string, SettingValue>();
+  const held = new Map<string, SettingValue>(), sent: { id: string; value: SettingValue; confirmed?: boolean; byBot?: boolean }[] = [];
   const rows = (id: string): SettingsEntry[] => [
     { id: `bot:${id}.toolType`, section: `bot:${id}`, title: "Tool type", apps: ["moss"], kind: "choice", choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }], value: "normal", belongs: { bot: id }, change: "yes", asOf: 1 },
     { id: `bot:${id}.plugin:moss/voice.voice`, section: `bot:${id}`, title: "Voice", apps: ["moss"], kind: "text", value: "", belongs: { bot: id }, change: "yes", asOf: 1 },
+    { id: `bot:${id}.lan`, section: `bot:${id}`, title: "Local network", apps: ["moss"], kind: "toggle", value: false, belongs: { bot: id }, change: "yes", asOf: 1 },
   ].map((e) => ({ ...e, value: held.get(e.id) ?? e.value }) as SettingsEntry);
   const settingsList: NonNullable<BotSideOptions["settingsList"]> = {
     list: async () => [{ computer: "Studio", device: "a".repeat(32), self: true, online: true, entries: bots().flatMap(rows) }],
-    set: async (_caller, p) => { held.set(p.id, p.value); return { applied: true, entry: bots().flatMap(rows).find((e) => e.id === p.id)! }; },
+    set: async (_caller, p) => { sent.push(p); held.set(p.id, p.value); return { applied: true, entry: bots().flatMap(rows).find((e) => e.id === p.id)! }; },
   };
-  return { settingsList, held };
+  return { settingsList, held, sent };
 }
 
 async function world(levelOf?: BotSideOptions["levelOf"]) {
@@ -33,7 +34,7 @@ async function world(levelOf?: BotSideOptions["levelOf"]) {
   const request = broker.request.bind(broker);
   broker.request = (...a) => { cards++; return request(...a); };
   let ids: () => string[] = () => [];
-  const { settingsList, held } = pages(() => ids());
+  const { settingsList, held, sent } = pages(() => ids());
   const b = await boot({
     home: tempDir(), clock, plugins: [], botSource: "records", approvals: broker, settingsList, ...(levelOf === undefined ? {} : { levelOf }),
     modelOffer: (m) => (m === "acme/unset" ? "absent" : "offered"),
@@ -55,7 +56,7 @@ async function world(levelOf?: BotSideOptions["levelOf"]) {
   const record = (id: string) => b.bots.records!.get(id)!;
   /** The call the answer gives to put it back. */
   const undoOf = (r: Text): unknown => JSON.parse(r.text.slice(r.text.indexOf("To undo: EditBot ") + "To undo: EditBot ".length));
-  return { b, asks: () => cards, held, run, asked, press, record, undoOf, words: (id: string) => b.bots.records!.instructions(id) };
+  return { b, asks: () => cards, held, sent, run, asked, press, record, undoOf, words: (id: string) => b.bots.records!.instructions(id) };
 }
 
 describe("one call changes what it gives and leaves the rest", () => {
@@ -175,6 +176,36 @@ describe("who may change what stays as it was", () => {
       expect((await w.press("deny")).fields.command).toEqual({ type: "code", code: "You are Moon.\n\n- You like tea.\\u{202E}", language: "markdown" });
       await running;
     }
+    await w.b.shutdown();
+  });
+
+  test("a bot's local network is switched on only with the person's yes on a card, also in a turn they started; off needs none", async () => {
+    const w = await world();
+    await w.asked("alpha");
+    const LAN = "bot:juniper.lan";
+    const no = w.run("alpha", { bot: "juniper", name: "Fern", settings: { lan: true } });
+    const card = await w.press("deny");
+    expect(card).toMatchObject({ kind: "change", fields: { title: { text: "Change this bot?" }, detail: { rows: [{ label: "Bot" }, { label: "Name", value: "Juniper → Fern" }, { label: "Local network", value: "Off → On" }] } } });
+    expect(await no).toMatchObject({ isError: true });
+    expect([w.held.get(LAN), w.record("juniper").name, w.sent]).toEqual([undefined, "Juniper", []]);
+    const yes = w.run("alpha", { bot: "juniper", settings: { lan: true } });
+    await w.press("approve");
+    expect(await yes).toMatchObject({ isError: false });
+    expect(w.sent).toEqual([{ computer: "Studio", id: LAN, value: true, byBot: true, confirmed: true }] as never);
+    expect(await w.run("alpha", { bot: "juniper", settings: { lan: false } })).toMatchObject({ isError: false });
+    expect([w.held.get(LAN), w.asks()]).toEqual([false, 2]);
+    await w.b.shutdown();
+  });
+
+  test("a new bot's local network goes with the yes to the card that makes it", async () => {
+    const w = await world();
+    await w.asked("alpha");
+    const running = w.run("alpha", { name: "Reed", instructions: "r1", settings: { lan: true } }, MAKE_BOT_TOOL);
+    const card = await w.press("approve");
+    expect((card.fields.detail as { rows: unknown[] }).rows).toContainEqual({ label: "Local network", value: "On" });
+    expect(await running).toMatchObject({ isError: false });
+    expect(w.sent).toEqual([{ computer: "Studio", id: "bot:reed.lan", value: true, byBot: true, confirmed: true }] as never);
+    expect(w.asks()).toBe(1);
     await w.b.shutdown();
   });
 

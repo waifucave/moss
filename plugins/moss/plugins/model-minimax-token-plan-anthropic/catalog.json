@@ -107,7 +107,10 @@
         "efforts": [],
         "continuation": "none"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "deprecated",
       "canonicalModelId": "minimax-m2.7",
       "modelFamily": "minimax",
@@ -186,7 +189,10 @@
         "efforts": [],
         "continuation": "none"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "deprecated",
       "canonicalModelId": "minimax-m2.7-highspeed",
       "modelFamily": "minimax",
@@ -290,7 +296,10 @@
           "observedAt": "2026-10-29T20:00:00Z"
         }
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "minimax-m3",
       "modelFamily": "minimax",
@@ -411,7 +420,9 @@
         }
       },
       "unsupportedParameters": [
-        "thinking.type.disabled"
+        "thinking.type.disabled",
+        "tool_choice.any",
+        "tool_choice.tool"
       ],
       "status": "candidate",
       "canonicalModelId": "minimax-m3.1-flash",

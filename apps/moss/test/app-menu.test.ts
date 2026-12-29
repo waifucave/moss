@@ -1,7 +1,7 @@
 // MOSS's application menu (src/main/app-menu.ts): none on Windows and Linux; on macOS Quit and Settings, no reload or dev tools.
 import { expect, test } from "bun:test";
 import type { MenuItemConstructorOptions } from "electron";
-import { appMenuTemplate, appShortcut, runAppShortcut } from "../src/main/app-menu";
+import { appMenuTemplate, appShortcut, closesMenuPanel, runAppShortcut } from "../src/main/app-menu";
 
 const calls: string[] = [];
 const make = (platform: NodeJS.Platform) => appMenuTemplate({ platform, productName: "MOSS", openSettings: () => calls.push("settings"), quit: () => calls.push("quit") });
@@ -62,4 +62,11 @@ test("a chord runs its action and says it was the app's; any other press runs no
   expect(runAppShortcut(key(",", { control: true }), "linux", actions)).toBe(true);
   expect(runAppShortcut(key("r", { control: true }), "linux", actions)).toBe(false);
   expect(ran).toEqual(["quit", "close", "settings"]);
+});
+
+test("Escape closes the menu bar's panel; the Escape that only cancels a conversion does not", () => {
+  const escape = { type: "keyDown", key: "Escape", control: false, meta: false, alt: false, shift: false };
+  expect(closesMenuPanel(escape)).toBe(true);
+  expect(closesMenuPanel({ ...escape, isComposing: true })).toBe(false);
+  expect(closesMenuPanel({ ...escape, type: "keyUp" })).toBe(false);
 });

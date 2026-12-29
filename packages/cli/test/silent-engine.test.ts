@@ -35,7 +35,8 @@ test("adding an MCP server waits for the engine to have started it; another call
       for (const line of s.data.lines.push(chunk)) {
         const m = JSON.parse(line) as { id: number; method: string };
         const answer = () => s.write(encodeLine({ jsonrpc: "2.0", id: m.id, result: { name: "notes" } }));
-        if (m.method === METHODS.hello) answer(); else setTimeout(answer, 600);
+        // (On Windows a client first asks for its pipe, which an engine answers at once.)
+        if (m.method === METHODS.hello || m.method === "protocol.rendezvous") answer(); else setTimeout(answer, 600);
       }
     },
   } });

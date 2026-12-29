@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { DEFAULT_HELPERS, MAX_HELPERS } from "./agents/moss-code/helper-limit";
 import { advanceAuthorityRevision } from "./authority-revision";
 import { legacyImportOn } from "./migration/legacy-imports";
+import { checkProxySetting, DEFAULT_PROXY_SETTING, type BrowserProxySetting } from "./browser/proxy";
 import { z } from "zod";
 import { MODEL_FILES_CHOICES, type ModelFilesChoice } from "./local-model/files-choice";
 import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "./local-model/offline";
@@ -13,6 +14,8 @@ import { familyOfModel, lightModelForJob, type LightChoice } from "./runtime-sdk
 import { choicesOn } from "./runtime-sdk/model-plugins/family-defaults";
 import { ensureGlobalGitignore, MOSS_PERSONAL_IGNORES } from "./global-gitignore";
 import { consoleProfileCredentialFile } from "./runtime-sdk/anthropic-paths";
+import { resolveMossHome } from "./moss-dir";
+import { cutSaveNotes, finishCutSaves, saveJsonFile } from "./sessions/atomic-file";
 import { canonicalModelTag, facingNameToTag, isModelTag, splitTag, UNSTATED_TAG, MOSS_TEST_PREFIX, type ModelTag } from "./runtime-sdk/model-tag";
 // The ONE catalog-row-by-tag lookup (WS-20) — imported rather than re-written here so a role write
 // and a session's own model resolution agree on what "this model exists" means, by construction.
@@ -690,6 +693,9 @@ export const Settings = z.object({
   smallWindow: z.boolean().optional(),
   /** Show the agent's pointer in attached apps on this environment. */
   attachedPointer: z.boolean().optional(),
+  /** The built-in browser's tabs. `proxy`: how they reach the internet (`browser/proxy.ts`'s setting; read by `browserProxyFrom` alone, so an
+   *  unreadable one never spoils the file). `url` stays while the mode is another, for the person to go back to. Never a name or password. */
+  browser: z.object({ proxy: z.unknown().optional() }).optional(),
   toolTypes: z.object({
     coding: z.enum(["normal", "script"]).optional(),
     bots: z.record(z.string(), z.enum(["normal", "script"])).optional(),
@@ -1010,6 +1016,8 @@ export const DEVICE_LOCAL_SETTINGS_KEYS = [
   // How a window stands on this environment's own screen.
   "smallWindow",
   "attachedPointer",
+  // The proxy is this environment's network's.
+  "browser",
 ] as const;
 
 /** WS-20 (review round 1, GUARD): the catalog providerId the daemon's SINGLE internal-calls
@@ -1094,6 +1102,16 @@ export function pinsFor(settings: Settings | null | undefined): {
 
 export function attachedPointerFrom(settings: Settings | null | undefined): boolean {
   return settings?.attachedPointer !== false;
+}
+
+/** The ONE reader of `browser.proxy`: off when none is written, or what is written can't be read. */
+export function browserProxyFrom(settings: Settings | null | undefined): BrowserProxySetting {
+  try { return checkProxySetting(settings?.browser?.proxy); } catch { return DEFAULT_PROXY_SETTING; }
+}
+/** The proxy's address as written, kept while the mode is another; none that could hold a name or password. */
+export function browserProxyAddressFrom(settings: Settings | null | undefined): string {
+  const url = (settings?.browser?.proxy as { url?: unknown } | null | undefined)?.url;
+  try { return checkProxySetting({ mode: "explicit", url }).mode === "explicit" ? url as string : ""; } catch { return ""; }
 }
 
 /** The ONE reader of `settings.setup.dismissed`: whether the person skipped the setup guide. */
@@ -2064,7 +2082,7 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
     // like every other write this function makes.
     if (persistMigration) {
       backupPreWs20Once(path, raw);
-      writeFileSync(path, JSON.stringify(migrated, null, 2) + "\n");
+      saveJsonFile(path, migrated, { mode: 0o600 });
     }
     return parsed.data;
   }
@@ -2078,7 +2096,7 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
   // zod v4 z.object() strips unknown keys by default (does NOT throw) — safe to parse migrated.
   // Validated BEFORE writing, same discipline as the v2 branch above.
   const result = Settings.parse(migrated);
-  if (persistMigration) writeFileSync(path, JSON.stringify(migrated, null, 2) + "\n");
+  if (persistMigration) saveJsonFile(path, migrated, { mode: 0o600 });
   return result;
 }
 
@@ -2191,7 +2209,7 @@ export function writeStoredSettings(path: string, merged: Record<string, unknown
   // Validate again after merging, before any write.
   const mergedParsed = storedSettings(typeof merged.schemaVersion === "number" && Number.isSafeInteger(merged.schemaVersion) && merged.schemaVersion > 3 ? { ...merged, schemaVersion: 3 } : merged);
   if (!mergedParsed.success) throw readableSettingsParseError(path, mergedParsed.error, "write refused after merging with the on-disk file");
-  writeFileSync(path, JSON.stringify(merged, null, 2) + "\n");
+  saveJsonFile(path, merged, { mode: 0o600 });
   advanceAuthorityRevision(path);
 }
 
@@ -3474,10 +3492,12 @@ export function loadPermissionDirs(homeDir: string, projectDir?: string, project
 }
 
 /** Persist a runtime-granted directory to the project's local (gitignored) settings. */
-export function addLocalDir(projectDir: string, dir: string): void {
+export function addLocalDir(projectDir: string, dir: string, mossHome: string = resolveMossHome()): void {
   const dotMoss = join(projectDir, ".moss");
   mkdirSync(dotMoss, { recursive: true });
   const path = join(dotMoss, "settings.local.json");
+  const notes = cutSaveNotes(mossHome);
+  finishCutSaves(notes); // before it is read
   let obj: any = {};
   if (existsSync(path)) {
     try {
@@ -3489,6 +3509,6 @@ export function addLocalDir(projectDir: string, dir: string): void {
   obj.permissions ??= {};
   obj.permissions.additionalDirectories ??= [];
   if (!obj.permissions.additionalDirectories.includes(dir)) obj.permissions.additionalDirectories.push(dir);
-  writeFileSync(path, JSON.stringify(obj, null, 2) + "\n");
+  saveJsonFile(path, obj, { inPlace: notes });
   ensureGlobalGitignore(MOSS_PERSONAL_IGNORES);
 }

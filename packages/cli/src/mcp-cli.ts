@@ -921,7 +921,43 @@ export function renderMcpRemoveOutcome(outcome: McpRemoveOutcome): string {
 
 /** An environment value or a header as `mcp get` shows it: that it is set, never what it is, since most are keys and a terminal keeps
  *  what it printed. A reference to a variable (`${NAME}`) holds no key and is shown. */
-const savedValue = (v: string): string => (/^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(v) ? v : "(set)");
+const savedValue = (v: string): string => (/^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(v) ? v : HIDDEN);
+const HIDDEN = "(set)";
+
+/** A server's address as it is shown: without its user:password part, and with each query value as `savedValue` has it. Cut as text, so
+ *  an address no parser takes is never shown whole. */
+export function shownAddress(address: string): string {
+  const [, scheme = "", rest = address] = /^([a-z][a-z0-9+.-]*:\/\/)?([\s\S]*)$/i.exec(address) ?? [];
+  const end = rest.search(/[/?#]/), host = end < 0 ? rest : rest.slice(0, end), after = end < 0 ? "" : rest.slice(end);
+  const values = (list: string) => list.split("&").map((p) => { const at = p.indexOf("="); return p === "" ? p : at < 0 ? savedValue(p) : `${p.slice(0, at)}=${savedValue(p.slice(at + 1))}`; }).join("&");
+  const [, path = "", query, fragment] = /^([^?#]*)(?:\?([^#]*))?(?:#([\s\S]*))?$/.exec(after) ?? [];
+  return `${scheme}${scheme === "" ? host : host.slice(host.lastIndexOf("@") + 1)}${path}${query === undefined ? "" : `?${values(query)}`}${fragment === undefined || fragment === "" ? "" : `#${values(fragment)}`}`;
+}
+
+/** Whether a flag or a variable is named like a key: one of its words says so (`--api-key`, `accessToken`, `GITHUB_TOKEN`). */
+const KEY_WORDS = new Set(["key", "apikey", "token", "secret", "password", "passwd", "pass", "pwd", "pat", "auth", "authorization", "bearer", "credential", "credentials", "cookie"]);
+const namedLikeAKey = (name: string): boolean => name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).some((w) => KEY_WORDS.has(w));
+
+/** A server's arguments as they are shown: what follows a flag named like a key is hidden, and so are a header's value, the value of
+ *  `NAME=value` where the name is a key's, and what an address among them holds. */
+export function shownArgs(args: readonly string[]): string[] {
+  let after: "key" | "header" | undefined;
+  return args.map((arg) => {
+    const flag = /^--?([A-Za-z][\w.-]*)$/.exec(arg)?.[1];
+    // A flag right after a flag is a flag of its own; a value that only starts with a dash is still the value.
+    if (after !== undefined && !(flag !== undefined && (arg.startsWith("--") || arg.length === 2))) {
+      const was = after;
+      after = undefined;
+      return was === "key" ? savedValue(arg) : shownHeader(arg);
+    }
+    after = flag === undefined ? undefined : arg === "-H" || /^--headers?$/i.test(arg) ? "header" : namedLikeAKey(flag) ? "key" : undefined;
+    if (flag !== undefined) return arg;
+    const named = /^((?:--?)?[A-Za-z_][\w.-]*)=([\s\S]*)$/.exec(arg);
+    if (named) return `${named[1]}=${/^--headers?$/i.test(named[1]!) ? shownHeader(named[2]!) : namedLikeAKey(named[1]!) ? savedValue(named[2]!) : shownArgs([named[2]!])[0]}`;
+    return /^[a-z][a-z0-9+.-]*:\/\//i.test(arg) ? shownAddress(arg) : arg;
+  });
+}
+const shownHeader = (line: string): string => { const at = line.indexOf(":"); return at < 0 ? savedValue(line) : `${line.slice(0, at)}: ${savedValue(line.slice(at + 1).trim())}`; };
 
 export function renderMcpGetOutcome(outcome: McpGetOutcome): string {
   if (!outcome.ok) return outcome.message;
@@ -941,18 +977,19 @@ export function renderMcpGetOutcome(outcome: McpGetOutcome): string {
   const lines = [`${outcome.name}:`, `  Scope: ${scopeLabel(outcome.scope, outcome.cwd)}`, `  Type: ${outcome.transport}`];
   if (outcome.transport === "stdio") {
     lines.push(`  Command: ${outcome.command}`);
-    if (outcome.args?.length) lines.push(`  Args: ${outcome.args.join(" ")}`);
+    if (outcome.args?.length) lines.push(`  Args: ${shownArgs(outcome.args).join(" ")}`);
     if (outcome.env && Object.keys(outcome.env).length > 0) {
       lines.push("  Environment:");
       for (const [k, v] of Object.entries(outcome.env)) lines.push(`    ${k}=${savedValue(v)}`);
     }
   } else {
-    lines.push(`  URL: ${outcome.url}`);
+    lines.push(`  URL: ${shownAddress(outcome.url ?? "")}`);
     if (outcome.headers && Object.keys(outcome.headers).length > 0) {
       lines.push("  Headers:");
       for (const [k, v] of Object.entries(outcome.headers)) lines.push(`    ${k}: ${savedValue(v)}`);
     }
   }
+  if (lines.some((l) => l.includes(HIDDEN)) || shownAddress(outcome.url ?? "") !== (outcome.url ?? "")) lines.push(`  Values that may be keys are hidden: ${HIDDEN} stands for one.`);
   if (outcome.strippedHeaders?.length) lines.push(`  (dropped credential-shaped header(s) at read time: ${outcome.strippedHeaders.join(", ")} — sdk/.moss.json is model-readable; see CLAUDE.md)`);
   if (outcome.disabled) lines.push("  Disabled: yes (moss mcp add ran, but this name is in settings.mcp.disabled)");
   lines.push("", `To remove this server, run: moss mcp remove "${outcome.name}" -s ${outcome.scope}`);
@@ -1146,7 +1183,7 @@ export async function runMcpLoginRoute(args: string[], deps: McpAuthDeps): Promi
     // resolves like a session's fold, so a trusted project's (or a local) entry can shadow a user-scope server
     // of the same name -- the user sees which scope, which URL and which authorization server it is. A
     // declined flow is simply never opened; its listener closes when the daemon expires it (5 minutes).
-    const target = `${started.scope ?? "?"} ${started.url ?? "(url not reported)"}`;
+    const target = `${started.scope ?? "?"} ${started.url === undefined ? "(url not reported)" : shownAddress(started.url)}`;
     deps.print(`"${name}" → ${target} → issuer ${started.issuer ?? started.issuerOrigin}${started.authorizeOrigin !== undefined && started.authorizeOrigin !== started.issuerOrigin ? ` (the sign-in page is on ${started.authorizeOrigin})` : ""}`);
     // `--yes` skips only this question (a non-interactive shell cannot answer it); the line above is still printed.
     if (!yes && !(await deps.confirm("Open the browser to sign in? [y/N] "))) {
@@ -1302,7 +1339,7 @@ async function setSecretFromClipboard(name: string, scope: McpScope | undefined,
     } else {
       target = await local!.clientSecretIssuer(local!.resolve(ref));
     }
-    deps.print(`"${target.name}" → ${target.scope ?? "?"} ${target.url ?? "(url not reported)"} → issuer ${target.issuer}`);
+    deps.print(`"${target.name}" → ${target.scope ?? "?"} ${target.url === undefined ? "(url not reported)" : shownAddress(target.url)} → issuer ${target.issuer}`);
     if (confirmedIssuer === undefined) {
       return {
         ok: false,
