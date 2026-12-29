@@ -65,11 +65,11 @@ const plainName = (name: string | undefined): name is string => name !== undefin
  *  out of the line: it is compared, whole, with what the engine says of this bot and this environment, and any other line stays. */
 export function cardLine(line: string, of: { name?: string; places: readonly string[] }): string {
   if (lang() === "en") return line;
-  if (line === english("cli.card.needs")) return japanese("cli.card.needs");
+  if (line === english("cli.engineCard.needs")) return japanese("cli.engineCard.needs");
   const who: [string, string][] = [];
-  if (plainName(of.name)) who.push([of.name, of.name], [english("cli.card.who.agent", { name: of.name }), japanese("cli.card.who.agent", { name: of.name })]);
-  for (const k of ["cli.card.who.anAgent", "cli.card.who.session", "cli.card.who.page"] as const) who.push([english(k), japanese(k)]);
-  for (const key of keysOf("cli.card.wants.")) {
+  if (plainName(of.name)) who.push([of.name, of.name], [english("cli.engineCard.who.agent", { name: of.name }), japanese("cli.engineCard.who.agent", { name: of.name })]);
+  for (const k of ["cli.engineCard.who.anAgent", "cli.engineCard.who.session", "cli.engineCard.who.page"] as const) who.push([english(k), japanese(k)]);
+  for (const key of keysOf("cli.engineCard.wants.")) {
     for (const [name, shown] of who) for (const place of key.endsWith("On") ? of.places.filter(plainName) : [""]) {
       if (line === english(key, { who: name, place })) return japanese(key, { who: shown, place });
     }
@@ -88,7 +88,7 @@ export function cardQuestion(title: string, names: readonly string[] = []): stri
   const word = cardWord(title, lang());
   if (word !== title) return word;
   const known = [...OWN_NAMES, ...names.filter(plainName)];
-  for (const key of keysOf("cli.card.").filter((k) => !k.startsWith("cli.card.wants.") && !k.startsWith("cli.card.who."))) {
+  for (const key of keysOf("cli.engineCard.").filter((k) => !k.startsWith("cli.engineCard.wants.") && !k.startsWith("cli.engineCard.who."))) {
     const values = en.strings[key].includes("{app}") ? OWN_APPS.map((app) => ({ app })) : en.strings[key].includes("{name}") ? known.map((name) => ({ name })) : [{}];
     for (const v of values) if (title === english(key, v)) return japanese(key, v);
   }
