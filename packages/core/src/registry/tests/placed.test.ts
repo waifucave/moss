@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { measureBundledTree } from "../../bundled-plugins-dir";
+import { realPathSync } from "../../real-path";
 import { placedViewOf, stageBundledPlugins, stageBundledPluginsAsync, stagedBundledDir } from "../bundled-stage";
 import { inPlaced, parsePlacedList, PLACED_FILE } from "../placed";
 import { buildPluginForShipping, placedListProblems } from "../ship";
@@ -78,7 +79,7 @@ describe("staging with placed folders", () => {
       expect(existsSync(join(out, "ed", "host.js"))).toBe(true);
       expect(existsSync(join(out, "ed", PLACED_FILE))).toBe(true);
       expect(existsSync(join(out, "ed", "server"))).toBe(false);
-      const real = realpathSync(root);
+      const real = realPathSync(root);
       expect(r.digests.get(join(real, "ed", "server", "node"))).toBe(manifest.files["ed/server/node"]!.sha256);
       expect(r.digests.get(join(real, "ed", "server", "out", "main.js"))).toBe(manifest.files["ed/server/out/main.js"]!.sha256);
       expect(r.inPlace.get("ed")).toEqual({ tree: join(real, "ed"), folders: ["server"] });
@@ -98,7 +99,7 @@ describe("staging with placed folders", () => {
     const r = await stageBundledPluginsAsync({ root, manifest, out: stagedBundledDir(home) });
     // The plugin is staged: its first use checks the folder (resolveStagedProgramAsync), with the manifest's digests.
     expect(r.staged).toEqual(["ed", "plain"]);
-    expect(r.digests.get(join(realpathSync(root), "ed", "server", "node"))).toBe(manifest.files["ed/server/node"]!.sha256);
+    expect(r.digests.get(join(realPathSync(root), "ed", "server", "node"))).toBe(manifest.files["ed/server/node"]!.sha256);
   });
 
   test("a list that isn't one refuses its plugin, with a log line; a plugin with no list is copied whole", async () => {
