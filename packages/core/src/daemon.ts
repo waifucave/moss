@@ -7855,6 +7855,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             if (!([...SESSIONS_CALLS, ...ROUTINES_CALLS] as string[]).includes(method) || run === undefined) throw new Error("This environment isn't ready yet. Try again in a moment.");
             return oneDoor.through(method, params, caller, () => run(params, { caller }));
           },
+          sessionCopy: (id) => daemonParts?.there?.copy(id),
           sessionStart: ({ title, copyOf, ...params }, by) => startFor(params, { by, named: title === undefined ? {} : { title }, ...(copyOf === undefined ? {} : { copyOf }) }),
           proposals: () => proposals,
           // Its `Settings`: the default bot's own tools for them, with its cards; what a connector's tools may do too, each change on a

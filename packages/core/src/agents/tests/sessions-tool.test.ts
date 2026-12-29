@@ -124,6 +124,14 @@ test("a coding session has it, loaded when needed: the person's from the start, 
   for (const input of changes) expect((await ask(bots, input))[1]).not.toBe(NOT_BEFORE_THE_PERSON);
 });
 
+test("a session that reads one whose environment is away is told so, and never that nothing was said", async () => {
+  const w = world = new World({ sessionCalls: async (call) => (call === "session.list" ? { sessions: VIEWS } : { events: [], hasMore: false }), sessionCopy: (id) => (id === "s_two" ? { computer: "Laptop", up: false, out: false, absent: true } : undefined) });
+  const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d".repeat(16), clientMessageId: "m1", sentAt: w.clock.now() }, backend: "fake", prompt: "Hi.", root: "home/Studio/project1" });
+  const read = async (session: string) => { const r = await w.manager.bridgeHandlers().call(sessionId, { callId: "c1", tool: SESSIONS.name, input: { do: "read", session } }); return [r.isError, (r.content[0] as { text: string }).text]; };
+  expect(await read("s_two")).toEqual([true, expect.stringContaining("Laptop can't be reached now")]);
+  expect(await read("s_me")).toEqual([false, expect.stringContaining("Nothing was said in it yet.")]);
+});
+
 test("watch: a message when another session is done; its own, one at rest and one unknown are refused, at read only it may", async () => {
   const asked: unknown[] = [];
   const watching = (input: object, answer = true) => sessionsCall(input, { self: "s_me", readOnly: true, ask: async () => ({ sessions: VIEWS }), watch: (id, off) => { asked.push([id, off === true]); return answer; } });

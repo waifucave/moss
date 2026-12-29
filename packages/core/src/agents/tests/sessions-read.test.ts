@@ -1,7 +1,9 @@
 // `Sessions`, read: what a model is told of another session, by whom each message was written, and what of it isn't there.
 import { expect, test } from "bun:test";
 import { SESSIONS, sessionsCall } from "../bridge/sessions";
+import { timeWords } from "../../clock/time-words";
 import { EARLIER_SHOWN_BASE } from "../../sessions/earlier-shown";
+import type { ReadCopy } from "../../sessions/kept-there";
 
 type Event = { type: string; seq: number; [key: string]: unknown };
 const user = (seq: number, text: string, more: object = {}): Event => ({ type: "user_message", seq, text, ...more });
@@ -11,10 +13,10 @@ const gave = (seq: number, call: number, output: string, more: object = {}): Eve
 const ended = (seq: number, stopReason = "end_turn"): Event => ({ type: "turn_completed", seq, stopReason });
 
 /** A read of `events`, given in pages as `session.history` gives them. */
-async function read(events: Event[], input: object = {}, view: object = {}) {
+async function read(events: Event[], input: object = {}, view: object = {}, copy?: ReadCopy) {
   const asked: Record<string, unknown>[] = [];
   const r = await sessionsCall({ do: "read", session: "s_two", ...input }, {
-    self: "s_me", readOnly: true,
+    self: "s_me", readOnly: true, copy: () => copy,
     ask: async (call, p) => {
       if (call === "session.list") return { sessions: [{ id: "s_two", kind: "coding", status: "idle", title: "Login", updatedAt: 0, ...view }, { id: "s_me", kind: "coding", status: "prompting", updatedAt: 0 }, { id: "s_lead", kind: "coding", status: "idle", title: "Shop", updatedAt: 0 }] };
       asked.push(p);
@@ -40,6 +42,19 @@ test("the header says how the session stands and how its last turn ended", async
   expect(await state(done, { queued: 1 })).toBe("not working, 1 message of the user's still in its line.");
   // Said of the session as it is now, wherever the page lies.
   for (const input of [{ before: 2 }, { after: 0 }, { message: 1 }]) expect(await state(done, {}, input)).toBe("not working; its last turn finished.");
+});
+
+test("with its environment away: a copy says as of when it is; a conversation that never came here can't be read, and why is said", async () => {
+  const at = 1_700_000_000_000, off = { computer: "Laptop", up: false, out: false, at }, events = [user(1, "Go"), agent(2, "Done."), ended(3)];
+  const copy = await read(events, {}, {}, off);
+  expect([copy.isError, copy.text]).toEqual([false, expect.stringContaining(`Laptop can't be reached now, so this is the copy kept here, as of ${timeWords(at)}: what came after that isn't in it.\nState then: not working; its last turn finished.`)]);
+  expect((await read(events, {}, {}, { ...off, out: true })).text).toContain("Laptop isn't one of the user's environments any more, so this is the copy kept here");
+  for (const input of [{}, { before: 9 }, { after: 0 }, { message: 1 }]) {
+    const never = await read([], input, { status: "prompting" }, { ...off, absent: true });
+    expect([never.isError, never.text]).toEqual([true, `Laptop can't be reached now, and the conversation of s_two is there and was never opened here, so it can't be read. Try again when it is back. When Laptop was last heard of, ${timeWords(at)}, it was working.`]);
+  }
+  expect(await read([], {}, {}, { computer: "Laptop", up: true, out: false, absent: true })).toMatchObject({ isError: true, text: expect.stringContaining("didn't come from there just now") });
+  expect((await read(events)).text).not.toContain("as of");
 });
 
 test("what other sessions, agents and bots wrote into it is shown, each named as what it is, and read by its number as search gives it", async () => {

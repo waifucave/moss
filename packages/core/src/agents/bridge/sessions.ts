@@ -14,6 +14,7 @@ import { timeWords } from "../../clock/time-words";
 import { PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../../tree/environment-names";
 import { SESSION_LABEL_MAX } from "@waifucave/moss-protocol";
 import { ANSWER_MAX, MESSAGE_MAX, READ_MAX, READ_STEPS_MAX, readSession, type HistoryPage, type ReadView } from "./sessions-read";
+import type { ReadCopy } from "../../sessions/kept-there";
 import type { BridgeToolDef } from "./tools";
 
 export const SESSIONS_CALLS = ["session.list", "session.history", "session.search", "session.organize", "session.setModel"] as const;
@@ -41,7 +42,7 @@ export const SESSIONS: BridgeToolDef = {
   name: "Sessions",
   description: [
     "Start a new session (a nested session of its own, to run something separately from this conversation, in parallel), or look into the user's coding sessions, on every environment of theirs: `list` them (`archived` for the ones in the archive), `read` what was said in one, `search` all of them by words;",
-    `\`read\` begins with the newest: its last ${READ_MAX} messages at most, in the order they were written, each with its number and who wrote it (the user, the agent, or another session, agent or bot), after the session's state and how its last turn ended. \`before\` a number goes back, \`after\` one goes on. A message is cut at ${MESSAGE_MAX} characters and an answer ends at ${ANSWER_MAX}; \`message\` gives one whole, and \`offset\` the next part of one longer than that. Tool calls, thinking, pictures, files, notes and agents' reports are left out and counted; \`steps\` shows the tool calls too, what they were given and gave back shortened.`,
+    `\`read\` begins with the newest: its last ${READ_MAX} messages at most, in the order they were written, each with its number and who wrote it (the user, the agent, or another session, agent or bot), after the session's state and how its last turn ended. \`before\` a number goes back, \`after\` one goes on. A message is cut at ${MESSAGE_MAX} characters and an answer ends at ${ANSWER_MAX}; \`message\` gives one whole, and \`offset\` the next part of one longer than that. Tool calls, thinking, pictures, files, notes and agents' reports are left out and counted; \`steps\` shows the tool calls too, what they were given and gave back shortened. Where the session's environment can't be reached, it says as of when the copy here is, or that there is none.`,
     "`rename`, `pin`, `unpin`, `group` (a label; an empty one takes it off), `archive` or `unarchive` one, or set its `model` and effort.",
     "`watch` one that works, whoever started it: you get one message when it is done, so don't wait or ask meanwhile; `unwatch` ends that. One you started yourself tells you anyway.",
     "`start` a session of its own for a `task` that stands apart from yours: it begins at once, the user sees it under yours in their list, and its answer comes back to you when it is done. Write the task whole: it knows nothing of this conversation.",
@@ -86,7 +87,7 @@ export const beginsSession = (input: unknown): boolean => ["start", "propose"].i
 /** What it does for a session a bot started from the beginning on. */
 const LOOKS: ReadonlySet<string> = new Set(["list", "read", "search", "watch", "unwatch"]);
 
-interface View extends ReadView { kind: string; computer?: string; root?: string; model?: string; effort?: string; updatedAt: number; archived?: boolean; pinned?: boolean; label?: string; sideOf?: string; chat?: unknown }
+interface View extends ReadView { kind: string; computer?: string; root?: string; model?: string; effort?: string; archived?: boolean; pinned?: boolean; label?: string; sideOf?: string; chat?: unknown }
 
 const quoted = (text: string, max = 200) => JSON.stringify(text.length > max ? `${text.slice(0, max)} (cut)` : text);
 
@@ -109,6 +110,8 @@ export async function sessionsCall(raw: unknown, o: {
   looksOnly?: boolean;
   /** One of `SESSIONS_CALLS`, done as the person's own call. */
   ask(call: SessionsCall, params: Record<string, unknown>): Promise<unknown>;
+  /** How what is here of a session another environment keeps stands (`KeptThere.copy`). */
+  copy?(session: string): ReadCopy | undefined;
   /** Starts one with `task` as its first message. `unsaid`: it is there, and the task didn't reach it. `silent`: its answer won't come back by itself.
    *  Without it none is started here. */
   begin?(p: SessionBegin, task: string): Promise<{ session: string; unsaid?: string; silent?: true } | { refused: string }>;
@@ -177,6 +180,7 @@ export async function sessionsCall(raw: unknown, o: {
     if (doing === "read") {
       return await readSession(input, {
         self: o.self, session: s, titleOf: (x) => all.find((v) => v.id === x)?.title,
+        said: (c) => (o.environments ?? PLAIN_ENVIRONMENTS).said(c), ...(o.copy === undefined ? {} : { copy: o.copy }),
         history: async (p) => await o.ask("session.history", { id, ...p }) as HistoryPage,
       });
     }
