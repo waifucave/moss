@@ -22,6 +22,8 @@ export const S = {
   get loading() { return t("moss.panel-files.loading"); },
   get reading() { return t("moss.panel-files.reading"); },
   get failed() { return t("moss.panel-files.failed"); },
+  get unreadFolder() { return t("moss.panel-files.unreadFolder"); },
+  get searchFailed() { return t("moss.panel-files.searchFailed"); },
   get retry() { return t("moss.panel-files.retry"); },
   get first() { return t("moss.panel-files.first"); },
   get previous() { return t("moss.panel-files.previous"); },

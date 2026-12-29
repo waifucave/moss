@@ -143,6 +143,9 @@ export function NewSession({ projects, onStarted, firstProject, onSkip, initialC
       if (got?.session !== undefined) onStarted(got.session);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      // A picked folder's token works once, refused or not: the folder is chosen again, and a recent one spent isn't offered.
+      setFolder(undefined);
+      setRecent((was) => was.filter((r) => r.token !== folder.token));
     } finally {
       setStarting(false);
     }

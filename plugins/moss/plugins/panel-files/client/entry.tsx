@@ -46,14 +46,18 @@ function SessionFiles({ props }: { props: FilesEntryProps }) {
   const [where, setWhere] = useState<FilesTitleProps | undefined>(undefined);
   const [listing, setListing] = useState<Record<string, FileEntry[]>>({});
   const [open, setOpen] = useState<FilesPanelProps["open"]>();
+  // Folders never listed because the read failed: said in place of the wait.
+  const [unread, setUnread] = useState<ReadonlySet<string>>(new Set());
   const selection = useRef(0);
-  const [matches, setMatches] = useState<{ query: string; items: { path: string; line: number; text: string }[]; truncated?: boolean } | undefined>(undefined);
+  const [matches, setMatches] = useState<FilesPanelProps["matches"]>(undefined);
 
   const list = (path: string) => {
     if (!files || !where || !inside(where.root, path)) return;
+    const failed = (to: boolean) => setUnread((u) => (u.has(path) === to ? u : new Set(to ? [...u, path] : [...u].filter((p) => p !== path))));
+    failed(false);
     files.list(path).then(
       (stats) => setListing((l) => ({ ...l, [path]: stats.filter((s) => inside(where.root, s.path)).map((s) => ({ path: s.path, name: nameOf(s.path), type: s.type })) })),
-      () => undefined,
+      () => failed(true),
     );
   };
 
@@ -76,7 +80,7 @@ function SessionFiles({ props }: { props: FilesEntryProps }) {
 
   // What the agent and the user change shows as it happens.
   const shown = useRef<{ listed: string[]; open?: string }>({ listed: [] });
-  shown.current = { listed: Object.keys(listing), ...(open ? { open: open.path } : {}) };
+  shown.current = { listed: [...Object.keys(listing), ...unread], ...(open ? { open: open.path } : {}) };
   useEffect(() => {
     if (!files?.watch || !where) return;
     let stop: (() => void) | undefined;
@@ -128,13 +132,14 @@ function SessionFiles({ props }: { props: FilesEntryProps }) {
         root={where.root}
         openers={openers}
         listing={listing}
+        unread={unread}
         onList={list}
         onOpen={(path) => { openPath(path); props.onSelectedFile?.(path); }}
         {...(open ? { open } : {})}
         onSearch={(query) =>
           void files?.grep(query, { cwd: where.root, limit: 200 }).then(
             (r) => setMatches({ query, items: r.matches.filter((m) => inside(where.root, m.path)), ...(r.truncated ? { truncated: true } : {}) }),
-            () => setMatches({ query, items: [] }),
+            () => setMatches({ query, items: [], failed: true }),
           )
         }
         {...(matches ? { matches } : {})}

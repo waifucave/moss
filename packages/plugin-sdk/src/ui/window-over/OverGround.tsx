@@ -17,5 +17,5 @@ export function OverGround({ before, onAside, children }: { /** What had the foc
     e.preventDefault();
     (e.shiftKey ? all[all.length - 1] : all[0])!.focus();
   };
-  return <div ref={ground} className="cl-over-ground" hidden={aside} onKeyDown={onKeyDown} onMouseDown={(e) => { if (e.target === e.currentTarget) onAside(); }}>{children}{line}</div>;
+  return <div ref={ground} className="cl-over-ground" hidden={aside} onKeyDown={onKeyDown} onMouseDown={(e) => { if (e.target !== e.currentTarget) return; e.preventDefault(); onAside(); }}>{children}{line}</div>;
 }

@@ -130,6 +130,7 @@ import { FAILED_TURN_STEP, failedTurnStep } from "./failed-turn-step";
 import { CARDS_STEP, cardsStep } from "./cards-step";
 import { seedNotice } from "./notices-seed";
 import { ROUTER_STEP, routerStep } from "./router-step";
+import { CODE_WALK_STEP, codeWalkStep } from "./code-walk-step";
 import { ARRIVALS_STEP, arrivalsStep } from "./arrivals-step";
 import { ADDONS_STEP, addonsStep } from "./addons-step";
 import { ARCHIVE_STEP, archiveStep, seedArchive } from "./archive-step";
@@ -7242,6 +7243,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CARDS_STEP, () => cardsStep(ctx)],
     // The engine's router (lane RT): a card with no session in the focused window's strip, the island with the window unfocused.
     [ROUTER_STEP, () => routerStep(ctx)],
+    [CODE_WALK_STEP, () => codeWalkStep(ctx)],
     // The path the owner tries first: Alpha builds a plugin with the builder's tools, in her own conversation (her scratch).
     [WORKSHOP_STEP, () => workshopStep(ctx, bot)],
     // Coming back to her tab draws no stock layout and no empty conversation (the owner's report on try 14d).
