@@ -22,7 +22,7 @@ import { AGENT_STALL_MS, type AgentCommand, type AgentEvent, type AgentSession, 
 import { ContractError, isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
 import { THINKING_TEXT_MAX_LENGTH, type FileEdit, type ToolApp, type ToolDisplay, type SessionContextFill, type TurnOrigin } from "@waifucave/moss-protocol";
-import { NOT_STARTED } from "../projector/errors";
+import { START_EXITED, START_TIMEOUT } from "../projector/errors";
 import { AGENT_GONE, CHOOSE_ANOTHER, agentFailureWords, failureWords } from "../projector/failure-words";
 import { ThinkingBlocks, sliceUnits, type ReasoningProgressFrame } from "../projector/thinking";
 
@@ -569,9 +569,9 @@ export class AgentDriver implements SessionDriver {
     }
   }
 
-  #gone(starting: boolean): string {
+  #gone(words: string): string {
     this.#failureCode = "process_death";
-    return starting ? NOT_STARTED : AGENT_GONE;
+    return words;
   }
 
   async #failStalled(): Promise<TurnEnd> {
@@ -584,9 +584,9 @@ export class AgentDriver implements SessionDriver {
     await this.#release();
     const text = err instanceof Error ? err.message : String(err);
     if (isContractError(err, "sign_in")) return { reason: "failed", failure: "sign-in", text };
-    if (isContractError(err, "closed")) return { reason: "failed", failure: "crashed", text: "The agent's process exited.", said: this.#gone(starting) };
+    if (isContractError(err, "closed")) return { reason: "failed", failure: "crashed", text: "The agent's process exited.", said: this.#gone(starting ? START_EXITED : AGENT_GONE) };
     // (It said nothing to a step of its start, to that step's limit.)
-    if (starting && isContractError(err) && err.detail?.waited === true && err.detail.method !== undefined) return { reason: "failed", failure: "error", text, said: this.#gone(true) };
+    if (starting && isContractError(err) && err.detail?.waited === true && err.detail.method !== undefined) return { reason: "failed", failure: "error", text, said: this.#gone(START_TIMEOUT) };
     if (starting && isContractError(err) && err.detail?.notTaken !== undefined) {
       this.#failureCode = "bad_request";
       this.#failureDetail = text;

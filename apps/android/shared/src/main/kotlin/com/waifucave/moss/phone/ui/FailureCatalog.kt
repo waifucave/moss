@@ -25,7 +25,7 @@ internal object FailureCatalog {
         "pause_turn_limit" to listOf("The model kept pausing, so MOSS stopped it. Send a message to go on."),
         "data_retention" to listOf("This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model.", "This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model."),
         "aborted" to listOf("The answer was stopped before it was finished."),
-        "process_death" to listOf("The agent stopped unexpectedly. Try again."),
+        "process_death" to listOf("The agent stopped unexpectedly. Try again.", "The agent couldn't start because its process exited. MOSS kept your message and will send it with the next try.", "The agent couldn't start because it didn't respond in time. MOSS kept your message and will send it with the next try."),
         "protocol_decode" to listOf("The agent stopped unexpectedly. Try again."),
         "connection_closed" to listOf("The agent stopped unexpectedly. Try again."),
         "store_error" to listOf("MOSS couldn't read or save this chat. Check available space and folder access."),

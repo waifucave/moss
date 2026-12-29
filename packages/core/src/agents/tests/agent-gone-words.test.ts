@@ -1,7 +1,7 @@
 // What the person reads when another maker's agent is gone or gives no reason: a sentence with a code, which the apps say in their language and
 // offer to try again, never an empty line, a JSON-RPC text or nothing at all. What a bot is told (`text`) stays as it was.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import { NOT_STARTED } from "../../projector/errors";
+import { START_EXITED, START_TIMEOUT } from "../../projector/errors";
 import { oddWorld, type OddWorld } from "./odd-agent";
 
 setDefaultTimeout(60_000);
@@ -14,8 +14,8 @@ const NO_REASON = "The answer stopped unexpectedly. Check what finished before c
 /** The short limit is for the ones that never answer: the others start in their own time. */
 const HANGS = { backend: { startTimeoutMs: 700 } };
 const ROWS: [string, string, { failure: string; code: string; said: string }, typeof HANGS?][] = [
-  ["dies as it starts", `process.exit(1);`, { failure: "crashed", code: "process_death", said: NOT_STARTED }],
-  ["never answers at its start", `on["session/new"] = () => new Promise(() => {});`, { failure: "error", code: "process_death", said: NOT_STARTED }, HANGS],
+  ["dies as it starts", `process.exit(1);`, { failure: "crashed", code: "process_death", said: START_EXITED }],
+  ["never answers at its start", `on["session/new"] = () => new Promise(() => {});`, { failure: "error", code: "process_death", said: START_TIMEOUT }, HANGS],
   ["dies in the middle of a turn", `on["session/prompt"] = () => { say("part"); setTimeout(() => process.exit(3), 50); };`, { failure: "crashed", code: "process_death", said: GONE }],
   ["says a line longer than MOSS reads", `on["session/prompt"] = () => { say("x".repeat(33 * 1024 * 1024)); return { stopReason: "end_turn" }; };`, { failure: "crashed", code: "process_death", said: GONE }],
   ["fails with no reason", `on["session/prompt"] = (_p, id) => { send({ id, error: { code: -32603 } }); };`, { failure: "error", code: "unknown_error", said: NO_REASON }],
