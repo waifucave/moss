@@ -7,11 +7,12 @@ import { ACTION_ASKS, changeWords, engineAsks, said, TOOLS_ASK } from "./change-
 import { setToolPermissions } from "./tool-change";
 import type { ToolPermission } from "../contracts/tool-settings";
 import type { TurnInput } from "../contracts/session-host";
-import { BotOrder, CODING_METHODS, SettingValue, SESSIONS_METHODS, type BotRecordView, type SettingsEntry, type TurnOrigin, type WindowSetting } from "@waifucave/moss-protocol";
+import { BotOrder, CODING_METHODS, ERR, SettingValue, SESSIONS_METHODS, type BotRecordView, type SettingsEntry, type TurnOrigin, type WindowSetting } from "@waifucave/moss-protocol";
 import { BY_HAND, type ByHand } from "./by-hand";
 import { z } from "zod";
 import type { ApprovalRequest } from "../contracts/approval-broker";
 import { isContractError } from "../contracts/common";
+import { MethodError } from "../rpc/handler";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { SettingsList } from "./service";
 import type { RoutineEngine } from "../routines/engine";
@@ -128,6 +129,16 @@ export const SETTINGS_ACTIONS = {
 } as const;
 const actions = SETTINGS_ACTIONS;
 type Action = keyof typeof actions;
+/** The way back, in the words of the action's own line; none where the line names none. */
+const undoOf = (a: Action) => actions[a].split(/(?<=\.)\s+/).find((s) => /undo|restore|reverse/i.test(s))?.replace(/\.$/, "");
+/** A failure in the words of whoever refused: the engine's own sentences, which never hold a secret (`MethodError`, `ContractError`).
+ *  Anything else stays unsaid. */
+export function refusalOf(err: unknown): string | undefined {
+  const said = isContractError(err) || (err instanceof MethodError && (err.code !== ERR.INTERNAL || err.data?.code !== undefined));
+  return said ? (err as Error).message.slice(0, 600) : undefined;
+}
+/** The fields' names alone: what stood in them may be a secret. */
+const wrongFields = (error: z.ZodError) => ({ text: `Check ${[...new Set(error.issues.map((i) => i.path.join(".") || "the fields"))].join(", ").slice(0, 200)}. Never include secret values.`, isError: true });
 type Params = Record<string, unknown>;
 
 /** Who wanted a change in a turn the person's own message didn't start; undefined in the person's. A routine counts among them: its file is
@@ -320,7 +331,7 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     if (d.terminal === undefined) return unchanged(NOT_HERE);
     const r = await (a === "cli.path.get" ? d.terminal.get() : d.terminal.set(p.on as boolean));
     if (a === "cli.path.set") d.changed?.("neighbours");
-    return show({ result: r, ...(a === "cli.path.set" ? { undo: actions[a] } : {}) });
+    return show({ result: r, ...(a === "cli.path.set" ? { undo: undoOf(a) } : {}) });
   }
   if (a === "plugin.update") {
     const r = await d.dispatch(a, p.id === undefined ? { list: true } : { id: p.id, card: true }) as { offered?: unknown[] };
@@ -350,7 +361,7 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
       return ok(`Removed the routine ${JSON.stringify(routine.name)}.`);
     }
     const q = SESSIONS_METHODS.routineEdit.params.parse(p);
-    return show({ changed: await routines.edit(q.id, q.bot, q.patch), undo: actions[a] });
+    return show({ changed: await routines.edit(q.id, q.bot, q.patch), undo: undoOf(a) });
   }
   if (a === "coding.list" || a === "coding.get" || a === "coding.set") {
     if (d.texts === undefined) return unchanged(NOT_HERE);
@@ -358,24 +369,25 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     const { text, ...of } = p as { project?: string; note?: string; text?: string | null };
     if (a === "coding.get") return show({ text: await d.texts.read(of) });
     await d.texts.set(of, text as string | null);
-    return ok(`Changed. ${actions[a]}`);
+    return ok(`Changed. ${undoOf(a)}.`);
   }
   if (a === "reads.list") return show(readRules(d.home));
   if (a === "reads.deny" || a === "reads.remove") {
     const rule = readRule.parse(p.rule);
     setReadRule(d.home, rule, a === "reads.deny");
     d.changed?.("reads");
-    return ok((a === "reads.deny" ? "Denied " : "Removed ") + rule + ". " + actions[a]);
+    return ok((a === "reads.deny" ? "Denied " : "Removed ") + rule + ". " + undoOf(a) + ".");
   }
   const r = await d.dispatch(a, CARDED.has(a) ? { ...p, card: true } : p) as Params;
   if (NEIGHBOURS.has(a)) d.changed?.("neighbours");
   if (r.card || r.applied === false) return ok("Waiting for the person's card. Check the result after they answer.");
+  if (a === "routine.runNow") return ok(`A run of it has started (session ${String(r.session)}). It isn't finished: how it goes isn't known yet.`);
   if (a === "account.signOut") return ok("Signed out on this environment. Sign in again to reconnect.");
   if (a === "bot.remove") return ok("Archived " + p.id + ". Use bot.restore with the same id to bring it back.");
   if (a === "bot.restore") return ok("Restored " + p.id + ". Use bot.remove with the same id to archive it again.");
   if (a === "plugin.list") return show((r.plugins as Params[]).map(({ id, name, enabled, state, labels }) => ({ id, name, enabled, state, labels })));
   if (a.endsWith(".list") || a === "bot.records" || a === "plugin.index.search" || a === "tool.permissions" || a === "notify.mutes" || a === "device.relay.get") return show(r);
-  return show({ applied: a, result: r, undo: actions[a] });
+  return show({ applied: a, result: r, undo: undoOf(a) });
 }
 
 const schemas = new Map<string, Record<string, unknown>>();
@@ -421,11 +433,13 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       // (`environment` is what the field was called before.)
       const { environment, ...rest } = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
       const parsed = schema.safeParse(environment === undefined || name === "SettingsAction" ? raw : { environment_id: environment, ...rest });
-      // The fields' names alone: what stood in them may be a secret.
-      if (!parsed.success) return { text: `Check ${[...new Set(parsed.error.issues.map((i) => i.path.join(".") || "the fields"))].join(", ").slice(0, 200)}. Never include secret values.`, isError: true };
+      if (!parsed.success) return wrongFields(parsed.error);
       try { return await run(parsed.data, extra?.signal); }
       catch (err) {
-        if (err instanceof NoEnvironment) return unchanged(err.message); return { text: "Could not complete the request. Check the ID, fields and environment, then read the current state.", isError: true };
+        if (err instanceof NoEnvironment) return unchanged(err.message);
+        if (err instanceof z.ZodError) return wrongFields(err);
+        const why = refusalOf(err);
+        return { text: why === undefined ? "Could not complete the request. Check the ID, fields and environment, then read the current state." : `Not done: ${why}`, isError: true };
       }
     },
   });

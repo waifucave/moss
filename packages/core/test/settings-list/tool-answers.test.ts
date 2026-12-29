@@ -1,0 +1,93 @@
+// What the Settings tools and Secrets say back to a bot, against what happened: a refusal says its cause, a run that has only started
+// is not called done, and a saved secret that nothing will use yet says so.
+import { describe, expect, test } from "bun:test";
+import { ERR } from "@waifucave/moss-protocol";
+import { MethodError } from "../../src/rpc/handler";
+import { ContractError } from "../../src/contracts/common";
+import { MemorySecretStore } from "../../src/contracts/fakes/secret-store";
+import { settingsTools, type SettingsTools } from "../../src/settings-list/bot-tools";
+import { SecretPrompts, ref } from "../../src/settings-list/secret-prompts";
+import { secretsTool, type SecretUse } from "../../src/settings-list/secrets-tool";
+
+function deps(over: Partial<SettingsTools> = {}) {
+  return {
+    bot: "alpha", session: "b_alpha", home: "/none", origin: () => "user", granted: () => true, step: async () => ({}), routines: () => undefined,
+    request: async () => true, list: { list: async () => [], choices: async () => [], set: async () => ({ entry: {} }) }, dispatch: async () => ({}), ...over,
+  } as unknown as SettingsTools & { bot: string };
+}
+const action = (d: SettingsTools) => (name: string, params: Record<string, unknown> = {}) => settingsTools(d).find((t) => t.name === "SettingsAction")!.run({ action: name, params });
+const throws = (err: Error) => async () => { throw err; };
+
+describe("SettingsAction says why nothing was done", () => {
+  test("the engine's own sentence reaches the bot", async () => {
+    const off = "Fill in Bot token first: the steps on Slack's page say where it comes from.";
+    for (const err of [new MethodError(ERR.INVALID_REQUEST, off, { code: "refused" }), new ContractError("refused", off)]) {
+      const r = await action(deps({ dispatch: throws(err) }))("plugin.setEnabled", { id: "moss/slack", enabled: true });
+      expect(r).toMatchObject({ isError: true, text: `Not done: ${off}` });
+    }
+  });
+  test("an error nobody wrote a sentence for stays unsaid, and a wrong field is named", async () => {
+    const r = await action(deps({ dispatch: throws(new MethodError(ERR.INTERNAL, "EACCES /x/y")) }))("plugin.setEnabled", { id: "moss/slack", enabled: true });
+    expect(r.text).toBe("Could not complete the request. Check the ID, fields and environment, then read the current state.");
+    const bad = await action(deps())("plugin.setEnabled", { id: "moss/slack" });
+    expect(bad).toMatchObject({ isError: true, text: "Check enabled. Never include secret values." });
+  });
+  test("a routine run by hand has started, not finished", async () => {
+    const r = await action(deps({ dispatch: async () => ({ session: "s_run" }) }))("routine.runNow", { id: "r_1" });
+    expect(r).toEqual({ isError: false, text: "A run of it has started (session s_run). It isn't finished: how it goes isn't known yet." });
+  });
+  test("undo names a way back only where there is one", async () => {
+    const say = async (name: string, params: Record<string, unknown>) => JSON.parse((await action(deps())(name, params)).text) as { undo?: string };
+    expect((await say("plugin.restart", { id: "moss/slack" })).undo).toBeUndefined();
+    expect((await say("plugin.setEnabled", { id: "moss/slack", enabled: false })).undo).toBe("Reverse to undo");
+    expect((await say("bot.delete", { id: "fig" })).undo).toBe("Permanently delete, no undo");
+  });
+});
+
+async function secrets(over: Partial<SettingsTools> = {}, use: Partial<SecretUse> = {}) {
+  const store = new MemorySecretStore(), prompts = new SecretPrompts(store, () => {});
+  const value = "sk-sample-0123456789";
+  await store.set(ref("openai"), JSON.stringify({ value, purpose: "Talk to a model", addedAt: 1 }), { synced: false });
+  const tool = secretsTool(deps(over), { prompts, computer: "Studio", blocked: () => [], command: async () => ({ kind: "exited", code: 0, stdout: "", stderr: "", shell: "sh" }), ...use });
+  return { value, call: (input: Record<string, unknown>) => tool.run(input) };
+}
+
+describe("Secrets says what happened", () => {
+  test("a sign-in that is refused says why, with the value left out", async () => {
+    const w = await secrets({ dispatch: throws(new MethodError(ERR.INVALID_PARAMS, "this sign-in takes no key (sk-sample-0123456789)", { code: "invalid" })) });
+    expect(await w.call({ action: "provider", name: "openai", provider: "moss/model-openai" }))
+      .toEqual({ isError: true, text: "Not done: this sign-in takes no key ([masked])" });
+  });
+  test("a signed-in provider's models are still to be chosen", async () => {
+    const w = await secrets({ dispatch: async () => ({ state: "signed-in" }) });
+    expect((await w.call({ action: "provider", name: "openai", provider: "moss/model-openai" })).text)
+      .toBe("Provider signed in: its models can be chosen now (model.default). Use plugin.auth.signOut to disconnect.");
+  });
+  test("a secret put into a plugin that is switched off says nothing uses it yet", async () => {
+    const list = { list: async () => [{ computer: "Studio", self: true, online: true, entries: [{ id: "plugin:moss/slack.botToken", kind: "secret" }] }], choices: async () => [], set: async () => ({ entry: {} }) };
+    const w = await secrets({ list: list as never, dispatch: async (method) => (method === "plugin.list" ? { plugins: [{ id: "moss/slack", name: "Slack", enabled: false }] } : {}) });
+    expect((await w.call({ action: "setting", name: "openai", id: "plugin:moss/slack.botToken" })).text)
+      .toBe("Secret field set. Slack is switched off, so nothing uses it yet: plugin.setEnabled turns it on. Set the field to null to remove it.");
+  });
+  test("a request nobody answered may still have arrived", async () => {
+    const w = await secrets({}, { fetch: async () => { throw new Error("socket closed"); } });
+    expect(await w.call({ action: "web", name: "openai", url: "https://example.org/send", method: "POST" }))
+      .toEqual({ isError: true, text: "No answer came back from that address. The request may or may not have reached it: check there before sending it again." });
+  });
+  test("long output says where it was cut", async () => {
+    const w = await secrets({}, { command: async () => ({ kind: "exited", code: 0, stdout: "x".repeat(40_000), stderr: "", shell: "sh" }) });
+    const r = await w.call({ action: "command", name: "openai", command: "status", variable: "KEY" });
+    expect(r.text.endsWith("\n[cut at 30000 of 40001 characters]")).toBe(true);
+  });
+  test("removing a secret that isn't saved asks nobody and says so", async () => {
+    let asked = 0;
+    const w = await secrets({ request: async () => { asked++; return true; } });
+    expect(await w.call({ action: "remove", name: "other" })).toEqual({ isError: true, text: "There is no saved secret other here: list shows them." });
+    expect(asked).toBe(0);
+  });
+  test("an empty list says it is empty", async () => {
+    const w = await secrets();
+    await w.call({ action: "remove", name: "openai" });
+    expect((await w.call({ action: "list" })).text).toBe("No secret is saved here yet: request adds one.");
+  });
+});

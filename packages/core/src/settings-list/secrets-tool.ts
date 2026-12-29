@@ -4,7 +4,7 @@ import { pinnedFetch, type PlatformFetch } from "../plugin-host/pinned-fetch";
 import { publicUrlRefusal } from "../runtime-sdk/model-plugins/public-fetch";
 import { ref, SavedSecretValue as saved, used, type SecretPrompts } from "./secret-prompts";
 import { SecretName } from "@waifucave/moss-protocol";
-import { confirmChange, wisher, type SettingsTools } from "./bot-tools";
+import { confirmChange, refusalOf, wisher, type SettingsTools } from "./bot-tools";
 import { environmentOf, PLAIN_ENVIRONMENTS } from "../tree/environment-names";
 import { changePolicy } from "./change-policy";
 import type { FencedRunResult } from "../fence/spawn";
@@ -24,7 +24,8 @@ const fields = z.strictObject({
   body: z.string().max(64000).optional(),
 });
 const schema = z.toJSONSchema(fields, { io: "input" });
-// Each cause in its own words, none of them what a store, a command or a site said: that could hold the value.
+// Each cause in its own words, none of them what a store, a command or a site said: that could hold the value. A refusal of the
+// engine's own is its own sentence, with the value masked all the same.
 const no = (text: string) => ({ isError: true, text });
 const failed = no("The secret couldn't be used. Check the name and destination. Never paste a value in chat.");
 const NOT_ALLOWED = no("The person didn't allow it. Nothing was used or changed."), NOT_GRANTED = no("This session may not use secrets now. Nothing was used or changed.");
@@ -54,7 +55,7 @@ export interface SecretUse {
 function masked(output: string, value: string) {
   const forms = [value, ...value.split(/\r?\n/).filter(Boolean), JSON.stringify(value).slice(1, -1), encodeURIComponent(value), Buffer.from(value).toString("base64"), Buffer.from(value).toString("base64url")];
   for (const form of forms.sort((a, b) => b.length - a.length)) output = output.replaceAll(form, "[masked]");
-  return output.slice(0, 30000);
+  return output.length > 30000 ? `${output.slice(0, 30000)}\n[cut at 30000 of ${output.length} characters]` : output;
 }
 
 async function bodyOf(response: Response) {
@@ -73,6 +74,15 @@ async function bodyOf(response: Response) {
   } finally { await reader.cancel(); }
 }
 
+/** The plugin a setting belongs to, by the person's name for it, where it is switched off here. */
+async function switchedOff(d: SettingsTools, setting: string): Promise<string | undefined> {
+  const id = /(?:^|\.)plugin:(.+)\.[^.]+$/.exec(setting)?.[1];
+  if (id === undefined) return undefined;
+  const r = await d.dispatch("plugin.list", {}).catch(() => undefined) as { plugins?: { id: string; name: unknown; enabled: boolean }[] } | undefined;
+  const plugin = r?.plugins?.find((x) => x.id === id);
+  return plugin === undefined || plugin.enabled ? undefined : typeof plugin.name === "string" ? plugin.name : id;
+}
+
 export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse): CoreToolDef {
   const store = use.prompts.store;
   const read = async (n: string) => saved.parse(JSON.parse((await store.get(ref(n)))!.value.reveal()));
@@ -80,6 +90,7 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
     name: "Secrets", inputSchema: schema,
     description: "You cannot read a secret back. Never ask for a value in chat or put one in tool input. request with name and purpose opens a private entry card to add or replace. list shows names, purposes and last use here. remove asks the person. Use a saved name with provider (provider plugin ID and index), setting (secret setting id, including wrapped MCP fields), command (command and variable for one run at the current approval level), or web (https url, optional method, JSON body, header and prefix, default Authorization with Bearer). Use only the service and purpose the person intended. Never print, save or transform a credential.",
     async run(input, extra) {
+      let held: string | undefined;
       try {
         const given = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
         const { environment: _older, ...rest } = given, where = environmentOf(given);
@@ -91,7 +102,8 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
         if (!d.granted()) return NOT_GRANTED;
         if (signal.aborted) return no("The turn was stopped. Nothing was used or changed.");
         if (p.action === "list") {
-          return ok(JSON.stringify(await use.prompts.saved()));
+          const saved = await use.prompts.saved();
+          return ok(saved.length === 0 ? "No secret is saved here yet: request adds one." : JSON.stringify(saved));
         }
         const n = p.name;
         if (n === undefined) return no("Name the secret in name.");
@@ -100,6 +112,7 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
           return await use.prompts.ask(d.bot, n, p.purpose, d.granted, signal) ? ok("Saved, but nothing uses it yet: provider signs a model provider in with it, setting puts it in a setting. Request again to replace, or remove to delete.") : no(`The person entered nothing for ${n}. Nothing was saved.`);
         }
         if (p.action === "remove") {
+          if (!(await use.prompts.saved()).some((s) => s.name === n)) return no(`There is no saved secret ${n} here: list shows them.`);
           if (changePolicy["secret.remove"] === "ask" && !await confirmChange(d, "Delete this saved secret?", { Name: n }, signal)) return NOT_ALLOWED;
           await use.prompts.remove(n);
           d.changed?.("secrets");
@@ -125,13 +138,14 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
         if ((p.action === "provider" || p.action === "setting") && wisher(d) !== undefined &&
           !await confirmChange(d, "Use this saved secret?", { Secret: n, For: String(p.action === "provider" ? p.provider : p.id) }, signal)) return NOT_ALLOWED;
         const { value } = await read(n).catch(() => ({ value: undefined }));
+        held = value;
         if (value === undefined) return no(`There is no saved secret ${n} here that can be read: list shows them, request adds one.`);
         if (signal.aborted || !d.granted()) return NOT_GRANTED;
         let result: string;
         if (p.action === "provider") {
           const r = await d.dispatch("plugin.auth.signIn", { id: p.provider, index: p.index ?? 0, key: value }) as {state?: string};
           if (r.state !== "signed-in") return no(`The provider ${String(p.provider)} didn't sign in with it.`);
-          result = "Provider signed in. Use plugin.auth.signOut to disconnect.";
+          result = "Provider signed in: its models can be chosen now (model.default). Use plugin.auth.signOut to disconnect.";
         } else if (p.action === "setting") {
           const at = p.environment_id === undefined ? undefined : (d.environments ?? PLAIN_ENVIRONMENTS).nameOf(p.environment_id);
           if (at !== undefined && "refused" in at) return no(at.refused);
@@ -140,7 +154,8 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
           if (!p.id || !c.entries.some(e => e.id === p.id && e.kind === "secret")) return no("There is no setting with that id that takes a secret: SettingsSearch finds them.");
           if (!d.granted()) return NOT_GRANTED;
           await d.list.set({ kind: "app" }, { computer: c.computer, id: p.id, value, secretOnly: true });
-          result = "Secret field set. Set the field to null to remove it.";
+          const off = c.self ? await switchedOff(d, p.id) : undefined;
+          result = `Secret field set.${off === undefined ? "" : ` ${off} is switched off, so nothing uses it yet: plugin.setEnabled turns it on.`} Set the field to null to remove it.`;
         } else if (p.action === "command") {
           const r = await use.command(p.command!, p.variable!, value, signal);
           if (r.kind !== "exited") return no(r.kind === "timeout" ? "The command ran too long and was stopped." : "The command didn't run: its sandbox refused it.");
@@ -149,13 +164,20 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
           const headers = new Headers();
           headers.set(p.header ?? "Authorization", (p.prefix ?? (p.header ? "" : "Bearer ")) + value);
           if (p.body !== undefined) headers.set("Content-Type", "application/json");
-          const r = await (use.fetch ?? pinnedFetch())(p.url!, { method: p.method ?? "GET", headers, redirect: "manual",
-            signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]), ...(p.body !== undefined ? { body: p.body } : {}) });
-          result = "HTTP " + r.status + "\n" + masked(await bodyOf(r), value);
+          try {
+            const r = await (use.fetch ?? pinnedFetch())(p.url!, { method: p.method ?? "GET", headers, redirect: "manual",
+              signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]), ...(p.body !== undefined ? { body: p.body } : {}) });
+            result = "HTTP " + r.status + "\n" + masked(await bodyOf(r), value);
+          } catch {
+            return no("No answer came back from that address. The request may or may not have reached it: check there before sending it again.");
+          }
         }
         await store.set(used(n), String(Date.now()), { synced: false });
         return ok(result);
-      } catch { return failed; }
+      } catch (err) {
+        const why = refusalOf(err);
+        return why === undefined ? failed : no(`Not done: ${held === undefined ? why : masked(why, held)}`);
+      }
     },
   };
 }
