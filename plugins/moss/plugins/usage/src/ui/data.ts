@@ -10,7 +10,8 @@ export interface UsageState<T> {
 }
 
 export function useUsageRead<T>(api: UsageApi, read: (api: UsageApi) => Promise<T>, key: string): UsageState<T> {
-  const [state, setState] = useState<UsageState<T>>({});
+  // A different range or grouping gives the same numbers a different meaning.
+  const [state, setState] = useState<UsageState<T> & { key: string; api: UsageApi }>();
   const readRef = useRef(read);
   readRef.current = read;
   useEffect(() => {
@@ -19,8 +20,8 @@ export function useUsageRead<T>(api: UsageApi, read: (api: UsageApi) => Promise<
     const load = () => {
       const n = ++latest;
       readRef.current(api).then(
-        (data) => alive && n === latest && setState({ data }),
-        () => alive && n === latest && setState((s) => ({ data: s.data, error: true })),
+        (data) => alive && n === latest && setState({ key, api, data }),
+        () => alive && n === latest && setState({ key, api, error: true }),
       );
     };
     load();
@@ -30,5 +31,5 @@ export function useUsageRead<T>(api: UsageApi, read: (api: UsageApi) => Promise<
       stop();
     };
   }, [api, key]);
-  return state;
+  return state?.key === key && state.api === api ? state : {};
 }

@@ -9,7 +9,7 @@ import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, Se
 import { IconCheck, IconSearch } from "./icons";
 import { modelWords } from "./listed-words";
 import { placeOf, type SettingsAppName } from "./places";
-import { Choice, marks, Row, RowToCome, Saves, Subhead, TextBox, Toggle } from "./rows";
+import { Choice, marks, Row, RowToCome, Saves, Subhead, TextBox, Toggle, useDraft } from "./rows";
 import { SetUp, useSetUp } from "./SetUp";
 import { S } from "./strings";
 import type { SettingsModalProps, SettingsPlugin } from "./types";
@@ -69,7 +69,10 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
   const titles = new Map<string, number>();
   for (const c of all ?? []) titles.set(c.title, (titles.get(c.title) ?? 0) + 1);
   const words = query.trim().toLowerCase().split(/\s+/);
-  const found = (all ?? []).filter((c) => words.every((w) => c.title.toLowerCase().includes(w)));
+  const found = (all ?? []).filter((c) => {
+    const text = (entry.choicesFrom === "models" ? c.title + " " + c.value : c.title).toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
   const shown = [...found.filter((c) => c.value === value), ...found.filter((c) => c.value !== value)].slice(0, PICK_SHOWN);
   return (
     <>
@@ -103,8 +106,7 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
 
 /** A field for text, a number or a key: Enter or Save keeps it; Save shows only while there is something to keep. */
 function Field({ label, value, type, min, max, busy, onSave }: { label: string; value: string; type: "text" | "number" | "password"; min?: number | undefined; max?: number | undefined; busy: boolean; onSave: (value: string) => void }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
+  const [draft, setDraft] = useDraft(value);
   const n = Number(draft);
   const bad = type === "number" && draft !== "" && (!Number.isFinite(n) || (min !== undefined && n < min) || (max !== undefined && n > max));
   const ready = !busy && !bad && draft !== value && (type === "text" || draft.trim() !== "");
@@ -218,11 +220,11 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
         />, long);
     }
     case "number":
-      return row(<>{failed}<Field label={title} type="number" value={typeof value === "number" ? String(value) : ""} min={entry.min} max={entry.max} busy={busy} onSave={(v) => set(Number(v))} /></>);
+      return row(<>{failed}<Field label={title} type="number" value={typeof entry.value === "number" ? String(entry.value) : ""} min={entry.min} max={entry.max} busy={busy} onSave={(v) => set(Number(v))} /></>);
     case "text":
       // The one setting of more than a line.
       if (entry.id === "coding.instructions") return row(<TextBox label={title} value={typeof entry.value === "string" ? entry.value : ""} placeholder={S.codingOwnEmpty} onSave={(text) => door.set(computer, entry.id, text)} />, true);
-      return row(<>{failed}<Field label={title} type="text" value={typeof value === "string" ? value : ""} busy={busy} onSave={set} /></>);
+      return row(<>{failed}<Field label={title} type="text" value={typeof entry.value === "string" ? entry.value : ""} busy={busy} onSave={set} /></>);
     case "secret":
       return row(
         <>
@@ -241,7 +243,9 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
 export function EntryRows({ door, app, page, item }: { door: SettingsDoor | undefined; app: SettingsAppName; page: string; item?: string | undefined }) {
   const here = ownEnvironment(door);
   if (door === undefined || here === undefined) return null;
-  return <>{here.entries.filter((e) => { const p = placeOf(e.id, app); return p !== undefined && "page" in p && p.page === page; }).map((e) => <EntryRow key={e.id} entry={e} computer={here.computer} door={door} item={item} />)}</>;
+  const entries = here.entries.filter((e) => { const p = placeOf(e.id, app); return p !== undefined && "page" in p && p.page === page; });
+  if (!entries.length && page !== "opensky") return <p className="cl-settings__note" role="status">{S.later}</p>;
+  return <>{entries.map((e) => <EntryRow key={e.id} entry={e} computer={here.computer} door={door} item={item} />)}</>;
 }
 
 /** The apps bots and agents asked to use on this environment (OpenSky's list), empty until the first answer. */

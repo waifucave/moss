@@ -165,12 +165,16 @@ export interface OneAtATimeView {
 export interface SettingsModalProps {
   /** False until every section is known: the list is drawn then, so none that comes later moves the ones under it. Left out: it is known. */
   listed?: boolean;
+  /** MOSS's optional menu bar tab comes immediately after Notifications. */
+  waitingForMenu?: boolean;
   /** MOSS uses the shared window without the coding group. */
   app?: "moss" | "code";
   /** The settings list and its neighbours (door.ts); undefined while the host can't reach them. */
   door?: SettingsDoor;
   /** The settings list hasn't answered yet: the rows it brings keep their places meanwhile, so none of them moves a control under a press. */
   waiting?: boolean;
+  /** The theme list determines the height of the rows above Text size. */
+  waitingForThemes?: boolean;
   shard?: { value: ShardDesign; save: (design: ShardDesign) => Promise<void> };
   onEditShard?: () => void;
   /** The sealed cards this page's own changes raised (a device added, a level changed, a plugin removed), placed over the page's body: a person confirms what they started where they started it. */

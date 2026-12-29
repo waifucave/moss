@@ -71,23 +71,40 @@ export function DevicesList({ devices, now, hovered: hoveredId, onOpenDevices }:
 
 /** The tab itself: the list, kept current from `devices.watch`. */
 export function DevicesTab({ source, now = () => Date.now(), onOpenDevices }: { source: DevicesSource; now?: () => number; onOpenDevices?: (device?: string) => void }): ReactElement {
-  const [devices, setDevices] = useState<readonly DeviceView[]>([]);
+  const [devices, setDevices] = useState<readonly DeviceView[] | "failed">();
   useEffect(() => {
     let alive = true;
-    void source.list().then((list) => alive && setDevices(list));
-    const stop = source.watch((device) =>
+    setDevices(undefined);
+    // The opening snapshot can predate watch updates. Overlay those by id before showing it.
+    let pending: Map<string, DeviceView> | undefined = new Map();
+    void source.list().then((list) => {
+      if (!alive) return;
+      const all = new Map(list.map(d => [d.id, d]));
+      pending?.forEach((d, id) => all.set(id, d));
+      pending = undefined;
+      setDevices([...all.values()]);
+    }, () => {
+      if (!alive) return;
+      setDevices(pending?.size ? [...pending.values()] : "failed");
+      pending = undefined;
+    });
+    const stop = source.watch((device) => {
+      if (!alive) return;
+      if (pending) { pending.set(device.id, device); return; }
       setDevices((current) => {
+        if (!current || current === "failed") return [device];
         const i = current.findIndex((d) => d.id === device.id);
         if (i < 0) return [...current, device];
         const next = [...current];
         next[i] = device;
         return next;
-      }),
-    );
+      });
+    });
     return () => {
       alive = false;
       stop();
     };
   }, [source]);
+  if (!devices || devices === "failed") return <EmptyTab line={t(devices === "failed" ? "moss.devices.failed" : "moss.devices.loading")} />;
   return <DevicesList devices={devices} now={now()} onOpenDevices={onOpenDevices} />;
 }

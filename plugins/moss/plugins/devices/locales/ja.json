@@ -3,6 +3,8 @@
   "lang": "ja",
   "strings": {
     "moss.devices.title": "デバイス",
+    "moss.devices.loading": "デバイスを読み込んでいます",
+    "moss.devices.failed": "デバイスを読み込めませんでした",
     "moss.devices.summary": "{count}台中{online}台がオンライン",
     "moss.devices.none": "デバイスはまだありません",
     "moss.devices.manage": "デバイスを管理",

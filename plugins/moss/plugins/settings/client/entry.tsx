@@ -592,6 +592,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       onClose={() => props.close?.()}
       values={values}
       hideRows={["appIcon"]}
+      waitingForThemes={core !== undefined && loaded === undefined}
       onChange={onChange}
       onOpenLanguage={() => setPicking(true)}
       {...(accountControls !== undefined ? { account: accountControls } : {})}

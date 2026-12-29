@@ -88,6 +88,62 @@ function mount(section: string, o: { app?: SettingsAppName; entries?: ListedSett
   return { calls, of: (method: string) => calls.filter((c) => c.method === method).map((c) => c.params) };
 }
 
+test("a refused save keeps the branch prefix ready to correct or send again", async () => {
+  let refuse!: () => void;
+  const pending = new Promise((_, reject) => { refuse = () => reject(new Error("not saved")); });
+  mount("coding", { answers: { "settings.set": () => pending } });
+  const field = screen.getByRole("textbox", { name: "New branches start with" }) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: "work/" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await settle();
+  refuse();
+  await settle();
+  expect(field.value).toBe("work/");
+  expect(field.hasAttribute("data-unsaved")).toBe(true);
+  expect(screen.getByRole("alert").textContent).toContain("wasn't changed");
+  expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+  fireEvent.keyDown(field, { key: "Escape" });
+  expect(field.value).toBe("moss/");
+});
+
+test("a settings refresh keeps typing, including edits made while an earlier save was in flight", async () => {
+  const page = (value: string) => {
+    const environments = [{ computer: "Studio", self: true, entries: [
+      entry("coding.instructions", { title: "Instructions", kind: "text", value }),
+      entry("coding.branchPrefix", { title: "Prefix", kind: "text", value }),
+    ] }];
+    const door = settingsDoor(async () => ({ projects: [], applied: true }), { environments, changed: async () => {} });
+    return <SettingsModal section="coding" onSection={() => {}} onClose={() => {}} onChange={() => {}} values={VALUES} door={door} />;
+  };
+  const view = render(page("old"));
+  const instructions = screen.getByRole("textbox", { name: "Instructions" }) as HTMLTextAreaElement;
+  const prefix = screen.getByRole("textbox", { name: "Prefix" }) as HTMLInputElement;
+  fireEvent.change(instructions, { target: { value: "sent" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  fireEvent.change(instructions, { target: { value: "still typing" } });
+  fireEvent.change(prefix, { target: { value: "other/" } });
+  view.rerender(page("sent"));
+  await settle();
+  expect([instructions.value, prefix.value]).toEqual(["still typing", "other/"]);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.keyDown(prefix, { key: "Escape" });
+  expect([instructions.value, prefix.value]).toEqual(["sent", "sent"]);
+  view.rerender(page("new"));
+  await settle();
+  expect([instructions.value, prefix.value]).toEqual(["new", "new"]);
+});
+
+test("a missing or empty list leaves a message on list-only pages", () => {
+  for (const section of ["models", "telemetry"]) {
+    mount(section, { entries: [] });
+    expect(screen.getByRole("status").textContent).toBe("Nothing to set here yet.");
+    cleanup();
+  }
+  const door = settingsDoor(async () => ({}), { environments: [], changed: async () => {} });
+  mount("coding", { props: { door } });
+  expect(screen.getByRole("alert").textContent).toContain("couldn't");
+});
+
 test("telemetry is off and its live preview takes a press", async () => {
   const { of } = mount("telemetry", { answers: { "settings.choices": () => ({ choices: [{ value: "0", title: "[]" }] }) } });
   expect(screen.getAllByRole("switch").map(b => b.getAttribute("aria-checked"))).toEqual(["false", "false", "false"]);
@@ -346,6 +402,8 @@ describe("the rows", () => {
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
     expect(within(screen.getByRole("radiogroup", { name: "Default model" })).getAllByRole("radio").map((r) => r.textContent)).toEqual(["One · Alpha", "Two · Alphatwo-1", "Two · Alphatwo-2"]);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find: Default model" }), { target: { value: "alpha two-2" } });
+    expect(screen.queryAllByRole("radio").filter(r => r.closest(".cl-settings__pick")).map(r => r.getAttribute("data-value"))).toEqual(["a/two-2"]);
   });
 
   test("a change that isn't taken goes back to what holds and says so", async () => {

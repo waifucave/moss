@@ -135,6 +135,18 @@ describe("the Devices tab", () => {
     expect(screen.getByText("No devices yet")).toBeTruthy();
   });
 
+  test("the opening list keeps status changes and arrivals received while it was loading", async () => {
+    const first = Promise.withResolvers<DeviceView[]>();
+    let push!: (d: DeviceView) => void;
+    const source: DevicesSource = { list: () => first.promise, watch: (fn) => { push = fn; return () => {}; } };
+    render(<DevicesTab source={source} now={() => NOW} />);
+    act(() => { push({ ...DEVICES[0]!, online: true }); push(DEVICES[5]!); });
+    await act(async () => { first.resolve(DEVICES.slice(0, 3)); });
+    expect(screen.getByText("Studio")).toBeTruthy();
+    expect(screen.queryByText("Seen 3 h ago")).toBeNull();
+    expect(screen.getByText("Chrome")).toBeTruthy();
+  });
+
   test("follows devices.watch: a device that comes online, and a new one", async () => {
     let push: (d: DeviceView) => void = () => {};
     const stop = mock(() => {});

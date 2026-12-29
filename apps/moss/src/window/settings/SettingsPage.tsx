@@ -203,11 +203,17 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   // engine answers for them; a flip shows at once, is kept in the notifier's own field, and goes back with the engine's why when it isn't.
   const [notices, setNotices] = useState<NotificationSwitches | undefined>(undefined);
   useEffect(() => { void bridge().notifications?.().then((r) => { if (r !== undefined && !("waiting" in r)) setNotices(r); }, () => undefined); }, []);
+  const pendingNotices = useRef(new Set<NotificationKey>());
   const flip = (key: NotificationKey, on: boolean): void => {
-    if (notices === undefined) return;
-    const was = notices;
-    setNotices({ ...notices, [key]: on });
-    void bridge().setNotification(key, on).then((r) => { if (!r.ok) { setNotices(was); setFailure(r.why); } }, () => { setNotices(was); setFailure(windowText("moss.bots.theSettingWasnTSaved")); });
+    if (notices === undefined || pendingNotices.current.has(key)) return;
+    pendingNotices.current.add(key);
+    const put = (value: boolean) => setNotices(current => current && { ...current, [key]: value });
+    const failed = (why: string) => { put(notices[key]); setFailure(why); };
+    put(on);
+    void bridge().setNotification(key, on).then(
+      r => { if (!r.ok) failed(r.why); },
+      () => failed(windowText("moss.bots.theSettingWasnTSaved")),
+    ).finally(() => pendingNotices.current.delete(key));
   };
   const computers = s === undefined || s.computers === "waiting" ? [] : s.computers;
   const own = ownEnvironment(door);
@@ -234,7 +240,14 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     phoneAlerts,
   };
   const [menu, setMenu] = useState<MenuPreferences>();
-  useEffect(() => { void bridge().menuPreferences?.().then(setMenu); }, [props.settingsRev]);
+  const [menuRead, setMenuRead] = useState(() => bridge().menuPreferences === undefined);
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve(bridge().menuPreferences?.()).then(
+      prefs => { if (live) setMenu(prefs); }, () => undefined,
+    ).finally(() => { if (live) setMenuRead(true); });
+    return () => { live = false; };
+  }, [props.settingsRev]);
   const extraSections: ExtraSection[] = [
     ...(menu ? [{ id: "menu-bar", title: windowText("moss.bots.menuBar"), index: ["Shortcut"], render: () => <MenuSettings initial={menu} onChange={setMenu} /> }] : []),
     { id: "voice", title: windowText("moss.bots.voice"), render: () => <Voice listed={listed} signIns={signIns} onSigned={load} onSwitch={(on) => switchPlugin(VOICE_PATH, VOICE, on)} /> },
@@ -257,6 +270,8 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       app="moss"
       {...(failure !== undefined ? { failure } : {})}
       sections={MOSS_SECTIONS}
+      waitingForMenu={!menuRead}
+      waiting={listed.waiting && (section === "models" || section === "telemetry")}
       hideRows={["main", "themePlugin", "textSize"]}
       {...(door !== undefined ? { door } : {})}
       saves={saves}
@@ -486,6 +501,7 @@ function Heard({ door, signIns, onSigned }: { door: NonNullable<Listed["door"]>;
 }
 
 interface Listed {
+  waiting: boolean;
   call: SettingsCall | undefined;
   door: ReturnType<typeof settingsDoor> | undefined;
   plugins: SettingsValues["plugins"];
@@ -506,7 +522,7 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
       return r.value;
     };
   }, []);
-  const [environments, setEnvironments] = useState<ListedEnvironment[]>([]);
+  const [environments, setEnvironments] = useState<ListedEnvironment[]>();
   const [plugins, setPlugins] = useState<SettingsValues["plugins"]>([]);
   const [raw, setRaw] = useState<ToolsAnswer | undefined>(undefined);
   const [points, setPoints] = useState<OneAtATimeView[] | undefined>(undefined);
@@ -523,19 +539,20 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
     void call("plugin.list", {}).then((r) => { if (mine === turn.current) setPlugins((r as { plugins: Parameters<typeof pluginRow>[0][] }).plugins.map(pluginRow)); }, () => undefined);
     void call("point.active.list", {}).then((r) => { if (mine === turn.current) setPoints((r as { points: (Omit<OneAtATimeView, "title"> & { title: string | { en: string } })[] }).points.map((p) => ({ ...p, title: typeof p.title === "string" ? p.title : p.title.en }))); }, () => undefined);
     void readTools().catch(() => undefined);
-    await call("settings.list", {}).then((r) => { if (mine === turn.current) setEnvironments(((r as { computers?: ListedEnvironment[] }).computers ?? [])); }, () => undefined);
+    await call("settings.list", {}).then((r) => { if (mine === turn.current) setEnvironments(((r as { computers?: ListedEnvironment[] }).computers ?? [])); },
+      () => { if (mine === turn.current) setEnvironments(previous => previous ?? []); });
   }, [call, readTools]);
   useEffect(() => { void reload(); }, [reload, settingsRev, devicesRev]);
   useEffect(() => { void readTools().catch(() => undefined); }, [readTools, section]);
   const door = useMemo(() => (call === undefined ? undefined : settingsDoor(call, {
-    environments: environments.map(listedEnvironment), changed: reload, secrets: true, openLink: (url) => void bridge().openLink(url),
+    environments: (environments ?? []).map(listedEnvironment), changed: reload, secrets: true, openLink: (url) => void bridge().openLink(url),
     // MOSS opens a sign-in's page itself, right after the press.
     signIn: async (id, index) => { const r = await bridge().signIn(id, index); if ("ok" in r) throw new Error(r.why); return r.state === "signed-in" ? undefined : S.setUpFinish; },
     signOut: async (id, index) => { if (!(await bridge().signOut(id, index))) throw new Error(""); return S.cardNote; },
   })), [call, environments, reload, windowLanguage()]);
   const nameOf = (id: string): string => bots.find((b) => b.id === id)?.name ?? id;
   const tools = raw && toolsView(raw, nameOf);
-  return { call, door, plugins, tools, oneAtATime: points, reload };
+  return { call, door, plugins, tools, oneAtATime: points, reload, waiting: call !== undefined && environments === undefined };
 }
 
 /** A provider reached with the person's MOSS account: they turn it on, or sign in to the account first and it goes on by itself. */
