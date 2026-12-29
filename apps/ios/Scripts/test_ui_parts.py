@@ -83,12 +83,22 @@ class UIParts(unittest.TestCase):
             self.assertEqual(sorted(t for p in parts for t in p), sorted(self.TESTS))
             self.assertLess(max(load) - min(load), 60)
 
-    def test_the_audits_have_the_first_part_to_themselves(self):
+    def test_the_audits_have_the_first_parts_to_themselves_by_their_share_of_the_time(self):
         audits = ["U/UAudits/test%d" % i for i in range(9)]
-        parts, _ = ui.deal(self.TESTS + audits, self.TIMES, 4)
-        self.assertEqual(parts[0], sorted(audits))
-        self.assertEqual(sorted(t for p in parts[1:] for t in p), sorted(self.TESTS))
+        # (The others are 751 s with what lies between them, nine audits 288 s: a bit more than a quarter.)
+        for of, own in ((2, 1), (4, 1), (6, 2), (12, 3)):
+            parts, _ = ui.deal(self.TESTS + audits, self.TIMES, of)
+            self.assertEqual(len(parts), of)
+            self.assertEqual(sorted(t for p in parts[:own] for t in p), sorted(audits))
+            self.assertEqual(sorted(t for p in parts[own:] for t in p), sorted(self.TESTS))
+            self.assertTrue(all(parts))
         self.assertEqual(ui.deal(self.TESTS + audits, self.TIMES, 1)[0], [sorted(self.TESTS + audits)])
+
+    def test_mostly_audits_still_leave_the_others_a_part(self):
+        audits = ["U/UAudits/test%d" % i for i in range(40)]
+        parts, _ = ui.deal(audits + ["U/A/testOne"], self.TIMES, 3)
+        self.assertEqual(parts[2], ["U/A/testOne"])
+        self.assertEqual(sorted(parts[0] + parts[1]), sorted(audits))
 
     def test_the_order_the_tests_are_listed_in_changes_nothing(self):
         self.assertEqual(ui.deal(self.TESTS, self.TIMES, 4), ui.deal(list(reversed(self.TESTS)), self.TIMES, 4))
