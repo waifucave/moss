@@ -60,5 +60,15 @@ final class CodeWordsHuntTests: XCTestCase {
         XCTAssertEqual(CardNote.refused("busy").said, "環境がこの回答を受け付けませんでした：busy")
         XCTAssertEqual(CardNote.expired.said, "回答する前にカードの期限が切れました。")
     }
+
+    func testAStartThatFailedSaysSoInJapanese() async {
+        japanese()
+        let client = FakeEngineClient(), m = NewSessionModel(client: client, computer: "Studio")
+        await m.load()
+        await client.setFail(FakeEngineClient.Failure("lost"))
+        let id = await m.start()
+        XCTAssertNil(id)
+        XCTAssertEqual(m.errorText, "Studioに接続できません。何も開始していません。")
+    }
 }
 

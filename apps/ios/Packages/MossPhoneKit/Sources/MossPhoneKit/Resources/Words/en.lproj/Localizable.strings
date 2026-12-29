@@ -436,6 +436,9 @@
 "Can't reach {0}. Is it on?" = "Can't reach {0}. Is it on?";
 "Can't reach %@. Is it on?" = "Can't reach %1$@. Is it on?";
 "Can't reach %lld. Is it on?" = "Can't reach %1$lld. Is it on?";
+"Can't reach {0}. Nothing was started." = "Can't reach {0}. Nothing was started.";
+"Can't reach %@. Nothing was started." = "Can't reach %1$@. Nothing was started.";
+"Can't reach %lld. Nothing was started." = "Can't reach %1$lld. Nothing was started.";
 "Cancel" = "Cancel";
 "Cancel edit" = "Cancel edit";
 "Cancel reply" = "Cancel reply";
@@ -512,6 +515,9 @@
 "Choose a bot" = "Choose a bot";
 "Choose a different AWS Region or change where Claude runs." = "Choose a different AWS Region or change where Claude runs.";
 "Choose a folder" = "Choose a folder";
+"Choose a folder inside your home on {0}." = "Choose a folder inside your home on {0}.";
+"Choose a folder inside your home on %@." = "Choose a folder inside your home on %1$@.";
+"Choose a folder inside your home on %lld." = "Choose a folder inside your home on %1$lld.";
 "Choose a folder instead" = "Choose a folder instead";
 "Choose a part of the page, or drag over an area. It goes into your message." = "Choose a part of the page, or drag over an area. It goes into your message.";
 "Choose a recent folder or enter a path relative to your home folder." = "Choose a recent folder or enter a path relative to your home folder.";
@@ -2863,6 +2869,9 @@
 "Testing" = "Testing";
 "Text" = "Text";
 "Text size" = "Text size";
+"That agent isn't installed on {0}." = "That agent isn't installed on {0}.";
+"That agent isn't installed on %@." = "That agent isn't installed on %1$@.";
+"That agent isn't installed on %lld." = "That agent isn't installed on %1$lld.";
 "That bot isn't there any more." = "That bot isn't there any more.";
 "That bot's environment isn't paired with this phone any more." = "That bot's environment isn't paired with this phone any more.";
 "That code has expired. Show a new one on your environment." = "That code has expired. Show a new one on your environment.";
@@ -2884,6 +2893,7 @@
 "That file couldn't be read." = "That file couldn't be read.";
 "That file is empty." = "That file is empty.";
 "That folder can't be used. Choose a folder outside the MOSS directory on your environment." = "That folder can't be used. Choose a folder outside the MOSS directory on your environment.";
+"That folder can't be used. Choose one of your own, not MOSS's." = "That folder can't be used. Choose one of your own, not MOSS's.";
 "That isn't a MOSS pairing code. Scan the code your environment shows." = "That isn't a MOSS pairing code. Scan the code your environment shows.";
 "That may not have been removed. Look before you try again." = "That may not have been removed. Look before you try again.";
 "That may not have been saved. Close this and look before you try again." = "That may not have been saved. Close this and look before you try again.";
@@ -3542,7 +3552,9 @@
 "Your environment couldn't keep sharing its screen." = "Your environment couldn't keep sharing its screen.";
 "Your environment couldn't keep showing this tab." = "Your environment couldn't keep showing this tab.";
 "Your environment didn't answer, so the bot may have been made. Check your bots before trying again." = "Your environment didn't answer, so the bot may have been made. Check your bots before trying again.";
+"Your environment didn't answer, so the chat may have started. Check your chats before trying again." = "Your environment didn't answer, so the chat may have started. Check your chats before trying again.";
 "Your environment didn't answer, so the project may have started. Check Projects before trying again." = "Your environment didn't answer, so the project may have started. Check Projects before trying again.";
+"Your environment didn't answer, so the session may have started. Check your sessions before trying again." = "Your environment didn't answer, so the session may have started. Check your sessions before trying again.";
 "Your environment didn't hear that the tab was given back." = "Your environment didn't hear that the tab was given back.";
 "Your environment didn't take that answer: {0}" = "Your environment didn't take that answer: {0}";
 "Your environment didn't take that answer: %@" = "Your environment didn't take that answer: %1$@";
