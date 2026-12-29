@@ -18,6 +18,7 @@ import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.client.FakeScreenSamples
 import com.waifucave.moss.phone.model.BotScreenNow
 import com.waifucave.moss.phone.model.Pt
+import com.waifucave.moss.phone.model.ScreenWorker
 import com.waifucave.moss.phone.model.TabPiece
 import com.waifucave.moss.phone.ui.*
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
@@ -58,7 +59,7 @@ abstract class BotScreenPictures(private val kind: String, private val dark: Boo
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
                 Themed(dark, if (largest) 2f else 1f) {
-                    if (kind == "taken") MossTheme(dark) { ScreenFlow(remember { ScreenDisplaysModel(client, null, bot.id) }, bot.name, leave = "Give back") {} }
+                    if (kind == "taken") MossTheme(dark) { ScreenFlow(remember { ScreenDisplaysModel(client, null, ScreenWorker.OfBot(bot.id)) }, bot.name, leave = "Give back") {} }
                     else MossApp(client, launch.launch, dark)
                 }
             }
