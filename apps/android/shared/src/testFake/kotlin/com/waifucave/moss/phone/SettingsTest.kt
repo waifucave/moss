@@ -11,7 +11,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
@@ -330,9 +329,6 @@ class SettingsUiTest {
 class SettingsTypedChoiceUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun nodes(node: androidx.compose.ui.semantics.SemanticsNode): List<String> =
-        listOf(node.boundsInRoot.toString() + " " + node.config.toString().take(200)) + node.children.flatMap { nodes(it) }
-
     private fun typed(name: String, dark: Boolean, font: Float = 1f) {
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
         val client = FakeEngineClient().apply { openLists += "models" }
@@ -342,11 +338,8 @@ class SettingsTypedChoiceUiTest {
         val entry = model.entry("keys.defaultModel")!!
         compose.onNodeWithTag("settings-tab-${model.tabs.first { t -> t.entries.any { it.id == entry.id } }.id}").performScrollTo().performClick()
         compose.onNodeWithTag("settings-choices-${entry.id}").performScrollTo().performClick()
-        val without = try { compose.waitUntil(5_000) { model.choices(entry).isNotEmpty() }; "came" } catch (e: androidx.compose.ui.test.ComposeTimeoutException) { "timed out" }
-        System.err.println("STATE " + name + " without idling: " + without + " calls=" + client.settingsChoicesCalls)
-        compose.waitForIdle()
-        System.err.println("STATE " + name + " after idling: calls=" + client.settingsChoicesCalls + " choices=" + model.choices(entry).size)
-        compose.waitUntil(10_000) { model.choices(entry).isNotEmpty() }
+        // The picker comes with the next composition, which the press alone doesn't bring in a test.
+        compose.waitUntil(10_000) { compose.waitForIdle(); model.choices(entry).isNotEmpty() }
         compose.onNodeWithText("Search").performTextInput("gpt")
         compose.waitForIdle()
         val own = compose.onNodeWithTag("settings-choice-typed").performScrollTo().assertIsDisplayed()
