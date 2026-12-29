@@ -3305,6 +3305,8 @@ export class BotSessionDriver implements SessionDriver {
         // A fresh incarnation repairs damaged tool rounds on opening. Never
         // repeat the failed input, or close a runtime with work still running.
         if (failed.code === "malformed_request") this.#repairHistory = true;
+        // What didn't fit stays in the local model's own conversation, and nothing shortens that: the next turn begins a new one, or it would fail too.
+        if (failed.code === "context_overflow" && this.#d.small !== undefined) this.#smallFull = true;
         t.finish({
           reason: "failed", failure: "error", usage: { ...t.usage }, text: failed.code === "malformed_request" ? failed.message : typeof msg.result === "string" && msg.result !== "" ? msg.result : `the turn failed (${String(msg.subtype)})`,
           said: failureWords(failed.code, msg.result, providerOfModel(this.#ctx.current().model)),

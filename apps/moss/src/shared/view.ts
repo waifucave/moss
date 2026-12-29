@@ -259,7 +259,7 @@ export interface Attachment {
 /** A file as the window shows it, and whose it is: one a bot or the person sent (`seq` and `n` where the engine knows it by them), or one in
  *  the bot's own folder (`path`). */
 export interface ShownFile extends Attachment { bot: string; path?: string }
-/** Only the window's temporary addresses cross the bridge. */
+/** Only the window's temporary addresses cross the bridge. A `page` comes with its source as `text`. */
 export interface FileLook { picture?: string; text?: string; page?: string; media?: { url: string; mediaType: string } }
 
 /** One question a bot asked (`AskUserQuestion`): its words and its options, as plain data. */

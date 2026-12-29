@@ -1136,6 +1136,19 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     })()`,
     ...(state === "hover" ? { hover: ".notification[data-tint=red] .notification__dismiss" } : {}),
   }));
+  // A page a bot sent, in its tab: as a page, then its source (scripts/render.ts sends it).
+  if (only === "file-source") return [false, true].map((source): Scene => ({
+    name: `file-source-${source ? "source" : "page"}`, go: { bot: "maple", panel: false, strip: false },
+    run: `(async () => {
+      const need = async (selector) => { for (let i = 0; i < 100; i++) { const el = document.querySelector(selector); if (el) return el; await new Promise((r) => setTimeout(r, 100)); } throw new Error("Missing " + selector); };
+      (await need(".messages .reply-files__chip[data-n]")).click();
+      await need(".file-page iframe");
+      const button = await need(".file-page__does button[aria-pressed=false]");
+      if (${source}) { button.click(); if (!(await need(".file-page pre")).textContent.includes("<h1>Weekend</h1>")) throw new Error("The source isn't the page's"); }
+      document.activeElement?.blur();
+      await new Promise((r) => setTimeout(r, 1200));
+    })()`,
+  }));
   if (only === "file-views" || only === "file-views-before") {
     const selectors = only === "file-views" ? ["iframe", "video", "audio", "img", "canvas"] : ["pre", ".cl-library__nothing", ".cl-library__nothing", "img", "img"];
     return ["iframe", "video", "audio", "gif", "still"].map((kind, i): Scene => ({
@@ -1754,7 +1767,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
       nativeTheme.themeSource = theme;
-      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only?.startsWith("desktop-bar") ? [{ name: "wide", width: 1512, height: 949 } as const, SIZES[1]] : only === "warnings-dismiss" || only?.startsWith("triggers") || only === "paste-picture" || only === "photo-row" || only?.startsWith("file-views") || only === "page-watch-before" || only === "page-watch-after" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
+      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only?.startsWith("desktop-bar") ? [{ name: "wide", width: 1512, height: 949 } as const, SIZES[1]] : only === "warnings-dismiss" || only?.startsWith("triggers") || only === "paste-picture" || only === "photo-row" || only?.startsWith("file-") || only === "page-watch-before" || only === "page-watch-after" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
         win.setContentSize(size.width, size.height);
         const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);
