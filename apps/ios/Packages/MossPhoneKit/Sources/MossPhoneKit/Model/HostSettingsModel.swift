@@ -235,7 +235,7 @@ public final class HostSettingsModel {
     /// Sends a typed secret once. Neither this model nor its line ever holds it.
     public func saveSecret(name: String, purpose: String, value: String) async -> Bool {
         let done = await change("secret", "Saved secrets") { try await client.saveSecret(name: name, purpose: purpose, value: value); return .applied }
-        if done { await loadSecrets() } else { notes["secret"] = phoneText("The secret wasn't saved. Try again.") }
+        if done { await loadSecrets() } else { unsure("secret", "Saved secrets", phoneText("The secret may not have been saved. Look before you try again.")) }
         return done
     }
     public func removeSecret(_ name: String) async -> Bool {
@@ -245,7 +245,8 @@ public final class HostSettingsModel {
     public func saveKey(_ provider: KeylessProvider, key: String) async -> Bool {
         var taken = false
         let done = await change("key", provider.name) { taken = try await client.saveProviderKey(plugin: provider.plugin, index: provider.index, key: key); return .applied }
-        guard done, taken else { notes["key"] = phoneText("The key wasn't taken."); return false }
+        guard done else { unsure("key", provider.name, phoneText("The key may not have been saved. Look before you try again.")); return false }
+        guard taken else { notes["key"] = phoneText("The key wasn't taken."); return false }
         providers?.removeAll { $0.id == provider.id }
         return true
     }
@@ -253,9 +254,13 @@ public final class HostSettingsModel {
     public func useSavedKey(_ provider: KeylessProvider) async -> Bool {
         guard let saved = provider.saved else { return false }
         let done = await change("key", provider.name) { _ = try await client.providerBrowser(plugin: provider.plugin, index: saved); return .applied }
-        guard done else { notes["key"] = phoneText("The key wasn't taken."); return false }
+        guard done else { unsure("key", provider.name, phoneText("The key may not have been saved. Look before you try again.")); return false }
         providers?.removeAll { $0.id == provider.id }
         return true
+    }
+    /// A save that went unanswered is named for what was typed. A reason the environment gave, and a line that stands already, stay.
+    private func unsure(_ row: String, _ what: String, _ line: String) {
+        if notes[row] == Self.notChanged(what) { notes[row] = line }
     }
     func cardSettled() {
         raisedCard = nil

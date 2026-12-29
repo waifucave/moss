@@ -2663,6 +2663,7 @@ public actor FakeEngineClient: EngineClient {
         }
     }
     public func saveSecret(name: String, purpose: String, value: String) async throws {
+        while hostHeld { try await Task.sleep(for: .milliseconds(20)) }
         guard hostPagesOffered, SavedSecret.named(name), !value.isEmpty else { throw NotSaved() }
         typedValuesTaken += 1
         withHost { $0.secrets.removeAll { $0.name == name }; $0.secrets.append((name, purpose, nil)) }
