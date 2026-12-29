@@ -24,7 +24,7 @@ export {
 export { callerFloorVerdict, mayBeUser, type SandboxProbe, type FloorVerdict } from "./platform/sandbox-floor";
 export { MossTokens, isRefusal, type MossBinding, type HelloRefusal } from "./auth/moss-tokens";
 export { resolveMossCaller, isFencedCaller, gateMossRequest, SessionProcesses, type SessionRef } from "./auth/moss-caller";
-export { mossCall } from "./ipc/moss-client";
+export { mossCall, REQUEST_CAP_BYTES } from "./ipc/moss-client";
 export { UpdateGate, UpdateRestartingRefusal, isUpdateRestarting, UPDATE_RESTARTING_MESSAGE, type BusySource, type GateVerdict } from "./update/gate";
 export { type SelfUpdate } from "./update/service";
 // The login start's own check: no MOSS app installed any more retires the login item (`moss-core supervise`, login-start-check.ts).

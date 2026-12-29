@@ -1,8 +1,12 @@
 // One MOSS call from a short-lived client (the CLI's `autostart disable --stop`, `remove`): connect,
 // say hello at protocol version 1 with a role and its token, make one request, close. Works over the
 // Unix socket and the Windows pipe alike.
-import { MOSS_PROTOCOL_VERSION, encodeLine, LineDecoder, METHODS, type MossRole } from "@waifucave/moss-protocol";
+import { ConnWriter, MOSS_PROTOCOL_VERSION, encodeLine, LineDecoder, METHODS, type MossRole, type WritableSocket } from "@waifucave/moss-protocol";
 import { engineEndpoint } from "@waifucave/moss-protocol/rendezvous";
+
+/** What one request may hold while the socket takes it. A socket takes only part of a long line at once; the rest waits here for its drain. Above the engine's own limit for a line, so
+ *  that limit is the one that answers. */
+export const REQUEST_CAP_BYTES = 16 * 1024 * 1024;
 
 export async function mossCall(
   endpoint: string,
@@ -11,6 +15,7 @@ export async function mossCall(
 ): Promise<unknown> {
   const decoder = new LineDecoder();
   const pending = new Map<number, { ok(v: unknown): void; fail(e: Error): void }>();
+  let writer: ConnWriter | undefined;
   const socket = await Bun.connect({ unix: await engineEndpoint(endpoint), socket: {
     data(_s, chunk) {
       for (const line of decoder.push(chunk)) {
@@ -21,13 +26,15 @@ export async function mossCall(
         if (m.error) p.fail(Object.assign(new Error(m.error.message), { code: m.error.code })); else p.ok(m.result);
       }
     },
+    drain() { writer?.onDrain(); },
     close() { for (const p of pending.values()) p.fail(new Error("the daemon closed the connection")); pending.clear(); },
   } });
+  writer = new ConnWriter(socket as unknown as WritableSocket, REQUEST_CAP_BYTES);
   let next = 1;
   const request = (m: string, p: unknown) => new Promise<unknown>((ok, fail) => {
     const id = next++;
     pending.set(id, { ok, fail });
-    socket.write(encodeLine({ jsonrpc: "2.0", id, method: m, params: p }));
+    writer!.enqueue(encodeLine({ jsonrpc: "2.0", id, method: m, params: p }));
   });
   const timer = setTimeout(() => socket.end(), timeoutMs);
   try {
