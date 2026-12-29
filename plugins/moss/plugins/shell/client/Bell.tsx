@@ -46,7 +46,10 @@ export function Bell({ waiting, notices, fresh = false, overSidebar, shown, onGo
     window.addEventListener("blur", left);
     return () => { document.removeEventListener("pointerdown", outside); window.removeEventListener("blur", left); };
   }, [listed]);
-  if (waiting.length === 0 && !notices) return null;
+  // Nothing left to list (answered elsewhere, its session gone): it is closed, or the next request would bring the list up by itself.
+  const empty = waiting.length === 0 && !notices;
+  useEffect(() => { if (empty) setOpen(false); }, [empty]);
+  if (empty) return null;
   const press = () => {
     if (overSidebar) { setOpen(!open); return; }
     const next = waiting.find((w) => w.open !== shown);

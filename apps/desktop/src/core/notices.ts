@@ -89,7 +89,10 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
   // The sidebar's button beside it has this size.
   pill.append(iconElement("bell", 20));
   const draw = (restore = host.contains(document.activeElement)): void => {
-    host.querySelector("[data-notices-list]")?.remove();
+    // The list is drawn anew on every change: where the person had scrolled it to is kept.
+    const scrolled = host.querySelector<HTMLElement>("[data-notices-list]");
+    const at = scrolled?.scrollTop ?? 0;
+    scrolled?.remove();
     const unseen = rows.filter((r) => !r.seen).length;
     host.hidden = rows.length + waiting.length === 0;
     if (host.hidden) { open = false; pill.remove(); return; }
@@ -136,6 +139,7 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
       all.addEventListener("click", () => void call("notices.dismiss", {}).then(refresh, refresh));
       if (rows.length > 0) panel.append(el("header", { class: "moss-notices__head" }, el("h2", {}, t("notices.title"), " ", el("span", { class: "moss-notices__many", "data-notices-many": "" }, String(rows.length))), all), list);
       host.prepend(panel);
+      panel.scrollTop = at;
     }
     const label = t("notices.row");
     const said = [waiting.length > 0 ? t("notices.waiting-row", { count: waiting.length }) : "", rows.length === 0 ? "" : unseen ? label + " (" + unseen + ")" : label].filter((x) => x !== "").join(", ");
