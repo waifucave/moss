@@ -178,11 +178,11 @@ class CodeTabsTest {
         assertEquals(changed, zoom())
     }
 
-    @Test fun theFirstTabIsThePersonsShardAndStaysSoOnTheOthers() {
+    @Test fun theFirstTabKeepsTheCodeAppIconOnEveryPage() {
         open()
         for (tab in listOf("Home", "Canvas", "Environments")) {
             compose.onNodeWithTag("tab-$tab").performClick().assertIsSelected()
-            compose.onNodeWithTag("tab-shard", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithTag("tab-code-icon", useUnmergedTree = true).assertIsDisplayed()
         }
     }
 

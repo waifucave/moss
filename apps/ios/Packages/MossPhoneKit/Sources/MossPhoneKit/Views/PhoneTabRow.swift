@@ -12,14 +12,32 @@ final class PhoneTabScrub {
     var hover: Hover?
 }
 
+/// The rounded MOSS Code app tile, using the same master as the launch screen.
+@MainActor
+func codeAppIcon(side: CGFloat, scale: CGFloat) -> UIImage {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = scale
+    let size = CGSize(width: side, height: side)
+    return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
+        let context = renderer.cgContext
+        let rect = CGRect(origin: .zero, size: size)
+        let radius = side * 0.225
+        context.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
+        context.setFillColor(UIColor(Theme.color(hex: "#221D1C")).cgColor)
+        context.fillPath()
+        context.translateBy(x: side * 0.14, y: side * 0.14)
+        context.scaleBy(x: side * 0.0072, y: side * 0.0072)
+        StartMark.drawGold(.code, in: context)
+    }.withRenderingMode(.alwaysOriginal)
+}
+
 struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
     @Binding var selection: Choice
     let items: [(Choice, String, MossIcon)]
-    var shardChoice: Choice? = nil
+    var codeHome: Choice? = nil
     let scrub: PhoneTabScrub
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var scale
-    @Environment(\.personalShard) private var design
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeUIView(context: Context) -> PhoneTabStrip {
@@ -29,13 +47,10 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
     func updateUIView(_ strip: PhoneTabStrip, context: Context) {
         strip.choose = { selection = items[$0].0 }
         strip.reduceMotion = reduceMotion || Motion.stillForTests
-        if strip.renderedScheme != scheme || strip.renderedScale != scale || strip.renderedDesign != design {
+        if strip.renderedScheme != scheme || strip.renderedScale != scale {
             for (index, item) in items.enumerated() {
-                if item.0 == shardChoice {
-                    let renderer = ImageRenderer(content: ShardFrame(size: 23, time: nil)
-                        .environment(\.personalShard, design).environment(\.colorScheme, scheme))
-                    renderer.scale = scale
-                    let image = renderer.uiImage?.withRenderingMode(.alwaysOriginal) ?? item.2.template(side: 22, scale: scale)
+                if item.0 == codeHome {
+                    let image = codeAppIcon(side: 23, scale: scale)
                     strip.setIcon(index, outline: image, filled: image)
                 } else {
                     let icon = item.2.template(side: 22, scale: scale)
@@ -45,7 +60,6 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
             }
             strip.renderedScheme = scheme
             strip.renderedScale = scale
-            strip.renderedDesign = design
         }
         if let index = items.firstIndex(where: { $0.0 == selection }) {
             strip.select(index)
@@ -102,7 +116,6 @@ final class PhoneTabStrip: UIView {
     var reduceMotion = false
     var renderedScheme: ColorScheme?
     var renderedScale: CGFloat?
-    var renderedDesign: ShardDesign?
 
     private let restingSize: CGSize
     private let buttons: [UIButton]
@@ -306,8 +319,9 @@ private struct PhoneTabPreview<Choice: Hashable>: View {
     let scrub: PhoneTabScrub
     let items: [(Choice, String, MossIcon)]
     let selected: Choice
-    let shardChoice: Choice?
+    let codeHome: Choice?
     let bottom: CGFloat
+    @Environment(\.displayScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -321,8 +335,8 @@ private struct PhoneTabPreview<Choice: Hashable>: View {
                     .opacity(item.0 == selected ? 0.6 : 1)
                 if item.0 != selected {
                     Group {
-                        if item.0 == shardChoice {
-                            ShardFrame(size: 100, time: nil).saturation(0)
+                        if item.0 == codeHome {
+                            Image(uiImage: codeAppIcon(side: 100, scale: scale)).saturation(0)
                         } else {
                             Image(uiImage: item.2.template(side: 96, selectedTab: true)).renderingMode(.template)
                         }
@@ -454,8 +468,8 @@ extension View {
     func endsAtTabs() -> some View { modifier(EndsAtTabs()) }
     /// `under`: whether a tab row stands there; in the iPad's right sidebar none does. `page`: the ground it fades into.
     @ViewBuilder func fadesUnderTabs(_ under: Bool = true, page: Color = Color(uiColor: .systemBackground)) -> some View { if under { modifier(FadesUnderTabs(page: page)) } else { self } }
-    func phoneTabs<T: Hashable>(_ selection: Binding<T>, items: [(T, String, MossIcon)], shardChoice: T? = nil) -> some View {
-        modifier(PhoneTabInset(selection: selection, items: items, shardChoice: shardChoice))
+    func phoneTabs<T: Hashable>(_ selection: Binding<T>, items: [(T, String, MossIcon)], codeHome: T? = nil) -> some View {
+        modifier(PhoneTabInset(selection: selection, items: items, codeHome: codeHome))
     }
 }
 
@@ -465,7 +479,7 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
     @Environment(\.threadPresented) private var threadPresented
     @Binding var selection: Choice
     let items: [(Choice, String, MossIcon)]
-    let shardChoice: Choice?
+    let codeHome: Choice?
     @Environment(\.pageBounds) private var bounds
     @State private var keyboard = false
     @State private var scrub = PhoneTabScrub()
@@ -481,7 +495,7 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                 .overlay {
                     if !keyboard && !threadPresented {
                         PhoneTabPreview(scrub: scrub, items: items, selected: selection,
-                                        shardChoice: shardChoice, bottom: clearance + 44)
+                                        codeHome: codeHome, bottom: clearance + 44)
                     }
                 }
                 .environment(\.phoneTabTop, keyboard ? nil : bottom - clearance - PhoneTabMetrics.row)
@@ -489,7 +503,7 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                 // Message field. Each destination owns its own scroll effects.
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if !keyboard && !threadPresented {
-                        PhoneTabRow(selection: $selection, items: items, shardChoice: shardChoice, scrub: scrub)
+                        PhoneTabRow(selection: $selection, items: items, codeHome: codeHome, scrub: scrub)
                             // Other tabs, another strip.
                             .id(items.map(\.1))
                             .overlay(alignment: .top) { PhoneTabName(scrub: scrub, items: items) }
