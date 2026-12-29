@@ -64,6 +64,7 @@ import { chatDeleteTool, chatEnv, chatFileRefusal, chatHasCommands, chatRoots, c
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { inProcessSandboxReady, notAvailableHere, sandboxMissing } from "../sandbox/in-process";
 import { NOT_FOR_A_HELPER, SESSIONS, beginsSession } from "../bridge/sessions";
+import { isMossBridgeTool } from "../bridge/own-tools";
 import { GLOSSARY } from "../bridge/tools";
 import { failureWords } from "../../projector/failure-words";
 import { mayHave } from "../held-tools";
@@ -1147,7 +1148,7 @@ export class MossCodeBackend implements AgentBackend {
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log, undefined, places);
       const count = deps.countTool;
       const calls = count && !spec.served ? new ToolCalls((name, field) => count(spec.shellSession, name, field), spec.bridgeSchemas,
-        (name, failed) => count.result?.(spec.shellSession, spec.bridgeFull?.[name] ? "other" : name, failed)) : undefined;
+        (name, failed) => count.result?.(spec.shellSession, spec.bridgeFull?.[name] ? "other" : name, failed), isMossBridgeTool) : undefined;
       return onContext === undefined ? told : reportingContext(told, onContext, scripts, onSpent, calls);
     };
     return { query, options, abort, bridgeCalls, asking: () => asked > 0, routing };
