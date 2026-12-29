@@ -1,5 +1,5 @@
 {
-  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): Design, Vector, PDF, Photo library and Photo, MOSS's own FigCraft, VectorCraft, PdfCraft, LightCraft and PhotoCraft web builds (vendor/craft), from a release of github.com/waifucave/moss-craft, pinned by scripts/craft/pin-release.ts. Read only by the release and build scripts, never by the engine.",
+  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): Design, Vector, PDF, Photo library and Photo, MOSS's own FigCraft, VectorCraft, PdfCraft, LightCraft and PhotoCraft web builds (vendor/craft), and PhotoCraft's command-line program for each system, from a release of github.com/waifucave/moss-craft, pinned by scripts/craft/pin-release.ts. An entry whose source is ci-artifact is a program moss-craft hasn't released yet, taken from a run of craft-build: `bun scripts/craft/pin-release.ts --tag <the release's tag> --editors wordcraft,deckcraft,photocraft --programs --write` puts the release's address and SHA-256 in its place, and a release of MOSS refuses the plugin until then. Read only by the release and build scripts, never by the engine.",
   "build": 1,
   "fetch": {
     "all": [
@@ -37,6 +37,102 @@
         "format": "zip",
         "strip": 0,
         "into": "editors/photocraft-web"
+      }
+    ],
+    "darwin-arm64": [
+      {
+        "source": "ci-artifact",
+        "workflow": "craft-build.yml",
+        "run": 52595940578,
+        "artifact": "craft-photocraft-darwin-arm64",
+        "files": {
+          "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "LICENSE-FONT-OFL-Inter.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+          "LICENSE-FONT-OFL-JetBrainsMono.txt": "a76abf002c49097d146e86740a3105a5d00450b1592e820a1109a8c5680cd697",
+          "LICENSE-MIT": "1a8f66d8a86b146f5336fa0d4b1186576c8aa98e60823080c85c7811cfd810af",
+          "MOSS-NOTICE.txt": "1d6723147079da1470194bdd6ecf427894a80e283f579280aa52912647504c91",
+          "NOTICE": "1c7f55355e7d821f9ae1071639d6d58f57480d65128715d409f0da79acff6d64",
+          "NOTICE-ATTRIBUTION.md": "abc43a8ea34bebd60f89f6dae2e7d9d90416b486b2619d17d1eca58447c6052b",
+          "photocraft-cli": "e555efc9c6091c60d0dc75b3add9cf44b9cc88c27dcf52d87b333f98d930dbc5"
+        },
+        "into": "editors/photocraft-cli",
+        "executables": {
+          "photocraft-cli": {
+            "entitlements": []
+          }
+        }
+      }
+    ],
+    "linux-arm64": [
+      {
+        "source": "ci-artifact",
+        "workflow": "craft-build.yml",
+        "run": 52595940578,
+        "artifact": "craft-photocraft-linux-arm64",
+        "files": {
+          "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "LICENSE-FONT-OFL-Inter.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+          "LICENSE-FONT-OFL-JetBrainsMono.txt": "a76abf002c49097d146e86740a3105a5d00450b1592e820a1109a8c5680cd697",
+          "LICENSE-MIT": "1a8f66d8a86b146f5336fa0d4b1186576c8aa98e60823080c85c7811cfd810af",
+          "MOSS-NOTICE.txt": "1d6723147079da1470194bdd6ecf427894a80e283f579280aa52912647504c91",
+          "NOTICE": "1c7f55355e7d821f9ae1071639d6d58f57480d65128715d409f0da79acff6d64",
+          "NOTICE-ATTRIBUTION.md": "abc43a8ea34bebd60f89f6dae2e7d9d90416b486b2619d17d1eca58447c6052b",
+          "photocraft-cli": "2f0d8ae02c15b236400269db021c5bbd9a057228f45c11ba2c2686096fccf7a8"
+        },
+        "into": "editors/photocraft-cli",
+        "executables": {
+          "photocraft-cli": {
+            "entitlements": []
+          }
+        }
+      }
+    ],
+    "linux-x64": [
+      {
+        "source": "ci-artifact",
+        "workflow": "craft-build.yml",
+        "run": 52595940578,
+        "artifact": "craft-photocraft-linux-x64",
+        "files": {
+          "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "LICENSE-FONT-OFL-Inter.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+          "LICENSE-FONT-OFL-JetBrainsMono.txt": "a76abf002c49097d146e86740a3105a5d00450b1592e820a1109a8c5680cd697",
+          "LICENSE-MIT": "1a8f66d8a86b146f5336fa0d4b1186576c8aa98e60823080c85c7811cfd810af",
+          "MOSS-NOTICE.txt": "1d6723147079da1470194bdd6ecf427894a80e283f579280aa52912647504c91",
+          "NOTICE": "1c7f55355e7d821f9ae1071639d6d58f57480d65128715d409f0da79acff6d64",
+          "NOTICE-ATTRIBUTION.md": "abc43a8ea34bebd60f89f6dae2e7d9d90416b486b2619d17d1eca58447c6052b",
+          "photocraft-cli": "cc920196f2422dd4622aabd89fc8a11364f716afd48fa268b8202688b8ad1fc0"
+        },
+        "into": "editors/photocraft-cli",
+        "executables": {
+          "photocraft-cli": {
+            "entitlements": []
+          }
+        }
+      }
+    ],
+    "windows-x64": [
+      {
+        "source": "ci-artifact",
+        "workflow": "craft-build.yml",
+        "run": 52595940578,
+        "artifact": "craft-photocraft-windows-x64",
+        "files": {
+          "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "LICENSE-FONT-OFL-Inter.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+          "LICENSE-FONT-OFL-JetBrainsMono.txt": "a76abf002c49097d146e86740a3105a5d00450b1592e820a1109a8c5680cd697",
+          "LICENSE-MIT": "1a8f66d8a86b146f5336fa0d4b1186576c8aa98e60823080c85c7811cfd810af",
+          "MOSS-NOTICE.txt": "1d6723147079da1470194bdd6ecf427894a80e283f579280aa52912647504c91",
+          "NOTICE": "1c7f55355e7d821f9ae1071639d6d58f57480d65128715d409f0da79acff6d64",
+          "NOTICE-ATTRIBUTION.md": "abc43a8ea34bebd60f89f6dae2e7d9d90416b486b2619d17d1eca58447c6052b",
+          "photocraft-cli.exe": "63c47a9242149b305aa51fb17ca239a56273252e9d4d891ffebba2de73575dd8"
+        },
+        "into": "editors/photocraft-cli",
+        "executables": {
+          "photocraft-cli.exe": {
+            "entitlements": []
+          }
+        }
       }
     ]
   },

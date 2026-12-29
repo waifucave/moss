@@ -1,5 +1,5 @@
 {
-  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): Documents, Sheets and Slides, MOSS's own WordCraft, GridCraft and DeckCraft builds (vendor/craft), from releases of github.com/waifucave/moss-craft, pinned by scripts/craft/pin-release.ts. Read only by the release and build scripts, never by the engine.",
+  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): Documents, Sheets and Slides, MOSS's own WordCraft, GridCraft and DeckCraft builds (vendor/craft), the panels' web builds and each system's command-line programs, from releases of github.com/waifucave/moss-craft, pinned by scripts/craft/pin-release.ts. An entry whose source is ci-artifact is a program moss-craft hasn't released yet, taken from a run of craft-build: `bun scripts/craft/pin-release.ts --tag <the release's tag> --editors wordcraft,deckcraft,photocraft --programs --write` puts the release's address and SHA-256 in its place, and a release of MOSS refuses the plugin until then. Read only by the release and build scripts, never by the engine.",
   "build": 1,
   "fetch": {
     "all": [
@@ -37,6 +37,91 @@
             "entitlements": []
           }
         }
+      },
+      {
+        "source": "ci-artifact",
+        "workflow": "craft-build.yml",
+        "run": 52595929377,
+        "artifact": "craft-wordcraft-darwin-arm64",
+        "files": {
+          "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "LICENSE-APACHE-I18N": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "LICENSE-FONT-OFL-Inter.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+          "LICENSE-FONT-OFL-JetBrainsMono.txt": "a76abf002c49097d146e86740a3105a5d00450b1592e820a1109a8c5680cd697",
+          "LICENSE-FONT-OFL-SourceSans3.txt": "56af9b9c6715597e458284a474dc118a50a4150e9d547c70f7b4a33c3e6a9328",
+          "LICENSE-FONT-OFL-SourceSerif4.txt": "c21d7293d87b6d7ab1d0229a2f55b77f33a7613a6a4e66f6693d68d7d8d09464",
+          "LICENSE-MIT": "fc257de83c44ae49e4aad1cf777b886794be3ac9c8d00c010ef55935d5bbeba5",
+          "LICENSE-MIT-I18N": "55c6959261d5cc6c6234c7e636383c2d1ea65b21abcddc181fad1c8a2d2bea5b",
+          "MOSS-NOTICE.txt": "19e7a2e0eec7cdf1b24f7b7a3cb112d992a3375767817cdcae70a6ff69b38f6c",
+          "NOTICE": "b61ba32c5932f0ddd744ba0d93efb6e4b7045e257a9ebc2c8bc741f89a2c4958",
+          "NOTICE-ATTRIBUTION.md": "e8169a090c5d36ff7bf36c451aca541145fe11c7d1aac7048a069010c6422ba5",
+          "NOTICE-I18N.md": "8996e21f8683c958c67f501cb571c9e0fc8ef4fcefbd8f19f7de066424eaf56b",
+          "OFL-biz-ud-mincho.txt": "ef0ed524b3bd012f37015e986809eed6f67905456ebfc1ebd7fcc2765282ee01",
+          "OFL-biz-ud-pgothic.txt": "e753d7155d53c747d037a445e584c8ecfca6dd79846db610417e282a736b28bc",
+          "OFL-nanum-gothic.txt": "eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f",
+          "OFL-noto-sans-arabic.txt": "07fc70bfeb985cc1a87a8587d0a0c80bab11c86c9dc3fd95b6f0cb332f983e96",
+          "OFL-noto-sans-cjk-sc.txt": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+          "OFL-noto-sans-devanagari.txt": "a216f6f8d85c7228093e0ee5e258d9d377e6671f68acb4db1930b29583d0f331",
+          "OFL-noto-sans-georgian.txt": "8c02263c5d73d40544f9ed91e30c4e947407057a3cc430d7b786189aeceff6df",
+          "OFL-noto-sans-hebrew.txt": "9b9fe028b5ba74d231659a1bbaf0ed09b11e759d1ca6a070999e16d151616b47",
+          "OFL-noto-sans-symbols-2.txt": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+          "OFL-noto-sans-symbols.txt": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+          "OFL-noto-sans-thai.txt": "2e98fd23a52d253db8612cd5942c8f2ff4111b21d2367050fdca91d8ccc374a0",
+          "OFL-shippori-mincho.txt": "41fba056279be5f45ff9a99e44b7b53897b42732f5806d8e666e0ab49ac6bd38",
+          "wordcraft-cli": "ec6ba43c13388b724f43758b53790624441c20278476176805f9f201bbb040e8"
+        },
+        "into": "editors/wordcraft-cli",
+        "executables": {
+          "wordcraft-cli": {
+            "entitlements": []
+          }
+        }
+      },
+      {
+        "source": "ci-artifact",
+        "workflow": "craft-build.yml",
+        "run": 52595934705,
+        "artifact": "craft-deckcraft-darwin-arm64",
+        "files": {
+          "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "LICENSE-MIT": "90e96fef569474cd526350e716e4b05dd32f179ca96d39d61e6b928485e35406",
+          "MOSS-NOTICE.txt": "36ec41429d2a87e8b1753f4cbcbc09f0b6f9152c1f57f50f4d6f7c77ce2622ee",
+          "NOTICE": "ffb327238bcbc6fe66f77d55bbdcadeb29ccc7319e9aa96b067e735dccb750eb",
+          "NOTICE-ATTRIBUTION.md": "c395395d128256a48f7eee32d8c083f9d4f4f4e0df4cbd224cf6f915c512b0f8",
+          "OFL-biz-ud-mincho.txt": "ef0ed524b3bd012f37015e986809eed6f67905456ebfc1ebd7fcc2765282ee01",
+          "OFL-biz-ud-pgothic.txt": "e753d7155d53c747d037a445e584c8ecfca6dd79846db610417e282a736b28bc",
+          "OFL-caladea.txt": "ccdab61d371d8c8683a128a92cd7d498dbdb1d37689f7cb21f1bf6b16658d213",
+          "OFL-carlito.txt": "58402f82a7c332a700294988fe7554fbb0a63a8d27ccc1ee3bbc640311990a00",
+          "OFL-inter.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+          "OFL-lato.txt": "74ba064d03f1f1c4a952da936c3eb71866c34404916734de3cae73b34357e59e",
+          "OFL-liberation-mono.txt": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b",
+          "OFL-liberation-sans.txt": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b",
+          "OFL-liberation-serif.txt": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b",
+          "OFL-lxgw-wenkai-lite.txt": "0333a85fe077b6849f8e417acc44e8bd879442ceb681e271acf93e2d57fd4e2e",
+          "OFL-merriweather.txt": "a7ba785ad99b6eae0444ab89910e512d4af9865937fddbcb5c72c4f59f55d6ad",
+          "OFL-montserrat.txt": "8b7141c03fa4f8d44e6345d5d4931709290f0f67875e452e95ac1fd3a027802e",
+          "OFL-nanum-gothic.txt": "eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f",
+          "OFL-noto-sans-arabic.txt": "07fc70bfeb985cc1a87a8587d0a0c80bab11c86c9dc3fd95b6f0cb332f983e96",
+          "OFL-noto-sans-devanagari.txt": "a216f6f8d85c7228093e0ee5e258d9d377e6671f68acb4db1930b29583d0f331",
+          "OFL-noto-sans-georgian.txt": "8c02263c5d73d40544f9ed91e30c4e947407057a3cc430d7b786189aeceff6df",
+          "OFL-noto-sans-hebrew.txt": "9b9fe028b5ba74d231659a1bbaf0ed09b11e759d1ca6a070999e16d151616b47",
+          "OFL-noto-sans-symbols-2.txt": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+          "OFL-noto-sans-symbols.txt": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+          "OFL-noto-sans-thai.txt": "2e98fd23a52d253db8612cd5942c8f2ff4111b21d2367050fdca91d8ccc374a0",
+          "OFL-nunito-sans.txt": "efbb0c9e864cef973982d9a17567e6be5c3d1759695574586f3f18c7ecca064b",
+          "OFL-open-sans.txt": "fbbbcfef55318de350562559b671360de6d597112ecc5c73881b05092db89602",
+          "OFL-playfair-display.txt": "566be814f8e96e93dfa16101331557eb6b5467e9e03f627c0910fe93ca12300e",
+          "OFL-poppins.txt": "6be04893d770899a015649c7aa3b582f871b272f8747a92b78b17c3e5c8b2573",
+          "OFL-roboto.txt": "061402327a96aadb0bfb694a960ed289ecd38d383e396243831ab81feb109c41",
+          "OFL-shippori-mincho.txt": "41fba056279be5f45ff9a99e44b7b53897b42732f5806d8e666e0ab49ac6bd38",
+          "deckcraft-cli": "468fe910bfac41b538ab6628b18bcc38483406633e72b1b38128eb4ece7bb258"
+        },
+        "into": "editors/deckcraft-cli",
+        "executables": {
+          "deckcraft-cli": {
+            "entitlements": []
+          }
+        }
       }
     ],
     "linux-arm64": [
@@ -48,6 +133,91 @@
         "into": "editors/gridcraft-cli",
         "executables": {
           "gridcraft-cli": {
+            "entitlements": []
+          }
+        }
+      },
+      {
+        "source": "ci-artifact",
+        "workflow": "craft-build.yml",
+        "run": 52595929377,
+        "artifact": "craft-wordcraft-linux-arm64",
+        "files": {
+          "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "LICENSE-APACHE-I18N": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "LICENSE-FONT-OFL-Inter.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+          "LICENSE-FONT-OFL-JetBrainsMono.txt": "a76abf002c49097d146e86740a3105a5d00450b1592e820a1109a8c5680cd697",
+          "LICENSE-FONT-OFL-SourceSans3.txt": "56af9b9c6715597e458284a474dc118a50a4150e9d547c70f7b4a33c3e6a9328",
+          "LICENSE-FONT-OFL-SourceSerif4.txt": "c21d7293d87b6d7ab1d0229a2f55b77f33a7613a6a4e66f6693d68d7d8d09464",
+          "LICENSE-MIT": "fc257de83c44ae49e4aad1cf777b886794be3ac9c8d00c010ef55935d5bbeba5",
+          "LICENSE-MIT-I18N": "55c6959261d5cc6c6234c7e636383c2d1ea65b21abcddc181fad1c8a2d2bea5b",
+          "MOSS-NOTICE.txt": "19e7a2e0eec7cdf1b24f7b7a3cb112d992a3375767817cdcae70a6ff69b38f6c",
+          "NOTICE": "b61ba32c5932f0ddd744ba0d93efb6e4b7045e257a9ebc2c8bc741f89a2c4958",
+          "NOTICE-ATTRIBUTION.md": "e8169a090c5d36ff7bf36c451aca541145fe11c7d1aac7048a069010c6422ba5",
+          "NOTICE-I18N.md": "8996e21f8683c958c67f501cb571c9e0fc8ef4fcefbd8f19f7de066424eaf56b",
+          "OFL-biz-ud-mincho.txt": "ef0ed524b3bd012f37015e986809eed6f67905456ebfc1ebd7fcc2765282ee01",
+          "OFL-biz-ud-pgothic.txt": "e753d7155d53c747d037a445e584c8ecfca6dd79846db610417e282a736b28bc",
+          "OFL-nanum-gothic.txt": "eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f",
+          "OFL-noto-sans-arabic.txt": "07fc70bfeb985cc1a87a8587d0a0c80bab11c86c9dc3fd95b6f0cb332f983e96",
+          "OFL-noto-sans-cjk-sc.txt": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+          "OFL-noto-sans-devanagari.txt": "a216f6f8d85c7228093e0ee5e258d9d377e6671f68acb4db1930b29583d0f331",
+          "OFL-noto-sans-georgian.txt": "8c02263c5d73d40544f9ed91e30c4e947407057a3cc430d7b786189aeceff6df",
+          "OFL-noto-sans-hebrew.txt": "9b9fe028b5ba74d231659a1bbaf0ed09b11e759d1ca6a070999e16d151616b47",
+          "OFL-noto-sans-symbols-2.txt": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+          "OFL-noto-sans-symbols.txt": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+          "OFL-noto-sans-thai.txt": "2e98fd23a52d253db8612cd5942c8f2ff4111b21d2367050fdca91d8ccc374a0",
+          "OFL-shippori-mincho.txt": "41fba056279be5f45ff9a99e44b7b53897b42732f5806d8e666e0ab49ac6bd38",
+          "wordcraft-cli": "87f28f9cec2907cef9c908b6ae53c7b96001bbf184beeb418797783c1a2c0e3e"
+        },
+        "into": "editors/wordcraft-cli",
+        "executables": {
+          "wordcraft-cli": {
+            "entitlements": []
+          }
+        }
+      },
+      {
+        "source": "ci-artifact",
+        "workflow": "craft-build.yml",
+        "run": 52595934705,
+        "artifact": "craft-deckcraft-linux-arm64",
+        "files": {
+          "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "LICENSE-MIT": "90e96fef569474cd526350e716e4b05dd32f179ca96d39d61e6b928485e35406",
+          "MOSS-NOTICE.txt": "36ec41429d2a87e8b1753f4cbcbc09f0b6f9152c1f57f50f4d6f7c77ce2622ee",
+          "NOTICE": "ffb327238bcbc6fe66f77d55bbdcadeb29ccc7319e9aa96b067e735dccb750eb",
+          "NOTICE-ATTRIBUTION.md": "c395395d128256a48f7eee32d8c083f9d4f4f4e0df4cbd224cf6f915c512b0f8",
+          "OFL-biz-ud-mincho.txt": "ef0ed524b3bd012f37015e986809eed6f67905456ebfc1ebd7fcc2765282ee01",
+          "OFL-biz-ud-pgothic.txt": "e753d7155d53c747d037a445e584c8ecfca6dd79846db610417e282a736b28bc",
+          "OFL-caladea.txt": "ccdab61d371d8c8683a128a92cd7d498dbdb1d37689f7cb21f1bf6b16658d213",
+          "OFL-carlito.txt": "58402f82a7c332a700294988fe7554fbb0a63a8d27ccc1ee3bbc640311990a00",
+          "OFL-inter.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+          "OFL-lato.txt": "74ba064d03f1f1c4a952da936c3eb71866c34404916734de3cae73b34357e59e",
+          "OFL-liberation-mono.txt": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b",
+          "OFL-liberation-sans.txt": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b",
+          "OFL-liberation-serif.txt": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b",
+          "OFL-lxgw-wenkai-lite.txt": "0333a85fe077b6849f8e417acc44e8bd879442ceb681e271acf93e2d57fd4e2e",
+          "OFL-merriweather.txt": "a7ba785ad99b6eae0444ab89910e512d4af9865937fddbcb5c72c4f59f55d6ad",
+          "OFL-montserrat.txt": "8b7141c03fa4f8d44e6345d5d4931709290f0f67875e452e95ac1fd3a027802e",
+          "OFL-nanum-gothic.txt": "eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f",
+          "OFL-noto-sans-arabic.txt": "07fc70bfeb985cc1a87a8587d0a0c80bab11c86c9dc3fd95b6f0cb332f983e96",
+          "OFL-noto-sans-devanagari.txt": "a216f6f8d85c7228093e0ee5e258d9d377e6671f68acb4db1930b29583d0f331",
+          "OFL-noto-sans-georgian.txt": "8c02263c5d73d40544f9ed91e30c4e947407057a3cc430d7b786189aeceff6df",
+          "OFL-noto-sans-hebrew.txt": "9b9fe028b5ba74d231659a1bbaf0ed09b11e759d1ca6a070999e16d151616b47",
+          "OFL-noto-sans-symbols-2.txt": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+          "OFL-noto-sans-symbols.txt": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+          "OFL-noto-sans-thai.txt": "2e98fd23a52d253db8612cd5942c8f2ff4111b21d2367050fdca91d8ccc374a0",
+          "OFL-nunito-sans.txt": "efbb0c9e864cef973982d9a17567e6be5c3d1759695574586f3f18c7ecca064b",
+          "OFL-open-sans.txt": "fbbbcfef55318de350562559b671360de6d597112ecc5c73881b05092db89602",
+          "OFL-playfair-display.txt": "566be814f8e96e93dfa16101331557eb6b5467e9e03f627c0910fe93ca12300e",
+          "OFL-poppins.txt": "6be04893d770899a015649c7aa3b582f871b272f8747a92b78b17c3e5c8b2573",
+          "OFL-roboto.txt": "061402327a96aadb0bfb694a960ed289ecd38d383e396243831ab81feb109c41",
+          "OFL-shippori-mincho.txt": "41fba056279be5f45ff9a99e44b7b53897b42732f5806d8e666e0ab49ac6bd38",
+          "deckcraft-cli": "4a1a88e460da4581a5edc0cdfd75a5e8ea0fa79cb5c3978499726158ffcdbb6e"
+        },
+        "into": "editors/deckcraft-cli",
+        "executables": {
+          "deckcraft-cli": {
             "entitlements": []
           }
         }
@@ -65,6 +235,91 @@
             "entitlements": []
           }
         }
+      },
+      {
+        "source": "ci-artifact",
+        "workflow": "craft-build.yml",
+        "run": 52595929377,
+        "artifact": "craft-wordcraft-linux-x64",
+        "files": {
+          "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "LICENSE-APACHE-I18N": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "LICENSE-FONT-OFL-Inter.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+          "LICENSE-FONT-OFL-JetBrainsMono.txt": "a76abf002c49097d146e86740a3105a5d00450b1592e820a1109a8c5680cd697",
+          "LICENSE-FONT-OFL-SourceSans3.txt": "56af9b9c6715597e458284a474dc118a50a4150e9d547c70f7b4a33c3e6a9328",
+          "LICENSE-FONT-OFL-SourceSerif4.txt": "c21d7293d87b6d7ab1d0229a2f55b77f33a7613a6a4e66f6693d68d7d8d09464",
+          "LICENSE-MIT": "fc257de83c44ae49e4aad1cf777b886794be3ac9c8d00c010ef55935d5bbeba5",
+          "LICENSE-MIT-I18N": "55c6959261d5cc6c6234c7e636383c2d1ea65b21abcddc181fad1c8a2d2bea5b",
+          "MOSS-NOTICE.txt": "19e7a2e0eec7cdf1b24f7b7a3cb112d992a3375767817cdcae70a6ff69b38f6c",
+          "NOTICE": "b61ba32c5932f0ddd744ba0d93efb6e4b7045e257a9ebc2c8bc741f89a2c4958",
+          "NOTICE-ATTRIBUTION.md": "e8169a090c5d36ff7bf36c451aca541145fe11c7d1aac7048a069010c6422ba5",
+          "NOTICE-I18N.md": "8996e21f8683c958c67f501cb571c9e0fc8ef4fcefbd8f19f7de066424eaf56b",
+          "OFL-biz-ud-mincho.txt": "ef0ed524b3bd012f37015e986809eed6f67905456ebfc1ebd7fcc2765282ee01",
+          "OFL-biz-ud-pgothic.txt": "e753d7155d53c747d037a445e584c8ecfca6dd79846db610417e282a736b28bc",
+          "OFL-nanum-gothic.txt": "eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f",
+          "OFL-noto-sans-arabic.txt": "07fc70bfeb985cc1a87a8587d0a0c80bab11c86c9dc3fd95b6f0cb332f983e96",
+          "OFL-noto-sans-cjk-sc.txt": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+          "OFL-noto-sans-devanagari.txt": "a216f6f8d85c7228093e0ee5e258d9d377e6671f68acb4db1930b29583d0f331",
+          "OFL-noto-sans-georgian.txt": "8c02263c5d73d40544f9ed91e30c4e947407057a3cc430d7b786189aeceff6df",
+          "OFL-noto-sans-hebrew.txt": "9b9fe028b5ba74d231659a1bbaf0ed09b11e759d1ca6a070999e16d151616b47",
+          "OFL-noto-sans-symbols-2.txt": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+          "OFL-noto-sans-symbols.txt": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+          "OFL-noto-sans-thai.txt": "2e98fd23a52d253db8612cd5942c8f2ff4111b21d2367050fdca91d8ccc374a0",
+          "OFL-shippori-mincho.txt": "41fba056279be5f45ff9a99e44b7b53897b42732f5806d8e666e0ab49ac6bd38",
+          "wordcraft-cli": "ffc48a913fee62439892a5de76a005ea69514515eb097d2cd4c059da5a1084da"
+        },
+        "into": "editors/wordcraft-cli",
+        "executables": {
+          "wordcraft-cli": {
+            "entitlements": []
+          }
+        }
+      },
+      {
+        "source": "ci-artifact",
+        "workflow": "craft-build.yml",
+        "run": 52595934705,
+        "artifact": "craft-deckcraft-linux-x64",
+        "files": {
+          "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "LICENSE-MIT": "90e96fef569474cd526350e716e4b05dd32f179ca96d39d61e6b928485e35406",
+          "MOSS-NOTICE.txt": "36ec41429d2a87e8b1753f4cbcbc09f0b6f9152c1f57f50f4d6f7c77ce2622ee",
+          "NOTICE": "ffb327238bcbc6fe66f77d55bbdcadeb29ccc7319e9aa96b067e735dccb750eb",
+          "NOTICE-ATTRIBUTION.md": "c395395d128256a48f7eee32d8c083f9d4f4f4e0df4cbd224cf6f915c512b0f8",
+          "OFL-biz-ud-mincho.txt": "ef0ed524b3bd012f37015e986809eed6f67905456ebfc1ebd7fcc2765282ee01",
+          "OFL-biz-ud-pgothic.txt": "e753d7155d53c747d037a445e584c8ecfca6dd79846db610417e282a736b28bc",
+          "OFL-caladea.txt": "ccdab61d371d8c8683a128a92cd7d498dbdb1d37689f7cb21f1bf6b16658d213",
+          "OFL-carlito.txt": "58402f82a7c332a700294988fe7554fbb0a63a8d27ccc1ee3bbc640311990a00",
+          "OFL-inter.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+          "OFL-lato.txt": "74ba064d03f1f1c4a952da936c3eb71866c34404916734de3cae73b34357e59e",
+          "OFL-liberation-mono.txt": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b",
+          "OFL-liberation-sans.txt": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b",
+          "OFL-liberation-serif.txt": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b",
+          "OFL-lxgw-wenkai-lite.txt": "0333a85fe077b6849f8e417acc44e8bd879442ceb681e271acf93e2d57fd4e2e",
+          "OFL-merriweather.txt": "a7ba785ad99b6eae0444ab89910e512d4af9865937fddbcb5c72c4f59f55d6ad",
+          "OFL-montserrat.txt": "8b7141c03fa4f8d44e6345d5d4931709290f0f67875e452e95ac1fd3a027802e",
+          "OFL-nanum-gothic.txt": "eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f",
+          "OFL-noto-sans-arabic.txt": "07fc70bfeb985cc1a87a8587d0a0c80bab11c86c9dc3fd95b6f0cb332f983e96",
+          "OFL-noto-sans-devanagari.txt": "a216f6f8d85c7228093e0ee5e258d9d377e6671f68acb4db1930b29583d0f331",
+          "OFL-noto-sans-georgian.txt": "8c02263c5d73d40544f9ed91e30c4e947407057a3cc430d7b786189aeceff6df",
+          "OFL-noto-sans-hebrew.txt": "9b9fe028b5ba74d231659a1bbaf0ed09b11e759d1ca6a070999e16d151616b47",
+          "OFL-noto-sans-symbols-2.txt": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+          "OFL-noto-sans-symbols.txt": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+          "OFL-noto-sans-thai.txt": "2e98fd23a52d253db8612cd5942c8f2ff4111b21d2367050fdca91d8ccc374a0",
+          "OFL-nunito-sans.txt": "efbb0c9e864cef973982d9a17567e6be5c3d1759695574586f3f18c7ecca064b",
+          "OFL-open-sans.txt": "fbbbcfef55318de350562559b671360de6d597112ecc5c73881b05092db89602",
+          "OFL-playfair-display.txt": "566be814f8e96e93dfa16101331557eb6b5467e9e03f627c0910fe93ca12300e",
+          "OFL-poppins.txt": "6be04893d770899a015649c7aa3b582f871b272f8747a92b78b17c3e5c8b2573",
+          "OFL-roboto.txt": "061402327a96aadb0bfb694a960ed289ecd38d383e396243831ab81feb109c41",
+          "OFL-shippori-mincho.txt": "41fba056279be5f45ff9a99e44b7b53897b42732f5806d8e666e0ab49ac6bd38",
+          "deckcraft-cli": "fea2536e5ff001d736842356c50510ef62c77417216120d18b617a951276588d"
+        },
+        "into": "editors/deckcraft-cli",
+        "executables": {
+          "deckcraft-cli": {
+            "entitlements": []
+          }
+        }
       }
     ],
     "windows-x64": [
@@ -76,6 +331,91 @@
         "into": "editors/gridcraft-cli",
         "executables": {
           "gridcraft-cli.exe": {
+            "entitlements": []
+          }
+        }
+      },
+      {
+        "source": "ci-artifact",
+        "workflow": "craft-build.yml",
+        "run": 52595929377,
+        "artifact": "craft-wordcraft-windows-x64",
+        "files": {
+          "LICENSE-APACHE": "eb3d7b5485466acbd81f2b496f595ab637d2792e268206b27d99e793bdb67549",
+          "LICENSE-APACHE-I18N": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "LICENSE-FONT-OFL-Inter.txt": "b3195af0fb14368d1b3b10fb9d3fe503b7163ea083859d2ee553bc74da07c320",
+          "LICENSE-FONT-OFL-JetBrainsMono.txt": "4d9694c4844a13ea377458c3f98c90d2bf83d3c214612dcae2b7808406520708",
+          "LICENSE-FONT-OFL-SourceSans3.txt": "5d8778c6a43dc2fee25e81ee6ff07e52c6f238473b491cda47f7117a2ce9d467",
+          "LICENSE-FONT-OFL-SourceSerif4.txt": "717a22f1bd2e30d49c21a2a6f548819aacd0ade1adf854533f4d42a01bb4f910",
+          "LICENSE-MIT": "a15941cbcb0e32a2ef09d2da5d0b90bea3a3ebbdf5fb075c3f7dfde7af95b3ab",
+          "LICENSE-MIT-I18N": "55c6959261d5cc6c6234c7e636383c2d1ea65b21abcddc181fad1c8a2d2bea5b",
+          "MOSS-NOTICE.txt": "19e7a2e0eec7cdf1b24f7b7a3cb112d992a3375767817cdcae70a6ff69b38f6c",
+          "NOTICE": "8d34841142fe517a20e2d85b263a9fcd080c24c055c56e1b0800c584e080357c",
+          "NOTICE-ATTRIBUTION.md": "6d437c4127bd6df9566b99354edae7fcc0b43c8a2d61adbdbaa105f7850dd8ea",
+          "NOTICE-I18N.md": "8996e21f8683c958c67f501cb571c9e0fc8ef4fcefbd8f19f7de066424eaf56b",
+          "OFL-biz-ud-mincho.txt": "ef0ed524b3bd012f37015e986809eed6f67905456ebfc1ebd7fcc2765282ee01",
+          "OFL-biz-ud-pgothic.txt": "e753d7155d53c747d037a445e584c8ecfca6dd79846db610417e282a736b28bc",
+          "OFL-nanum-gothic.txt": "eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f",
+          "OFL-noto-sans-arabic.txt": "07fc70bfeb985cc1a87a8587d0a0c80bab11c86c9dc3fd95b6f0cb332f983e96",
+          "OFL-noto-sans-cjk-sc.txt": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+          "OFL-noto-sans-devanagari.txt": "a216f6f8d85c7228093e0ee5e258d9d377e6671f68acb4db1930b29583d0f331",
+          "OFL-noto-sans-georgian.txt": "8c02263c5d73d40544f9ed91e30c4e947407057a3cc430d7b786189aeceff6df",
+          "OFL-noto-sans-hebrew.txt": "9b9fe028b5ba74d231659a1bbaf0ed09b11e759d1ca6a070999e16d151616b47",
+          "OFL-noto-sans-symbols-2.txt": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+          "OFL-noto-sans-symbols.txt": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+          "OFL-noto-sans-thai.txt": "2e98fd23a52d253db8612cd5942c8f2ff4111b21d2367050fdca91d8ccc374a0",
+          "OFL-shippori-mincho.txt": "41fba056279be5f45ff9a99e44b7b53897b42732f5806d8e666e0ab49ac6bd38",
+          "wordcraft-cli.exe": "ad50e9cf8286365bd4dfb00641c9a2d9515b6d66e4a32cf44acfc080fbf9b339"
+        },
+        "into": "editors/wordcraft-cli",
+        "executables": {
+          "wordcraft-cli.exe": {
+            "entitlements": []
+          }
+        }
+      },
+      {
+        "source": "ci-artifact",
+        "workflow": "craft-build.yml",
+        "run": 52595934705,
+        "artifact": "craft-deckcraft-windows-x64",
+        "files": {
+          "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "LICENSE-MIT": "90e96fef569474cd526350e716e4b05dd32f179ca96d39d61e6b928485e35406",
+          "MOSS-NOTICE.txt": "36ec41429d2a87e8b1753f4cbcbc09f0b6f9152c1f57f50f4d6f7c77ce2622ee",
+          "NOTICE": "ffb327238bcbc6fe66f77d55bbdcadeb29ccc7319e9aa96b067e735dccb750eb",
+          "NOTICE-ATTRIBUTION.md": "c395395d128256a48f7eee32d8c083f9d4f4f4e0df4cbd224cf6f915c512b0f8",
+          "OFL-biz-ud-mincho.txt": "ef0ed524b3bd012f37015e986809eed6f67905456ebfc1ebd7fcc2765282ee01",
+          "OFL-biz-ud-pgothic.txt": "e753d7155d53c747d037a445e584c8ecfca6dd79846db610417e282a736b28bc",
+          "OFL-caladea.txt": "ccdab61d371d8c8683a128a92cd7d498dbdb1d37689f7cb21f1bf6b16658d213",
+          "OFL-carlito.txt": "58402f82a7c332a700294988fe7554fbb0a63a8d27ccc1ee3bbc640311990a00",
+          "OFL-inter.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+          "OFL-lato.txt": "74ba064d03f1f1c4a952da936c3eb71866c34404916734de3cae73b34357e59e",
+          "OFL-liberation-mono.txt": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b",
+          "OFL-liberation-sans.txt": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b",
+          "OFL-liberation-serif.txt": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b",
+          "OFL-lxgw-wenkai-lite.txt": "0333a85fe077b6849f8e417acc44e8bd879442ceb681e271acf93e2d57fd4e2e",
+          "OFL-merriweather.txt": "a7ba785ad99b6eae0444ab89910e512d4af9865937fddbcb5c72c4f59f55d6ad",
+          "OFL-montserrat.txt": "8b7141c03fa4f8d44e6345d5d4931709290f0f67875e452e95ac1fd3a027802e",
+          "OFL-nanum-gothic.txt": "eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f",
+          "OFL-noto-sans-arabic.txt": "07fc70bfeb985cc1a87a8587d0a0c80bab11c86c9dc3fd95b6f0cb332f983e96",
+          "OFL-noto-sans-devanagari.txt": "a216f6f8d85c7228093e0ee5e258d9d377e6671f68acb4db1930b29583d0f331",
+          "OFL-noto-sans-georgian.txt": "8c02263c5d73d40544f9ed91e30c4e947407057a3cc430d7b786189aeceff6df",
+          "OFL-noto-sans-hebrew.txt": "9b9fe028b5ba74d231659a1bbaf0ed09b11e759d1ca6a070999e16d151616b47",
+          "OFL-noto-sans-symbols-2.txt": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+          "OFL-noto-sans-symbols.txt": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+          "OFL-noto-sans-thai.txt": "2e98fd23a52d253db8612cd5942c8f2ff4111b21d2367050fdca91d8ccc374a0",
+          "OFL-nunito-sans.txt": "efbb0c9e864cef973982d9a17567e6be5c3d1759695574586f3f18c7ecca064b",
+          "OFL-open-sans.txt": "fbbbcfef55318de350562559b671360de6d597112ecc5c73881b05092db89602",
+          "OFL-playfair-display.txt": "566be814f8e96e93dfa16101331557eb6b5467e9e03f627c0910fe93ca12300e",
+          "OFL-poppins.txt": "6be04893d770899a015649c7aa3b582f871b272f8747a92b78b17c3e5c8b2573",
+          "OFL-roboto.txt": "061402327a96aadb0bfb694a960ed289ecd38d383e396243831ab81feb109c41",
+          "OFL-shippori-mincho.txt": "41fba056279be5f45ff9a99e44b7b53897b42732f5806d8e666e0ab49ac6bd38",
+          "deckcraft-cli.exe": "9752b6ce2facbc8003765bdd2151abb996af065e5b8e51972176a1866967f9ac"
+        },
+        "into": "editors/deckcraft-cli",
+        "executables": {
+          "deckcraft-cli.exe": {
             "entitlements": []
           }
         }

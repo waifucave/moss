@@ -2848,6 +2848,8 @@ jobs:
       - name: The editors that come with MOSS (the plugin's build file's pinned releases, scripts/ci/stage-source-builds.ts)
         if: matrix.unit == 'office' || matrix.unit == 'creative' || matrix.unit == 'media'
         run: bun scripts/ci/stage-source-builds.ts plugins/${{ matrix.unit }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Mochi Maker's editor, which comes with MOSS
         if: matrix.unit == 'plugin-app'
@@ -3062,6 +3064,8 @@ jobs:
       - name: The editors that come with MOSS (the plugin's build file's pinned releases, scripts/ci/stage-source-builds.ts)
         if: matrix.unit == 'office' || matrix.unit == 'creative' || matrix.unit == 'media'
         run: bun scripts/ci/stage-source-builds.ts plugins/${{ matrix.unit }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Mochi Maker's editor, which comes with MOSS
         if: matrix.unit == 'plugin-app'
@@ -3312,6 +3316,8 @@ jobs:
       - name: The editors that come with MOSS (the plugin's build file's pinned releases, scripts/ci/stage-source-builds.ts)
         if: matrix.unit == 'office' || matrix.unit == 'creative' || matrix.unit == 'media'
         run: bun scripts/ci/stage-source-builds.ts plugins/${{ matrix.unit }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Mochi Maker's editor, which comes with MOSS
         if: matrix.unit == 'plugin-app'
