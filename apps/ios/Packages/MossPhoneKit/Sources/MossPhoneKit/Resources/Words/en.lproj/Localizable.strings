@@ -447,7 +447,6 @@
 "Change applied." = "Change applied.";
 "Change files?" = "Change files?";
 "Change folder" = "Change folder";
-"Change icon" = "Change icon";
 "Change image" = "Change image";
 "Change where Claude runs." = "Change where Claude runs.";
 "Change working folder" = "Change working folder";
@@ -506,7 +505,6 @@
 "Choose a part of the page, or drag over an area. It goes into your message." = "Choose a part of the page, or drag over an area. It goes into your message.";
 "Choose a recent folder or enter a path relative to your home folder." = "Choose a recent folder or enter a path relative to your home folder.";
 "Choose a session" = "Choose a session";
-"Choose an icon" = "Choose an icon";
 "Choose another" = "Choose another";
 "Choose another bot" = "Choose another bot";
 "Choose another session" = "Choose another session";
@@ -664,7 +662,6 @@
 "Couldn’t answer. Try again." = "Couldn’t answer. Try again.";
 "Couldn’t archive this session" = "Couldn’t archive this session";
 "Couldn’t change mode." = "Couldn’t change mode.";
-"Couldn’t change the icon" = "Couldn’t change the icon";
 "Couldn’t change the icon." = "Couldn’t change the icon.";
 "Couldn’t change this" = "Couldn’t change this";
 "Couldn’t change this session’s project." = "Couldn’t change this session’s project.";
@@ -750,7 +747,6 @@
 "Couldn’t save the file." = "Couldn’t save the file.";
 "Couldn’t save the section order." = "Couldn’t save the section order.";
 "Couldn’t save the shard. Try again." = "Couldn’t save the shard. Try again.";
-"Couldn’t save this icon." = "Couldn’t save this icon.";
 "Couldn’t save. Check the environment, folder, agent and schedule." = "Couldn’t save. Check the environment, folder, agent and schedule.";
 "Couldn’t save. Your previous look is back." = "Couldn’t save. Your previous look is back.";
 "Couldn’t send input to the simulator." = "Couldn’t send input to the simulator.";
@@ -2387,7 +2383,6 @@
 "Save changes" = "Save changes";
 "Save directly to your environment’s keychain. The value stays out of chat and the model never sees it." = "Save directly to your environment’s keychain. The value stays out of chat and the model never sees it.";
 "Save file?" = "Save file?";
-"Save icon" = "Save icon";
 "Save instructions" = "Save instructions";
 "Save it again" = "Save it again";
 "Save label" = "Save label";
@@ -2487,7 +2482,6 @@
 "Session actions" = "Session actions";
 "Session controls" = "Session controls";
 "Session files" = "Session files";
-"Session icon" = "Session icon";
 "Session is {0}" = "Session is {0}";
 "Session is %@" = "Session is %1$@";
 "Session is %lld" = "Session is %1$lld";
@@ -2874,7 +2868,6 @@
 "The four words: {0}" = "The four words: {0}";
 "The four words: %@" = "The four words: %1$@";
 "The four words: %lld" = "The four words: %1$lld";
-"The icon wasn't changed." = "The icon wasn't changed.";
 "The key wasn't taken." = "The key wasn't taken.";
 "The last turn failed." = "The last turn failed.";
 "The library can't be read now" = "The library can't be read now";
@@ -3209,7 +3202,6 @@
 "Use the agent’s helpers" = "Use the agent’s helpers";
 "Use the bot’s sign-in" = "Use the bot’s sign-in";
 "Use the bot’s sign-in (bot)" = "Use the bot’s sign-in (bot)";
-"Use the default icon" = "Use the default icon";
 "Use the icon that comes with each update." = "Use the icon that comes with each update.";
 "Use the key saved for Google Vertex AI" = "Use the key saved for Google Vertex AI";
 "Use the plugin’s default" = "Use the plugin’s default";

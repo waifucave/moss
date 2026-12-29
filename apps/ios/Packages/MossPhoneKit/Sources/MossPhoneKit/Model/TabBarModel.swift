@@ -61,7 +61,22 @@ public final class DefaultsBarStore: BarStore {
 /// One item of the bar: a session, the icon it shows and whether it needs the person.
 public struct BarItem: Identifiable, Hashable, Sendable {
     public var row: SessionRow
-    public var icon: String
+    /// Only external backends replace the shared shard. Old session picks stay on the wire.
+    var tabAgent: String? {
+        guard let id = row.backend, !id.isEmpty, id != "moss", id != AgentLook.mossCode else { return nil }
+        return id
+    }
+    enum Status: String { case running = "Running", needsYou = "Needs you", waiting = "Waiting", done = "Done", failed = "Failed", stopped = "Stopped" }
+    var tabStatus: Status? {
+        switch row.badge {
+        case .running: return .running
+        case .needsYou: return .needsYou
+        case .waiting: return .waiting
+        case .failed: return .failed
+        case .stopped: return .stopped
+        case .none: return row.status == .idle ? .done : nil
+        }
+    }
     public var id: String { row.id }
     public var needsYou: Bool { (row.needsYou?.total ?? 0) > 0 }
     /// What VoiceOver says: the session's title and where it runs.
@@ -79,21 +94,15 @@ public struct BarPickerSection: Identifiable, Equatable, Sendable {
 public final class TabBarModel {
     /// The bar holds four sessions: the system tab bar does not scroll.
     public static let maxItems = 4
-    public static let iconFailed = "The icon wasn't changed."
     public static let fullLine = "The bar holds 4 sessions. Remove one to add another."
 
     /// The paired computer the bar is kept for.
     @ObservationIgnored public var computer: String { didSet { if computer != oldValue { reloadStored() } } }
-    /// A short line under a change that didn't go (the icon).
-    public private(set) var errorLine: String?
     /// The person made the bar his own (it no longer follows the running sessions).
     public private(set) var edited = false
     public private(set) var storedIDs: [String] = []
     /// The session on screen (its conversation is kept even when it is not on the bar).
     public private(set) var shownID: String?
-    /// An icon chosen here and not yet confirmed by a `sessionChanged`: "" is none (the default pick).
-    public private(set) var iconOverride: [String: String] = [:]
-
     public let sessions: SessionsListModel
     @ObservationIgnored private let client: EngineClient
     @ObservationIgnored private let store: BarStore
@@ -102,8 +111,6 @@ public final class TabBarModel {
     @ObservationIgnored private var models: [String: ConversationModel] = [:]
     @ObservationIgnored private var requested: String?
     @ObservationIgnored private var lastKept: [String] = []
-    /// Icons the computer accepted whose `sessionChanged` has not come yet.
-    @ObservationIgnored private var iconConfirmed: Set<String> = []
     @ObservationIgnored private var loop: Task<Void, Never>?
 
     public init(client: EngineClient, sessions: SessionsListModel, store: BarStore, computer: String, hostID: String = "default", draftStore: HostDraftStore? = nil) {
@@ -134,14 +141,7 @@ public final class TabBarModel {
         return Array(eligible.sorted { ($0.updatedAt, $1.id) > ($1.updatedAt, $0.id) }.prefix(Self.maxItems))
     }
 
-    public func shownIcon(_ row: SessionRow) -> String {
-        if let o = iconOverride[row.id] { return SessionIcons.shown(icon: o.isEmpty ? nil : o, session: row.id) }
-        // The list's row is the current one (a row held by a screen may be older).
-        let latest = sessions.sessions.first { $0.id == row.id } ?? row
-        return SessionIcons.shown(icon: latest.icon, session: row.id)
-    }
-
-    public var items: [BarItem] { barRows.map { BarItem(row: $0, icon: shownIcon($0)) } }
+    public var items: [BarItem] { barRows.map { BarItem(row: $0) } }
     public func isOnBar(_ id: String) -> Bool { barRows.contains { $0.id == id } }
     public var isFull: Bool { barRows.count >= Self.maxItems }
 
@@ -239,22 +239,6 @@ public final class TabBarModel {
         }
     }
 
-    // MARK: Icons
-
-    /// The person picked an icon (`nil`: none, the default pick returns). It shows at once; a change that didn't go is put
-    /// back with a short line, and one that did is confirmed by the session's own `sessionChanged`.
-    public func setIcon(_ id: String, to icon: String?) async {
-        iconOverride[id] = icon ?? ""
-        do {
-            try await client.setSessionIcon(session: id, icon: icon)
-            if iconOverride[id] != nil { iconConfirmed.insert(id) }
-        } catch {
-            iconOverride[id] = nil; iconConfirmed.remove(id)
-            errorLine = (error as? IconsNotKept)?.errorDescription ?? Self.iconFailed
-        }
-    }
-    public func dismissError(_ line: String) { if errorLine == line { errorLine = nil } }
-
     // MARK: Conversations, kept followed
 
     /// The conversation of a session: read once, kept current by the bar's own listener whether or not it is on screen.
@@ -334,14 +318,10 @@ public final class TabBarModel {
         let reconnecting = sessions.connection != .connected
         sessions.apply(event)
         switch event {
-        case .sessionChanged(let row):
-            // The person's icon stays until the session says it (or says anything once the computer accepted it).
-            if let o = iconOverride[row.id], (row.icon ?? "") == o || iconConfirmed.contains(row.id) { iconOverride[row.id] = nil; iconConfirmed.remove(row.id) }
         case .sessionRemoved(let id):
             draftStore?.setDraft("", host: hostID, session: id)
             draftStore?.setWork(nil, host: hostID, session: id)
             if storedIDs.contains(id) { storedIDs.removeAll { $0 == id }; persist() }
-            iconOverride[id] = nil; iconConfirmed.remove(id)
         // A deletion on another device while the link was down has no live event to replay.
         case .connection(.connected) where reconnecting || sessions.loadFailed:
             refreshAfterGap()

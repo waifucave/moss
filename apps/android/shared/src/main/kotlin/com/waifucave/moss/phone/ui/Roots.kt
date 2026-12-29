@@ -691,7 +691,6 @@ fun MossCodeApp(
                 // stays with a quiet line meanwhile.
                 val link = remember { LinkKeeper(client, scope, dial = { bar.returnedToFront() }).also { bar.link = it } }
                 LaunchedEffect(link) { link.run() }
-                var iconRow by remember { mutableStateOf<SessionRow?>(null) }
                 var showEditor by remember { mutableStateOf(hostEpoch == 0 && launch.screen == AppLaunch.Screen.barEdit) }
                 val stack = remember {
                     mutableStateListOf<CodeDest>(CodeDest.Home).also { s ->
@@ -699,10 +698,9 @@ fun MossCodeApp(
                             s.add(CodeDest.Settings)
                         } else if (hostEpoch == 0) {
                             when (launch.screen) {
-                                AppLaunch.Screen.session, AppLaunch.Screen.barIcons, AppLaunch.Screen.barEdit ->
+                                AppLaunch.Screen.session, AppLaunch.Screen.barEdit ->
                                     sample?.sessions?.firstOrNull { it.id == (launch.openID ?: "c2") }?.let { row ->
                                         s.add(CodeDest.Session(row))
-                                        if (launch.screen == AppLaunch.Screen.barIcons) iconRow = row
                                     }
                                 AppLaunch.Screen.cards -> s.add(CodeDest.NeedsYou)
                                 AppLaunch.Screen.notices -> s.add(CodeDest.Notices)
@@ -930,11 +928,11 @@ fun MossCodeApp(
                                             onNotices = { stack.add(CodeDest.Notices) }, bar = bar,
                                             searchAsked = searchAsked, closeAsked = closeList, libraryAsked = libraryAsked,
                                             selectedSession = shownSession, returnTo = ::returnTo,
-                                            startOpen = dest == CodeDest.Home && launch.screen == AppLaunch.Screen.search,
+                                            startOpen = dest == CodeDest.Home && launch.screen in listOf(AppLaunch.Screen.search, AppLaunch.Screen.barIcons),
                                             shortcuts = { close ->
                                                 TabBar(bar, shownSession,
                                                     onSelect = { close(); selectOnBar(stack, it) },
-                                                    onChangeIcon = { iconRow = it }, onEdit = { showEditor = true })
+                                                    onEdit = { showEditor = true })
                                             }) { open ->
                                             places.SaveableStateProvider(page.name + "/" + (active?.session?.id ?: "")) {
                                                 if (active != null) {
@@ -990,12 +988,6 @@ fun MossCodeApp(
                                     }
                                 }
                             }
-                    }
-                    iconRow?.let { row ->
-                        IconPickerSheet(row, bar.shownIcon(row),
-                            onPick = { id -> iconRow = null; scope.launch { bar.setIcon(row.id, id) } },
-                            onDefault = { iconRow = null; scope.launch { bar.setIcon(row.id, null) } },
-                            onDone = { iconRow = null })
                     }
                     LaunchedEffect(cards.setUpWanted) { cards.setUpPage()?.let { stack.add(CodeDest.SetUp(it)) } }
                     if (landing.choosing) PlaceSheet(phoneText("Share with"), listed.take(40).map { DoorPlace(it.id, it.title ?: phoneText(it.untitled), "${it.place} · ${it.computer}") },

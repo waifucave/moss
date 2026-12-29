@@ -207,7 +207,7 @@ public struct AppLaunch {
     /// The bar the person already made (for the picture of a long bar).
     var barQuery: String { screen == .barEdit && scenario != .longNames ? "test" : "" }
     var chatLast: Bool { scenario == .chats }
-    var barSeed: [String]? { scenario == .tabBarMany ? ["c1", "c2", "c3", "c4", "c5", "m1", "m2"] : (scenario == .longNames ? SampleData.longNameBar : nil) }
+    var barSeed: [String]? { screen == .barIcons ? ["c1", "c2", "c3", "c4"] : scenario == .tabBarMany ? ["c1", "c2", "c3", "c4", "c5", "m1", "m2"] : (scenario == .longNames ? SampleData.longNameBar : nil) }
     #else
     var sendsOnOpen: String? { nil }
     var barQuery: String { "" }
@@ -846,7 +846,8 @@ public struct MossCodeRoot: View {
         #if DEBUG
         _showNewProject = State(initialValue: !real && launch.scenario == .projects && launch.openID == "create-project")
         #endif
-        _previewShard = State(initialValue: launch.screen == .barEdit || launch.screen == .barIcons)
+        _previewShard = State(initialValue: launch.screen == .barEdit)
+        _showingTabs = State(initialValue: launch.screen == .barIcons)
         if launch.screen == .environments { _tab = State(initialValue: .environments) }
         if launch.screen == .environments, let id = launch.openID { _newSession.wrappedValue.environment = id }
         if launch.screen == .canvas { _tab = State(initialValue: .canvas) }
@@ -949,7 +950,7 @@ public struct MossCodeRoot: View {
                     }
                 }
             }
-            .phoneTabs($tab, items: CodeTab.icons, shardChoice: .home)
+            .phoneTabs($tab, items: CodeTab.icons, codeHome: .home)
         }
         .id(paired.id)
         .task(id: "\(sidebarOpen)\(paired.id)") { await hostsRail.follow(whileOpen: sidebarOpen) }
@@ -1216,7 +1217,7 @@ public struct MossCodeRoot: View {
             .phoneTabs(Binding(get: { tab }, set: { destination in
                 tab = destination
                 sidebarOpen = false
-            }), items: CodeTab.icons, shardChoice: .home)
+            }), items: CodeTab.icons, codeHome: .home)
     }
 
     /// A session's conversation, kept by the bar's model (a bar session's stays alive with its scroll place and draft).

@@ -91,12 +91,9 @@ sessions (`AppShortcuts`); a shortcut only opens its place.
 
 ## MOSS Code's tab bar and the keep-current service
 
-MOSS Code has an icon-only bar under the composer and under the session list (MOSS has none). Until the person first edits it,
-it shows the running sessions across all his computers, up to four; after that it is his own list, kept per computer on this
-phone (up to 16). Past four it scrolls. A tap switches the shown conversation (no stacking); a long press opens a menu (change
-icon, move, remove, edit bar); "Edit bar" has a search, because there can be hundreds of sessions. The [shared icon kit](../../docs/moss-brand.md#control-icons) supplies all 24 drawings. The picker follows the order in
-`packages/plugin-sdk/src/ui/session-icons/session-icons.json`. `SessionIconsTest` compares the Android copy with that file. A session's default icon is
-`ids[fnv1a32(session id) % 24]`, the same on every platform.
+MOSS Code's drawer has an icon-only bar of up to four sessions. A tap opens a session. A long press lets the person
+move a tab, remove it or edit the list. A session tab shows the shared shard for MOSS agents, or the agent chooser's mark
+for other agents. The sessions list below keeps only the status and pin. Home uses the MOSS Code app tile.
 
 Every session on the bar is followed live (`session.attach`; the client holds up to 32 followed sessions, the bar's are pinned
 and never let go for another conversation, and a conversation the bar drops is detached), and coming back to the front dials the computer at once and
@@ -109,8 +106,7 @@ is empty. Permissions: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_REMOTE_MESSAGIN
 bar first has an item; if it is refused the service still runs, only its line is hidden). If Android refuses to start it
 (`ForegroundServiceStartNotAllowedException`), the app logs it once and carries on.
 
-A session's icon is the engine's (`SessionView.icon`, set with `session.setIcon` through phone-core's `set_session_icon`; `null`
-clears it; it syncs to every device as the session's own change). An id the phone does not draw shows the default pick.
+Older clients can still send a session icon. The bar ignores it. The shared line icons remain available for projects.
 
 ### Play Console: foreground-service declaration (MOSS Code)
 

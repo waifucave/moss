@@ -55,16 +55,50 @@ struct CodeSessionTabs: View {
 
     private func label(_ row: SessionRow, add: Bool) -> some View {
         HStack {
-            SessionIconView(id: bar.shownIcon(row))
+            if !add { SessionTabMark(item: BarItem(row: row)) }
             VStack(alignment: .leading) {
                 Text(verbatim: Sealed.visible(row.title ?? phoneText(row.untitled))).fadesWhenLong()
-                let info = [row.computer, row.place, phoneText(row.badge.rawValue)].filter { !$0.isEmpty }
+                let state = add ? row.badge.rawValue : (BarItem(row: row).tabStatus?.rawValue ?? "")
+                let info = [row.computer, row.place, phoneText(state)].filter { !$0.isEmpty }
                 Text(verbatim: Sealed.visible(info.joined(separator: " · "))).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong()
             }
             Spacer()
             if add { MossGlyph(.plus) }
             else if bar.shownID == row.id { MossGlyph(.check) }
         }.frame(minHeight: 44).contentShape(.rect)
+    }
+}
+
+/// The same corner treatment for the chooser’s mark and the personal shard.
+struct SessionTabMark: View {
+    let item: BarItem
+    var body: some View {
+        Group {
+            if let backend = item.tabAgent {
+                AgentMarkView(backend: backend, size: 26).dynamicTypeSize(.large)
+            } else {
+                SessionShard(row: item.row, size: 26)
+            }
+        }
+        .frame(width: 26, height: 26)
+        .overlay(alignment: .bottomTrailing) {
+            if let status = item.tabStatus {
+                switch status {
+                case .done, .stopped:
+                    MossGlyph(status == .done ? .checkCircle : .stopCircle, size: 13)
+                        .dynamicTypeSize(.large).background(.background, in: .circle)
+                        .offset(x: 3, y: 3)
+                case .running, .needsYou, .failed, .waiting:
+                    // The shard already paints these dots except for background work.
+                    if item.tabAgent != nil || status == .waiting || (status == .failed && item.row.status != .failed) {
+                        Circle().fill(status == .needsYou ? Theme.waiting : status == .failed ? Color(uiColor: .systemRed) : Color.primary)
+                            .frame(width: 7, height: 7)
+                            .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5))
+                    }
+                }
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
