@@ -8,6 +8,7 @@
 // A headless run (`--moss-headless`, the smoke run, the tests) never shows a window, a Dock icon or a tray icon and
 // never takes the focus: on macOS the app is an accessory from its first line, and everything it writes stays in its
 // temporary home.
+import { SurfaceSwitches, type SwitchView } from "./surface-switches";
 import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
 import { engineGone } from "@waifucave/moss-app-release/engine-gone";
 import { existsSync, mkdirSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
@@ -119,7 +120,7 @@ import { IconSessions } from "./icon-sessions";
 import { appFills, checkMask, displayFor, displayKey, inMask, maskRects, notePlace, placeOn, slideTo, standLine, zoomOf, type Mask } from "./surface-places";
 import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs } from "./prefs";
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
-import { pairStatusLine, type TrayLine, type TrayState } from "./tray-menu";
+import { pairStatusLine, type TrayLine, type TrayState, linesHere } from "./tray-menu";
 import { readUiPlugins, type UiPluginExtras } from "./ui/model";
 import { CLICK_THROUGH_NEAR_MS, CLICK_THROUGH_POLL_MS, cursorNear, ClickThrough, fitsOneCall, MenuGate, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
 import type { OpenTarget, SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
@@ -2504,8 +2505,7 @@ function makePair(): Pair {
       // The window's colour may be another one now: the bell's dot wears it.
       if (id === "moss/shell" && program === "code") for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
       if (typeof id === "string" && runtime.surfaceEntries().some((w) => w.pluginId === id && (w.setting !== undefined || w.anySetting !== undefined))) {
-        surfaceSettings.delete(id);
-        readSurfaceSettings(id);
+        surfaceSwitches.read(id);
       }
     }
     if (type === "session_changed") {
@@ -3048,8 +3048,6 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
   // first subscription); a registry reload on the same one keeps what its events said.
   enginePlaces.follow(client);
   void readAtWork(client);
-  // A surface's `when.setting` is read again on each connection (a setting changed while away sent no event here).
-  surfaceSettings.clear();
   await client.request("events.subscribe", { areas: [...APP_EVENT_AREAS] }).catch(() => undefined);
   void reportPresence().then(() => client.request<unknown>("card.placement", {})).then((raw) => {
     const r = SURFACES_METHODS.cardPlacement.result.safeParse(raw);
@@ -3099,6 +3097,8 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
     takeNewSessionKey(settings.data);
   }
   void readTextSize(client);
+  // The switches of the plugins' windows are read again (one changed while away sent no event here); until then the last ones hold.
+  surfaceSwitches.again(runtime.surfaceEntries().filter((w) => w.setting !== undefined || w.anySetting !== undefined).map((w) => w.pluginId));
   syncSurfaces();
   syncBackgrounds();
   log(`layers: ${plugins.length} plugin(s) with UI`);
@@ -3323,7 +3323,7 @@ async function requestQuit(source: string): Promise<void> {
   if (program === "host") { if (source === "tray") await hostStopEverything(); else await leaveFor(hostDeps(), "quit-everything"); return; }
   // lane HS: with a background host owning the screen, quitting MOSS Code quits this window's program alone: the engine,
   // the host and the bots keep working (spec §3.1). It says that it goes: what stands on the screen only while MOSS runs goes with it. Stand-in until the pair is retired (lanes RT, RL, then HS).
-  if (program === "code" && mountNow.tray === "none" && pair?.client !== undefined) { await privateChats.end(pair.client); log(`quit (${source}): MOSS Code only (the engine and the host keep working)`); await pair.quit(false, 2_000); exitApp(); return; }
+  if (program === "code" && mountNow.tray === "none" && pair?.client !== undefined) { await privateChats.end(pair.client); log(`quit (${source}): MOSS Code only (the engine and the host keep working)`); if (!ends) await pair.quit(false, 2_000); exitApp(); return; }
   if (ends) { log(`quit (${source}): the system ends the app (the engine is not told to quit)`); exitApp(); return; }
   const client = pair?.client;
   let status: unknown, answers = true;
@@ -4153,9 +4153,7 @@ function stopWork(id: string): void {
 /** The plugins' lines in the tray's menu, as the surfaces' states say. A surface that keeps stopping (`gaveUp`) and has no line gets one while it is away:
  *  its Show is the person's way to have it back. */
 function trayLines(): TrayLine[] {
-  // A surface that a setting keeps closed has no line: there is nothing to put away or call back.
-  const gated = new Set(runtime.surfaceEntries().filter((e) => e.setting !== undefined && !surfaces.has(e.ref)).map((e) => e.ref));
-  const lines = runtime.trayEntries().filter((t) => t.surface === undefined || !gated.has(t.surface)).map((t) => {
+  const lines = linesHere(runtime.trayEntries(), surfaces).map((t) => {
     // A command's line says whose it is (a plugin's own words are not the menu's); a toggle's verb is MOSS's.
     if (t.surface === undefined) return { ref: t.ref, title: `${t.title} (${t.pluginName})` };
     const s = [...surfaces.values()].find((x) => x.ref === t.surface);
@@ -4476,30 +4474,21 @@ function syncBackgrounds(): void {
 }
 app.on?.("before-quit", () => { for (const b of backgrounds.values()) if (!b.win.isDestroyed()) b.win.destroy(); });
 
-/** The settings of the plugins with a surface entry that says `when.setting` or `when.anySetting` (a bot's switch reads as on when it is for any bot), as the core last said them (by plugin, then
- *  key). A surface whose plugin's settings aren't known yet stays closed until they are; a change of one of that
- *  plugin's settings (`plugin_settings_changed`, its key only) reads them again. Nothing is opened for a person who never
- *  turned the setting on. */
-const surfaceSettings = new Map<string, ReadonlyMap<string, unknown>>();
-const surfaceSettingsAsked = new Set<string>();
-function readSurfaceSettings(pluginId: string): void {
-  const client = pair.client;
-  if (client === undefined || surfaceSettingsAsked.has(pluginId)) return;
-  surfaceSettingsAsked.add(pluginId);
-  void client.request<{ settings?: { key: string; scope?: string; someBot?: true; value?: unknown }[] }>("plugin.settings.get", { id: pluginId }, 10_000).then((r) => {
-    surfaceSettings.set(pluginId, new Map((r.settings ?? []).map((x) => [x.key, x.scope === "bot" ? x.someBot === true : x.value])));
-  }, (err: unknown) => log(`surface: ${pluginId}'s settings couldn't be read (${why(err)}); its surfaces that need one stay closed`)).finally(() => {
-    surfaceSettingsAsked.delete(pluginId);
-    syncSurfaces();
-  });
-}
+/** The switches of the plugins whose window says `when.setting` or `when.anySetting`. A surface whose plugin's settings aren't known yet
+ *  stays closed until they are; a change of one of that plugin's settings (`plugin_settings_changed`, its key only) reads them again.
+ *  Nothing is opened for a person who never turned the setting on. */
+const surfaceSwitches = new SurfaceSwitches({
+  ask: (id) => pair.client?.request<{ settings?: SwitchView[] }>("plugin.settings.get", { id }, 10_000).then((r) => r.settings ?? []),
+  changed: () => syncSurfaces(),
+  failed: (id, err) => log(`surface: ${id}'s settings couldn't be read (${why(err)}); its surfaces stay as they are`),
+});
 function syncSurfaces(): void {
   // lane HS: only where the mount puts the screen's surfaces (one island: the host's once it runs).
   const wanted = (mountNow.surfaces ? runtime.surfaceEntries() : []).filter((w) => {
     // On Wayland a surface is a framed window the person places: one that is meant to stand anywhere, see-through, isn't opened there.
     if (w.moves && session_ === "wayland") return false;
-    const holds = surfaceSettingHolds(w.setting, surfaceSettings.get(w.pluginId), w.anySetting);
-    if (holds === undefined) readSurfaceSettings(w.pluginId);
+    const holds = surfaceSettingHolds(w.setting, surfaceSwitches.of(w.pluginId), w.anySetting);
+    if (holds === undefined) surfaceSwitches.read(w.pluginId);
     return holds === true;
   });
   // By ref: a plugin's copy of an entry id another plugin has (a folder-installed copy of the island) is its own surface.

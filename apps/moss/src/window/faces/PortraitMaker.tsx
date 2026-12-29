@@ -40,5 +40,5 @@ export function PortraitMaker({ bots, open, rev, after = PORTRAITS_AFTER_MS }: {
     const t = setTimeout(() => { failed.current.set(now.bot, Date.now() + AGAIN_MS); bridge().figureClose?.(now.src); setNow(undefined); }, LONGEST_MS);
     return () => clearTimeout(t);
   }, [now, done]);
-  return now === undefined ? null : <iframe key={now.src} className="portrait-maker" src={now.src} title="" aria-hidden="true" tabIndex={-1} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" />;
+  return now === undefined ? null : <iframe key={now.src} className="portrait-maker" src={now.src} aria-hidden="true" tabIndex={-1} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" />;
 }

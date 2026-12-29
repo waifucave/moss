@@ -44,7 +44,7 @@ export function BotHead({ bot, rev }: { bot: BotRow; rev: number }) {
   return (
     <div className="bot-head" data-character={stands ? "" : undefined} data-size={stands ? figure.size : undefined}>
       {stands ? null : <Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={64} surface="header" />}
-      {src === undefined ? null : <iframe key={src} ref={frame} className="bot-head__character" src={src} title="" aria-hidden="true" tabIndex={-1} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" />}
+      {src === undefined ? null : <iframe key={src} ref={frame} className="bot-head__character" src={src} aria-hidden="true" tabIndex={-1} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" />}
     </div>
   );
 }

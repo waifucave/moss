@@ -42,8 +42,11 @@ export async function characterScreenStep(o: {
     return undefined;
   };
   const drawn = await until("the figure drawn and moving", 120_000, async () => { const p = await part(); return p?.running === true ? p : undefined; }, 500);
-  const top = await until("its window's own page", 20_000, () => page(cdp), 200);
-  const mouse = (type: string, x: number, y: number, button: "left" | "right" | "none", buttons: number) => cdp.send("Input.dispatchMouseEvent", { type, x, y, button, buttons, ...(type === "mouseMoved" ? {} : { clickCount: 1 }) }, top.session);
+  await until("its window's own page", 20_000, () => page(cdp), 200);
+  const mouse = (type: string, x: number, y: number, button: "left" | "right" | "none", buttons: number) => cdp.send("Input.dispatchMouseEvent", { type, x, y, button, buttons, ...(type === "mouseMoved" ? {} : { clickCount: 1 }) }, (page(cdp) ?? fail("its window went")).session);
+
+  // It opened once, and nothing the engine told since made it go and come back.
+  if (said(opened) !== 1 || said(closed) !== 0) fail(`its window opened ${said(opened)} times and closed ${said(closed)} times for one switch`);
 
   // The person's drag, by the press and the moves the host itself saw.
   let from = o.hostLog().length;

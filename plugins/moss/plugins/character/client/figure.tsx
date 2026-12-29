@@ -275,7 +275,7 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
       {/* On the screen only the figure itself stands: never a word that floats there. */}
       {shown === undefined
         ? place === "screen" ? null : <p className="cl-figure__empty" role="status">{S.noFigure}</p>
-        : late !== undefined && late === loading ? null
+        : late !== undefined && late === loading ? (place === "panel" ? <p className="cl-figure__empty" role="status">{S.tookTooLong}</p> : null)
         : <Spot name={RENDERER_SPOT} spotKey={shown.format} props={{ ...figureProps(mount, shown, framing), ...(place === "screen" ? { shape: true } : {}), ...(place === "head" ? { maxFps: HEAD_FPS, credit: "never", textureBudget: SMALL_TEXTURES } : {}), ...(bot !== undefined ? { bot } : {}) }} fallback={portrait ?? (place === "screen" ? null : <p className="cl-figure__empty" role="status">{S.noRenderer(shown.format)}</p>)} fill />}
       {bot !== undefined && shown !== undefined && format !== undefined && names !== undefined ? <BotPortrait bot={bot} choice={shown} renderer={format.renderer} /> : null}
     </div>

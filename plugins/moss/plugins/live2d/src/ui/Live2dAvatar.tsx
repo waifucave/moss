@@ -64,6 +64,8 @@ export interface Live2dShownModel {
   setExpression?(name: string, fades?: { fadeIn?: number }): unknown;
   clearExpression?(fades?: { fadeOut?: number }): unknown;
   startMotion?(group: string, index?: number): unknown;
+  /** What drawing it took, as the library times it by itself (`gpuMs`: nothing where the graphics driver gives none). */
+  live?: { renderer?: { stats?: { gpuMs?: { totalMs: number } | null } } };
   runtime: { setLiveLipSync(source: { next(dt: number): number } | null, mix?: "add" | "replace" | "max" | ((live: number, current: number, id: string) => number)): boolean };
 }
 

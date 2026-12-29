@@ -3,8 +3,9 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { catalogPointDecl, type Manifest } from "@waifucave/moss-plugin-sdk";
+import { catalogPointDecl, SPOTS, type Manifest } from "@waifucave/moss-plugin-sdk";
 import { BOT_PORTRAIT_MAX } from "@waifucave/moss-protocol";
+import { CORE_SPOTS } from "../../contracts/plugin-registry";
 import { FakePluginRegistry } from "../../contracts/fakes/plugin-registry";
 import { pluginSettingsSource } from "../../sync/settings";
 import { pluginBotSettings } from "../../bots/plugin-bot-settings";
@@ -139,6 +140,9 @@ describe("a bot's picture", () => {
 });
 
 describe("MOSS's own parts at the app's spots", () => {
+  test("the engine knows every spot the catalog says the app offers", () => {
+    expect([...CORE_SPOTS]).toEqual(SPOTS.filter((s) => s.declaredBy === "app").map((s) => s.name));
+  });
   test("the character's and the pill's every part takes its place: none waits for a spot nobody declares", () => {
     const plugins = ["", "plugins/character", "plugins/pill"].map((n) => ({ id: `moss${n.replace("plugins", "")}`, manifest: JSON.parse(readFileSync(join(import.meta.dir, "../../../../../plugins/moss", n, "moss.json"), "utf8")) as Manifest }));
     const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins } as never);

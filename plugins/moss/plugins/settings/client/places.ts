@@ -83,6 +83,8 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "plugin:moss/character.ownModels": code("avatar", AVATAR),
   "plugin:moss/character.onScreen": code("avatar", AVATAR),
   "plugin:moss/character.followBots": code("avatar", AVATAR),
+  "plugin:moss/character.overFullScreen": code("avatar", AVATAR),
+  "plugin:moss/character.inPictures": code("avatar", AVATAR),
   "bot:*.name": moss("bot"),
   "bot:*.model": moss("bot"),
   "bot:*.shape": moss("bot"),
