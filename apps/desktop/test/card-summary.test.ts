@@ -173,7 +173,9 @@ describe("the fallback card", () => {
     expect(page).toContain("<details");
     expect(page).toContain("Show everything this approves");
     // The whole sealed input stays on the card, for whoever opens it.
-    expect(page).toContain("old_string");
+    expect(page).toContain("<dt>Old string</dt><dd><bdi>a\nb</bdi></dd>");
+    expect(page).toContain("<dt>New string</dt><dd><bdi>a\nc</bdi></dd>");
+    expect(page).not.toContain("old_string");
     // Deny, then Always allow, then Approve last.
     expect(page.indexOf('data-option="deny"')).toBeLessThan(page.indexOf('data-option="always"'));
     expect(page.indexOf('data-option="always"')).toBeLessThan(page.indexOf('data-option="approve"'));

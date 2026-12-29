@@ -145,3 +145,16 @@ describe("a row's value is isolated for direction", () => {
     expect(bad).toContain('<span class="v"><bdi>aU+200C</bdi></span>');
   });
 });
+
+test("a tool's sealed details show every input row in the field and the whole card", () => {
+  const value = { type: "code" as const, language: "json", code: JSON.stringify({ file_path: "/work/a", options: { old_string: "<first>", new_string: "last" } }) };
+  const shared = { cardId: "card_x", token: TOKEN };
+  const options = [{ id: "approve", kind: "approve" as const, label: "Approve" }, { id: "deny", kind: "deny" as const, label: "Deny" }];
+  const card = ownCardPage({ ...shared, origin: "user", issuedAt: 0, expiresAt: null, fields: { detail: value }, options });
+  for (const html of [card, fieldPage({ ...shared, field: "detail", value })]) {
+    expect(html).toContain("<dt>File path</dt><dd><bdi>/work/a</bdi></dd>");
+    expect(html).toContain("<dt>Options › Old string</dt><dd><bdi>&lt;first&gt;</bdi></dd>");
+    expect(html).toContain("<dt>Options › New string</dt><dd><bdi>last</bdi></dd>");
+    expect(html).not.toContain("&quot;file_path&quot;");
+  }
+});

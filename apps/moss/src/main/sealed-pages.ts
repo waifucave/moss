@@ -17,7 +17,7 @@ import { cardMarks as GLYPHS, cardShield as SHIELD } from "@waifucave/moss-plugi
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
 import { THIN_BARS_ATTRIBUTE, THIN_BARS_VALUE, THIN_BAR_INKS, thinBarsCss } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessBehindHtml, accessCardHtml, UNLOCK_ENTRY_CSS, UNLOCK_ENTRY_SCRIPT, unlockEntryHtml, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
-import { CARD_FIELD_NAMES, cardFieldNames, fieldLabel, readableValue, type CardSay } from "@waifucave/moss-protocol";
+import { CARD_FIELD_NAMES, cardFieldNames, fieldLabel, readableInput, readableValue, type CardSay } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
 import type { AnswerColours } from "./card-colours";
 import { mainFieldNames, mainView, type CardSummary, type PreviewBlock } from "./card-summary";
@@ -235,7 +235,7 @@ export function fieldPage(input: { cardId: string; token: string; field: string;
     if (input.value.type === "code") return `<pre class="code"><code>${esc(sealedEscape(input.value.code))}</code></pre>`;
     if (input.value.type === "list") return `<ul class="list">${input.value.items.map((i) => `<li>${esc(sealedEscape(i))}</li>`).join("")}</ul>`;
     return `<dl class="rows">${input.value.rows.map((r) => `<dt>${esc(sealedEscape(r.label))}</dt><dd>${valueHtml(sealedEscape(r.value, r.name === true))}</dd>`).join("")}</dl>`;
-  })(drawn);
+  })(readableInput(drawn));
   return page(input, body, `seal-${input.field}`, true, SIZE_SCRIPT);
 }
 
@@ -487,9 +487,12 @@ export function ownCardPage(input: {
   // A field this build has no name for is shown at once, under the engine's heading or its own name as words, never only behind the control.
   const unknown = fields.filter((name) => !(CARD_FIELD_NAMES as readonly string[]).includes(name));
   // Each value as something to draw, whatever its shape (`readableValue`); a picture stays one all the way to `bit`.
-  const at = (name: string): SealedValue => readableValue(input.fields[name]) as SealedValue;
-  const headingOf = (name: string, value: SealedValue): string => (input.say !== undefined ? fieldLabel(name, input.say.labels)
-    : name === "detail" && value.type !== "code" ? DETAIL_ROWS_TITLE : FIELD_TITLES[name] ?? fieldLabel(name));
+  const at = (name: string): SealedValue => {
+    const value = readableValue(input.fields[name]);
+    return value.type === "code" ? readableInput(value) : value as SealedValue;
+  };
+  const headingOf = (name: string, _value: SealedValue): string => (input.say !== undefined ? fieldLabel(name, input.say.labels)
+    : name === "detail" && readableValue(input.fields[name]).type !== "code" ? DETAIL_ROWS_TITLE : FIELD_TITLES[name] ?? fieldLabel(name));
   const bit = (name: string, raw: SealedValue, extra = ""): string => {
     const drawn = readableValue(raw);
     if (drawn.type === "picture") return `<section class="field${extra}" data-name="${esc(name)}"><h3 class="fname">${esc(sealedEscape(cardWord(headingOf(name, raw), input.language)))}</h3>${pictureHtml(drawn)}</section>`;
@@ -959,7 +962,7 @@ body {
 .ask .note.also { display: block; margin-top: 2px }
 dl.rows { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 2px 14px; margin: 0; padding: 0 }
 dl.rows dt { color: var(--moss-card-muted, var(--seal-muted)) }
-dl.rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere }
+dl.rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap }
 .ask .target { font-weight: 700 }
 .ask .by { font-weight: 700 }
 .always { margin: 0 0 8px; font-size: 0.85em; line-height: 1.35 }

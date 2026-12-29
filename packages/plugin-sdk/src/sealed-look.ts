@@ -394,7 +394,7 @@ export const ROWS_STYLE = `<style>
 dl.rows { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 2px 14px; margin: 0; padding: 0 }
 body:has(> dl.rows) { font-size: var(--moss-card-font-size, 14px); font-weight: 400; color: var(--moss-card-text, var(--seal-text)) }
 dl.rows dt { color: var(--moss-card-muted, var(--seal-muted)) }
-dl.rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere }
+dl.rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap }
 </style>`;
 /** A card that asks with its title: the question in the text's colour and regular weight, as a tool card's question. The sentence under it is a field's plain text, on every card alike. */
 export const TITLED_STYLE = "<style>.seal-title body { font-size: var(--moss-card-font-size, 14px); font-weight: 400; color: var(--moss-card-text, var(--seal-text)) }</style>\n";

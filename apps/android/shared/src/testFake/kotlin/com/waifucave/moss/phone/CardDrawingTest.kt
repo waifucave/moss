@@ -43,6 +43,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h4000dp-xxhdpi")
 class CardDrawingTest {
+    @Test fun aLongRowNamesBothEndsAndCountsTheMiddle() {
+        val preview = Sealed.rowPreview("first\none\ntwo\nlast")
+        assertTrue(preview.startsWith("first") && preview.endsWith("last") && preview.contains("9"))
+    }
+
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }

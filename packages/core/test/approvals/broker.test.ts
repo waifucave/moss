@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Card, Level, TurnOrigin } from "@waifucave/moss-protocol";
 import { MossApprovalBroker, RESOLVED_KEEP_MS, UNRESOLVED_PATHS_REASON, type MossApprovalRequest } from "../../src/approvals/broker";
+import { readableInput } from "@waifucave/moss-protocol";
 import { botApprovalCheck, botToolRequest, effectOf, isBuiltinTool, resolveSessionPath, ruleKeyOf } from "../../src/approvals/bot-check";
 import { fileRuleStore, savedRulesPath } from "../../src/approvals/rule-store";
 import { looksCredentialBearing, plainOf, ruleDisplay, ruleKeyHash, shownCode } from "../../src/approvals/strings";
@@ -284,6 +285,19 @@ describe("a bot's tool calls through the broker", () => {
     expect(resolveSessionPath("a.md", scratch, homedir())).toBe(join(scratch, "a.md"));
   });
 
+  test("long tool values keep both ends, count the middle and leave the other fields readable", () => {
+    const input = { content: "first" + "x".repeat(80_000) + "last", nested: { path: "other" } };
+    const detail = botToolRequest(ctx, "user", "Write", input).fields.detail!;
+    const drawn = readableInput(detail);
+    if (drawn.type !== "rows") throw new Error("expected input rows");
+    expect(drawn.rows[1]).toEqual({ label: "Nested › Path", value: "other" });
+    const text = drawn.rows[0]!.value;
+    expect(text).toStartWith("first");
+    expect(text).toEndWith("last");
+    expect(text).toContain(String(80_000 - (text.match(/x/g) ?? []).length));
+    expect(input.content.length).toBe(80_009);
+  });
+
   test("the card: table strings in text, everything a model or plugin chose in code, hiding characters out", () => {
     const r = botToolRequest(ctx, "user", "Edit", { file_path: "a\u202E.ts", old_string: "x", new_string: "y" });
     expect(r).toMatchObject({ kind: "tool", session: "s1", bot: "luna", computers: ["Studio"], effect: "edit", paths: [join(scratch, "a\u202E.ts")], ruleKey: `builtin:Edit(${join(scratch, "a\u202E.ts")})` });
@@ -291,7 +305,7 @@ describe("a bot's tool calls through the broker", () => {
     expect(r.fields.what).toEqual({ type: "text", text: "Edit" });
     expect(r.fields.paths).toEqual({ type: "code", code: join(scratch, "a.ts") });
     expect(r.fields.computer).toEqual({ type: "code", code: "Studio" });
-    expect((r.fields.detail as { code: string }).code).toContain("a\\u{202E}.ts");
+    expect((r.fields.detail as { code: string }).code).toContain("a\\\\u{202E}.ts");
     const plugin = botToolRequest({ ...ctx, computer: "Stu\u200Bdio" } as BotSessionContext, "user", "Re\u202Ead", { q: 1 }, { hostTools: new Set(["Re\u202Ead"]) });
     expect(plugin.effect).toBe("other");
     expect(plugin.fields.what).toEqual({ type: "code", code: "Read" });

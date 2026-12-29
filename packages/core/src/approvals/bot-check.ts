@@ -41,7 +41,7 @@ import type { BotSessionContext } from "../bots/service";
 import type { DeferredCommands } from "../bots/deferred-commands";
 import { FETCHES_PER_DOMAIN, FETCHES_PER_TURN, normalUrl, type FetchBudget } from "./seen-urls";
 import { browserActionWords, type ReadElement } from "./browser-words";
-import { looksCredentialBearing, plainOf, shownCode } from "./strings";
+import { cardEnds, cardInput, looksCredentialBearing, plainOf, shownCode } from "./strings";
 import { secretPlaceOf, secretReadRefusal } from "../fence/secret-reads";
 import { rootCovered, runLaterByName } from "../fence/sandbox-settings";
 import { ASK_IN_WORDS, judgedAt } from "./unasked";
@@ -603,7 +603,7 @@ export function outsideSandboxHeadline(name: string): string {
   return `${plainOf(name)} ${OUTSIDE_SANDBOX_HEADLINE_WORDS}`;
 }
 
-const clip = (s: string) => (s.length > CODE_MAX ? `${s.slice(0, CODE_MAX)}\n… (${s.length - CODE_MAX} more characters not shown here)` : s);
+const clip = (s: string) => cardEnds(s, CODE_MAX);
 
 export interface BotToolRequestOptions {
   /** The tools the session's host serves itself (its core tools): a built-in's name among them is not the built-in. */
@@ -637,7 +637,7 @@ export function botToolRequest(
   if (builtin && COMMAND_TOOLS.has(tool) && typeof input.command === "string") {
     fields.command = { type: "code", code: clip(shownCode(input.command)), language: tool === "PowerShell" ? "powershell" : "sh" } satisfies SealedValue;
   } else {
-    fields.detail = { type: "code", code: clip(shownCode(JSON.stringify(input, null, 2) ?? "")), language: "json" };
+    fields.detail = cardInput(input, CODE_MAX);
   }
   if (paths.length > 0) fields.paths = { type: "code", code: paths.slice(0, PATHS_MAX).map(plainOf).join("\n") };
   fields.computer = { type: "code", code: plainOf(ctx.computer) };

@@ -88,6 +88,16 @@ object Sealed {
         return if (v.length <= limit) Cut(v, 0) else Cut(v.take(limit), v.length - limit)
     }
 
+    /** Show both ends before Show all. Keep the line bound and never split a surrogate pair. */
+    fun rowPreview(s: String): String {
+        val v = visible(s)
+        if (v.length <= ROW_CHARS && v.count { it == '\n' } < ROW_LINES) return v
+        val start = v.take(ROW_CHARS / 2).substringBefore('\n').dropLastWhile { it.isHighSurrogate() }
+        val end = v.takeLast(ROW_CHARS / 2).substringAfterLast('\n').dropWhile { it.isLowSurrogate() }
+        val more = phoneText("{0} more characters", v.codePointCount(start.length, v.length - end.length))
+        return "$start\n[$more]\n$end"
+    }
+
     data class LineCut(val shown: String, val hiddenLines: Int, val hiddenChars: Int)
     /** At most `lines` lines and `limit` characters (escaped), and how much was left out of each. */
     fun cutLines(s: String, limit: Int, lines: Int): LineCut {
@@ -526,7 +536,7 @@ private fun Value(name: String, label: String, value: SealedValue, open: Boolean
                     open -> Sealed.visible(r.label)
                     else -> Sealed.cutLines(r.label, 120, 1).shown
                 }
-                val v = if (open) Sealed.visible(r.value) else Sealed.cutLines(r.value, ROW_CHARS, ROW_LINES).shown
+                val v = if (open) Sealed.visible(r.value) else Sealed.rowPreview(r.value)
                 // A short value beside its label, a long one under it.
                 if (largeText() || v.length > 28 || l.length > 28 || '\n' in v) Column {
                     Text(l, style = MossType.body, color = c.quiet)

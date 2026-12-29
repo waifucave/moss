@@ -17,7 +17,7 @@ import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessCardHtml, UNLOCK_ENTRY_CSS, U
 import { CUT_LOOK, QUESTION_STYLE, ROWS_STYLE, SHORT_MARK, TITLED_STYLE, SIZE_SCRIPT, commandInOneLineHtml, esc, sealedButtonHtml, sealedPage, shellLinesHtml } from "@waifucave/moss-plugin-sdk/sealed-look";
 // The token and colour readers moved with the pages' look (the test layer draws from the same module); they stay named here for the app's own code and tests.
 export { colourAlpha, readable } from "@waifucave/moss-plugin-sdk/sealed-look";
-import { CARD_FIELD_NAMES, cardFieldNames, fieldLabel, readableValue, type CardSay } from "@waifucave/moss-protocol";
+import { CARD_FIELD_NAMES, cardFieldNames, fieldLabel, readableInput, readableValue, type CardSay } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
 import type { Scheme } from "./sealed-scheme";
 import { askedOf, mainFieldNames, mainView, questionOf, type CardSummary, type PreviewBlock } from "./card-summary";
@@ -158,7 +158,7 @@ export function fieldPage(input: { cardId: string; token: string; field: string;
     if (input.value.type === "list" && field === "detail" && input.value.items.length === 1) return `<p class="text">${esc(sealedEscape(input.value.items[0]!))}</p>`;
     if (input.value.type === "list") return `<ul class="list">${input.value.items.map((i) => `<li>${esc(sealedEscape(i))}</li>`).join("")}</ul>`;
     return `<dl class="rows">${input.value.rows.map((r) => `<dt>${esc(sealedEscape(r.label))}</dt><dd>${valueHtml(sealedEscape(r.value, r.name === true))}</dd>`).join("")}</dl>`;
-  })(drawn);
+  })(readableInput(drawn));
   return page(input, input.field === "reason" ? CUT_LOOK + body : body, `seal-${input.field}`, true, SIZE_SCRIPT);
 }
 
@@ -449,9 +449,12 @@ export function ownCardPage(input: {
   // A field this build has no name for is shown at once, under the engine's heading or its own name as words, never only behind the control.
   const unknown = fields.filter((name) => !(CARD_FIELD_NAMES as readonly string[]).includes(name));
   // Each value as something to draw, whatever its shape (`readableValue`); a picture stays one all the way to `bit`.
-  const at = (name: string): SealedValue => readableValue(input.fields[name]) as SealedValue;
-  const headingOf = (name: string, value: SealedValue): string => (input.say !== undefined ? fieldLabel(name, input.say.labels)
-    : name === "detail" && value.type !== "code" ? DETAIL_ROWS_TITLE : FIELD_TITLES[name] ?? fieldLabel(name));
+  const at = (name: string): SealedValue => {
+    const value = readableValue(input.fields[name]);
+    return value.type === "code" ? readableInput(value) : value as SealedValue;
+  };
+  const headingOf = (name: string, _value: SealedValue): string => (input.say !== undefined ? fieldLabel(name, input.say.labels)
+    : name === "detail" && readableValue(input.fields[name]).type !== "code" ? DETAIL_ROWS_TITLE : FIELD_TITLES[name] ?? fieldLabel(name));
   const bit = (name: string, raw: SealedValue, extra = ""): string => {
     const drawn = readableValue(raw);
     if (drawn.type === "picture") return `<section class="field${extra}" data-name="${esc(name)}"><h3 class="fname">${esc(sealedEscape(cardWord(headingOf(name, raw), input.language)))}</h3>${pictureHtml(drawn)}</section>`;

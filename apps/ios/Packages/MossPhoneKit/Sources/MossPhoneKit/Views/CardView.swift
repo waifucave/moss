@@ -316,7 +316,7 @@ public struct CardView: View {
 
     /// One row: its label beside a short value, above a long one.
     private func row(_ r: SealedValue.Row, open: Bool) -> some View {
-        let value = open ? Sealed.visible(r.value) : Sealed.cut(r.value, limit: Card.Cut.line).shown
+        let value = open ? Sealed.visible(r.value) : Sealed.rowPreview(r.value, limit: Card.Cut.line)
         let stacked = typeSize.isAccessibilitySize || r.value.count > 28 || r.value.contains("\n")
         return (stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 1)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))) {
             Text(Sealed.visible(r.label)).foregroundStyle(Theme.subtle)

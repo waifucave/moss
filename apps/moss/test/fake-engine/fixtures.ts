@@ -224,8 +224,20 @@ export function agentCard(now: number): Card {
 const START_TASK = "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are.";
 /** Juniper's one card in the pictures of cards (`CardSet`): starting a coding agent, in the engine's words (`start`) and as an engine from
  *  before the words sent it (`start-old`), and a card of things no build has heard of (`invented`). */
-export function askingCard(now: number, which: "start" | "start-old" | "invented"): Card {
+export function askingCard(now: number, which: "start" | "start-old" | "input" | "invented"): Card {
   const base = { computer: "Beta", session: "bot:juniper", bot: "juniper", origin: "user" as const, issuedAt: now - 30_000, expiresAt: null };
+  if (which === "input") {
+    return sealedCard({
+      ...base, id: "card_juniper_input", kind: "tool",
+      fields: {
+        title: { type: "text", text: "Use a tool" },
+        what: { type: "code", code: "mcp__gardens__add_visit" },
+        detail: { type: "code", language: "json", code: JSON.stringify({ garden: "Oak Hill", visit: { day: "Saturday", guests: 2 }, notes: "Meet at the gate." }) },
+      },
+      options: [{ id: "approve", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }],
+      say: { ask: "Juniper wants to add a visit.", title: "Use a tool?", line: "Juniper wants to add a visit.", labels: { detail: "Details" }, acts: ["detail"], said: ["title"] },
+    });
+  }
   if (which === "invented") {
     return sealedCard({
       ...base, id: "card_juniper_invented", kind: "moon-landing",

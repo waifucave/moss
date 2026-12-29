@@ -857,6 +857,7 @@ export const SCENES: readonly Scene[] = [
   { name: "approval-start", cards: "start", go: { bot: "juniper", panel: false, strip: false } },
   // The same naming the model the bot chose and the saved key the start uses, as the engine made it.
   { name: "approval-start-model", cards: "start-model", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "approval-input", cards: "input", go: { bot: "juniper", panel: false, strip: false } },
   { name: "approval-invented", cards: "invented", go: { bot: "juniper", panel: false, strip: false } },
   // A change another bot wanted, on MOSS's own card and on the engine's for a plugin: who wanted it is seen with nothing opened.
   { name: "approval-wanted", cards: "wanted", go: { bot: "juniper", panel: false, strip: false } },

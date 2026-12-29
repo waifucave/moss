@@ -8,7 +8,7 @@
  *
  *  Pure: the tests drive all of it under Bun. */
 
-import { isProse, type CardSay } from "@waifucave/moss-protocol";
+import { isProse, readableRows, type CardSay } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
 
 /** The most lines of a diff side, a command or a file's start one preview shows before it says the rest is hidden. */
@@ -93,7 +93,7 @@ function asRecord(raw: string | undefined): Record<string, unknown> | undefined 
     const v: unknown = JSON.parse(raw);
     return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
   } catch {
-    // The core clips a very long input: what is left isn't JSON, and the card shows it as it is.
+    // A plain text detail, or an incomplete input from an older engine.
     return undefined;
   }
 }
@@ -355,7 +355,9 @@ export function summarize(card: { kind: string; say?: CardSay; fields: Readonly<
   } else if (input !== undefined) {
     const entries = Object.entries(input);
     const rows = entries.slice(0, PREVIEW_ROWS).map(([k, v]) => {
-      const text = typeof v === "string" ? v : JSON.stringify(v) ?? "";
+      const text = v !== null && typeof v === "object"
+        ? readableRows(v).map(r => r.label + " · " + r.value).join("\n")
+        : typeof v === "string" ? v : String(v);
       const one = text.replace(/\s+/g, " ");
       const c = clipLine(one);
       return { label: k, value: c.text, cut: c.cut || one.length < text.length };

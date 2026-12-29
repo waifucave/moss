@@ -34,6 +34,7 @@ import { attachFirst } from "../tree/attach-first";
 // the user's own can share it. The bridge's methods land here too: `SendMessage` from an agent folds into its bot's
 // conversation (§9.3), and only into another session of the same bot.
 import { taskPictures } from "./task-pictures";
+import { cardEnds, cardInput } from "../approvals/strings";
 import { takeCommandStart } from "../approvals/command-start";
 import { harmlessHere } from "../approvals/harmless-command";
 import { opensAt, openSandbox, type OpensOn } from "../fence/open-level";
@@ -4564,8 +4565,8 @@ function cardFields(e: Entry, ask: AgentPermissionAsk): ApprovalRequest["fields"
     title: { type: "text", text: TITLES[effect] },
     what: ask.mcp === undefined ? { type: "text", text: call.name } : { type: "code", code: sealedText(call.name, 4000) },
     ...(command !== undefined
-      ? { command: { type: "code", code: sealedText(command, MAX_CARD_CODE) } }
-      : { detail: { type: "code", code: sealedText(JSON.stringify(input, null, 2) ?? "", MAX_CARD_CODE), language: "json" } }),
+      ? { command: { type: "code", code: cardEnds(command.toWellFormed(), MAX_CARD_CODE) } }
+      : { detail: cardInput(input, MAX_CARD_CODE) }),
     computer: { type: "text", text: e.computer },
     source: { type: "rows", rows: [
       { label: "Agent", value: sealedText(e.backend.id, 4000) },

@@ -7,6 +7,12 @@ import XCTest
 /// card, field or shape is in it before it reaches a phone: each is drawn whole, each field under its heading with all it holds, and
 /// each answer is a button that answers.
 final class CardDrawingTests: XCTestCase {
+    func testARowPreviewNamesBothEndsAndCountsTheMiddle() {
+        let preview = Sealed.rowPreview("abcd" + String(repeating: "日", count: 40) + "wxyz", limit: 8)
+        XCTAssertTrue(preview.hasPrefix("abcd") && preview.hasSuffix("wxyz") && preview.contains("40"))
+    }
+
+
     private struct Entry { let json: String; let drawn: [(name: String, label: String, value: SealedValue)] }
     private func entries(_ part: String) throws -> [Entry] {
         var repo = URL(fileURLWithPath: #filePath)

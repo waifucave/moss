@@ -6,6 +6,7 @@
 //   * A command that looks like it carries a credential is never offered "always" (`looksCredentialBearing`), and a
 //     saved rule keeps only a hash of its key and a scrubbed display string (`ruleKeyHash`, `ruleDisplay`), never
 //     the raw command.
+import { readableRows, type SealedValue } from "@waifucave/moss-protocol";
 import { createHash } from "node:crypto";
 
 /** What hides or reorders text: every control and format character (`Cc`, `Cf`: the bidi marks, embeddings,
@@ -93,4 +94,34 @@ export function ruleDisplay(ruleKey: string): string {
   shown = shown.replace(HEX_RUN, "…").replace(B64_RUN, (m) => (randomLooking(m) ? "…" : m));
   shown = shown.replace(/((?:token|key|secret|passw(?:or)?d|pwd|credential|auth|sig|signature)s?=)[^\s&;"')]+/gi, "$1…");
   return shown.length > RULE_DISPLAY_MAX ? `${shown.slice(0, RULE_DISPLAY_MAX - 1)}…` : shown;
+}
+
+/** The card's limit counts UTF-16 units. Cut only between characters, and count the gap in characters. */
+export function cardEnds(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const half = Math.floor((limit - 64) / 2);
+  const start = text.slice(0, half).replace(/[\uD800-\uDBFF]$/, "");
+  const end = text.slice(-half).replace(/^[\uDC00-\uDFFF]/, "");
+  let omitted = 0;
+  for (const _ of text.slice(start.length, text.length - end.length)) omitted++;
+  return `${start}\n[${omitted} characters omitted / ${omitted}文字省略]\n${end}`;
+}
+
+/** Preserve the shape the preview reads. Shorten individual strings before encoding, so both phones
+ *  and both sealed pages can still read every row, including those after a long value. */
+export function cardInput(input: Record<string, unknown>, max: number): SealedValue {
+  const encode = (code: string) => code.replace(HIDING, c => c === "\n" || c === "\t" ? c : "\\" + shownCode(c));
+  const json = (code: string): SealedValue => ({ type: "code", language: "json", code });
+  const whole = encode(JSON.stringify(input, null, 2));
+  if (whole.length <= max) return json(whole);
+  const compact = encode(JSON.stringify(input));
+  if (compact.length <= max) return json(compact);
+  const plain: unknown = JSON.parse(compact);
+  for (let size = max; size >= 128; size = Math.floor(size / 2)) {
+    const code = JSON.stringify(plain, (_, value) => typeof value === "string" ? cardEnds(value, size) : value);
+    if (code.length <= max) return json(code);
+  }
+  // Even the keys or the number of items exceed the field. Keep both ends of the readable list.
+  const lines = readableRows(plain).map(r => `${r.label} · ${r.value}`).join("\n");
+  return { type: "code", language: "text", code: cardEnds(shownCode(lines), max) };
 }

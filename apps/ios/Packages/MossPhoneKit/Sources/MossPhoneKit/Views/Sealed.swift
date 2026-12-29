@@ -16,6 +16,14 @@ public enum Sealed {
         return out
     }
 
+    /// Before Show all, a long row still identifies both ends of a value.
+    static func rowPreview(_ s: String, limit: Int) -> String {
+        let v = visible(s)
+        guard v.count > limit else { return v }
+        let more = phoneText("{0} more characters", v.count - limit)
+        return "\(v.prefix(limit / 2))\n[\(more)]\n\(v.suffix(limit - limit / 2))"
+    }
+
     public struct Cut: Equatable, Sendable {
         public var shown: String
         public var hiddenCount: Int
