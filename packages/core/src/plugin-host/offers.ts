@@ -12,7 +12,7 @@ export function planSender(points: readonly RegisteredPoint[]): string | undefin
 // A choice is a filtered view of existing declarations. It uses the same
 // refs and saved choices as other one-at-a-time points, without new grants.
 const services = {
-  "phone.voice": { en: "Phone voice", ja: "スマートフォンの音声" },
+  "phone.conversation": { en: "Phone voice", ja: "スマートフォンの音声" },
   "phone.simulator": { en: "Device preview", ja: "デバイスプレビュー" },
   "desktop.notifier": { en: "Desktop notifications", ja: "デスクトップ通知" },
 };
@@ -24,10 +24,10 @@ function eligible(registry: Registry, name: Service, c: Contribution): boolean {
   const e = c.value as Record<string, unknown>;
   if (name === "desktop.notifier" && e.id !== "desktop") return false;
   if (name === "phone.simulator" && (e.hide || e.spot !== "panel" || !e.simulator || !SimulatorHandlers.safeParse(e.simulator).success)) return false;
-  if (name === "phone.voice" && (e.hide || e.spot !== "composer.action" || e.key !== "conversation")) return false;
+  if (name === "phone.conversation" && (e.hide || e.spot !== "composer.action" || e.key !== "conversation")) return false;
   const record = registry.get?.(c.pluginId);
   if (!record?.enabled || !RUNNING_STATES.has(record.state)) return false;
-  return name !== "phone.voice" || ["user.send", "audio", "microphone"].every(cap => grantsInForce(record).includes(cap));
+  return name !== "phone.conversation" || ["user.send", "audio", "microphone"].every(cap => grantsInForce(record).includes(cap));
 }
 
 export function serviceChoice(registry: Registry, name: string): OneAtATime | undefined {
@@ -44,7 +44,7 @@ export function serviceChoice(registry: Registry, name: string): OneAtATime | un
 }
 
 export function phoneSpeakers(registry: Registry): string[] {
-  const choice = serviceChoice(registry, "phone.voice");
+  const choice = serviceChoice(registry, "phone.conversation");
   if (!choice?.active) return [];
   // A microphone that is not listening cannot take the call.
   const ids = choice.fillers.map(c => c.pluginId);

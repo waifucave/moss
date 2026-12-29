@@ -9,6 +9,7 @@
 // `peerSessionMethods` is the receiving side of `peer.session.send` (devices.ts), for a computer that runs a bot the
 // user messaged from another device: the sending device's signature decides whether the turn is the user's (N3), or, by the one door and unsigned, the word of the
 // engine there that the person wrote it (`KeptAct.person`).
+import { missing, type TellsMissing } from "../sessions/missing";
 import type { AgentOffers } from "../agents/manager";
 import { MANY_REFUSED } from "../agents/many-agents";
 import type { RoutineEngine } from "../routines/engine";
@@ -167,7 +168,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     // The sweep of unsent and half-sent files also runs on a timer; the engine's close ends it.
     clock: deps.clock,
     // A coding session this computer's host no longer holds (removed, or let go with its bot) has its received files deleted by the sweep.
-    known: (session) => host.get(session) !== undefined,
+    // (One that can't be read now is here all the same.)
+    known: (session) => host.get(session) !== undefined || host.unsure(session),
   });
   if (files !== undefined) deps.onClose?.(() => files.close());
   /** A client off this computer is known by its device; one that doesn't say which device it is attaches nothing. */
@@ -219,7 +221,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
   };
   const view = (id: string): SessionView => {
     const v = host.get(id);
-    if (!v) throw new ContractError("not_found", `no session ${id}`);
+    if (!v) throw missing(host, id);
     return v;
   };
   /** The reply-file door over this host (`reply-file-door.ts`): the log is the host's own records. */
@@ -502,7 +504,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     // The open `AskUserQuestion`s of a session or a bot's conversation, for a phone (which would otherwise scan the newest events of a
     // busy log for one). The same session check as the other reads; the answer is `session.answer`'s.
     [M.sessionOpenQuestions.name]: handler(M.sessionOpenQuestions, async ({ id }) => {
-      if (bots.awaitingConversation(id) && host.get(id) === undefined) return { open: [] };
+      if (bots.awaitingConversation(id) && host.get(id) === undefined && !host.unsure(id)) return { open: [] };
       await there.whole(id);
       view(id);
       return { open: openQuestionsOf(host.openQuestions(id), (callId) => (callId.startsWith(CONNECTOR_CALL_PREFIX) && deps.connectorQuestion !== undefined) || deps.questions?.canSkip(id, callId) === true) };
@@ -510,7 +512,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
 
     [M.sessionHistory.name]: handler(M.sessionHistory, async ({ id, before, limit }, ctx) => {
       // A bot listed from its record while its conversation's copy is on the way: nothing to show yet.
-      if (bots.awaitingConversation(id) && host.get(id) === undefined) return { events: [], hasMore: false };
+      // (One that is here and can't be read now isn't empty: `view` says so.)
+      if (bots.awaitingConversation(id) && host.get(id) === undefined && !host.unsure(id)) return { events: [], hasMore: false };
       if (ctx.caller.kind === "user") await there.whole(id);
       const v = view(id);
       const opts = { kind: v.kind, sealed: sealed(ctx), pictures: ctx.caller.kind === "user" && ctx.caller.client === "app" && isLocal(ctx.caller), ...standing(id) };
@@ -792,7 +795,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionSetIcon.name]: handler(M.sessionSetIcon, async ({ id, icon }, ctx) => {
       requireUser(ctx, "choose a session's icon");
       // Any session this computer knows, a copy of another computer's included (and a record bot's conversation still waiting for its copy).
-      if (host.get(id) === undefined && bots.awaitingView(id) === undefined) throw new ContractError("not_found", `no session ${id}`);
+      if (host.get(id) === undefined && bots.awaitingView(id) === undefined) throw missing(host, id);
       host.icons.set(id, icon ?? undefined);
       return { ok: true as const };
     }),
@@ -989,7 +992,7 @@ export interface PeerSessionMethodsDeps {
   /** The MOSS home, beside which a session's pictures are kept. Without it a relayed message carries none. */
   home?: string;
   bots: Pick<BotService, "has" | "botsRunHere" | "mainSession" | "computerFor">;
-  host: Pick<DurableSessionHost, "get" | "sendUser" | "deliver"> & Partial<Pick<DurableSessionHost, "botsThatWrote" | "runsElsewhere" | "canResume">>;
+  host: Pick<DurableSessionHost, "get" | "sendUser" | "deliver"> & Partial<Pick<DurableSessionHost, "botsThatWrote" | "runsElsewhere" | "canResume" | "unsure">>;
   clock: Pick<Clock, "now">;
   /** The paired devices (lane H): whose answer key signs a user's message. Without it, no relayed message is signed. */
   devices?: Pick<DeviceRegistry, "get" | "verifyAnswer">;
@@ -1001,9 +1004,10 @@ export interface PeerSessionMethodsDeps {
  *  conversation this computer runs or any other session it runs. It counts as the user's turn with the sending device's good signature (N3), or,
  *  unsigned and by the one door, when the engine that carried it took it from the person themselves (`KeptAct.person`); otherwise it still arrives, as the user's words in a turn that isn't the user's. */
 /** A picture of the person's next message to a session this computer keeps, typed at another of their computers. */
-export function stagePictureHere(o: { home: string; host: Pick<DurableSessionHost, "get" | "keptHere"> }, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): string {
+export function stagePictureHere(o: { home: string; host: Pick<DurableSessionHost, "get" | "keptHere"> & TellsMissing }, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): string {
   const v = o.host.get(p.id);
-  if (v === undefined || (v.kind !== "coding" && v.kind !== "agent") || !o.host.keptHere(p.id)) throw new ContractError("not_found", "That session isn't here.");
+  if (v === undefined) throw missing(o.host, p.id, "That session isn't here.");
+  if ((v.kind !== "coding" && v.kind !== "agent") || !o.host.keptHere(p.id)) throw new ContractError("not_found", "That session isn't here.");
   try {
     return stageSessionImage({ sessionId: p.id, mediaType: p.mediaType, dataBase64: p.dataBase64 }, { folder: join(sentRootOf(o.home, p.id), p.id) });
   } catch (err) {
@@ -1019,7 +1023,7 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
    *  Never a copy of a session another computer runs. */
   const runningSession = (id: string, method: string, relayer: string) => {
     const v = deps.host.get(id);
-    if (!v) throw new ContractError("not_found", `no session ${id}`);
+    if (!v) throw missing(deps.host, id);
     if (v.kind === "bot") return runningBot(id, method);
     // Only a paired computer of the person's, not revoked: the link keeps others out, and this checks the registry again where a session other than a bot's is reached.
     const d = deps.devices?.get(relayer);
@@ -1031,7 +1035,7 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
   /** A bot's main conversation this computer runs, or why not. */
   const runningBot = (id: string, method: string) => {
     const v = deps.host.get(id);
-    if (!v) throw new ContractError("not_found", `no session ${id}`);
+    if (!v) throw missing(deps.host, id);
     if (v.kind !== "bot" || v.bot === undefined || !deps.bots.has(v.bot) || deps.bots.mainSession(v.bot) !== id) {
       throw new ContractError("refused", `${method} reaches only a bot's main conversation; ${id} is a ${v.kind} session`);
     }
