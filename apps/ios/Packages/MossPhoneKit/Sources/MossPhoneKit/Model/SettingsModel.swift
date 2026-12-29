@@ -39,6 +39,8 @@ public final class SettingsModel {
     /// The last read of the list came to nothing.
     private var listFailed = false
     private var savingKeys: Set<String> = []
+    /// The rows that carry the card's line, copied from the environment's own pages.
+    private var cardKeys: Set<String> = []
     public private(set) var pendingConfirmation: PendingSettingConfirmation?
     public private(set) var rowErrors: [String: String] = [:]
     /// Editable drafts for `number` and `text` fields only; secrets are never stored in this model.
@@ -168,6 +170,8 @@ public final class SettingsModel {
     /// The card a press here raised was answered: what it changed is read again.
     func cardSettled() async {
         host.cardSettled()
+        for key in cardKeys { rowErrors[key] = nil }
+        cardKeys = []
         await reloadSettings()
     }
 
@@ -209,6 +213,7 @@ public final class SettingsModel {
         olderMoss = false
         pendingConfirmation = nil
         rowErrors = [:]
+        cardKeys = []
         drafts = [:]
         remoteChoices = [:]
         loadingChoices = []
@@ -490,7 +495,7 @@ public final class SettingsModel {
         } catch is KeyNeedsUpdate {
             rowErrors[key] = phoneText("Update MOSS on {0} first: it is too old to take a key from this phone.", env)
         } catch {
-            rowErrors[key] = typed == nil ? "It wasn't removed. Try again." : "It wasn't saved. Try again."
+            rowErrors[key] = typed == nil ? phoneText("That may not have been removed. Look before you try again.") : phoneText("That may not have been saved. Look before you try again.")
         }
         return false
     }
@@ -520,12 +525,14 @@ public final class SettingsModel {
         guard let env = givenComputer ?? selectedList?.computer else { return }
         let key = rowKey(computer: env, id: entry.id)
         rowErrors[key] = nil
+        cardKeys.remove(key)
         if let field = askingField(entry) {
             if await host.setField(entry, plugin: field.plugin, key: field.key, value: value), host.notes[entry.id] == nil {
                 drafts[key] = nil
                 await reloadSettings()
             }
             rowErrors[key] = host.notes[entry.id]
+            if rowErrors[key] == phoneText(HostSettingsModel.cardNote) { cardKeys.insert(key) }
             return
         }
         do {

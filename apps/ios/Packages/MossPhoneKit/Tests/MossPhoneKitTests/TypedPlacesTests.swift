@@ -88,6 +88,48 @@ final class TypedPlacesTests: XCTestCase {
         XCTAssertEqual(model.host.notes["plugin:moss/github"], "先にTokenを入力してください。取得方法はGitHubのページの手順にあります。")
     }
 
+    /// The card's line stands on the row too, where the setting was changed; both go with its answer.
+    func testAnAnsweredCardTakesItsLineFromTheSettingsRow() async throws {
+        let (_, model) = await settings()
+        let severe = try XCTUnwrap(model.entry(id: "plugin:weather.severeOnly"))
+        await model.setToggle(severe, to: true)
+        XCTAssertEqual(model.error(for: severe), "Look for the card to confirm.")
+        await model.cardSettled()
+        XCTAssertNil(model.error(for: severe))
+    }
+
+    /// A time-out comes after the key may have been kept: no line says it wasn't.
+    func testAKeyThatCouldNotBeConfirmedIsNotSaidToBeUnsaved() async throws {
+        let client = FakeEngineClient(scenario: .connectToken)
+        let model = SettingsModel(client: client, app: .moss, version: "1.0 (1)")
+        await model.load()
+        await model.host.refresh()
+        let token = try XCTUnwrap(model.entry(id: "plugin:moss/github.token"))
+        await client.setFail(FakeEngineClient.Failure("timed out"))
+        await model.setSecret(token, value: "made-up-token")
+        XCTAssertEqual(model.error(for: token), "That may not have been saved. Look before you try again.")
+        await model.host.loadProviders()
+        let provider = try XCTUnwrap(model.host.providers?.first { !$0.onComputer })
+        await client.setHostPagesOffered(false)
+        let taken = await model.host.saveKey(provider, key: "made-up-key")
+        XCTAssertFalse(taken)
+        XCTAssertEqual(model.host.notes["key"], "The key may not have been saved. Look before you try again.")
+    }
+
+    func testSaveASecretPressedTwiceSaysNothingAgainstTheOneOnItsWay() async {
+        let (client, model) = await settings()
+        let host = model.host
+        await client.holdHost(true)
+        let first = Task { await host.saveSecret(name: "mail", purpose: "Send", value: "made-up-value") }
+        while !host.busy.contains("secret") { await Task.yield() }
+        let second = await host.saveSecret(name: "mail", purpose: "Send", value: "made-up-value")
+        XCTAssertFalse(second)
+        XCTAssertNil(host.notes["secret"])
+        await client.holdHost(false)
+        let kept = await first.value
+        XCTAssertTrue(kept)
+    }
+
     // MARK: Lines said outside Settings
 
     func testPairingDictationSiriAndAFilesSizeAreSaidInJapanese() {
