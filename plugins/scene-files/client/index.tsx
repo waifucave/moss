@@ -1,18 +1,20 @@
 // The 3D files plugin's one component: `SceneFileButtons`, what fills the 3D panel's `scene.toolbar` spot. Open model and
 // Save as use this plugin's file pickers (`files`, which the 3D plugin does not hold); what the person opened goes to the
 // panel as a point message, and a save is made by this plugin's host half from the scene the 3D plugin hands it.
-import { MossIcon, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, usePluginApi, windowWords } from "@waifucave/moss-plugin-sdk/ui";
+import en from "../locales/en.json" with { type: "json" };
 import { useEffect, useRef, useState } from "react";
 
 export interface SceneFileButtonsProps { scope?: { session: string } | { bot: string }; formats?: readonly string[]; exports?: readonly string[] }
 const TOOLBAR_SPOT = "scene.toolbar";
+const t = windowWords(en.strings);
 const S = {
-  open: "Open model…",
-  openFilter: "3D models",
-  saveAs: "Save as",
-  saveAsFormat: (format: string) => `Save as ${format}…`,
-  saved: (name: string) => `Saved ${name}.`,
-  saveFailed: "Couldn't save the file.",
+  get open() { return t("scene-files.open"); },
+  get openFilter() { return t("scene-files.openFilter"); },
+  get saveAs() { return t("scene-files.saveAs"); },
+  saveAsFormat: (format: string) => t("scene-files.saveAsFormat", { format }),
+  saved: (name: string) => t("scene-files.saved", { name }),
+  get saveFailed() { return t("scene-files.saveFailed"); },
 };
 interface Grant { token: string; name: string; kind?: string }
 const isGrant = (g: unknown): g is Grant => typeof g === "object" && g !== null && typeof (g as Grant).token === "string" && typeof (g as Grant).name === "string";

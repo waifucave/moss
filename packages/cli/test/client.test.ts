@@ -201,7 +201,7 @@ describe("MossClient", () => {
 
   // 5c T3 review regression: since T1, EVERY skills.list response carries the shipped
   // writing-skills builtin (source:"builtin") — this must survive listSkills' SkillsListResult
-  // validation (client.ts throws "invalid result from server" on any unparseable element, and
+  // validation (client.ts throws `OtherVersion` on any unparseable element, and
   // z.array() fails wholesale on one), which is exactly how `moss skills` and /skills broke when
   // the wire schema's source enum lagged behind core's SkillMeta.
   test("listSkills client method round-trip: the always-present builtin passes the VALIDATED client path", async () => {
@@ -677,7 +677,7 @@ describe("MossClient against a hostile/fake server", () => {
       },
     });
     const client = await MossClient.connect({ socketPath: sock, token: "t", clientName: "v", timeoutMs: 500, onEvent: () => {} });
-    await expect(client.createSession("global")).rejects.toThrow(/invalid result/);
+    await expect(client.createSession("global")).rejects.toThrow(/can.t read MOSS.s answer/);
     client.close();
   });
 });
