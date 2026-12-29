@@ -1,5 +1,6 @@
 import { beginUpdatedBoot, bootWasGood, coreTargetOf, GOOD_BOOT_MS, healFromOld, oldBinary, SelfUpdater, superviseTarget, updateWatched } from "./self-update";
 import { makeV1CliCall } from "./v1-call";
+import { BG_USAGE, CLAUDE_PLUGIN_USAGE, DOCTOR_USAGE, helpAsked, mainUsage, MCP_USAGE, ROUTINES_USAGE, TRUST_USAGE, usageOf } from "./usage";
 import { nobodyListens, NOT_RUNNING, sayFailuresPlainly, TOKEN_UNREADABLE } from "./command-failure";
 import { daemonBunVersion, ensurePluginBun, serverPluginBun } from "./plugin-bun-install";
 import { ensureServerPlugins, PluginsLock, recoverServerPlugins, serverPluginsDir, stageServerPlugins } from "./plugins-install";
@@ -3217,6 +3218,8 @@ if (import.meta.main) {
     process.exit(1);
   }
   const argv = process.argv.slice(2);
+  // `--help` in a command's place for a verb or a name is asked before anything is done, for every command alike.
+  if (helpAsked(argv)) { console.log(await usageOf(argv, AUTOSTART_USAGE)); process.exit(0); }
   const isTTY = !!(process.stdin.isTTY && process.stdout.isTTY);
   const route = routeCliInvocation(argv, isTTY);
 
@@ -3825,10 +3828,7 @@ if (import.meta.main) {
       : undefined;
     if (!op) {
       console.error(
-        "usage: moss doctor | moss doctor --repair rebuild-index" +
-          " | --repair quarantine-tail --session <id> | --repair relink-backend --session <id> --backend <uuid>" +
-          " | --repair detach-backend --session <id> | --repair restore-backup --backup <path>" +
-          " | --repair adopt-legacy-session --session <id> [--keep recorded|canonical]",
+        DOCTOR_USAGE,
       );
       process.exit(1);
     }
@@ -3918,7 +3918,7 @@ if (import.meta.main) {
       console.log(`${AQUA}trusted ${resolve(arg)}${RESET}`);
       c.close();
     } else {
-      console.error("usage: moss trust <dir> | moss trust --list | moss trust list | moss trust remove <path>");
+      console.error(TRUST_USAGE);
       process.exit(1);
     }
     break;
@@ -4150,7 +4150,7 @@ if (import.meta.main) {
     // Skipped, deliberately (see the report): `add-from-claude-desktop` (an Ink dialog over Claude Desktop's OWN config format — not
     // trivially mappable), `reset-project-choices` (MOSS has no per-project approve/reject ledger
     // for `.mcp.json` servers — `moss trust`'s directory-level TrustStore is the only gate).
-    console.error("usage: moss mcp [list] | get <name> | login <name> [--yes] [--confirm-issuer-change] | logout <name> [--forget-client] | set-secret <name> [--from-clipboard [--issuer <issuer>]] | add [-s local|user|project] [-t stdio|sse|http] [-e KEY=value...] [-H \"Name: value\"...] [--version-negotiation legacy|auto|<revision>] <name> <commandOrUrl> [-- args...] | add-json [-s local|user|project] <name> <json> | remove <name> [-s local|user|project] | rename <old> <new> [-s local|user|project] | permissions <server> [<tool> | '*'] [allow|ask|deny|default] | serve [--help]");
+    console.error(MCP_USAGE);
     process.exit(1);
   }
   case "device": {
@@ -4366,7 +4366,7 @@ if (import.meta.main) {
       process.exit(0);
     }
 
-    console.error("usage: moss plugin claude list | install <plugin>[@<marketplace>] [-s user|project|local] | uninstall <plugin>[@<marketplace>] [-s ...] | enable <plugin>[@<marketplace>] [-s ...] | disable <plugin>[@<marketplace>] [-s ...] | update <plugin>[@<marketplace>] | marketplace add|remove|list|update | restart <name>");
+    console.error(CLAUDE_PLUGIN_USAGE);
     process.exit(1);
   }
   case "bg": {
@@ -4374,7 +4374,7 @@ if (import.meta.main) {
     const bgSessionId = process.argv[4];
     const bgTaskId = process.argv[5];
     if (!bgSessionId || (bgSub !== "list" && !bgTaskId)) {
-      console.error("usage: moss bg list <session> | bg peek <session> <taskId> | bg kill <session> <taskId>");
+      console.error(BG_USAGE);
       process.exit(1);
     }
     const c = await connect("cli-bg");
@@ -4393,7 +4393,7 @@ if (import.meta.main) {
       if (!result.ok) { console.error(result.message); c.close(); process.exit(1); }
       console.log(`${AQUA}killed ${bgTaskId}${RESET}`);
     } else {
-      console.error("usage: moss bg list <session> | bg peek <session> <taskId> | bg kill <session> <taskId>");
+      console.error(BG_USAGE);
       c.close();
       process.exit(1);
     }
@@ -4405,7 +4405,6 @@ if (import.meta.main) {
     //        | routines delete <id> | routines enable <id> | routines disable <id>
     // Argument validation happens BEFORE connecting (mirrors `bg`'s fail-fast usage check just
     // above) — a bad invocation never opens a daemon socket at all.
-    const routinesUsage = 'usage: moss routines [list] | routines create "<spec>" [--policy auto|plan] -- <prompt…> | routines delete <id> | routines enable <id> | routines disable <id>';
     const createUsage = 'usage: moss routines create "<spec>" [--policy auto|plan] -- <prompt…>';
     const routinesSub = process.argv[3];
 
@@ -4477,7 +4476,7 @@ if (import.meta.main) {
       break;
     }
 
-    console.error(routinesUsage);
+    console.error(ROUTINES_USAGE);
     process.exit(1);
   }
   case "account":
@@ -4676,47 +4675,7 @@ if (import.meta.main) {
     // stderr and the exit is 2, so a script (or a program that started this binary by a path that is not a command) never reads help as success.
     const unknown = cmdKey !== "" && cmdKey !== "help" && cmdKey !== "--help" && cmdKey !== "-h" && cmdKey !== "--auto" && cmdKey !== "--plan";
     if (unknown) console.error(`moss: unknown command "${cmdKey}"`);
-    (unknown ? console.error : console.log)(`moss ${CORE_VERSION} — commands:
-  (none)                                       talk with your bots in this terminal
-  daemon run|start|stop|install|uninstall|status | daemon check-server --image <path> [--json]
-  autostart enable|disable|stop|remove|refresh|start|status | supervise | server install|uninstall
-  ping | sessions | send <sessionId|new> <text> | watch <sessionId> | add-dir <sessionId> <path> [--persist] | cd <sessionId> <path>
-  steer <sessionId> <text> | interrupt <sessionId> | compact <sessionId>
-  status | doctor                              MOSS host, activity and setup; doctor also checks local files
-  doctor --repair <operation>                  repair local runtime state with the engine stopped
-  login [providerId] [index] | logout [providerId] [index]   default: ChatGPT. Keys come from a hidden prompt or stdin.
-  credentials [list] [providerId] | credentials set <providerId> [index] | credentials remove <providerId> [index]
-  login --api-key | --anthropic-key · logout --openai | --anthropic   (--anthropic-console has no plugin sign-in)
-  model [provider/model]                       list models or set the default
-  session delete <id> | bot delete <id> | account delete | erase   asks for typed confirmation
-  app screenshot|frames|open|where | engine reset | --version
-  agents                                          live roster of background/active sessions (stop, background, archive, resume)
-  code [folder] --backend <id> [--model <m>] [--effort <e>] [--computer <Name>] [-p <prompt>]   start a coding session in a folder
-  task start --bot <name|id> "<text>" | start --agent <backend> --folder <path> [--environment <Name>] [--level <level>] "<prompt>"
-  task edit <id> [--level <level>] ["<new instructions>"]   change a coding session's level or follow up in the same conversation
-  task status|result|cancel <id> | wait <id> [--timeout <s>]   (--json on each; exit 0 done, 1 failed, 2 timed out; a card waits for you in MOSS)
-  --auto | --plan                              open a coding session in this folder, at that level (not the chat with your bots)
-  resume [id] [msg]                            list coding sessions, or open one again
-  trust <dir> [--list] | trust list | trust remove <path>
-  skills                                          list discovered skills for this directory
-  mcp | mcp serve                              list MCP servers or serve MOSS over stdio
-  device pair [--join] | list | revoke <name>   pair this environment from its terminal (you type the four words), list or remove devices
-  device leave | add-back <name>               this environment leaves your devices; add one back that it alone had removed
-  device main [set <name>]                     which environment is the main one; make one the main
-  device rename <name> <new-name> | folders [clear <folder>]
-  device relay get | relay set n0 | relay set off | relay set custom <https-url>
-  settings [list] | get <id> | set <id> <value> | choices <list>  [--on <environment>]   the Settings pages' entries, here or on another environment
-  device key reset <moss|code|host>   let an app here whose answer key was lost register a new one
-  plugin validate [<folder>] [--json] [--upgrade]   check a plugin folder
-  plugin list | info | install | wrap | enable | disable | remove | restart | update | pin | unpin | index | dev | logs | new
-  bg list <session> | bg peek <session> <taskId> | bg kill <session> <taskId>
-  routines [list] | routines create "<spec>" [--policy auto|plan] -- <prompt>
-    | routines delete <id> | routines enable <id> | routines disable <id>       legacy schedules (separate from Settings)
-  init                                            generate/update MOSS.md by surveying the working folder
-  migrate [--from <legacyHome>] [--status|--resume|--rollback] [--yes]        Migration B: copy a legacy home into this one
-  migrate --cowork-schema --rollback [--home <dir>] [--yes]  roll back unused Cowork tables to v7; keep the SDK layout
-  migrate-project [dir] [--yes]                   convert a folder's legacy instructions and settings to MOSS.md/.moss
-  -p "<prompt>" [--auto|--plan] [--trust|--no-trust] [--model <providerId>/<modelId>]   headless agent turn (asks for tool approval unless --auto/--plan; --model picks this one session's model; \`moss model\` lists them)`);
+    (unknown ? console.error : console.log)(mainUsage(CORE_VERSION));
     if (unknown) process.exit(2);
   }
 }
