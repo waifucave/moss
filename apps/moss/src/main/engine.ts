@@ -25,6 +25,7 @@ import { oneLine } from "@waifucave/moss-protocol/status-line";
 import { isForkedTask, sessionMotion, type AtWork, type ScreenUse } from "@waifucave/moss-protocol";
 import type { SealedFrames } from "./sealed";
 import { cardQuestion, sealedEscape } from "./sealed-pages";
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { talkCommandOf, type TalkCommand } from "./voice";
 import { type AnswerBubble, QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
@@ -429,9 +430,9 @@ function stripTokens(text: string): string {
   return text.replace(/\s*\[(?:File|Image) #\d+\]\s*/g, " ").trim();
 }
 
-/** A name the engine sent as text or as a table of languages: its English. */
-export function textOf(t: string | { en: string }): string {
-  return typeof t === "string" ? t : t.en;
+/** A name the engine sent as text or as a table of languages: the window's language, else its English. */
+export function textOf(t: string | ({ en: string } & Readonly<Record<string, string>>), lang = windowLanguage()): string {
+  return typeof t === "string" ? t : t[lang] ?? t[lang.split("-")[0]!] ?? t.en;
 }
 
 /** A routine's triggers in a few words. */

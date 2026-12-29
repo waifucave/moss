@@ -5,7 +5,7 @@ import { windowText } from "./window-text";
 // shared viewer's (H.264 through WebCodecs, or still pictures on a slow relay, which the view says); the pointer, wheel, keys and typed text go to the
 // computer as the person's own input in the display's points. What is held is let go when the focus leaves or the view is hidden, and the session ends
 // on both computers when the view goes away.
-import { cursorTransform, displayPoint, IN_CONTROL, limitLine, numbersLine, pastedOf, RELAY_NOTICE, sessionLine, wheelPixels, type CursorShape, type Picture, type ViewerNumbers, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import { cursorTransform, displayPoint, inControl, limitLine, numbersLine, pastedOf, relayLine, sessionLine, wheelPixels, type CursorShape, type Picture, type ViewerNumbers, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import type { Listed, SessionHooks, SessionView, Started } from "./session";
@@ -38,7 +38,7 @@ export interface ScreenViewProps {
 
 const LIST_EVERY_MS = 10_000;
 const HIDDEN_KEYS = { position: "absolute", left: 0, top: 0, width: 2, height: 20, opacity: 0, border: 0, padding: 0, resize: "none", outline: "none", pointerEvents: "none" } as const;
-const label = (d: Display): string => `${d.main ? windowText("moss.screen-view.dynamic.primary") : windowText("moss.screen-view.dynamic.display")} ${d.width} by ${d.height}`;
+const label = (d: Display): string => windowText("moss.screen-view.dynamic.size", { display: d.main ? windowText("moss.screen-view.dynamic.primary") : windowText("moss.screen-view.dynamic.display"), width: d.width, height: d.height });
 
 /** Whether he wants to hear the computers he watches: yes, until he mutes one; kept on this computer. */
 const MUTED = "moss/screen-view.muted";
@@ -181,7 +181,7 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
   const viewer = controlling ? shown?.view.viewer : undefined;
   const noteClass = overlayNotices ? undefined : "cl-screen__note";
   const notices = shown && state ? <>
-    {state.relayed ? <p className={noteClass} role="status" data-relay-notice>{RELAY_NOTICE}</p> : null}
+    {state.relayed ? <p className={noteClass} role="status" data-relay-notice>{relayLine()}</p> : null}
     {state.session !== undefined && state.phase === "live" ? <p className={noteClass} role="status" data-screen-session={state.session}>{sessionLine(state.session, controlling)}</p> : null}
     {state.notice !== undefined ? <p className={noteClass} role="status" data-screen-notice>{shown.computer} — {state.notice}</p> : null}
   </> : null;
@@ -278,7 +278,7 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
             )}
             <span className="cl-screen__controls">
               {!controlling && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-take onClick={() => { setControlling(true); keys.current?.focus(); }}>{windowText("moss.screen-view.ui.takeOver")}</button> : null}
-              {controlling && state.phase !== "ended" ? <><span role="status" data-screen-control>{IN_CONTROL}</span><button type="button" className="cl-screen__button" data-screen-give-back onClick={() => { viewer?.releaseAll(); setControlling(false); }}>{windowText("moss.screen-view.ui.onlyWatch")}</button></> : null}
+              {controlling && state.phase !== "ended" ? <><span role="status" data-screen-control>{inControl()}</span><button type="button" className="cl-screen__button" data-screen-give-back onClick={() => { viewer?.releaseAll(); setControlling(false); }}>{windowText("moss.screen-view.ui.onlyWatch")}</button></> : null}
               {state.sound !== undefined && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-sound={state.sound} onClick={() => { const on = state.sound === "off"; keepSound(on); shown?.view.viewer.setSound(on); if (controlling) keys.current?.focus(); }}>{state.sound === "on" ? windowText("moss.screen-view.ui.mute") : windowText("moss.screen-view.ui.sound")}</button> : null}
               <button type="button" className="cl-screen__button" data-screen-stop onClick={() => void stop()}>{state.phase === "ended" ? windowText("moss.screen-view.ui.back") : windowText("moss.screen-view.ui.stopWatching")}</button>
             </span>

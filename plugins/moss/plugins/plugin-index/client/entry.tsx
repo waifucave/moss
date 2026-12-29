@@ -1,3 +1,4 @@
+import { knownWords } from "./known-words";
 import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "./window-text";
 // The plugin index browser on the runtime: the `main` entry keyed `plugins`. It reads the indexes the user added
@@ -562,7 +563,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
 
   const failedAt = (id: string) => (connectFailed[id] !== undefined ? { failed: connectFailed[id]! } : {});
   // The person's own apps on a Mac: calendar, mail and messages stand first, the rest after the makers' services.
-  const own = parts.map((p): PopularPlugin => ({ id: p.id, name: p.name, about: p.about, site: p.setUp === true ? S.popularSetUp : S.popularPart, limit: p.asks, plugin: p.plugin, ...pictureOf(p.picture), ...(connecting[p.id] !== undefined ? { step: "asking" } : p.on ? { step: "added" } : p.setUp === true ? { step: "set-up" } : {}), ...failedAt(p.id) }));
+  const own = parts.map((p): PopularPlugin => ({ id: p.id, name: p.name, about: knownWords(p.about), site: p.setUp === true ? S.popularSetUp : S.popularPart, limit: knownWords(p.asks), plugin: p.plugin, ...pictureOf(p.picture), ...(connecting[p.id] !== undefined ? { step: "asking" } : p.on ? { step: "added" } : p.setUp === true ? { step: "set-up" } : {}), ...failedAt(p.id) }));
   const services = known.map((c): PopularPlugin => {
     const plugin = c.plugin;
     const row = plugin === undefined ? undefined : installed?.find((p) => p.id === plugin);
@@ -571,8 +572,8 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     const step = connecting[c.id] !== undefined ? "asking" : plugin === undefined ? undefined : at === "found" ? "ok"
       : sign === undefined || sign === "signed-in" || at !== "running" ? "added" : sign === "refreshing" ? "signing-in" : "sign-in";
     return {
-      id: c.id, name: c.name, about: c.about, site: `${S.popularKind}\u2002·\u2002${new URL(c.address).host}`,
-      ...(c.limit !== undefined ? { limit: c.limit } : {}), ...(plugin !== undefined ? { plugin } : {}), ...(typeof row?.icon === "object" ? { icon: row.icon.url } : pictureOf(c.picture)), ...(step !== undefined ? { step } : {}),
+      id: c.id, name: c.name, about: knownWords(c.about), site: `${S.popularKind}\u2002·\u2002${new URL(c.address).host}`,
+      ...(c.limit !== undefined ? { limit: knownWords(c.limit) } : {}), ...(plugin !== undefined ? { plugin } : {}), ...(typeof row?.icon === "object" ? { icon: row.icon.url } : pictureOf(c.picture)), ...(step !== undefined ? { step } : {}),
       ...failedAt(c.id),
     };
   });

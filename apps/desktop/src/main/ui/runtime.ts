@@ -69,9 +69,10 @@ export const MAX_PART_CHILDREN = 4096;
 const INSTANCE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 export const isInstanceId = (v: unknown): v is string => typeof v === "string" && INSTANCE_ID.test(v);
 
-/** A field's words: plain, or by language (the English ones). */
-const wordsOf = (v: unknown): string | undefined => {
-  const said = typeof v === "string" ? v : typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>).en : undefined;
+/** A field's words: plain, or by language (that language's, else its base's, else the English ones). */
+export const wordsOf = (v: unknown, lang = "en"): string | undefined => {
+  const by = typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  const said = typeof v === "string" ? v : by[lang] ?? by[lang.split("-")[0]!] ?? by.en;
   return typeof said === "string" && said.trim() !== "" ? displayText(said, 64) : undefined;
 };
 
@@ -1092,7 +1093,7 @@ export class UiRuntime {
     const cell = resolveCell({ plugins: this.plugins, choices: this.choices, ctx: { os: this.opts.os, safeMode: this.safeModeValue }, tree: this.tree }, "sidebar.app");
     return cell.shown.flatMap((c) => {
       const f = this.entryFields(c.entry);
-      const title = wordsOf(f.title);
+      const title = wordsOf(f.title, this.language);
       return typeof f.opens === "string" && title !== undefined ? [{ id: f.opens, title, ...(typeof f.icon === "string" && f.icon.length <= 512 ? { icon: f.icon } : {}) }] : [];
     });
   }
@@ -1276,7 +1277,7 @@ export class UiRuntime {
   private nameOf(m: Mount): string {
     if (m.spot === "app.root") return "MOSS Code";
     const entry = this.entryOf(m);
-    return (entry && wordsOf(this.entryFields(entry).title)) ?? wordsOf(m.plugin?.name) ?? "Plugin";
+    return (entry && wordsOf(this.entryFields(entry).title, this.language)) ?? wordsOf(m.plugin?.name, this.language) ?? "Plugin";
   }
 
   private item(m: Mount, parent: Mount): SpotItem {

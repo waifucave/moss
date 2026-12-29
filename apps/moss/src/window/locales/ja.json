@@ -943,6 +943,29 @@
     "moss.bots.failure.shortenFailed": "チャットを要約できませんでした。短いメッセージを送信するか、新しいチャットを始めてください。",
     "moss.bots.failure.sendAgainFailed": "再送信できませんでした。続ける前にチャットを確認してください。",
     "moss.bots.failure.lost": "接続が切れました。続ける前にチャットを確認してください。",
-    "moss.bots.failure.unknown": "エラーが発生しました。"
+    "moss.bots.failure.unknown": "エラーが発生しました。",
+    "moss.bots.model.notSignedIn": "（未ログイン）",
+    "moss.bots.origin.justNow": "たった今",
+    "moss.bots.origin.added": "{computer}で追加 · {when}",
+    "moss.bots.origin.renewsOffHere": "更新は{computer}で行われますが、現在オフラインです。",
+    "moss.bots.origin.renewsOffOr": "、または",
+    "moss.bots.origin.renewsOffEnd": "。",
+    "moss.bots.origin.renewsOff": "更新は{computer}で行われますが、現在オフラインです。{computer}を起動するか、次の操作をしてください：",
+    "moss.bots.origin.renews": "更新は{computer}で行われます",
+    "moss.bots.origin.renewed": "更新しました。今後はこの環境で更新します。",
+    "moss.bots.origin.ended": "このログインは期限切れです。続けるにはここでログインしてください。",
+    "moss.bots.origin.notRenewed": "更新できませんでした。もう一度試すか、ここでログインしてください。",
+    "moss.bots.origin.usedUp": "本日分は使い切りました",
+    "moss.bots.origin.left": "本日分の残り：{left}%",
+    "moss.bots.origin.newAt": "（{time}にリセット）",
+    "moss.bots.origin.minutes": {
+      "other": "{count}分前"
+    },
+    "moss.bots.origin.hours": {
+      "other": "{count}時間前"
+    },
+    "moss.bots.origin.days": {
+      "other": "{count}日前"
+    }
   }
 }

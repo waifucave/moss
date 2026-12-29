@@ -7,6 +7,7 @@ import { ProviderChoices, ModelChoice } from "@waifucave/moss-plugin-sdk/daybrea
 import { reactionFor, sunrise } from "@waifucave/moss-plugin-sdk/daybreak";
 import { FacePicker } from "../bots/BotPanel";
 import { bridge } from "../bridge";
+import { sentence } from "../../../../../plugins/moss/plugins/settings/client/listed-words";
 import { SignInRow } from "../settings/SettingsPage";
 import type { BotFace, PairingRow, ModelRow, ProviderRow, SetupRow } from "../../shared/view";
 
@@ -239,14 +240,14 @@ function Provider(props: { row: ProviderRow; setup?: SetupRow; onCheck?: () => v
             </>
           ) : null}
           {/* Where the messages go, read while choosing; once it is on, the row has nothing left to explain. */}
-          {p.auth.map((a) => (a.method === "core" && a.help !== undefined && a.state !== "signed-in" ? <p key={`h${a.index}`} className="muted small" data-setup-help={p.pluginId}>{a.help}</p> : null))}
+          {p.auth.map((a) => (a.method === "core" && a.help !== undefined && a.state !== "signed-in" ? <p key={`h${a.index}`} className="muted small" data-setup-help={p.pluginId}>{sentence(a.help)}</p> : null))}
           <fieldset className="setup__ways" disabled={!accepted}>
             <ul className="kv ma2-keys">
               {p.auth.map((a) => (
                 <SignInRow key={a.index} underName row={{ pluginId: p.pluginId, name: p.name, index: a.index, method: a.method, state: a.state, ...(a.saved !== undefined ? { saved: a.saved } : {}), ...(a.account !== undefined ? { account: a.account } : {}), ...(a.reason !== undefined ? { reason: a.reason } : {}) }} onChanged={props.onChanged} />
               ))}
             </ul>
-            {p.auth.map((a) => (a.help !== undefined && a.method !== "core" && a.state !== "signed-in" ? <p key={`h${a.index}`} className="muted small">{a.help}</p> : null))}
+            {p.auth.map((a) => (a.help !== undefined && a.method !== "core" && a.state !== "signed-in" ? <p key={`h${a.index}`} className="muted small">{sentence(a.help)}</p> : null))}
           </fieldset>
         </div>
       ) : null}

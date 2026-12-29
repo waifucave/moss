@@ -34,6 +34,7 @@
     "moss.screen-view.dynamic.noDisplay": "{name} has no display to watch.",
     "moss.screen-view.dynamic.unavailable": "{computer}'s screen couldn't be watched.",
     "moss.screen-view.dynamic.missing": "{computer} didn't say which display it shows.",
-    "moss.screen-view.dynamic.openFailed": "{computer}'s screen couldn't be opened."
+    "moss.screen-view.dynamic.openFailed": "{computer}'s screen couldn't be opened.",
+    "moss.screen-view.dynamic.size": "{display} {width} by {height}"
   }
 }

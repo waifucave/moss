@@ -2,6 +2,7 @@
 // `app.root` (a surface window: its one `app.surface` entry) as a frame from that plugin's own layer, and owns what
 // the core draws around it: the safe-mode banner (§5.8), the note when nothing fills the window, and the placeholder
 // with a reload when the shell's layer stops (S9: detected by the main process's census).
+import { kitText } from "../../../../packages/plugin-sdk/src/ui/kit-text";
 import { startConnection } from "@waifucave/moss-plugin-sdk/start";
 import { unmountCreator, showKey, showPlugins, showWelcome, stepAside } from "./pages";
 import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui/faces";
@@ -284,7 +285,7 @@ async function render(): Promise<void> {
         connecting();
         const engine = state as { down?: boolean; unverified?: boolean; environment?: string } | undefined;
         localName = engine?.environment;
-        if (engine?.down) dawn?.fail(engine.unverified ? "MOSS Code can’t connect safely. Quit it and open it again." : undefined);
+        if (engine?.down) dawn?.fail(engine.unverified ? kitText("moss.kit.part.unverified") : undefined);
         syncDrag();
         return;
       }

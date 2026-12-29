@@ -34,6 +34,7 @@
     "moss.screen-view.dynamic.noDisplay": "{name}には表示できる画面がありません。",
     "moss.screen-view.dynamic.unavailable": "{computer}の画面を表示できませんでした。",
     "moss.screen-view.dynamic.missing": "{computer}からディスプレイ情報が届きませんでした。",
-    "moss.screen-view.dynamic.openFailed": "{computer}の画面を開けませんでした。"
+    "moss.screen-view.dynamic.openFailed": "{computer}の画面を開けませんでした。",
+    "moss.screen-view.dynamic.size": "{display}（{width} × {height}）"
   }
 }

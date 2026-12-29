@@ -7,11 +7,20 @@ import en from "../locales/en.json" with { type: "json" };
 import { windowText } from "./window-text";
 import { S } from "./strings";
 
-const labels = new Map<string, keyof typeof en.strings>();
-for (const key of Object.keys(en.strings) as (keyof typeof en.strings)[]) {
+type Key = keyof typeof en.strings;
+const labels = new Map<string, Key>();
+/** The sentences with a name or a number in them, by their fixed parts: longer ones first, so "Downloading, {part}% of {size}" is tried before "Downloading, {size}". */
+const sentences: { key: Key; shape: RegExp; names: string[]; length: number }[] = [];
+for (const key of Object.keys(en.strings) as Key[]) {
   const value = en.strings[key];
-  if (typeof value === "string" && !value.includes("{")) labels.set(value, key);
+  if (typeof value !== "string") continue;
+  if (!value.includes("{")) labels.set(value, key);
+  else if (key.startsWith("moss.settings.said.")) {
+    const names = [...value.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!);
+    sentences.push({ key, names, length: value.length, shape: new RegExp(`^${value.split(/\{\w+\}/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("(.+?)")}$`, "s") });
+  }
 }
+sentences.sort((a, b) => b.length - a.length);
 
 /** A whole label the engine or a bundled plugin says in English, in the window's language. */
 export function label(text: string): string {
@@ -19,23 +28,43 @@ export function label(text: string): string {
   return key === undefined ? text : windowText(key);
 }
 
+/** A whole sentence of the engine's: a label, or one of the known sentences with a name or a number in it, which stays as it is. */
+export function sentence(text: string): string {
+  if (labels.has(text)) return label(text);
+  for (const { key, shape, names } of sentences) {
+    const m = shape.exec(text);
+    if (m !== null) return windowText(key, Object.fromEntries(names.map((n, i) => [n, m[i + 1]!])));
+  }
+  return text;
+}
+
+/** Whose words an entry has: the engine's or a bundled plugin's. Another plugin's are its own. */
+const OURS = /^(?:ui|model|coding|devices|sandbox|push|computer|computers|screen|links|talks|bots|telemetry|key|tools|opensky|bot)[.:]|^plugin:(?:moss\/|alpha\.|office\.)/;
+/** Titles that are a name: an app's, a provider's, a plugin's. OpenSky's own rows and the two that stand for the person's things are said. */
+const NAMED = /^(?:key|tools):|^opensky:(?!(?:connect|connect\.state|locked|unlock|foreground|browser-extension)$)/;
+/** Choices that are names. */
+const NAMED_CHOICES = new Set(["ui.language", "model.default"]);
+
 export function listedWords(entry: ListedSetting, computer?: string): ListedSetting {
   const { id } = entry;
-  const cloud = id.startsWith("plugin:moss/model-bedrock.") || id.startsWith("plugin:moss/model-vertex-anthropic.");
-  if (!cloud && !/^(?:ui|model|coding|devices|sandbox|push|computer|computers|screen|links|talks|bots)\./.test(id) && id !== "opensky:locked" && id !== "opensky:unlock" && id !== "plugin:office.commentAuthor") return entry;
-  const fixedChoices = !["ui.language", "ui.theme", "model.default"].includes(id);
-  const title = id === "computer.level" && computer && entry.title === `${computer}'s level` ? S.levelFor(computer) : label(entry.title);
+  if (!OURS.test(id)) return entry;
+  const ofBot = id.startsWith("bot:") ? entry.title.lastIndexOf(": ") : -1;
+  const title = id === "computer.level" && computer && entry.title === `${computer}'s level` ? S.levelFor(computer)
+    : ofBot > 0 ? windowText("moss.settings.ofBot", { name: entry.title.slice(0, ofBot), what: label(entry.title.slice(ofBot + 2)) })
+    : NAMED.test(id) ? entry.title : sentence(entry.title);
   // The list also goes to non-window readers. Keep their wording intact.
   const help = entry.help;
   const notices = id === "coding.notices" && help?.replace("this computer,", "this environment,") === en.strings["moss.settings.list.noticesHelp"];
   const noticeWords = notices ? windowText("moss.settings.list.noticesHelp") : undefined;
   return {
     ...entry, title,
-    ...(help ? { help: noticeWords && noticeWords !== en.strings["moss.settings.list.noticesHelp"] ? noticeWords : label(help) } : {}),
-    ...(fixedChoices && entry.choices ? { choices: entry.choices.map(c => ({ ...c, title: label(c.title) })) } : {}),
+    ...(help ? { help: noticeWords && noticeWords !== en.strings["moss.settings.list.noticesHelp"] ? noticeWords : sentence(help) } : {}),
+    ...(entry.hereLine ? { hereLine: sentence(entry.hereLine) } : {}),
+    // How something stands is said too; the main environment's is its name.
+    ...(entry.kind === "state" && typeof entry.value === "string" && id !== "devices.main" ? { value: sentence(entry.value) } : {}),
+    ...(!NAMED_CHOICES.has(id) && entry.choices ? { choices: entry.choices.map(c => ({ ...c, title: id === "ui.theme" && !String(c.value).startsWith("moss/base-theme#") ? c.title : sentence(c.title) })) } : {}),
   };
 }
-
 /** Only the two complete formats sent by the model lists of the two clouds. Keep the
  * model name, numeric precision, saved keys and other providers' text intact. */
 export function modelWords(choice: ListedChoice): ListedChoice {

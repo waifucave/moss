@@ -26,7 +26,7 @@ import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { followTerminal } from "@waifucave/moss-plugin-sdk/terminal-screen";
 import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
-import { failureEndWhenIdle, PRIVATE_HELP, PRIVATE_LINE } from "@waifucave/moss-plugin-sdk/session-words";
+import { failureEndWhenIdle, privateHelp, privateLine } from "@waifucave/moss-plugin-sdk/session-words";
 import { botFaceLook, HelpMark, Spot, SpotHints, useApprovals, useBackendNames, useCore, useDrawing, useKept, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { AgentStatus } from "./agents";
@@ -674,7 +674,7 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
      <SettingsFeed.Provider value={liveFeeds}>
      <TurnLiveContext.Provider value={turn?.running === true}>
       <div ref={frame} style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
-      {isPrivate && <div className="cl-conv__notice cl-conv__private"><p>{PRIVATE_LINE}<HelpMark text={PRIVATE_HELP} /></p></div>}
+      {isPrivate && <div className="cl-conv__notice cl-conv__private"><p>{privateLine()}<HelpMark text={privateHelp()} /></p></div>}
       <ConversationView
         bot={props.bot}
         waitingStatus={props.waitingStatus === true}
