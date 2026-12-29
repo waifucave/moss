@@ -62,6 +62,10 @@ import com.waifucave.moss.phone.vm.FigureSays
 import com.waifucave.moss.phone.vm.FigureServer
 import java.io.File
 import java.util.Base64
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 
 private fun step(what: String) { Log.i("MossCharacter", what) }
 
@@ -97,7 +101,9 @@ private fun InCircle(size: Dp, modifier: Modifier = Modifier, content: @Composab
 }
 
 /** What draws her page: a web view, or a test's own. */
-internal val LocalFigurePages = staticCompositionLocalOf<(Context) -> (FigureServer, FigureSays) -> FigurePage> { { context -> { server, says -> WebFigurePage(context, server, says) } } }
+internal val LocalFigurePages = staticCompositionLocalOf<(Context) -> (FigureServer, FigureSays) -> FigurePage> { { context -> { server, says ->
+    try { WebFigurePage(context, server, says) } catch (e: Exception) { step("no web view here: ${e.javaClass.simpleName}"); throw e }
+} } }
 /** Whether the way to the environment is paid for by what comes. */
 internal val LocalFigureMetered = staticCompositionLocalOf<(Context) -> Boolean> { { context -> isMetered(context) } }
 
@@ -114,7 +120,9 @@ private class KeptWords(context: Context) : BotFigureModel.Words {
 /** The character of the chat's bot: asked for as the chat opens and when its record changed; gone with the chat. */
 @Composable
 internal fun rememberCharacter(bot: Bot, model: ConversationModel): BotFigureModel {
-    val context = LocalContext.current; val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    // (On the main thread whatever drives the screen: a web view is made and spoken to there alone.)
+    val scope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
     val pages = LocalFigurePages.current; val metered = LocalFigureMetered.current
     val figure = remember(bot.id, model) {
         val memory = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
@@ -131,6 +139,7 @@ internal fun rememberCharacter(bot: Bot, model: ConversationModel): BotFigureMod
         context.registerComponentCallbacks(low)
         onDispose { context.unregisterComponentCallbacks(low); figure.close() }
     }
+    DisposableEffect(scope) { onDispose { scope.cancel() } }
     LaunchedEffect(figure, bot.portrait) { figure.open() }
     val state = figure.state
     LaunchedEffect(state::class) { step("now: ${state::class.simpleName}") }
