@@ -34,7 +34,7 @@ class KeepCurrentService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         app = if (intent?.getStringExtra(EXTRA_APP) == PhoneApp.moss.name) PhoneApp.moss else PhoneApp.code
         val count = KeepCount.value
-        if (plan.left(count) == KeepCurrent.Decision.Nothing) { stopSelf(); return START_NOT_STICKY }
+        val nothing = plan.left(count) == KeepCurrent.Decision.Nothing
         try {
             startForegroundNow(notification(count))
         } catch (e: RuntimeException) {
@@ -43,6 +43,8 @@ class KeepCurrentService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // Only now, with nothing to keep: Android closes an app whose service was started for the foreground and never went there.
+        if (nothing) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY }
         KeepCount.listener = { n -> handler.post { counted(n) } }
         handler.removeCallbacks(tick)
         handler.postDelayed(tick, plan.remainingMs())
