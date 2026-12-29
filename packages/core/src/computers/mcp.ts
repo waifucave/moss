@@ -41,6 +41,7 @@ import { FencingToken, Level, SessionId, SignedCardAnswer, type Caller, type Tur
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import { isTreePath, onAbort } from "../tree/tools";
+import { OpenCalls } from "../approvals/card-waits";
 import { askContextOf, judgePeer, withAnswer, type AnswerAsker, type Answers, type AskContext } from "../tree/judge";
 import { askedParam, type AskedOf, offlineAs } from "../tree/remote";
 import type { LocalHolder } from "../tree/holder";
@@ -570,6 +571,7 @@ export class McpRouter {
     // its own), so the holder never takes a tool's own argument for it.
     const carried = { ...input, ...(saveTo && fields.saveTo ? { [fields.saveTo]: saveTo } : {}) };
     let off = () => {};
+    const open = this.#there.begin(`${device}\0${ctx.session}`);
     try {
       const link = await this.#o.transport.connect(device);
       if (ctx.signal?.aborted) throw new ContractError("cancelled", "the call was cancelled");
@@ -588,8 +590,15 @@ export class McpRouter {
       throw offlineAs(c.name, e);
     } finally {
       off();
+      open.over();
     }
   }
+
+  /** The calls of this environment's sessions that run on another one now. */
+  readonly #there = new OpenCalls();
+  /** A card raised here for what a session's call does on `device` (`approvals/app-access-link.ts`), until what this gives is called: the call
+   *  waits for the person, not for time. */
+  cardFor(device: string, session: string): () => void { return this.#there.hold(`${device}\0${session}`); }
 
   /** The holder's side of another computer's MCP call (`tool.run` with an `mcp__` tool, already judged): runs it on
    *  this computer's host and saves its files here, in `saveTo` or the session's scratch folder. */

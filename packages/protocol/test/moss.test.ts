@@ -710,8 +710,8 @@ describe("the tree protocol version (lane J's noFollow, #225)", () => {
     expect(M.get("tree.stat")!.params.safeParse({ path: "home/Studio/a", noFollow: true }).success).toBe(true);
     expect(M.get("tree.read")!.params.safeParse({ path: "home/Studio/a", noFollow: true }).success).toBe(true);
     expect(M.get("tree.read")!.params.safeParse({ path: "home/Studio/a", noFollow: "yes" }).success).toBe(false);
-    expect(TREE_PROTOCOL).toEqual({ major: 1, minor: 4 });
-    expect(treeFeature()).toBe("tree/1.4");
+    expect(TREE_PROTOCOL).toEqual({ major: 1, minor: 5 });
+    expect(treeFeature()).toBe("tree/1.5");
     expect(treeProtocolOf(undefined)).toEqual({ major: 1, minor: 0 });
     expect(treeProtocolOf(["x", "tree/1.1", "tree/1.0"])).toEqual({ major: 1, minor: 1 });
     expect(treeProtocolOf(["tree/1.x", "tree/"])).toEqual({ major: 1, minor: 0 });
@@ -748,6 +748,16 @@ describe("the tree protocol version (lane J's noFollow, #225)", () => {
     expect(peerTakesTreeCall("tree.grant", { folders: ["home/Studio/a"], command: "make" }, ["tree/1.3"])).toBe(true);
     expect(peerTakesTreeCall("tree.ungrant", { grant: "g" }, ["tree/1.2"])).toBe(true);
     expect(M.get("tree.grant")!.result.safeParse({ grants: [{ grant: "g1", folder: "home/Studio/a", expiresAt: 1 }] }).success).toBe(true);
+  });
+
+  test("tree 1.5: a patch says each file's text before and after, and needs a 1.5 peer", async () => {
+    const { MOSS_METHODS: M, peerTakesTreeCall, TREE_PATCH_FILES_MAX } = await import("../src/index");
+    const p = (...changes: unknown[]) => M.get("tree.patch")!.params.safeParse({ changes }).success;
+    const file = { path: "home/Studio/a", was: "x", now: "y" };
+    expect([p(file), p({ ...file, was: null }), p({ ...file, now: null }), p({ ...file, was: null, from: { path: "home/Studio/b", was: "x" } })]).toEqual([true, true, true, true]);
+    expect([p(), p({ ...file, was: null, now: null }), p({ ...file, now: null, from: { path: "home/Studio/b", was: "x" } }), p({ path: "home/Studio/a", now: "y" }), p({ ...file, mode: 1 })]).toEqual([false, false, false, false, false]);
+    expect([TREE_PATCH_FILES_MAX, TREE_PATCH_FILES_MAX + 1].map((n) => p(...Array.from({ length: n }, () => file)))).toEqual([true, false]);
+    expect(["tree/1.4", "tree/1.5"].map((has) => peerTakesTreeCall("tree.patch", { changes: [file] }, [has]))).toEqual([false, true]);
   });
 
   test("tree 1.4: a grant for one file's write takes the file instead of folders and a command, and needs a 1.4 peer", async () => {

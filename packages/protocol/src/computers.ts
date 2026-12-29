@@ -151,6 +151,17 @@ export const TreeWas = z.strictObject({
 });
 export type TreeWas = z.infer<typeof TreeWas>;
 
+/** The most files one `tree.patch` changes (a card names every one of them), the most their paths add up to (characters, both ends of a move), and
+ *  the most their texts before and after add up to (UTF-8 bytes): one link message, less room for the rest of the call. */
+export const TREE_PATCH_FILES_MAX = 100;
+export const TREE_PATCH_PATHS_MAX = 40_000;
+export const TREE_PATCH_BYTES_MAX = 15 * 1024 * 1024;
+/** One file of a patch: `was`, the whole text the caller read there (null: nothing), and `now`, what it becomes (null: removed). `from`: it comes
+ *  from there, whose file goes, `was` that file's text. Whole texts, so the holder can check them, show the change and put them back. */
+export const TreePatchChange = z.strictObject({ path: TreePath, was: z.string().nullable(), now: z.string().nullable(), from: z.strictObject({ path: TreePath, was: z.string() }).optional() })
+  .refine((c) => (c.was !== null || c.now !== null) && (c.from === undefined || c.now !== null), { message: "a patch changes, adds, moves or removes each file it names" });
+export type TreePatchChange = z.infer<typeof TreePatchChange>;
+
 const Files = { roles: ["peer", "layer"] as const, capability: "files" };
 export const TerminalId = utf16(128, 1).regex(/^[A-Za-z0-9._:-]+$/);
 /** The most one `terminal.write` carries, in UTF-16 code units; a longer paste goes in pieces. */
@@ -189,8 +200,8 @@ const NoFollow = z.boolean().optional();
  *  `tree.mkdir`, `kind` on `tree.remove`, `tree.walk`, and `id` in `FileStat`. 1.3: `tree.grant` takes a command's
  *  folders on one computer together (`folders`, one card and one answer for them all) and gives one grant per folder.
  *  1.4: `tree.grant` also takes one file's write (`file`, a plugin's pieced write): one card, one grant for that file
- *  and its temps beside it. */
-export const TREE_PROTOCOL = { major: 1, minor: 4 } as const;
+ *  and its temps beside it. 1.5: `tree.patch`. */
+export const TREE_PROTOCOL = { major: 1, minor: 5 } as const;
 
 /** The most folders one command's write grant names on one computer (`tree.grant`'s `folders`). */
 export const TREE_GRANT_FOLDERS_MAX = 4;
@@ -217,6 +228,7 @@ export function treeProtocolOf(features: readonly string[] | undefined): { major
 export function treeCallNeeds(method: string, params: unknown): { major: number; minor: number } {
   const p = params as { noFollow?: unknown; replace?: unknown; exact?: unknown } | null;
   if (method === "tree.grant") return (params as { file?: unknown } | null)?.file !== undefined ? { major: 1, minor: 4 } : { major: 1, minor: 3 };
+  if (method === "tree.patch") return { major: 1, minor: 5 };
   if (["tree.writeAt", "tree.create", "tree.setattr", "tree.walk", "tree.ungrant"].includes(method)) return { major: 1, minor: 2 };
   if ((params as { grant?: unknown } | null)?.grant !== undefined) return { major: 1, minor: 2 };
   if ((method === "tree.move" && p?.replace === true) || (method === "tree.mkdir" && p?.exact === true)) return { major: 1, minor: 2 };
@@ -367,6 +379,11 @@ export const COMPUTERS_METHODS = {
     name: "tree.move", owner: "J", ...Files,
     params: z.object({ ...ViaPeer, from: TreePath, to: TreePath, replace: z.boolean().optional() }), result: Ok,
     doc: "Moves within one computer; across computers the core copies, then deletes. `replace` (tree 1.2): an existing `to` of the same kind is replaced (a folder only when empty), as POSIX rename does.",
+  }),
+  treePatch: defineMethod({
+    name: "tree.patch", owner: "J", roles: ["peer"],
+    params: z.object({ ...ViaPeer, changes: z.array(TreePatchChange).min(1).max(TREE_PATCH_FILES_MAX) }), result: z.object({ already: z.boolean() }),
+    doc: "Changes several files of this computer together (tree 1.5), all of them or none: each is fenced as its own write or removal is, one kept out refuses the whole and is named, each must still be what the caller read (`was`), and all are judged once, on one card that names every file and what happens to it. A write that fails, and a stop in the middle, put back what was there (after a stop, when this computer's engine starts again). `already`: every file stood there as asked and nothing was done, which is how a caller whose link was lost finds out.",
   }),
   // Tree protocol 1.2: what a mount needs (`mount.ts`), each judged and fenced as `tree.write` is.
   treeWriteAt: defineMethod({

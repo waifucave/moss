@@ -310,6 +310,14 @@ function compose(card: { session?: string; kind: string; say?: CardSay; fields: 
       case "Write a file from another environment": out.verb = `write a file on ${computer}`; break;
       case "Delete from another environment": out.verb = `delete ${question.includes("everything") ? "this and everything in it" : "this"} on ${computer}`; break;
       case "Move from another environment": out.verb = `move a file on ${computer}`; break;
+      // (Its lines each say what happens to one file: `core/src/computers/call-cards.ts` `changeSaid`.)
+      case "Change files from another environment": {
+        const [, does, file] = (resolved.length === 1 ? /^(Change|Add|Remove|Move) (.+)$/.exec(resolved[0]!) : null) ?? [];
+        if (does !== undefined) return { ...out, verb: `${does.toLowerCase()} a file on ${computer}`, target: file! };
+        out.verb = `change ${resolved.length} files on ${computer}, all of them or none`;
+        out.preview = { kind: "lines", lines: resolved.slice(0, PREVIEW_ROWS), hidden: Math.max(0, resolved.length - PREVIEW_ROWS), mono: false };
+        return out;
+      }
       case "Make a folder from another environment": out.verb = `make a folder on ${computer}`; break;
       case "Make a link from another environment": out.verb = `make a link on ${computer}`; break;
       case "Move between environments": out.verb = `move files (${computer})`; break;
