@@ -593,6 +593,12 @@ data class Card(
         children.map { it.id }.toSet().size != children.size -> "Two of its boxes are one and the same."
         else -> null
     }
+    /** Whether it asks about writing the file at [path] of [session]'s folder: what a file saved into another environment's folder waits for. */
+    fun asksToWrite(session: String, path: String): Boolean = this.session == session && kind == "tool" && when (val at = fields["paths"]) {
+        is SealedValue.ListOf -> at.items
+        is SealedValue.Code -> listOf(at.code)
+        else -> emptyList()
+    }.singleOrNull()?.endsWith("/$path") == true
     /** The session of the coding agent that asks: a press on the card opens it. */
     val agentSession: String? get() = session.takeIf { kind == "agent-permission" }
     val title: String get() = text("title") ?: "Needs your answer"

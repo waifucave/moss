@@ -438,10 +438,9 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         there("edit-file"); compose.onNodeWithTag("edit-file").performClick(); there("file-editor")
         compose.onNodeWithTag("file-editor").performTextInput("Draft. ")
         val answer = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val row = kotlinx.coroutines.runBlocking { fake.sessions().first { it.id == "c1" } }
         fake.saveWaits = answer
         compose.onNodeWithTag("edit-save").performClick()
-        compose.runOnIdle { fake.changeSession(row.copy(needsYou = com.waifucave.moss.phone.model.NeedsYou(1, 0))) }
+        compose.runOnIdle { fake.raise(saveCard("save", "home/Laptop/work/notes.md")) }
         there("edit-answer")
         compose.waitForIdle()
         captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-file-waits-${if (dark) "dark" else "light"}.png")

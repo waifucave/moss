@@ -657,7 +657,7 @@ fun ConversationScreen(
     KeepSessions(model.messages, model.linkedSessions)
     LinkedSession(linked, cards) { linked = null }
     AsksBeforeLarge(model.keptFiles)
-    CompositionLocalProvider(LocalTableTopHeight provides headerHeight,
+    CompositionLocalProvider(LocalTableTopHeight provides headerHeight, LocalWaitingCards provides cards.cards,
         LocalWork provides work, LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked,
         LocalGifFetch provides { file, message -> whole(message, file)?.fetch?.invoke() },
         // A card in a bot's conversation leads to its agent's session; one in that session is there already.
@@ -990,6 +990,8 @@ internal fun dayLineSeen(under: Float): Float = (under / 6f).coerceIn(0f, 1f)
 
 /** At ordinary sizes the face and name occupy 92 dp. A larger name moves the list and sticky table headings down together. */
 internal val BOT_TOP_HEIGHT = 92.dp
+/** The cards that wait for the person, for what stands over the conversation and may wait for one of them. */
+internal val LocalWaitingCards = compositionLocalOf { emptyList<Card>() }
 internal val LocalTableTopHeight = compositionLocalOf { BOT_TOP_HEIGHT }
 private val BOT_FACE = 64.dp
 private val BOT_CAPSULE_OVERLAP = 10.dp

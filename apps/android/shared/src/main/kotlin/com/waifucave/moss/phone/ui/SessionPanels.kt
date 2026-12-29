@@ -29,7 +29,8 @@ import java.io.RandomAccessFile
 internal enum class CodeAction { Unread, Rename, Pin, Unpin, Archive, Changes, Files, Options, FinishProject, NestUnder, TopLevel }
 
 @Composable
-internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, action: CodeAction?, archived: () -> Unit, initialPath: String? = null, close: () -> Unit) {
+internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, action: CodeAction?, archived: () -> Unit, initialPath: String? = null,
+                                /** To the conversation, out of whatever this was opened from. */ toSession: (() -> Unit)? = null, close: () -> Unit) {
     if (action == null) return
     if (action == CodeAction.FinishProject) {
         if (row.isProjectLead) FinishProjectDialog(row, sessions, close)
@@ -62,12 +63,12 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
             confirmButton = { TextButton(enabled = title.isNotBlank() && title.length <= 200,
                 onClick = { edit = SessionEdit.Title(title.trim()) }) { Text(phoneText("Save")) } })
         action == CodeAction.NestUnder -> NestSheet(SessionNest.places(row, sessions.rows), SessionNest.upper(row, sessions.rows)?.id, close) { edit = SessionEdit.Under(it) }
-        else -> ReadPanel(row.id, sessions, action, initialPath, close)
+        else -> ReadPanel(row.id, sessions, action, initialPath, toSession ?: close, close)
     }
 }
 
 @Composable
-private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeAction, initialPath: String?, close: () -> Unit) {
+private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeAction, initialPath: String?, toSession: () -> Unit, close: () -> Unit) {
     var path by remember { mutableStateOf(initialPath.orEmpty()) }
     var file by remember { mutableStateOf(initialPath != null) }
     var search by remember(id) { mutableStateOf(false) }
@@ -124,19 +125,19 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
                     if (picked.folder) { search = false; path = picked.path; file = false }
                     else hit = picked
                 } else CodeNote(phoneText("Search is unavailable on this connection."))
-                search -> hit?.let { FilePreview(id, it.path, sessions, it.line, close, ::back) }
+                search -> hit?.let { FilePreview(id, it.path, sessions, it.line, toSession, ::back) }
                 action == CodeAction.Files -> key(path, file) {
                     if (file) {
                         val tabs = sessions.recentFiles(id)
                         if (tabs.size > 1) Row(Modifier.horizontalScroll(rememberScrollState())) {
                             tabs.forEach { tab -> FilterChip(path == tab, { if (path != tab) leave { path = tab } }, { Text(tab.substringAfterLast('/')) }) }
                         }
-                        FilePreview(id, path, sessions, toSession = close, away = ::back)
+                        FilePreview(id, path, sessions, toSession = toSession, away = ::back)
                     }
                     else FolderBrowser(id, path, sessions) { child, isFile -> path = child; file = isFile }
                 }
                 action == CodeAction.Options -> OptionsPanel(id, sessions)
-                preview != null -> key(preview) { FilePreview(id, requireNotNull(preview), sessions, toSession = close, away = ::back) }
+                preview != null -> key(preview) { FilePreview(id, requireNotNull(preview), sessions, toSession = toSession, away = ::back) }
                 shown != null -> {
                     op.Status()
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -378,7 +379,7 @@ private fun FilePreview(id: String, path: String, sessions: SessionsListModel, l
     val edit = sessions.edit(id, path)
     if (edit != null) {
         // Read again once it is done: what is shown is what the environment has.
-        val waits = (sessions.sessions.firstOrNull { it.id == id }?.needsYou?.total ?: 0) > 0
+        val waits = LocalWaitingCards.current.any { it.asksToWrite(id, path) }
         FileEditor(edit, toSession.takeIf { waits }, away) { sessions.endEdit(id, path); read = null; retry++ }
         return
     }

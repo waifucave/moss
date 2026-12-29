@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 
 /** A text file being changed, in its colours, with Save. A file that changed on the environment meanwhile is asked about, never written over unseen. */
 @Composable
-internal fun FileEditor(edit: FileEdit, /** The session has a card for the person: goes to it, the words kept. */ answer: (() -> Unit)? = null,
+internal fun FileEditor(edit: FileEdit, /** A card asks the person about this save: goes to it, the words kept. */ answer: (() -> Unit)? = null,
                         /** Goes away from the file while it is being saved, which goes on. */ away: () -> Unit = {}, done: () -> Unit) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
