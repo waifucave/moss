@@ -207,7 +207,7 @@ describe("no internet, and no local model here", () => {
       await c.say("luna", "one");
       await until(() => c.host.waiting("b_luna") === 1, "kept");
       const seq = c.host.history("b_luna").find((r) => r.type === "input")!.seq;
-      expect(await c.host.sendWaiting("b_luna", seq).then(() => "", (e: Error) => e.message)).toBe(WAITING_TEXT);
+      await c.host.sendWaiting("b_luna", seq);
       expect([how, c.asked.own, c.host.waiting("b_luna")]).toEqual([how, [], 1]);
       c.s.online = true;
       if (how === "press") await c.host.sendWaiting("b_luna", seq); else await c.say("luna", "two");

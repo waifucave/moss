@@ -419,8 +419,8 @@ export interface DurableSessionHostOptions {
   /** What a bot's conversation says of a further message of the person's that has to wait too while the gate is shut (no internet, an allowance used
    *  up). It said so before, but any message takes that card away (the owner, 2026-12-27), and it still holds. */
   waits?: (view: SessionView) => { warning: string; text: string } | undefined;
-  /** The person presses Send now on a message the gate holds, or writes another: looked at again at once. Why it still waits, or nothing when it doesn't. */
-  tryNow?: (view: SessionView) => Promise<string | undefined>;
+  /** The person presses Send now on a message the gate holds, or writes another: looked at again at once. */
+  tryNow?: (view: SessionView) => Promise<void>;
   /** This computer's name: each turn's start names it, so a turn another computer left open is told from one a
    *  restart here cut off. */
   computer?: string;
@@ -1673,8 +1673,7 @@ export class DurableSessionHost implements SessionHost {
     const s = this.#live(id);
     const item = this.#waitingItem(s, seq);
     if (!s.running) {
-      const why = await this.#tryNow?.(this.#viewOf(s));
-      if (why !== undefined) throw new ContractError("refused", why);
+      await this.#tryNow?.(this.#viewOf(s));
       return this.#pump(s);
     }
     if (!s.running.stoppedByUser && s.meta.kind !== "bot" && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
