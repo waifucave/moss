@@ -259,6 +259,14 @@ title_pictures() {
   shoot "$look" code "$CODE" "title-$device-largest" -screen session -scenario longNames -open ln1 -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
 }
 
+# A bot with a character: at the top of its chat, and its still picture in the panel.
+character_pictures() {
+  local SIM="$1" device="$2" look="$3"
+  shoot "$look" moss "$MOSS" "character-$device" -screen conversation -scenario quiet -open alpha -character
+  shoot "$look" moss "$MOSS" "character-$device-panel" -screen conversation -scenario quiet -open alpha -character -rail
+  shoot "$look" moss "$MOSS" "character-$device-largest" -screen conversation -scenario quiet -open alpha -character -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+}
+
 reply_pictures() {
   local SIM="$1" suffix="$2" look="$3"
   shoot "$look" moss "$MOSS" "reply-read$suffix" -screen conversation -scenario quiet -open alpha -settingsTab basic-reply-read
@@ -899,6 +907,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS composer-largest -screen conversation -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # Names longer than their rows fade out at their ends: the lists, a bot's conversation, a session's, and Edit bar.
   title_pictures "$SIM" phone "$AP"
+  if [ "$LABEL" = after ]; then character_pictures "$SIM" phone "$AP"; fi
   code_table_pictures "$SIM" phone "$AP"
   shoot $AP moss $MOSS names-home -screen home -scenario longNames
   shoot $AP moss $MOSS names-conversation -screen conversation -scenario longNames -open longbot
@@ -1090,7 +1099,7 @@ if [ "$readable" != none ]; then
   if [ "$readable" = all ]; then alone "$PAD" "$SIM"; fi
 fi
 
-if [[ "${PICTURES_ONLY:-}" == *title-pad* || "${PICTURES_ONLY:-}" == *table-pad* || "${PICTURES_ONLY:-}" == *reply-read* ]]; then
+if [[ "${PICTURES_ONLY:-}" == *title-pad* || "${PICTURES_ONLY:-}" == *table-pad* || "${PICTURES_ONLY:-}" == *reply-read* || "${PICTURES_ONLY:-}" == *moss-character* ]]; then
   PAD="$(Scripts/pick-sim.sh "iPad Pro 11-inch (M5)" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
   alone "$SIM" "$PAD"
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
@@ -1099,6 +1108,7 @@ if [[ "${PICTURES_ONLY:-}" == *title-pad* || "${PICTURES_ONLY:-}" == *table-pad*
   for AP in light dark; do
     xcrun simctl ui "$PAD" appearance "$AP" || exit 1
     title_pictures "$PAD" pad "$AP"
+    if [ "$LABEL" = after ]; then character_pictures "$PAD" pad "$AP"; fi
     code_table_pictures "$PAD" pad "$AP"
     reply_pictures "$PAD" -pad "$AP"
   done
