@@ -8,7 +8,7 @@ import { CHAT_LEVEL_WORDS, ChoiceMenu, effortName, modelSections, type MenuItem,
 import { useCarried } from "@waifucave/moss-plugin-sdk/carried";
 import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
 import { privateHelp, privateLine } from "@waifucave/moss-plugin-sdk/session-words";
-import { AgentMark, HelpMark, MossIcon, SessionShard, useDrawing, useWordsAtCursor } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, AgentMark, HelpMark, MossIcon, SessionShard, useDrawing, useWordsAtCursor } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from "react";
 import { byPerson } from "./Block";
 import { MOSS_CODE } from "./look";
@@ -729,7 +729,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
         {started !== undefined && <p className="cv-start__line" role="status">{started}</p>}
         {refusal !== undefined && (
           <p className="cv-start__line" data-bad="" role="alert">
-            <span>{refusal.why}</span>
+            <span>{saidWords(refusal.why)}</span>
             {unsent !== undefined && <button type="button" className="cv-start__act" onClick={() => p.onStarted(unsent)}>{S.openSession}</button>}
           </p>
         )}

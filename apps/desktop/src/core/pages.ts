@@ -1,4 +1,4 @@
-import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { errorWords, windowLanguage } from "@waifucave/moss-plugin-sdk/ui/bridge";
 // The core's own pages, drawn in a window's root over whatever fills it (spec §5.8): the welcome setup guide (§3.3)
 // and safe mode's plugin manager. Core code only, as the rest of the root: plain DOM, no plugin's, no inline styles
 // (the root's CSP), and the daemon only through the main process's checked calls (`mossRoot.call`). A key the user
@@ -59,7 +59,7 @@ function button(label: string, run: () => void | Promise<void>, attrs: Record<st
 }
 
 function message(err: unknown): string {
-  return err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, "") : String(err);
+  return errorWords(err);
 }
 
 const creators = new WeakMap<HTMLElement, Root>();

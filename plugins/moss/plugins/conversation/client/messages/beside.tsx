@@ -1,5 +1,6 @@
 // What stands beside a session, from its replies (the owner, 2026-12-23): a new session that goes on from one, and in a side chat the way
 // back: a reply, or the words marked in it, sent to the main conversation as the person's message. Nothing goes there by itself.
+import { errorWords } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import type { MessageContext } from "../context";
 import { IconCheck, IconPin, IconSendOn } from "../icons";
@@ -27,7 +28,7 @@ export function canBranch(b: MessageContext["branchable"], seq: number | undefin
 export function Pin({ seq, on, pin, onNote }: { seq: number; on: boolean; pin: (seq: number, on: boolean) => Promise<unknown>; onNote: (note: string | undefined) => void }) {
   const press = () => {
     onNote(undefined);
-    pin(seq, !on).catch((err: unknown) => onNote(err instanceof Error && err.message !== "" ? err.message : S.actionFailed));
+    pin(seq, !on).catch((err: unknown) => onNote(err instanceof Error && err.message !== "" ? errorWords(err) : S.actionFailed));
   };
   return <button type="button" className="cl-conv-action" data-pin="" aria-pressed={on} aria-label={on ? S.unpin : S.pin} title={on ? S.unpin : S.pin} onClick={press}><IconPin selected={on} /></button>;
 }
@@ -44,7 +45,7 @@ export function SendOn({ text, send, onNote, onSent }: { text: () => string; sen
     onNote(undefined);
     send(words).then(
       () => { if (live.current) { setState("sent"); onSent?.(); } },
-      (err: unknown) => { if (live.current) { setState(undefined); onNote(err instanceof Error && err.message !== "" ? err.message : S.actionFailed); } },
+      (err: unknown) => { if (live.current) { setState(undefined); onNote(err instanceof Error && err.message !== "" ? errorWords(err) : S.actionFailed); } },
     );
   };
   return (

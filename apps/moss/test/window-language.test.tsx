@@ -129,7 +129,7 @@ test("what MOSS's main process says to its window is Japanese there: a press tha
   const { KEY_LOST_WORDS, KEY_WAITING_PRESS_WORDS, OWN_KEY_CARD_WORDS } = await import("../src/main/answer-key");
   const { HOST_DOWN_NOTICE } = await import("../src/main/engine");
   const { talkCommandOf } = await import("../src/main/voice");
-  const { saidWords } = await import("../src/shared/said-words");
+  const { saidWords } = await import("@waifucave/moss-plugin-sdk/ui/bridge");
   const ja = (await import("../src/window/locales/ja.json")).default;
   const why = (t: { why: string } | object): string => ("why" in t ? t.why : "");
   try {

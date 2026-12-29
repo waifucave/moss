@@ -1,4 +1,4 @@
-import { saidWords } from "../shared/said-words";
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "./window-text";
 // The window's side of MOSS's fixed bridge (shared/view.ts `MossBridge`, preload.ts): the only way the page reaches

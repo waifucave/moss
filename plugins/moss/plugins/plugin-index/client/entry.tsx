@@ -1,5 +1,5 @@
 import { knownWords } from "./known-words";
-import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "./window-text";
 // The plugin index browser on the runtime: the `main` entry keyed `plugins`. It reads the indexes the user added
 // (`plugin.index.list`) and searches them (`plugin.index.search`) through the core, and installs from one
@@ -299,7 +299,7 @@ function mutedIn(mutes: { muted: string[] } | undefined, id: string): boolean {
 }
 
 /** A call's failure in the page's words. */
-const why = (err: unknown) => (err instanceof Error ? err.message.replace(/^[a-z_]+: /, "") : String(err));
+const why = (err: unknown) => saidWords(err instanceof Error ? err.message.replace(/^[a-z_]+: /, "") : String(err));
 
 /** How long an extra of the detail (its log, its mutes, its grants) may take before the detail shows without it. */
 const EXTRA_MS = 6_000;

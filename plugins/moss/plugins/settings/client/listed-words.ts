@@ -4,23 +4,16 @@
 // the label map, even if a name happens to be an English button label.
 import type { ListedChoice, ListedEnvironment, ListedSetting } from "./door";
 import en from "../locales/en.json" with { type: "json" };
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "./window-text";
 import { S } from "./strings";
 
 type Key = keyof typeof en.strings;
 const labels = new Map<string, Key>();
-/** The sentences with a name or a number in them, by their fixed parts: longer ones first, so "Downloading, {part}% of {size}" is tried before "Downloading, {size}". */
-const sentences: { key: Key; shape: RegExp; names: string[]; length: number }[] = [];
 for (const key of Object.keys(en.strings) as Key[]) {
   const value = en.strings[key];
-  if (typeof value !== "string") continue;
-  if (!value.includes("{")) labels.set(value, key);
-  else if (key.startsWith("moss.settings.said.")) {
-    const names = [...value.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!);
-    sentences.push({ key, names, length: value.length, shape: new RegExp(`^${value.split(/\{\w+\}/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("(.+?)")}$`, "s") });
-  }
+  if (typeof value === "string" && !value.includes("{")) labels.set(value, key);
 }
-sentences.sort((a, b) => b.length - a.length);
 
 /** A whole label the engine or a bundled plugin says in English, in the window's language. */
 export function label(text: string): string {
@@ -28,14 +21,9 @@ export function label(text: string): string {
   return key === undefined ? text : windowText(key);
 }
 
-/** A whole sentence of the engine's: a label, or one of the known sentences with a name or a number in it, which stays as it is. */
+/** A whole sentence of the engine's: a label, or one of the sentences the kit knows, a name or a number in it left as it is. */
 export function sentence(text: string): string {
-  if (labels.has(text)) return label(text);
-  for (const { key, shape, names } of sentences) {
-    const m = shape.exec(text);
-    if (m !== null) return windowText(key, Object.fromEntries(names.map((n, i) => [n, m[i + 1]!])));
-  }
-  return text;
+  return labels.has(text) ? label(text) : saidWords(text);
 }
 
 /** Whose words an entry has: the engine's or a bundled plugin's. Another plugin's are its own. */

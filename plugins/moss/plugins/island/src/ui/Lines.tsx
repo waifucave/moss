@@ -3,7 +3,7 @@
 // of it: a sender gives words and numbers, never markup, colours, sizes or places.
 
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { FaceCanvas, type Mood } from "@waifucave/moss-plugin-sdk/ui";
+import { FaceCanvas, saidWords, type Mood } from "@waifucave/moss-plugin-sdk/ui";
 import type { CardFacePins } from "../model/cards";
 import { LINE_CLOSED_POLL_MS, LINE_POLL_MS, LineBoard, lineSource, type Line, type LineDeps, type LineEntry, type LinePoll } from "../model/lines";
 import { t } from "../strings";
@@ -143,7 +143,7 @@ function LineRow({ line, botName, botFace, botMood }: { line: Line; botName?: (i
         {line.icon !== undefined ? <Glyph name={line.icon} /> : null}
       </span>
       <span className="clv-line-from">{lineSource(line, botName)}</span>
-      <span className="clv-line-text">{line.text}</span>
+      <span className="clv-line-text">{saidWords(line.text)}</span>
       {percent !== undefined ? (
         <span className="clv-line-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={t("moss.island.lineProgress", { percent })}>
           <span style={{ width: `${percent}%` }} />
@@ -165,7 +165,7 @@ export function StripLine({ line, left, top, width, height, botName, botFace, bo
       className="clv-stripline"
       style={{ left: `calc(50% + ${left}px)`, top, width, height }}
       tabIndex={-1}
-      aria-label={t("moss.island.stripLine", { from: lineSource(line, botName), text: line.text })}
+      aria-label={t("moss.island.stripLine", { from: lineSource(line, botName), text: saidWords(line.text) })}
       data-plugin={line.pluginId}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onOpen}
@@ -179,7 +179,7 @@ export function StripLine({ line, left, top, width, height, botName, botFace, bo
         {line.icon !== undefined ? <Glyph name={line.icon} /> : null}
       </span>
       <span className="clv-line-from">{lineSource(line, botName)}</span>
-      <span className="clv-line-text">{line.text}</span>
+      <span className="clv-line-text">{saidWords(line.text)}</span>
       {percent !== undefined ? (
         <span className="clv-line-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={t("moss.island.lineProgress", { percent })}>
           <span style={{ width: `${percent}%` }} />

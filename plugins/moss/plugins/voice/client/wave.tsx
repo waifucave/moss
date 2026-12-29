@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EntryProps, OpenTalk } from "@waifucave/moss-plugin-sdk";
 import { MossIcon, useOpen, usePluginApi, useTalk } from "@waifucave/moss-plugin-sdk/ui";
-import { knownWords } from "./known-words";
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { S } from "./strings";
 
 /** How the app marks a refusal of the engine's that is a sentence for the person. */
@@ -42,7 +42,7 @@ export interface WaveProps {
 
 const said = (err: unknown): string => {
   const text = err instanceof Error ? err.message : String(err), at = text.indexOf(ENGINE_SAID);
-  return at < 0 ? S.talkNotOpened : knownWords(text.slice(at + ENGINE_SAID.length).trim());
+  return at < 0 ? S.talkNotOpened : saidWords(text.slice(at + ENGINE_SAID.length).trim());
 };
 
 export function WaveButton({ props: { session, talk } }: EntryProps<WaveProps>) {

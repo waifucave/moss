@@ -1,5 +1,6 @@
 // The branch a session's folder is on, and its menu, which unfolds under it in the column: its name to copy, the branches
 // to switch to, and a new one from here. Each is one press; a switch git can't make says why and changes nothing.
+import { errorWords } from "@waifucave/moss-plugin-sdk/ui";
 import { useState } from "react";
 import { IconBranch, IconCopy } from "./icons";
 import { S } from "./strings";
@@ -26,7 +27,7 @@ export function BranchMenu({ branch, read, onSwitch, onCopy }: { branch: string 
     if (busy) return;
     setBusy(true);
     setProblem(undefined);
-    onSwitch(name, create).then(() => setOpen(false), (err: unknown) => setProblem(err instanceof Error ? err.message : String(err))).finally(() => setBusy(false));
+    onSwitch(name, create).then(() => setOpen(false), (err: unknown) => setProblem(errorWords(err))).finally(() => setBusy(false));
   };
   const word = find.trim();
   const found = all.filter((b) => b.name !== branch && b.name.toLowerCase().includes(word.toLowerCase())).slice(0, SHOWN);

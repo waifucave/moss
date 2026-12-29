@@ -1,6 +1,7 @@
 // A message's small buttons from plugins (`conversation.message.action`): data the view draws in the message's row of
 // actions, no frame and no component. A press asks the host to run the entry's handler for this one message (its `seq`
 // in the log), and the handler's one sentence, when it gives one, shows under the message for a moment.
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 import type { MessageContext } from "../context";
 import { IconSparkles } from "../icons";
@@ -57,7 +58,7 @@ export function MessageActions({ actions, seq, ctx, onNote }: { actions: readonl
           if (!live.current) return;
           setBusy(undefined);
           const reason = err instanceof Error ? err.message.trim() : "";
-          onNote(reason !== "" && reason.length <= 300 ? reason : S.actionFailed);
+          onNote(reason !== "" && reason.length <= 300 ? saidWords(reason) : S.actionFailed);
         },
       );
   };

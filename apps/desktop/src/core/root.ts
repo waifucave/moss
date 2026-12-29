@@ -9,7 +9,7 @@ import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { readShard, shardBot } from "@waifucave/moss-plugin-sdk/ui/shards";
 import { mountNotices } from "./notices";
 import { giveKeyboard } from "./keyboard";
-import { EMPTY_STRINGS, setWindowStrings, translate, type LayerBridge, type LayerMessage, type MountInfo, type SpotView, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { EMPTY_STRINGS, errorWords, setWindowStrings, translate, type LayerBridge, type LayerMessage, type MountInfo, type SpotView, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
 
 interface RootBridge {
@@ -258,7 +258,7 @@ async function render(): Promise<void> {
   try {
     view = await bridge.resolve(info.mount, info.spot);
   } catch (err) {
-    note([t("root.failed", { error: err instanceof Error ? err.message : String(err) })]);
+    note([t("root.failed", { error: errorWords(err) })]);
     return;
   }
   const item = view.items.find((i) => i.kind === "frame");

@@ -26,7 +26,7 @@
 //
 // §5.5 also names a hardware check (an event no other process posted: `eventSourceUnixProcessID`, `LLMHF_INJECTED`,
 // XTEST). Neither app has it yet; it is not built here either (the report says so).
-import { saidWords } from "../shared/said-words";
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { pressMatchesPlacement, type CardPlacement } from "@waifucave/moss-protocol";
 import type { SealedFrames, AnswerSigner } from "./sealed";
 import { PRESS_BOUND_MS, type PressRef } from "./press-bound";

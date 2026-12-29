@@ -1,4 +1,4 @@
-import { MossIcon, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, MossIcon, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The default shell: the `app.root` entry. It holds the route (what `main` shows) and the panels open on each tab, and
 // it places every spot it declares (spec §5.5): the sidebar, `main` keyed by route, the panel host keyed by panel, the
 // column beside the conversation, the status bar, and a dialog layer for Settings. What fills each spot is another
@@ -814,7 +814,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const openOfProject = (project: string) => async (id: string) => {
     if (!sessions?.some((x) => x.id === id)) {
       const r = await core?.call("projects.openSession", { project, session: id }) as { refused?: { why: string } } | undefined;
-      if (r?.refused !== undefined) throw new Error(r.refused.why);
+      if (r?.refused !== undefined) throw new Error(saidWords(r.refused.why));
     }
     navigate({ route: "agent", params: { session: id } });
   };

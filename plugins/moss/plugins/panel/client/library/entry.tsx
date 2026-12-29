@@ -2,7 +2,7 @@ import { windowText } from "../window-text";
 // The library on the runtime: `main` keyed `library`. The list, the previews and the file shown are the engine's (`library.*`); it
 // answers at once from memory and says when it is still looking (`asking`), so the page asks again until it isn't.
 // `LibraryFiles` is the page itself, for MOSS Code's layer and for the bots' own window alike: each gives it its host.
-import { AppView, Spot, useCore, useKept, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, errorWords, AppView, Spot, useCore, useKept, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 import { fieldText } from "./local";
 import { Library } from "./Library";
@@ -223,7 +223,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
     if (from < 0) return setPiece(undefined);
     (core.call("library.read", { id: selected.id, whole: true, offset: from }) as Promise<{ dataBase64?: string; next?: number; why?: string }>).then((r) => {
       if (newest.current !== of) return;
-      if (r.dataBase64 === undefined) setShown({ id: selected.id, is: { why: r.why ?? L.failed } });
+      if (r.dataBase64 === undefined) setShown({ id: selected.id, is: { why: r.why === undefined ? L.failed : saidWords(r.why) } });
       else setPiece({ id: of, ask, at: from, dataBase64: r.dataBase64, ...(r.next === undefined ? {} : { next: r.next }) });
     }, () => { if (newest.current === of) setShown({ id: selected.id, is: { why: L.failed } }); });
   }, [core, at]);
@@ -269,7 +269,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
       setRenamed((m) => { if (!m.has(r.id)) return m; const next = new Map(m); next.delete(r.id); return next; });
       setPlace({ ask, path: r.path, name: r.name });
       setDraft((d) => (d === undefined ? d : { ...d, placed: true, name: r.name, item: { ...d.item, id: r.id, name: r.name, own: { folder: r.folder, path: r.path } } }));
-    }, (err: unknown) => { setPlace({ ask }); setProblem(err instanceof Error && err.message !== "" ? err.message : L.failed); });
+    }, (err: unknown) => { setPlace({ ask }); setProblem(err instanceof Error && err.message !== "" ? errorWords(err) : L.failed); });
   };
   /** The file edited here has another name: the page, its list and what is opened later go by that. Its editor stays the one it is, under the
    *  key it has, with what isn't saved in it. */
@@ -325,7 +325,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
       {...(deleting === undefined || beside?.kept === undefined || deleting.id !== beside.id ? {} : { deleting: { onKeep: () => setDeleting(undefined), busy: deleting.busy === true, onDelete: () => {
         if (core === undefined) return;
         setDeleting({ id: beside.id, busy: true });
-        (core.call as (m: string, p: unknown) => Promise<unknown>)("library.remove", { files: beside.kept!.files }).then(() => { setDeleting(undefined); setGone((was) => new Set([...was, ...beside.kept!.files])); setSelected((was) => (was?.id === beside.id ? undefined : was)); setSaved((n) => n + 1); }, (err: unknown) => { setDeleting(undefined); setProblem(err instanceof Error && err.message !== "" ? err.message : L.removeFailed); });
+        (core.call as (m: string, p: unknown) => Promise<unknown>)("library.remove", { files: beside.kept!.files }).then(() => { setDeleting(undefined); setGone((was) => new Set([...was, ...beside.kept!.files])); setSelected((was) => (was?.id === beside.id ? undefined : was)); setSaved((n) => n + 1); }, (err: unknown) => { setDeleting(undefined); setProblem(err instanceof Error && err.message !== "" ? errorWords(err) : L.removeFailed); });
       } } })}
       {...(host.onPlugins === undefined ? {} : { onPlugins: () => leave(() => host.onPlugins!()) })}
       {...(host.onStart === undefined ? {} : { onStart: (item: LibraryItem) => leave(() => host.onStart!(item)) })} {...(host.drag === undefined ? {} : { drag: host.drag })}
@@ -334,7 +334,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
         if (core === undefined || beside === undefined) return;
         if (host.openEditor && action === "open" && editors.some(opens)) return host.openEditor(beside.name, beside);
         setProblem(undefined);
-        (core.call("library.open", { id: beside.id, action }) as Promise<{ name: string; exists?: boolean; why?: string }>).then((r) => { if (r.exists !== true) setProblem(r.why ?? windowText("moss.panel.named.missingFile", { name: r.name })); }, () => setProblem(L.failed));
+        (core.call("library.open", { id: beside.id, action }) as Promise<{ name: string; exists?: boolean; why?: string }>).then((r) => { if (r.exists !== true) setProblem(r.why !== undefined ? saidWords(r.why) : windowText("moss.panel.named.missingFile", { name: r.name })); }, () => setProblem(L.failed));
       }}
       {...(problem === undefined ? {} : { problem })}
       onSession={(id) => leave(() => { setProblem(undefined); void Promise.resolve(host.onSession(id)).then((why) => { if (typeof why === "string") setProblem(why); }); })}

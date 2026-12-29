@@ -2,7 +2,7 @@
 // page it answers in the person's own browser, an `https:` address only. Main passes the opener (a headless run's opens
 // nothing; a test's records the address), so the window never sees the link.
 
-import { saidWords } from "../shared/said-words";
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 
 export type AccountProvider = "discord" | "google";
 

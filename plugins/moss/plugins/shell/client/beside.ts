@@ -1,7 +1,7 @@
 // What stands beside a coding session (the owner, 2026-12-23): its side chats, each a tab of the panel, and a new session that goes on
 // from an answer. The engine makes both (`session.sideChat`, `session.branch`); this is what the window knows and says about them.
 import { useEffect, useRef, useState } from "react";
-import { useKeptHere } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, useKeptHere } from "@waifucave/moss-plugin-sdk/ui";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { plain, type Text } from "./local";
 import { S } from "./strings";
@@ -81,5 +81,5 @@ export const asQuestion = (question: string, about: string | undefined): string 
 /** The engine's reason, as a person reads it. */
 export function reasonOf(err: unknown): string {
   const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
-  return raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(Error|LayerError|ContractError):\s*/, "").trim() || S.besideFailed;
+  return saidWords(raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(Error|LayerError|ContractError):\s*/, "").trim()) || S.besideFailed;
 }
