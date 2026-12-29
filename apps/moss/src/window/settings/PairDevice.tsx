@@ -1,6 +1,6 @@
 import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "../window-text";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { bridge } from "../bridge";
 import type { PairingRow } from "../../shared/view";
 import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
@@ -29,7 +29,15 @@ export function PairDevice(props: { pairing: PairingRow | undefined; chat?: bool
   const [why, setWhy] = useState<string | undefined>(undefined);
   // The QR is a link the phone's own Camera can open, in the app the person picks (the code itself doesn't say which).
   const [phoneApp, setPhoneApp] = useState<PairApp>("moss");
-  const run = (r: Promise<{ ok: true } | { ok: false; why: string }>): void => { void r.then((x) => setWhy(x.ok ? undefined : x.why)); };
+  // Either ask can take a while (joining dials the other device): meanwhile neither is asked again.
+  const [asking, setAsking] = useState(false), busy = useRef(false);
+  const run = (ask: () => Promise<{ ok: true } | { ok: false; why: string }>): void => {
+    if (busy.current) return;
+    busy.current = true;
+    setAsking(true);
+    setWhy(undefined);
+    void ask().then((x) => setWhy(x.ok ? undefined : x.why)).finally(() => { busy.current = false; setAsking(false); });
+  };
   // The code's own clock: it stops working at its expiry whether or not the engine has said so.
   const [now, setNow] = useState(() => Date.now());
   const ticking = p !== undefined && p.ended === undefined && p.checking !== true && p.expiresAt !== undefined;
@@ -49,10 +57,10 @@ export function PairDevice(props: { pairing: PairingRow | undefined; chat?: bool
       {p === undefined ? (
         <>
           <div className="ma2-pair__row">
-            <button type="button" className="cl-settings__button" data-pair-begin onClick={() => run(bridge().pairBegin())}>{windowText("moss.bots.showACode")}</button>
-            <form className="ma2-pair__row" onSubmit={(e) => { e.preventDefault(); if (code.trim() !== "") { run(bridge().pairJoin(code.trim())); setCode(""); } }}>
-              <input className="cl-settings__input" autoComplete="off" type="password" maxLength={4096} aria-label={windowText("moss.bots.codeFromAnotherDevice")} placeholder={windowText("moss.bots.codeFromAnotherDevice")} value={code} onChange={(e) => setCode(e.target.value)} data-pair-code />
-              <button type="submit" className="cl-settings__button" data-pair-join disabled={code.trim() === ""}>{windowText("moss.bots.join")}</button>
+            <button type="button" className="cl-settings__button" data-pair-begin disabled={asking} onClick={() => run(() => bridge().pairBegin())}>{windowText("moss.bots.showACode")}</button>
+            <form className="ma2-pair__row" onSubmit={(e) => { e.preventDefault(); const typed = code.trim(); if (typed !== "" && !busy.current) { run(() => bridge().pairJoin(typed)); setCode(""); } }}>
+              <input className="cl-settings__input" autoComplete="off" type="password" maxLength={4096} aria-label={windowText("moss.bots.codeFromAnotherDevice")} placeholder={windowText("moss.bots.codeFromAnotherDevice")} value={code} disabled={asking} onChange={(e) => setCode(e.target.value)} data-pair-code />
+              <button type="submit" className="cl-settings__button" data-pair-join disabled={asking || code.trim() === ""}>{windowText("moss.bots.join")}</button>
             </form>
           </div>
         </>
