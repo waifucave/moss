@@ -3096,9 +3096,9 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
     if (tray !== undefined && newSessionKey.isTaken !== undefined) sayKeyTaken(newSessionKey.isTaken);
     takeNewSessionKey(settings.data);
   }
-  void readTextSize(client);
   // The switches of the plugins' windows are read again (one changed while away sent no event here); until then the last ones hold.
   surfaceSwitches.again(runtime.surfaceEntries().filter((w) => w.setting !== undefined || w.anySetting !== undefined).map((w) => w.pluginId));
+  void readTextSize(client);
   syncSurfaces();
   syncBackgrounds();
   log(`layers: ${plugins.length} plugin(s) with UI`);

@@ -33,28 +33,33 @@ export async function characterScreenStep(o: {
   await until("the figure's window, opened by its switch", 60_000, () => (said(opened) > 0 ? true : undefined), 300);
   let cdp = await o.hostCdp();
   /** The figure's part: the document it is drawn in, and how it stands there. */
-  const part = async (): Promise<{ session: string; running: boolean; x: number; y: number; w: number; h: number; focus: boolean } | undefined> => {
+  const part = async (): Promise<{ session: string; running: boolean; shaped: boolean; x: number; y: number; w: number; h: number; focus: boolean } | undefined> => {
     for (const d of await cdp.documents()) {
       const v = await cdp.evaluate(d.session, `(() => { const e = document.querySelector(".cl-figure-screen__hold"), f = document.querySelector(".cl-figure [data-state=ready]"); if (!e || !f) return ""; const r = e.getBoundingClientRect();
-        return JSON.stringify({ running: f.hasAttribute("data-running"), x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), w: innerWidth, h: innerHeight, focus: document.hasFocus() }); })()`).catch(() => "");
+        return JSON.stringify({ running: f.hasAttribute("data-running"), shaped: document.querySelector(".cl-figure-screen[data-shaped]") !== null, x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), w: innerWidth, h: innerHeight, focus: document.hasFocus() }); })()`).catch(() => "");
       if (typeof v === "string" && v !== "") return { session: d.session, ...(JSON.parse(v) as Omit<NonNullable<Awaited<ReturnType<typeof part>>>, "session">) };
     }
     return undefined;
   };
-  const drawn = await until("the figure drawn and moving", 120_000, async () => { const p = await part(); return p?.running === true ? p : undefined; }, 500);
+  // Drawn, and its shape known: before that its window lets every press through, as nobody could press on it.
+  const drawn = await until("the figure drawn and moving, its shape known", 120_000, async () => { const p = await part(); return p?.running === true && p.shaped ? p : undefined; }, 500);
   await until("its window's own page", 20_000, () => page(cdp), 200);
-  const mouse = (type: string, x: number, y: number, button: "left" | "right" | "none", buttons: number) => cdp.send("Input.dispatchMouseEvent", { type, x, y, button, buttons, ...(type === "mouseMoved" ? {} : { clickCount: 1 }) }, (page(cdp) ?? fail("its window went")).session);
+  /** A press goes into the part's own document, as every step's does, and what the part itself heard is kept to be read. */
+  const mouse = (at: { session: string }, type: string, x: number, y: number, button: "left" | "right" | "none", buttons: number) => cdp.send("Input.dispatchMouseEvent", { type, x, y, button, buttons, ...(type === "mouseMoved" ? {} : { clickCount: 1 }) }, at.session);
+  const listen = (at: { session: string }) => cdp.evaluate(at.session, `(() => { window.__heard = []; for (const t of ["pointerdown", "contextmenu"]) addEventListener(t, (e) => window.__heard.push(t + " " + e.button + " on " + (e.target.className || e.target.tagName) + (e.isTrusted ? "" : " (made up)")), true); return true; })()`);
+  const heard = async (at: { session: string }): Promise<string> => `the part heard: ${String(await cdp.evaluate(at.session, "(window.__heard ?? []).join(', ') || 'nothing'").catch(() => "it is gone"))}`;
 
+  await listen(drawn);
   // It opened once, and nothing the engine told since made it go and come back.
   if (said(opened) !== 1 || said(closed) !== 0) fail(`its window opened ${said(opened)} times and closed ${said(closed)} times for one switch`);
 
   // The person's drag, by the press and the moves the host itself saw.
   let from = o.hostLog().length;
-  await mouse("mouseMoved", drawn.x, drawn.y, "none", 0);
-  await mouse("mousePressed", drawn.x, drawn.y, "left", 1);
-  await until("the part's word that the press moves it", 10_000, () => (/surface: a request move/.test(o.hostLog().slice(from)) ? true : undefined), 100);
-  for (let i = 1; i <= 6; i++) await mouse("mouseMoved", drawn.x - i * 8, drawn.y - i * 4, "left", 1);
-  await mouse("mouseReleased", drawn.x - 48, drawn.y - 24, "left", 0);
+  await mouse(drawn, "mouseMoved", drawn.x, drawn.y, "none", 0);
+  await mouse(drawn, "mousePressed", drawn.x, drawn.y, "left", 1);
+  await until("the part's word that the press moves it", 10_000, () => (/surface: a request move/.test(o.hostLog().slice(from)) ? true : undefined), 100).catch(async (e: unknown) => fail(`${e instanceof Error ? e.message : String(e)}; ${await heard(drawn)}`));
+  for (let i = 1; i <= 6; i++) await mouse(drawn, "mouseMoved", drawn.x - i * 8, drawn.y - i * 4, "left", 1);
+  await mouse(drawn, "mouseReleased", drawn.x - 48, drawn.y - 24, "left", 0);
   const drag = await until("the end of the drag", 10_000, () => /window: moved by its title area, from \((-?\d+), (-?\d+)\) to \((-?\d+), (-?\d+)\)/.exec(o.hostLog().slice(from)) ?? undefined, 200);
   const [x0, y0, x1, y1] = drag.slice(1).map(Number) as [number, number, number, number];
   if (x1 >= x0 || y1 !== y0) fail(`the drag to the left took it from (${x0}, ${y0}) to (${x1}, ${y1}): it slides along the lower edge`);
@@ -63,10 +68,10 @@ export async function characterScreenStep(o: {
   // Its menu; the size picked there (the run's stand-in for the native menu answers with the largest).
   from = o.hostLog().length;
   const right = (await part()) ?? fail("the figure went after the drag");
-  await mouse("mouseMoved", right.x, right.y, "none", 0);
-  await mouse("mousePressed", right.x, right.y, "right", 2);
-  await mouse("mouseReleased", right.x, right.y, "right", 0);
-  const items = await until("its menu", 10_000, () => /menu: (\d+) item\(s\)/.exec(o.hostLog().slice(from))?.[1], 100);
+  await mouse(right, "mouseMoved", right.x, right.y, "none", 0);
+  await mouse(right, "mousePressed", right.x, right.y, "right", 2);
+  await mouse(right, "mouseReleased", right.x, right.y, "right", 0);
+  const items = await until("its menu", 10_000, () => /menu: (\d+) item\(s\)/.exec(o.hostLog().slice(from))?.[1], 100).catch(async (e: unknown) => fail(`${e instanceof Error ? e.message : String(e)}; ${await heard(right)}`));
   const larger = await until("its window larger, as picked", 15_000, async () => { const p = await part(); return p !== undefined && p.h > right.h * 1.3 ? p : undefined; }, 300);
 
   // Nobody sees it: it doesn't move. Somebody does again: it goes on.

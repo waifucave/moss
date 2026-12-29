@@ -47,7 +47,7 @@ describe("a part that reads a value and follows it ends on the latest, whenever 
   test("useSetting: a setting that changes after the first request is handled and before the next", async () => {
     const host = orderedHost<string>("old");
     const api = fakeApi({ pluginId: "moss/character" } as never);
-    (api as unknown as { settings: unknown }).settings = { get: async () => host.read(), set: async () => undefined, watch: (_k: string, l: () => void) => host.subscribe(l) };
+    (api as unknown as { settings: unknown }).settings = { get: async () => ({ figure: await host.read() }), set: async () => undefined, watch: (_k: string, l: () => void) => host.subscribe(l) };
     function Probe() { return <p data-v={useSetting<string>("figure") ?? ""} />; }
     mount(api, <Probe />);
     const seen = await drive(host, "new", () => document.querySelector("[data-v]")!.getAttribute("data-v")!);

@@ -13,7 +13,12 @@ export class SurfaceSwitches {
     ask(plugin: string): Promise<readonly SwitchView[]> | undefined;
     changed(): void;
     failed(plugin: string, err: unknown): void;
+    /** Asks later (a test's own clock). */
+    later?(fn: () => void, ms: number): void;
   }) {}
+
+  /** How often in a row the engine didn't answer for a plugin. */
+  readonly #misses = new Map<string, number>();
 
   /** The plugin's switches (a bot's is on when it is for any bot); undefined: never read. */
   of(plugin: string): ReadonlyMap<string, unknown> | undefined { return this.#read.get(plugin); }
@@ -24,8 +29,15 @@ export class SurfaceSwitches {
     if (asked === undefined) return;
     this.#asking.set(plugin, false);
     void asked.then((views) => {
+      this.#misses.delete(plugin);
       this.#read.set(plugin, new Map(views.map((x) => [x.key, x.scope === "bot" ? x.someBot === true : x.value])));
-    }, (err: unknown) => this.o.failed(plugin, err)).finally(() => {
+    }, (err: unknown) => {
+      this.o.failed(plugin, err);
+      // Asked again soon, a little later each time: a switch the person turned on isn't lost to one busy moment.
+      const n = this.#misses.get(plugin) ?? 0;
+      this.#misses.set(plugin, n + 1);
+      (this.o.later ?? ((fn, ms) => void setTimeout(fn, ms)))(() => this.read(plugin), Math.min(2_000 * 2 ** n, 60_000));
+    }).finally(() => {
       const again = this.#asking.get(plugin) === true;
       this.#asking.delete(plugin);
       if (again) this.read(plugin); else this.o.changed();

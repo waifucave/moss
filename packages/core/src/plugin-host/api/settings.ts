@@ -453,7 +453,7 @@ const botOpt = (v: unknown): string | undefined => (typeof v === "object" && v !
 
 export function settingsApi(settings: PluginSettings): ApiHandlers {
   return {
-    "settings.get": (ctx, args) => settings.get(ctx.pluginId, stringArg(args, 0, "a setting key", 128), botOpt(args[1])),
+    "settings.get": (ctx, args) => args[0] === null ? settings.layerView(ctx.pluginId, undefined, botOpt(args[1])) : settings.get(ctx.pluginId, stringArg(args, 0, "a setting key", 128), botOpt(args[1])),
     "settings.set": (ctx, args) => void settings.setByPlugin(ctx.pluginId, stringArg(args, 0, "a setting key", 128), args[1], botOpt(args[2])),
     "settings.watch": (ctx, args): Unsubscribe => {
       const key = args[0] === null ? null : stringArg(args, 0, "a setting key", 128);

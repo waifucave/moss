@@ -226,6 +226,9 @@ describe("plugin.ui and plugin.layer.api", () => {
       await own({ call: "settings.get", args: ["nick", { bot: "alpha" }] }, as("luna"));
       expect(asked.at(-1)).toEqual(["luna", "nick", "alpha"]);
       asked.pop();
+      // Several at once: every setting by key, a bot's own among them.
+      await own({ call: "settings.get", args: [null, { bot: "alpha" }] }, as("luna"));
+      expect(asked.pop()).toEqual(["luna", undefined, "alpha"]);
       // A change: its own, a key and a value; at most LAYER_SETTING_WRITES_PER_MINUTE a minute per plugin.
       expect(await own({ call: "settings.set", args: ["order", "oldest"], pluginId: "sol" }, as("luna"))).toEqual({ result: null });
       for (const args of [["order"], [1, "x"], ["order", "x", "y"], ["order", "x", { bot: "alpha", id: "sol" }]]) expect(((await own({ call: "settings.set", args }, as("luna")).catch((x: unknown) => x)) as Error).message).toContain("settings.set takes");

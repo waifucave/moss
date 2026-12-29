@@ -224,7 +224,7 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
   }, [api, catalogue]);
 
   // The activity feed: the session beside it, or on the screen the latest change (bots too, when the person allows).
-  const followBots = (useSetting<boolean>("followBots") !== false || bot !== undefined) && place !== "panel";
+  const followBots = (followBotsSetting || bot !== undefined) && place !== "panel";
   const activity = useActivity(followBots);
   const now = bot !== undefined ? activity.find((a) => a.subject.kind === "bots" && a.subject.id === bot) : followed(activity, place === "panel" ? session : undefined);
   const state = now?.state;

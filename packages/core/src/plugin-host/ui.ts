@@ -335,19 +335,21 @@ export function pluginUi(o: PluginUiOptions): { methods: Record<string, MethodHa
   const settingWrites = new Map<string, number[]>();
   const ownSettings = async (pluginId: string, call: "settings.get" | "settings.set", args: readonly unknown[], byHand: boolean): Promise<unknown> => {
     const key = args[0];
+    // `null`: every setting by its key, a bot's own with `{ bot }` among them: one call for a part that needs several.
+    const all = call === "settings.get" && key === null;
     const keyOk = typeof key === "string" && key.length > 0 && key.length <= 128;
     // The last argument may be `{ bot }`, as the host half's `settings.get(key, { bot })` and `set(key, value, { bot })`.
     const optsAt = call === "settings.get" ? 1 : 2;
     const opts = args[optsAt];
     const optsOk = opts === undefined || (typeof opts === "object" && opts !== null && !Array.isArray(opts) && Object.keys(opts).every((k) => k === "bot") && ((opts as { bot?: unknown }).bot === undefined || typeof (opts as { bot?: unknown }).bot === "string"));
     const bot = optsOk ? (opts as { bot?: string } | undefined)?.bot : undefined;
-    if (args.length > optsAt + 1 || !optsOk || (call === "settings.get" ? key !== undefined && !keyOk : args.length < 2 || !keyOk) || (call === "settings.get" && key === undefined && bot !== undefined)) {
-      throw new ContractError("invalid", call === "settings.get" ? "settings.get takes one of the plugin's setting keys (and { bot } for a bot's value), or nothing for every key" : "settings.set takes one of the plugin's setting keys, its value, and { bot } for a bot's value");
+    if (args.length > optsAt + 1 || !optsOk || (call === "settings.get" ? key !== undefined && !all && !keyOk : args.length < 2 || !keyOk) || (call === "settings.get" && key === undefined && bot !== undefined)) {
+      throw new ContractError("invalid", call === "settings.get" ? "settings.get takes one of the plugin's setting keys (and { bot } for a bot's value), or null for every key" : "settings.set takes one of the plugin's setting keys, its value, and { bot } for a bot's value");
     }
     const record = o.registry.get?.(pluginId);
     if (record === undefined || !record.enabled || !RUNNING_STATES.has(record.state)) throw new ContractError("refused", `${pluginId} isn't running, so its page reaches none of its settings`);
     if (o.settings === undefined) throw new ContractError("refused", "this environment's plugin settings aren't open");
-    if (call === "settings.get") return o.settings.layerView(pluginId, key as string | undefined, bot);
+    if (call === "settings.get") return o.settings.layerView(pluginId, all ? undefined : (key as string | undefined), bot);
     // One budget per top-level plugin: its children's pages share it.
     const top = topPluginIdOf(pluginId);
     const now = Date.now();

@@ -677,6 +677,8 @@ export const KEYS_PER_PLUGIN_MAX = 16;
  *  `bot`-scoped setting has one value per bot. */
 export interface SettingsApi {
   get<T = unknown>(key: string, opts?: { bot?: string }): Promise<T | undefined>;
+  /** Every setting that has a value, by key, a bot's own with `{ bot }`; a secret only as `{ set }`. One call for a part that needs several. */
+  get(key: null, opts?: { bot?: string }): Promise<Record<string, unknown>>;
   watch(key: string | null, listener: (key: string) => void): Unsubscribe;
   set(key: string, value: unknown, opts?: { bot?: string }): Promise<void>;
 }

@@ -7,8 +7,9 @@ const settle = () => new Promise((r) => setTimeout(r, 1));
 function rig() {
   const asked: { plugin: string; answer(v: readonly SwitchView[]): void; fail(): void }[] = [];
   let changes = 0;
-  const s = new SurfaceSwitches({ ask: (plugin) => new Promise((answer, no) => { asked.push({ plugin, answer, fail: () => no(new Error("gone")) }); }), changed: () => { changes++; }, failed: () => {} });
-  return { s, asked, changes: () => changes, on: () => s.of("acme")?.get("shows") };
+  const later: { fn(): void; ms: number }[] = [];
+  const s = new SurfaceSwitches({ ask: (plugin) => new Promise((answer, no) => { asked.push({ plugin, answer, fail: () => no(new Error("gone")) }); }), changed: () => { changes++; }, failed: () => {}, later: (fn, ms) => { later.push({ fn, ms }); } });
+  return { s, asked, later, changes: () => changes, on: () => s.of("acme")?.get("shows") };
 }
 
 describe("the switches of a window on the screen", () => {
@@ -40,6 +41,15 @@ describe("the switches of a window on the screen", () => {
     r.asked[3]!.answer([{ key: "shows", value: false }]);
     await settle();
     expect(r.on()).toBe(false);
+  });
+  test("one that isn't answered is asked again soon, later each time, until it is", async () => {
+    const r = rig();
+    r.s.read("acme");
+    for (let i = 0; i < 3; i++) { r.asked[i]!.fail(); await settle(); r.later[i]!.fn(); }
+    expect([r.later.map((l) => l.ms), r.s.of("acme")]).toEqual([[2_000, 4_000, 8_000], undefined]);
+    r.asked[3]!.answer([{ key: "shows", value: true }]);
+    await settle();
+    expect([r.on(), r.later.length]).toEqual([true, 3]);
   });
   test("a plugin that is gone is forgotten: back again, its window waits for its switches", async () => {
     const r = rig();

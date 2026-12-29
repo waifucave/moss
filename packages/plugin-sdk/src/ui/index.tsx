@@ -1201,17 +1201,19 @@ function watcher<T>(mount: string, pluginId: string, area: string, type: string,
   };
 }
 
-/** How often, and how long apart, a call or watch refused for the page's calls-per-second cap is sent again. */
-const WATCH_BUSY_TRIES = 5;
-const WATCH_BUSY_RETRY_MS = 1_000;
+/** How often a call or watch refused for the page's calls-per-second cap is sent again, and after how long: longer each time, so many parts
+ *  that start at once don't stay in each other's way. */
+const BUSY_TRIES = 5;
 const BUSY = /calls this second/;
+const busyWaitMs = (tries: number, first: number): number => Math.min(first * 2 ** Math.max(0, tries - 1), 8_000);
+const WATCH_BUSY_RETRY_MS = 1_000;
 const BUSY_CALL_RETRY_MS = 400;
 /** A call the core refused only for the page's calls-per-second cap (it ran nothing) is sent again a moment later, a few
  *  times, so a read made in a busy first second (many parts mounting at once) isn't lost: a page that never hears the
  *  value draws as if it had none. Any other refusal or failure is the caller's at once. */
 export function untilNotBusy<T>(send: () => Promise<T>, tries = 0): Promise<T> {
   return send().catch((err: unknown) => {
-    if (tries < WATCH_BUSY_TRIES && BUSY.test(String((err as { message?: unknown } | null)?.message ?? err))) return new Promise<T>((resolve, reject) => setTimeout(() => untilNotBusy(send, tries + 1).then(resolve, reject), BUSY_CALL_RETRY_MS));
+    if (tries < BUSY_TRIES && BUSY.test(String((err as { message?: unknown } | null)?.message ?? err))) return new Promise<T>((resolve, reject) => setTimeout(() => untilNotBusy(send, tries + 1).then(resolve, reject), busyWaitMs(tries, BUSY_CALL_RETRY_MS)));
     throw err;
   });
 }
@@ -1281,7 +1283,7 @@ function layerWatch(mount: string, pluginId: string, path: string, args: readonl
     opening = false;
     early.length = 0;
     const why = err instanceof Error ? err.message : String(err);
-    if (!stopped && busy < WATCH_BUSY_TRIES && BUSY.test(why)) return new Promise<void>((resolve, reject) => setTimeout(() => open(busy + 1, retries).then(resolve, reject), WATCH_BUSY_RETRY_MS));
+    if (!stopped && busy < BUSY_TRIES && BUSY.test(why)) return new Promise<void>((resolve, reject) => setTimeout(() => open(busy + 1, retries).then(resolve, reject), busyWaitMs(busy, WATCH_BUSY_RETRY_MS)));
     const giveUp = (): never => {
       off();
       early.length = 0;
@@ -1617,7 +1619,7 @@ export function usePluginApi(): PluginApi {
       points: {
         stream: (point: string, entry: unknown, field: string, args?: unknown, opts?: { method?: string; timeoutMs?: number; signal?: AbortSignal }, onEvent?: (e: StreamReadEvent) => void) =>
           pointStream(layerStreams(part.mount, part.entry.pluginId), point, entry, field, args, opts, onEvent),
-        entries: <T,>(point: string) => call<{ result: T[] }>("plugin.layer.call", { call: "points.entries", args: [point] }).then((r) => r.result),
+        entries: <T,>(point: string) => untilNotBusy(() => call<{ result: T[] }>("plugin.layer.call", { call: "points.entries", args: [point] })).then((r) => r.result),
         watch: <T,>(point: string, listener: (entries: T[]) => void): Unsubscribe => {
           subscribe(part.mount, part.entry.pluginId, "plugins");
           let live = true;
@@ -1682,7 +1684,7 @@ export function usePluginApi(): PluginApi {
         // Its own plugin's settings, every part alike on its own connection (`plugin.layer.call`'s `settings.get`): the
         // value in effect at its scope, a `bot` field for the bot it names (F2: as the host half reads it), a `secret`
         // field only as `{ set }`.
-        get: async <T,>(key: string, opts?: { bot?: string }) =>
+        get: async <T,>(key: string | null, opts?: { bot?: string }) =>
           (await untilNotBusy(() => call<{ result: T | undefined }>("plugin.layer.call", { call: "settings.get", args: opts?.bot !== undefined ? [key, { bot: opts.bot }] : [key] }))).result,
         // Its own plain settings, with no card (`plugin.layer.call`'s `settings.set`: never a secret or a setting written
         // into what the plugin runs), a `bot` field for the bot it names.

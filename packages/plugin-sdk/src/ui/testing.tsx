@@ -199,7 +199,7 @@ export function fakeApi(
     plugin: { id: pluginId, namespace: pluginId.split(/[/.]/)[0]!, version: "0.0.0", computer },
     t: (key: string) => key,
     settings: {
-      get: async <T,>(key: string) => stored.get(key) as T | undefined,
+      get: async <T,>(key: string | null) => (key === null ? Object.fromEntries(stored) : stored.get(key)) as T | undefined,
       set: async (key: string, value: unknown) => void stored.set(key, value),
       watch: () => () => undefined,
     },

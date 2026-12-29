@@ -8,7 +8,7 @@ import { bridge } from "../bridge";
 /** The window comes first. */
 export const PORTRAITS_AFTER_MS = 5_000;
 /** One that isn't there by then can't be drawn now; it is tried again later. */
-const LONGEST_MS = 75_000;
+const LONGEST_MS = 5.5 * 60_000;
 const AGAIN_MS = 10 * 60_000;
 
 export function PortraitMaker({ bots, open, rev, after = PORTRAITS_AFTER_MS }: { bots: readonly BotRow[]; /** The bot whose chat shows. */ open?: string; /** Counts the changes of settings. */ rev: number; after?: number }) {

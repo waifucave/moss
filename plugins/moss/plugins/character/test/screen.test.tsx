@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { BotFigure, FigureOnScreen } from "../client";
 import { LOAD_MS } from "../client/figure";
+import { PORTRAIT_AGAIN_MS, PORTRAIT_ASK_MS } from "../client/portrait";
 import { partsOf, SCREEN_SIZE, SCREEN_WIDEST, whoStands, windowSize } from "../client/screen";
 import { shapeOfBox, cleanFigureShape } from "../client/figure-cues";
 import type { ActivityView } from "../client/mood";
@@ -18,7 +19,7 @@ const RENDERER = "moss.character.renderer";
 const bot = (id: string, state: ActivityView["state"], since: number): ActivityView => ({ subject: { kind: "bots", id }, state, since, name: id === "juniper" ? "Juniper" : "Kite" });
 const FOX = "pack:acme#fox", OWL = "pack:acme#owl";
 
-async function mount(o: { bots?: Record<string, Record<string, unknown>>; settings?: Record<string, unknown>; activity: ActivityView[]; pick?: string | null; part?: React.ReactElement }) {
+async function mount(o: { bots?: Record<string, Record<string, unknown>>; settings?: Record<string, unknown>; activity: ActivityView[]; pick?: string | null; part?: React.ReactElement; /** Whether the engine turns a read away now. */ busy?: () => boolean }) {
   const watchers: ((a: ActivityView) => void)[] = [];
   const settingListeners = new Set<(key: string) => void>();
   const own = new Map(Object.entries(o.bots ?? {}).map(([k, v]) => [k, { .../* the person switched it on here */ ("botFigure" in v ? { botOnScreen: true } : {}), ...v } as Record<string, unknown>]));
@@ -28,7 +29,11 @@ async function mount(o: { bots?: Record<string, Record<string, unknown>>; settin
   const api = fakeApi({ pluginId: "moss/character", points: { "moss.character.packs": packs, "moss.character.formats": formats }, activity: { list: async (k: string) => o.activity.filter((a) => a.subject.kind === k), watch: (_k: string, l: (a: ActivityView) => void) => { watchers.push(l); return () => undefined; } } } as never);
   const defaults: Record<string, unknown> = { onScreen: false, followBots: true, botFigure: "none", botOnScreen: false, botStays: false, botPortrait: "", botPortraitSeen: "", botFigureFailed: "", botScreenFailed: "", overFullScreen: false, inPictures: false, parts: "", figure: "", ownModels: "" };
   (api as unknown as { settings: unknown }).settings = {
-    get: async (key: string, at?: { bot?: string }) => { const v = at?.bot !== undefined ? own.get(at.bot)?.[key] : general.get(key); return v === undefined ? defaults[key] : v; },
+    get: async (key: string | null, at?: { bot?: string }) => {
+      if (o.busy?.() === true) throw new Error("moss/character's UI made more than 20 calls this second");
+      const all: Record<string, unknown> = { ...defaults, ...Object.fromEntries(general), ...(at?.bot !== undefined ? own.get(at.bot) : {}) };
+      return key === null ? all : all[key];
+    },
     set: async (key: string, value: unknown, at?: { bot?: string }) => { if (at?.bot !== undefined) own.set(at.bot, { ...own.get(at.bot), [key]: value }); else general.set(key, value); for (const l of [...settingListeners]) l(key); },
     watch: (key: string | null, l: (k: string) => void) => { const f = (k: string) => { if (key === null || key === k) l(k); }; settingListeners.add(f); return () => settingListeners.delete(f); },
   };
@@ -77,6 +82,22 @@ describe("whose character stands on the screen", () => {
     await m.set("botOnScreen", true, "juniper");
     expect(m.last("visible")).toBe(true);
     expect(m.last("away")).toBe(false);
+  });
+
+  test("a read of the settings that is turned away is asked again, later each time: a switch that is on is never taken for off", async () => {
+    const real = globalThis.setTimeout, waits: { fn(): void; ms: number }[] = [];
+    let busy = true;
+    globalThis.setTimeout = ((fn: () => void, ms?: number, ...a: unknown[]) => { if (ms !== undefined && ms >= 1_000 && ms <= 30_000 && ms % 1_000 === 0) { waits.push({ fn, ms }); return 0; } return real(fn, ms, ...(a as [])); }) as never;
+    try {
+      const m = await mount({ bots: { juniper: { botFigure: OWL } }, activity: [bot("juniper", "idle", 1)], busy: () => busy });
+      const first = waits.length;
+      expect([m.drawn(), first > 0]).toEqual([undefined, true]);
+      await act(async () => { for (const w of waits.slice()) w.fn(); await settle(6); });
+      expect(waits.slice(first).every((w) => w.ms === 2_000)).toBe(true);
+      busy = false;
+      await act(async () => { for (const w of waits.slice(first)) w.fn(); await settle(12); });
+      expect([m.drawn()?.src, m.last("visible")]).toEqual(["/_t/owl.vrm", true]);
+    } finally { globalThis.setTimeout = real; }
   });
 
   test("a character whose plugin is gone shows none, not another's", async () => {
@@ -221,6 +242,26 @@ describe("at the top of its bot's chat", () => {
     cleanup();
     await mount({ bots: { juniper: { botFigure: OWL } }, activity: [], part: <BotFigure bot="juniper" stands={() => {}} still /> });
     expect(draws().map((d) => d.picture)).toEqual([256]);
+  });
+  test("its portrait's renderer is asked to say the picture again, for one that wasn't heard; one that can't be drawn is tried again later, and the log has why", async () => {
+    const real = { t: globalThis.setTimeout, i: globalThis.setInterval, e: console.error }, words: string[] = [];
+    let ask: (() => void) | undefined, again: (() => void) | undefined;
+    globalThis.setTimeout = ((fn: () => void, ms?: number, ...a: unknown[]) => { if (ms === PORTRAIT_AGAIN_MS) { again = fn; return 0; } return real.t(fn, ms, ...(a as [])); }) as never;
+    globalThis.setInterval = ((fn: () => void, ms?: number, ...a: unknown[]) => { if (ms === PORTRAIT_ASK_MS) { ask = fn; return 0; } return real.i(fn, ms, ...(a as [])); }) as never;
+    console.error = (...a: unknown[]) => { words.push(a.join(" ")); };
+    try {
+      const m = await mount({ bots: { juniper: { botFigure: FOX } }, activity: [], part: <BotFigure bot="juniper" stands={() => {}} still /> });
+      const mountNow = () => (JSON.parse(document.querySelector("[data-draw]")!.getAttribute("data-draw")!) as { mount: string }).mount;
+      const first = mountNow();
+      ask!();
+      expect(m.api.sent.at(-1)!.value).toEqual({ mount: first, ask: "report" });
+      await act(async () => { m.api.deliver(RENDERER, "moss/vrm", { mount: first, failed: "no graphics" }); await settle(6); });
+      expect([document.querySelector("[data-draw]"), words.join()]).toEqual([null, "the portrait isn't drawn: no graphics"]);
+      await act(async () => { again!(); await settle(6); });
+      expect(mountNow()).not.toBe(first);
+      await act(async () => { m.api.deliver(RENDERER, "moss/vrm", { mount: mountNow(), picture: "data:image/webp;base64,UklGRg==" }); await settle(8); });
+      expect(m.own.get("juniper")!.botPortrait).toBe(portraitOf(FOX, "data:image/webp;base64,UklGRg=="));
+    } finally { globalThis.setTimeout = real.t; globalThis.setInterval = real.i; console.error = real.e; }
   });
   test("a bot that is removed takes its character along; one only switched off here stands nowhere here", async () => {
     const m = await mount({ bots: { juniper: { botFigure: FOX } }, activity: [bot("juniper", "idle", 1)] });
