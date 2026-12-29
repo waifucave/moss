@@ -1,14 +1,16 @@
 // Stopping a turn in MOSS Code's real window as a person does, in the middle of its words, of a command and of a card; and what a very wide and very
-// long reply does to the conversation at the three text sizes, with its folded parts opened and its table selected. It goes on past what it finds and
-// fails once, with all of it. What the transcript's widths show is said in the row's words and fails nothing: it is looked at, not gated.
+// long reply does to the conversation at the three text sizes, with its folded parts opened and its table selected; the session in a window of its own,
+// written in there and that window closed while the session works; and the window's keys with New project open. It goes on past what it finds and
+// fails once, with all of it. What the transcript's widths and the keys show is said in the row's words and fails nothing: it is looked at, not gated.
 import { randomUUID } from "node:crypto";
 import { TEXT_SIZE_KEY, TEXT_SIZE_PLUGIN, type TextSize } from "../../apps/desktop/src/main/text-size";
 import { picture } from "./code-voice-step";
+import { MAIN_PAGE_URL } from "./cdp";
 import { clickTree, fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { answersTo } from "./fake-anthropic";
 import { ensureCodingSession, toCodingSession } from "./ui-steps";
 
-export const CODE_TURNS_STEP = "stopping a turn in MOSS Code: Escape pressed twice in the middle of its words, Stop pressed twice in the middle of a command, and Stop reached by the keyboard while its card waits each end the turn with nothing said to have failed, and the next message is answered; a reply with a very wide table and a very long line is walked at the three text sizes, its table selected whole";
+export const CODE_TURNS_STEP = "stopping a turn in MOSS Code: Escape pressed twice in the middle of its words, Stop pressed twice in the middle of a command, and Stop reached by the keyboard while its card waits each end the turn with nothing said to have failed, and the next message is answered; a reply with a very wide table and a very long line is walked at the three text sizes, its table selected whole; the session opened in a window of its own keeps the words typed in the main one, and closing that window while it works brings back what was typed there, with the turn still running and stoppable";
 
 const BOX = ".cl-composer textarea";
 const STOP = ".cl-composer__stop";
@@ -166,6 +168,89 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
     for (const want of ["column_1_with_a_long_name", "row 30", "cell-30-11", "おわり"]) if (!selected.includes(want)) fail(`the table selected whole lacks ${want}`);
     if (!selected.includes("row 1\tcell-1-2")) seen.push(`a selected row's cells are not parted by tabs: ${JSON.stringify(selected.slice(selected.indexOf("row 1"), selected.indexOf("row 1") + 40))}`);
     return "a reply with a 12-column table, a 660-character line and 80 numbered lines was drawn at the three text sizes, and its table selects whole";
+  });
+
+  await part("the session in a window of its own", async () => {
+    await open();
+    const HALF = "typed in the main window", MORE = ", and in its own";
+    const topOf = (s: string): string => { let at = s; for (let n = 0; n < 16; n++) { const up = cdp.frames.get(at)?.parent; if (up === undefined) break; at = up; } return at; };
+    const pages = () => [...cdp.frames.values()].filter((f) => f.type === "page" && f.url === MAIN_PAGE_URL).map((f) => f.session);
+    const main = cdp.mainPage() ?? fail("the window's own page isn't there");
+    /** The box of the window whose page is `win`. */
+    const boxOf = async (win: string): Promise<{ doc: string; value: string } | undefined> => {
+      for (const d of await treeDocs(cdp)) {
+        if (topOf(d.session) !== win) continue;
+        const v = await cdp.evaluate(d.session, `(() => { const e = document.querySelector('${BOX}'); return e && e.getClientRects().length > 0 ? e.value : null; })()`).catch(() => null);
+        if (typeof v === "string") return { doc: d.session, value: v };
+      }
+      return undefined;
+    };
+    const holds = (win: string, want: string, what: string) => until(what, 30_000, async () => ((await boxOf(win))?.value === want ? true : undefined), async () => `the box holds ${JSON.stringify((await boxOf(win))?.value)}`);
+    const typeAtEnd = async (win: string, text: string) => {
+      const box = (await boxOf(win)) ?? fail("no message box");
+      await cdp.evaluate(box.doc, `(() => { const e = document.querySelector('${BOX}'); e.focus(); e.setSelectionRange(e.value.length, e.value.length); })()`);
+      await cdp.send("Input.insertText", { text }, box.doc);
+    };
+    await until("the message box", 30_000, () => boxOf(main));
+    await typeAtEnd(main, HALF);
+    await holds(main, HALF, "the words in the main window's box");
+    const tab = `.cl-tab[data-tab="${session}"] .cl-tab__main`;
+    const at = await until("the session's tab", 30_000, async () => {
+      for (const d of await treeDocs(cdp)) { const c = await cdp.centerOf(d.session, tab).catch(() => undefined); if (c !== undefined) return { doc: d.session, ...c }; }
+      return undefined;
+    });
+    for (const type of ["mousePressed", "mouseReleased"]) await cdp.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1, modifiers: 8 }, at.doc);
+    const own = await until("the session's own window", 30_000, () => pages().find((p) => p !== main), async () => `${pages().length} window page(s)`);
+    await holds(own, HALF, "the words in its own window");
+    await typeAtEnd(own, MORE);
+    await holds(own, HALF + MORE, "what was added there");
+    await say("ACCEPTANCE-SLOW");
+    await busy("the turn started while it stands in its own window");
+    await sleep(2_500);
+    await cdp.evaluate(own, "window.close()").catch(() => undefined);
+    await until("its window closed", 30_000, () => (pages().includes(own) ? undefined : true));
+    await open();
+    await holds(main, HALF + MORE, "both halves in the main window's box");
+    if ((await view()).status !== "prompting") fail(`closing its window left the session ${(await view()).status}`);
+    // With words in the box its button sends: emptied, it stops.
+    const box = (await boxOf(main)) ?? fail("no message box");
+    await cdp.evaluate(box.doc, `(() => { const e = document.querySelector('${BOX}'); e.focus(); e.select(); })()`);
+    for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, box.doc);
+    await holds(main, "", "the box emptied again");
+    const doc = await drawn("Stop in the main window", STOP);
+    const stop = (await cdp.centerOf(doc, STOP)) ?? fail("Stop has no place");
+    await cdp.click(doc, stop.x, stop.y);
+    await idle("the turn ended after Stop in the main window");
+    return "the words typed in the main window were in its own window, what was added there was in the main window after that window was closed, and the turn went on and ended on Stop";
+  });
+
+  await part("the window's keys with New project open", async () => {
+    await open();
+    if (ctx.pressKey === undefined) fail("this run can't press a key in the window (no MOSS_TEST_KEY_FILE)");
+    const NAME = "#cv-project-name", WORDS = "お店の台帳";
+    const mod = process.platform === "darwin" ? "meta" : "control";
+    const kept = async () => { await sleep(1_500); const doc = await holding(NAME); return doc !== undefined && (await cdp.evaluate(doc, `document.querySelector('${NAME}').value`)) === WORDS; };
+    const keys: [string, (doc: string) => Promise<unknown>][] = [
+      ["Back", async (doc) => { for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "[", code: "BracketLeft", windowsVirtualKeyCode: 219, modifiers: mod === "meta" ? 4 : 2 }, doc); }],
+      ["New tab", async () => ctx.pressKey!("t", [mod])],
+      ["New session", async () => ctx.pressKey!("n", [mod])],
+      ["Next tab", async () => ctx.pressKey!("Tab", ["control"])],
+      ["Close tab", async () => ctx.pressKey!("w", [mod])],
+    ];
+    const lost: string[] = [];
+    for (const [name, press] of keys) {
+      await toSessionTab(ctx);
+      await clickTree(cdp, "the sidebar's Projects", ".cl-sidebar__action", "Projects");
+      await clickTree(cdp, "New project", "button", "New project");
+      const doc = await drawn("the New project window", NAME);
+      await cdp.evaluate(doc, `(() => { const e = document.querySelector('${NAME}'); e.focus(); e.select(); })()`);
+      await cdp.send("Input.insertText", { text: WORDS }, doc);
+      await press(doc);
+      if (await kept()) await clickTree(cdp, "its cross", ".cl-over__close");
+      else lost.push(name);
+    }
+    if (lost.length > 0) seen.push(`with New project open and a name typed, these keys took the window and the name away: ${lost.join(", ")}`);
+    return `the window's keys were pressed with New project open (${keys.length - lost.length} of ${keys.length} left it standing)`;
   });
 
   await toSessionTab(ctx).catch(() => undefined);
