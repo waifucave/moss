@@ -154,6 +154,7 @@
 "Agent, %lld" = "Agent, %1$lld";
 "Agents" = "Agents";
 "Agents at once" = "Agents at once";
+"Agree and continue" = "Agree and continue";
 "All" = "All";
 "All bots" = "All bots";
 "All environments" = "All environments";
@@ -824,6 +825,7 @@
 "Deleted" = "Deleted";
 "Deleted from the library" = "Deleted from the library";
 "Deleted when you close it or stay disconnected for a minute." = "Deleted when you close it or stay disconnected for a minute.";
+"Demo. Everything here is made up." = "Demo. Everything here is made up.";
 "Denied" = "Denied";
 "Deny" = "Deny";
 "Description" = "Description";
@@ -1112,6 +1114,7 @@
 "Get it on mobile data?" = "Get it on mobile data?";
 "Get started" = "Get started";
 "Get the desktop app" = "Get the desktop app";
+"Get the newer version" = "Get the newer version";
 "Getting it" = "Getting it";
 "Getting ready to move to {0}" = "Getting ready to move to {0}";
 "Getting ready to move to %@" = "Getting ready to move to %1$@";
@@ -1353,6 +1356,7 @@
 "Leave" = "Leave";
 "Leave it empty to use the project your key belongs to." = "Leave it empty to use the project your key belongs to.";
 "Leave off this environment" = "Leave off this environment";
+"Leave the demo" = "Leave the demo";
 "Leave your devices" = "Leave your devices";
 "Leave your devices?" = "Leave your devices?";
 "Left arrow" = "Left arrow";
@@ -1888,6 +1892,7 @@
 "Open session" = "Open session";
 "Open tabs" = "Open tabs";
 "Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins." = "Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins.";
+"Open the app once and agree where your messages go." = "Open the app once and agree where your messages go.";
 "Open the browser" = "Open the browser";
 "Open the conversation this message came from" = "Open the conversation this message came from";
 "Open the copy" = "Open the copy";
@@ -2092,6 +2097,7 @@
 "Previous version" = "Previous version";
 "Price" = "Price";
 "Priority" = "Priority";
+"Privacy policy" = "Privacy policy";
 "Private" = "Private";
 "Private chat" = "Private chat";
 "Private chats" = "Private chats";
@@ -2243,6 +2249,7 @@
 "Replying to {0}. " = "Replying to {0}. ";
 "Replying to %@. " = "Replying to %1$@. ";
 "Replying to %lld. " = "Replying to %1$lld. ";
+"Report this answer" = "Report this answer";
 "Repositories" = "Repositories";
 "Repository and folder paths, one per line" = "Repository and folder paths, one per line";
 "Request failed · Retrying ({0}/{1})" = "Request failed · Retrying ({0}/{1})";
@@ -2412,6 +2419,7 @@
 "Send all" = "Send all";
 "Send answer" = "Send answer";
 "Send now" = "Send now";
+"Send report" = "Send report";
 "Send to all" = "Send to all";
 "Send to all sessions" = "Send to all sessions";
 "Send to queue" = "Send to queue";
@@ -2887,6 +2895,9 @@
 "This agent keeps its own tools and delegates by instruction." = "This agent keeps its own tools and delegates by instruction.";
 "This agent shows its models once the session starts." = "This agent shows its models once the session starts.";
 "This also deletes the project." = "This also deletes the project.";
+"This answer and your words go to {0}." = "This answer and your words go to {0}.";
+"This answer and your words go to %@." = "This answer and your words go to %1$@.";
+"This answer and your words go to %lld." = "This answer and your words go to %1$lld.";
 "This bot was deleted on your environment." = "This bot was deleted on your environment.";
 "This can’t be undone." = "This can’t be undone.";
 "This card can't be approved. {0}" = "This card can't be approved. {0}";
@@ -3015,6 +3026,7 @@
 "Tried to start a session" = "Tried to start a session";
 "Tried to start a session (1 stopped)" = "Tried to start a session (1 stopped)";
 "Trigger" = "Trigger";
+"Try a demo" = "Try a demo";
 "Try again" = "Try again";
 "Try again in a moment." = "Try again in a moment.";
 "Try again later." = "Try again later.";
@@ -3210,6 +3222,7 @@
 "What a bot or a session with no model of its own runs on." = "What a bot or a session with no model of its own runs on.";
 "What bots and agents on this environment may do without asking you." = "What bots and agents on this environment may do without asking you.";
 "What each tool may do" = "What each tool may do";
+"What is wrong with it?" = "What is wrong with it?";
 "What it did" = "What it did";
 "What it does" = "What it does";
 "What it is for" = "What it is for";
@@ -3232,6 +3245,7 @@
 "What the bot does" = "What the bot does";
 "What this session changed in its folder" = "What this session changed in its folder";
 "What you copied there couldn't be put on this phone's clipboard." = "What you copied there couldn't be put on this phone's clipboard.";
+"What you write, say or attach goes to your environment. From there it goes to the AI company you chose on it." = "What you write, say or attach goes to your environment. From there it goes to the AI company you chose on it.";
 "What your bots and agents make shows here" = "What your bots and agents make shows here";
 "What your bots and agents make, and what you send them, shows up here." = "What your bots and agents make, and what you send them, shows up here.";
 "What your bots send you shows up here." = "What your bots send you shows up here.";
@@ -3253,6 +3267,7 @@
 "When %lld uses a tool that shows its work, like the browser, you can watch it here." = "When %1$lld uses a tool that shows its work, like the browser, you can watch it here.";
 "Where Claude runs" = "Where Claude runs";
 "Where it runs" = "Where it runs";
+"Where your messages go" = "Where your messages go";
 "Which environment becomes the main one?" = "Which environment becomes the main one?";
 "White" = "White";
 "Whiteboard" = "Whiteboard";
@@ -3335,6 +3350,11 @@
 "Your environment didn't hear that the tab was given back." = "Your environment didn't hear that the tab was given back.";
 "Your environment doesn't share its screen with this phone yet. Update MOSS on the environment." = "Your environment doesn't share its screen with this phone yet. Update MOSS on the environment.";
 "Your environment has no screen to share right now." = "Your environment has no screen to share right now.";
+"Your environment has {0}, this app {1}." = "Your environment has {0}, this app {1}.";
+"Your environment has %@, this app %@." = "Your environment has %1$@, this app %2$@.";
+"Your environment has %@, this app %lld." = "Your environment has %1$@, this app %2$lld.";
+"Your environment has %lld, this app %@." = "Your environment has %1$lld, this app %2$@.";
+"Your environment has %lld, this app %lld." = "Your environment has %1$lld, this app %2$lld.";
 "Your environment sent something this phone couldn't show." = "Your environment sent something this phone couldn't show.";
 "Your environment stopped sharing its screen." = "Your environment stopped sharing its screen.";
 "Your environments show up here." = "Your environments show up here.";
@@ -3352,6 +3372,8 @@
 "Your reaction: {0}" = "Your reaction: {0}";
 "Your reaction: %@" = "Your reaction: %1$@";
 "Your reaction: %lld" = "Your reaction: %1$lld";
+"Your report couldn’t be sent. Try again." = "Your report couldn’t be sent. Try again.";
+"Your report was sent." = "Your report was sent.";
 "Your shard" = "Your shard";
 "Your system's own notification, while the session isn't in front of you. It says which session, never what was said. While MOSS Code is open and you are at this environment, your phone stays quiet about it." = "Your system's own notification, while the session isn't in front of you. It says which session, never what was said. While MOSS Code is open and you are at this environment, your phone stays quiet about it.";
 "Yours" = "Yours";

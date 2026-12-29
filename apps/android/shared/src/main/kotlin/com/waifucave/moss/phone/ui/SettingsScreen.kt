@@ -229,6 +229,7 @@ fun SettingsScreen(
             if (page == null && bot == null) {
                 val q = query.trim()
                 Spacer(Modifier.height(8.dp))
+                if (q.isEmpty() && model.there == null) NewerVersionRow(model)
                 if (q.isEmpty()) SettingsGroup {
                     TabLink("", phoneText("This phone"), model.computer?.name ?: phoneText("Not paired")) { page = "" }
                     if (model.app == PhoneApp.code) { RowLine(60.dp); ShardRow { previewShard = true } }
@@ -479,6 +480,8 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(18.dp))
                 SettingsGroup {
+                    PrivacyPolicyRow()
+                    RowLine(16.dp)
                     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { page = "licences" }.testTag("settings-licences").heightIn(min = 54.dp).padding(start = 18.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(phoneText("Licences"), Modifier.weight(1f), style = MossType.body, color = c.text)
                         Icon(MossIcon.ChevronRight.vector, null, Modifier.size(20.dp), tint = c.secondary)

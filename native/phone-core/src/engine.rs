@@ -3048,6 +3048,13 @@ pub fn hello_features(v: &Value) -> Vec<String> {
     strings(v, "features", 64).into_iter().take(64).collect()
 }
 
+/// The version in `protocol.hello`'s result (`serverVersion`): three numbers, or none.
+pub fn hello_version(v: &Value) -> Option<String> {
+    let said = get(v, "serverVersion")?.as_str()?;
+    let parts: Vec<&str> = said.split('.').collect();
+    (parts.len() == 3 && parts.iter().all(|p| (1..=6).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))).then(|| said.to_string())
+}
+
 /// A setting's value: a toggle's boolean, a finite number, text, or null for none. Never a secret in a read.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum SettingValue {

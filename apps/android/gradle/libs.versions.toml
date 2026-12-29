@@ -21,7 +21,7 @@ roborazzi = "1.56.0"
 latex = "1.9.1"
 # The real engine client (:engine): the shared core's binding needs JNA; payloads are read with kotlinx.serialization's
 # JSON tree (no compiler plugin). The instrumented tests run on AndroidX Test.
-jna = "5.15.0"
+jna = "5.17.0"
 serializationJson = "1.8.1"
 androidxTestRunner = "1.6.2"
 # The pairing screen's camera (CameraX) and the QR reader (ZXing's own core: no Google Play services, no ML Kit).

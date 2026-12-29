@@ -117,6 +117,17 @@ Nothing is built on a developer Mac: `.github/workflows/android.yml` builds both
 module's tests and uploads a picture of every screen in light and dark (`android-pictures`). `android-engine.yml` builds the
 `real` build of both apps and uploads the two APKs as the artifact `android-real-apks`. They are debug-signed with the runner's own
 debug key, which is different every run, so a newer one cannot be installed over an older one: uninstall the older app first.
+
+What a person installs is the `real` flavour's release build: `android-release.yml` builds both apps unsigned, and
+`scripts/sign-release.sh` signs them with one key, in that workflow or in the owner's own terminal. A run without the owner's key
+uses one made for the run, and every file it gives is called `THROWAWAY-…`. The same workflow installs both on Android 16, opens,
+turns, leaves and updates them, and tries the background service there with the sample build. The version is `VERSION`'s.
+A copy that didn't come from Google Play says in Settings when the environment runs a later version, with the way to the downloads;
+the environment says its version as the phone connects, so no server is asked.
+
+What the owner decides for the phone apps on both systems (where a reported answer goes, the privacy policy's page, the demo) is one
+file: `apps/ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Resources/phone-release.json`.
+
 Locally, with a JDK 21 and the Android SDK, the fake build and its pictures:
 `gradle -p apps/android :moss:assembleFakeDebug :code:assembleFakeDebug :shared:recordRoborazziFakeDebug` (Gradle 9.8.2, the
 version the workflows pin; no wrapper jar is committed). The real build also needs the core's native libraries and binding

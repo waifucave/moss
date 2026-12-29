@@ -11,7 +11,7 @@ android {
     defaultConfig {
         applicationId = "com.waifucave.moss.android"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = rootProject.extra["mossBuild"] as Int
         versionName = rootProject.extra["mossVersion"] as String
         manifestPlaceholders["mossBuiltAt"] = rootProject.extra["mossBuiltAt"] as String

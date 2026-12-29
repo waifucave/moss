@@ -1280,6 +1280,8 @@ class CoreEngineClient(
         settingsMapped { Typed.settingsEntry(conn.settingsSet(computer, id, Typed.coreSettingValue(value), confirmed)) }
     }
 
+    override suspend fun environmentVersion(): String? = lock.withLock { conn?.serverVersion() }
+
     // Settings' own pages (`HostCalls`): the core's plain call, the answer read by the request itself.
     override suspend fun <T> host(request: HostRequest<T>): T = io {
         val link = c()
