@@ -8,7 +8,7 @@ const t = windowWords(en.strings);
  *  the person's language. */
 export const PAIRING_REMOVALS = {
   newKey: "This environment was removed from your devices. MOSS restarts here once to give it a new key. Then pair it again.",
-  removedThere: "The other environment says that this one was removed, and this one still has other devices. Leave your devices here first, then pair it again.",
+  removedThere: "The other environment says that this one was removed, but this one still has devices or is signed in. Leave your devices and sign out here first, then pair it again.",
   otherRemoved: "The other environment was removed from your devices. It gets a new key by itself once it hears of that. Then show a new code there.",
 } as const;
 const pairingRemoval = (reason: string): string | undefined => reason.includes(PAIRING_REMOVALS.newKey) ? t("moss.settings.pairNewKey")

@@ -241,6 +241,22 @@ describe("account", () => {
       expect((await sync(b, { group: { signRemoved: (ids) => told.push(...ids), tellAll: () => undefined } })).revoked).toEqual([]);
     });
 
+    test("its sign-in ends with it: the removed computer hears that it was, and one that has another key now is signed out", async () => {
+      const s = stack();
+      const a = await device(s, "Studio"), b = await device(s, "Laptop");
+      for (const d of [a, b]) { await signIn(d); await sync(d); }
+      await a.account.revokeDevice(b.key.id);
+      expect(await b.account.listDevices()).toEqual({ devices: [], removed: [b.key.id] });
+      expect(await b.account.registerDevice({ name: "Laptop", kind: "desktop", boxKey: b.boxKey.publicKeyBase64Url }).catch((e: unknown) => (e as ContractError).code)).toBe("refused");
+      expect((await b.account.status()).signedIn).toBe(true);
+      // The same sign-in under a new key belongs to the removed one all the same.
+      const anew = new AccountClient({ config: { authUrl: s.auth.url, anonKey: s.auth.anonKey, serviceUrl: s.service.url }, store: b.store, device: await DeviceKey.fromKey(generateEd25519()), clock: { now: () => Date.now() } });
+      expect((await anew.status()).signedIn).toBe(true);
+      await expect(anew.listDevices()).rejects.toThrow("sign in again");
+      expect((await anew.status()).signedIn).toBe(false);
+      expect((await a.account.listDevices()).devices.map((d) => d.id).sort()).toEqual([a.key.id, b.key.id].sort());
+    });
+
     test("what another account removed changes nothing here, and neither does an id nobody has", async () => {
       const s = stack();
       s.auth.addUser({ email: "other@example.invalid", password: "correct horse" });

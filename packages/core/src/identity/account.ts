@@ -103,6 +103,13 @@ export interface AccountClientOptions {
 }
 
 // Keeps its old spelling on purpose: data already on disk (paired devices, sealed boxes, signed records) was made under this value, so it stays. No service is deployed.
+/** The account service ended this sign-in with `device`, which was removed. */
+class SessionEnded extends ContractError {
+  constructor(readonly device: string) {
+    super("refused", "the sign-in ended: sign in again");
+  }
+}
+
 export class AccountClient {
   readonly #o: AccountClientOptions;
   readonly #fetch: (req: Request) => Promise<Response>;
@@ -327,19 +334,24 @@ export class AccountClient {
     return ((await (await this.#service("POST", "/v1/devices", body)).json()) as { device: AccountDevice }).device;
   }
 
-  /** The account's devices, and the ids of the removed ones that have no row there (`removed`; an older service names none). */
+  /** The account's devices, and the ids of the removed ones that have no row there (`removed`; an older service names none). Asked by a device whose sign-in
+   *  ended with its removal, the answer is that: itself, removed. */
   async listDevices(): Promise<{ devices: AccountDevice[]; removed: string[] }> {
-    const r = (await (await this.#service("GET", "/v1/devices")).json()) as { devices: AccountDevice[]; removed?: unknown };
+    let res: Response;
+    try {
+      res = await this.#service("GET", "/v1/devices");
+    } catch (err) {
+      if (err instanceof SessionEnded && err.device === this.#o.device.id) return { devices: [], removed: [err.device] };
+      throw err;
+    }
+    const r = (await res.json()) as { devices: AccountDevice[]; removed?: unknown };
     return { devices: r.devices, removed: Array.isArray(r.removed) ? r.removed.filter((x): x is string => typeof x === "string") : [] };
   }
 
+  /** Removes a device from the account. A service of before removals by id answers 404 for one that never was on its list: that isn't done, and the caller
+   *  sends it again (devices/account-devices.ts keeps the step) until a service that knows the call has answered. */
   async revokeDevice(id: string): Promise<void> {
-    try {
-      await this.#service("DELETE", `/v1/devices/${encodeURIComponent(id)}`);
-    } catch (err) {
-      if (err instanceof ContractError && err.code === "not_found") return;
-      throw err;
-    }
+    await this.#service("DELETE", `/v1/devices/${encodeURIComponent(id)}`);
   }
 
   close(): void {
@@ -480,6 +492,17 @@ export class AccountClient {
       if (opts.gone === "answer") return new Response(JSON.stringify({ deletion: { deletedAt: this.#o.clock.now(), pending: [] } }), { status: 200 });
       await this.#ended();
       throw new ContractError("refused", "the account was deleted");
+    }
+    if (res.status === 403) {
+      const said = (await res.json().catch(() => null)) as { error?: unknown; device?: unknown } | null;
+      if (said?.error === "session_ended" && typeof said.device === "string") {
+        // It ended with another device than this one is now: the person signs in here again. (With this one: its own sync hears it, and signs out.)
+        if (said.device !== this.#o.device.id) {
+          await this.#auth("POST", "/auth/v1/logout?scope=local", undefined, (await this.#load())?.accessToken).catch(() => undefined);
+          await this.forgetSession();
+        }
+        throw new SessionEnded(said.device);
+      }
     }
     const code = res.status === 404 ? "not_found" : res.status === 409 ? "conflict" : res.status === 401 || res.status === 403 ? "refused" : "failed";
     throw new ContractError(code, `the account service answered ${res.status}`);

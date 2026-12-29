@@ -179,6 +179,9 @@ export interface RecordStreamOptions<V> {
   onConflict?(id: string, kept: string, dropped: string): void;
   /** Whether this value of `id` is a copy this computer still has to remove (`LeftCopies.has`): never taken for its own. */
   leftBehind?(id: string, mac: string): boolean;
+  /** Once the records are read, before anything is looked at, offered or sent. `letGo` forgets the ones `pick` names, as `leave` does, and the stream goes on. A
+   *  throw is a stream that can't be read yet: it is asked again. */
+  loaded?(records: { meta(id: string): RecordMeta | undefined; writers(id: string): string[]; letGo(pick: (id: string) => boolean, keep: (items: LeftCopy[]) => void): Promise<void> }): Promise<void>;
   limits?: Partial<RecordLimits>;
   log?(line: string): void;
 }
@@ -420,14 +423,23 @@ export class RecordStream<V> {
     this.#stop();
     return this.#serial(async () => {
       if (!(await this.#ready())) return false;
-      const gone = this.ids().filter((id) => !this.#records.get(id)!.cur.deleted && pick(id));
-      if (gone.length === 0) return true;
-      keep(gone.map((id) => { const mac = this.#records.get(id)!.mac; return { id, ...(mac === undefined ? {} : { mac }) }; }));
-      for (const id of gone) { const t = this.#records.get(id)!; this.#records.set(id, { cur: t.cur, ctx: t.ctx, quiet: "left" }); }
-      await this.#save();
-      this.#emit(gone);
+      await this.#letGo(pick, keep);
       return true;
     });
+  }
+
+  async #letGo(pick: (id: string) => boolean, keep: (items: LeftCopy[]) => void): Promise<void> {
+    const gone = this.ids().filter((id) => !this.#records.get(id)!.cur.deleted && pick(id));
+    if (gone.length === 0) return;
+    keep(gone.map((id) => { const mac = this.#records.get(id)!.mac; return { id, ...(mac === undefined ? {} : { mac }) }; }));
+    for (const id of gone) { const t = this.#records.get(id)!; this.#records.set(id, { cur: t.cur, ctx: t.ctx, quiet: "left" }); }
+    await this.#save();
+    this.#emit(gone);
+  }
+
+  /** Whether the records can be read now; they are, once this says so. */
+  load(): Promise<boolean> {
+    return this.#serial(() => this.#ready());
   }
 
   /** The keyed digest of a value's text, as the records hold it. Throws while the key can't be read. */
@@ -890,6 +902,12 @@ export class RecordStream<V> {
         this.#records.set(r.id, { cur, ctx: r.ctx, ...(typeof r.mac === "string" && r.quiet !== "forgotten" ? { mac: r.mac } : {}), ...(r.quiet === "forgotten" ? { quiet: "forgotten" as const } : {}) });
         this.#noteSigned(cur);
       }
+    }
+    try {
+      await this.#o.loaded?.({ meta: (id) => this.meta(id), writers: (id) => this.writers(id), letGo: (pick, keep) => this.#letGo(pick, keep) });
+    } catch (e) {
+      this.#warn(`loaded:${errCode(e)}`, `the records can't be readied now (${errCode(e)}); syncing waits`);
+      return false;
     }
     this.#loaded = true;
     // A change told while the stream couldn't start (its key's store locked) is found by a full look now.

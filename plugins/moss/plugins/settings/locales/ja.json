@@ -244,7 +244,7 @@
     "moss.settings.pairFailedYes": "ペアリングできませんでした：{reason}",
     "moss.settings.pairFailedNo": "ペアリングできませんでした。",
     "moss.settings.pairNewKey": "この環境はデバイスから削除されました。新しい鍵を作るため、ここでMOSSが一度再起動します。そのあと、もう一度ペアリングしてください。",
-    "moss.settings.pairRemovedThere": "相手の環境では、この環境は削除されています。ここにはまだ他のデバイスがあります。先にここでデバイスから離脱してから、もう一度ペアリングしてください。",
+    "moss.settings.pairRemovedThere": "相手の環境では、この環境は削除されています。ここにはまだデバイスがあるか、サインインしたままです。先にここでデバイスから離脱してサインアウトしてから、もう一度ペアリングしてください。",
     "moss.settings.pairOtherRemoved": "相手の環境はデバイスから削除されています。相手がそれを知ると、自動で新しい鍵を作ります。そのあと、相手側で新しいコードを表示してください。",
     "moss.settings.cardsLabel": "確認待ち",
     "moss.settings.pairDone": "デバイスを追加しました。",

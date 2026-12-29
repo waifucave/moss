@@ -342,6 +342,24 @@ for (const service of [false, true]) {
       expect([listOf(b), listOf(c)]).toEqual([["Server"], ["Laptop"]]);
     }, 40_000);
 
+    test("a computer that left under an older MOSS takes the ones it left for left, and is paired with them as it is; one its person removed is still removed", async () => {
+      const { net, hs, ds: [a, b, c] } = await start("Studio", "Laptop", "Server");
+      const phone = await daemon(net, "Phone", { kind: "phone", ...(hs ? { hs } : {}) });
+      await pair(a, b);
+      await b.links.oneGroup!.leave();
+      await pair(c, b);
+      await pair(b, phone);
+      await remove(b, phone);
+      // What an older MOSS wrote down: not whom it left.
+      const { leftBehind: _, ...older } = b.links.registry.belong();
+      b.links.registry.setBelong(older);
+      expect([a, phone, c].map((d) => b.links.oneGroup!.wasRemoved(idOf(d)))).toEqual([false, true, false]);
+      const was = idOf(b);
+      await pair(a, b);
+      await allList([a, b, c], ["Studio", "Laptop", "Server"]);
+      expect([idOf(b), newKeyDue(b.home)]).toEqual([was, undefined]);
+    }, 40_000);
+
     test("a device that was removed stays out for a computer that was removed itself since, and is paired with a new key there too", async () => {
       const { net, hs, ds: [a, b] } = await start("Studio", "Laptop");
       const phone = await daemon(net, "Phone", { kind: "phone", ...(hs ? { hs } : {}) });

@@ -260,7 +260,7 @@ import { desktopSessionFrom, readDesktopSession, RemoteHubPorts, screenPartApp, 
 import { streamWindowHandlers } from "./streams/window-door";
 import { lateAgentDoors, lateApprovalBroker, pluginOkTicks, refuseUntilApprovals, startDaemonParts, type DaemonAgents, type DaemonAgentsInput, type DaemonBotsInput, type DaemonParts, type DaemonPartsInput } from "./daemon-parts";
 import { DeviceKey } from "./identity/device-key";
-import { takeNewKey } from "./devices/new-key";
+import { copiesOwed, takeNewKey } from "./devices/new-key";
 import { getOrCreateSecret, type SecretStore as ContractSecretStore } from "./contracts/secret-store";
 import { createHash as createDeviceHash } from "node:crypto";
 import { startKeySync, type DeviceLinks } from "./links/node";
@@ -586,6 +586,8 @@ async function stopWithinOnce(daemon: Pick<RunningDaemon, "stop"> & Partial<Pick
 const LOCKED_RETRY_MS = 30_000;
 /** How long after this computer heard that it was removed its restart for a new key waits at least. */
 const NEW_KEY_RESTART_AFTER_MS = 2_000;
+/** How long that restart waits for the copies this computer had of the others' keys to be gone. */
+const COPIES_GO_WITHIN_MS = 30_000;
 /** The same for a store that asks its keyring again itself (Linux): a look is cheap, and the person signing in is what it waits for. */
 const LOCKED_REOPEN_MS = 10_000;
 /** The longest a call to a door not in yet waits for the daemon's late parts (`lateDoors`); past it, "not served yet". */
@@ -5002,6 +5004,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     void (async () => {
       // What a pairing that was turned away says reaches the person first.
       await new Promise((r) => setTimeout(r, NEW_KEY_RESTART_AFTER_MS));
+      // The copies of the others' keys go before the new key is there. What can't go now (a locked store) is on the drive, and goes at the next start.
+      const owes = (): boolean => keySync?.owes ?? (copiesOwed(dirs.home, "keys") !== undefined || copiesOwed(dirs.home, "signIns") !== undefined);
+      for (const until = Date.now() + COPIES_GO_WITHIN_MS; owes() && Date.now() < until && !ctl.signal.aborted;) await new Promise((r) => setTimeout(r, 100));
       for (;;) {
         await updateGate.whenIdle(1_000, ctl.signal);
         if (await updateGate.closeForRestart()) return releaseRestartNow();

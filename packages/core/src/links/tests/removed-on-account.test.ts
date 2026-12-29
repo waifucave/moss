@@ -1,7 +1,7 @@
 // A removal the person made on one computer, as the others hear it from the account (devices/account-devices.ts): a computer that was off lets the removed
 // device in no more from its start on, and a signed-in computer that was removed itself has a new key and is signed out, so it comes back only by the person.
 // Between real engines' links on one in-memory network, with the account service's stand-in.
-import { PAIRING_NEW_KEY } from "@waifucave/moss-protocol";
+import { PAIRING_NEW_KEY, PAIRING_REMOVED_THERE } from "@waifucave/moss-protocol";
 import { startSignInStub } from "@waifucave/moss-test-harness/signin-stub";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
@@ -11,13 +11,18 @@ import { SystemClock } from "../../clock/system-clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { Secret } from "../../contracts/secret-store";
 import { revokeDevice } from "../../devices/account-devices";
-import { newKeyDue, takeNewKey } from "../../devices/new-key";
+import { copiesOwed, newKeyDue, takeNewKey } from "../../devices/new-key";
+import type { SecretStore as NamedSecretStore } from "../../auth/secret-store";
+import { ContractError } from "../../contracts/common";
+import type { NoticeInput } from "../../engine-notices/store";
+import { type KeySync, notifyingSecretStore } from "../../sync/keys";
+import { type SignInSync, startSignInSync } from "../../sync/refresher";
 import { AccountClient } from "../../identity/account";
 import { startFakeAccountService } from "../../identity/account-fake";
 import { DeviceKey } from "../../identity/device-key";
 import { pairKeyRef } from "../handshake";
 import { MemoryNetwork } from "../memory-wire";
-import { type DeviceLinks, startDeviceLinks } from "../node";
+import { type DeviceLinks, startDeviceLinks, startKeySync } from "../node";
 
 const clock = new SystemClock();
 let stops: (() => unknown)[] = [];
@@ -42,6 +47,19 @@ function stack() {
   return { auth, service, net: new MemoryNetwork() };
 }
 
+/** The person's keys as the engine's named store keeps them; `locked` as a store nobody opened yet. */
+class KeyStore implements NamedSecretStore {
+  readonly items = new Map<string, string>();
+  locked = false;
+  #open(): void { if (this.locked) throw new ContractError("locked", "the store is locked"); }
+  async get(name: string): Promise<string | null> { this.#open(); return this.items.get(name) ?? null; }
+  async set(name: string, value: string): Promise<void> { this.#open(); this.items.set(name, value); }
+  async delete(name: string): Promise<boolean> { this.#open(); return this.items.delete(name); }
+}
+const OPENAI = "openai:default", ANTHROPIC = "anthropic:default", CODEX = "codex-oauth:default", XAI = "xai-oauth:default";
+const apiKey = (n: number) => JSON.stringify({ kind: "api-key", key: `sk-dummy-${n}` });
+const signInOf = (n: number) => JSON.stringify({ kind: "oauth", accessToken: `at-dummy-${n}`, refreshToken: `rt-dummy-${n}`, expiresAt: Date.now() + 3_600_000 });
+
 class Computer {
   readonly home = mkdtempSync(join(tmpdir(), "moss-removed-account-"));
   readonly store = new MemorySecretStore();
@@ -50,6 +68,11 @@ class Computer {
   account!: AccountClient;
   running = false;
   asksToRestart = false;
+  /** The stores of its keys and sign-ins, over its restarts, and the two lists that keep them alike on the person's computers (as the daemon starts them). */
+  readonly secrets = new KeyStore();
+  readonly named = notifyingSecretStore(this.secrets);
+  readonly notices: NoticeInput[] = [];
+  lists: { keys: KeySync; signIns: SignInSync } | undefined;
   /** What a request to the account waits for. */
   before: () => Promise<void> | void = () => undefined;
   constructor(readonly s: ReturnType<typeof stack>, readonly name: string, readonly kind: "desktop" | "phone" = "desktop") {}
@@ -68,7 +91,22 @@ class Computer {
     });
     this.running = true;
   }
+  async startLists(): Promise<void> {
+    const l = this.links, common = { home: this.home, scanEveryMs: 0 };
+    const signIns = await startSignInSync({
+      ...common, self: l.key.id, key: l.key, transport: l.transport, registry: l.registry, now: () => l.clock.now(), stores: { named: this.named, contract: this.store }, holdsLease: () => false,
+    });
+    const keys = await startKeySync(l, {
+      ...common, contract: this.store, named: this.named, notices: { add: (n) => this.notices.push(n) }, leftRetryMs: 50, signIns: signIns.stream,
+      signInsRevoked: (peer) => signIns.revokedBy(peer), signInsLeft: signIns.left,
+    });
+    this.lists = { keys, signIns };
+  }
+  holds(name: string): boolean { return this.secrets.items.has(name); }
   async off(): Promise<void> {
+    this.lists?.keys.close();
+    this.lists?.signIns.close();
+    this.lists = undefined;
     if (this.running) { await this.links.close(); this.account.close(); }
     this.running = false;
   }
@@ -207,5 +245,183 @@ describe("a signed-in computer that was removed", () => {
     await a.links.refresh();
     await waitFor(() => a.has(b.id) && b.has(a.id), "the two to have each other again");
     expect(a.has(old)).toBe(false);
+  }, 40_000);
+});
+
+describe("what the account says was removed, for all of the person's devices", () => {
+  test("a phone is let in by none of them again through one that still had it, which hears it from there; also after a restart with no internet", async () => {
+    const s = stack();
+    const a = await computer(s, "Studio"), b = await computer(s, "Laptop"), mini = await computer(s, "Mini"), phone = await computer(s, "Phone", "phone");
+    await pair(mini, phone);
+    await a.signIn();
+    await a.account.revokeDevice(phone.id);
+    await b.signIn();
+    // Laptop never had the phone, and knows it as removed across a start without the account.
+    await b.off();
+    b.before = () => { throw new Error("no internet"); };
+    await b.on();
+    await pair(b, mini);
+    await waitFor(() => !mini.has(phone.id), "Mini to have put the phone out");
+    expect([b.links.registry.get(phone.id), b.links.oneGroup!.isOut(phone.id), b.links.oneGroup!.removedHere()]).toEqual([undefined, true, []]);
+    const code = await mini.links.pairing.begin();
+    await expect(phone.links.pairing.join(code.qr!)).rejects.toThrow();
+  }, 40_000);
+
+  test("a computer that isn't signed in hears over its links of one that was removed on the account by another, and nobody offers to add it back", async () => {
+    const s = stack();
+    const [studio, laptop, tower, mini] = [await computer(s, "Studio"), await computer(s, "Laptop"), await computer(s, "Tower"), await computer(s, "Mini")];
+    for (const c of [studio, laptop, tower, studio, laptop]) await c.signIn();
+    await waitFor(() => studio.has(tower.id) && laptop.has(tower.id) && tower.has(studio.id), "the three to have each other by the account");
+    await pair(studio, mini);
+    await pair(tower, mini);
+    await waitFor(() => mini.has(tower.id) && mini.has(studio.id), "Mini to have both");
+    await studio.off();
+    await tower.off();
+    await remove(laptop, tower.id);
+    // Laptop is no computer Mini knows by its own word: Studio hears it from the account, and tells Mini.
+    await studio.on();
+    await waitFor(() => !mini.has(tower.id), "Mini to have heard");
+    expect([studio, laptop, mini].map((c) => [c.has(tower.id), c.links.oneGroup!.removedHere().map((d) => d.name)])).toEqual([[false, []], [false, []], [false, []]]);
+    await tower.on();
+    expect(await tower.links.transport.connect(mini.id).then(() => "let in", () => "refused")).toBe("refused");
+  }, 40_000);
+
+  test("a computer that belongs to somebody else and once removed this one changes nothing here: signed in, with its devices, its key and its keys", async () => {
+    const s = stack();
+    const a = await computer(s, "Studio"), b = await computer(s, "Laptop"), other = await computer(s, "Elsewhere");
+    for (const c of [a, b, a]) await c.signIn();
+    await waitFor(() => a.has(b.id) && b.has(a.id), "the two to have each other by the account");
+    await other.links.registry.add({ id: b.id, name: "Laptop", kind: "desktop", runsCore: true, publicKey: b.links.key.publicKeyBase64 }, { via: "terminal" });
+    await other.links.registry.revoke(b.id);
+    const code = await other.links.pairing.begin();
+    await expect(b.links.pairing.join(code.qr!)).rejects.toThrow(PAIRING_REMOVED_THERE);
+    expect([b.has(a.id), (await b.account.status()).signedIn, newKeyDue(b.home), copiesOwed(b.home, "keys"), b.asksToRestart]).toEqual([true, true, undefined, undefined, false]);
+    // Signed in with no other device it is the same.
+    await a.account.signOut();
+    await b.links.refresh();
+    await waitFor(() => !b.has(a.id), "Laptop to be the only one");
+    await expect(b.links.pairing.join(code.qr!)).rejects.toThrow(PAIRING_REMOVED_THERE);
+    expect((await b.account.status()).signedIn).toBe(true);
+    // Signed out, with nobody: it gets a new key for that pairing, and keeps the keys it has.
+    await b.account.signOut();
+    await expect(b.links.pairing.join(code.qr!)).rejects.toThrow(PAIRING_NEW_KEY);
+    expect([newKeyDue(b.home), copiesOwed(b.home, "keys"), b.asksToRestart]).toEqual([b.id, undefined, true]);
+  }, 40_000);
+
+  test("a removal that a service of before removals by id couldn't take is sent again until one has", async () => {
+    const s = stack();
+    const a = await computer(s, "Studio"), phone = await computer(s, "Phone", "phone");
+    await pair(a, phone);
+    await a.signIn();
+    s.service.older = true;
+    await remove(a, phone.id);
+    const owed = () => a.links.registry.pendingRevokes().filter((r) => r.device === phone.id).flatMap((r) => r.steps);
+    expect(owed()).toContain("account");
+    await a.links.refresh();
+    expect(owed()).toContain("account");
+    s.service.older = false;
+    await a.links.refresh();
+    expect(owed()).not.toContain("account");
+    expect(s.service.removed((await a.account.accountId())!)).toEqual([phone.id]);
+  }, 40_000);
+});
+
+describe("the keys and sign-ins a removed computer had of the others", () => {
+  /** Studio and Laptop with each other's: Studio's OpenAI key and Codex sign-in, Laptop's Anthropic key and xAI sign-in, on both. */
+  async function alike(o: { signedIn: boolean; paired: boolean }): Promise<{ s: ReturnType<typeof stack>; a: Computer; b: Computer }> {
+    const s = stack();
+    const a = await computer(s, "Studio"), b = await computer(s, "Laptop");
+    if (o.paired) await pair(a, b);
+    if (o.signedIn) {
+      for (const c of [a, b, a]) await c.signIn();
+      await waitFor(() => a.has(b.id) && b.has(a.id), "the two to have each other");
+    }
+    for (const c of [a, b]) await c.startLists();
+    await a.named.set(OPENAI, apiKey(1));
+    await a.named.set(CODEX, signInOf(2));
+    await b.named.set(ANTHROPIC, apiKey(3));
+    await b.named.set(XAI, signInOf(4));
+    await a.links.transport.connect(b.id);
+    await waitFor(() => [a, b].every((c) => [OPENAI, CODEX, ANTHROPIC, XAI].every((k) => c.holds(k))), "both to have the four");
+    return { s, a, b };
+  }
+  const left = (c: Computer) => [...c.secrets.items.keys()].sort();
+  const OWN = [ANTHROPIC, XAI];
+  /** It starts again for its new key; what it has then, and after it was paired with Studio once more. */
+  async function again(b: Computer): Promise<void> {
+    await waitFor(() => b.asksToRestart, "Laptop to have heard");
+    await b.off();
+    await b.on();
+    await b.startLists();
+    await waitFor(() => b.lists?.keys.owes === false, "nothing to be owed");
+    expect([left(b), copiesOwed(b.home, "keys"), copiesOwed(b.home, "signIns")]).toEqual([OWN, undefined, undefined]);
+  }
+
+  test("go when it hears of its removal from the account alone, with no code ever used and the others off; its own stay", async () => {
+    const { a, b } = await alike({ signedIn: true, paired: false });
+    await b.off();
+    await remove(a, b.id);
+    await a.off();
+    await b.on();
+    await b.startLists();
+    await waitFor(() => left(b).length === 2, "the copies to be gone");
+    expect(left(b)).toEqual(OWN);
+    await again(b);
+    expect(b.notices.map((n) => n.kind)).toEqual(["keys-removed-revoked"]);
+    // The person's other computer has all of them as before.
+    expect(left(a)).toEqual([ANTHROPIC, CODEX, OPENAI, XAI].sort());
+  }, 40_000);
+
+  test("go when it hears of it over its link alone", async () => {
+    const { a, b } = await alike({ signedIn: false, paired: true });
+    await remove(a, b.id);
+    await waitFor(() => left(b).length === 2, "the copies to be gone");
+    expect(left(b)).toEqual(OWN);
+    await again(b);
+  }, 40_000);
+
+  test("go when it hears of it both ways", async () => {
+    const { a, b } = await alike({ signedIn: true, paired: true });
+    await remove(a, b.id);
+    await b.links.refresh();
+    await waitFor(() => left(b).length === 2, "the copies to be gone");
+    expect(left(b)).toEqual(OWN);
+    await again(b);
+  }, 40_000);
+
+  test("go when the account answered before the two lists were started", async () => {
+    const { a, b } = await alike({ signedIn: true, paired: true });
+    await b.off();
+    await remove(a, b.id);
+    await a.off();
+    await b.on();
+    await waitFor(() => b.asksToRestart, "Laptop to have heard");
+    await b.startLists();
+    await waitFor(() => left(b).length === 2, "the copies to be gone");
+    expect(left(b)).toEqual(OWN);
+    await again(b);
+  }, 40_000);
+
+  test("go at its next start when MOSS was stopped before they were, and are offered to nobody there", async () => {
+    const { a, b } = await alike({ signedIn: true, paired: false });
+    await b.off();
+    await remove(a, b.id);
+    await a.off();
+    await b.on();
+    await waitFor(() => b.asksToRestart, "Laptop to have heard");
+    expect([left(b).length, copiesOwed(b.home, "keys"), copiesOwed(b.home, "signIns")]).toEqual([4, {}, {}]);
+    await b.off();
+    // Under its new key, with a store that isn't open yet: they are written down, and go once it is.
+    b.secrets.locked = true;
+    await b.on();
+    await b.startLists();
+    expect(left(b).length).toBe(4);
+    const ids = (c: { ids(): string[]; meta(id: string): { deleted: boolean } | undefined }) => c.ids().filter((id) => c.meta(id)?.deleted === false);
+    expect([ids(b.lists!.keys.stream), ids(b.lists!.signIns.stream)]).toEqual([[`named:${ANTHROPIC}`], [`named:${XAI}`]]);
+    b.secrets.locked = false;
+    await waitFor(() => b.lists?.keys.owes === false, "nothing to be owed");
+    expect(left(b)).toEqual(OWN);
+    // Its own sign-in is renewed by it under its new id.
+    expect(b.lists!.signIns.source.refresherOf(`named:${XAI}`)).toBe(b.id);
   }, 40_000);
 });

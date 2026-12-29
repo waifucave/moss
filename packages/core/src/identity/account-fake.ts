@@ -18,6 +18,8 @@ export interface FakeAccountService {
   devices(account: string): AccountDevice[];
   /** The removed ids an account's answer names beside its devices. */
   removed(account: string): string[];
+  /** Answers as a service of before removals by id: 404 for a device that never was on the list, and no removed ids beside the devices. */
+  older: boolean;
   /** Mints issued, newest last (audience and device only). */
   readonly mints: { aud: string; dev: string }[];
   /** The accounts deleted, as the real service's mark that refuses them (410); `pending` is what the test says is left. */
@@ -38,9 +40,19 @@ export function startFakeAccountService(opts: { authUrl: string; anonKey: string
   const removed = new Map<string, string[]>();
   const mints: { aud: string; dev: string }[] = [];
   const deleted = new Map<string, { deletedAt: number; pending: string[] }>();
-  const state = { pendingOnDelete: [] as string[], deleteCalls: 0 };
+  const state = { pendingOnDelete: [] as string[], deleteCalls: 0, older: false };
   const ttl = Math.min(opts.tokenTtlSeconds ?? 300, 300);
   let issuer = "";
+
+  /** Which sign-in registered which device, and the ones that ended with a removed device (the real service's `sessions` and `ended_sessions`). */
+  const sessions = new Map<string, Set<string>>(), ended = new Map<string, string>();
+  const sessionIn = (req: Request): string => {
+    const id = (JSON.parse(Buffer.from((req.headers.get("authorization") ?? "").split(".")[1] ?? "e30", "base64url").toString("utf8")) as { session_id?: unknown }).session_id;
+    return typeof id === "string" ? id : "";
+  };
+  const endSessions = (device: string): void => {
+    for (const [session, devices] of sessions) if (devices.has(device)) { ended.set(session, device); sessions.delete(session); }
+  };
 
   const user = async (req: Request): Promise<string | undefined> => {
     const auth = req.headers.get("authorization") ?? "";
@@ -70,6 +82,8 @@ export function startFakeAccountService(opts: { authUrl: string; anonKey: string
         if (url.pathname === "/v1/account/delete" && req.method === "POST") return Response.json({ deletion: gone });
         return Response.json({ error: "account_deleted" }, { status: 410 });
       }
+      const session = sessionIn(req), endedWith = ended.get(session);
+      if (endedWith !== undefined && !state.older) return Response.json({ error: "session_ended", device: endedWith }, { status: 403 });
       const list = accounts.get(sub) ?? [];
       accounts.set(sub, list);
       const parts = url.pathname.split("/").slice(1);
@@ -91,7 +105,7 @@ export function startFakeAccountService(opts: { authUrl: string; anonKey: string
         deleted.set(sub, deletion);
         return Response.json({ deletion });
       }
-      if (url.pathname === "/v1/devices" && req.method === "GET") return Response.json({ devices: list, removed: removed.get(sub) ?? [] });
+      if (url.pathname === "/v1/devices" && req.method === "GET") return Response.json({ devices: list, ...(state.older ? {} : { removed: removed.get(sub) ?? [] }) });
       if (url.pathname === "/v1/devices" && req.method === "POST") {
         const b = (await req.json()) as { device?: AccountDevice; t?: number; sig?: string };
         const d = b.device;
@@ -100,6 +114,8 @@ export function startFakeAccountService(opts: { authUrl: string; anonKey: string
         if (typeof d.name !== "string" || typeof d.kind !== "string") return Response.json({ error: "bad_request" }, { status: 400 });
         if (!sigOk(d.publicKey, registerStatement(sub, { id: d.id, publicKey: d.publicKey, boxKey: d.boxKey, name: d.name, kind: d.kind, ...(typeof d.os === "string" ? { os: d.os } : {}) }, b.t!), b.sig)) return Response.json({ error: "unauthorized" }, { status: 401 });
         const existing = list.find((x) => x.id === d.id);
+        sessions.set(session, (sessions.get(session) ?? new Set()).add(d.id));
+        if (existing?.revokedAt !== undefined || removed.get(sub)?.includes(d.id)) endSessions(d.id);
         if (existing?.revokedAt !== undefined || removed.get(sub)?.includes(d.id)) return Response.json({ error: "revoked" }, { status: 403 });
         const record: AccountDevice = { id: d.id, publicKey: d.publicKey, boxKey: d.boxKey, name: d.name, kind: d.kind, ...(d.os ? { os: d.os } : {}), addedAt: existing?.addedAt ?? Date.now() };
         if (existing) Object.assign(existing, record);
@@ -108,7 +124,9 @@ export function startFakeAccountService(opts: { authUrl: string; anonKey: string
       }
       if (parts[0] === "v1" && parts[1] === "devices" && parts[2] && req.method === "DELETE") {
         const id = decodeURIComponent(parts[2]!), d = list.find((x) => x.id === id);
+        endSessions(id);
         if (d) d.revokedAt ??= Date.now();
+        else if (state.older) return Response.json({ error: "not_found" }, { status: 404 });
         else removed.set(sub, [id, ...(removed.get(sub) ?? []).filter((x) => x !== id)]);
         return new Response(null, { status: 204 });
       }
@@ -137,6 +155,12 @@ export function startFakeAccountService(opts: { authUrl: string; anonKey: string
     removed: (account) => [...(removed.get(account) ?? [])],
     mints,
     deleted,
+    get older() {
+      return state.older;
+    },
+    set older(v: boolean) {
+      state.older = v;
+    },
     get deleteCalls() {
       return state.deleteCalls;
     },
