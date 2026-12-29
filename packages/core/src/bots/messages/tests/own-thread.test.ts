@@ -523,6 +523,31 @@ describe("replies", () => {
     await t.close();
   });
 
+  test("many messages at one instant keep their order and an old reply target over compaction and restart", async () => {
+    const t = await talk();
+    const lines = Array.from({ length: 30 }, (_, i) => `駅 ${i} 🚉`);
+    await exchange(t, "Which stations?", ...lines);
+    const ids = lines.map((text) => idOf(t, text));
+    expect(new Set(ids).size).toBe(lines.length);
+    t.side.host.recordCore(LUNA, { type: "compaction", phase: "ended", reason: "cache", outcome: "compacted" });
+    await t.close();
+    const next = await talk({ home: t.home, clock: t.clock });
+    expect(said(next)).toEqual(["person: Which stations?", ...lines.map((s) => `bot: ${s}`)]);
+    expect(lines.map((text) => idOf(next, text))).toEqual(ids);
+    await next.tell("Which line?");
+    await until("the bot to have the question", () => next.model.seen.length === 1);
+    const replyTo = ids[0]!;
+    await next.model.call("MessagePerson", { body: "North.", replyTo });
+    expect(next.page().find((e) => e["text"] === "North.")?.["replyTo"]).toMatchObject({ message: replyTo, thread: replyTo });
+    await next.model.call("EditMessage", { message: replyTo, takeBack: true });
+    const answer = await next.model.call("MessagePerson", { body: "South.", replyTo });
+    expect(answer.text).toContain("a message of its own");
+    expect(next.page().find((e) => e["text"] === "South.")?.["replyTo"]).toBeUndefined();
+    next.model.ends();
+    await next.turnOver(2);
+    await next.close();
+  });
+
   test("a reply to a message that isn't there still goes, as one of its own", async () => {
     const t = await talk();
     await t.tell("hello", "m999-abcde");
