@@ -1273,8 +1273,10 @@ function checkEntry(f: Findings, key: CoreContributionKey, e: Record<string, unk
     case "relays":
     case "notifiers":
     case "companions":
-    case "figures":
       return needHost("handler");
+    case "figures":
+      // (A part's handler is that part's host's.)
+      return e.plugin !== undefined || needHost("handler");
     case "computerProviders":
       return needHost("handler") && checkAuthHandlers(f, e.auth, [...at, "auth"], ctx);
     case "ui":

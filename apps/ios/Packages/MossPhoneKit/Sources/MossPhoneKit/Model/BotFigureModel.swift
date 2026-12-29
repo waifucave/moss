@@ -191,7 +191,8 @@ final class BotFigureModel: NSObject {
         }
         web.load(URLRequest(url: server.start))
         late = Task { [weak self] in
-            try? await Task.sleep(for: Self.patience)
+            // (While nobody sees her the page gets no frames: that time doesn't count against her.)
+            repeat { try? await Task.sleep(for: Self.patience) } while !Task.isCancelled && self?.state == .begins && self?.rest.hidden == true
             guard !Task.isCancelled, let self, self.state == .begins else { return }
             steps.notice("the page didn't show her in time")
             self.end(.failed)

@@ -26,7 +26,7 @@ import org.json.JSONObject
 /** The page a character is drawn in: a web view on the phone, a test's own elsewhere. */
 internal interface FigurePage {
     fun tell(message: String)
-    /** Nobody sees it: the page may stop what it does by itself too. */
+    /** Nobody sees it: the page stops as a whole. */
     fun paused(on: Boolean)
     fun close()
 }
@@ -166,7 +166,8 @@ internal class BotFigureModel(
         val made = try { make(server, FigureSays({ if (this.server === server) heard(it) }, { if (this.server === server) end(State.Failed) })) } catch (_: Exception) { return end(State.Failed) }
         if (this.server !== server) return made.close()
         page = made
-        late = scope.launch { delay(patienceMs); if (state == State.Begins) end(State.Failed) }
+        // (While nobody sees her the page gets no frames: that time doesn't count against her.)
+        late = scope.launch { do delay(patienceMs) while (state == State.Begins && rest.hidden); if (state == State.Begins) end(State.Failed) }
     }
     private fun end(state: State) { drop(); this.state = state }
     /** Her page goes; her files stay. */
@@ -189,10 +190,9 @@ internal class BotFigureModel(
         if (was == rest) return
         this.rest = rest
         val now = rest.hidden || rest.saves || rest.still
-        if (paused != now) { paused = now; say(JSONObject().put("type", "paused").put("paused", now))
-            // (Not before she stands: a page that is stopped draws no first picture.)
-            if (state == State.Stands) page?.paused(now)
-        }
+        if (paused != now) { paused = now; say(JSONObject().put("type", "paused").put("paused", now)) }
+        // The page as a whole stops only where nobody sees it, and not before she stands: one that is stopped shows nothing new, not even her first picture.
+        if (was.hidden != rest.hidden && state == State.Stands) page?.paused(rest.hidden)
         if (rest.saves && !was.saves) { job?.cancel(); if (page != null || state != State.None) end(State.Rests) }
         if (!rest.saves && was.saves) open()
     }
@@ -211,7 +211,7 @@ internal class BotFigureModel(
                         .put("frames", JSONArray(levels.map { JSONObject().put("t", it.t).put("rms", it.rms).put("centroid", it.centroid) })))
                 }
             }
-            "stands" -> if (ready) { late?.cancel(); if (m.opt("stands") == true) { state = State.Stands; page?.paused(paused) } else end(State.Failed) }
+            "stands" -> if (ready) { late?.cancel(); if (m.opt("stands") == true) { state = State.Stands; page?.paused(rest.hidden) } else end(State.Failed) }
         }
     }
 

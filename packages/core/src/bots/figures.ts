@@ -7,6 +7,7 @@
 // * Or it is one the person brought in themselves, which the plugin keeps in what it shares with its own pages (`<home>/plugin-data/<id>/shared/`, as
 //   the apps serve it to them): then the plugin names that file there (`shared`), and the folder that holds it is the character's. Nothing else of the
 //   plugin's data is listed: not `shared` itself, nor a folder beside it.
+// * The handler may be of a part of that plugin (`plugin`): MOSS's own parent plugin offers the page that puts its avatar and renderers together.
 // * The page that draws it is the plugin's one built module (`page`). As in MOSS's own window, only a plugin that comes with MOSS draws there.
 // * The phone never names a path. `figure` gives a list with each file's SHA-256 and `read` answers a hash that is on the list last given for that bot;
 //   any other is refused, and so is a file that isn't the one that was listed any more. A link is never followed and never listed.
@@ -105,9 +106,12 @@ export class BotFigures {
       if (e.state !== "active" || !contributorRuns(this.#o.registry, e.pluginId) || this.#o.registry.get(e.pluginId)?.source !== "bundled") continue;
       const value = obj(e.value), page = value?.page, handler = str(value?.handler);
       if (!plain(page) || handler === undefined || !/\.m?js$/.test(page)) continue;
+      // The part of the same plugin it names answers in its place.
+      const part = value?.plugin === undefined ? undefined : str(value.plugin, 64), asked = value?.plugin === undefined ? e.pluginId : `${e.pluginId}/${part ?? ""}`;
+      if (asked !== e.pluginId && !contributorRuns(this.#o.registry, asked)) continue;
       try {
-        const said = obj(await this.#o.host.invoke({ pluginId: e.pluginId, handler, args: { bot }, caller: { kind: "core" }, timeoutMs: ANSWER_MS }));
-        const made = said === undefined ? undefined : await this.#listed(e.pluginId, page, said);
+        const said = obj(await this.#o.host.invoke({ pluginId: asked, handler, args: { bot }, caller: { kind: "core" }, timeoutMs: ANSWER_MS }));
+        const made = said === undefined ? undefined : await this.#listed(e.pluginId, asked, page, said);
         if (made === undefined) continue;
         this.#given.set(bot, made.given);
         return made.view;
@@ -119,10 +123,10 @@ export class BotFigures {
     return undefined;
   }
 
-  async #listed(plugin: string, page: string, said: Record<string, unknown>): Promise<{ view: BotFigureView; given: Given } | undefined> {
+  async #listed(plugin: string, asked: string, page: string, said: Record<string, unknown>): Promise<{ view: BotFigureView; given: Given } | undefined> {
     const about = obj(said.about) ?? {}, drawer = this.#o.registry.get(plugin);
     if (drawer === undefined || JSON.stringify(about).length > ABOUT_MAX) return undefined;
-    const its = said.shared === undefined ? await this.#packed(plugin, said) : await this.#shared(plugin, said.shared);
+    const its = said.shared === undefined ? await this.#packed(asked, said) : await this.#shared(asked, said.shared);
     if (its === undefined) return undefined;
     const { root, first, kinds } = its;
     const files = new Map<string, Listed>(), view: BotFigureView["files"] = [];
@@ -148,7 +152,7 @@ export class BotFigures {
     files.set(module.sha256, { at: drawn, stood: module.stood });
     return {
       view: { name: str(said.name, 200) ?? "", page: { sha256: module.sha256, size: module.stood.size }, files: view, main: first, about },
-      given: { files, trees: [[plugin, drawer.treeHash], ...its.trees] },
+      given: { files, trees: [[plugin, drawer.treeHash], ...(asked === plugin ? [] : [[asked, this.#o.registry.get(asked)?.treeHash] as Given["trees"][number]]), ...its.trees] },
     };
   }
 

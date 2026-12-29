@@ -47,6 +47,7 @@ How to read it:
 | `relays` | list | code | Carries encrypted traffic when two devices can't connect directly, or holds encrypted sync mail (§8.3). |
 | `notifiers` | list | code | Told when a bot needs the user or has answered (which bot and session, and whether a message, a card or a question waits; never the words), so it can notify th… |
 | `companions` | list | code | Serves a remote client within the fixed list of remote calls (§10). |
+| `figures` | list | code | A bot's character on the person's phones: the engine asks its `handler` which character a bot has, and gives a paired phone the entry's one `page` and that cha… |
 | `themes` | list | data | Applies the base theme, the user's global theme and each bot's theme in its tab (§5.5). |
 | `locales` | keyed | data | Supplies strings for the core's own text and each plugin's keys, in the user's language (§5.5). |
 

@@ -4,8 +4,8 @@ import type { ComponentType } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { configureLayer, LayerRoot, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
 import type { LayerBridge, LayerMessage, MountInfo, SpotView } from "@waifucave/moss-plugin-sdk/ui/bridge";
-import { resolveTokens } from "../../../../../packages/plugin-sdk/src/formats/theme";
-import { BotFigure } from "../client";
+import { resolveTokens } from "../../../packages/plugin-sdk/src/formats/theme";
+import { BotFigure } from "../plugins/character/client";
 import { AVATAR, moodOf, PhoneEngine, RENDERERS } from "./engine";
 
 const PART = "BotFigure", SPOT = "moss.character.renderer", MOUNT = "phone";
@@ -63,10 +63,14 @@ export class FigurePage {
   }
 
   #start(m: Extract<Told, { type: "start" }>): void {
-    const stands = (now: boolean) => this.say({ type: "stands", stands: now });
+    // She stands once she is drawn, not once her model is read: the app takes the bot's face away then. What a renderer drew is on the screen two frames on.
+    let loaded = false, drawn = false, said: boolean | undefined;
+    const say = (now: boolean) => { if (said !== now) { said = now; this.say({ type: "stands", stands: now }); } };
+    const look = () => { if (loaded && drawn) requestAnimationFrame(() => requestAnimationFrame(() => { if (loaded && drawn) say(true); })); };
+    const stands = (now: boolean) => { loaded = now; if (now) look(); else say(false); };
     const format = m.about?.format;
     if (this.#root !== undefined || typeof format !== "string" || !RENDERERS.some((r) => r.format.format === format)) return stands(false);
-    const engine = this.#engine = new PhoneEngine({ bot: m.bot, name: m.name, format, src: m.src, ...(typeof m.about?.face === "object" && m.about.face !== null ? { face: m.about.face as Record<string, unknown> } : {}) }, (pluginId, method, params) => queueMicrotask(() => this.#receive({ type: "api-event", pluginId, method, params })), () => stands(false));
+    const engine = this.#engine = new PhoneEngine({ bot: m.bot, name: m.name, format, src: m.src, ...(typeof m.about?.face === "object" && m.about.face !== null ? { face: m.about.face as Record<string, unknown> } : {}) }, (pluginId, method, params) => queueMicrotask(() => this.#receive({ type: "api-event", pluginId, method, params })), (now) => { drawn = now === "drawn"; if (drawn) look(); else say(false); });
     engine.mood(moodOf(m.mood));
     pause(m.paused === true);
     document.documentElement.style.colorScheme = m.dark === true ? "dark" : "light";

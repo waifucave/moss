@@ -21,7 +21,7 @@ on:
         type: boolean
         default: false
       only:
-        description: "screen: only the row in which the phone watches and drives the runner's screen, and what it needs; empty: everything"
+        description: "screen: only the row in which the phone watches and drives the runner's screen, and what it needs; page: only the rows of a connector's page and a bot's character, and what they need; empty: everything"
         type: string
         default: ""
 
@@ -126,7 +126,7 @@ jobs:
   # The Swift-only client needs no Rust: a Swift error shows here in minutes.
   client:
     name: the engine client's own tests
-    if: ${{ inputs.only != 'screen' }}
+    if: ${{ inputs.only == '' }}
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
@@ -141,7 +141,7 @@ jobs:
 
   binding:
     name: the binding's own rows
-    if: ${{ inputs.only != 'screen' }}
+    if: ${{ inputs.only == '' }}
     needs: core
     runs-on: xcode-27
     timeout-minutes: 30
@@ -194,7 +194,7 @@ jobs:
 
   release:
     name: the Release builds
-    if: ${{ inputs.only != 'screen' }}
+    if: ${{ inputs.only == '' }}
     needs: core
     runs-on: xcode-27
     timeout-minutes: 40
@@ -231,7 +231,7 @@ jobs:
 
   push:
     name: the opt-in Release builds
-    if: ${{ inputs.only != 'screen' }}
+    if: ${{ inputs.only == '' }}
     needs: core
     runs-on: xcode-27
     timeout-minutes: 40
@@ -262,12 +262,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { part: moss, name: MOSS, results: moss }
-          - { part: timing, name: "MOSS, the way back", results: timing }
-          - { part: again, name: "MOSS, installed again", results: again1 again2 }
-          - { part: code, name: MOSS Code, results: code }
-          - { part: page, name: "MOSS, a connector's page and a bot's character", results: page character }
+        # One part to a Mac. (`only: page` starts that one alone.)
+        include: >-
+          ${{ fromJSON(inputs.only == 'page' && '[{"part": "page", "name": "MOSS, a connector''s page and a bot''s character", "results": "page character"}]' || '[{"part": "moss", "name": "MOSS", "results": "moss"}, {"part": "timing", "name": "MOSS, the way back", "results": "timing"}, {"part": "again", "name": "MOSS, installed again", "results": "again1 again2"}, {"part": "code", "name": "MOSS Code", "results": "code"}, {"part": "page", "name": "MOSS, a connector''s page and a bot''s character", "results": "page character"}]') }}
     steps:
       - *checkout
       - *xcode
@@ -418,6 +415,7 @@ jobs:
   # moves and says what came to it (EngineTests/harness/screen.ts).
   screen:
     name: MOSS, the runner's screen watched and driven · real engine · simulator
+    if: ${{ inputs.only != 'page' }}
     needs: [apps, link]
     runs-on: xcode-27
     timeout-minutes: 45
@@ -492,4 +490,5 @@ jobs:
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.value.result)\t\(.key)"'
           if [ "$ONLY" = screen ]; then RESULTS="$(echo "$RESULTS" | jq '{core, link, apps, screen}')"; fi
+          if [ "$ONLY" = page ]; then RESULTS="$(echo "$RESULTS" | jq 'with_entries(select(.value.result != "skipped"))')"; fi
           echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null

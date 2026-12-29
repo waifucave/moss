@@ -246,6 +246,24 @@
         "typescript": "5.9.3",
       },
     },
+    "plugins/moss/phone": {
+      "name": "@waifucave/moss-figure-page",
+      "version": "0.0.0",
+      "dependencies": {
+        "@waifucave/moss-plugin-sdk": "workspace:*",
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
+      },
+      "devDependencies": {
+        "@happy-dom/global-registrator": "21.0.4",
+        "@testing-library/dom": "10.4.2",
+        "@testing-library/react": "16.3.3",
+        "@types/bun": "1.4.4",
+        "@types/react": "19.3.0",
+        "@types/react-dom": "19.3.0",
+        "typescript": "5.9.3",
+      },
+    },
     "plugins/moss/plugins/archive": {
       "name": "@waifucave/moss-plugin-archive",
       "version": "0.0.0",
@@ -1828,6 +1846,8 @@
     "@waifucave/moss-core": ["@waifucave/moss-core@workspace:packages/core"],
 
     "@waifucave/moss-desktop": ["@waifucave/moss-desktop@workspace:apps/desktop"],
+
+    "@waifucave/moss-figure-page": ["@waifucave/moss-figure-page@workspace:plugins/moss/phone"],
 
     "@waifucave/moss-lane-g-gallery": ["@waifucave/moss-lane-g-gallery@workspace:plugins/moss/plugins/base-theme/gallery"],
 

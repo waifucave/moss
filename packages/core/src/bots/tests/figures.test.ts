@@ -15,7 +15,7 @@ const PACKS = "acme.packs";
 const FILES = { file: { kinds: [{ ext: [".model3.json"], type: "json" }, { ext: [".moc3"], type: "binary", maxBytes: 8 * 1024 * 1024 }, { ext: [".png"], type: "image" }] } };
 
 /** A bundled plugin that draws, and a pack of somebody else's with a model in `model/`. */
-function home(o: { answer?: unknown; source?: string; files?: Record<string, Uint8Array | string>; main?: string } = {}) {
+function home(o: { answer?: unknown; source?: string; files?: Record<string, Uint8Array | string>; main?: string; part?: string } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-figures-")));
   made.push(root);
   const draws = join(root, "draws"), pack = join(root, "pack");
@@ -30,12 +30,13 @@ function home(o: { answer?: unknown; source?: string; files?: Record<string, Uin
     ["acme/draws", { id: "acme/draws", enabled: true, state: "running", treeHash: "d1", folder: draws, source: o.source ?? "bundled" }],
     ["pack", { id: "pack", enabled: true, state: "running", treeHash: "p1", folder: pack, source: "folder" }],
   ]);
+  if (o.part !== undefined && !o.part.includes("..")) records.set(`acme/draws/${o.part}`, { id: `acme/draws/${o.part}`, enabled: true, state: "running", treeHash: "a1", folder: join(draws, o.part), source: "bundled" });
   const entry = (pluginId: string, point: string, value: Record<string, unknown>) => ({ pluginId, point, ref: `${point}/0`, entryId: value.id, value, state: "active" });
   const asked: unknown[] = [];
   const registry = {
     get: (id: string) => records.get(id),
     points: () => [{ name: PACKS, shape: "list", declaredBy: { pluginId: "acme/draws", ref: "ui/0" }, spot: false, active: true, decl: { shape: "list", files: FILES } }],
-    entries: (point: string) => point === "figures" ? [entry("acme/draws", "figures", { id: "phone", page: "phone/page.js", handler: "which" })]
+    entries: (point: string) => point === "figures" ? [entry("acme/draws", "figures", { id: "phone", page: "phone/page.js", handler: "which", ...(o.part === undefined ? {} : { plugin: o.part }) })]
       : point === PACKS ? [entry("pack", PACKS, { id: "one", file: o.main ?? "model/one.model3.json" })] : [],
   } as unknown as BotFiguresDeps["registry"];
   const answer = "answer" in o ? o.answer : { point: PACKS, plugin: "pack", entry: "one", field: "file", name: "One", about: { format: "test" } };
@@ -63,6 +64,14 @@ describe("the list", () => {
     const off = home();
     off.records.get("pack")!.enabled = false;
     expect(await off.figures.figure("juniper")).toBeUndefined();
+  });
+  test("a part of the same plugin may answer for it, while it runs", async () => {
+    const h = home({ part: "avatar" });
+    expect((await h.figures.figure("juniper"))!.name).toBe("One");
+    expect(h.asked).toEqual([expect.objectContaining({ pluginId: "acme/draws/avatar", handler: "which" })]);
+    h.records.get("acme/draws/avatar")!.enabled = false;
+    expect(await h.figures.figure("juniper")).toBeUndefined();
+    expect(await home({ part: "../pack" }).figures.figure("juniper")).toBeUndefined();
   });
   test("a path out of the plugin's folder brings none, however it is written", async () => {
     for (const main of ["../pack/model/one.model3.json", "model/../../secret.model3.json", "/etc/hosts", "model//one.model3.json", "model\\one.model3.json"]) {

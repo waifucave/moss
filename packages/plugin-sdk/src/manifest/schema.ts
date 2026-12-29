@@ -367,6 +367,8 @@ export const ServiceSchema = z.strictObject({
 export const FigureSchema = z.strictObject({
   id: EntryId,
   page: Path,
+  /** The part of this plugin (its folder under `plugins/`) whose host has the handler; without it, this plugin's own. */
+  plugin: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).optional(),
   handler: HandlerName,
   ...declares,
 });

@@ -4,14 +4,14 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { EntryProps } from "@waifucave/moss-plugin-sdk";
 import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect } from "react";
-import { FigurePage, type Heard } from "../phone/figure";
-import { RENDERERS } from "../phone/engine";
+import { FigurePage, type Heard } from "../figure";
+import { RENDERERS } from "../engine";
 
 afterEach(() => { cleanup(); document.body.replaceChildren(); document.documentElement.removeAttribute("data-moss-paused"); });
 const settle = () => act(async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 5)); });
 
 /** Draws nothing: keeps what it is handed, and says its model's names as a renderer does once the model stands. */
-function page(o: { fails?: true | "said" } = {}) {
+function page(o: { fails?: true | "said"; blank?: true } = {}) {
   const seen: { props: Record<string, unknown>[]; cues: unknown[]; speech: unknown[] } = { props: [], cues: [], speech: [] }, said: Heard[] = [];
   function Fake({ props }: EntryProps<{ mount?: string }>) {
     const api = usePluginApi(), mount = (props as { mount?: string }).mount;
@@ -24,7 +24,7 @@ function page(o: { fails?: true | "said" } = {}) {
       });
       const voice = api.points.onMessage("moss.voice.speech", (m) => { seen.speech.push(m.value); });
       if (o.fails === "said") setTimeout(() => void api.points.send("moss.character.renderer", { mount, failed: "it is too large" }), 1);
-      if (o.fails === undefined) setTimeout(() => void api.points.send("moss.character.renderer", { mount, names: { expressions: ["neutral", "focused", "happy"], motions: [], outfits: [] } }), 1);
+      if (o.fails === undefined) setTimeout(() => void api.points.send("moss.character.renderer", { mount, names: { expressions: ["neutral", "focused", "happy"], motions: [], outfits: [] }, ...(o.blank === true ? {} : { box: { canvas: { width: 64, height: 64 }, figure: { x: 4, y: 4, width: 50, height: 60 } } }) }), 1);
       return () => { off(); voice(); };
     }, [api, mount]);
     return null;
@@ -43,6 +43,8 @@ describe("the phones' page", () => {
     expect(p.seen.props.at(-1)).toMatchObject({ src: "/c/fox.model3.json", format: "live2d", bot: "juniper", credit: "never", textureBudget: 64 });
     // (Her still picture is drawn by a computer: a phone draws no second one beside her.)
     expect(p.seen.props.some((x) => x.picture !== undefined) || new Set(p.seen.props.map((x) => x.mount)).size > 1).toBe(false);
+    // (Two frames after she is drawn: however slow this machine's frames are.)
+    for (let i = 0; i < 200 && p.said.length === 0; i++) await settle();
     expect(p.said).toEqual([{ type: "stands", stands: true }]);
   });
   test("frames her face where her pack says it is", async () => {
@@ -76,6 +78,10 @@ describe("the phones' page", () => {
     const p = page({ fails: true });
     await p.tell(START);
     expect(p.said).toEqual([]);
+    // Read, but not drawn: the bot's face stays.
+    const b = page({ blank: true });
+    await b.tell(START);
+    expect(b.said).toEqual([]);
     const r = page({ fails: "said" });
     await r.tell(START);
     expect(r.said).toEqual([{ type: "stands", stands: false }]);

@@ -1,8 +1,8 @@
 // What stands in for the engine in the phone's page: the avatar plugin's part and the renderers ask it as they ask the engine in MOSS's own window
 // (`plugin.layer.call`, `plugin.layer.watch`), and it answers from what the app says: one character, its bot's mood and the voice's loudness. Nothing
 // leaves the page: the messages between the avatar plugin and a renderer go from one to the other here.
-import live2d from "../../live2d/moss.json";
-import vrm from "../../vrm/moss.json";
+import live2d from "../plugins/live2d/moss.json";
+import vrm from "../plugins/vrm/moss.json";
 
 export const AVATAR = "moss/character";
 const VOICE = "moss/voice", SPEECH = "moss.voice.speech", PACKS = "moss.character.packs", FORMATS = "moss.character.formats";
@@ -31,8 +31,8 @@ export class PhoneEngine {
   #next = 0;
   #mood: Mood = "idle";
   #since = Date.now();
-  /** `failed`: a renderer said that her model can't be shown. */
-  constructor(private readonly figure: PhoneFigure, private readonly tell: Tell, private readonly failed: () => void = () => {}) {}
+  /** `heard`: what a renderer said of her: that her model can't be shown, or where she stands in what it drew. */
+  constructor(private readonly figure: PhoneFigure, private readonly tell: Tell, private readonly heard: (now: "failed" | "drawn") => void = () => {}) {}
 
   api(plugin: string, method: string, params: unknown): Promise<unknown> {
     const p = (params ?? {}) as { call?: string; args?: unknown[]; watch?: string }, args = p.args ?? [];
@@ -50,14 +50,20 @@ export class PhoneEngine {
 
   #call(plugin: string, call: string, args: unknown[]): unknown {
     switch (call) {
-      case "settings.get": return args[0] === "botFigure" ? PICK : undefined;
+      // (With no key: every one that is set.)
+      case "settings.get": return args[0] === undefined ? { botFigure: PICK } : args[0] === "botFigure" ? PICK : undefined;
       case "points.entries":
         if (args[0] === PACKS) return [{ ...ENTRY, value: { id: ENTRY.entryId, name: this.figure.name, file: this.figure.src, format: this.figure.format, ...(this.figure.face !== undefined ? { face: this.figure.face } : {}) } }];
         return args[0] === FORMATS ? RENDERERS.map((r) => ({ pluginId: r.plugin, entryId: r.format.id, value: r.format })) : [];
-      case "points.send": if (plugin !== AVATAR && typeof (args[1] as { failed?: unknown } | null)?.failed === "string") this.failed(); this.#send(plugin, String(args[0]), args[1], (args[2] as { to?: string } | null | undefined)?.to); return undefined;
+      case "points.send": if (plugin !== AVATAR) this.#listen(args[1] as { failed?: unknown; box?: { figure?: unknown } | null } | null); this.#send(plugin, String(args[0]), args[1], (args[2] as { to?: string } | null | undefined)?.to); return undefined;
       case "activity.list": return args[0] === "bots" ? [this.#activity()] : [];
       default: return undefined;
     }
+  }
+
+  #listen(said: { failed?: unknown; box?: { figure?: unknown } | null } | null): void {
+    if (typeof said?.failed === "string") this.heard("failed");
+    else if (typeof said?.box?.figure === "object" && said.box.figure !== null) this.heard("drawn");
   }
 
   #activity() { return { subject: { kind: "bots", id: this.figure.bot }, state: this.#mood, since: this.#since }; }

@@ -109,6 +109,7 @@ Each setting is a key, with:
 | `computerProviders` | A provider of cloud environments, with its sign-ins and a `handler`. Cloud environments are not in this release yet. |
 | `computer` | One cloud environment: its `provider`, `name`, `size`, `region` and, if you like, `image`. Not in this release yet. |
 | `relays`, `notifiers`, `companions` | Services, each with an `id` and a `handler`. |
+| `figures` | Bots' characters on the person's phones. Each entry has an `id`, a `page` (one module that draws the character and holds all it needs) and a `handler` that says which character a bot has; `plugin` names the part of the plugin whose handler it is. Only a plugin that comes with MOSS can draw there. |
 | `themes` | Themes, each an `id` and a theme `file` ([Themes and window parts](/docs/window-parts/)). |
 | `locales` | Translations, each a language (`lang`) and a `file`. |
 | `ui` | Parts of the window ([Themes and window parts](/docs/window-parts/)). |

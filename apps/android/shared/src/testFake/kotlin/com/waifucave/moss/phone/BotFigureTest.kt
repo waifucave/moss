@@ -159,7 +159,7 @@ class BotFigureTest {
         assertFalse(m.paused)
         for (rest in listOf(BotFigureModel.Rest(hidden = true), BotFigureModel.Rest(still = true))) {
             m.rests(rest)
-            assertTrue(m.paused && page.paused && page.last("paused").getBoolean("paused") && m.state == BotFigureModel.State.Stands)
+            assertTrue(m.paused && page.paused == rest.hidden && page.last("paused").getBoolean("paused") && m.state == BotFigureModel.State.Stands)
             m.rests(BotFigureModel.Rest())
             assertFalse(m.paused || page.paused || page.last("paused").getBoolean("paused"))
         }
@@ -170,9 +170,9 @@ class BotFigureTest {
 
     @Test fun whereNothingMovesShesDrawnOnceFirst() = runTest {
         val m = model(client()); m.rests(BotFigureModel.Rest(still = true)); m.open(); runCurrent(); val page = pages.single()
-        assertFalse("its page was stopped before it drew her", page.paused)
         page.stands()
-        assertTrue(page.paused && page.last("start").getBoolean("paused") && m.state == BotFigureModel.State.Stands)
+        assertFalse("its page was stopped where a person sees it", page.paused)
+        assertTrue(page.last("start").getBoolean("paused") && m.state == BotFigureModel.State.Stands)
     }
 
     @Test fun herMouthFollowsWhatThePhonePlays() = runTest {

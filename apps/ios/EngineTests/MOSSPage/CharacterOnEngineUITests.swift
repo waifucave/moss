@@ -4,6 +4,20 @@ import XCTest
 /// the page the environment brings. The app was paired by `ConnectorPageOnEngineUITests`, which runs before.
 @MainActor
 final class CharacterOnEngineUITests: XCTestCase {
+    /// How many clearly different colours stand in the middle of the circle at the top of `title` (its first 64 points), each in more than a few pixels.
+    static func colours(in image: UIImage, circle title: CGRect) throws -> Int {
+        let picture = try XCTUnwrap(image.cgImage), scale = CGFloat(picture.width) / UIScreen.main.bounds.width
+        let middle = CGRect(x: title.midX - 20, y: title.minY + 8, width: 40, height: 40).applying(.init(scaleX: scale, y: scale)).integral
+        let part = try XCTUnwrap(picture.cropping(to: middle)), side = 80
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = CGContext(data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        try XCTUnwrap(drawn).draw(part, in: CGRect(x: 0, y: 0, width: side, height: side))
+        var seen: [Int: Int] = [:]
+        for i in stride(from: 0, to: pixels.count, by: 4) { seen[Int(pixels[i] >> 5) << 6 | Int(pixels[i + 1] >> 5) << 3 | Int(pixels[i + 2] >> 5), default: 0] += 1 }
+        print("IW character: \(seen.values.filter { $0 > 20 }.count) colours in the circle")
+        return seen.values.filter { $0 > 20 }.count
+    }
+
     func testABotsCharacterStandsAtTheTopOfItsChat() async throws {
         guard ProcessInfo.processInfo.environment["MOSS_IW_ENGINE"] == "1" else { throw XCTSkip("no engine on this machine (MOSS_IW_ENGINE=1)") }
         let harness = Harness()
@@ -22,7 +36,10 @@ final class CharacterOnEngineUITests: XCTestCase {
             if figure != nil { XCTAssertEqual(XCTWaiter().wait(for: [stands], timeout: 120), .completed, "she didn't come: \(String(describing: top.value))") }
             else { try await Task.sleep(for: .seconds(4)); XCTAssertNotEqual(top.value as? String, says) }
             try await Task.sleep(for: .seconds(1))
-            try XCUIScreen.main.screenshot().pngRepresentation.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("moss-engine-character-\(picture).png"), options: .atomic)
+            let screen = XCUIScreen.main.screenshot()
+            // What a person sees, not what the page says of itself: her picture in the circle, never the empty ground of it.
+            if figure != nil { XCTAssertGreaterThanOrEqual(try Self.colours(in: screen.image, circle: top.frame), 4, "the circle of \(picture) is empty") }
+            try screen.pngRepresentation.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("moss-engine-character-\(picture).png"), options: .atomic)
             print("IW character: \(picture)")
         }
         try await open(nil, says: "MOSS", picture: "none-light")

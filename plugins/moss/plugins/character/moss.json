@@ -144,7 +144,6 @@
     }
   },
   "contributes": {
-    "figures": [{ "id": "phone", "page": "phone/page.tsx", "handler": "phoneFigure" }],
     "locales": [{ "lang": "en", "file": "locales/en.json" }, { "lang": "ja", "file": "locales/ja.json" }],
     "ui": [
       {

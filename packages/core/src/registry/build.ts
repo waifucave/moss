@@ -141,7 +141,7 @@ export async function buildPluginModule(o: BuildModuleOptions): Promise<BuiltPlu
       sourcemap: "none",
       throw: false,
       naming: { entry: "[name].[ext]", asset: "[name]-[hash].[ext]", chunk: "[name]-[hash].[ext]" },
-      define: { __dirname: DIRNAME, __filename: FILENAME, ...(client ? { "process.env.NODE_ENV": JSON.stringify("production") } : {}) },
+      define: { __dirname: DIRNAME, __filename: FILENAME, ...(client ? { "process.env.NODE_ENV": JSON.stringify("production") } : {}), ...(page ? { __MOSS_PAGE__: "true" } : {}) },
       banner: client ? `const ${DIRNAME} = "/", ${FILENAME} = "/index.js";` : `const ${DIRNAME} = import.meta.dirname, ${FILENAME} = import.meta.filename;`,
       ...(client && !page ? { external: [...CLIENT_BARE_IMPORTS] } : {}),
       plugins: [oldSdkNames(client), ...(client || keepExternal === undefined ? [] : [<Bun.BunPlugin>{
@@ -207,7 +207,7 @@ export async function buildPluginModule(o: BuildModuleOptions): Promise<BuiltPlu
       problems.push(`${name}: imports ${spec}, which the build neither bundled nor ships`);
     }
   }
-  problems.push(...runtimeLoadProblems(source, name, { client, page, allowed: (spec) => isRuntimeBuiltin(spec) || kept.has(packageOfSpecifier(spec)) }));
+  problems.push(...runtimeLoadProblems(source, name, { client, allowed: (spec) => isRuntimeBuiltin(spec) || kept.has(packageOfSpecifier(spec)) }));
   // A stylesheet carries the same markers as `/* <path> */`.
   const cssMarkers = new Set(Object.keys((meta as { inputs?: Record<string, unknown> } | undefined)?.inputs ?? {}).map((k) => `/* ${k} */`));
   for (const f of css) await Bun.write(f, readFileSync(f, "utf8").split("\n").filter((line) => !cssMarkers.has(line)).join("\n"));
@@ -247,7 +247,7 @@ const literal = String.raw`\s*(["'])([^"'\\\n]*)\1\s*\)`;
 
 /** The loads in a module the scan can't check (see the file's header); `allowed` says which literal specifiers
  *  `require` may name (a client may name none). */
-export function runtimeLoadProblems(source: string, file: string, o: { client: boolean; page?: boolean; allowed: (spec: string) => boolean; botCode?: boolean }): string[] {
+export function runtimeLoadProblems(source: string, file: string, o: { client: boolean; allowed: (spec: string) => boolean; botCode?: boolean }): string[] {
   const problems: string[] = [];
   const count = (re: RegExp) => [...source.matchAll(re)].length;
   const say = (n: number, what: string) => {
@@ -257,9 +257,7 @@ export function runtimeLoadProblems(source: string, file: string, o: { client: b
   // In a folder the manifest declares as holding a runtime for code the bot writes (`botCode`), three loads are that
   // runtime's own work and go through: import() of a computed specifier, createRequire() and a Worker from a path.
   const botCode = o.botCode === true;
-  // A page of its own holds the UI SDK, whose loader of a plugin's downloads takes an address: the page's policy (its one module by a nonce) lets it
-  // load none.
-  if (!botCode && o.page !== true) say(count(/(?<![\w$.])import\s*\(/g) - count(new RegExp(String.raw`(?<![\w$.])import\s*\(${literal}`, "g")), "import() of a computed specifier");
+  if (!botCode) say(count(/(?<![\w$.])import\s*\(/g) - count(new RegExp(String.raw`(?<![\w$.])import\s*\(${literal}`, "g")), "import() of a computed specifier");
   // require: a literal the module may import; the bundler's own shims are assignments, not calls.
   const requireCall = String.raw`(?<![\w$.])(?:require|__require|import\.meta\.require)\s*\(`;
   const literals = [...source.matchAll(new RegExp(requireCall + literal, "g"))];

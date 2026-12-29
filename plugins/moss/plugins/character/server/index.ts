@@ -6,7 +6,7 @@
 //
 // Exports (the SDK's `HostModule`):
 //   start(api) / stop(reason)   the host half's lifecycle
-//   phoneFigure                 which character a bot has, for the person's phones (the manifest's `figures`)
+//   phoneFigure                 which character a bot has, for the person's phones (the parent plugin's `figures` entry)
 //   mcp.figure                  serves the `figure` server on one in-process transport
 //   ui.answered                 a figure's answer to one call
 //   ui.figureChoices            the figures a bot may have on the screen, for its setting

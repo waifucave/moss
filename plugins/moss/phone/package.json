@@ -1,0 +1,25 @@
+{
+  "name": "@waifucave/moss-figure-page",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The page a phone draws a bot's character in: the avatar plugin's part and MOSS's renderers in one module (the parent plugin's `figures` entry).",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@waifucave/moss-plugin-sdk": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@happy-dom/global-registrator": "21.0.4",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@types/bun": "1.4.4",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "typescript": "5.9.3"
+  }
+}
