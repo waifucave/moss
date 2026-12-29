@@ -152,7 +152,7 @@ export class OwnWork {
   #state: State;
   /** The bot whose look (or what came of it) is under way: never two at once. */
   #busy: string | undefined;
-  /** A long turn can still be running after another bot has been free to look. */
+  /** Stop waiting when the bot goes away or the engine stops. */
   readonly #letGo = new Map<string, () => void>();
   #started = false;
   /** Each bot as it was last taken: whether its switch was on. */
@@ -453,6 +453,9 @@ export class OwnWork {
     const over = new Promise<TurnEnd | undefined>((r) => { end = r; });
     const read = (r: SessionRecord): void => {
       if (seq === undefined) return;
+      // Stop moves an input queued behind compaction to a note for some future turn.
+      // It no longer starts a turn of its own, so there may never be a turn end for it.
+      if (r.type === "input" && r.requeues === seq && r.disposition === "note") end(undefined);
       if (r.type === "input" && r.seq === seq && r.disposition === "folded") took = true;
       if (r.type === "turn_started") { const b = r as { takes?: unknown; inputSeq?: unknown }; took ||= Array.isArray(b.takes) ? b.takes.includes(seq) : b.inputSeq === seq; }
       if (r.type === "turn_ended" && took && r.end.held !== true) end(r.end);
@@ -464,10 +467,10 @@ export class OwnWork {
       from = host.length(main);
       ({ seq } = await host.deliver(main, { from: "routine", routine: OWN_LOOK, name: "Something to do", sideThread: found.session, text: doText(found.text, full), notify: true, own: "look", at: clock.now(), deliveryId: `own-look:${found.session}` } as DeliveredInput));
       for (const r of seen) read(r);
-      // The hour limits how long other bots wait. Only the turn itself can say how it ended.
-      ceiling = clock.setTimeout(() => { if (this.#busy === id) this.#busy = undefined; }, DOING_MS);
+      // Bound the look, not the conversation. Reaching the limit isn't success.
+      ceiling = clock.setTimeout(() => end({ reason: "stopped" }), DOING_MS);
       const ended = await over;
-      it.outcome = ended?.reason === "end_turn" ? "did" : "failed";
+      it.outcome = ended?.reason === "end_turn" ? "did" : ended?.reason === "stopped" ? "stopped" : "failed";
       const said = host.history(main, { afterSeq: from - 1 }).flatMap((r) => { const m = messageOf(r); return m?.by === "bot" ? [m.text.trim() === "" ? m.files.join(", ") : m.text] : []; });
       if (said.length > 0) it.said = begins(said.join(" "));
     } finally { off(); this.#letGo.delete(id); if (ceiling !== undefined) clock.clearTimeout(ceiling); }

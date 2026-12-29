@@ -399,11 +399,46 @@ describe("a bot's looks", () => {
     await w.settle();
     await w.wait(2 * HOUR);
     expect(w.sides(other)).toHaveLength(1);
-    // The hour frees the other bot. It says nothing about whether the work succeeded.
-    expect((await w.looks(busy)).looks[0]!.outcome).toBe("running");
+    // The look stopped waiting at its limit. The conversation itself wasn't stopped.
+    expect((await w.looks(busy)).looks[0]!.outcome).toBe("stopped");
+    expect((await w.looks(busy)).next).toBeGreaterThan(w.clock.now());
+    expect(w.main(busy).running).toBe(true);
     w.main(busy).end({ reason: "failed", failure: "error" });
     await w.settle();
-    expect((await w.looks(busy)).looks[0]!.outcome).toBe("failed");
+    expect((await w.looks(busy)).looks[0]!.outcome).toBe("stopped");
+    await w.b.shutdown();
+  });
+
+  test("a failed turn within the hour ends its look as failed", async () => {
+    const w = await world(), id = await w.begun();
+    (await w.look(id)).end({ text: "Tidy the notes." });
+    await w.settle();
+    w.main(id).end({ reason: "failed", failure: "error" });
+    await w.settle();
+    expect((await w.looks(id)).looks[0]!.outcome).toBe("failed");
+    await w.b.shutdown();
+  });
+
+  test("Stop during compaction ends a queued look without another message from the person", async () => {
+    const w = await world(), id = await w.begun(), main = `b_${id}`;
+    const side = await w.look(id);
+    Object.assign(w.main(id), {
+      compact: ({ signal }: { signal: AbortSignal }) => new Promise<{ compacted: boolean }>((resolve) => {
+        signal.addEventListener("abort", () => resolve({ compacted: false }), { once: true });
+      }),
+    });
+    const compact = w.b.host.compact(main, "user");
+    await w.settle();
+    expect(w.b.host.isCompacting(main)).toBe(true);
+    side.end({ text: "Tidy the notes." });
+    await w.settle();
+    expect(w.b.host.waiting(main)).toBe(1);
+    await w.b.host.interrupt(main, { by: "user" });
+    expect(await compact).toBe("dropped");
+    await w.settle();
+    expect(w.main(id).running).toBe(false);
+    expect((await w.looks(id)).looks[0]!.outcome).toBe("failed");
+    expect((await w.looks(id)).next).toBeGreaterThan(w.clock.now());
     await w.b.shutdown();
   });
 
