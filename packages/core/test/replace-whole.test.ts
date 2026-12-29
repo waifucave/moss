@@ -184,7 +184,7 @@ test("where a file is replaced whole, a new file takes the name and the old one 
   const { at, path } = settings();
   const before = readFileSync(path, "utf8");
   linkSync(path, join(at, "old.json"));
-  saveJsonFile(path, { schemaVersion: 3, more: true }, { platform: "darwin" });
+  saveJsonFile(path, { schemaVersion: 3, more: true }, { platform: "win32" });
   expect(readFileSync(join(at, "old.json"), "utf8")).toBe(before);
   expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ schemaVersion: 3, more: true });
   expect(readdirSync(at).sort()).toEqual(["old.json", "settings.json"]);
@@ -195,7 +195,7 @@ test.skipIf(process.platform === "win32")("where a file is replaced whole, its n
     const { at, path } = settings(kept);
     const linked = join(at, "linked.json");
     symlinkSync(path, linked);
-    expect(modesWritten(() => saveJsonFile(linked, { schemaVersion: 3, more: true }, { platform: "darwin" }))).toEqual([kept]);
+    expect(modesWritten(() => saveJsonFile(linked, { schemaVersion: 3, more: true }, { platform: "win32" }))).toEqual([kept]);
     expect([lstatSync(linked).isSymbolicLink(), mode(path), JSON.parse(readFileSync(path, "utf8")).more]).toEqual([true, kept, true]);
   }
 });
