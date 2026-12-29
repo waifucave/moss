@@ -1,4 +1,5 @@
 import { Level, levelAbove, type SettingValue, type SettingsEntry } from "@waifucave/moss-protocol";
+export const isProxy = (id: string): boolean => id === "browser.proxy" || id === "browser.proxyAddress";
 /** Settings a bot changes only in a turn the person's own message started, because they asked: never from a routine, an agent's report
  *  or a message of anyone else's. */
 export const PERSONS_TURN_ONLY: ReadonlySet<string> = new Set(["bots.agentsPerBot", "bots.helperLimit", "browser.proxy", "browser.proxyAddress"]);
@@ -11,6 +12,9 @@ export const changePolicy = {
   "opensky:": (e: Pick<SettingsEntry, "value">, v: SettingValue) => (v === "always" || v === true) && e.value !== v,
   /** A bot let onto the local network (`bot:<id>.lan`): the person's own yes. */
   "bot.lan": (e: Pick<SettingsEntry, "value">, v: SettingValue) => v === true && e.value !== v,
+  /** The proxy every page of the built-in browser goes through, the person's own tabs too: their own yes for any but none. An address turns it on, so
+   *  the one that is kept already asks as well. */
+  "browser.proxy": (e: Pick<SettingsEntry, "value" | "id">, v: SettingValue) => (e.id === "browser.proxyAddress" ? typeof v === "string" && v.trim() !== "" : v !== "off" && e.value !== v),
   secret: (_e: Pick<SettingsEntry, "value">, v: SettingValue) => v === null,
   "tool.setPermission": "ask",
   "reads.remove": "ask",

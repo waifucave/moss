@@ -234,15 +234,40 @@ describe("the built-in browser's proxy", () => {
     for (const e of await w.shown()) for (const words of [e.title, e.help, ...(e.choices ?? []).map((c) => c.title)]) expect(page).toContain(words!);
     for (const words of [PROXY_SIGN_IN, PROXY_ADDRESS, "Your own address"]) expect(page).toContain(words);
   });
-  test("an agent changes it only in a turn the person's own message started", async () => {
+  // The bot's tool, and a coding session's (which has no bot).
+  for (const bot of ["alpha", undefined]) test(`${bot === undefined ? "a coding session" : "a bot"} changes it only with the person's yes on a card, except to none, and only in a turn of the person's own`, async () => {
+    const w = start("system", "http://old.test:1");
+    const asked: ApprovalRequest[] = [];
+    let yes = false, origin: "user" | "routine" = "user";
+    const tool = settingsTools({
+      list: w.list, ...(bot === undefined ? {} : { bot }), session: "s_one", home: "/nowhere", origin: () => origin, granted: () => true, routines: () => undefined, step: async () => ({}), dispatch: async () => ({}),
+      request: async (r) => { asked.push(r); return yes; },
+    }).find((t) => t.name === "SettingsSet")!;
+    const set = async (id: string, value: string) => (await tool.run({ id, value })).isError;
+    const card = () => { const r = asked.at(-1)!; return [(r.fields.title as { text: string }).text, Object.fromEntries((r.fields.detail as { rows: { label: string; value: string }[] }).rows.map((x) => [x.label, x.value]))]; };
+    const TITLE = "Change the proxy of the built-in browser?";
+    // No card answered with yes: nothing changes.
+    expect([await set("browser.proxyAddress", "http://new.test:2"), w.row()]).toEqual([true, { mode: "system", address: "http://old.test:1" }]);
+    expect(card()).toEqual([TITLE, { Environment: "Studio", Setting: "Your proxy's address", Now: "http://old.test:1", To: "http://new.test:2" }]);
+    // The address that is kept already turns it on, and asks too.
+    expect([await set("browser.proxyAddress", "http://old.test:1"), await set("browser.proxy", "explicit"), w.row().mode, asked.length]).toEqual([true, true, "system", 3]);
+    expect(card()).toEqual([TITLE, { Environment: "Studio", Setting: "Proxy for MOSS's browser", Now: "This system's proxy", To: "Your own address", Address: "http://old.test:1" }]);
+    yes = true;
+    expect([await set("browser.proxyAddress", "http://new.test:2"), w.row()]).toEqual([false, { mode: "explicit", address: "http://new.test:2" }]);
+    // Back to none needs no card.
+    expect([await set("browser.proxy", "off"), w.row().mode, asked.length]).toEqual([false, "off", 4]);
+    expect([await set("browser.proxyAddress", ""), w.row(), asked.length]).toEqual([false, { mode: "off", address: "" }, 4]);
+    origin = "routine";
+    expect([await set("browser.proxy", "system"), w.row().mode, asked.length]).toEqual([true, "off", 4]);
+  });
+  test("the environment it is changed on takes no agent's change that says no yes", async () => {
     const w = start("off");
-    const set = (origin: "user" | "routine") => settingsTools({
-      list: w.list, bot: "alpha", session: "s_alpha", home: "/nowhere", origin: () => origin, granted: () => true, routines: () => undefined, step: async () => ({}), dispatch: async () => ({}), request: async () => false,
-    }).find((t) => t.name === "SettingsSet")!.run({ id: "browser.proxy", value: "system" });
-    expect(await set("routine")).toMatchObject({ isError: true, text: expect.stringContaining("only when the person asks for it") });
+    const from = (more: { byBot?: boolean; confirmed?: boolean }) => w.list.setHere(w.app, { id: "browser.proxy", value: "system", ...more }).then(() => w.row().mode, (e: Error) => e.message);
+    expect(await from({ byBot: true })).toBe("Proxy for MOSS's browser changes only with the person's yes on a card.");
     expect(w.row().mode).toBe("off");
-    expect((await set("user")).isError).toBe(false);
-    expect(w.row().mode).toBe("system");
+    expect(await from({ byBot: true, confirmed: true })).toBe("system");
+    await w.set("browser.proxy", "off");
+    expect(await from({})).toBe("system");
   });
 });
 
