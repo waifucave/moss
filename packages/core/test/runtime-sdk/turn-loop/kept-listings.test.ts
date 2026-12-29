@@ -17,17 +17,17 @@ const newHome = (): string => { const d = mkdtempSync(join(tmpdir(), "moss-kept-
 const BOT = { kind: "session", sessionId: "s1" } as unknown as Caller, KEY = new Uint8Array(32).fill(7);
 const until = async (what: string, ok: () => boolean): Promise<void> => { for (let i = 0; i < 300; i++) { if (ok()) return; await new Promise((r) => setTimeout(r, 10)); } throw new Error(`${what}: not in time`); };
 
-type Plugin = { tools: string[]; tree?: string; version?: string; granted?: string[]; dev?: true; fails?: true; /** It answers no question about its tools until then. */ waits?: Promise<void>; /** Its server is a program of its own, started so. */ program?: [string, ...string[]] };
+type Plugin = { tools: string[]; tree?: string; version?: string; granted?: string[]; dev?: true; fails?: true; /** What its failed start threw, kept as its host's reason. */ threw?: string; /** It answers no question about its tools until then. */ waits?: Promise<void>; /** Its server is a program of its own, started so. */ program?: [string, ...string[]] };
 /** One start of the engine on `home`, with one plugin whose program is asleep until something starts it. */
 function started(home: string, plugin: Plugin, o: { self?: string; key?: Uint8Array; /** Its settings and sign-ins. */ besides?: () => string; awake?: boolean; off?: Set<string> } = {}) {
   const watchers = new Listeners<HostedStatus>(), changes = new Listeners<RegistryChange>(), woken: string[] = [], ran: string[] = [];
   let state: HostedStatus["state"] = "idle", running = 0;
   const set = (s: HostedStatus["state"]): void => { state = s; watchers.emit({ pluginId: "acme", state, crashes: 0 }); };
   const host = {
-    status: (pluginId: string): HostedStatus => ({ pluginId, state, crashes: 0 }),
+    status: (pluginId: string): HostedStatus => ({ pluginId, state, crashes: 0, ...(state === "restarting" && plugin.threw !== undefined ? { reason: plugin.threw } : {}) }),
     watch: (fn: (s: HostedStatus) => void) => watchers.add(fn),
     async openMcp(): Promise<McpChannel> {
-      if (plugin.fails) throw new Error("its program ended");
+      if (plugin.fails) { if (plugin.threw !== undefined) set("restarting"); throw new Error("its program ended"); }
       if (plugin.program !== undefined) { woken.push("acme"); running++; } else if (state !== "running") { woken.push("acme"); set("running"); }
       let closed = false;
       const out = new Listeners<Record<string, unknown>>();
@@ -114,6 +114,13 @@ test("a plugin that doesn't start says so at the call", async () => {
   const home = await before({ tools: ["draw"], tree: "t1" }), next = started(home, { tools: ["draw"], tree: "t1", fails: true });
   await next.mcp.refresh();
   await expect(next.call("draw")).rejects.toThrow(/^Acme didn't start.*so draw can't be used now\. Nothing was done\.$/);
+  next.mcp.close();
+});
+
+test("what a plugin threw as it started isn't repeated at the call", async () => {
+  const home = await before({ tools: ["draw"], tree: "t1" }), next = started(home, { tools: ["draw"], tree: "t1", fails: true, threw: "start failed: Error: GET https://api.example.test/?key=sample-key-123 failed" });
+  await next.mcp.refresh();
+  await expect(next.call("draw")).rejects.toThrow(/^Acme didn't start \(the plugin is restarting; why is on its page in Settings, Plugins\), so draw can't be used now\. Nothing was done\.$/);
   next.mcp.close();
 });
 

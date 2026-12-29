@@ -8,7 +8,6 @@ struct WorkSettings: View {
     @State private var path = ""
     @State private var usage: CodeContext?
     @State private var working = false
-    @State private var icon: String?
     @State private var problem: String?
     private var row: SessionRow { sessions.rows.first { $0.id == board.id } ?? controls.row }
     private var box: MessageBox? { board.conversation?.box }
@@ -24,24 +23,12 @@ struct WorkSettings: View {
         .disabled(working)
         .task {
             label = row.label ?? ""
-            icon = row.icon
             usage = try? await board.client.context(board.id)
         }
     }
 
     private var organization: some View {
         Section("In the session list") {
-            SessionMarkPicker(selection: $icon)
-            if icon != row.icon {
-                Button("Save icon") {
-                    working = true
-                    Task {
-                        defer { working = false }
-                        do { try await board.client.setSessionIcon(session: row.id, icon: icon); await sessions.load() }
-                        catch { problem = phoneText("Couldn’t save this icon.") }
-                    }
-                }
-            }
             TextField("Label", text: $label).autocorrectionDisabled().accessibilityIdentifier("session-label")
             let name = label.trimmingCharacters(in: .whitespacesAndNewlines)
             if name != (row.label ?? "") {

@@ -5,7 +5,7 @@ data class SessionIconDef(val id: String, val paths: List<String>, val circles: 
 data class SessionIconCircle(val cx: Double, val cy: Double, val r: Double)
 
 /**
- * Our own line icons for a session on the tab bar, using the same grid and stroke as the controls. The ordered file is
+ * The project picker’s line icons, using the same grid and stroke as the controls. The ordered file is
  * `packages/plugin-sdk/src/ui/session-icons/session-icons.json`; [SessionIconData] is its generated copy
  * (`apps/android/scripts/gen_session_icons.py`) and `SessionIconsParityTest` fails when they differ. The iPhone app and the
  * desktop draw from the same file, and a session's default pick is the same on all of them.
@@ -30,6 +30,6 @@ object SessionIcons {
     /** The icon a session shows when it has none: `ids[fnv1a32(session id) % ids.size]`, in the file's order. */
     fun defaultId(session: String): String = all[(fnv1a32(session) % all.size).toInt()].id
 
-    /** What a session draws: its own icon when the set has it, else the default pick (an id the set doesn't know falls back). */
+    /** Compatibility with older clients. Session tabs use BarItem.tabAgent. */
     fun shown(icon: String?, session: String): String = if (isKnown(icon)) icon!! else defaultId(session)
 }

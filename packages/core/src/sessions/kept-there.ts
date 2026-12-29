@@ -8,7 +8,7 @@
 // * **Told**: the keeper's settings reach the others as they change and when a link comes up. Name, pin and archive are changed on
 //   whichever computer the person is at, reachable or not, and go both ways: each with its time, the last change wins.
 import { z } from "zod";
-import { carried, DeviceId, DEVICES_METHODS, LEVELS, MOSS_METHODS, phoneLacks, SESSIONS_METHODS, SessionId, SessionView, type Caller, type UserMessageInput } from "@waifucave/moss-protocol";
+import { carried, DeviceId, DEVICES_METHODS, ERR, LEVELS, MOSS_METHODS, phoneLacks, SESSIONS_METHODS, SessionId, SessionView, type Caller, type UserMessageInput } from "@waifucave/moss-protocol";
 import { awayError, awayWords, type OutOf } from "../links/away";
 import { CONTRACT_ERROR_CODES, ContractError, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
 import { InOrder, standing, type Goes } from "../links/in-order";
@@ -186,9 +186,16 @@ export class KeptThere {
   /** The act done on `computer`, or a sentence saying it can't be reached. */
   act(computer: string, act: KeptAct, thing = "session"): Promise<unknown> {
     const lost = (err: unknown): boolean => err instanceof ContractError && err.code === "computer_offline";
-    // An answer that was lost is asked for once more: it may be done.
-    return this.ask(computer, "session.act", act).catch((err: unknown) => { if (act.once !== undefined && lost(err)) return this.ask(computer, "session.act", act); throw err; })
-      .catch((err: unknown) => { throw lost(err) ? awayError(computer, { out: this.o.out, ...(thing === "environment" ? { about: thing } : { there: `this ${thing} is there` }) }) : err; });
+    const flown = (err: unknown): boolean => (err as ContractError).detail?.["lostInFlight"] === true;
+    // An answer that was lost is asked for once more: it may be done. (Where the second try never leaves, the first one's mark stands.)
+    let gone = false;
+    return this.ask(computer, "session.act", act).catch((err: unknown) => { if (act.once !== undefined && lost(err)) { gone = flown(err); return this.ask(computer, "session.act", act); } throw err; })
+      .catch((err: unknown) => {
+        if (!lost(err)) throw err;
+        const away = awayError(computer, { out: this.o.out, ...(thing === "environment" ? { about: thing } : { there: `this ${thing} is there` }) });
+        // Lost with the call in flight: it may be done there, and whoever says what happened has to know.
+        throw gone || flown(err) ? new ContractError(away.code, away.message, { ...away.detail, lostInFlight: true }) : away;
+      });
   }
 
   /** What the engine itself asks there as the person, by the same way; `older`: how one whose MOSS knows no such call is asked. */
@@ -281,7 +288,12 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   } catch (err) {
     if (!(err instanceof MethodError)) throw err;
     const code = err.data?.["code"], about = err.data?.["about"];
-    throw new ContractError((CONTRACT_ERROR_CODES as readonly unknown[]).includes(code) ? (code as ContractErrorCode) : "refused", err.message, typeof about === "string" ? { about } : undefined);
+    // An internal one with no contract's code is what a handler threw. It stands as this environment's refusal (`one-door.ts`
+    // answers from what it knows on any other code), and `said: ""`: none of it is MOSS's to repeat. What the error already
+    // carries for whoever says it comes with it: MOSS's own words (`said`), and that the call had gone out (`lostInFlight`).
+    const said = code === undefined && err.code === ERR.INTERNAL ? "" : err.data?.["said"];
+    const detail = { ...(typeof about === "string" ? { about } : {}), ...(typeof said === "string" ? { said } : {}), ...(err.data?.["lostInFlight"] === true ? { lostInFlight: true } : {}) };
+    throw new ContractError((CONTRACT_ERROR_CODES as readonly unknown[]).includes(code) ? (code as ContractErrorCode) : "refused", err.message, Object.keys(detail).length === 0 ? undefined : detail);
   }
 }
 
