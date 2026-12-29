@@ -7,7 +7,7 @@ import { useFill } from "@waifucave/moss-plugin-sdk/ui";
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { forgetUnsent } from "../client/unsent";
-import { ComposerEntry, type ComposerEntryProps, type HandedPart, MAX_FILE_BYTES, writtenPath, lastAnswer } from "../client/entry";
+import { ComposerEntry, type ComposerEntryProps, type HandedPart, MAX_FILE_BYTES, MAX_PICTURE_BYTES, writtenPath, lastAnswer } from "../client/entry";
 import type { SlashCommand } from "../client/slash";
 
 afterEach(() => { cleanup(); forgetUnsent(); });
@@ -1521,6 +1521,29 @@ describe("the composer entry", () => {
       await act(() => settle());
       expect((sends[0]!.message as { images: { data: Uint8Array }[]; files: unknown[] }).images.map((i) => [...i.data])).toEqual([[8]]);
       expect((sends[0]!.message as { files: unknown[] }).files).toHaveLength(1);
+    });
+
+    test("a picture too large to go as one goes to a coding session as a file, said in a line", async () => {
+      expect(MAX_PICTURE_BYTES).toBe(6_094_848); // the protocol's STAGE_IMAGE_MAX_BYTES
+      const { sends } = await mount(coding());
+      const big = png("scan.png");
+      Object.defineProperty(big, "size", { value: MAX_PICTURE_BYTES + 1 });
+      await paste(big);
+      expect(screen.getByRole("alert").textContent).toBe("scan.png is too large to go as a picture, so it goes as a file.");
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "read this" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      expect(sends.map((s) => s.message)).toEqual([{ text: "read this", files: [{ name: "scan.png", data: new Uint8Array([137, 80, 78, 71]) }] }]);
+    });
+
+    test("elsewhere a picture too large to go as one is refused in a line", async () => {
+      await mount();
+      const big = png("scan.png");
+      Object.defineProperty(big, "size", { value: MAX_PICTURE_BYTES + 1 });
+      fireEvent.paste(screen.getByRole("textbox"), { clipboardData: { files: [big], types: ["Files"], getData: () => "" } });
+      await act(() => settle());
+      expect(screen.getByRole("alert").textContent).toBe("A picture over 5.8 MB wasn't attached.");
+      expect(document.querySelector(".cl-composer__attachment")).toBeNull();
     });
 
     test("a ninth file, one over 20 MB, an empty one and a folder are each refused in a line", async () => {

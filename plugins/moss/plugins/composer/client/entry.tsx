@@ -193,8 +193,9 @@ function optionsOf(catalog: unknown): { id: string; name: string; current?: stri
 /** A message carries at most this many pictures (the desktop app's own check): a coding session's, and any other. */
 export const SESSION_PICTURES = 8;
 export const MAX_PICTURES = SESSION_PICTURES;
-/** One picture is at most this many bytes (the desktop app's `sendImages` bound). */
-export const MAX_PICTURE_BYTES = 7_500_000;
+/** One picture is at most this many bytes: what the engine takes in one request (the protocol's `STAGE_IMAGE_MAX_BYTES`, and the desktop
+ *  app's `sendImages` bound). A larger one goes to a coding session as a file. */
+export const MAX_PICTURE_BYTES = 6_094_848;
 
 /** A message to a coding session carries at most this many files beside its pictures, each at most this big (the protocol's
  *  `PUT_FILES_MAX` and `PUT_FILE_MAX_BYTES`). */
@@ -424,8 +425,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     let fileRoom = MAX_FILES - (held.current.length - pictures) - held.current.filter((f) => f.words !== undefined).length;
     const keep: HeldFile[] = [];
     for (const item of items) {
-      const mediaType = pictureMediaType(item.name, item.mediaType);
+      let mediaType = pictureMediaType(item.name, item.mediaType);
       if (mediaType === undefined && !takesFiles) { say(S.attachPicturesOnly); continue; }
+      if (mediaType !== undefined && takesFiles && item.size !== undefined && item.size > MAX_PICTURE_BYTES && item.size <= MAX_FILE_BYTES) {
+        mediaType = undefined;
+        say(S.attachPictureAsFile(item.name));
+      }
       if (mediaType === undefined) {
         if (item.size === 0) { say(S.attachUnread(item.name)); continue; }
         if (item.size !== undefined && item.size > MAX_FILE_BYTES) { say(S.attachFileTooBig); continue; }
@@ -454,7 +459,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     for (const f of files) handedOver.current.set(`${f.name}:${f.size}`, now + 2_000);
     take(files.map((f) => {
       let previewUrl: string | undefined;
-      if (pictureMediaType(f.name, f.type) !== undefined) try { previewUrl = URL.createObjectURL(f); } catch { previewUrl = undefined; }
+      if (pictureMediaType(f.name, f.type) !== undefined && f.size <= MAX_PICTURE_BYTES) try { previewUrl = URL.createObjectURL(f); } catch { previewUrl = undefined; }
       return { name: f.name, mediaType: f.type, size: f.size, ...(previewUrl !== undefined ? { previewUrl } : {}), bytes: f.arrayBuffer().then((b) => new Uint8Array(b)), lies: stands.file(f) };
     }));
   }, [stands, take]);

@@ -829,6 +829,7 @@
     "moss.bots.pages.repliesFailed": "Couldn’t load earlier replies. Try again",
     "moss.bots.pages.earlierReplies": "Show earlier replies",
     "moss.bots.pages.replies": "Replies",
+    "moss.bots.attach.asFile": "“{name}” is too large to go as a picture, so it goes as a file.",
     "moss.bots.pages.attachmentFailed": "MOSS couldn’t attach that. Try again.",
     "moss.bots.pages.newRoutine": "New routine",
     "moss.bots.pages.whenRuns": "When it runs",
