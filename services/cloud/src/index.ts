@@ -151,18 +151,21 @@ async function answer(request: Request, env: Env, ctx: ExecutionContext, c: Conf
   const nothingUsed = async (trouble?: Omit<Trouble, "at">): Promise<void> => {
     await Promise.all([own.settle(id, null), all.release(id, trouble === undefined ? undefined : { at: Date.now(), ...trouble })]);
   };
+  // What its input is taken for where the upstream never says what it read: no longer than a request may be, since this one was let through.
+  let believed = Math.min(c.maxInput, p.usual);
   if (p.toCount !== undefined) {
     const long = await longerThan(c, p);
-    if (long !== undefined) {
+    if ("refused" in long) {
       await nothingUsed();
       return refusal(400, long.refused, long.message);
     }
+    believed = long.tokens;
   }
   let begunAt = Date.now();
   const settle = async (heard: Heard): Promise<void> => {
     // Told by the upstream; else reckoned from what went through, at the prices set, never nothing. Everybody's amount takes the input as read anew.
     const output = heard.output ?? Math.min(p.output, reckoned(heard.bytes, Date.now() - begunAt));
-    const usage: Usage = { ...(heard.input ?? anew(p.usual)), output };
+    const usage: Usage = { ...(heard.input ?? anew(believed)), output };
     const inputCost = inputCostOf(usage, c.prices), outputCost = outputCostOf(usage, c.prices);
     const spent: Spent = { measured: heard.input !== undefined, inputTokens: lengthOf(usage), inputCost, outputCost };
     const first = await own.settle(id, spent);
@@ -208,7 +211,7 @@ async function answer(request: Request, env: Env, ctx: ExecutionContext, c: Conf
 
 /** Whether a request near the most it may be is over it, by the upstream's own count, which costs nothing. Where it doesn't say, a careful reckoning stands: over
  *  that line a request costs five times as much, and MOSS can always make a conversation shorter. */
-async function longerThan(c: Config, p: Prepared): Promise<ReturnType<typeof tooLong> | undefined> {
+async function longerThan(c: Config, p: Prepared): Promise<ReturnType<typeof tooLong> | { tokens: number }> {
   let counted: number | undefined;
   try {
     const res = await fetch(`${c.upstream.url}/v1/messages/count_tokens`, {
@@ -220,7 +223,7 @@ async function longerThan(c: Config, p: Prepared): Promise<ReturnType<typeof too
     if (typeof said === "number" && Number.isSafeInteger(said) && said > 0) counted = said;
   } catch { /* not told */ }
   const tokens = counted ?? Math.ceil(p.usual * 1.1);
-  return tokens > c.maxInput ? tooLong(c.maxInput, tokens) : undefined;
+  return tokens > c.maxInput ? tooLong(c.maxInput, tokens) : { tokens };
 }
 
 /** The upstream's own amount for this service: its credit, or the limit set for it there. By how its message begins, since one may quote a request. */
