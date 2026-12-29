@@ -8,6 +8,7 @@ import { fileSign } from "./fileSign";
 import { bridge } from "./bridge";
 import { dragOf } from "./drags";
 import { editing } from "./editor/Deck";
+import { L } from "../../../../plugins/moss/plugins/panel/client/library/strings";
 import { FileView } from "./SideStrip";
 import type { Attachment, ShownFile } from "../shared/view";
 
@@ -111,6 +112,7 @@ export function FileTabs({ tabs }: { tabs: Tabs }) {
 /** The file in front, as large as the page. */
 export function FilePage({ open, corner, strip }: { open: OpenFile; /** The bell and the strip's button. */ corner?: ReactNode; /** The cards of other bots that wait. */ strip?: ReactNode }) {
   const [failed, setFailed] = useState<string>();
+  const [paged, setPaged] = useState(false), [source, setSource] = useState(false);
   const file = shownFile(open), { bot, seq, n } = file;
   const act = bridge().openShown !== undefined ? (action: "open" | "reveal") => bridge().openShown!(file, action)
     : seq !== undefined && n !== undefined && bridge().openReplyFile !== undefined ? (action: "open" | "reveal") => bridge().openReplyFile!(bot, seq, n, action) : undefined;
@@ -119,8 +121,9 @@ export function FilePage({ open, corner, strip }: { open: OpenFile; /** The bell
     <main className="file-page" aria-label={open.name}>
       {corner !== undefined ? <div className="conversation__actions">{corner}</div> : null}
       {strip}
-      {!editing(open) && <FileView key={open.key} bare bot={open.bot} file={open.file} />}
+      {!editing(open) && <FileView key={open.key} bare bot={open.bot} file={open.file} source={source} onPage={setPaged} />}
       {editing(open) || act === undefined ? null : <div className="file-page__does">
+        {paged ? <button type="button" className="round-button" aria-label={L.source} title={L.source} aria-pressed={source} onClick={() => setSource((on) => !on)}><MossIcon name="code" size={20} /></button> : null}
         <button type="button" className="round-button" aria-label={windowText("moss.bots.openInItsOwnApp")} title={windowText("moss.bots.openInItsOwnApp")} onClick={() => press("open")}><MossIcon name="open" size={20} /></button>
         <button type="button" className="round-button" aria-label={windowText("moss.bots.showInFolder")} title={windowText("moss.bots.showInFolder")} onClick={() => press("reveal")}><MossIcon name="folder" size={20} /></button>
         {failed !== undefined ? <p role="alert">{failed}</p> : null}

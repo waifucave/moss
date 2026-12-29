@@ -3,7 +3,7 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { canShow, DragsOut, fileNameOf, FilePreviews, lookAt, type FileName } from "../src/main/shown-files";
+import { canShow, DragsOut, fileNameOf, FilePreviews, lookAt, SHOWN_TEXT, type FileName } from "../src/main/shown-files";
 import { MADE_PAGE_CSP, MADE_PAGE_MAX } from "../../desktop/src/main/ui/app-page";
 
 const dir = mkdtempSync(join(tmpdir(), "moss-shown-"));
@@ -60,14 +60,16 @@ test("a file's page shows a text as it is, of a document what the system draws o
 test("a tab serves a whole page with Code's file policy and size limit until it closes", async () => {
   const views = new FilePreviews(), path = join(dir, "Weekend.html"), html = "<h1>Saturday</h1>";
   writeFileSync(path, html);
-  const { page } = await views.show(path, async () => undefined);
+  const { page, text } = await views.show(path, async () => undefined);
+  expect(text).toBe(html);
   const response = views.pages.serve(page!);
   expect(await response.text()).toBe(html);
   expect(response.headers.get("content-security-policy")).toBe(MADE_PAGE_CSP + "; frame-ancestors moss-app:");
   views.drop(page!);
   expect(views.pages.has(page!)).toBe(false);
-  writeFileSync(path, Buffer.alloc(MADE_PAGE_MAX + 1));
-  expect(await views.show(path, async () => undefined)).toEqual({});
+  // One too large to be shown as a page is there as its source, as far as a text's page goes.
+  writeFileSync(path, Buffer.alloc(MADE_PAGE_MAX + 1, "a"));
+  expect(await views.show(path, async () => undefined)).toEqual({ text: "a".repeat(SHOWN_TEXT) });
 });
 
 test("a film, a sound and an original GIF are served by range for the life of the tab", async () => {
