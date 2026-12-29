@@ -135,11 +135,11 @@ describe("deleting a conversation takes what the agent runtime keeps of it", () 
     }
   });
 
-  test("one copied from another whose record can't be read now: the saved session both name stays", async () => {
+  test("one copied from another whose record can't be read now: the saved sessions both name stay", async () => {
     const w = world();
     w.open("agent_one");
     await w.host.stop("agent_one", "stopped");
-    w.ran("agent_one", uuid(1));
+    w.ran("agent_one", uuid(1), uuid(2));
     const again = new DurableSessionHost({ home: w.home, clock: w.clock, approvals: new FakeApprovalBroker({ clock: w.clock }), warn: () => {}, computer: "Studio" });
     cleanups.push(() => again.close());
     again.duplicate("agent_one", "agent_copy", "One (copy)");
@@ -147,7 +147,7 @@ describe("deleting a conversation takes what the agent runtime keeps of it", () 
     renameSync(log, `${log}-aside`);
     symlinkSync(log, log);
     await deleteSession({ ...w.deps, host: again }, "agent_copy");
-    expect(left(w.home)).toEqual([uuid(1)]);
+    expect(left(w.home)).toEqual([uuid(1), uuid(2)]);
     rmSync(log);
     renameSync(`${log}-aside`, log);
   });

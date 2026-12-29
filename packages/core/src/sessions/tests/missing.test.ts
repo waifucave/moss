@@ -4,7 +4,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { Caller } from "@waifucave/moss-protocol";
+import type { Caller, SessionView } from "@waifucave/moss-protocol";
 import { pairedPhone } from "../../agents/tests/phone";
 import { boot as bootSide, removeTemps, tempDir } from "../../bots/tests/fixtures";
 import { ContractError } from "../../contracts/common";
@@ -19,7 +19,7 @@ import { chatsRootOf, receivedRootOf } from "../../bots/staged-files";
 import { DurableSessionHost, sessionsDisk } from "../durable-host";
 import { sessionFolder, sessionLogPath, sessionMetaPath } from "../ids";
 import { SessionLists } from "../kept-there";
-import { SessionWatches } from "../session-watches";
+import { SessionWatches, type IdleNotice } from "../session-watches";
 
 const undo: (() => void)[] = [];
 afterEach(() => { for (const u of undo.splice(0).reverse()) u(); removeTemps(); });
@@ -166,23 +166,23 @@ describe("the list another environment is told", () => {
   });
 });
 
-describe("a watched session that can't be read", () => {
-  test("isn't told as gone; what it came to is told once it can be read", async () => {
-    let unread = true;
-    const said: string[] = [], watched: Record<string, readonly string[]> = { me: ["other"] };
-    const views: Record<string, object> = { me: { id: "me", status: "idle", updatedAt: 1 } };
+describe("a session that was written to and can't be read", () => {
+  test("isn't told as gone to the one that waits for its end; it is once it is known to be", async () => {
+    let unread = true, watched: readonly string[] = ["other"], notices: readonly IdleNotice[] = [{ session: "other", at: 1, depth: 1 }];
+    const said: string[] = [], me = { id: "me", status: "idle", updatedAt: 1 } as SessionView;
     const watches = new SessionWatches({ host: {
-      list: () => Object.values(views) as never, get: (id) => views[id] as never, watch: () => () => {}, keptHere: () => true, unsure: (id) => unread && views[id] === undefined,
-      watchedSessions: (id) => watched[id] ?? [], setWatchedSessions: (id, s) => { watched[id] = [...s]; },
+      list: () => [me], get: (id) => (id === "me" ? me : undefined), watch: () => () => {}, keptHere: () => true, unsure: () => unread,
+      watchedSessions: (id) => (id === "me" ? watched : []), idleNotices: (id) => (id === "me" ? notices : []), setWatchedSessions: (_id, s, n) => { watched = s; notices = n ?? notices.filter((x) => s.includes(x.session)); },
       deliver: async (_id, input: DeliveredInput) => void said.push((input as { text: string }).text),
     } });
     watches.start();
     await Bun.sleep(5);
-    expect([said, watched.me]).toEqual([[], ["other"]]);
+    expect([said, watched]).toEqual([[], ["other"]]);
     unread = false;
     watches.start();
     await Bun.sleep(5);
-    expect(watched.me).toEqual(["other"]);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("isn't there any more");
     watches.close();
   });
 });
