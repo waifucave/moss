@@ -659,3 +659,13 @@ describe("WS-27 wording: deny/ask rules on a rename, and rules that still apply 
     expect(removed).toMatchObject({ ok: true, removed: true, nameStillInUse: true, rulesNotFollowed: [`${sdk}: mcp__cf__drop`] });
   });
 });
+
+describe("what moss mcp must not take or print", () => {
+  test("a flag it doesn't have is never a server's name, and never leaves another scope to be used", () => {
+    expect(parseMcpAddArgs(["--scop", "user", "notes", "npx"])).toMatchObject({ kind: "usageError", message: expect.stringContaining("unknown option --scop") });
+    expect(parseMcpAddJsonArgs(["--scop", "user", "notes", "{}"]).kind).toBe("usageError");
+    expect(parseMcpAddJsonArgs(["notes", "{}", "--scop", "user"]).kind).toBe("usageError");
+    expect(parseMcpRemoveArgs(["notes", "--scop", "user"]).kind).toBe("usageError");
+    expect(parseMcpAddArgs(["notes", "npx", "-y", "some-server"])).toMatchObject({ kind: "ok", parsed: { name: "notes", trailingArgs: ["-y", "some-server"] } });
+  });
+});

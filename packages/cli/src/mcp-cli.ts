@@ -185,6 +185,8 @@ export function parseMcpAddArgs(args: string[]): McpAddParseResult {
   const commandOrUrl = positionals[1];
   if (!name) return { kind: "usageError", message: `Error: Server name is required.\n${ADD_USAGE}` };
   if (!commandOrUrl) return { kind: "usageError", message: `Error: Command is required when server name is provided.\n${ADD_USAGE}` };
+  // A server's name never starts with a hyphen: this is a flag this command doesn't have, and the words after it would become the server.
+  if (name.startsWith("-")) return { kind: "usageError", message: `Error: unknown option ${name}\n${ADD_USAGE}` };
   const trailingArgs = positionals.slice(2);
   return { kind: "ok", parsed: { name, commandOrUrl, trailingArgs, scopeRaw, transportRaw, envArgs, headerArgs, ...(versionNegotiationRaw === undefined ? {} : { versionNegotiationRaw }) } };
 }
@@ -208,7 +210,7 @@ export function parseMcpAddJsonArgs(args: string[]): McpAddJsonParseResult {
   }
   const name = positionals[0];
   const json = positionals[1];
-  if (!name || json === undefined) return { kind: "usageError", message: ADD_JSON_USAGE };
+  if (!name || json === undefined || name.startsWith("-") || positionals.length > 2) return { kind: "usageError", message: ADD_JSON_USAGE };
   return { kind: "ok", parsed: { name, json, scopeRaw } };
 }
 
@@ -228,7 +230,8 @@ export function parseMcpRemoveArgs(args: string[]): McpRemoveParseResult {
     positionals.push(tok);
   }
   const name = positionals[0];
-  if (!name) return { kind: "usageError", message: "usage: moss mcp remove <name> [-s local|user|project]" };
+  // `remove x --scop user` must not take x out of the default scope.
+  if (!name || name.startsWith("-") || positionals.length > 1) return { kind: "usageError", message: "usage: moss mcp remove <name> [-s local|user|project]" };
   return { kind: "ok", parsed: { name, scopeRaw } };
 }
 
