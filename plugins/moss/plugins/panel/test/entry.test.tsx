@@ -1,5 +1,7 @@
 // The column beside the conversation, on the runtime: a coding session's (`panel` keyed `session`).
 import { computerView, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
+import ja from "../locales/ja.json";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { useState, type ReactNode } from "react";
@@ -480,6 +482,48 @@ describe("the session column", () => {
     await act(() => settle());
     for (const [name, why] of [["Stop Dev server", "Studio isn't connected."], ["Stop all tasks", "Studio isn't connected."], ["Clear finished", "They can't be cleared now."]] as const) {
       fireEvent.click(screen.getByRole("button", { name }));
+      await act(() => settle());
+      expect(screen.getByRole("alert").textContent).toBe(why);
+    }
+  });
+
+  afterEach(() => setWindowStrings(EMPTY_STRINGS));
+
+  test("a second press on Stop while the first is on its way leaves no line once the task has stopped", async () => {
+    const list = LIST();
+    let asked = 0;
+    const { say } = mount(() => <SessionTasks props={{ session: "code-1" }} />, SESSIONS, { "session.tasks": () => ({ tasks: [...list], running: 2, finished: 1 }), "session.stopTask": () => {
+      if (asked++ > 0) throw new Error("That task has ended, or can't be stopped on its own.");
+      list[1] = { ...list[1]!, state: "failed", canStop: false };
+      return { stopped: 1 };
+    } });
+    await act(() => settle());
+    const stop = screen.getByRole("button", { name: "Stop Dev server" });
+    fireEvent.click(stop);
+    fireEvent.click(stop);
+    await say({ ...CODE, waiting: { tasks: 0, children: 1 } });
+    expect([asked, screen.queryByRole("alert")]).toEqual([2, null]);
+  });
+
+  test("in a Japanese window each refusal is said in Japanese, not in the engine's English", async () => {
+    setWindowStrings({ lang: "ja", strings: ja.strings });
+    const no = () => { throw new Error("Studio can't be reached."); };
+    mount(() => <SessionTasks props={{ session: "code-1" }} />, SESSIONS, { "session.tasks": () => ({ tasks: LIST(), running: 2, finished: 1 }), "session.stopTask": no, "session.clearTasks": no });
+    await act(() => settle());
+    for (const [name, why] of [["全タスクを停止", "停止できませんでした。"], ["完了した項目を消去", "完了した項目を消去できませんでした。"]] as const) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      await act(() => settle());
+      expect(screen.getByRole("alert").textContent).toBe(why);
+    }
+    cleanup();
+    mount(() => <SessionColumn props={{ session: "code-1", sessionKind: "coding" }} />, [{ ...SESSIONS[0]!, pins: 1 }], {
+      "session.connectors": () => ({ total: 1, needSignIn: 0, items: [{ plugin: "acme/Issues", name: "Issues", needSignIn: false }] }),
+      "session.pins": () => ({ pins: [{ seq: 4, at: 1, text: "Oak, from the north." }] }),
+      "session.setPlugin": no, "session.keepAwake": no, "session.pin": no,
+    });
+    await act(() => settle());
+    for (const [role, name, why] of [["switch", "スリープを防ぐ", "スリープの設定を変更できませんでした。"], ["switch", /Issues/, "コネクタを切り替えられませんでした。"], ["button", /Oak, from the north/, "ピン留めを解除できませんでした。"]] as const) {
+      fireEvent.click(screen.getAllByRole(role, { name }).at(-1)!);
       await act(() => settle());
       expect(screen.getByRole("alert").textContent).toBe(why);
     }
