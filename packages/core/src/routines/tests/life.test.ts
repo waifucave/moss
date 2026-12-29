@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { MOSS_ERR, RoutineNotificationEvent, SESSIONS_METHODS as M, type Caller } from "@waifucave/moss-protocol";
 import { projectRecords } from "../../sessions/wire";
+import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakePluginHost } from "../../contracts/fakes/plugin-host";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
@@ -23,7 +24,8 @@ const theUser: Caller = { kind: "user", client: "app" };
 async function side(opts: { clock?: FakeClock; levelOf?: (c: string) => "ask-risky" | "ask" | "automatic" | undefined } = {}) {
   const clock = opts.clock ?? new FakeClock({ start: Date.parse("2026-11-06T07:59:00Z") });
   const secrets = new MemorySecretStore();
-  const b = await boot({
+  const approvals = new FakeApprovalBroker({ clock, levels: () => "automatic" });
+  const b = await boot({ approvals,
     home: tempDir(), plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs, clock,
     routines: { secrets, userTimeZone: () => "Europe/London", watchFiles: false },
     ...(opts.levelOf === undefined ? {} : { levelOf: opts.levelOf }),
@@ -31,10 +33,29 @@ async function side(opts: { clock?: FakeClock; levelOf?: (c: string) => "ask-ris
   const as = (session: string) => (tool: "CreateRoutine" | "EditRoutine" | "ListRoutines" | "DeleteRoutine", input: Record<string, unknown> = {}) => b.side.tools(session).find((t) => t.name === tool)!.run(input) as Promise<{ text: string; isError: boolean }>;
   /** A routine as the bot makes one in its conversation; its id. */
   const make = async (input: Record<string, unknown>, call = as("b_alpha")) => { const r = await call("CreateRoutine", { instructions: "Look.", thread: "new", ...input }); expect([r.text, r.isError]).toEqual([r.text, false]); return /r_[a-z0-9]+/.exec(r.text)![0]; };
-  return { b, clock, secrets, as, call: as("b_alpha"), make };
+  const answer = async (optionId: "deny" | "approve") => {
+    await flush();
+    const [card] = approvals.cards();
+    expect(card).toMatchObject({ kind: "change", bot: "alpha" });
+    await approvals.answer(card!.id, { optionId, hash: card!.hash, proof: { via: "sealed-frame", frame: approvals.frameChannel(card!.id)!, input: "click", at: 1 } }, { role: "app" });
+  };
+  return { b, clock, secrets, as, approvals, answer, call: as("b_alpha"), make };
 }
 
 describe("the routine tools and the engine on the bot side", () => {
+  test("DeleteRoutine keeps the routine until the person agrees, even at automatic", async () => {
+    const { b, call, make, answer, approvals } = await side();
+    const id = await make({ name: "Morning", schedule: "0 8 * * *" });
+    const removing = call("DeleteRoutine", { id });
+    await flush();
+    expect(b.side.routines!.list("alpha")).toHaveLength(1);
+    expect(approvals.cards()).toHaveLength(1);
+    expect(JSON.stringify(approvals.cards()[0]!.fields)).toContain("Morning");
+    await answer("deny");
+    expect((await removing).isError).toBe(true);
+    expect(b.side.routines!.list("alpha")).toHaveLength(1);
+    await b.shutdown();
+  });
   test("a routine the bot writes runs on its schedule in a side thread, and its report reaches the bot as a notification it writes up", async () => {
     const { b, clock, call } = await side();
     const r = await call("CreateRoutine", { name: "Morning brief", instructions: "Summarize the overnight issues.", schedule: "0 8 * * *", thread: "new" });
@@ -90,7 +111,7 @@ describe("the routine tools and the engine on the bot side", () => {
   });
 
   test("a bot lists, reads, changes, pauses and deletes its routines, with when each runs next and how the last run ended", async () => {
-    const { b, clock, call, make } = await side();
+    const { b, clock, call, make, answer } = await side();
     expect((await call("ListRoutines")).text).toBe("You have no routine.");
     const id = await make({ name: "Brief", instructions: "Look at the issues.", schedule: "0 8 * * *", thread: "fork" }), first = timeWords(Date.parse("2026-11-06T08:00:00Z")), second = timeWords(Date.parse("2026-11-07T08:00:00Z"));
     expect((await call("ListRoutines")).text).toBe(`- ${id} · "Brief" · 0 8 * * * · active · thread fork · next ${first}`);
@@ -108,13 +129,15 @@ describe("the routine tools and the engine on the bot side", () => {
     expect((await call("EditRoutine", { id, paused: false })).text).toContain(" · active · ");
     expect(await call("EditRoutine", { id })).toEqual({ text: "Name what changes: name, instructions, schedule, trigger, thread or paused.", isError: true });
     expect((await call("ListRoutines", { id: "r_none" })).isError).toBe(true);
-    expect((await call("DeleteRoutine", { id })).text).toBe(`Deleted the routine ${id} ("Morning").`);
+    const removing = call("DeleteRoutine", { id });
+    await answer("approve");
+    expect((await removing).text).toBe(`Deleted the routine ${id} ("Morning").`);
     expect((await call("ListRoutines")).text).toStartWith("You have no routine.");
     await b.shutdown();
   });
 
   test("a bot changes, pauses and deletes a routine the person asked for in a turn of its own", async () => {
-    const { b, clock, as, call, make } = await side();
+    const { b, clock, as, call, make, answer } = await side();
     await b.host.sendUser("b_alpha", { text: "Look at the weather each evening, and at the mail at eight.", device: "d_1", sentAt: clock.now(), clientMessageId: "m_1" });
     await flush();
     const asked = await make({ name: "Weather", schedule: "0 20 * * *" }), other = await make({ name: "Mail", schedule: "0 8 * * *" });
@@ -127,7 +150,9 @@ describe("the routine tools and the engine on the bot side", () => {
     expect((await inside("EditRoutine", { id: other, instructions: "Look at the mail in the folder Work, by the search is:unread." })).isError).toBe(false);
     expect((await inside("EditRoutine", { id: asked, schedule: "0 21 * * *" })).text).toContain("0 21 * * *");
     expect((await inside("EditRoutine", { id: asked, paused: true })).text).toContain(" · paused");
-    expect((await call("DeleteRoutine", { id: asked })).isError).toBe(false);
+    const removing = call("DeleteRoutine", { id: asked });
+    await answer("approve");
+    expect((await removing).isError).toBe(false);
     expect(b.side.routines!.list("alpha").map((r) => r.name)).toEqual(["Mail"]);
     // Nothing of it stands in the conversation: the Routines page shows how it is.
     expect(b.host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "note")).toEqual([]);

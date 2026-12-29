@@ -135,7 +135,10 @@ fun Card.fieldLabel(name: String): String = say?.labels?.get(name) ?: CARD_FIELD
 private fun Card.words(name: String): String? = (fields[name] as? SealedValue.Text)?.text
 
 /** The words at the top: the engine's short question, else its sentence, else the card's title. */
-fun Card.heading(): String = say?.title ?: say?.ask ?: words("title") ?: phoneText("Needs your answer")
+fun Card.heading(): String {
+    val question = say?.title ?: say?.ask ?: words("title") ?: phoneText("Needs your answer")
+    return if (kind == "change" && (question == "Delete a routine?" || question == "Delete a note?")) phoneText(question) else question
+}
 
 /** The lines right under the heading, in ordinary words: a title that says more than the sentence, and what the card asks (a
  *  long one is a field of its own, so the buttons stay on screen). */

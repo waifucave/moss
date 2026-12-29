@@ -1342,6 +1342,9 @@ function knownEffect(
 ): Known | Promise<Known> {
   if (hostTools.has(tool)) {
     if (tool === "SendMessage") return messageKnown(ctx, input, opts);
+    // At Ask the tool opens its own change card after looking up the routine. Keep the usual
+    // read-only refusal and the contained decision at higher levels.
+    if (tool === "DeleteRoutine" && (ctx.level ?? opts.levelOf?.(ctx.computer)) === "ask") return { effect: "read" };
     const rule = CORE_TOOL_RULES.get(tool);
     return rule === "read" ? { effect: "read" } : rule === "contained" ? { contained: true } : {};
   }

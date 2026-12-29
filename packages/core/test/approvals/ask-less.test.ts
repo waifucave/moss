@@ -580,6 +580,15 @@ describe("a bot's calls: what MOSS knows beyond a tool's name", () => {
     return requests[0]!;
   };
 
+  test("DeleteRoutine asks on its own change card at Ask and keeps the read-only decision", async () => {
+    for (const level of ["ask", "read-only"] as const) {
+      const session = { ...ctx, level };
+      requests.length = 0;
+      await check(session, () => "user")("DeleteRoutine", { id: "r_morning" }, { signal: new AbortController().signal, toolUseID: "t", requestId: "r" });
+      expect(requests[0]?.effect).toBe(level === "ask" ? "read" : "other");
+    }
+  });
+
   test("the core tools: listing is a read; stopping a task and starting an agent are contained", async () => {
     expect(await call("ListAgents", {})).toMatchObject({ effect: "read" });
     // What an agent offers (its model list) starts nothing: a read, no card.

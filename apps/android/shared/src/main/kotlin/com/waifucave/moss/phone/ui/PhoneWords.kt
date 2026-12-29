@@ -99,7 +99,7 @@ internal fun modelWords(said: String): String {
 /** Only the app's own controls are translated, and only for the corresponding kind of answer. */
 internal val CardOption.phoneLabel: String
     get() = when (kind) {
-        CardOption.Kind.approve -> if (label in listOf("Allow", "Allow once", "Always", "Always allow", "Approve", "Confirm", "Continue", "Yes", "Unlock")) phoneText(label) else label
-        CardOption.Kind.deny -> if (label in listOf("Deny", "Refuse", "No", "Not now", "Cancel", "Don’t unlock", "Reject")) phoneText(label) else label
+        CardOption.Kind.approve -> if (label in listOf("Allow", "Allow once", "Always", "Always allow", "Approve", "Confirm", "Continue", "Yes", "Unlock", "Delete")) phoneText(label) else label
+        CardOption.Kind.deny -> if (label in listOf("Deny", "Refuse", "No", "Not now", "Cancel", "Don’t unlock", "Reject", "Keep")) phoneText(label) else label
         CardOption.Kind.other -> label
     }

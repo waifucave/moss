@@ -43,6 +43,7 @@ import { turnMayStart, type UpdateGateLike } from "./update-gate";
 import { RoutineEngine, type RoutineEngineOptions } from "../routines/engine";
 import type { Offline } from "../local-model/offline";
 import { routineMethods } from "../routines/rpc";
+import { confirmRoutineRemoval } from "../settings-list/bot-tools";
 import { routineToolDefs, type RoutineToolDeps } from "../routines/tool";
 import { forkToolDef } from "./fork-tool";
 import { WebhookIngress, type WebhookIngressOptions } from "../routines/webhooks";
@@ -649,7 +650,14 @@ export function createBotSide(o: BotSideOptions): BotSide {
     tools: (sessionId) => {
       const defs = botToolDefs({ host, bots, limiter, ...(o.environments === undefined ? {} : { environments: o.environments }), ...(hooks === undefined ? {} : { agents: hooks.agents }), ...(o.notices === undefined ? {} : { notices: o.notices }) }, sessionId);
       const bot = host.callerOf(sessionId).bot;
-      if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(...routineToolDefs(routineTool, { bot, level: () => bots.runLevel(sessionId), unasked: () => unaskedTurn(host, sessionId, sentOffNow(sessionId)) }));
+      if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(...routineToolDefs(routineTool, {
+        bot, level: () => bots.runLevel(sessionId), unasked: () => unaskedTurn(host, sessionId, sentOffNow(sessionId)),
+        confirmRemoval: (routine, signal) => confirmRoutineRemoval({
+          bot, session: sessionId, origin: () => host.turnOrigin(sessionId) ?? "bot", started: () => host.turnInput(sessionId),
+          granted: () => host.get(sessionId)?.bot === bot,
+          request: async (req, signal) => (await o.approvals?.request?.(req, signal ? { signal } : {}))?.allowed === true,
+        }, bot, routine, signal),
+      }));
       // A copy of the conversation has it too, as it has all of its tools; a run that knows nothing of the conversation has no use for one.
       if (bot !== undefined && (host.get(sessionId)?.kind === "bot" || bots.isCopy(sessionId))) defs.push(forkToolDef(bots, sessionId));
       // The plugin workshop's tools: a bot's own sessions (its conversation and side threads), never an agent's.

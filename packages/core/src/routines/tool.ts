@@ -36,6 +36,7 @@ export interface RoutineCaller {
   level?: () => Level | undefined;
   /** Whether nobody asked for the running turn (`bots/unasked.ts`). */
   unasked?: () => boolean;
+  confirmRemoval?: (routine: RoutineView, signal?: AbortSignal) => Promise<boolean>;
 }
 
 /** The most routines a bot has that it made by itself, and how close together their runs may be. */
@@ -96,11 +97,11 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
     ...(types.length === 0 ? {} : { trigger: { type: "object", description: `Instead of a schedule: something that happens. It costs nothing until it does.${offered.length === 0 ? "" : `\n${offeredWords(offered)}`}${hooks ? "\nA call of its own web address, which you get back: `{ \"type\": \"webhook\" }`." : ""}`, properties: { type: { type: "string", enum: types } }, required: ["type"], additionalProperties: true } }),
     thread: { type: "string", enum: [...ROUTINE_THREADS] },
   };
-  const def = (name: string, description: string, properties: Record<string, unknown>, required: string[], run: (i: Record<string, unknown>, words: (key: string) => string) => Promise<Said>): CoreToolDef => ({
+  const def = (name: string, description: string, properties: Record<string, unknown>, required: string[], run: (i: Record<string, unknown>, words: (key: string) => string, signal?: AbortSignal) => Promise<Said>): CoreToolDef => ({
     name, description, inputSchema: { type: "object", properties, ...(required.length === 0 ? {} : { required }), additionalProperties: false },
-    run: async (input) => {
+    run: async (input, extra?: { signal?: AbortSignal }) => {
       const i = (input ?? {}) as Record<string, unknown>;
-      try { return await run(i, (key) => (typeof i[key] === "string" ? (i[key] as string).trim() : "")); }
+      try { return await run(i, (key) => (typeof i[key] === "string" ? (i[key] as string).trim() : ""), extra?.signal); }
       catch (err) { return no(err instanceof Error ? err.message : String(err)); }
     },
   });
@@ -193,8 +194,10 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
       return yes([[lineOf(routine, deps), ...starts].join("\n"), `What each run is told:\n${instructions.trim()}`, runs.length === 0 ? (routines.running(id) ? "Its first run is going on now." : "It hasn't run yet.")
         : `Its runs, the latest first:\n${runLines(runs)}${next === undefined ? "" : "\n(older runs are not shown)"}`].join("\n\n"));
     }),
-    def("DeleteRoutine", "Takes one of your routines away for good, also one the person asked for. Do it as soon as nobody needs it any more.", { id: { type: "string", description: ROUTINE_ID } }, ["id"], async (_i, words) => {
+    def("DeleteRoutine", "Deletes one of your routines and its run history after the person confirms on a card.", { id: { type: "string", description: ROUTINE_ID } }, ["id"], async (_i, words, signal) => {
       const { routine } = routines.read(words("id"), caller.bot);
+      if (!await caller.confirmRemoval?.(routine, signal)) return no("The person did not approve deleting the routine.");
+      if (routines.read(routine.id, caller.bot).routine.name !== routine.name) return no("The routine changed while the card was open.");
       await routines.remove(routine.id);
       return yes(`Deleted the routine ${routine.id} (${quoted(routine.name, 200)}).`);
     }),

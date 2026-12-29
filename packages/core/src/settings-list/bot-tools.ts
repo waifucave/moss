@@ -151,6 +151,7 @@ export function wisher(d: Pick<SettingsTools, "origin" | "started" | "nameOf">):
 
 /** What our card's question reads as in a few words, where it is longer than that, and what its yes says, where that isn't its first word. */
 const SHORT: Readonly<Record<string, string>> = {
+  "Delete this routine and its run history?": "Delete a routine?",
   "Change the order of your bots?": "Change the order?", "Sign out of your account here?": "Sign out here?", "Change what your coding agent is told?": "Change its instructions?",
   "Take back a file or folder you gave this plugin?": "Take back its access?", "Remove this folder of a plugin you are developing?": "Remove a plugin's folder?", "Let this plugin fill this place?": "Let a plugin in?",
   "Renew this sign-in on this environment?": "Renew a sign-in?", "Show a code to pair a device?": "Pair a device?", "Change the relay your devices use?": "Change the relay?", "Change when bots have these tools?": "Change these tools?",
@@ -172,13 +173,19 @@ export function changeSaid(title: string, details: Record<string, string> = {}):
   return { words: { title: short, does, acts: ["detail"] }, yes };
 }
 
-export async function confirmChange(d: SettingsTools, title: string, details: Record<string, string>, signal?: AbortSignal) {
+type ChangeCaller = Pick<SettingsTools, "bot" | "session" | "origin" | "started" | "nameOf" | "granted" | "request">;
+
+export function confirmRoutineRemoval(d: ChangeCaller, bot: string, routine: { id: string; name: string }, signal?: AbortSignal) {
+  return confirmChange(d, "Delete this routine and its run history?", { Routine: routine.name, ID: routine.id, Bot: bot }, signal);
+}
+
+export async function confirmChange(d: ChangeCaller, title: string, details: Record<string, string>, signal?: AbortSignal) {
   const who = wisher(d);
   const { words, yes } = changeSaid(title, details);
   const card: ApprovalRequest = {
     kind: "change", change: "core-setting", origin: d.origin(), session: d.session, ...(d.bot === undefined ? {} : { bot: d.bot }), computers: [], effect: "other",
     fields: { title: { type: "text", text: title }, detail: { type: "rows", rows: Object.entries(details).map(([label, value]) => ({ label, value, name: true })) } },
-    words, options: verbs(yes),
+    words, options: verbs(yes, title === "Delete this routine and its run history?" || title === "Delete this note?" ? "Keep" : undefined),
   };
   const ok = await d.request(who === undefined ? card : wantedBy(card, who), signal);
   return ok && !signal?.aborted && d.granted();
@@ -259,6 +266,8 @@ async function runAction(d: SettingsTools, a: Action, p: Params, signal?: AbortS
   const reads = ACTION_ASKS[a] === "reads" || (a === "plugin.update" && p.id === undefined);
   // The person told it to: the plugin's record says who added it for them.
   if (who === undefined && a === "plugin.install" && d.bot !== undefined) return underWish({ by: `The bot ${d.nameOf?.("bot", d.bot) ?? d.bot}`, asked: true }, () => act(d, a, p, signal));
+  // These two ask in act after resolving the target, whoever started the turn.
+  if (a === "routine.remove" || (a === "coding.set" && p.text === null)) return act(d, a, p, signal);
   if (who === undefined || reads) return act(d, a, p, signal);
   if (await engineAsks(d, a, p)) return underWish(who, () => act(d, a, p, signal));
   // One card: a change that has one of ours in any turn (`act`) gets this one instead of it.
@@ -346,6 +355,8 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     if (a === "routine.remove") {
       const q = SESSIONS_METHODS.routineRemove.params.parse(p);
       const { routine } = routines.read(q.id, q.bot);
+      if (!await confirmRoutineRemoval(d, q.bot, routine, signal)) return NOT_ALLOWED;
+      if (routines.read(q.id, q.bot).routine.name !== routine.name) return unchanged("The routine changed while the card was open.");
       await routines.remove(q.id);
       return ok(`Removed the routine ${JSON.stringify(routine.name)}.`);
     }
@@ -357,6 +368,10 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     if (a === "coding.list") return show(await d.texts.list());
     const { text, ...of } = p as { project?: string; note?: string; text?: string | null };
     if (a === "coding.get") return show({ text: await d.texts.read(of) });
+    if (text === null) {
+      if (!of.note || !of.project) return unchanged("Name the project and note to remove.");
+      if (!await confirmChange(d, "Delete this note?", { Project: of.project, Note: of.note }, signal)) return NOT_ALLOWED;
+    }
     await d.texts.set(of, text as string | null);
     return ok(`Changed. ${actions[a]}`);
   }

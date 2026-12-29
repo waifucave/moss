@@ -156,6 +156,31 @@ function chat(over: Partial<SettingsTools> = {}, answer: (method: string) => unk
 }
 
 describe("what the chat could not do before", () => {
+  test("deleting a routine with its runs or a coding note asks once in every turn", async () => {
+    for (const origin of ["user", "routine"] as const) {
+      let allowed = false;
+      const removed: string[] = [], shown: unknown[] = [];
+      const { act } = chat({
+        origin: () => origin,
+        routines: () => ({ read: () => ({ routine: { id: "r_morning", name: "Morning", bot: "alpha" } }), remove: async () => { removed.push("routine"); } }) as never,
+        texts: { set: async () => { removed.push("note"); } } as never,
+        request: async r => { shown.push(r); return allowed; },
+      });
+      const both = async () => {
+        await act("routine.remove", { id: "r_morning", bot: "alpha" });
+        await act("coding.set", { project: "/work", note: "garden.md", text: null });
+      };
+      await both();
+      expect(removed).toEqual([]);
+      expect(shown).toHaveLength(2);
+      expect(JSON.stringify(shown[0])).toContain("Morning");
+      expect(JSON.stringify(shown[1])).toContain("garden.md");
+      allowed = true;
+      await both();
+      expect(shown).toHaveLength(4);
+      expect(removed).toEqual(["routine", "note"]);
+    }
+  });
   test("the menu bar's bot, its shortcut and the app icon are found, set and set back like any setting", async () => {
     const { call, changed } = chat();
     expect((await call("SettingsSearch", { query: "menu bar" })).text).toContain("window.menuBar");

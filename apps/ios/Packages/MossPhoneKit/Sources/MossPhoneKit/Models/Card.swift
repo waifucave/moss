@@ -183,7 +183,11 @@ public struct Card: Identifiable, Hashable, Sendable {
     func shown(_ name: String) -> SealedValue? { fields[name].map(CardReadable.input) }
 
     /// The words at the top: the engine's short question, else its sentence, else the card's title.
-    public var heading: String { say?.title ?? say?.ask ?? title }
+    public var heading: String {
+        let question = say?.title ?? say?.ask ?? title
+        if kind == "change", question == "Delete a routine?" || question == "Delete a note?" { return phoneText(question) }
+        return question
+    }
     public var title: String { text("title") ?? "Needs your answer" }
     public var what: String? { text("what") }
     private func text(_ name: String) -> String? { if case .text(let t)? = fields[name] { return t } else { return nil } }

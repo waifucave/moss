@@ -820,6 +820,8 @@
 "Delete message" = "Delete message";
 "Delete note" = "Delete note";
 "Delete routine" = "Delete routine";
+"Delete a routine?" = "Delete a routine?";
+"Delete a note?" = "Delete a note?";
 "Delete this routine?" = "Delete this routine?";
 "Delete {0}?" = "Delete {0}?";
 "Delete %@?" = "Delete %1$@?";

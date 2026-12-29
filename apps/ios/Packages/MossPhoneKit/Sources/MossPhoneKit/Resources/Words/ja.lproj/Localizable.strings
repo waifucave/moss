@@ -820,6 +820,8 @@
 "Delete message" = "メッセージを削除";
 "Delete note" = "メモを削除";
 "Delete routine" = "ルーチンを削除";
+"Delete a routine?" = "ルーチンと実行履歴を削除しますか？";
+"Delete a note?" = "メモを削除しますか？";
 "Delete this routine?" = "このルーチンを削除しますか？";
 "Delete {0}?" = "{0}を削除しますか？";
 "Delete %@?" = "%1$@を削除しますか？";

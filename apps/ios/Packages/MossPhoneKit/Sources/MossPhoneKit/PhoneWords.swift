@@ -92,9 +92,9 @@ extension CardOption {
     /// Limit translations to the app's own controls for this kind of answer.
     var phoneLabel: String {
         switch kind {
-        case .approve where ["Allow", "Allow once", "Always", "Always allow", "Approve", "Confirm", "Continue", "Yes", "Unlock"].contains(label):
+        case .approve where ["Allow", "Allow once", "Always", "Always allow", "Approve", "Confirm", "Continue", "Yes", "Unlock", "Delete"].contains(label):
             return phoneText(label)
-        case .deny where ["Deny", "Refuse", "No", "Not now", "Cancel", "Don’t unlock", "Reject"].contains(label):
+        case .deny where ["Deny", "Refuse", "No", "Not now", "Cancel", "Don’t unlock", "Reject", "Keep"].contains(label):
             return phoneText(label)
         default: return label
         }

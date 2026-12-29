@@ -199,7 +199,7 @@ describe("runs that didn't happen", () => {
     w.now.online = false;
     await w.passes(3 * HOUR);
     await call("EditRoutine", { id: id("Mail"), paused: true });
-    await call("DeleteRoutine", { id: id("Prices") });
+    await w.engine.remove(id("Prices"));
     await w.b.bots.records!.edit(w.id, { ownWork: false });
     w.now.online = true;
     await w.passes(2 * MIN);
