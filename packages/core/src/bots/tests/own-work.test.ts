@@ -563,6 +563,19 @@ describe("a bot's looks", () => {
     await w.b.shutdown();
   });
 
+  test("turning off a bot's initiative during a look prevents its next turn", async () => {
+    const w = await world();
+    const id = await w.begun();
+    const side = await w.look(id);
+    await w.b.bots.records!.edit(id, { ownWork: false });
+    await w.settle();
+    side.end({ text: "Prepare a list for tomorrow." });
+    await w.settle();
+    expect(w.inputs(id).map((i) => i.own)).toEqual(["begin"]);
+    expect((await w.looks(id)).looks[0]!.outcome).toBe("stopped");
+    await w.b.shutdown();
+  });
+
   test("the switch: off stops the looks, on again starts them", async () => {
     const w = await world();
     const id = await w.begun();

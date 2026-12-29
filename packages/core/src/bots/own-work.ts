@@ -239,6 +239,7 @@ export class OwnWork {
       this.#keepOwed(id);
       return "owed";
     }
+    if (!ownWorkOn(this.#record(id))) return "no";
     await this.#begin(id);
     return "began";
   }
@@ -389,7 +390,9 @@ export class OwnWork {
     this.#busy = id;
     const model = bots.modelOf(id);
     let may = false;
-    try { may = await this.#d.canReach(id) && !(await this.#planNearlyUsed(id, model)); } finally { if (!may) this.#busy = undefined; }
+    try {
+      may = await this.#d.canReach(id) && !(await this.#planNearlyUsed(id, model)) && ownWorkOn(this.#record(id));
+    } finally { if (!may) this.#busy = undefined; }
     if (!may) return;
     const it: KeptLook = { at: now, outcome: "running" };
     kept.looks.push(it);
@@ -440,6 +443,8 @@ export class OwnWork {
     const { host, clock } = this.#d;
     // (A plan its agents would spend, though its own model doesn't.)
     const full = [...new Set((await this.#plans()).filter((w) => w.usedPercent >= PLAN_NEARLY_USED).map((w) => w.source))];
+    // A look already in progress may finish after the person switched initiative off.
+    if (!ownWorkOn(this.#record(id))) { it.outcome = "stopped"; return; }
     let seq: number | undefined, took = false, from = host.length(main);
     const seen: SessionRecord[] = [];
     let ceiling: ReturnType<Clock["setTimeout"]> | undefined, late = false;
