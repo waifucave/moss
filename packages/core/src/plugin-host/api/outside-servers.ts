@@ -33,6 +33,7 @@ import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../../co
 import type { PluginDownloads } from "../../plugin-downloads";
 import { RestartTracker, type RestartRules } from "../../registry/restarts";
 import { pluginPath } from "../paths";
+import { programStart } from "../../agents/program-path";
 import { envValue, outsideOf, resolveOutsideProgramAsync, stagedCheckText, userEnv, type StagedPrograms } from "./outside";
 import { endChild, readInto, restartRulesOf, Ring, SERVER_RING_LINES, SERVER_STOP_GRACE_MS, spawnChild, type ServerChild } from "./outside-process";
 
@@ -139,6 +140,8 @@ interface Server {
   /** The program as the manifest names it, and the tree it was started from. */
   program: string;
   treeHash: string | undefined;
+  /** Where the program is, and what is started for it with its arguments (`programStart`). */
+  at: string;
   argv: string[];
   /** Where it runs when not in the user's home: a staged program's own folder. */
   cwd?: string;
@@ -264,6 +267,7 @@ export class PluginServers {
       const mode = statSync(resolved.at).mode;
       if ((mode & 0o100) === 0) chmodSync(resolved.at, (mode & 0o777) | 0o500);
     }
+    const start = await programStart(resolved.at, { ...userEnv(), ...env });
     // Its last port when it is free (a page's origin, and what the page keeps there, survives a stop), else a new one.
     const folder = join(pluginPath(join(this.#o.home, "plugin-data"), pluginId), ".moss-servers");
     const portFile = join(folder, `${name}.port`);
@@ -286,7 +290,7 @@ export class PluginServers {
     const s: Server = {
       pluginId, name, program, treeHash: r.treeHash,
       ...(resolved.cwd !== undefined ? { cwd: resolved.cwd } : {}),
-      argv: [resolved.at, ...argv.map((a) => fill(a, values))],
+      at: resolved.at, argv: [...start, ...argv.map((a) => fill(a, values))],
       env: { ...userEnv(), ...Object.fromEntries(Object.entries(env).map(([k, v]) => [k, fill(v, values)])) },
       ...(typeof readyLine === "string" ? { readyLine } : {}),
       port, token, tokenFile, wanted: true, ready: false, restarts: new RestartTracker(), ring: new Ring(),
@@ -323,7 +327,7 @@ export class PluginServers {
     const exits: Promise<unknown>[] = [];
     const stopped: Server[] = [];
     for (const s of [...this.#servers.values()]) {
-      const at = s.argv[0] ?? "";
+      const at = s.at;
       if (!folders.some((f) => at.startsWith(f + sep))) continue;
       names.push(`${s.pluginId}/${s.name}`);
       if (s.child !== undefined) exits.push(s.child.exited.catch(() => undefined));
