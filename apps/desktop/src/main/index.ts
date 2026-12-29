@@ -1536,6 +1536,7 @@ async function ready(): Promise<void> {
         updateNews.downloaded(version);
         void installs.downloaded(version);
       },
+      onFound: (version) => installs.newer(version),
       onNone: () => installs.gone(),
       onCannot: (version, why) => say(why, version),
     }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${why(err)}`));
@@ -1559,6 +1560,7 @@ async function ready(): Promise<void> {
           log(`updater: ${FEED_SEAM_MARKER}: ${version} downloaded and checked`);
           void installs.downloaded(version);
         },
+        onFound: (version) => installs.newer(version),
         onNone: () => installs.gone(),
       }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${why(err)}`));
     }

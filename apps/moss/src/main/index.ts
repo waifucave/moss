@@ -2164,6 +2164,7 @@ if (!app.requestSingleInstanceLock()) {
           if (installs.ready !== version) attempts.failed(version) > 0 ? say("moss.bots.pages.updateFailedTitle", "moss.bots.pages.updateFailed", version) : say("moss.bots.engine.update", "moss.bots.pages.update", version);
           void installs.downloaded(version);
         },
+        onFound: (version) => installs.newer(version),
         onNone: () => installs.gone(),
         onCannot: (version, why) => why === "place" ? say("moss.bots.pages.updatePlaceTitle", "moss.bots.pages.updatePlace", version) : say("moss.bots.pages.updateRoomTitle", "moss.bots.pages.updateRoom", version),
       }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${err instanceof Error ? err.message : String(err)}`));

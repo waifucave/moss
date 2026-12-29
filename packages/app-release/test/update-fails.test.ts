@@ -103,6 +103,34 @@ describe("an engine that doesn't start", () => {
   });
 });
 
+test("a newer release found while one waits: the older download is gone, so nothing installs until the newer one is here; a press holds for it", async () => {
+  let busy = true;
+  const did: string[] = [], tick = new Map<number, () => void>(), stands: string[] = [];
+  const g = new InstallGate({
+    status: async () => ({ idle: !busy, busy: busy ? ["turns:1"] : [] }), apply: async () => "now", exiting: async () => true, stopApp: () => {}, daemonGone: async () => true,
+    install: () => { did.push(`install ${g.ready}`); return true; }, recover: () => {}, after: () => {}, log: () => {}, changed: (s) => { stands.push(s.kind); },
+    every: (ms, fn) => { tick.set(ms, fn); return () => { tick.delete(ms); }; },
+  });
+  await g.downloaded("1.1.0");
+  g.newer("1.1.0");
+  expect(g.ready).toBe("1.1.0");
+  g.newer("1.2.0");
+  expect(g.stand.kind).toBe("none");
+  busy = false;
+  await g.press();
+  tick.get(IDLE_POLL_MS)?.();
+  await settle();
+  expect(did).toEqual([]);
+  busy = true;
+  await g.downloaded("1.2.0");
+  await g.press();
+  g.newer("1.3.0");
+  expect(g.stand).toEqual({ kind: "waiting", busy: [] });
+  busy = false;
+  await g.downloaded("1.3.0");
+  expect(did).toEqual(["install 1.3.0"]);
+});
+
 describe("the update server", () => {
   test("one that takes the connection and never answers: the check ends, and says it can't be reached", async () => {
     let cancelled = false;

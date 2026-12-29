@@ -365,6 +365,16 @@ export class InstallGate {
     return this.check();
   }
 
+  /** A newer release than the downloaded one is being fetched, and its download takes the older one's place on the disk: there is nothing to
+   *  install until it is here. A press holds for the newer one. */
+  newer(version: string): void {
+    if (this.#ready === undefined || this.#ready === version || this.#installing) return;
+    this.d.log(`updater: ${version} takes the place of ${this.#ready}`);
+    this.#ready = undefined;
+    this.#generation++;
+    this.#stands(this.#pressed ? { kind: "waiting", busy: [] } : { kind: "none" });
+  }
+
   /** Nothing is offered any more (the release was taken back, or the person changed the channel): there is nothing to install. */
   gone(): void {
     if (this.#ready === undefined || this.#installing) return;
@@ -496,6 +506,8 @@ export interface UpdaterDeps {
   resourcesPath: string;
   /** The update is downloaded and checked, and installs at an idle moment (`InstallGate`). */
   onReady(version: string): void;
+  /** A check found this release, and its download starts (or it is there already): an older one downloaded before goes. */
+  onFound?(version: string): void;
   /** A check found that no newer release is offered (any more). */
   onNone?(): void;
   /** A newer release is there and this copy can't take it: it runs from a disk image (`place`), or the disk is full (`room`). Once per version and start. */
@@ -654,7 +666,7 @@ export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
     deps.onCannot?.(version, why);
   };
   let offered = "";
-  autoUpdater.on("update-available", (info: { version: string }) => { offered = info.version; if (deps.fixedPlace === true) cannot(info.version, "place"); });
+  autoUpdater.on("update-available", (info: { version: string }) => { offered = info.version; if (deps.fixedPlace === true) cannot(info.version, "place"); else deps.onFound?.(info.version); });
   // Never at an arbitrary quit (a crash's restart, a restart into safe mode): only through InstallGate.
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.on("update-downloaded", (info: { version: string }) => deps.onReady(info.version));
