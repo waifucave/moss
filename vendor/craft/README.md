@@ -577,6 +577,46 @@ Video (`filmcraft/patches/0004-quiet.patch`) and Motion (`effectcraft/patches/00
 | Export | The black button: Video's small export card, with every setting in the name's menu; Motion's card with a video, a moving picture, a picture of this moment and the render queue |
 | Home (Motion) | More, "Start page" |
 
+Video's `filmcraft/patches/0005-wrap-panel-status.patch` measures messages against the room left by a running job in
+`crates/ui-egui/src/quiet.rs` and wraps long ones within the panel. The narrow-panel row in `quiet_tests.rs` checks the message height and right edge.
+
+Slides and Video use `0005-japanese-panel.patch` and `0006-japanese-panel.patch` in their respective patch folders.
+In `crates/ui-egui/src/quiet.rs`, the toolbar and cards use the panel's Japanese captions. The shared web bridge checks
+the language of the host canvas or browser. Set `lang="ja-JP"` or `lang="en-US"` on the canvas before loading the editor.
+Slides' `0006-japanese-slide-prompts.patch` localizes placeholder prompts and the title layout display.
+Video's `0007-japanese-history-status.patch` translates the empty history messages.
+Its `0008-status-beside-cards.patch` reserves space for the open media and options cards when placing that message. Document text, media names and command identifiers stay as the person wrote them.
+
+Photo library's `lightcraft/patches/0018-zoom-label-width.patch` changes the footer in `crates/ui-egui/src/quiet.rs`.
+It measures the translated zoom label before placing the two zoom controls and uses a Japanese photo count in Japanese panels.
+
+Photo library's `0019-browser-export-writer.patch` routes completed file exports in the web build through the host page's
+`lightcraft:save` event when embedded and through a download only when standalone. The web app registers it in `apps/lightcraft-web/src/web.rs` and the engine uses it in
+`crates/engine/src/export/place.rs`. Native writes keep their existing staging and rename behavior.
+In that same web entry point, `0020-use-host-language.patch` gives the hosted canvas language priority over the
+browser language when choosing the library's default interface language, including zoom and import messages.
+
+### Japanese text in hosted editors
+
+Documents (0006), Photo (0013) and Sheets (0012) register the pinned Noto Sans JP font in their web font tables.
+Motion (0005) registers the same file for text and UI fallback. Each asset comes from Google Fonts at its pinned
+commit, checked by its git blob identifier, with OFL-NotoSansJP.txt beside the staged web output. The full font is
+used for arbitrary document contents. Design (0008) includes the regular BIZ UDPGothic Japanese face from its
+pinned craft-fonts manifest. Slides, PDF, Vector, Video and Photo library already include this OFL face.
+
+### Checking a staged panel
+
+`bun test scripts/craft/japanese.test.ts` checks the Japanese face and licence selection for each web target.
+For a hosted walk, use the staged directory `$RUNNER_TEMP/out/craft-$EDITOR_ID-web` produced by
+`stage-web.ts`. After the same Playwright and Chromium setup as the browser pictures job, run
+`node scripts/craft/panel-walk.mjs` from the repository root. The script starts a loopback page, loads that
+build and puts PNGs and a JSON record under `$RUNNER_TEMP/pictures`. The test uses generated content.
+It requires the Photo library's two PDF commands to deliver page save events. Documents saves and
+reopens Japanese DOCX, ODT, RTF and text files, then checks the text again. Review the pictures for missing glyphs.
+A command recorded as returned still needs its effect checked.
+For just the Japanese samples in both themes, run `node scripts/craft/panel-walk.mjs --japanese-text`.
+On Slides, Video and Photo library this focused check sets the browser to English and requests Japanese on the canvas.
+
 ## What ships, and the credit
 
 The web build keeps only what the page needs: the glue module, the wasm, `index.html`, and MOSS's `moss-boot.js` and
@@ -587,9 +627,11 @@ The command-line programs of Sheets, Documents, Slides and Photo (`"program": tr
 Windows on x64 and Linux on x64 and arm64. MOSS's bots work with them while the editor's panel is closed.
 `scripts/craft/stage-cli.ts` puts the program beside the same licence and notice files, with the licence of every face built into
 it: Sheets has its own four faces of Carlito and two of Inter, Documents and Slides every face of their craft-fonts manifests as the
-makers' native builds do, Photo only its interface's. `scripts/craft/program-check.ts` asks each what MOSS asks of it.
+makers' native builds do, Photo its interface's and Noto Sans JP. `scripts/craft/program-check.ts` asks each what MOSS asks of it, and
+has Documents, Slides and Photo draw Japanese characters one at a time: a character with no face would be the same empty box each time.
 Photo's is built without its graphics card renderer (`--no-default-features`), which MOSS never asks for. What changes in their sources:
 
+- `photocraft/patches/0021-program-japanese-face.patch` (`crates/text/build.rs`): the Japanese face its page has (0013) is in the program too.
 - `wordcraft/patches/0010-program-names-out.patch`, `deckcraft/patches/0010-program-names-out.patch` and
   `photocraft/patches/0020-program-names-out.patch`: the maker's name, site and chat server are out of the programs' help and
   messages (`apps/<editor>-cli/src`, and `crates/automation/src/server.rs` in Photo). Photo's Windows program has no icon and no company of the makers' (`apps/photocraft-cli/build.rs`).

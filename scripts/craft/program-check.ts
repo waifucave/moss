@@ -45,6 +45,56 @@ export const CALLS: Readonly<Record<string, readonly Call[]>> = {
   ],
 };
 
+/** Japanese as each program draws it: the calls that put one text on a page or a picture and end with it in `out.png`. */
+export const DRAWS: Readonly<Record<string, (text: string) => string[][]>> = {
+  wordcraft: (text) => [["run", "--cmd", cmd("edit.pasteText", { text }), "--save", "one.docx"], ["render", "one.docx", "out.png", "--strict"]],
+  deckcraft: (text) => [["run", "--cmd", cmd("slide.new", { layout: "titleOnly", title: text }), "--export", "out.png"]],
+  photocraft: (text) => [["run", "--new", JSON.stringify({ width: 96, height: 96 }), "--cmd", cmd("type.create", { text, x: 16, y: 64, size: 48 }), "--out", "out.png"]],
+};
+
+/** Kanji, hiragana and katakana, and a space for a page with nothing on it. */
+export const JAPANESE = [..."見積春東あのカタ "];
+
+/** A PNG's picture without what is written beside it (its IDAT chunks). */
+export function pixelsOf(png: Uint8Array): string {
+  const v = new DataView(png.buffer, png.byteOffset, png.byteLength), hash = new Bun.CryptoHasher("sha256");
+  for (let at = 8; at + 8 <= png.length; at += 12 + v.getUint32(at))
+    if (Buffer.from(png.subarray(at + 4, at + 8)).toString("latin1") === "IDAT") hash.update(png.subarray(at + 8, at + 8 + v.getUint32(at)));
+  return hash.digest("hex");
+}
+
+/** The texts drawn as another one is: a character no font has is the same empty box each time. */
+export function alike(drawn: ReadonlyMap<string, string>): string[] {
+  const by = new Map<string, string[]>();
+  for (const [text, pixels] of drawn) by.set(pixels, [...(by.get(pixels) ?? []), text]);
+  return [...by.values()].filter((l) => l.length > 1).map((l) => l.map((t) => (t === " " ? "nothing" : t)).join(" = "));
+}
+
+/** Draws every character of JAPANESE with the program; throws when two come out the same, or one comes out as nothing. */
+export function checkJapanese(editor: string, exe: string, log: (line: string) => void = console.log): void {
+  const draw = DRAWS[editor];
+  if (draw === undefined) return;
+  const dir = mkdtempSync(join(tmpdir(), "moss-japanese-")), drawn = new Map<string, string>();
+  try {
+    for (const text of JAPANESE) {
+      for (const args of draw(text)) {
+        const r = Bun.spawnSync([exe, ...args], { cwd: dir, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+        if (r.exitCode !== 0) throw new Error(`${args.join(" ")} ended with ${r.exitCode}: ${(r.stderr.toString() || r.stdout.toString()).trim().slice(0, 600)}`);
+      }
+      drawn.set(text, pixelsOf(readFileSync(join(dir, "out.png"))));
+      rmSync(join(dir, "out.png"));
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // On a computer with no Japanese font (the Linux runners), what is drawn comes from the program's own faces.
+  const own = process.platform === "linux" ? Bun.spawnSync(["fc-list", ":lang=ja", "family"], { stdout: "pipe", stderr: "ignore" }).stdout.toString().trim() : "not asked";
+  log(`[check] this computer's own Japanese fonts: ${own.replaceAll("\n", ", ") || "none"}`);
+  const same = alike(drawn);
+  if (same.length > 0) throw new Error(`Japanese isn't drawn: ${same.join("; ")} are the same picture`);
+  log(`[check] ${editor} draws ${JAPANESE.filter((t) => t !== " ").join(" ")}, each its own picture`);
+}
+
 /** Makes every call of `editor` with the program at `exe`, in a folder of its own; throws at the first that isn't as it must be. */
 export function check(editor: string, exe: string, log: (line: string) => void = console.log): void {
   const calls = CALLS[editor];
@@ -74,7 +124,9 @@ if (import.meta.main) {
   const flag = (n: string): string => process.argv[process.argv.indexOf(n) + 1] ?? "";
   const [editor, dir] = [flag("--editor"), flag("--dir")];
   try {
-    check(editor, resolve(dir, `${editor}-cli${process.platform === "win32" ? ".exe" : ""}`));
+    const exe = resolve(dir, `${editor}-cli${process.platform === "win32" ? ".exe" : ""}`);
+    check(editor, exe);
+    checkJapanese(editor, exe);
     console.log(`[check] ${editor}'s program does what MOSS asks of it`);
   } catch (e) {
     console.error(`[check] ${e instanceof Error ? e.message : String(e)}`);
