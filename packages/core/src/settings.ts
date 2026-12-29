@@ -2196,6 +2196,7 @@ export function saveSettings(path: string, s: Settings): void {
   // back to the pre-existing verbatim behavior — which is itself the correct recovery for a torn
   // file (the next good write replaces the garbage with a valid one; whatever keys lived only in the
   // unreadable bytes cannot be recovered by construction, same as any other torn-file loss).
+  finishCutSaves(dirname(path)); // before it is read
   const raw = readRawSettings(path);
   if (raw) stripCredentialShapedMcpHeaders(raw);
   const merged = (raw === null ? s : mergeUnknownKeys(Settings, raw, s)) as Record<string, unknown>;

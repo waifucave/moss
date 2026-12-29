@@ -39,6 +39,7 @@ import type { Resource } from "./mcp-resources";
 import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { topPluginIdOf, type Caller } from "@waifucave/moss-protocol";
+import { eachOf, thisCall, type Call } from "../../approvals/card-waits";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
 import { withoutCard } from "../../agent/mcp/connector-sign-in";
 import { afterRunning, type WaitClock } from "../../clock/running-time";
@@ -809,10 +810,10 @@ export class PluginMcp {
           const running = session === undefined ? undefined : this.#calling.get(key)?.get(session);
           if (session === undefined || running === undefined) return "cancel";
           asked.add(session);
-          const said = await access.answer(question, { as: running.as, session, icon: async (id) => {
+          const said = await eachOf(running.open)(() => access.answer(question, { as: running.as, session, icon: async (id) => {
             const r = await client.request("opensky/icon", { id }, { timeoutMs: 5_000 });
             return isObject(r) && typeof r.png === "string" ? r.png : null;
-          } });
+          } }));
           if (typeof said === "string" || "accept" in said) return said;
           running.refusals.add(said.refused);
           return "decline";
@@ -2094,19 +2095,22 @@ export class PluginMcp {
   }
 
   /** The calls that run on each server now, by session: whose question a server's own request is. */
-  readonly #calling = new Map<string, Map<string, { as: Caller; n: number; refusals: Set<string> }>>();
+  readonly #calling = new Map<string, Map<string, { as: Caller; refusals: Set<string>; /** Those not over yet. A question of the server's doesn't say which of them it is for, so its card is all of theirs. */ open: Set<Call> }>>();
   /** `refusals`: what the engine itself refused the session's calls there (`AppAccessReply`), for their results. */
   #calls(server: string, session: string, as: Caller): { refusals: ReadonlySet<string>; over(): void } {
     let of = this.#calling.get(server);
     if (of === undefined) this.#calling.set(server, of = new Map());
     let at = of.get(session);
-    if (at === undefined) of.set(session, at = { as, n: 1, refusals: new Set() });
-    else { at.n++; at.as = as; }
+    if (at === undefined) of.set(session, at = { as, refusals: new Set(), open: new Set() });
+    const call = thisCall();
+    at.as = as;
+    at.open.add(call);
     return {
       refusals: at.refusals,
       over: () => {
         const now = of.get(session);
-        if (now === undefined || --now.n > 0) return;
+        now?.open.delete(call);
+        if (now === undefined || now.open.size > 0) return;
         of.delete(session);
         if (this.#clients.get(server)?.client.confirmed !== undefined) this.#o.appAccess?.over?.({ as, session });
       },

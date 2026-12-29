@@ -422,17 +422,19 @@ describe("a run that fails, times out or prints too much changes nothing (row a)
     ["a non-zero exit", { code: 2, stdout: "", stderr: "bad parameters for cell.set" }],
     ["a timeout", { code: 143, stdout: "", stderr: "", timedOut: true }],
     ["output over the cap", { code: 0, stdout: "x", stderr: "", overCap: true }],
+    ["a run that ends well and leaves no file", { code: 0, stdout: "Done", stderr: "No space left on device" }],
   ];
   for (const [what, result] of cases) {
     test(`${what}: the answer says why; the file on disk and the copy are as they were, and nothing is written`, async () => {
       const before = await original();
-      const s = setup("gridcraft", { ready: true, files: { "home/B.xlsx": before }, run: async (_p, args, cwd) => { if (args[0] === "run") { writeFileSync(join(cwd, "next.xlsx"), new Uint8Array([1, 2, 3])); return result; } return { code: 0, stdout: "", stderr: "" }; }, timeoutMs: 7_000 });
+      const s = setup("gridcraft", { ready: true, files: { "home/B.xlsx": before }, run: async (_p, args, cwd) => { if (args[0] === "run") { if (!what.endsWith("no file")) writeFileSync(join(cwd, "next.xlsx"), new Uint8Array([1, 2, 3])); return result; } return { code: 0, stdout: "", stderr: "" }; }, timeoutMs: 7_000 });
       await runTool(s.d, "OfficeOpen", { path: "home/B.xlsx" });
       const r = await runTool(s.d, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A1" } });
       expect(r.isError).toBe(true);
       const said = textOf(r);
       if (what === "a timeout") expect(said).toContain("timed out after 7 s");
       else if (what === "output over the cap") expect(said).toContain(`printed more than ${Math.round(OUTPUT_CAP / 1024 / 1024)} MB`);
+      else if (what.endsWith("no file")) expect(said).toContain("ended without leaving a file, so nothing was changed: No space left on device");
       else expect(said).toContain("failed (exit 2): bad parameters for cell.set");
       expect(s.files.store.get("home/B.xlsx")).toEqual(before);
       const st = JSON.parse(textOf(await runTool(s.d, "OfficeStatus", {}))) as { withoutPanel: { sheets: { unsaved: boolean } } };

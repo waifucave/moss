@@ -925,6 +925,14 @@ export const SCENES: readonly Scene[] = [
     await new Promise((r) => setTimeout(r, 1200));
   })()` })),
   { name: "ma2-plugins", go: { page: "plugins", strip: false } },
+  { name: "ma2-plugins-labels", go: { page: "plugins", strip: false }, run: `(async () => {
+    for (let i = 0; i < 80; i++) {
+      const row = document.querySelector('[data-plugin="fish-audio"] [data-labels]');
+      if (row) { row.scrollIntoView({ block: "center" }); return; }
+      await new Promise(r => setTimeout(r, 100));
+    }
+    throw new Error("Missing voice label");
+  })()` },
   { name: "ma2-settings-account", go: { page: "settings", strip: false } },
   { name: "ma2-settings-account-signed-out", go: { page: "settings", strip: false }, account: "signed-out" },
   { name: "ma2-settings-bot", go: { page: "settings", bot: "juniper", strip: false } },

@@ -307,7 +307,7 @@ export class TreeService {
       if (p.data.encoding === "base64" ? p.data.data.length > WRITE_BASE64_MAX : p.data.text.length > TREE_IO_MAX) {
         throw new ContractError("invalid", `${p.path}: a write carries at most ${TREE_IO_MAX} bytes`);
       }
-      await h.write(p.path, p.data, { ...call, ...(p.executable === undefined ? {} : { executable: p.executable }) });
+      await h.write(p.path, p.data, { ...call, ...(p.executable === undefined ? {} : { executable: p.executable }), ...(p.was === undefined ? {} : { was: p.was }) });
       return { ok: true };
     });
     serve("tree.list", async (p, call) => ({ entries: await h.list(p.path, call) satisfies FileStat[] }));

@@ -48,7 +48,7 @@ let signInRefusal: string | undefined;
 /** The first list the last mount drew, before anything has answered. */
 let firstList: string[] = [];
 const tabsNow = () => [...document.querySelectorAll("button.cl-settings__section")].map((b) => b.textContent!);
-async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdList?: Promise<void>; phoneAlerts?: boolean; holdReads?: Promise<void>; botsRun?: { heldBy: { kind: string; computer?: string }; paused: boolean }; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
+async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdList?: Promise<void>; phoneAlerts?: boolean; holdReads?: Promise<void>; holdOwner?: Promise<void>; botsRun?: { heldBy: { kind: string; computer?: string }; paused: boolean }; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
   uiAppearance = undefined;
   accountNow = extra.account ?? { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
   signInRefusal = extra.refuse;
@@ -77,8 +77,11 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
       await notices.settings.set(key, value);
       return { applied: true };
     },
-    "plugin.list": () => ({ plugins: PLUGINS }),
-    "plugin.get": ({ id }) => ({ plugin: detail(PLUGINS.find((p) => p.id === id)!, id === "weather-routine" ? ["notify", "network:api.weather.example"] : ["conversation.read", "call:moss"], id === "weather-routine" ? ["api.weather.example"] : []) }),
+    "plugin.list": () => ({ plugins: [...PLUGINS, summary("moss/notifications", "Desktop", { labels: ["Notifier"] })] }),
+    "point.active.list": async () => { await extra.holdOwner; return { points: [] }; },
+    "plugin.get": ({ id }) => id === "moss/notifications"
+      ? { plugin: { ...detail(summary(id, "Desktop"), []), manifest: { contributes: { notifiers: [{ id: "desktop" }] } } } }
+      : ({ plugin: detail(PLUGINS.find((p) => p.id === id)!, id === "weather-routine" ? ["notify", "network:api.weather.example"] : ["conversation.read", "call:moss"], id === "weather-routine" ? ["api.weather.example"] : []) }),
     "plugin.setEnabled": () => { if (setEnabledFails) throw new Error("the plugin couldn't be switched"); return { applied: true }; },
     "plugin.logs": () => ({ lines: ["14:05 started", "14:06 TypeError: scene"] }),
     "plugin.ui": () => ({ plugins: [uiPluginView("moss/base-theme", [{ id: "base", file: "base.css" }], []), uiPluginView("midnight", [{ id: "night", file: "night.css" }], [{ lang: "de", file: "de.json" }])] }),
@@ -578,6 +581,20 @@ describe("settings on the runtime", () => {
     await act(async () => { answer(); await settle(); });
     expect(api.stored.get("needsYou")).toBe(false);
     expect(sw().getAttribute("aria-checked")).toBe("false");
+  });
+
+  test("a press made before the page knows which plugin holds the switches waits for that answer and is saved", async () => {
+    let answer!: () => void;
+    const { notices: api } = await mount({ section: "notifications" }, { holdOwner: new Promise<void>((r) => { answer = r; }), seed: { "needsYou": true } });
+    const sw = () => screen.getByRole("switch", { name: /needs you/i });
+    fireEvent.click(sw());
+    await act(() => settle());
+    expect(sw().getAttribute("aria-checked")).toBe("false");
+    expect(sw().parentElement!.querySelector("[role=alert]")).toBeNull();
+    await act(async () => { answer(); await settle(); });
+    expect(api.stored.get("needsYou")).toBe(false);
+    expect(sw().getAttribute("aria-checked")).toBe("false");
+    expect(sw().parentElement!.querySelector("[role=alert]")).toBeNull();
   });
 
   test("while a change is being saved its control takes no second press", async () => {

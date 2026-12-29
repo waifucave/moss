@@ -38,6 +38,7 @@
 //       `projects/` subtrees (what a winter child writes) the same size/mtime signature, and no
 //       `dist/winter` process survives this file; the POSITIVE half — the transcript lives under
 //       the TEMP home — is (d)'s
+import { running } from "../helpers/process-state";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync, type Stats } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -153,6 +154,21 @@ const mossSurvivors = (home: string): string[] =>
  *  Worker, never a process). */
 const mossChildren = (): string[] =>
   Bun.spawnSync(["pgrep", "-P", String(process.pid)]).stdout.toString().trim().split("\n").filter(Boolean);
+/** Those that run, by name, so that a red row says which it found. One that has ended is none: on Linux the engine keeps its children's orphans, and an ended
+ *  one (bubblewrap's inner process) stays listed without running (helpers/process-state.ts). */
+const childrenByName = (): Map<string, string> => new Map(
+  Bun.spawnSync(["ps", "-axww", "-o", "pid=,ppid=,command="]).stdout.toString().split("\n").map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l))
+    .filter((m): m is RegExpExecArray => m !== null && m[2] === String(process.pid) && !m[3]!.startsWith("ps -axww") && running(Number(m[1]))).map((m) => [m[1]!, m[3]!]));
+
+/** The processes that are there since `before` and stay, by name. A session that were a process would stay as long as it is open; the runtime's one look
+ *  at bubblewrap when the first chat loads (`bwrap --help` and its bind probe, Linux) is over in milliseconds. */
+const staysSince = async (before: ReadonlyMap<string, string>): Promise<string[]> => {
+  let there: string[] = [];
+  for (const until = Date.now() + 5_000; ; await Bun.sleep(50)) {
+    there = [...childrenByName()].filter(([pid]) => !before.has(pid)).map(([, command]) => command);
+    if (there.length === 0 || Date.now() > until) return there;
+  }
+};
 
 /** WS-23: the daemon's embedded-session host — where a chat session's Worker is observed. */
 type EmbeddedHost = RunningDaemon["embedded"];
@@ -165,6 +181,8 @@ describeWithEmbeddedRuntime("chat on the MOSS leg — the built binary through a
   let rt: RuntimeStateWiring;
   /** The boot steps in the order they finished (`bootOrderForTests`): the order itself, never two clocks compared. */
   const bootSteps: string[] = [];
+  /** The sandbox checks still running when the start was through. */
+  let checksAfterStart: string[] = [];
   let client: TestClient;
   const signaturesBefore = new Map<string, string>();
   const projectsBefore = new Map<string, string>();
@@ -176,6 +194,9 @@ describeWithEmbeddedRuntime("chat on the MOSS leg — the built binary through a
     daemon = await startDaemon({ home, secrets: new FileSecretStore(join(home, "test-secrets")), agentProvider: null, bootOrderForTests: (step) => bootSteps.push(step) });
     if ("unavailable" in daemon.runtimeState) throw daemon.runtimeState.unavailable;
     rt = daemon.runtimeState;
+    // The engine listens before its parts are up; the rows below count what a chat starts, not what the start does.
+    await daemon.mossParts.ready;
+    checksAfterStart = [...childrenByName().values()].filter((c) => c.includes("bwrap"));
     client = await TestClient.connect(daemon.socketPath);
     await client.hello(daemon.tokens.harness, "e2e");
   };
@@ -220,10 +241,10 @@ describeWithEmbeddedRuntime("chat on the MOSS leg — the built binary through a
    *  Worker runs in (WS-23: the Worker is constructed synchronously inside `query()`), having checked
    *  that the create spawned NO `winter` process — chat is embedded, never a subprocess. */
   async function createChat(model: string): Promise<{ sid: string; host: EmbeddedHost }> {
-    const before = new Set(mossChildren());
+    const before = childrenByName();
     const { sessionId } = await client.call<{ sessionId: string }>(METHODS.sessionCreate, { scope: "e2e", mode: "chat", model: `winter-test/${model}` });
     await client.call(METHODS.sessionAttach, { sessionId, fromSeq: 0 });
-    expect(mossChildren().filter((p) => !before.has(p))).toEqual([]);
+    expect(await staysSince(before)).toEqual([]);
     return { sid: sessionId, host: daemon!.embedded };
   }
   const workerAlive = (host: EmbeddedHost, backend: string): boolean => host.live().includes(backend);
@@ -237,6 +258,10 @@ describeWithEmbeddedRuntime("chat on the MOSS leg — the built binary through a
     expect(rt.lastRecovery.ok).toBe(true);
     expect(bootSteps.indexOf("runtime-state-recovered")).toBeGreaterThanOrEqual(0);
     expect(bootSteps.indexOf("runtime-state-recovered")).toBeLessThan(bootSteps.indexOf("socket-bound"));
+  });
+
+  test("the start leaves no sandbox check running behind it", () => {
+    expect(checksAfterStart).toEqual([]);
   });
 
   test("(a) create → a MOSS-leg record with a backend uuid; send 'hello' → the ordered turn with ONE terminal", async () => {

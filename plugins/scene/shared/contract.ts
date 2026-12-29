@@ -1,14 +1,14 @@
 // THE CONTRACT between the panel (client/, lane 3D-1) and the host half (host/, lane 3D-2). Types and names only: no
 // behaviour lives here. Change it only with both lanes.
 //
-// 1. STORAGE. One scene document (shared/doc.ts) per scope, in the plugin's synced store under `sceneKey(scope)`:
+// 1. STORAGE. One scene document (shared/doc.ts) per scope, named by `sceneKey(scope)`:
 //      `scene.s.<safe>-<hash>`      a session's scene
 //      `scene.b.<safe>-<hash>`      a bot's scene
-//    (the store refuses `/` and takes at most 128 characters, so an id is made safe and hashed: shared/key.ts). The
-//    scope is the bot when the panel's props carry a bot, else the session: the rule the host's tools use too.
-//    A missing key is an empty scene (`emptyDoc()`). The store is 1 MB for the whole plugin, so a document is held to
-//    MAX_DOC_BYTES and the host prunes the oldest scenes when it is full. ONLY the host writes the store
-//    (`storage.synced.set` is host-only); the panel reads through the `ui` table and hears changes as messages.
+//    (at most 128 plain characters, so an id is made safe and hashed: shared/key.ts). The scope is the bot when the panel's
+//    props carry a bot, else the session: the rule the host's tools use too. Each is a file of the plugin's data folder on
+//    this environment and is never deleted; the synced store (1 MB for the whole plugin) carries the scenes last changed to
+//    the person's other environments (host/store.ts). None kept is an empty scene (`emptyDoc()`). ONLY the host writes
+//    either; the panel reads through the `ui` table and hears changes as messages.
 //
 // 2. THE HOST'S `ui` TABLE (what the panel calls with `host.call(name, args)`; 64 KiB of args, 20 calls a second per plugin):
 //      get(GetArgs) -> GetResult                 the scene now
@@ -46,8 +46,7 @@ export const UNREADABLE = "This version of MOSS can't read this scene, so nothin
 
 export type ApplyArgs = Scope & { readonly op: Op };
 export type ApplyResult =
-  /** `dropped`: how many other scenes were removed to make room for this one. */
-  | { readonly ok: true; readonly doc: SceneDoc; readonly id?: string; readonly note?: string; readonly dropped?: number }
+  | { readonly ok: true; readonly doc: SceneDoc; readonly id?: string; readonly note?: string }
   | { readonly ok: false; readonly error: string };
 
 /** host -> panel: the scene changed (the whole document: it is at most MAX_DOC_BYTES). */

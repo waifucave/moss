@@ -144,6 +144,13 @@ export const TreeData = z.discriminatedUnion("encoding", [
   z.object({ encoding: z.literal("base64"), data: z.string() }),
 ]);
 
+/** What the caller saw at a path when it made the new text (`tree.write`'s `was`): nothing there, or a file of this size and time, or of these
+ *  bytes. A MOSS from before it drops it and writes as it did. */
+export const TreeWas = z.strictObject({
+  absent: z.literal(true).optional(), size: z.number().int().nonnegative().optional(), modifiedAt: Timestamp.optional(), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+});
+export type TreeWas = z.infer<typeof TreeWas>;
+
 const Files = { roles: ["peer", "layer"] as const, capability: "files" };
 export const TerminalId = utf16(128, 1).regex(/^[A-Za-z0-9._:-]+$/);
 /** The most one `terminal.write` carries, in UTF-16 code units; a longer paste goes in pieces. */
@@ -343,8 +350,8 @@ export const COMPUTERS_METHODS = {
   }),
   treeWrite: defineMethod({
     name: "tree.write", owner: "J", ...Files,
-    params: z.object({ ...ViaPeer, path: TreePath, data: TreeData, createDirs: z.boolean().optional(), executable: z.boolean().optional() }), result: Ok,
-    doc: "Writes a file on the computer that holds it, inside the fence; `executable` sets its mode (a new file keeps it off).",
+    params: z.object({ ...ViaPeer, path: TreePath, data: TreeData, createDirs: z.boolean().optional(), executable: z.boolean().optional(), was: TreeWas.optional() }), result: Ok,
+    doc: "Writes a file on the computer that holds it, inside the fence; `executable` sets its mode (a new file keeps it off). `was`: what the caller saw there; a file that is something else at the moment of the write is left as it is (conflict).",
   }),
   treeList: defineMethod({
     name: "tree.list", owner: "J", ...Files,

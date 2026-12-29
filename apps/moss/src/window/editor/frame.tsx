@@ -5,13 +5,7 @@ import { configureLayer, LayerRoot, setWindowStrings, usePluginApi } from "@waif
 import type { LayerBridge, LayerMessage, MountInfo } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { resolveTokens } from "../../../../../packages/plugin-sdk/src/formats/theme";
 import kit from "../../../../../packages/plugin-sdk/src/ui/locales/ja.json" with { type: "json" };
-import board from "../../../../../plugins/whiteboard/locales/ja.json" with { type: "json" };
 import ja from "../locales/ja.json" with { type: "json" };
-import { DocumentsEdit, SheetsEdit, SlidesEdit } from "../../../../../plugins/office/client";
-import { DesignEdit, PhotoEdit, VectorEdit, PdfEdit } from "../../../../../plugins/creative/client";
-import { MediaPanel } from "../../../../../plugins/media/client";
-import { appById } from "../../../../../plugins/media/shared/apps";
-import { WhiteboardEdit, DataEdit } from "../../../../../plugins/whiteboard/client";
 import { writeFromPage } from "../../../../../plugins/creative/client/large";
 import type { EditProps } from "../../../../../vendor/craft/edit";
 import { Snapshot } from "./Snapshot";
@@ -26,23 +20,8 @@ const tokens = () => {
   return { ...resolveTokens(appearance, []), appearance };
 };
 
-function Media({ props }: { props: EditProps }) {
-  const api = usePluginApi();
-  const app = appById(props.extension === "ecproj" ? "effectcraft" : "filmcraft")!;
-  const [why, setWhy] = useState<string>();
-  useEffect(() => {
-    if (!props.path) return;
-    void api.host.call<{ failed?: string; unsaved?: string }>("open", { path: props.path, documentId: props.id, app: app.id }, { timeoutMs: 160_000 })
-      .then(r => setWhy(r.failed ?? r.unsaved), e => setWhy(String(e)));
-  }, [props.id]);
-  return <>{why && <p role="alert">{why}</p>}<MediaPanel app={app} documentId={props.id} sequenceFrom={props.path} onFile={props.onFile} /></>;
-}
-const parts: Record<string, ComponentType<{ props: EditProps }>> = {
-  DocumentsEdit, SheetsEdit, SlidesEdit, DesignEdit, PhotoEdit, VectorEdit, PdfEdit, WhiteboardEdit, DataEdit, VideoEdit: Media, MotionEdit: Media,
-};
-
-function Document({ info }: { info: EditorInfo }) {
-  const Component = parts[info.component]!;
+type EditorComponent = ComponentType<{ props: EditProps }>;
+function Document({ info, Component, View }: { info: EditorInfo; Component: EditorComponent; View?: import("./Snapshot").Viewer }) {
   const api = usePluginApi();
   const [name, setName] = useState(info.name);
   const [path, setPath] = useState(info.path);
@@ -119,7 +98,7 @@ function Document({ info }: { info: EditorInfo }) {
   return <div className="editor-sheet">
     {snapshot ? <div className="editor-note"><span>{windowText("moss.bots.editor.kept")}</span>
       <button disabled={busy} onClick={() => void copy()}>{windowText("moss.bots.editor.copy")}</button></div> : null}
-    {snapshot && <div className="editor-body"><Snapshot info={info} /></div>}
+    {snapshot && <div className="editor-body"><Snapshot info={info} View={View} /></div>}
     {!snapshot && !path && <input className="editor-name" aria-label={windowText("moss.bots.editor.name")} value={name}
       onFocus={e => e.currentTarget.select()} onChange={e => setName(e.target.value)} />}
     {error && <p className="editor-note" role="alert">{error}</p>}
@@ -154,7 +133,8 @@ function Document({ info }: { info: EditorInfo }) {
 
 async function start() {
   const info = await port.info();
-  const strings = { lang: info.language, strings: info.language.startsWith("ja") ? { ...kit.strings, ...board.strings, ...ja.strings } : {} };
+  const own = info.language.startsWith("ja") ? { ...kit.strings, ...ja.strings } : {};
+  const strings = { ...info.locale, strings: { ...info.locale.strings, ...own } };
   setWindowStrings(strings);
   const mount = info.id, pluginId = info.plugin;
   let receive: (message: LayerMessage) => void = () => {};
@@ -178,11 +158,21 @@ async function start() {
     },
     async reload() { location.reload(); return undefined; },
   };
-  configureLayer({ bridge, modules: { [pluginId]: { Editor: () => info.preview ? <Snapshot info={info} /> : <Document info={info} /> } } });
+  for (const href of info.css) {
+    const sheet = document.createElement("link");
+    sheet.rel = "stylesheet";
+    sheet.href = href;
+    document.head.append(sheet);
+  }
+  const parts = await import(info.module);
+  const Component = parts[info.component];
+  const View = info.viewer ? parts[info.viewer] : undefined;
+  if (info.preview ? !View : !Component) throw new Error("Missing file component");
+  configureLayer({ bridge, modules: { [pluginId]: { Editor: () => info.preview ? <Snapshot info={info} View={View} /> : <Document info={info} Component={Component} View={View} /> } } });
   port.event((method, params) => receive({ type: "api-event", pluginId, method, params }));
   scheme.addEventListener("change", () => receive({ type: "tokens", tokens: { [mount]: tokens() } }));
   const root: MountInfo = {
-    mount, pluginId, strings, component: "Editor", entryId: info.component, spot: info.preview ? "file.view" : "file.edit", props: {}, tokens: tokens(), css: [],
+    mount, pluginId, strings, component: "Editor", entryId: info.entryId, spot: info.spot, props: {}, tokens: tokens(), css: [],
     context: { os: navigator.platform.startsWith("Mac") ? "macos" : navigator.platform.startsWith("Win") ? "windows" : "linux",
       material: "none", safeMode: false, window: { narrow: innerWidth < 900 } },
   };
