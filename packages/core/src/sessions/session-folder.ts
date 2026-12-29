@@ -55,7 +55,9 @@ export function sessionFolder(access: PanelAccess, view: SessionView, caller: Ca
       let moved: "gone" | "changed" | undefined;
       const afterAnswer = async () => {
         const then = await tree.stat(path, options);
-        if (then === null ? now === null : now !== null && then.type === "file" && then.id === now.id && then.size === now.size && then.modifiedAt === now.modifiedAt) return;
+        // (An environment that couldn't tell the file's id one of the two times says nothing about it by that.)
+        const sameId = then?.id === undefined || now?.id === undefined || then.id === now.id;
+        if (then === null ? now === null : now !== null && then.type === "file" && sameId && then.size === now.size && then.modifiedAt === now.modifiedAt) return;
         moved = then === null ? "gone" : "changed";
         throw new ContractError("conflict", "The file changed while the save waited for its answer");
       };
