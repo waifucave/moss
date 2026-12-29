@@ -13,9 +13,10 @@ import com.waifucave.moss.phone.model.SessionFile
 import com.waifucave.moss.phone.model.readStampedFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 
 /**
  * A text file of a session's folder that the person changes here: its words, whether they are saved, and what the environment said to the last save.
@@ -43,7 +44,7 @@ class FileEdit private constructor(private val client: EngineClient, val session
         private set
     /** A save goes on when its page is left: it may wait for a card, which stands in the session behind that page. */
     private val own by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
-    fun saveNow(replace: Boolean = false, then: (Boolean) -> Unit = {}) { own.launch { then(save(replace)) } }
+    fun saveNow(replace: Boolean = false): Deferred<Boolean> = own.async { save(replace) }
     val dirty: Boolean get() = value.text != saved
 
     /** Saves the words as they are now; what is typed meanwhile stays unsaved. [replace]: over whatever is there, by the person's own choice. True once it is saved. */

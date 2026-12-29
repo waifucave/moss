@@ -87,6 +87,7 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
     // What isn't saved yet is asked about before the file it is of is left.
     val open = when { search -> hit?.path; preview != null -> preview; action == CodeAction.Files && file -> path; else -> null }
     val edit = open?.let { sessions.edit(id, it) }
+    val here = key(edit) { rememberCoroutineScope() }
     var leaving by remember { mutableStateOf<(() -> Unit)?>(null) }
     // One that is being saved is kept with its words: it may wait for a card, which stands in the session behind this page.
     fun leave(then: () -> Unit) { if (edit?.saving == true) then() else if (edit?.dirty == true) leaving = then else { open?.let { sessions.endEdit(id, it) }; then() } }
@@ -107,7 +108,7 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
         confirmValueChange = { to -> if (to == SheetValue.Hidden && unsaved) { shut(); false } else true }),
         containerColor = c.background) {
         BackHandler(search || path.isNotEmpty() || patch != null || unsaved) { back() }
-        leaving?.let { then -> if (edit != null) UnsavedFile(edit, { leaving = null }) { sessions.endEdit(id, edit.path); leaving = null; then() } }
+        leaving?.let { then -> if (edit != null) UnsavedFile(edit, here, { leaving = null }) { sessions.endEdit(id, edit.path); leaving = null; then() } }
         Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).padding(horizontal = 16.dp).testTag("panel-" + action.name)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (search || path.isNotEmpty() || patch != null) IconButton(onClick = { back() }) { Icon(MossIcon.ArrowLeft.vector, phoneText("Back")) }
