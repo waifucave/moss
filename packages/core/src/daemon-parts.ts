@@ -1142,8 +1142,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         tree: node.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: runner.self, personReads, out: outOf, kept: () => keptFiles,
       };
       function replyCallerOf(sessionId: string, kind: SessionMeta["kind"], bot: string | undefined) { return { kind: "session" as const, sessionId, sessionKind: kind, ...(bot === undefined ? {} : { bot }) }; }
-      // Windows: whether the sandbox is set up is looked at off the event loop here; the bot side made next asks for it at once.
-      await bashSpawner?.look?.().catch(() => undefined);
+      // Windows: whether the sandbox is set up is looked at off the event loop here; the bot side made next asks for it at once. Linux: bubblewrap is
+      // asked ahead for the first command, which waits for the answer itself; the start doesn't (a bubblewrap that hangs takes its whole limit).
+      const looked = bashSpawner?.look?.().catch(() => undefined);
+      if (hostOs() !== "linux") await looked;
       const s = blocking("parts: the bot side made", () => createBotSide({
         home: input.mossHome, computer: runner.self, clock: input.clock, registry: b.registry, main: runner,
         ...(node === undefined ? {} : { environments: namesOf(node) }),
