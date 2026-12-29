@@ -1,8 +1,10 @@
 import CryptoKit
 import UIKit
 
+// Debug only, as FakeEngineClient.
+#if DEBUG
 /// A bot's character in the sample apps: a page of a few lines that draws a round head and does what the app tells it, so the way from the environment to the
-/// top of the chat runs whole. For pictures a run may name a real page and a model's folder on the machine that draws them (`-characterPage`, `-characterFolder`).
+/// top of the chat runs whole.
 struct SampleCharacter: Sendable {
     var name: String, format: String, main: String
     var page: Data
@@ -11,7 +13,7 @@ struct SampleCharacter: Sendable {
     var fails = false
 
     init(name: String = "Fox", format: String = "sample", main: String = "fox.json", page: Data = Data(Self.script.utf8),
-                files: [(path: String, media: String, bytes: Data)] = [("fox.json", "application/json", Data(#"{"color":"#d98a5b"}"#.utf8))]) {
+         files: [(path: String, media: String, bytes: Data)] = [("fox.json", "application/json", Data(##"{"color":"#d98a5b"}"##.utf8))]) {
         self.name = name; self.format = format; self.main = main; self.page = page; self.files = files
     }
 
@@ -41,26 +43,11 @@ struct SampleCharacter: Sendable {
         }
     }
 
-    #if DEBUG
-    /// By the run's own words: `-character` for the sample, with `-characterPage <file> -characterFolder <folder> -characterMain <file>
-    /// -characterFormat <format>` for a real one.
-    static func fromProcess(_ d: UserDefaults = .standard, _ args: [String] = ProcessInfo.processInfo.arguments) -> SampleCharacter? {
-        guard args.contains("-character") else { return nil }
-        guard let page = d.string(forKey: "characterPage"), let folder = d.string(forKey: "characterFolder"), let main = d.string(forKey: "characterMain") else { return SampleCharacter() }
-        let root = URL(fileURLWithPath: folder), names = (FileManager.default.enumerator(atPath: folder)?.allObjects as? [String]) ?? []
-        let kinds = ["json": "application/json", "moc3": "application/octet-stream", "vrm": "application/octet-stream", "png": "image/png"]
-        let files = names.compactMap { name in kinds[(name as NSString).pathExtension].flatMap { kind in (try? Data(contentsOf: root.appending(path: name))).map { (name, kind, $0) } } }
-        guard let bytes = try? Data(contentsOf: URL(fileURLWithPath: page)) else { return nil }
-        return SampleCharacter(name: "MOSS", format: d.string(forKey: "characterFormat") ?? "live2d", main: main, page: bytes, files: files)
-    }
-    /// The still picture of a real one, drawn before (`-characterPortrait <file>`).
-    static func portraitOfProcess(_ d: UserDefaults = .standard) -> String? {
-        d.string(forKey: "characterPortrait").flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) }.map { "data:image/png;base64," + $0.base64EncodedString() }
-    }
-    #endif
+    /// By the run's own word (`-character`).
+    static var fromProcess: SampleCharacter? { ProcessInfo.processInfo.arguments.contains("-character") ? SampleCharacter() : nil }
 
     /// Her still picture, as the record brings it.
-    @MainActor static let portrait: String = {
+    static let portrait: String = {
         let f = UIGraphicsImageRendererFormat()
         f.scale = 1; f.opaque = false
         let png = UIGraphicsImageRenderer(size: CGSize(width: 128, height: 128), format: f).pngData { c in
@@ -73,3 +60,4 @@ struct SampleCharacter: Sendable {
         return "data:image/png;base64," + png.base64EncodedString()
     }()
 }
+#endif

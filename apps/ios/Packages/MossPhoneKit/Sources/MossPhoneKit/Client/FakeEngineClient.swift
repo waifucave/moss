@@ -308,9 +308,9 @@ public actor FakeEngineClient: EngineClient {
         // For pictures: what the engine has to say, beside whatever the scenario holds.
         if ProcessInfo.processInfo.arguments.contains("-withNotices") { noticeList = SampleData.notices }
         // A bot with a character, in the chat the run opens.
-        if let c = SampleCharacter.fromProcess() {
+        if let c = SampleCharacter.fromProcess {
             character = c; characterOf = "alpha"
-            botList[0].portrait = SampleCharacter.portraitOfProcess() ?? MainActor.assumeIsolated { SampleCharacter.portrait }
+            botList[0].portrait = SampleCharacter.portrait
         }
         // And a coding session (c3) that wrote to other agents.
         if ProcessInfo.processInfo.arguments.contains("-sentMessages") { conversations["c3"] = SampleData.sentMessages }

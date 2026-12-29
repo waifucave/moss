@@ -65,6 +65,8 @@ const { PhoneFolderHarness } = await import(join(repo, "apps/ios/EngineTests/har
 const phoneFolder = new PhoneFolderHarness();
 const { ConnectorPageHarness } = await import(join(repo, "apps/ios/EngineTests/harness/connector-page"));
 const connectorPage = new ConnectorPageHarness();
+const { CharacterHarness } = await import(join(repo, "apps/ios/EngineTests/harness/character"));
+const character = new CharacterHarness();
 const { PhoneBrowserHarness } = await import(join(repo, "apps/ios/EngineTests/harness/phone-browser"));
 const { ScreenHarness } = await import(join(repo, "apps/ios/EngineTests/harness/screen"));
 const screen = new ScreenHarness();
@@ -210,7 +212,7 @@ async function boot(): Promise<void> {
       userHome,
       node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
       browser: { attachSocketPaths: [browser.socket] },
-      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: (parts: { node?: { tree: unknown }; phones?: unknown }) => (phoneFolder.use(parts), browser.use(parts), (ctx: { sessionId: string }) => new EchoDriver(ctx.sessionId)), defaultModel: () => ({ model: "winter-test/calls" }),
+      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: character.plugins }), pillTargets: character.host, drivers: (parts: { node?: { tree: unknown }; phones?: unknown }) => (phoneFolder.use(parts), browser.use(parts), (ctx: { sessionId: string }) => new EchoDriver(ctx.sessionId)), defaultModel: () => ({ model: "winter-test/calls" }),
         // The composer's door for a phone (`session.composerOffers`), as the daemon wires it by default: no model plugins
         // here, so no Model row; pictures and files as the engine's own rules decide.
         composerModels: async () => ({ models: [] }) },
@@ -387,6 +389,8 @@ async function restart(): Promise<void> {
 
 // MOSS's own plugins, as a run from source has them: a phone sets one of its connectors up (GitHub's made-up token).
 await buildDevBundledPlugins({ sources: join(repo, "plugins"), ids: ["moss"], mossHome: home });
+// (`--character`: a bot can be given the repository's figure, as in an installed MOSS.)
+if (args.includes("--character")) await character.build(join(root, "character"));
 await boot();
 await bot();
 await coding();
@@ -433,6 +437,7 @@ Bun.serve({
         case "/folder/read": return json({ text: await phoneFolder.read(u.searchParams.get("path")!) });
         case "/screen/show": return json(await screen.show());
         case "/screen/came": return json({ came: screen.take() });
+        case "/character": return json({ given: character.give(u.searchParams.get("bot")!, u.searchParams.get("figure") ?? undefined) ?? null });
         case "/page/told": return json({ told: connectorPage.told() });
         case "/folder/names": return json({ names: await phoneFolder.names() });
         case "/laptop":

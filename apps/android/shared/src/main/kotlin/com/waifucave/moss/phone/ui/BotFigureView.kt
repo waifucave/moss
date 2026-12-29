@@ -52,6 +52,7 @@ import androidx.core.content.ContextCompat
 import com.waifucave.moss.phone.client.FigureFiles
 import com.waifucave.moss.phone.model.Bot
 import com.waifucave.moss.phone.model.PageRules
+import com.waifucave.moss.phone.model.byteCount
 import com.waifucave.moss.phone.vm.BotFigureModel
 import com.waifucave.moss.phone.vm.ConversationModel
 import com.waifucave.moss.phone.vm.FigurePage

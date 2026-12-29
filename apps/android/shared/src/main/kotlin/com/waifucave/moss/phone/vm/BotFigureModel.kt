@@ -166,7 +166,6 @@ internal class BotFigureModel(
         val made = try { make(server, FigureSays({ if (this.server === server) heard(it) }, { if (this.server === server) end(State.Failed) })) } catch (_: Exception) { return end(State.Failed) }
         if (this.server !== server) return made.close()
         page = made
-        made.paused(paused)
         late = scope.launch { delay(patienceMs); if (state == State.Begins) end(State.Failed) }
     }
     private fun end(state: State) { drop(); this.state = state }
@@ -190,7 +189,10 @@ internal class BotFigureModel(
         if (was == rest) return
         this.rest = rest
         val now = rest.hidden || rest.saves || rest.still
-        if (paused != now) { paused = now; say(JSONObject().put("type", "paused").put("paused", now)); page?.paused(now) }
+        if (paused != now) { paused = now; say(JSONObject().put("type", "paused").put("paused", now))
+            // (Not before she stands: a page that is stopped draws no first picture.)
+            if (state == State.Stands) page?.paused(now)
+        }
         if (rest.saves && !was.saves) { job?.cancel(); if (page != null || state != State.None) end(State.Rests) }
         if (!rest.saves && was.saves) open()
     }
@@ -209,7 +211,7 @@ internal class BotFigureModel(
                         .put("frames", JSONArray(levels.map { JSONObject().put("t", it.t).put("rms", it.rms).put("centroid", it.centroid) })))
                 }
             }
-            "stands" -> if (ready) { late?.cancel(); if (m.opt("stands") == true) state = State.Stands else end(State.Failed) }
+            "stands" -> if (ready) { late?.cancel(); if (m.opt("stands") == true) { state = State.Stands; page?.paused(paused) } else end(State.Failed) }
         }
     }
 

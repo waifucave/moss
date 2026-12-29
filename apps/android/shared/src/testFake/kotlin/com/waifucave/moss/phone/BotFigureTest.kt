@@ -167,6 +167,13 @@ class BotFigureTest {
         assertTrue(m.state == BotFigureModel.State.Rests && page.closed)
     }
 
+    @Test fun whereNothingMovesShesDrawnOnceFirst() = runTest {
+        val m = model(client()); m.rests(BotFigureModel.Rest(still = true)); m.open(); runCurrent(); val page = pages.single()
+        assertFalse("its page was stopped before it drew her", page.paused)
+        page.stands()
+        assertTrue(page.paused && page.last("start").getBoolean("paused") && m.state == BotFigureModel.State.Stands)
+    }
+
     @Test fun herMouthFollowsWhatThePhonePlays() = runTest {
         val m = model(client()); m.open(); runCurrent(); val page = pages.single(); page.stands()
         val pcm = ByteArray(4800).also { b -> for (i in 0 until 2400) { val v = (12_000 * kotlin.math.sin(i / 5.0)).toInt(); b[i * 2] = v.toByte(); b[i * 2 + 1] = (v shr 8).toByte() } }

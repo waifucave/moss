@@ -222,7 +222,7 @@ jobs:
           DISPLAY: ":99"
         run: |
           # (Every line with the time it came: the phone's lines have theirs, and a stall is found by comparing the two.)
-          nohup bun --preload ./packages/core/test/preload.ts apps/android/engine/e2e/engine.ts > >(while IFS= read -r line; do printf '%(%m-%d %H:%M:%S)T.%s %s\n' -1 "${EPOCHREALTIME: -6:3}" "$line"; done > "$RUNNER_TEMP/engine.log" 2>/dev/null) 2>&1 &
+          nohup bun --preload ./packages/core/test/preload.ts apps/android/engine/e2e/engine.ts --character > >(while IFS= read -r line; do printf '%(%m-%d %H:%M:%S)T.%s %s\n' -1 "${EPOCHREALTIME: -6:3}" "$line"; done > "$RUNNER_TEMP/engine.log" 2>/dev/null) 2>&1 &
           for i in $(seq 1 120); do grep -q "control ready" "$RUNNER_TEMP/engine.log" && break; sleep 1; done
           cat "$RUNNER_TEMP/engine.log"
           grep -q "control ready" "$RUNNER_TEMP/engine.log"
@@ -251,6 +251,8 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
+          # (A phone with less than 3 GB shows a bot's character as a still picture.)
+          ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: apps/android
@@ -310,6 +312,18 @@ jobs:
           echo "@@BEGIN after moss-engine-page.png $(stat -c %s "$png") $(sha256sum "$png" | cut -d' ' -f1)"
           base64 -w 76 "$png" | sed 's/^/@@D /'
           echo "@@END moss-engine-page.png"
+      - name: A bot's character on the emulator
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.only != 'screen' }}
+        run: |
+          set -euo pipefail
+          n=0
+          while IFS= read -r png; do
+            echo "@@BEGIN after $(basename "$png") $(stat -c %s "$png") $(sha256sum "$png" | cut -d' ' -f1)"
+            base64 -w 76 "$png" | sed 's/^/@@D /'
+            echo "@@END $(basename "$png")"
+            n=$((n + 1))
+          done < <(find apps/android/moss/build/outputs/connected_android_test_additional_output -name 'moss-engine-character-*.png' -type f)
+          test "$n" -eq 4
       # The ordinary API 34 suite above runs unchanged. The system browser is also tested with the
       # current WebView, in a fresh emulator. Only the sample site is mapped into its loopback.
       - name: Stage the pinned OpenSky js runtime for the phone browser
