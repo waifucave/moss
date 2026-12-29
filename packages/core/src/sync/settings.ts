@@ -366,6 +366,7 @@ export interface PausePart { read(): boolean | undefined; set(paused: boolean): 
  *  readable. A part's `apply` never awaits the stream (the stream's queue runs it). */
 export function settingsRecordSource(parts: SettingsParts): RecordSource<unknown> {
   return {
+    requiresLocalComparison: true,
     list: () => [
       ...parts.settings.list().map((k) => `s:${k}`),
       ...parts.plugin.list().map((i) => `p:${i}`),

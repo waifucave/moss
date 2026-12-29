@@ -160,6 +160,7 @@ export function botDefinitionSource(
   keep: (id: string, text: string, writer: string) => void = () => {},
 ): RecordSource<SyncedBotFields> {
   return {
+    requiresLocalComparison: true,
     list: () => d.records.list().map((v) => v.id),
     read: (id) => {
       const record = d.records.storedRecord(id);

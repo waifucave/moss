@@ -41,6 +41,7 @@ async function waitFor(cond: () => boolean, ms = 5_000): Promise<void> {
 /** An in-memory source of string values; ids starting `k:` sync. Its writes tell the stream, as the keys stream's
  *  notifying store does, so an applied version must not come back as a new one. */
 class MapSource implements RecordSource<string> {
+  readonly requiresLocalComparison = true;
   readonly items = new Map<string, string>();
   locked = false;
   stream: RecordStream<string> | undefined;
