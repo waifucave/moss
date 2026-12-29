@@ -113,6 +113,7 @@ final class SmallestPhoneUITests: XCTestCase {
             var before: [CGRect] = []
             for _ in 0..<25 {
                 let now = try entries(with: known)
+                print("IW TO \(name) \(up ? "down" : "up"): \(now.map { "\($0.label.prefix(14))@\(Int($0.frame.minY))" }.joined(separator: " "))")
                 if let entry = now.first(where: { $0.label == name }), takesAPress(entry) {
                     // Pressed once it stands still: a menu that still runs on takes a press as its stop.
                     Thread.sleep(forTimeInterval: 0.4)
