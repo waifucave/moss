@@ -250,7 +250,8 @@ internal class OpenPage(height: Int, private val grew: () -> Unit, private val s
     private fun changed() {
         if (ready) say(JSONObject().put("jsonrpc", "2.0").put("method", "ui/notifications/host-context-changed").put("params", context()).toString())
     }
-    private fun context() = JSONObject().put("theme", if (colours?.dark == true) "dark" else "light").put("platform", "mobile")
+    /** What the page is told of where it stands. */
+    internal fun context() = JSONObject().put("theme", if (colours?.dark == true) "dark" else "light").put("platform", "mobile")
         .put("styles", JSONObject().put("variables", colours?.pageVariables()))
         .put("displayMode", if (larger) "fullscreen" else "inline")
         .put("availableDisplayModes", JSONArray().put("inline").apply { if (canGrow) put("fullscreen") })
