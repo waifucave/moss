@@ -156,14 +156,14 @@ struct SessionTerminal: View {
     }
 
     @State private var frame = CGSize.zero
-    /// As many columns and lines as stand on the page; no program is given fewer than forty columns.
+    /// As many columns and lines as stand on the page; no program is given fewer than forty columns and ten lines (the page scrolls to the rest).
     private func fit(_ frame: CGSize, _ font: UIFont) {
         self.frame = frame
         guard frame.width > 20, frame.height > 20 else { return }
         let cell = ("0" as NSString).size(withAttributes: [.font: font]).width
         let cols = Int(((frame.width - 20) / cell).rounded(.down)), rows = Int(((frame.height - 20) / font.lineHeight).rounded(.down))
         wide = cols < 40
-        size = TerminalModel.Size(cols: min(500, max(40, cols)), rows: min(160, max(4, rows)))
+        size = TerminalModel.Size(cols: min(500, max(40, cols)), rows: min(160, max(10, rows)))
         if let tab = board.selectedTab, own(tab) { terminal.resize(size) }
     }
 

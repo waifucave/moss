@@ -39,6 +39,14 @@ final class CodeRestUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.8)
         line.tap()
     }
+    private func newTerminal() {
+        let new = app.buttons["New terminal"].firstMatch
+        XCTAssertTrue(new.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        // The sheet is still on its way up.
+        Thread.sleep(forTimeInterval: 0.8)
+        new.tap()
+        XCTAssertTrue(app.staticTexts["terminal-screen"].firstMatch.waitForExistence(timeout: 10), "the terminal is open")
+    }
     private func shows(_ words: String, _ why: String) {
         let screen = app.staticTexts["terminal-screen"].firstMatch
         let there = NSPredicate { _, _ in screen.exists && screen.label.contains(words) }
@@ -51,7 +59,7 @@ final class CodeRestUITests: XCTestCase {
     func testTerminalKeyByKeyLargestText() throws { try terminalKeyByKey("largest", largest) }
     private func terminalKeyByKey(_ look: String, _ more: [String]) throws {
         open("Terminal", more)
-        app.buttons["New terminal"].firstMatch.tap()
+        newTerminal()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), "a new terminal takes the keys at once")
         for letter in ["p", "i", "c", "k"] { app.keys[letter].firstMatch.tap() }
         shows("$ pick", "each letter comes as it is typed")
@@ -81,7 +89,7 @@ final class CodeRestUITests: XCTestCase {
     /// An attached keyboard's own keys reach the program, not the sheet or the page's focus.
     func testTerminalWithAttachedKeys() throws {
         open("Terminal")
-        app.buttons["New terminal"].firstMatch.tap()
+        newTerminal()
         shows("$", "the shell is there")
         Thread.sleep(forTimeInterval: 1)
         for letter in "pick" { app.typeKey(String(letter), modifierFlags: []) }

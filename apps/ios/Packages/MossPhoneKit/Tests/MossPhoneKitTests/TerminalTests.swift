@@ -36,10 +36,28 @@ final class TerminalTests: XCTestCase {
         // Option with a letter goes after an Escape; where it writes a sign of its own, it is that sign.
         XCTAssertEqual(Keys.act(.keyboardF, .alternate, letters: "ƒ", plain: "f"), .letters("f", .option))
         XCTAssertEqual(Keys.act(.keyboardL, .alternate, letters: "@", plain: "l"), .letters("@", []))
-        // A letter, Return and what Command is held for are the system's to write or to take.
+        XCTAssertEqual(Keys.act(.keyboardReturnOrEnter, [], letters: "\r", plain: "\r"), .key(.enter, []))
+        XCTAssertEqual(Keys.act(.keyboardDeleteOrBackspace, [], letters: "\u{8}", plain: "\u{8}"), .key(.backspace, []))
+        // A letter, and what Command is held for, are the system's to write or to take.
         XCTAssertNil(Keys.act(.keyboardA, [], letters: "a", plain: "a"))
-        XCTAssertNil(Keys.act(.keyboardReturnOrEnter, [], letters: "\r", plain: "\r"))
         XCTAssertNil(Keys.act(.keyboardV, .command, letters: "v", plain: "v"))
+    }
+
+    /// The keys are asked for before the terminal is on the page: they come once it is.
+    func testTheKeysComeAlsoWhenTheyWereAskedForTooEarly() async throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let keys = TerminalKeyboard.Keys(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        keys.wanted = true
+        keys.takeKeys()
+        XCTAssertFalse(keys.isFirstResponder)
+        window.rootViewController?.view.addSubview(keys)
+        for _ in 0..<100 where !keys.isFirstResponder { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(keys.isFirstResponder)
+        keys.wanted = false
+        _ = keys.resignFirstResponder()
     }
 
     func testWhatIsTypedArrivesInItsOrderAndAFailureDropsTheRest() async {

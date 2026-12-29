@@ -13,7 +13,8 @@ struct TerminalKeyboard: UIViewRepresentable {
     func updateUIView(_ view: Keys, context: Context) {
         view.press = press; view.type = type; view.pasted = paste
         view.left = { if typing { typing = false } }
-        if typing, !view.isFirstResponder { DispatchQueue.main.async { if view.window != nil { _ = view.becomeFirstResponder() } } }
+        view.wanted = typing
+        if typing, !view.isFirstResponder { DispatchQueue.main.async { view.takeKeys() } }
         if !typing, view.isFirstResponder { DispatchQueue.main.async { _ = view.resignFirstResponder() } }
     }
 
@@ -24,6 +25,13 @@ struct TerminalKeyboard: UIViewRepresentable {
         var left: () -> Void = {}
 
         override var canBecomeFirstResponder: Bool { true }
+        /// The keys are to come here, also where the view isn't on the page yet: then as soon as it is.
+        var wanted = false
+        func takeKeys() { if wanted, window != nil, !isFirstResponder { _ = becomeFirstResponder() } }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil, wanted { DispatchQueue.main.async { [weak self] in self?.takeKeys() } }
+        }
         var hasText: Bool { true }
         var keyboardType: UIKeyboardType = .asciiCapable
         var autocorrectionType: UITextAutocorrectionType = .no
@@ -69,8 +77,8 @@ struct TerminalKeyboard: UIViewRepresentable {
             case .keyboardPageDown: return .key(.pageDown, held)
             case .keyboardInsert: return .key(.insert, held)
             case .keyboardDeleteForward: return .key(.delete, held)
-            case .keyboardReturnOrEnter, .keypadEnter: return modified ? .key(.enter, held) : nil
-            case .keyboardDeleteOrBackspace: return modified ? .key(.backspace, held) : nil
+            case .keyboardReturnOrEnter, .keypadEnter: return .key(.enter, held)
+            case .keyboardDeleteOrBackspace: return .key(.backspace, held)
             case .keyboardF6: return .leave
             default: break
             }
