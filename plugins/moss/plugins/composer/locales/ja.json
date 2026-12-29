@@ -210,7 +210,7 @@
     "moss.composer.folderChanged": "次のメッセージから{name}で続けます。",
     "moss.composer.folderTaken": "{name}をセッションから外しました。",
     "moss.composer.nothingToCopy": "コピーできる回答はまだありません。",
-    "moss.composer.renameNeeds": "/rename のあとに新しい名前を書いてください。",
+    "moss.composer.renameNeeds": "/rename の後に新しい名前を入力してください。",
     "moss.composer.copied": "コピーしました。",
     "moss.composer.compacting": "会話を要約中…",
     "moss.composer.compacted": "会話を要約しました。",
