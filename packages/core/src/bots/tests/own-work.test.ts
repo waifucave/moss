@@ -223,6 +223,16 @@ describe("a bot's looks", () => {
     await w.b.shutdown();
   });
 
+  test("an empty look leaves the conversation asleep", async () => {
+    const w = await world();
+    const id = await w.begun();
+    (await w.look(id)).end({ text: "" });
+    await w.settle();
+    expect(w.inputs(id).map((i) => i.own)).toEqual(["begin"]);
+    expect((await w.looks(id)).looks.map((l) => l.outcome)).toEqual(["nothing"]);
+    await w.b.shutdown();
+  });
+
   test("one that finds something hands it to the bot in its conversation, once, and the next look knows of it", async () => {
     const w = await world();
     const id = await w.begun();
