@@ -80,3 +80,47 @@ index 5df4f98..239ea0d 100644
                      timeout.as_secs()
                  ));
              }
+diff --git a/crates/flags/src/lib.rs b/crates/flags/src/lib.rs
+index 8552bab..8c437d6 100644
+--- a/crates/flags/src/lib.rs
++++ b/crates/flags/src/lib.rs
+@@ -8,9 +8,9 @@
+ //!
+ //! | Platform | File |
+ //! |---|---|
+-//! | Windows | `%LOCALAPPDATA%\ArtCraft\flags.toml` |
+-//! | macOS | `~/Library/Application Support/ArtCraft/flags.toml` |
+-//! | Linux | `$XDG_CONFIG_HOME/ArtCraft/flags.toml` (default `~/.config/ArtCraft/flags.toml`) |
++//! | Windows | `%LOCALAPPDATA%\MOSS Editors\flags.toml` |
++//! | macOS | `~/Library/Application Support/MOSS Editors/flags.toml` |
++//! | Linux | `$XDG_CONFIG_HOME/MOSS Editors/flags.toml` (default `~/.config/MOSS Editors/flags.toml`) |
+ //!
+ //! beside the AI layer's `ArtCraft/ai`. `CRAFT_FLAGS_FILE` names another file (tests, portable
+ //! installs). The file looks like this; keys and comments the reader does not know are kept when
+@@ -81,7 +81,7 @@ pub const ALL: &[Flag] = &[AI_MCP, AI_MODELS];
+ pub const ENV: &str = "CRAFT_FLAGS";
+ /// The environment variable that names another flags file.
+ pub const FILE_ENV: &str = "CRAFT_FLAGS_FILE";
+-/// The file's name in the `ArtCraft` folder.
++/// The file's name in the `MOSS Editors` folder.
+ pub const FILE_NAME: &str = "flags.toml";
+ /// Largest flags file read; anything bigger is not a flags file.
+ pub const MAX_FILE_BYTES: u64 = 64 * 1024;
+@@ -95,7 +95,7 @@ pub fn valid_id(id: &str) -> bool {
+     !id.is_empty() && id.len() <= MAX_ID_LEN && id.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'-')
+ }
+ 
+-/// The flags file: `CRAFT_FLAGS_FILE`, otherwise `ArtCraft/flags.toml` in the per-user local
++/// The flags file: `CRAFT_FLAGS_FILE`, otherwise `MOSS Editors/flags.toml` in the per-user local
+ /// configuration folder. `None` when there is no such folder (and always in the browser).
+ pub fn default_path() -> Option<PathBuf> {
+     #[cfg(target_arch = "wasm32")]
+@@ -106,7 +106,7 @@ pub fn default_path() -> Option<PathBuf> {
+     {
+         match std::env::var_os(FILE_ENV) {
+             Some(p) if !p.is_empty() => Some(PathBuf::from(p)),
+-            _ => dirs::config_local_dir().map(|d| d.join("ArtCraft").join(FILE_NAME)),
++            _ => dirs::config_local_dir().map(|d| d.join("MOSS Editors").join(FILE_NAME)),
+         }
+     }
+ }

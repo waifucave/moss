@@ -91,7 +91,8 @@ the paint, crop, shape and text tools then go on in new lines piece by
 piece, each label with its field, and a bar on several lines shows no rules between its groups.
 
 `libs/patches/0021-program-names-out.patch` (Documents and Photo, for their command-line programs), in `crates/control/src/agents`
-(`folders.rs`, `live.rs`): the folder an agent's files default to is `Documents/MOSS/Agents`, and a message says "the launcher".
+(`folders.rs`, `live.rs`) and `crates/flags/src/lib.rs`: the folder an agent's files default to is `Documents/MOSS/Agents`, a message
+says "the launcher", and the suite's flags are looked for in a folder named `MOSS Editors`.
 
 `libs/patches/0013-quiet-menu-row.patch` (PDF only), in `crates/ui-widgets/src/list/row/style.rs`: a menu's row under the pointer is grey.
 Documents' newer library lets the app choose that (`CommandHighlight::Hover`, in its `app.rs`).
@@ -590,7 +591,7 @@ Photo's is built without its graphics card renderer (`--no-default-features`), w
 
 - `wordcraft/patches/0010-program-names-out.patch`, `deckcraft/patches/0010-program-names-out.patch` and
   `photocraft/patches/0020-program-names-out.patch`: the maker's name, site and chat server are out of the programs' help and
-  messages (`apps/<editor>-cli/src`). Photo's Windows program has no icon and no company of the makers' (`apps/photocraft-cli/build.rs`).
+  messages (`apps/<editor>-cli/src`, and `crates/automation/src/server.rs` in Photo). Photo's Windows program has no icon and no company of the makers' (`apps/photocraft-cli/build.rs`).
 
 An asset with a notice (Carlito's licence) ships it under the name `pins.json` gives it, and `MOSS-NOTICE.txt` names it.
 `scripts/craft/names.ts` fails the build if an output names the upstream's brand, its chat server, its site or its

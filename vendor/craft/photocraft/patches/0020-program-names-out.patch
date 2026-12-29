@@ -44,3 +44,16 @@ index 45bcc95..245a897 100644
  ///
  /// The open window is found again on every call, with no port or token to configure. Without
  /// the person's consent, or with --headless, it runs headless: each automation root grants that
+diff --git a/crates/automation/src/server.rs b/crates/automation/src/server.rs
+index 993b12b..eddc122 100644
+--- a/crates/automation/src/server.rs
++++ b/crates/automation/src/server.rs
+@@ -820,7 +820,7 @@ impl PhotocraftMcp {
+     }
+ 
+     #[tool(
+-        description = "Where this app opens and saves files for agents. Put files the app should open in read_folder (or a folder below it) and find what it saves in write_folder. Both are usually the app's agent folder in Documents/ArtCraft/Agents; the person may have set others. null means the app has no such folder now. Paths passed to other tools may be relative to these folders."
++        description = "Where this app opens and saves files for agents. Put files the app should open in read_folder (or a folder below it) and find what it saves in write_folder. Both are usually the app's agent folder in Documents/MOSS/Agents; the person may have set others. null means the app has no such folder now. Paths passed to other tools may be relative to these folders."
+     )]
+     async fn agent_folders(&self) -> Result<CallToolResult, McpError> {
+         if let Some(r) = self.headless_op(|h| Ok(session_folders_answer(&h.folders()))).await {

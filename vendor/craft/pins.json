@@ -25,7 +25,7 @@
       "0018-bar-lines.patch": "85c21d6791a019b9c4eba9c19b2959a01aeb40c9800c4f4b8a5b259462360a4b",
       "0019-brush-tip.patch": "c9c737f318b9d906cc850007e369bf2cdfd6b26dae16b0e50f42bafe7b57b8d2",
       "0020-photo-pdf-name.patch": "7a0e7cdd7bd2ab389c1b7223d01b8ea719235dfbb6eaa9a76876a2b556652e61",
-      "0021-program-names-out.patch": "b73bc4e3494cf59d3b1b5b082f2af2296638530aab7d35c427fe36b2e10c9695"
+      "0021-program-names-out.patch": "346acd289c2b293ba600b92dc9691fcd8070c287662ca9c07dddb1fde17758e6"
     },
     "apply": [
       "0001-web-host-theme-message.patch",
@@ -370,7 +370,7 @@
         "0010-built-for-speed.patch": "87e956117135feadee9ed19ebd449249f71f0b10140e674c37157621a9451a48",
         "0011-brush-tip.patch": "53a073d4ea860b253594cf5a6dac6c44ceec4acea0d948800bba7f5982b685de",
         "0012-editable-pdfs.patch": "16b2e2e89f6000e2d1484e6a67bb46c79c11ba3a609615eca19f5426ab59b5ff",
-        "0020-program-names-out.patch": "3a5f9abf16177297bc9a463017b1201bf68f2075c297093ff8588a3c7421acdf"
+        "0020-program-names-out.patch": "92daa6706599206cd2179983abd8a4745d1a56e3f4538dd72ed3651506fe520a"
       },
       "program": true
     }
