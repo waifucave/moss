@@ -619,6 +619,7 @@ struct ProviderKeyPage: View {
     let id: String
     let onSaved: () -> Void
     @State private var input = PrivateInput()
+    @State private var unfit = false
     /// Kept while the page is open: the row leaves the list once its key is in.
     @State private var provider: KeylessProvider?
     private var host: HostSettingsModel { model.host }
@@ -637,9 +638,11 @@ struct ProviderKeyPage: View {
                 Section {
                     TypedOnce(label: phoneText("Paste a key"), input: input)
                     PressRow(title: phoneText("Save"), disabled: host.busy.contains("key"), id: "settings-key-save") {
-                        guard let key = input.take() else { return }
+                        guard let key = input.take() else { unfit = true; return }
+                        unfit = false
                         Task { if await host.saveKey(provider, key: key) { await model.reloadSettings(); onSaved() } }
                     }
+                    if unfit { HostNote(text: phoneText("Paste it first, up to 8,192 characters.")) }
                     HostNote(text: host.notes["key"])
                 }
                 if let up = host.plugins.first(where: { $0.id == provider.plugin })?.setUp { SetUpSteps(steps: up.steps) }
@@ -665,6 +668,7 @@ struct SecretPage: View {
     @State private var purpose = ""
     @State private var input = PrivateInput()
     @State private var asking = false
+    @State private var unfit = false
     private var host: HostSettingsModel { model.host }
     private var chosen: String { name ?? newName.trimmingCharacters(in: .whitespaces) }
     /// The engine takes 500 UTF-16 units; a whole character is never cut in two.
@@ -687,9 +691,11 @@ struct SecretPage: View {
                 TypedOnce(label: name == nil ? phoneText("Secret") : phoneText("New secret"), input: input)
                 PressRow(title: name == nil ? phoneText("Save") : phoneText("Replace"), disabled: !ready, id: "settings-secret-save") {
                     let kept = chosen, use = Self.fitted(purpose)
-                    guard let value = input.take() else { return }
+                    guard let value = input.take() else { unfit = true; return }
+                    unfit = false
                     Task { if await host.saveSecret(name: kept, purpose: use, value: value) { onDone() } }
                 }
+                if unfit { HostNote(text: phoneText("Paste it first, up to 8,192 characters.")) }
                 HostNote(text: host.notes["secret"])
             }
             if let name {
