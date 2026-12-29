@@ -170,6 +170,17 @@ describe("the dialog layer's keyboard (review minor)", () => {
   });
 });
 
+describe("the dialog layer's keyboard while a word is being converted", () => {
+  test("Escape that only cancels the conversion leaves the dialog open, from inside and outside", () => {
+    const onClose = mock(() => undefined);
+    render(<Host onClose={onClose} />);
+    act(() => screen.getByRole("button", { name: "Open settings" }).click());
+    fireEvent.keyDown(screen.getByRole("button", { name: "First" }), { key: "Escape", isComposing: true });
+    fireEvent.keyDown(document.body, { key: "Escape", keyCode: 229 });
+    expect([screen.queryByRole("dialog") !== null, onClose.mock.calls.length]).toEqual([true, 0]);
+  });
+});
+
 describe("the dialog layer's keyboard, the focus outside it", () => {
   test("with something typed and not kept (`data-unsaved`) Escape leaves the dialog open and gives that field the focus, from inside and outside", () => {
     const onClose = mock(() => undefined);

@@ -108,7 +108,7 @@ export function BlockView(p: BlockViewProps) {
       data-block={b.id}
       {...(p.heard !== undefined && p.heard > 0 ? { "data-heard": p.heard } : {})}
       style={style}
-      onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); close(); } }}
+      onKeyDown={(e) => { if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229 && open) { e.stopPropagation(); close(); } }}
     >
       {b.motion === "running" && !b.needsYou && (
         <span

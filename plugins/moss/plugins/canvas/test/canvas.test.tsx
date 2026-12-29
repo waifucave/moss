@@ -251,6 +251,10 @@ describe("a block, pressed", () => {
     expect(within(block("s_a")!).getByRole("textbox", { name: "Message Fix the login flow" })).toBeDefined();
     fireEvent.click(within(block("s_a")!).getByRole("button", { name: /Open tab/ }));
     expect(h.routes).toEqual([{ route: "agent", params: { session: "s_a" } }]);
+    const reply = within(block("s_a")!).getByRole("textbox", { name: "Message Fix the login flow" });
+    // Escape that only cancels a word's conversion leaves the block open.
+    fireEvent.keyDown(reply, { key: "Escape", isComposing: true });
+    expect(block("s_a")!.hasAttribute("data-open")).toBe(true);
     fireEvent.keyDown(block("s_a")!, { key: "Escape" });
     expect(block("s_a")!.hasAttribute("data-open")).toBe(false);
     fireEvent.click(head("s_a"));

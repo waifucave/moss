@@ -32,8 +32,8 @@ export function WindowOver({ title, closeLabel, onClose, width, height, classNam
   return (
     <div ref={ref} className={className === undefined ? "cl-over" : `cl-over ${className}`} style={size} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1}
       onKeyDown={(e) => {
-        // A menu open in it takes the key for itself.
-        if (e.key !== "Escape" || e.defaultPrevented) return;
+        // A menu open in it takes the key for itself, and so does a word still being converted.
+        if (e.key !== "Escape" || e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229) return;
         e.preventDefault();
         e.stopPropagation();
         onClose();

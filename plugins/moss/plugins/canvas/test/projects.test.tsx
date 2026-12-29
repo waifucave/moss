@@ -151,6 +151,16 @@ test("with no project the page says what one is, and Escape closes the dialog", 
   await settle();
 });
 
+test("Escape that only cancels a word's conversion leaves the New project window open", async () => {
+  show({}, []);
+  fireEvent.click(screen.getByRole("button", { name: "New project" }));
+  const name = screen.getByRole("textbox", { name: "Name" });
+  fireEvent.keyDown(name, { key: "Escape", isComposing: true });
+  fireEvent.keyDown(name, { key: "Escape", keyCode: 229 });
+  expect(screen.queryByRole("dialog")).not.toBeNull();
+  await settle();
+});
+
 test("the dialog lies over the whole window, holds the Tab key, and gives the focus back", async () => {
   const { Over } = await import("../client/Over");
   function Whole() {
