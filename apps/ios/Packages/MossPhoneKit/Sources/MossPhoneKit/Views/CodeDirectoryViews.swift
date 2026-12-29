@@ -221,6 +221,8 @@ private struct UsageList: View {
     @State private var group = UsageSplit.source
     @State private var perDay: UsageTotals?
     @State private var amounts: UsageTotals?
+    /// The same use by model: what the sum is told from.
+    @State private var models: UsageTotals?
     /// The bots' and the sessions' names by their ids, and what each bot did by itself.
     @State private var names: [String: String] = [:]
     @State private var own: [String: UsageTotals.Total] = [:]
@@ -279,11 +281,11 @@ private struct UsageList: View {
                 Section("Totals") {
                     if amounts.groups.isEmpty { Text("No usage in this period") }
                     else {
-                        let all = amounts.headline(measure)
+                        let all = amounts.headline(measure, models: models)
                         line(all.large, all.beside, note: all.note)
                             .accessibilityIdentifier("usage-sum")
                     }
-                    ForEach(amounts.lines(by: group, drawn: amounts.drawn(measure), names: names, own: own)) { value in
+                    ForEach(amounts.lines(by: group, drawn: amounts.drawn(measure, models: models), names: names, own: own)) { value in
                         line(value.title, value.words, quiet: value.own, share: value.share).padding(.leading, value.own ? 16 : 0)
                             .accessibilityIdentifier(value.own ? "usage-own" : "usage-line")
                     }
@@ -302,14 +304,15 @@ private struct UsageList: View {
             }
         }
         .task(id: [computer ?? "", String(days), group.rawValue]) {
-            next = nil; cursor = nil; rows = []; amounts = nil; plans = nil; names = [:]; own = [:]
+            next = nil; cursor = nil; rows = []; amounts = nil; models = nil; plans = nil; names = [:]; own = [:]
             loading = true; failed = false
             async let p = try? client.planUsage(on: computer)
             async let t = try? client.usageTotals(on: computer, from: since, to: until, group: group.rawValue, bot: nil)
+            async let m = group == .model ? nil : (try? await client.usageTotals(on: computer, from: since, to: until, group: UsageSplit.model.rawValue, bot: nil))
             async let page = try? client.usageRows(on: computer, from: since, to: until, cursor: nil)
-            let (current, total, first) = await (p, t, page)
+            let (current, total, byModel, first) = await (p, t, m, page)
             guard !Task.isCancelled else { return }
-            plans = current; amounts = total; rows = first?.rows ?? []; cursor = first?.next
+            plans = current; amounts = total; models = byModel; rows = first?.rows ?? []; cursor = first?.next
             failed = total == nil || first == nil; loading = false
             if group == .session { names = Dictionary(sessions.rows.map { ($0.id, $0.title ?? $0.untitled) }, uniquingKeysWith: { a, _ in a }) }
             if group == .bot, let total { await tellBots(total) }

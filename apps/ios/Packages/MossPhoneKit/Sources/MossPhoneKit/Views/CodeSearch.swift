@@ -60,15 +60,15 @@ struct CodeSearch: View {
     private var lookup: Lookup { Lookup(text: query.trimmingCharacters(in: .whitespacesAndNewlines), computer: computer) }
     private var commands: Bool { CodeAction.commandsOnly(query) }
     private var projects: [ProjectInfo] {
-        foundProjects.filter { row in
-            (computer == nil || row.computer == computer) &&
-            (row.name.localizedStandardContains(lookup.text) || row.root.localizedStandardContains(lookup.text))
+        let words = SearchWords.typed(lookup.text)
+        return foundProjects.filter { row in
+            (computer == nil || row.computer == computer) && SearchWords.fits(row.name + " " + row.root, words)
         }
     }
     private var schedules: [CodeSchedule] {
-        routines.filter { row in
-            (computer == nil || row.computer == computer) &&
-            (row.name.localizedStandardContains(lookup.text) || row.computer.localizedStandardContains(lookup.text))
+        let words = SearchWords.typed(lookup.text)
+        return routines.filter { row in
+            (computer == nil || row.computer == computer) && SearchWords.fits(row.name + " " + row.computer, words)
         }
     }
     var body: some View {

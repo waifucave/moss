@@ -52,6 +52,8 @@ struct BotSearch: View {
         let message: ChatMessage
         /// Its words on one line, without Markdown's signs.
         let words: String
+        /// The same as the search compares them.
+        let plain: String
         let links: [URL]
         var id: String { bot.id + "/" + message.id }
     }
@@ -73,13 +75,15 @@ struct BotSearch: View {
     }
 
     private var words: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private func matches(_ text: String) -> Bool { words.isEmpty || text.localizedCaseInsensitiveContains(words) }
-    private var bots: [BotRow] { kind == .all ? rows.filter { matches($0.bot.name) } : [] }
+    private var wanted: [String] { SearchWords.typed(query) }
+    private var bots: [BotRow] { let wanted = self.wanted; return kind == .all ? rows.filter { SearchWords.fits($0.bot.name, wanted) } : [] }
     private var messages: [Hit] {
         guard kind == .messages || (kind == .all && !words.isEmpty) else { return [] }
-        return said.filter { !$0.words.isEmpty && matches($0.words) }
+        let wanted = self.wanted
+        return said.filter { !$0.words.isEmpty && SearchWords.fits(plain: $0.plain, wanted) }
     }
     private var pieces: [Piece] {
+        let wanted = self.wanted
         switch kind {
         case .all, .messages: return []
         case .images, .files:
@@ -89,16 +93,16 @@ struct BotSearch: View {
                 }
                 if kind == .files, let f = hit.message.file { all.append(Piece(id: hit.id + "/file", hit: hit, name: f.name, detail: f.detail)) }
                 return all
-            }.filter { matches($0.name) || matches($0.hit.bot.name) }
+            }.filter { SearchWords.fits($0.name + " " + $0.hit.bot.name, wanted) }
         case .links:
             return said.flatMap { hit in
                 hit.links.enumerated().map { i, url in Piece(id: "\(hit.id)/\(i)", hit: hit, name: url.host() ?? url.absoluteString, url: url) }
-            }.filter { matches($0.url?.absoluteString ?? "") || matches($0.hit.bot.name) }
+            }.filter { SearchWords.fits(($0.url?.absoluteString ?? "") + " " + $0.hit.bot.name, wanted) }
         }
     }
 
     var body: some View {
-        let bots = self.bots, messages = self.messages, pieces = self.pieces
+        let bots = self.bots, messages = self.messages, pieces = self.pieces, wanted = self.wanted
         // With keys attached the first thing found is what Return opens.
         let top: String? = !AttachedKeyboard.shared.here || words.isEmpty || kind == .images ? nil : bots.first?.id ?? messages.first?.id ?? pieces.first?.id
         // No line over the first thing found on an iPhone, right under the tabs.
@@ -117,7 +121,7 @@ struct BotSearch: View {
                     .listRowSeparator(first == row.id ? .hidden : .automatic, edges: .top)
                 }
                 ForEach(messages) { hit in
-                    Button { pick(hit.bot, hit.message.id) } label: { HStack { SaidRow(hit: hit, words: words); if top == hit.id { ReturnSign() } } }
+                    Button { pick(hit.bot, hit.message.id) } label: { HStack { SaidRow(hit: hit, words: wanted); if top == hit.id { ReturnSign() } } }
                         .accessibilityIdentifier("match-" + hit.message.id)
                         .listRowBackground(ChosenGround(on: top == hit.id))
                         .listRowSeparator(first == hit.id ? .hidden : .automatic, edges: .top)
@@ -244,7 +248,10 @@ struct BotSearch: View {
                 do {
                     let page = try await client.searchPage(bot: bot.id, cursor: before)
                     guard !Task.isCancelled else { return }
-                    said += page.messages.filter { $0.role != .note }.map { Hit(bot: bot, message: $0, words: Self.plain($0.text), links: Self.links($0.text)) }
+                    said += page.messages.filter { $0.role != .note }.map { m in
+                        let words = Self.plain(m.text)
+                        return Hit(bot: bot, message: m, words: words, plain: SearchWords.plain(words), links: Self.links(m.text))
+                    }
                     if let at = page.next, at < (before ?? Int64.max) { next.append((bot, at)) }
                 } catch { if !Task.isCancelled { failed = true } }
             }
@@ -327,14 +334,14 @@ private struct ChosenGround: View {
 /// One message found: who, when, and its words from just before what was typed, which stands out.
 private struct SaidRow: View {
     let hit: BotSearch.Hit
-    let words: String
+    let words: [String]
 
     static func day(_ at: Int64) -> String {
         Date(timeIntervalSince1970: Double(at) / 1000).formatted(.dateTime.day().month(.abbreviated))
     }
     private var excerpt: AttributedString {
         let plain = hit.words
-        guard !words.isEmpty, let found = plain.range(of: words, options: [.caseInsensitive, .diacriticInsensitive]) else { return AttributedString(plain) }
+        guard let found = SearchWords.place(of: words, in: plain) else { return AttributedString(plain) }
         let near = plain.index(found.lowerBound, offsetBy: -40, limitedBy: plain.startIndex) ?? plain.startIndex
         // From a whole word on.
         let from = near == plain.startIndex ? near : plain[near..<found.lowerBound].firstIndex(of: " ").map { plain.index(after: $0) } ?? found.lowerBound

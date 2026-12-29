@@ -74,7 +74,7 @@ class FakeCodeTools : CodeTools {
         fun of(key: String, input: Int, output: Int, usd: Double?) = TokenAmount(key, (input * part).toLong(), (output * part).toLong(), usd?.times(part))
         return when (by) {
             "source" -> listOf(of("claude-code", 758_000, 74_000, null), of("codex", 535_000, 41_000, null), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04))
-            "model" -> listOf(of("anthropic/claude-opus", 1_400_000, 151_000, 4.62), of("moss-cloud/haiku", 640_000, 57_000, 0.0), of("unknown", 535_000, 41_000, null))
+            "model" -> listOf(of("anthropic/claude-opus", 2_275_000, 232_000, 5.45), of("moss-cloud/haiku", 640_000, 57_000, 0.0), of("unknown", 535_000, 41_000, null))
             "bot" -> listOf(of("-", 1_375_000, 129_000, 2.35), of("alpha", 1_200_000, 120_000, 3.1), of("luna", 90_000, 8000, 0.0))
             "computer" -> listOf(of("Laptop", 275_000, 28_000, 0.4), of("Studio", 2_300_000, 221_000, 5.05))
             "day" -> {
