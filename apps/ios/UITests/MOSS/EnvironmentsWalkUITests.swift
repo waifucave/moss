@@ -52,7 +52,8 @@ final class EnvironmentsWalkUITests: XCTestCase {
 
         app.buttons["settings-add-host-button"].tap()
         let cancel = app.buttons["Cancel"].firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), "the sheet comes up with the pairing in it, and a way back")
+        picture("add-environment")
         cancel.tap()
         XCTAssertTrue(app.buttons["settings-add-host-button"].waitForExistence(timeout: 10))
         XCTAssertEqual(rows.count, 2, "nothing was added")
