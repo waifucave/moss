@@ -80,7 +80,7 @@ Your bots run on one environment at a time. When you transfer main while a bot i
 MOSS's engine can run on its own, on an environment where you don't use either app, such as a server. Each release has the engine for each system, `moss-core-<version>-<system>`. Download it to that environment, then run it once:
 
 ```sh
-./moss-core-1.111.1-linux-x64 server install
+./moss-core-<version>-linux-x64 server install
 ```
 
 It copies itself to `~/.moss/bin/daemon/moss-core`, with the plugins it ships, starts at login (on Linux, with lingering on, so it runs with no one logged in), and from then on updates itself. To take it away again:
