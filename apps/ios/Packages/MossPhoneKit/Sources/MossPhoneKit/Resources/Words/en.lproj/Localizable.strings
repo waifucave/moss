@@ -3370,6 +3370,9 @@
 "Your environment didn't answer, so the bot may have been made. Check your bots before trying again." = "Your environment didn't answer, so the bot may have been made. Check your bots before trying again.";
 "Your environment didn't answer, so the project may have started. Check Projects before trying again." = "Your environment didn't answer, so the project may have started. Check Projects before trying again.";
 "Your environment didn't hear that the tab was given back." = "Your environment didn't hear that the tab was given back.";
+"Your environment didn't take that answer: {0}" = "Your environment didn't take that answer: {0}";
+"Your environment didn't take that answer: %@" = "Your environment didn't take that answer: %1$@";
+"Your environment didn't take that answer: %lld" = "Your environment didn't take that answer: %1$lld";
 "Your environment doesn't share its screen with this phone yet. Update MOSS on the environment." = "Your environment doesn't share its screen with this phone yet. Update MOSS on the environment.";
 "Your environment has no screen to share right now." = "Your environment has no screen to share right now.";
 "Your environment sent something this phone couldn't show." = "Your environment sent something this phone couldn't show.";
