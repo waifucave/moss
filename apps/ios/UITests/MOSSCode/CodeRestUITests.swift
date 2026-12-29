@@ -50,6 +50,16 @@ final class CodeRestUITests: XCTestCase {
         new.tap()
         XCTAssertTrue(app.staticTexts["terminal-screen"].firstMatch.waitForExistence(timeout: 10), "the terminal is open")
     }
+    /// Whether the keys come to stand on the screen, or leave it. An iPad's stay in the test tool's tree under the screen's edge, on their way up too.
+    private func keysStand(_ there: Bool, within time: TimeInterval) -> Bool {
+        let screen = app.windows.firstMatch.frame, end = Date().addingTimeInterval(time)
+        repeat {
+            let key = app.keys["p"].firstMatch
+            if (key.exists && key.isHittable && screen.contains(key.frame)) == there { Thread.sleep(forTimeInterval: 0.4); return true }
+            Thread.sleep(forTimeInterval: 0.2)
+        } while Date() < end
+        return false
+    }
     private func shows(_ words: String, _ why: String) {
         let screen = app.staticTexts["terminal-screen"].firstMatch
         let there = NSPredicate { _, _ in screen.exists && screen.label.contains(words) }
@@ -63,7 +73,7 @@ final class CodeRestUITests: XCTestCase {
     private func terminalKeyByKey(_ look: String, _ more: [String]) throws {
         open("Terminal", more)
         newTerminal()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), "a new terminal takes the keys at once")
+        XCTAssertTrue(keysStand(true, within: 20), "a new terminal takes the keys at once")
         for letter in ["p", "i", "c", "k"] { app.keys[letter].firstMatch.tap() }
         shows("$ pick", "each letter comes as it is typed")
         try shot("terminal-shell-\(look)")
@@ -83,8 +93,8 @@ final class CodeRestUITests: XCTestCase {
         app.keys["c"].firstMatch.tap()
         shows("$ x^C", "Control goes with the next letter")
         XCTAssertFalse(control.isSelected)
-        app.buttons["Hide keyboard"].firstMatch.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
+        app.buttons["terminal-keyboard"].firstMatch.tap()
+        XCTAssertTrue(keysStand(false, within: 10), "the keys go")
         XCTAssertTrue(app.buttons["Send"].firstMatch.waitForExistence(timeout: 10), "a whole line can be written too")
         try shot("terminal-line-\(look)")
     }
