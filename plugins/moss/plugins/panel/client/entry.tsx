@@ -7,7 +7,7 @@
 // the computer that runs the session, and read again when its row says something moved. What the person presses (another
 // branch, a pull request, a stop) is theirs alone (`sessions.work`).
 import type { ComputerView, PluginApi, SessionView as Session } from "@waifucave/moss-plugin-sdk";
-import { errorWords, AppView, type CoreClient, useBackendNames, useCore, useOpenLink, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, AppView, type CoreClient, useBackendNames, useCore, useOpenLink, usePluginApi, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { useWorkLabels } from "@waifucave/moss-plugin-sdk/work-labels";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IconClose } from "./icons";
@@ -237,8 +237,8 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
       kind={kind}
       order={order} onOrder={setOrder}
       agents={panel ? rows.filter((t) => !isOver(t)) : rows}
-      {...(core && (panel || kind === "bot") ? { onStopTask: (t: SessionTaskRow) => void refused.watch("stop", core.call("session.stopTask", { id: s.id, task: t.task ?? t.id })).then(beside.again) } : {})}
-      {...(refused.line("stop").problem !== undefined ? { stopProblem: refused.line("stop").problem } : {})}
+      {...(core && (panel || kind === "bot") ? { onStopTask: (t: SessionTaskRow) => void refused.watch("stop", core.call("session.stopTask", { id: s.id, task: t.task ?? t.id }), t.task ?? t.id).then(beside.again) } : {})}
+      {...(refused.line("stop", rows).problem !== undefined ? { stopProblem: refused.line("stop", rows).problem } : {})}
       {...(panel ? { finishedTasks: Math.max(beside.tasks?.finished ?? 0, rows.filter(isOver).length), failedTasks: rows.filter((t) => isOver(t) && t.status !== "completed").length, onOpenTasks: () => props.onOpenPanel!("tasks") } : {})}
       {...(props.onOpenAddress ? { onOpenAddress: props.onOpenAddress } : {})}
       {...(props.onOpenAgent ? { onOpenAgent: props.onOpenAgent } : {})}
@@ -273,15 +273,24 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   );
 }
 
-/** A press the engine refused: why, under the rows it was made in, until the next press there or anywhere in this session's panel. */
+type Refusal = "stop" | "clear" | "awake" | "connectors" | "pins";
+
+/** A press the engine refused: why, under the rows it was made in, until the next press there or anywhere in this session's panel. The engine
+ *  speaks English alone, so a window in another language says what didn't happen in its own words. A stop's line stands only while what it was
+ *  asked to stop still can be: a second press on its way as the first stops it is refused, and says nothing wrong happened. */
 function useRefused(session: string | undefined) {
-  const [last, setLast] = useState<{ of: string | undefined; at: string; why: string }>();
+  const [last, setLast] = useState<{ of: string | undefined; at: Refusal; task?: string; why: string }>();
   return {
-    watch: (at: string, call: Promise<unknown>): Promise<void> => {
+    watch: (at: Refusal, call: Promise<unknown>, task?: string): Promise<void> => {
       setLast(undefined);
-      return call.then(() => undefined, (err: unknown) => setLast({ of: session, at, why: err instanceof Error ? err.message : String(err) }));
+      return call.then(() => undefined, (err: unknown) => setLast({ of: session, at, ...(task === undefined ? {} : { task }),
+        why: /^en\b/i.test(windowLanguage()) && err instanceof Error ? err.message : S.refused[at] }));
     },
-    line: (at: string): { problem?: string } => (last !== undefined && last.of === session && last.at === at ? { problem: last.why } : {}),
+    line: (at: Refusal, rows: readonly SessionTaskRow[] = []): { problem?: string } => {
+      if (last === undefined || last.of !== session || last.at !== at) return {};
+      if (at === "stop" && (last.task === undefined ? rows.length > 0 && !rows.some((t) => t.canStop) : rows.some((t) => (t.task ?? t.id) === last.task && !t.canStop))) return {};
+      return { problem: last.why };
+    },
   };
 }
 
@@ -296,16 +305,16 @@ export function SessionTasks({ props }: { props: { session?: string; away?: stri
   const rows = withLabels(plain, useWorkLabels(core, id, rawOnes(plain)));
   const refused = useRefused(id);
   if (id === undefined || core === undefined || (beside.turn === 0 && !props.away)) return null;
-  const act = (call: Promise<unknown>) => void refused.watch("stop", call).then(beside.again);
+  const act = (at: "stop" | "clear", call: Promise<unknown>, task?: string) => void refused.watch(at, call, task).then(beside.again);
   return (
     <TasksPanel
       key={id} tasks={rows} turn={beside.turn} away={props.away}
       {...(beside.tasks ? { running: beside.tasks.running, finished: beside.tasks.finished } : {})}
       read={(t: SessionTaskRow) => readInside(core, id, t)}
-      {...refused.line("stop")}
-      onStop={(t, session) => act(core.call("session.stopTask", { id: session ?? id, task: t.task ?? t.id }))}
-      {...(rows.filter((t) => t.canStop).length > 1 ? { onStopAll: () => act(core.call("session.stopTask", { id })) } : {})}
-      {...((beside.tasks?.finished ?? 0) > 0 ? { onClear: () => act(core.call("session.clearTasks", { id })) } : {})}
+      {...(refused.line("clear").problem !== undefined ? refused.line("clear") : refused.line("stop", rows))}
+      onStop={(t, session) => act("stop", core.call("session.stopTask", { id: session ?? id, task: t.task ?? t.id }), t.task ?? t.id)}
+      {...(rows.filter((t) => t.canStop).length > 1 ? { onStopAll: () => act("stop", core.call("session.stopTask", { id })) } : {})}
+      {...((beside.tasks?.finished ?? 0) > 0 ? { onClear: () => act("clear", core.call("session.clearTasks", { id })) } : {})}
       {...(props.onTranscript ? { onTranscript: props.onTranscript } : {})}
       {...(props.tools !== undefined ? { tools: props.tools } : {})}
       {...(props.openTask ? { openTask: props.openTask } : {})}
