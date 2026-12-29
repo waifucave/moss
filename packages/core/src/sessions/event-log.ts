@@ -30,7 +30,7 @@
 //   than the cap to load.
 import { randomBytes } from "node:crypto";
 import {
-  close, closeSync, constants, copyFileSync, existsSync, fstatSync, fsync, ftruncateSync, mkdirSync, openSync, readSync, renameSync, rmSync, writeSync,
+  close, closeSync, constants, copyFileSync, fstatSync, fsync, ftruncateSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, writeSync,
 } from "node:fs";
 import { dirname } from "node:path";
 import type { SessionRecord } from "../contracts/session-host";
@@ -168,7 +168,8 @@ export class SessionLogFile {
   load(each: (record: SessionRecord) => void = () => {}, opts: LogLoadOptions = {}): LogLoadResult {
     if (this.#loaded) throw new Error(`session ${this.#sessionId}: its log is loaded already`);
     this.#loaded = true;
-    if (!existsSync(this.path)) return { records: 0 };
+    // (Only one that isn't there is empty: one the drive refuses is an error.)
+    try { statSync(this.path); } catch (err) { if ((err as NodeJS.ErrnoException).code === "ENOENT") return { records: 0 }; throw err; }
     this.#exists = true;
     /** Bad lines since the last good one: lost if a good line follows, the tail if not. */
     let bad: number[] = [];

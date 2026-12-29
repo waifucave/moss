@@ -1,10 +1,11 @@
 // A session whose folder or files the drive refuses isn't gone (`DurableSessionHost.unsure`, missing.ts): nothing of it is deleted or given up, nobody is told
 // that it is gone, and it goes on once the drive answers. What the person deleted meanwhile stays deleted.
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
+import { pairedPhone } from "../../agents/tests/phone";
 import { boot as bootSide, removeTemps, tempDir } from "../../bots/tests/fixtures";
 import { ContractError } from "../../contracts/common";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
@@ -210,13 +211,14 @@ describe("the bot side at a start the drive refuses", () => {
     await b.shutdown();
   });
 
-  test("the files a phone sent to a coding session stay while the session can't be read, and go once it is known to be gone", async () => {
+  test("the files a phone sent to a coding session stay while the session can't be read, and once it is back", async () => {
     const h = tempDir(), clock = new FakeClock();
     let b = await side(h, clock);
     b.host.open(spec("c_phone0000001"), new FakeSessionDriver());
     const bytes = Buffer.from("tea, bread");
-    const sent = await b.side.methods({ localDevice: "studio0000000000000" })["session.stageFile"]!({ id: "c_phone0000001", name: "notes.txt", size: bytes.length, dataBase64: bytes.toString("base64") }, { caller: { kind: "user", client: "ios", device: "phone00000000000000a" } } as never) as { path: string };
-    const file = join(receivedRootOf(h), "c_phone0000001", sent.path.split("/").slice(-2).join("/"));
+    const phone = await pairedPhone(clock);
+    await b.side.methods({ localDevice: "studio0000000000000", phoneMay: phone.mayStart })["session.stageFile"]!({ id: "c_phone0000001", name: "notes.txt", size: bytes.length, dataBase64: bytes.toString("base64") }, { caller: phone.caller() } as never);
+    const folder = join(receivedRootOf(h), "c_phone0000001"), file = join(folder, (readdirSync(folder, { recursive: true }) as string[]).find((n) => n.endsWith("notes.txt"))!);
     expect(readFileSync(file, "utf8")).toBe("tea, bread");
     await b.shutdown();
     undo.push(() => rmSync(receivedRootOf(h), { recursive: true, force: true }));

@@ -385,8 +385,8 @@ bots/plugin-bot.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 bots/plugin-bot.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 bots/plugin-bot.ts | statSync | 2 | NOT YET JUDGED (LS)
 bots/records.ts | closeSync | 2 | NOT YET JUDGED (LS)
-bots/records.ts | existsSync | 15 | NOT YET JUDGED (LS)
-bots/records.ts | lstatSync | 4 | NOT YET JUDGED (LS)
+bots/records.ts | existsSync | 14 | NOT YET JUDGED (LS)
+bots/records.ts | lstatSync | 5 | NOT YET JUDGED (LS)
 bots/records.ts | mkdirSync | 5 | NOT YET JUDGED (LS)
 bots/records.ts | openSync | 1 | NOT YET JUDGED (LS)
 bots/records.ts | readFileSync | 1 | NOT YET JUDGED (LS)
@@ -729,16 +729,17 @@ deletion/erase-home.ts | rmSync | 5 | NOT YET JUDGED (LS)
 deletion/erase-home.ts | rmdirSync | 1 | NOT YET JUDGED (LS)
 deletion/erase-home.ts | unlinkSync | 3 | NOT YET JUDGED (LS)
 deletion/erase-home.ts | writeFileSync | 3 | NOT YET JUDGED (LS)
+deletion/journal.ts | mkdirSync | 1 | kept sync: one small file in MOSS's own transcripts folder, touched when the person deletes a session, at a start and when sessions that couldn't be read can be
+deletion/journal.ts | readFileSync | 1 | kept sync: one small file in MOSS's own transcripts folder, touched when the person deletes a session, at a start and when sessions that couldn't be read can be
+deletion/journal.ts | renameSync | 1 | kept sync: one small file in MOSS's own transcripts folder, touched when the person deletes a session, at a start and when sessions that couldn't be read can be
+deletion/journal.ts | rmSync | 1 | kept sync: one small file in MOSS's own transcripts folder, touched when the person deletes a session, at a start and when sessions that couldn't be read can be
+deletion/journal.ts | writeFileSync | 1 | kept sync: one small file in MOSS's own transcripts folder, touched when the person deletes a session, at a start and when sessions that couldn't be read can be
 deletion/placed.ts | mkdirSync | 1 | kept sync: one small file in MOSS's own transcripts folder, touched when the person deletes a session or an environment is back
 deletion/placed.ts | readFileSync | 1 | kept sync: one small file in MOSS's own transcripts folder, touched when the person deletes a session or an environment is back
 deletion/placed.ts | rmSync | 1 | kept sync: one small file in MOSS's own transcripts folder, touched when the person deletes a session or an environment is back
 deletion/session-files.ts | existsSync | 1 | NOT YET JUDGED (LS)
 deletion/session-files.ts | lstatSync | 1 | kept sync: one look at a path in MOSS's own folders just removed, when the person deletes a session
-deletion/session-files.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
-deletion/session-files.ts | readFileSync | 2 | NOT YET JUDGED (LS)
-deletion/session-files.ts | renameSync | 1 | NOT YET JUDGED (LS)
-deletion/session-files.ts | rmSync | 1 | NOT YET JUDGED (LS)
-deletion/session-files.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
+deletion/session-files.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 deletion/tombstones.ts | statSync | 1 | NOT YET JUDGED (LS)
 dev-copy.ts | statSync | 1 | kept sync: once at start, on the engine's own program file
 devices/json-file.ts | readFileSync | 1 | NOT YET JUDGED (LS)
@@ -1404,10 +1405,6 @@ plugin-host/api/outside.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 plugin-host/api/outside.ts | readdirSync | 2 | NOT YET JUDGED (LS)
 plugin-host/api/outside.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 plugin-host/api/outside.ts | statSync | 1 | NOT YET JUDGED (LS)
-plugin-host/api/settings.ts | existsSync | 1 | NOT YET JUDGED (LS)
-plugin-host/api/settings.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
-plugin-host/api/settings.ts | renameSync | 1 | kept sync: the plugin API's settings.set handler is synchronous
-plugin-host/api/settings.ts | writeFileSync | 1 | kept sync: the plugin API's settings.set handler is synchronous
 plugin-host/bundles.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 plugin-host/connector-icons.ts | mkdirSync | 1 | kept sync: its own folder in the home's cache, when a connector gives its picture
 plugin-host/connector-icons.ts | readdirSync | 1 | kept sync: its own folder in the home's cache (one picture a connector), once at start
@@ -1424,10 +1421,15 @@ plugin-host/part-pictures.ts | existsSync | 1 | one small picture, once per app,
 plugin-host/part-pictures.ts | mkdtempSync | 1 | one small picture, once per app, at the press that shows its card
 plugin-host/part-pictures.ts | readFileSync | 1 | one small picture, once per app, at the press that shows its card
 plugin-host/part-pictures.ts | rmSync | 1 | one small picture, once per app, at the press that shows its card
-plugin-host/paths.ts | existsSync | 1 | NOT YET JUDGED (LS)
-plugin-host/paths.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
+plugin-host/paths.ts | closeSync | 1 | kept sync: a plugin's small settings files in MOSS's own home, written whole beside the file and put in its place; the plugin API's settings.set handler is synchronous
+plugin-host/paths.ts | mkdirSync | 2 | NOT YET JUDGED (LS)
+plugin-host/paths.ts | openSync | 1 | kept sync: a plugin's small settings files in MOSS's own home, written whole beside the file and put in its place; the plugin API's settings.set handler is synchronous
 plugin-host/paths.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-plugin-host/paths.ts | renameSync | 1 | kept sync: a corrupt file moved aside to a new name, not a replace
+plugin-host/paths.ts | readdirSync | 1 | kept sync: a look at the settings folder in MOSS's own home, listed again only when it changed
+plugin-host/paths.ts | renameSync | 2 | kept sync: a corrupt file moved aside to a new name, not a replace
+plugin-host/paths.ts | rmSync | 1 | kept sync: a plugin's small settings files in MOSS's own home, written whole beside the file and put in its place; the plugin API's settings.set handler is synchronous
+plugin-host/paths.ts | statSync | 1 | kept sync: a look at the settings folder in MOSS's own home, listed again only when it changed
+plugin-host/paths.ts | writeFileSync | 1 | kept sync: a plugin's small settings files in MOSS's own home, written whole beside the file and put in its place; the plugin API's settings.set handler is synchronous
 plugin-host/plugin-tmp-clear.ts | lstatSync | 3 | NOT YET JUDGED (LS)
 plugin-host/plugin-tmp-clear.ts | readdirSync | 2 | NOT YET JUDGED (LS)
 plugin-host/plugin-tmp-clear.ts | rmdirSync | 1 | NOT YET JUDGED (LS)
@@ -1888,6 +1890,7 @@ sessions/diff.ts | readSync | 1 | NOT YET JUDGED (LS)
 sessions/diff.ts | readlinkSync | 1 | NOT YET JUDGED (LS)
 sessions/dirs.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 sessions/durable-host.ts | existsSync | 3 | NOT YET JUDGED (LS)
+sessions/durable-host.ts | readFileSync | 1 | kept sync: one session's small record in MOSS's own folder, only when it couldn't be read, to say why
 sessions/durable-host.ts | readdirSync | 2 | NOT YET JUDGED (LS)
 sessions/durable-host.ts | rmSync | 6 | NOT YET JUDGED (LS)
 sessions/durable-io.ts | closeSync | 1 | NOT YET JUDGED (LS)
@@ -1896,7 +1899,6 @@ sessions/durable-io.ts | fsyncSync | 1 | NOT YET JUDGED (LS)
 sessions/durable-io.ts | openSync | 1 | NOT YET JUDGED (LS)
 sessions/event-log.ts | closeSync | 7 | NOT YET JUDGED (LS)
 sessions/event-log.ts | copyFileSync | 1 | NOT YET JUDGED (LS)
-sessions/event-log.ts | existsSync | 1 | NOT YET JUDGED (LS)
 sessions/event-log.ts | fstatSync | 1 | NOT YET JUDGED (LS)
 sessions/event-log.ts | ftruncateSync | 4 | NOT YET JUDGED (LS)
 sessions/event-log.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
@@ -1904,6 +1906,7 @@ sessions/event-log.ts | openSync | 6 | NOT YET JUDGED (LS)
 sessions/event-log.ts | readSync | 2 | NOT YET JUDGED (LS)
 sessions/event-log.ts | renameSync | 1 | NOT YET JUDGED (LS)
 sessions/event-log.ts | rmSync | 1 | NOT YET JUDGED (LS)
+sessions/event-log.ts | statSync | 1 | kept sync: one look at the session's own log, before it is read
 sessions/event-log.ts | writeSync | 2 | NOT YET JUDGED (LS)
 sessions/ids.ts | lstatSync | 1 | NOT YET JUDGED (LS)
 sessions/log-range.ts | closeSync | 1 | NOT YET JUDGED (LS)
@@ -1960,7 +1963,7 @@ sync/bots.ts | writeSync | 1 | NOT YET JUDGED (LS)
 sync/left-copies.ts | rmSync | 1 | kept sync: one small list in MOSS's own sync folder, once, after this environment was removed and its last copy is gone
 sync/memory-files.ts | closeSync | 3 | NOT YET JUDGED (LS)
 sync/memory-files.ts | fstatSync | 2 | NOT YET JUDGED (LS)
-sync/memory-files.ts | lstatSync | 10 | NOT YET JUDGED (LS)
+sync/memory-files.ts | lstatSync | 11 | NOT YET JUDGED (LS)
 sync/memory-files.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 sync/memory-files.ts | openSync | 2 | NOT YET JUDGED (LS)
 sync/memory-files.ts | readFileSync | 1 | NOT YET JUDGED (LS)
@@ -1978,11 +1981,6 @@ sync/plugin-copy.ts | mkdirSync | 2 | NOT YET JUDGED (LS)
 sync/plugin-copy.ts | openSync | 1 | NOT YET JUDGED (LS)
 sync/plugin-copy.ts | readSync | 1 | NOT YET JUDGED (LS)
 sync/plugin-copy.ts | realpathSync | 3 | NOT YET JUDGED (LS)
-sync/settings.ts | existsSync | 1 | NOT YET JUDGED (LS)
-sync/settings.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
-sync/settings.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-sync/settings.ts | renameSync | 1 | NOT YET JUDGED (LS)
-sync/settings.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 tree/at.ts | ffi close | 7 | TO FIX (LS)
 tree/at.ts | ffi mkdirat | 2 | TO FIX (LS)
 tree/at.ts | ffi openat | 7 | TO FIX (LS)
