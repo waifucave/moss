@@ -637,7 +637,7 @@ export async function say(o: { bot: string; session: string; text: string | Sent
 }
 
 /** The bots' turns that are said while they are written, by their session, each until its end is told; `own`: whether MOSS Voice itself says it. */
-const turns = new Map<string, { own: Promise<boolean>; over(): void }>();
+const turns = new Map<string, { bot: string; own: Promise<boolean>; over(): void; /** The person stopped the voice: nothing more of this turn is said. */ hush(): void }>();
 
 /** A bot's turn begins: it is followed from its first word, and said in the bot's voice where it has one and "Speak replies" is on. */
 function follow(bot: string, session: string): void {
@@ -673,7 +673,7 @@ function follow(bot: string, session: string): void {
     for (const e of early.splice(0)) hear(e);
     return true;
   })().catch(() => { over(); return false; });
-  turns.set(session, { own, over });
+  turns.set(session, { bot, own, over, hush: () => { if (!ended) voiced?.stop(); over(); } });
 }
 
 /** The bots' replies (`hooks` entry `replies`, observe only): a turn is said while it is written (`follow`); where it isn't, the stored reply at the turn's end. */
@@ -731,6 +731,14 @@ function hold(utterance: string, on: boolean): void {
   if (on) holds.add(utterance);
   else if (!holds.delete(utterance)) return;
   sendHolds();
+}
+
+/** The person's stop on a bot or a coding session: what it says ends, and nothing more of the answer that is still being written is said. */
+function hush(who: string): void {
+  const before = stops[who] ?? 0;
+  for (const t of turns.values()) if (t.bot === who) t.hush();
+  spokenTo.get(who)?.();
+  if ((stops[who] ?? 0) === before) stopBot(who);
 }
 
 /** Stops what `bot` says now: its provider streams, and the player (the stage's chip). */
@@ -1045,7 +1053,7 @@ export const ui = {
   /** The user's stop on a bot (the stage's chip while it speaks). */
   async stop(args: unknown): Promise<{ ok: true }> {
     const bot = (args as { bot?: unknown } | null)?.bot;
-    if (typeof bot === "string") stopBot(bot);
+    if (typeof bot === "string") hush(bot);
     return { ok: true };
   },
 };

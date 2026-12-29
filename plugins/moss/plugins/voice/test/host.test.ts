@@ -812,6 +812,44 @@ describe("a bot's turn is said while it is written", () => {
   });
 });
 
+describe("a press that stops the voice while the answer is still being written", () => {
+  const said = (f: ReturnType<typeof fake>) => f.asked.filter((a) => a.point.endsWith("#speak")).map((a) => (a.args as { text: string }).text);
+  const MORE = [{ type: "tool_call", callId: "c", name: "Read", argsJson: "{}" }, { type: "assistant_delta", delta: "Now the second part. It is long. And " }];
+
+  test("a bot's: the rest of that answer isn't said either, and the next one is", async () => {
+    const f = fake({ settings: VOICED });
+    await host.replies(at("turn.start"));
+    await settle();
+    f.tellBot({ type: "assistant_delta", delta: "First this. Then that. " });
+    await settle();
+    expect(said(f)).toEqual(["First this. Then that."]);
+    await host.ui.stop({ bot: "alpha" });
+    f.tellBot(...MORE, { type: "turn_completed", stopReason: "end_turn" });
+    await host.replies(at("message.out", { text: "Now the second part. It is long. And more." }));
+    await host.replies(at("turn.end", { outcome: "completed" }));
+    await settle();
+    expect(said(f)).toHaveLength(1);
+    await host.replies(at("turn.start"));
+    await settle();
+    f.tellBot({ type: "assistant_delta", delta: "A new answer. It is said. " });
+    await settle();
+    expect(said(f).at(-1)).toBe("A new answer. It is said.");
+  });
+
+  test("a coding session's: likewise", async () => {
+    const f = fake({ providers: [{ pluginId: "moss/system-voice", entryId: "mac", value: { name: "This Mac", speak: "speak", listen: "listen", ready: "ready", fallback: true } }] });
+    await host.ui.talked({ session: "s_1" });
+    f.tell({ type: "user_message", text: "x" }, { type: "turn_started" }, { type: "assistant_delta", delta: "First this. Then that. " });
+    await settle();
+    const before = said(f).length;
+    expect(before).toBeGreaterThan(0);
+    await host.ui.stop({ bot: "s_1" });
+    f.tell(...MORE, { type: "turn_completed", stopReason: "end_turn" });
+    await settle();
+    expect([said(f).length, f.following()]).toEqual([before, false]);
+  });
+});
+
 describe("the voice models of a bot's provider", () => {
   const eleven = { pluginId: "moss/elevenlabs", entryId: "elevenlabs", value: { name: "ElevenLabs", speak: "speak", ownVoice: true, models: [{ id: "flash", title: "Flash", detail: "$40", help: "32 languages." }, { id: "v4", title: "v4" }, { title: "no id" }] } };
 
