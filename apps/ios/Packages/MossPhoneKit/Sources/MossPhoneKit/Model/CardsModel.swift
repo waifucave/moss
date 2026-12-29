@@ -17,11 +17,6 @@ public enum CardNote: Equatable, Sendable {
         case .refused(let why): return phoneText("Your environment didn't take that answer: {0}", why)
         }
     }
-    /// The line as the card shows it: the sentence in the person's language, the environment's reason as it came.
-    var said: String {
-        if case .refused(let why) = self { return phoneText("Your environment didn't take that answer: {0}", why) }
-        return phoneText(text)
-    }
 }
 
 /// The cards waiting for the person. Which of them this app shows is the client's answer (`shows(_:in:)`).
