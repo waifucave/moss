@@ -193,6 +193,25 @@ for (const way of ["by the one door", "that one's MOSS older"] as const) describ
     }
   });
 
+  test("a late phone press after expiry, interruption or shutdown never changes the end shown on both devices", async () => {
+    const w = await two();
+    for (const outcome of ["expired", "withdrawn", "cancelled"] as const) {
+      const { card, decided } = await w.raise(ask({ origin: "routine" }));
+      const press = await w.signed(card, w.yes(card), w.phone, w.phone.id);
+      if (outcome === "expired") w.clock.advance(card.expiresAt! - w.clock.now());
+      else if (outcome === "withdrawn") w.laptop.broker.withdrawSession(S);
+      else w.laptop.broker.close();
+      expect(await decided).toMatchObject({ allowed: false, by: outcome });
+      await soon();
+      expect(await w.call(w.itsPhone, "card.answer", press)).toMatchObject({ accepted: false });
+      for (const device of [w.app, w.itsPhone]) {
+        expect(await w.list(device)).toEqual([]);
+        expect(device.got.filter((e) => e.type === "card_resolved" && e.id === card.id).map((e) => e.outcome)).toEqual([outcome]);
+        expect(await w.call(device, "card.get", { id: card.id })).toMatchObject({ outcome, resolvedAt: w.clock.now() });
+      }
+    }
+  });
+
   test("a refresh after a lost connection still runs when the previous list fails late", async () => {
     let fail!: (e: Error) => void, reads = 0;
     const pending = new Promise<void>((_, reject) => { fail = reject; });
