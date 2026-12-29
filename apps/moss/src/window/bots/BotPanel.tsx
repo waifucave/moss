@@ -87,7 +87,9 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
     return ok;
   };
   const setSetting = async (r: BotSetting, value: unknown): Promise<void> => {
-    if (await bridge().setBotSetting(id, r.pluginId, r.key, value)) loadRows();
+    const ok = await bridge().setBotSetting(id, r.pluginId, r.key, value);
+    setNote(ok ? undefined : windowText("moss.bots.theEngineDidnTTakeTheChange"));
+    if (ok) loadRows();
   };
   const groups = rows === undefined || rows === "waiting" ? [] : pluginGroups(rows);
   const tabs: SettingsTab[] = [

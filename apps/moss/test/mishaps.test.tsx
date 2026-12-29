@@ -2,7 +2,7 @@
 // they are in the middle of.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
-import type { MossBridge, ProviderRow, SettingsView } from "../src/shared/view";
+import type { BotRow, BotSetting, MossBridge, ProviderRow, SettingsView } from "../src/shared/view";
 
 GlobalRegistrator.register();
 const noop = new Proxy({}, { get: (_, key) => (key === "createRadialGradient" || key === "createLinearGradient") ? () => ({ addColorStop() {} }) : () => undefined });
@@ -15,6 +15,7 @@ const { PluginsPage } = await import("../src/window/plugins/PluginsPage");
 const { PairDevice } = await import("../src/window/settings/PairDevice");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 const { SetupGuide } = await import("../src/window/setup/SetupGuide");
+const { BotPanel } = await import("../src/window/bots/BotPanel");
 afterEach(cleanup);
 
 const settle = async (ms = 30): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
@@ -123,4 +124,20 @@ test("the setup guide keeps a key being typed when the providers can't be read a
   r.rerender(guide(["elsewhere"]));
   await settle();
   expect(r.container.querySelector<HTMLInputElement>("[data-key-field]")?.value).toBe("half a key");
+});
+
+/** A bot's settings, on its plugin's tab or on one of MOSS's own. */
+async function botPanel(tab: string, stub: Partial<MossBridge>, onClose: () => void = () => {}) {
+  bridge({ botRecord: async () => ({ id: "juniper", name: "Juniper", instructionsBytes: 9 }), botSettings: async () => [], ...stub });
+  const r = render(h(BotPanel, { bot: { id: "juniper", name: "Juniper", mood: "idle" } as unknown as BotRow, onClose, tab }));
+  await settle();
+  return r;
+}
+const setting = (row: Pick<BotSetting, "key" | "type" | "title"> & Partial<BotSetting>): BotSetting => ({ pluginId: "moss/tides", pluginName: "Tides", set: false, ...row });
+
+test("a plugin's setting the engine didn't take says so", async () => {
+  const r = await botPanel("plugin:moss/tides", { botSettings: async () => [setting({ key: "loud", type: "boolean", title: "Loud", value: false })], setBotSetting: async () => false });
+  await press(r.container.querySelector("[role=switch]"));
+  await settle();
+  expect(r.container.querySelector(".add__note")?.textContent).toBe("MOSS couldn’t confirm the change. Check the current setting.");
 });
