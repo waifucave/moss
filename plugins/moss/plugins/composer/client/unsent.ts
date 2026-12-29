@@ -61,9 +61,21 @@ export function takeUnsent(came: CarriedUnsent): void {
   }
 }
 
-/** What stood in a session's box when its window closed or the app went; words that are there already stay. */
-export function bringBack(session: string, words: string | undefined): void {
-  if (words !== undefined && words !== "" && !all.has(session)) keepUnsent(session, { draft: words });
+/** Each session's box as the app keeps it, as this window last wrote it or took it from there. (The app keeps 200 000 letters of one.) */
+const written = new Map<string, string>();
+const asKept = (words = "", files = 0): string => JSON.stringify([words.slice(0, 200_000), files]);
+export const wroteBox = (session: string, words: string, files: number): void => { written.set(session, asKept(words, files)); };
+
+/** What stood in a session's box when its window closed or the app went; words that are there already stay. A box that isn't as this
+ *  window left it was written on or sent from another window since (a session's own window): what stands there now is what's shown.
+ *  `keeps`: the app keeps boxes at all, so an empty one says something. */
+export function bringBack(session: string, box: { words: string; files: number } | undefined, keeps: boolean): void {
+  const now = asKept(box?.words, box?.files);
+  // (A pasted picture lies nowhere, so no other window has it: it stays.)
+  if (keeps && written.has(session) && written.get(session) !== now) {
+    written.set(session, now);
+    keepUnsent(session, { draft: box?.words ?? "", files: unsentOf(session).files.filter((f) => f.at === undefined) });
+  } else if (box !== undefined && box.words !== "" && !all.has(session)) keepUnsent(session, { draft: box.words });
 }
 
 /** The files that stood there, read again where they lie: before any that were attached meanwhile, each once. */
@@ -82,4 +94,5 @@ export function bringFiles(session: string, came: readonly { id: string; file: {
 /** Nothing is held any more (tests: one document stands for many windows). */
 export function forgetUnsent(): void {
   for (const session of [...all.keys()]) keepUnsent(session, NOTHING);
+  written.clear();
 }
