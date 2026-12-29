@@ -54,6 +54,12 @@ test("the person's calls go by the one door, a file is asked for by its place; a
   expect(await why(part(async () => { throw new ContractError("refused", "The model isn't there."); }).act("Laptop", act))).toBe("The model isn't there.");
 });
 
+test("an answer lost in flight stays marked as one that may have been done", async () => {
+  const lost = async () => { throw new ContractError("computer_offline", "Laptop can't be reached now.", { lostInFlight: true }); };
+  const err = await part(lost).act("Laptop", { method: "session.setModel", params: { id: "c_there" } }).catch((e: unknown) => e);
+  expect((err as ContractError).detail?.["lostInFlight"]).toBe(true);
+});
+
 test("one whose MOSS is older takes a picture and a file's pieces, and deletes, by the calls it knows", async () => {
   const asked: string[] = [];
   const p = part(async (_computer, call, params) => {

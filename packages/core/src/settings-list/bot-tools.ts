@@ -151,6 +151,17 @@ export function refusalOf(err: unknown, hide: (text: string) => string = (text) 
   const { message } = err as Error, home = homedir();
   return hide(home.length > 1 ? message.replaceAll(`${home}/`, "~/") : message).slice(0, 600);
 }
+/** A failure after the call had gone out (the link lost while it was in flight, no answer in time): what it asked for may be done. */
+function mayHaveRun(err: unknown): boolean {
+  const { code, data, detail } = (err ?? {}) as { code?: unknown; data?: { code?: unknown; lostInFlight?: unknown }; detail?: { lostInFlight?: unknown } };
+  return detail?.lostInFlight === true || data?.lostInFlight === true || code === "timeout" || data?.code === "timeout";
+}
+/** What a tool says of a failure, undefined where there is nothing to say of it: "Not done" only where that is so. */
+export function failureOf(err: unknown, hide?: (text: string) => string): string | undefined {
+  const why = refusalOf(err, hide);
+  if (mayHaveRun(err)) return `It may have been done: ${why ?? "the current state shows whether it was."}`;
+  return why === undefined ? undefined : `Not done: ${why}`;
+}
 /** The fields' names alone: what stood in them may be a secret. */
 const wrongFields = (error: z.ZodError) => ({ text: `Check ${[...new Set(error.issues.map((i) => i.path.join(".") || "the fields"))].join(", ").slice(0, 200)}. Never include secret values.`, isError: true });
 type Params = Record<string, unknown>;
@@ -459,8 +470,7 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       catch (err) {
         if (err instanceof NoEnvironment) return unchanged(err.message);
         if (err instanceof z.ZodError) return wrongFields(err);
-        const why = refusalOf(err);
-        return { text: why === undefined ? "Could not complete the request. Check the ID, fields and environment, then read the current state." : `Not done: ${why}`, isError: true };
+        return { text: failureOf(err) ?? "Could not complete the request. Check the ID, fields and environment, then read the current state.", isError: true };
       }
     },
   });

@@ -58,12 +58,12 @@ export class SecretPrompts {
 
   async keep(name: string, purpose: string, value: string): Promise<void> {
     await this.store.set(ref(name), JSON.stringify({ value, purpose }));
-    await this.store.delete(used(name));
+    await this.store.delete(used(name)).catch(() => undefined);
   }
 
   async remove(name: string): Promise<void> {
     await this.store.delete(ref(name));
-    await this.store.delete(used(name));
+    await this.store.delete(used(name)).catch(() => undefined);
   }
 
   methods(phoneMay: PhoneMay, changed: () => void = () => {}) {

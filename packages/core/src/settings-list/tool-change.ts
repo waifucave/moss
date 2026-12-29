@@ -4,7 +4,7 @@
 import { z } from "zod";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { ToolPermission } from "../contracts/tool-settings";
-import { confirmChange, refusalOf, type SettingsTools } from "./bot-tools";
+import { confirmChange, failureOf, refusalOf, type SettingsTools } from "./bot-tools";
 import { TOOLS_ASK } from "./change-words";
 
 export const TOOL_GROUPS = ["read-only", "can-change"] as const;
@@ -61,7 +61,8 @@ export async function setToolPermissions(d: SettingsTools, raw: unknown, signal?
 export function toolPermissionTools(d: SettingsTools): CoreToolDef[] {
   const run = (f: (raw: unknown, signal?: AbortSignal) => Promise<{ text: string; isError: boolean }>): CoreToolDef["run"] => async (raw, extra) => {
     try { return await f(raw, extra?.signal); } catch (err) {
-      const why = refusalOf(err);
+      const why = refusalOf(err), said = failureOf(err);
+      if (said?.startsWith("It may") === true) return { text: said, isError: true };
       return why === undefined ? { text: "That couldn't be done here now: read the tools again before you try once more.", isError: true } : no(why);
     }
   };

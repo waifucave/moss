@@ -155,7 +155,12 @@ export class KeptThere {
     const lost = (err: unknown): boolean => err instanceof ContractError && err.code === "computer_offline";
     // An answer that was lost is asked for once more: it may be done.
     return this.ask(computer, "session.act", act).catch((err: unknown) => { if (act.once !== undefined && lost(err)) return this.ask(computer, "session.act", act); throw err; })
-      .catch((err: unknown) => { throw lost(err) ? awayError(computer, { out: this.o.out, ...(thing === "environment" ? { about: thing } : { there: `this ${thing} is there` }) }) : err; });
+      .catch((err: unknown) => {
+        if (!lost(err)) throw err;
+        const away = awayError(computer, { out: this.o.out, ...(thing === "environment" ? { about: thing } : { there: `this ${thing} is there` }) });
+        // Lost with the call in flight: it may be done there, and whoever says what happened has to know.
+        throw (err as ContractError).detail?.["lostInFlight"] === true ? new ContractError(away.code, away.message, { ...away.detail, lostInFlight: true }) : away;
+      });
   }
 
   /** What the engine itself asks there as the person, by the same way; `older`: how one whose MOSS knows no such call is asked. */

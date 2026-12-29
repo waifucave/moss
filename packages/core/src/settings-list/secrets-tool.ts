@@ -4,7 +4,7 @@ import { pinnedFetch, type PlatformFetch } from "../plugin-host/pinned-fetch";
 import { publicUrlRefusal } from "../runtime-sdk/model-plugins/public-fetch";
 import { ref, SavedSecretValue as saved, used, type SecretPrompts } from "./secret-prompts";
 import { SecretName } from "@waifucave/moss-protocol";
-import { confirmChange, refusalOf, wisher, type SettingsTools } from "./bot-tools";
+import { confirmChange, failureOf, wisher, type SettingsTools } from "./bot-tools";
 import { environmentOf, PLAIN_ENVIRONMENTS } from "../tree/environment-names";
 import { changePolicy } from "./change-policy";
 import type { FencedRunResult } from "../fence/spawn";
@@ -173,11 +173,12 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
             return no("No answer came back from that address. The request may or may not have reached it: check there before sending it again.");
           }
         }
-        await store.set(used(n), String(Date.now()), { synced: false });
+        // When it was last used is only for the list: the use stands where that can't be written.
+        await store.set(used(n), String(Date.now()), { synced: false }).catch(() => undefined);
         return ok(result);
       } catch (err) {
-        const why = refusalOf(err, (text) => (held === undefined ? text : masked(text, held)));
-        return why === undefined ? failed : no(`Not done: ${why}`);
+        const said = failureOf(err, (text) => (held === undefined ? text : masked(text, held)));
+        return said === undefined ? failed : no(said);
       }
     },
   };

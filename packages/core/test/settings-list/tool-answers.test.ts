@@ -1,8 +1,8 @@
 // What the Settings tools and Secrets say back to a bot, against what happened: a refusal says its cause, a run that has only started
 // is not called done, and a saved secret that nothing will use yet says so.
 import { describe, expect, test } from "bun:test";
-import { ERR } from "@waifucave/moss-protocol";
-import { MethodError } from "../../src/rpc/handler";
+import { ERR, LINK_FEATURE_SETTINGS } from "@waifucave/moss-protocol";
+import { MethodError, toMethodError } from "../../src/rpc/handler";
 import { ContractError } from "../../src/contracts/common";
 import { MemorySecretStore } from "../../src/contracts/fakes/secret-store";
 import { settingsTools, type SettingsTools } from "../../src/settings-list/bot-tools";
@@ -81,6 +81,32 @@ describe("what the engine didn't write isn't repeated to the bot", () => {
   });
 });
 
+describe("\"Not done\" only where nothing was done", () => {
+  const lost = new ContractError("computer_offline", "Beta can't be reached now.", { lostInFlight: true });
+  const unheard = new ContractError("timeout", "`settings.set` to Beta ran past 30000 ms");
+
+  test("a change whose link was lost in flight, or that wasn't answered in time, may have been done", async () => {
+    for (const err of [lost, toMethodError(lost), unheard, toMethodError(unheard)]) {
+      const r = await action(deps({ dispatch: throws(err) }))("plugin.setEnabled", { id: "moss/voice", enabled: true });
+      expect(r).toMatchObject({ isError: true, text: `It may have been done: ${err.message}` });
+    }
+  });
+  test("one another environment took but didn't answer for isn't called not done", async () => {
+    const entry = { id: "appearance.theme", section: "appearance", title: "Light or dark", value: "light", kind: "choice", change: "yes", choices: [{ value: "dark", title: "Dark" }] };
+    const beta = { computer: "Beta", self: false, online: true, entries: [entry] };
+    const service = new SettingsList({ sources: {}, computers: () => [{ name: "Beta", device: "beta0000000000000000", self: false, online: true }], peerFeatures: () => [LINK_FEATURE_SETTINGS], carry: async () => ({}) } as never);
+    const d = deps({ list: { list: async () => [beta], set: (c: never, p: never) => service.set(c, p) } as never });
+    const r = await settingsTools(d).find((t) => t.name === "SettingsSet")!.run({ id: entry.id, value: "dark", environment_id: "Beta" });
+    expect(r).toMatchObject({ isError: true, text: "It may have been done: the current state shows whether it was." });
+  });
+  test("a use of a secret that worked is told as it went, though its last use couldn't be written down", async () => {
+    const w = await secrets({}, { fetch: async () => new Response("made", { status: 201 }) });
+    w.store.set = async () => { throw new Error("the store is locked"); };
+    expect(await w.call({ action: "web", name: "openai", url: "https://api.example.org/things", method: "POST" })).toEqual({ isError: false, text: "HTTP 201\nmade" });
+    expect(await w.call({ action: "command", name: "openai", command: "true", variable: "KEY" })).toMatchObject({ isError: false });
+  });
+});
+
 describe("SettingsAction and a connector that still waits", () => {
   const rows = { plugins: [{ id: "moss/notes", name: "Notes", enabled: true, state: "running", labels: [] }, { id: "moss/off", name: "Off", enabled: false, state: "off", labels: [] }] };
   const waits = "Notes waits for the person to sign in, so its tools aren't here yet.";
@@ -100,7 +126,7 @@ async function secrets(over: Partial<SettingsTools> = {}, use: Partial<SecretUse
   const store = new MemorySecretStore(), prompts = new SecretPrompts(store, () => {});
   await store.set(ref("openai"), JSON.stringify({ value, purpose: "Talk to a model", addedAt: 1 }), { synced: false });
   const tool = secretsTool(deps(over), { prompts, computer: "Studio", blocked: () => [], command: async () => ({ kind: "exited", code: 0, stdout: "", stderr: "", shell: "sh" }), ...use });
-  return { value, call: (input: Record<string, unknown>) => tool.run(input) };
+  return { value, store, call: (input: Record<string, unknown>) => tool.run(input) };
 }
 
 describe("Secrets says what happened", () => {
