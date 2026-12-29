@@ -1,7 +1,9 @@
 // A plugin's folders in the MOSS home, by its id (`<root>/<top>[/<child>]`): its data folder and its log.
-import { mkdirSync, readFileSync, renameSync } from "node:fs";
-import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { ContractError } from "../contracts/common";
+import { syncDir, syncFile } from "../sessions/durable-io";
 
 /** `<root>/<id>`, each part of the id checked as a plugin id's (`invalid` otherwise). */
 export function pluginPath(root: string, pluginId: string): string {
@@ -57,3 +59,35 @@ export function readJsonOrKeepAside(f: string, what: string): Record<string, unk
   }
   throw new ContractError("failed", `${what} at ${f} couldn't be read; it's kept at ${aside}, and starts empty`);
 }
+
+/** When `readJsonOrKeepAside` last moved this file aside as damaged, by the copy's name; undefined when it never did. What the file held before then
+ *  went without anybody removing it. */
+export function lastKeptAside(f: string): number | undefined {
+  let names: string[];
+  try { names = readdirSync(dirname(f)); } catch { return undefined; }
+  const start = `${basename(f)}.corrupt-`;
+  const times = names.filter((n) => n.startsWith(start)).map((n) => Date.parse(n.slice(start.length).replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z$/, "T$1:$2:$3.$4Z"))).filter((t) => Number.isFinite(t));
+  return times.length === 0 ? undefined : Math.max(...times);
+}
+
+/** Writes a small JSON file whole: through a temporary one, on the drive before the rename, so a power cut leaves the old one or the new one, never an
+ *  empty one. */
+export function writeJsonFlushed(f: string, value: unknown): void {
+  mkdirSync(dirname(f), { recursive: true, mode: 0o700 });
+  const tmp = `${f}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    const fd = openSync(tmp, "wx", 0o600);
+    try {
+      writeFileSync(fd, JSON.stringify(value));
+      flushing.file(fd);
+    } finally { closeSync(fd); }
+    renameSync(tmp, f);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+  // (In its place already: a folder that can't be flushed is no failed write.)
+  try { flushing.folder(dirname(f)); } catch { /* the drive writes it when it does */ }
+}
+/** The flushes `writeJsonFlushed` makes, so a test can watch or fail them. */
+export const flushing = { file: syncFile, folder: syncDir };

@@ -118,6 +118,10 @@ export interface RecordSource<V> {
    *  default the build made, untouched). Once the stream holds one (a removal made here, or a version taken), it syncs
    *  as any item. */
   offers?(id: string): boolean;
+  /** When an item that isn't there now may have been lost to damage of what held it (the time of day), rather than removed. A version from before then
+   *  is no removal: the record is kept as `forget` keeps one, neither removed elsewhere nor offered from here, until the item is written here again
+   *  or a newer version comes. */
+  lostAt?(id: string): number | undefined;
 }
 
 /** A record's current version, without its value. */
@@ -232,6 +236,8 @@ export class RecordStream<V> {
   #startScan = false;
   #queue: Promise<unknown> = Promise.resolve();
   #flushing = false;
+  /** The damage each record was last kept through (`RecordSource.lostAt`): an item that goes after it was there again is removed as any. */
+  readonly #lost = new Map<string, number>();
   /** When each item was last said to have changed here, until it is looked at. */
   readonly #changedAt = new Map<string, number>();
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -701,6 +707,7 @@ export class RecordStream<V> {
       return;
     }
     const made: string[] = [];
+    let kept = false;
     try {
       for (const id of ids) {
         // An item the source doesn't offer is looked at only once the stream holds a version of it (it then syncs as any).
@@ -720,6 +727,14 @@ export class RecordStream<V> {
         const t = this.#records.get(id);
         if (value === undefined) {
           if (t && !t.cur.deleted && !t.quiet) {
+            const lost = this.#o.source.lostAt?.(id);
+            if (lost !== undefined && lost > t.cur.ts && this.#lost.get(id) !== lost) {
+              this.#lost.set(id, lost);
+              this.#records.set(id, { cur: t.cur, ctx: t.ctx, quiet: "forgotten" });
+              this.#log(`${id} was lost here with a damaged file; the other environments keep it`);
+              kept = true;
+              continue;
+            }
             this.#version(id, undefined, at);
             made.push(id);
           }
@@ -745,7 +760,7 @@ export class RecordStream<V> {
       if (rethrow) throw e;
       this.#warn(`read:${errCode(e)}`, `the items can't be read now (${errCode(e)}); their changes wait`);
     } finally {
-      if (made.length > 0) {
+      if (made.length > 0 || kept) {
         await this.#save();
         for (const id of made) this.#mark(id, undefined);
         this.#emit(made);
