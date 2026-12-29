@@ -39,7 +39,7 @@ import type { Clock } from "../../contracts/clock";
 import { afterRunning } from "../../clock/running-time";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
 import { agentFailureWords, providerOfModel } from "../../projector/failure-words";
-import { RPC_METHOD_NOT_FOUND, RpcError, RpcPeer, type JsonRpcMessage } from "@waifucave/clover-agent-sdk/acp";
+import { RPC_INVALID_PARAMS, RPC_METHOD_NOT_FOUND, RpcError, RpcPeer, type JsonRpcMessage } from "@waifucave/clover-agent-sdk/acp";
 import { listOutside, type OutsideSession, type OutsideHistory } from "./outside";
 import { UserSelections } from "./selections";
 import { editsOfCall, linesOfCall, type MadeLines } from "../edits";
@@ -271,6 +271,8 @@ export class AcpAgentSession implements AgentSession {
   #caps: AgentCaps | undefined;
   #config: ConfigOption[] = [];
   #labels = new Map<string, { name?: string; values: Map<string, string> }>();
+  /** Its model option, where it lists its models apart (`#takeModels`): the same object as in `#config`. */
+  #modelsApart: ConfigOption | undefined;
   /** The backend's record of the user's own selections, and the options this session changed. */
   readonly #selections: { keeper: UserSelections; backend: string };
   readonly #held = new Set<string>();
@@ -438,7 +440,7 @@ export class AcpAgentSession implements AgentSession {
     const raw = ungrouped(given);
     const read = readConfigOptions(raw);
     if (read === undefined) return;
-    this.#config = read;
+    this.#config = this.#modelsApart === undefined || read.some((c) => c.category === "model") ? read : [...read, this.#modelsApart];
     const list = Array.isArray(obj(raw)?.["configOptions"]) ? (obj(raw)!["configOptions"] as unknown[]) : Array.isArray(raw) ? raw : [];
     const labels = new Map<string, { name?: string; values: Map<string, string> }>();
     for (const o of list.slice(0, 64)) {
@@ -455,7 +457,21 @@ export class AcpAgentSession implements AgentSession {
       const name = str(c?.["name"]);
       labels.set(id, { ...(name !== undefined && name.length <= 120 ? { name } : {}), values });
     }
+    if (this.#modelsApart !== undefined && !labels.has(this.#modelsApart.id)) labels.set(this.#modelsApart.id, this.#labels.get(this.#modelsApart.id) ?? { values: new Map() });
     this.#labels = labels;
+  }
+
+  /** The models of an agent that lists them apart from its options (ACP's `models`, set by `session/set_model`: Gemini CLI), as its model
+   *  option. Only where it reports no such option. */
+  #takeModels(raw: unknown): void {
+    const said = obj(raw);
+    if (said === undefined || this.#config.some((c) => c.category === "model")) return;
+    const models = arr(said["availableModels"]).slice(0, 512).flatMap((m) => { const id = str(obj(m)?.["modelId"]); return id ? [{ id, name: str(obj(m)?.["name"]) }] : []; });
+    if (models.length === 0) return;
+    const current = str(said["currentModelId"]);
+    this.#modelsApart = { id: this.#quirks.config.modelOption ?? "model", category: "model", ...(current ? { currentValue: current } : {}), values: models.map((m) => m.id) };
+    this.#config = [...this.#config, this.#modelsApart];
+    this.#labels.set(this.#modelsApart.id, { values: new Map(models.flatMap((m) => (m.name !== undefined && m.name.length <= 120 ? [[m.id, m.name] as const] : []))) });
   }
 
   state(): AgentSessionState {
@@ -554,6 +570,7 @@ export class AcpAgentSession implements AgentSession {
     }
     opts.mark?.(opts.reattach ? "acp.session-resume" : opts.fork ? "acp.session-fork" : "acp.session-new");
     this.#takeConfig(obj(result)?.["configOptions"]);
+    this.#takeModels(obj(result)?.["models"]);
     const modes = obj(obj(result)?.["modes"]);
     if (modes) {
       const available = (Array.isArray(modes["availableModes"]) ? modes["availableModes"] : []).map((m) => str(obj(m)?.["id"])).filter((x): x is string => !!x);
@@ -799,7 +816,11 @@ export class AcpAgentSession implements AgentSession {
     // its effort as `reasoning_effort` in the category `thought_level`, and a set under `thought_level` is refused as invalid
     // params, which failed every turn of a session that had an effort (the owner's installed build, 2026-11-23).
     const reported = this.#config.find((c) => c.id === named) ?? this.#config.find((c) => c.category === category);
-    await this.#setOption(reported?.id ?? named, value);
+    if (reported !== undefined && reported === this.#modelsApart) {
+      if (!reported.values.includes(value)) throw new ContractError("failed", `the agent has no model ${value.slice(0, 128)}`, { method: "session/set_model", code: RPC_INVALID_PARAMS });
+      await this.#call("session/set_model", { sessionId: this.#agentSessionId, modelId: value }, CONFIG_TIMEOUT_MS);
+      reported.currentValue = value;
+    } else await this.#setOption(reported?.id ?? named, value);
     if (option === "model") this.#model = value;
   }
 

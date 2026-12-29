@@ -54,3 +54,25 @@ test("a model with an effort it doesn't have is refused whole: the agent stays o
   await o.ended(3);
   expect(o.said().at(-1)).toBe("on two");
 });
+
+test("an agent that lists its models apart from its options (Gemini CLI): they are offered, and one is set at the start, later and after a restart", async () => {
+  const o = (odd = await oddWorld(`
+const models = () => ({ models: { currentModelId: "auto", availableModels: [{ modelId: "auto", name: "Auto" }, { modelId: "pro", name: "Pro" }] } });
+on["session/new"] = () => ({ sessionId: "s1", ...models() });
+on["session/load"] = models;
+on["session/set_model"] = () => ({});`, { model: "pro" }));
+  await o.send("hello");
+  await o.ended(1);
+  expect(o.ends()[0]).toMatchObject({ reason: "end_turn" });
+  const s = o.world.manager.sessionOptions(o.id)!;
+  expect(s.options).toEqual([{ id: "model", category: "model", currentValue: "pro", values: ["auto", "pro"] }]);
+  expect([...s.session!.optionLabels!().get("model")!.values]).toEqual([["auto", "Auto"], ["pro", "Pro"]]);
+  await o.world.manager.setModel(o.id, "auto");
+  expect(await o.world.manager.setModel(o.id, "gone").then(() => "set", () => "refused")).toBe("refused");
+  process.kill(o.pids()[0]!, "SIGKILL");
+  await Bun.sleep(100);
+  await o.send("and now?");
+  await o.ended(2);
+  expect(o.asked("session/set_model").map((p) => p["modelId"])).toEqual(["pro", "auto", "auto"]);
+  expect(o.asked("session/set_config_option")).toEqual([]);
+});
