@@ -36,14 +36,14 @@ signed and notarized; the Linux packages are unsigned and their repositories' me
 
 Run from the repository root with the pinned Bun. Below, `B=scripts/pinned-bun`, `v` is the approved version without a leading v, and `c` is `latest` or `beta`. Stop on any failed check. Record the commit, run IDs, checksums and test results together.
 
-1. **Owner** chooses the version, channel, date and destinations. Confirm the Linux domain and bucket before advertising them. Reserve the tap and arrange access to submit winget changes. Keep the site unreleased. The version in its configuration is a placeholder.
+1. **Owner** chooses the version, channel, date and destinations. Confirm the Linux domain and bucket before advertising them. Reserve the tap and arrange access to submit winget changes. Keep the site unreleased. Its version is the repository's `VERSION`.
 2. **Release manager** prepares the reviewed change with `"$B" run version:bump:to "$v"` and real notes in `releases/moss-notes/$v.md` from the template. After owner approval and merge, use a clean checkout of that exact main commit. Check VERSION and both package versions, a frozen dependency install, the pinned plugin inputs, package access, free disk space, the private name guard, SIP and the signing inputs above. Run `"$B" scripts/check-cimd-live.ts`, `"$B" scripts/release/feed-key.ts --check` and `"$B" scripts/release/linux-repo.ts key --check`. Resolve failures before building. Never regenerate a missing signing key as a fix.
 3. **Release manager** starts the full **release** workflow on main with the approved channel and, independently, runs `time "$B" scripts/release/build.ts --channel "$c" --sign` on the release Mac. Require green Mac, Windows, both Linux architectures and Linux repositories jobs, two accepted notarizations for the disk images, stapling, verification and the name scan. Keep the local output intact, including the unpacked apps. Budget for the reported 28 minutes plus verification and service waits. Record staging, packaging, notarization and scanning times separately. Under 20 minutes is unproven. Only the local sign-only path overlaps packaging after the host helper is ready. It produces no release feeds.
 4. **Release manager** downloads `moss-win-$c`, `moss-linux-x64-$c` and `moss-linux-arm64-$c` into separate folders. Verify each SHA256SUMS listing in its own folder and compare all BUILD-COMMIT files with the approved SHA. Set `dirs` to the comma-separated local `apps/desktop/out/dist` and those three folders. Exclude the unsigned CI Mac build. Keep `moss-linux-repo-$c` separately as `repo` and compare every deb and rpm there with its build. Run `"$B" scripts/release/publish.ts --channel "$c" --from "$dirs" --dry-run --render-to "$out"` in a fresh output folder. Inspect both apps, all four targets, feeds, notes, casks and manifests. Repeat without `--dry-run --render-to "$out"` for main ancestry, DMG and name checks. The sealed-core proof runs only at draft creation.
 5. **Tester** uses disposable environments with saved test work. On Apple silicon, Windows x64, Ubuntu and Fedora x64 and arm64, install each app alone, then both in either order. Check first launch, one shared engine, login, a bot, a coding session and a plugin. Test an older supported copy beside the candidate. Start an update with a reply running and an unsaved edit, then save and finish. Check a single restart and resumed work. Interrupt download, exhaust staging space and restart during placement separately. Reopen after restoring space and network. Check bot history, sessions, settings and pairing. Update just one paired environment, test both directions, then update the other. Remove one app and reopen the other, then [remove both and reinstall with data kept](../services/site/content/docs/uninstall.md). Record any missing platform proof. A first public version has no previous public feed to upgrade from. Rehearse with the [test twins](claude/release.md) and repeat on the first real update.
 6. **Owner** alone authorizes `"$B" scripts/release/publish.ts --channel "$c" --from "$dirs" --create-draft`. Confirm sealed-core proof, draft target, release notes, prerelease flag, filenames and signature companions. If interrupted, inspect the existing draft and compare all files before proceeding. Publish manually only after review. Verify the public tag, downloads, hashes and channel from a clean environment. A beta does not advance stable. For promotion, preview `"$B" scripts/release/publish.ts --promote "$v"`, then add `--yes` with approval. Confirm latest feeds and signatures alongside beta. A fresh install of promoted bytes can inherit beta.
 7. **Linux maintainer** uses the matching repository tree. For promotion first use `"$B" scripts/release/linux-repo.ts promote --from "$repo" --out "$stable" --version "$v"` and use the new tree. Run `"$B" scripts/release/linux-repo.ts sign --dir "$repo"`, then `upload --dir "$repo"` with the same script. Verify bucket, package order, suites and dates before adding `--yes` with owner approval. For large packages supply the [R2 multipart settings](../packaging/linux/README.md) privately. Test apt and dnf refresh and installation of both apps on both architectures. Retain the last working signed tree. Schedule `refresh --dir "$repo"` and upload before fewer than seven days remain in each live suite’s 30-day window.
-8. **Tap maintainer and owner** follow the steps below for a public stable release. **Site maintainer** verifies the public links before setting the approved version and released state. Enable each package manager only after both installs work. If a release breaks, halt promotion, keep the old packages available and prepare a newer fixed release. Withdrawing an offer cannot downgrade updated copies. For a manual rollback, save work and back up the home first, stop the engine, restore matching apps and follow the [recovery instructions](../services/site/content/docs/install.md#updates). Check data compatibility before reopening. Never use Erase everything to roll back.
+8. **Tap maintainer and owner** follow the steps below for a public stable release. **Site maintainer** verifies the public links before setting the released state (`contact` in `site.json` first: the privacy policy names who answers for it). Enable each package manager only after both installs work. If a release breaks, halt promotion, keep the old packages available and prepare a newer fixed release. Withdrawing an offer cannot downgrade updated copies. For a manual rollback, save work and back up the home first, stop the engine, restore matching apps and follow the [recovery instructions](../services/site/content/docs/install.md#updates). Check data compatibility before reopening. Never use Erase everything to roll back.
 
 ## The tap and winget, on release day
 
@@ -68,6 +68,66 @@ for format by the `package-manifests` workflow, but only a real release shows th
     that does not run silently); fix it by pushing to the same branch. A moderator then reviews and merges; the first submission of a package takes longest.
 13. After a merge, `winget install waifucave.MOSS` and `winget install waifucave.MOSSCode` work from the next index refresh. Turn on `release.winget` and `release.homebrew` in
     `services/site/site.json` when each is live.
+
+## The phones
+
+The desktop apps have to be public first: alone, a phone app shows only its demo. Then three ways out, each on its own: TestFlight for iPhone and iPad, a signed APK on the website for Android, Google Play later. What the shops ask for in words and
+pictures is written before (names, descriptions, the reviewer's steps, privacy answers); the owner reads it, changes it and pastes it.
+
+### Before the first build
+
+1. Send Apple the short request about the demo (the text is written), and wait for the answer. If it is no, prepare a test computer with made-up content instead.
+2. Record the film of the real pairing after the list of scenes, on a test computer. It goes with the review notes, and Google asks for one of the foreground service.
+
+### iPhone and iPad: TestFlight
+
+At hand: the Apple account that already has an app on the App Store, a Mac with Xcode 27 signed in to it, Rust, and a clean checkout of the approved commit on `main`.
+
+1. appstoreconnect.apple.com → **Business**: accept an agreement that waits, and see that the EU trader statement is given.
+2. developer.apple.com → **Identifiers**: register `com.waifucave.moss.ios` and `com.waifucave.moss.code.ios` each with Associated Domains on.
+3. App Store Connect → **Apps** → **+** → **New app**, twice: iOS, the shop text's name, primary language English (U.S.), the identifier from step 2, SKU `moss-ios` and `moss-code-ios`.
+4. In both apps, **App Privacy**: the policy's address `https://moss.waifucave.com/privacy/`, and the answers written for it. The site has to be deployed with that page first.
+5. In a terminal at the repository's root: `apps/ios/Scripts/release.sh --check`. It archives both apps signed and looks at them; nothing leaves the Mac.
+6. The same without `--check`. It says what it will send and waits for a yes.
+7. App Store Connect → each app → **TestFlight**, once the build is there (minutes to an hour): answer the encryption question. MOSS uses standard encryption beside the system's own. Until Apple has given a code for the papers, the question comes with every build; the code then goes into `project.yml` as `ITSEncryptionExportComplianceCode`.
+8. For France, Apple asks for the French encryption declaration as well. Leave France out until it is there.
+9. **Test Information**: what to test, a contact, and the reviewer's steps. If Apple has approved the demo, say so there.
+10. **Internal testing**: add yourself, install both on your own iPhone, pair, send a message.
+11. **External testing** → a new group → add the build → **Submit for review**. A person at Apple looks at it, usually within days.
+12. After the yes: turn on the group's **Public link**, put both links into `services/site/site.json` (`phones.apple`), and set `phones.state` with the site's next deploy.
+
+Every upload needs a build number of its own: `release.sh` takes it from the clock. A test build ends after 90 days.
+
+### Android: the APK on the website
+
+At hand: the Android command-line tools (`apksigner`, `zipalign`, `keytool`), a password manager, a second safe place.
+
+1. Make the one key for both apps, once: `keytool -genkeypair -v -keystore ~/moss-android.keystore -alias moss -keyalg RSA -keysize 4096 -validity 10950`. It asks for a password and a name; the name is public in every copy of the app.
+2. Put the keystore and its password in two safe places before anything is signed. Without it no installed copy can ever be updated.
+3. GitHub → the repository → Actions → **Android release** → **Run workflow** on `main` with key `none`: it builds and checks both apps, unsigned. Download the artifact.
+4. In a terminal: `MOSS_ANDROID_KEYSTORE=~/moss-android.keystore MOSS_ANDROID_KEY_ALIAS=moss apps/android/scripts/sign-release.sh <the unsigned folder> <an empty folder>`. It asks for the password, checks that one key signed both, and prints the checksums and the certificate's SHA-256.
+5. Put that certificate's SHA-256 into `services/site/site.json` (`phones.androidSha256`), so a pairing link opens in the app.
+6. Install both on an Android phone, pair, send a message. Install the next version over it once before you announce the first.
+7. Add the two `.apk` files and `SHA256SUMS-android.txt` to the GitHub release of the same version, then set `phones.state` to `released` and deploy the site.
+
+The workflow can sign too, on `main` alone, with the secrets `MOSS_ANDROID_KEYSTORE_BASE64`, `MOSS_ANDROID_KEYSTORE_PASSWORD` and `MOSS_ANDROID_KEY_ALIAS`. Then GitHub holds the key. Signing by hand keeps it with you.
+
+Google has begun to check who makes an app: since 30 September 2026 in four countries and for named shops, worldwide from 2027 and then for copies from a website too. Register the maker and both package names in the Android Developer Console before that.
+
+### Google Play, later
+
+At hand: a Google Play developer account in the company's name (with its D-U-N-S number), the same keystore.
+
+1. Play Console → **Create app**, twice: names, English (United States), app, free.
+2. **App signing**: choose to use your own key, and give it the one the website's copies have. Otherwise nobody can go from one to the other without pairing again.
+3. Fill in **App content**: privacy policy, app access (the reviewer's steps), ads (none), content rating, target age 13 and over, data safety, and the declaration for the foreground service (`remoteMessaging`: it keeps the link to the person's own computer).
+4. **Reporting AI answers**: Google asks for it. Decide where reports go (`reportAddress` in `phone-release.json`, an `https://` address) before the build that goes to Play.
+5. The workflow's artifact also holds both app bundles (`.aab`), unsigned. Sign each with `jarsigner -keystore ~/moss-android.keystore <file> moss`, upload it to **Internal testing** first, then to an open test.
+6. Put both addresses into `services/site/site.json` (`phones.play`).
+
+### What the owner decides, each in one place
+
+`apps/ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Resources/phone-release.json` holds it for both systems: `reportAddress` (empty: nothing can be reported), `privacyPolicy`, `demo` (`false`: no "Try a demo" and no way into it). With a report address set, the iPhone's privacy manifest has to name what is sent; `release.sh` says so.
 
 ## The Linux repositories' key
 
