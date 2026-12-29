@@ -32,7 +32,7 @@ public final class RoutinesModel {
     }
 
     public func run(_ r: PhoneRoutine) async {
-        if await change(r, { try await client.host(.runRoutine(r.id)) }) { notes[r.id] = "Running now. \(bot.name) tells you when it's done." }
+        if await change(r, { try await client.host(.runRoutine(r.id)) }) { notes[r.id] = phoneText("Running now. {0} tells you when it's done.", bot.name) }
     }
     public func pause(_ r: PhoneRoutine, _ paused: Bool) async {
         await change(r) { keep(try await client.host(.editRoutine(r.id, bot: bot.id, RoutinePatch(paused: paused)))) }
@@ -48,7 +48,7 @@ public final class RoutinesModel {
         busy = r.id; notes[r.id] = nil
         defer { busy = nil }
         do { try await call(); return true }
-        catch is HostSettingsNotOffered { asks = true; notes[r.id] = "Update MOSS on \(place) to do this here. Until then, ask \(bot.name)." }
+        catch is HostSettingsNotOffered { asks = true; notes[r.id] = phoneText("Update MOSS on {0} to do this here. Until then, ask {1}.", place, bot.name) }
         catch let e as SettingsRefused { notes[r.id] = Sealed.visible(e.words) }
         catch { notes[r.id] = RoutinesModel.unsure }
         return false
@@ -63,8 +63,8 @@ public final class RoutinesModel {
     func checks(_ id: String) { if busy == nil { busy = id }; notes[id] = RoutinesModel.checking }
     func checked(_ id: String, _ why: String?) { if busy == id { busy = nil }; notes[id] = why }
     static let checking = "Checking the change."
-    func made(_ name: String, _ why: String?) { notMade = why.map { phoneText("{0}: {1}", name, $0) } }
-    var place: String { bot.computer.map(Sealed.visible) ?? "your environment" }
+    func made(_ name: String, _ why: String?) { notMade = why.map { phoneText("{0}: {1}", name, phoneText($0)) } }
+    var place: String { bot.computer.map(Sealed.visible) ?? phoneText("your environment") }
     static let unsure = "That didn't go through. Pull down to see how it stands, then try again."
 
     /// The bot is asked in its own conversation; true once the message is sent.
@@ -74,7 +74,7 @@ public final class RoutinesModel {
         guard !name.isEmpty else { return false }
         busy = r.id; defer { busy = nil }
         let text = switch what { case "pause", "resume", "remove": "Please \(what) the routine named \(name)."; default: "Please run the routine named \(name) now." }
-        do { try await client.send(session: bot.mainSession, text: text, clientMessageId: UUID().uuidString); notes[r.id] = "Asked \(bot.name)."; return true }
+        do { try await client.send(session: bot.mainSession, text: text, clientMessageId: UUID().uuidString); notes[r.id] = phoneText("Asked {0}.", bot.name); return true }
         catch { notes[r.id] = "Couldn't send the request."; return false }
     }
 }
@@ -161,7 +161,7 @@ public final class RoutineEditModel: Identifiable {
             routine = got.routine; list.keep(got.routine)
             instructions = got.instructions.trimmingCharacters(in: .newlines); loaded = instructions
             webhook = got.webhook; trigger = got.trigger; values = got.trigger?.shown ?? [:]
-        } catch is HostSettingsNotOffered { list.mustAsk(); why = "Update MOSS on \(list.place) to edit a routine here. Until then, ask \(list.bot.name)." }
+        } catch is HostSettingsNotOffered { list.mustAsk(); why = phoneText("Update MOSS on {0} to edit a routine here. Until then, ask {1}.", list.place, list.bot.name) }
         catch let e as SettingsRefused { why = Sealed.visible(e.words) }
         catch { why = "Couldn't read this routine." }
         if loaded != nil, routine.schedule == nil { await look() }
@@ -256,7 +256,7 @@ public final class RoutineEditModel: Identifiable {
             defer { checking = false; if closed { list.made(called, why) } }
             do { list.add(try await list.client.host(.createRoutine(bot: list.bot.id, whole))); return !closed }
             catch let e as SettingsRefused { why = Sealed.visible(e.words) }
-            catch is HostSettingsNotOffered { why = "Update MOSS on \(list.place) to make a routine here. Until then, ask \(list.bot.name)." }
+            catch is HostSettingsNotOffered { why = phoneText("Update MOSS on {0} to make a routine here. Until then, ask {1}.", list.place, list.bot.name) }
             catch { why = "That may not have been saved. Close this and look before you try again." }
             return false
         }

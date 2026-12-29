@@ -27,7 +27,7 @@ public final class HostSettingsModel {
     public var raisedCard: String?
 
     public static let cardNote = "Look for the card to confirm."
-    public static func notChanged(_ what: String) -> String { "\(what) wasn't changed. Try again." }
+    public static func notChanged(_ what: String) -> String { phoneText("{0} wasn't changed. Try again.", phoneText(what)) }
 
     @ObservationIgnored private let client: EngineClient
     @ObservationIgnored let app: PhoneApp
@@ -142,12 +142,12 @@ public final class HostSettingsModel {
             let outcome = try await work()
             guard mine == turn else { return false }
             busy.remove(row)
-            if case .card(let id) = outcome { notes[row] = Self.cardNote; raisedCard = id }
+            if case .card(let id) = outcome { notes[row] = phoneText(Self.cardNote); raisedCard = id }
             return true
         } catch {
             guard mine == turn else { return false }
             busy.remove(row)
-            notes[row] = (error as? SettingsRefused)?.words ?? Self.notChanged(what)
+            notes[row] = (error as? SettingsRefused).map { phoneText($0.words) } ?? Self.notChanged(what)
             return false
         }
     }
@@ -231,7 +231,7 @@ public final class HostSettingsModel {
     /// Sends a typed secret once. Neither this model nor its line ever holds it.
     public func saveSecret(name: String, purpose: String, value: String) async -> Bool {
         let done = await change("secret", "Saved secrets") { try await client.saveSecret(name: name, purpose: purpose, value: value); return .applied }
-        if done { await loadSecrets() } else { notes["secret"] = "The secret wasn't saved. Try again." }
+        if done { await loadSecrets() } else { notes["secret"] = phoneText("The secret wasn't saved. Try again.") }
         return done
     }
     public func removeSecret(_ name: String) async -> Bool {
@@ -241,7 +241,7 @@ public final class HostSettingsModel {
     public func saveKey(_ provider: KeylessProvider, key: String) async -> Bool {
         var taken = false
         let done = await change("key", provider.name) { taken = try await client.saveProviderKey(plugin: provider.plugin, index: provider.index, key: key); return .applied }
-        guard done, taken else { notes["key"] = "The key wasn't taken."; return false }
+        guard done, taken else { notes["key"] = phoneText("The key wasn't taken."); return false }
         providers?.removeAll { $0.id == provider.id }
         return true
     }
@@ -249,13 +249,13 @@ public final class HostSettingsModel {
     public func useSavedKey(_ provider: KeylessProvider) async -> Bool {
         guard let saved = provider.saved else { return false }
         let done = await change("key", provider.name) { _ = try await client.providerBrowser(plugin: provider.plugin, index: saved); return .applied }
-        guard done else { notes["key"] = "The key wasn't taken."; return false }
+        guard done else { notes["key"] = phoneText("The key wasn't taken."); return false }
         providers?.removeAll { $0.id == provider.id }
         return true
     }
     func cardSettled() {
         raisedCard = nil
-        notes = notes.filter { $0.value != Self.cardNote }
+        notes = notes.filter { $0.value != phoneText(Self.cardNote) }
     }
     public func clearNote(_ row: String) { notes[row] = nil }
 
