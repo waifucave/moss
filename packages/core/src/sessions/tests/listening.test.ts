@@ -60,7 +60,14 @@ test("looked for on this system: the page server of the folder, not the one besi
 }, 60_000);
 
 test("looked for on this system: a folder named in other letters has its page server found", async () => {
-  const app = join(root, "проект 日本 Zoë");
-  const mine = await program(join(app, "web"), `const s = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("hello") }); console.log(s.port);`);
-  expect((await serversIn(app)).map((s) => s.port)).toEqual([mine]);
+  // As an engine started at login is: no locale of its own.
+  const locale = ["LANG", "LC_ALL", "LC_CTYPE"].map((k) => [k, process.env[k]] as const);
+  for (const [k] of locale) delete process.env[k];
+  try {
+    const app = join(root, "проект 日本 Zoë");
+    const mine = await program(join(app, "web"), `const s = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("hello") }); console.log(s.port);`);
+    expect((await serversIn(app)).map((s) => s.port)).toEqual([mine]);
+  } finally {
+    for (const [k, v] of locale) if (v !== undefined) process.env[k] = v;
+  }
 }, 60_000);

@@ -36,7 +36,9 @@ const ASKED_MAX = 40;
 
 /** What a command printed, also when it ended with an error (lsof does when one of the programs asked for is gone). */
 const run: Run = async (cmd, args) => {
-  const { code, stdout } = await programAnswerLater(cmd, args, { limitMs: LOOK_MS });
+  // lsof writes a letter outside ASCII as "\xd1\x8f" unless its locale is UTF-8 (an engine started at login has none): a folder so named matched nothing.
+  const env = cmd.endsWith("lsof") ? { ...process.env, LC_ALL: "en_US.UTF-8" } : undefined;
+  const { code, stdout } = await programAnswerLater(cmd, args, { limitMs: LOOK_MS, ...(env === undefined ? {} : { env }) });
   if (code !== 0 && stdout === "") throw new Error(`${cmd} gave no answer`);
   return stdout;
 };
