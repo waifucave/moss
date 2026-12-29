@@ -1960,6 +1960,9 @@ function renderSettingsIssues(issues: readonly { path: PropertyKey[]; code?: str
     .join(", ");
 }
 
+/** The settings file can't be read: which one and what to do is in the message, never what stands in it. */
+export class SettingsFileInvalid extends Error {}
+
 /** Writes a settings file whole or not at all: beside it first, then over its name, so a full disk or a stop halfway leaves the file as it was.
  *  A file the person keeps elsewhere and links here is written where it is, with the permissions it has. */
 function writeSettingsFile(path: string, value: unknown): void {
@@ -2032,10 +2035,10 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
       throw new Error(`settings file not found at ${path} — run \`moss daemon run\` once to initialize`);
     }
     // Never the parser's own words: they say nothing of which file, nor what to do.
-    if (err instanceof SyntaxError) throw new Error(`settings.json is invalid: it is empty or not complete JSON — fix or delete ${path}`);
+    if (err instanceof SyntaxError) throw new SettingsFileInvalid(`settings.json is invalid: it is empty or not complete JSON — fix or delete ${path}`);
     throw err;
   }
-  if (raw === null) throw new Error(`settings.json is invalid: it holds no settings — fix or delete ${path}`);
+  if (raw === null) throw new SettingsFileInvalid(`settings.json is invalid: it holds no settings — fix or delete ${path}`);
   // Read door (ruling, item 6 follow-up — see `stripCredentialShapedMcpHeaders`'s own doc above):
   // strip any credential-shaped MCP header from the RAW object BEFORE any schema validation runs,
   // on EVERY branch below (v3 direct, v2/v1 migration alike — the field's shape is unaffected by
@@ -2060,7 +2063,7 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
     // changing the version or discarding its provider, even when boot persists migrations.
     const parsed = storedSettings(raw.schemaVersion === 3 ? raw : { ...raw, schemaVersion: 3 });
     if (!parsed.success) {
-      throw new Error(`settings.json is invalid: ${renderSettingsIssues(parsed.error.issues)} — fix or delete ${path}`);
+      throw new SettingsFileInvalid(`settings.json is invalid: ${renderSettingsIssues(parsed.error.issues)} — fix or delete ${path}`);
     }
     lastDocument.set(path, raw);
     opts?.document?.(raw);
@@ -2072,7 +2075,7 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
     const migrated = migrateSettingsV2ToV3(raw, home, opts?.presentProviders);
     const parsed = Settings.safeParse(migrated);
     if (!parsed.success) {
-      throw new Error(`settings.json is invalid: ${renderSettingsIssues(parsed.error.issues)} — fix or delete ${path}`);
+      throw new SettingsFileInvalid(`settings.json is invalid: ${renderSettingsIssues(parsed.error.issues)} — fix or delete ${path}`);
     }
     // WS-20 (review round 2, self-fix): VALIDATE BEFORE WRITING — `saveSettings`'s own discipline
     // ("never persist an invalid settings file"). The old write-then-validate order could leave an
@@ -2102,7 +2105,7 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
   // zod v4 z.object() strips unknown keys by default (does NOT throw) — safe to parse migrated.
   // Validated BEFORE writing, same discipline as the v2 branch above.
   const result = Settings.safeParse(migrated);
-  if (!result.success) throw new Error(`settings.json is invalid: ${renderSettingsIssues(result.error.issues)} — fix or delete ${path}`);
+  if (!result.success) throw new SettingsFileInvalid(`settings.json is invalid: ${renderSettingsIssues(result.error.issues)} — fix or delete ${path}`);
   if (persistMigration) writeSettingsFile(path, migrated);
   return result.data;
 }

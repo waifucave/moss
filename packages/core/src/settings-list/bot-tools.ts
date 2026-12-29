@@ -7,11 +7,14 @@ import { ACTION_ASKS, changeWords, engineAsks, said, TOOLS_ASK } from "./change-
 import { setToolPermissions } from "./tool-change";
 import type { ToolPermission } from "../contracts/tool-settings";
 import type { TurnInput } from "../contracts/session-host";
-import { BotOrder, CODING_METHODS, SettingValue, SESSIONS_METHODS, type BotRecordView, type SettingsEntry, type TurnOrigin, type WindowSetting } from "@waifucave/moss-protocol";
+import { BotOrder, CODING_METHODS, ERR, SettingValue, SESSIONS_METHODS, type BotRecordView, type SettingsEntry, type TurnOrigin, type WindowSetting } from "@waifucave/moss-protocol";
 import { BY_HAND, type ByHand } from "./by-hand";
 import { z } from "zod";
 import type { ApprovalRequest } from "../contracts/approval-broker";
 import { isContractError } from "../contracts/common";
+import { MossRpcError } from "../ipc/moss";
+import { MethodError } from "../rpc/handler";
+import { SettingsFileInvalid } from "../settings";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { SettingsList } from "./service";
 import type { RoutineEngine } from "../routines/engine";
@@ -198,6 +201,15 @@ const few = <T>(choices: readonly T[] | undefined) => (choices === undefined || 
 const NOT_HERE = "That can't be done on this environment now.";
 /** Why nothing changed, each cause in its own words: a no of the person's is never taken for a wrong id. */
 const unchanged = (why: string) => ({ text: `No change made. ${why}`, isError: true });
+/** What the engine said against it, in the words the person would read in Settings: one of its own refusals, never another failure's text. */
+const whyNot = (err: unknown): string | undefined => {
+  if (err instanceof z.ZodError) return `check ${[...new Set(err.issues.map((i) => i.path.join(".") || "the fields"))].join(", ").slice(0, 200)}.`;
+  // (An internal error without a contract's code carries whatever text the failure had.)
+  const refused = (err instanceof MethodError || err instanceof MossRpcError) && (err.code !== ERR.INTERNAL || typeof (err.data as { code?: unknown } | undefined)?.code === "string");
+  if (!refused && !isContractError(err) && !(err instanceof SettingsFileInvalid)) return undefined;
+  const said = err.message.trim().slice(0, 500).toWellFormed();
+  return said === "" ? undefined : /[.!?。]$/.test(said) ? said : `${said}.`;
+};
 const NOT_ALLOWED = unchanged("The person didn't allow it."), NOT_GRANTED = unchanged("This session may not change settings now.");
 const byHand = (h: ByHand) => `The person does this by hand: ${h.title}. Where: ${h.where}. ${h.why}`;
 export const ONLY_MOSS = "Among bots, only MOSS changes settings and uses saved secrets. No other bot can be given that access. Coding sessions can change some settings.";
@@ -425,7 +437,9 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       if (!parsed.success) return { text: `Check ${[...new Set(parsed.error.issues.map((i) => i.path.join(".") || "the fields"))].join(", ").slice(0, 200)}. Never include secret values.`, isError: true };
       try { return await run(parsed.data, extra?.signal); }
       catch (err) {
-        if (err instanceof NoEnvironment) return unchanged(err.message); return { text: "Could not complete the request. Check the ID, fields and environment, then read the current state.", isError: true };
+        if (err instanceof NoEnvironment) return unchanged(err.message);
+        const why = whyNot(err);
+        return { text: why === undefined ? "Could not complete the request. Check the ID, fields and environment, then read the current state." : `Not done: ${why} Read the current state before you say what it is.`, isError: true };
       }
     },
   });

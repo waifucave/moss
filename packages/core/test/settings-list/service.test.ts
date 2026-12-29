@@ -5,12 +5,13 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { describe, expect, jest, test } from "bun:test";
-import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, type Level, type SettingsRecordEntry } from "@waifucave/moss-protocol";
+import { ERR, LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, type Level, type SettingsRecordEntry } from "@waifucave/moss-protocol";
 import { isContractError } from "../../src/contracts/common";
+import { MossRpcError } from "../../src/ipc/moss";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeComputerRegistry } from "../../src/contracts/fakes/computer-registry";
 import type { SettingsSources } from "../../src/settings-list/entries";
-import { agentsPerBotFrom, helperLimitFrom, scriptToolFrom, Settings, toolTypeFrom } from "../../src/settings";
+import { agentsPerBotFrom, helperLimitFrom, scriptToolFrom, Settings, SettingsFileInvalid, toolTypeFrom } from "../../src/settings";
 import { setRuntimeVersionForTestsOnly } from "../../src/runtime-sdk/versions";
 import { SettingsList, recordEntries, type SettingsComputer, type StoredSettingsRecord } from "../../src/settings-list/service";
 import { settingsListWiring } from "../../src/settings-list/wiring";
@@ -911,6 +912,35 @@ describe("Settings from the conversation", () => {
     await set("computer.level", "automatic");
     expect(w.level).toBe("automatic");
   });
+  test("a refused change tells the bot why, in the words the person would read", async () => {
+    const { w, set, act, call } = conversation();
+    w.sources.agentsPerBot = () => 6;
+    w.sources.setAgentsPerBot = async () => { throw new SettingsFileInvalid("settings.json is invalid: talks.enabled — fix or delete /home/me/settings.json"); };
+    const said = async (r: Promise<{ text: string; isError?: boolean }>) => { const { text, isError } = await r; expect(isError).toBe(true); return text; };
+    expect(await said(set("bots.agentsPerBot", 21))).toContain("Agents at once takes a number from 1 to 20.");
+    expect(await said(set("bots.agentsPerBot", 9))).toContain("fix or delete /home/me/settings.json");
+    expect(await said(set("ui.appearance", "sepia"))).toContain("Light or dark takes one of: Light, Dark, System.");
+    expect(await said(set("plugin:moss/voice.listener", "c#later"))).toContain("Later: add your Later key in Settings first.");
+    expect(await said(act("coding.set", { text: 5 }))).toMatch(/check|text/);
+    const old = world({ betaFeatures: ["session-deliver.approval"] });
+    w.list.list = old.list.list.bind(old.list);
+    w.list.choices = old.list.choices.bind(old.list);
+    await old.list.recordSource().apply(BETA, JSON.stringify([{ id: "model.default", section: "models", title: "Default model", apps: ["moss"], kind: "choice", choicesFrom: "models", value: null, belongs: "person", rule: "open" }]), { writer: BETA } as never);
+    expect(await said(call("SettingsGet", { id: "model.default", environment_id: "Beta" }))).toContain("Beta's MOSS is older: update it");
+  });
+
+  test("a failure that isn't the engine's own refusal is told without its text", async () => {
+    const { w, set } = conversation();
+    for (const failure of [new Error("EIO: something private"), new MossRpcError(ERR.INTERNAL, "EIO: something private")]) {
+      w.sources.setAttach = async () => { throw failure; };
+      const r = await set("computers.mode", "by-folder");
+      expect(r.isError).toBe(true);
+      expect(r.text).not.toContain("private");
+    }
+    w.sources.setAttach = async () => { throw new MossRpcError(ERR.NOT_FOUND, "there is no such bot"); };
+    expect((await set("computers.mode", "by-folder")).text).toContain("there is no such bot.");
+  });
+
   test("deletion and relaxing a read rule wait for the person, owner cards stay with their handlers", async () => {
     const { cards, set, act, w } = conversation();
     expect((await set("key:moss/model-anthropic#0", null)).isError).toBe(true);
