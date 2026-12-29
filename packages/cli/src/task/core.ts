@@ -28,6 +28,7 @@ import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { treeRootOf } from "../code-cli";
 import { LEVELS, type Level } from "@waifucave/moss-protocol";
+import { t as say } from "../words";
 
 export type Call = (method: string, params?: unknown) => Promise<unknown>;
 
@@ -86,7 +87,7 @@ export function parseTaskId(id: string): ParsedTaskId {
   if (follow) return { kind: "follow", seq: Number(follow[1]), session: follow[2]! };
   const agent = /^agent:([A-Za-z0-9._:-]+)$/.exec(id);
   if (agent) return { kind: "agent", session: agent[1]! };
-  throw new TaskError(`${id.slice(0, 80)} isn't a task id (they look like bot:<n>:<session>, agent:<session> or follow:<n>:<session>)`, "bad_id");
+  throw new TaskError(say("cli.task.badId", { id: id.slice(0, 80) }), "bad_id");
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -101,9 +102,9 @@ export function pickBot(bots: readonly BotRow[], wanted: string): BotRow {
   const lower = wanted.trim().toLowerCase();
   const named = bots.filter((b) => b.name.trim().toLowerCase() === lower);
   if (named.length === 1) return named[0]!;
-  if (named.length > 1) throw new TaskError(`more than one bot is named ${wanted}: use its id (${named.map((b) => b.id).join(", ")})`, "ambiguous_bot");
+  if (named.length > 1) throw new TaskError(say("cli.task.sameBots", { name: wanted, ids: named.map((b) => b.id).join(", ") }), "ambiguous_bot");
   const known = bots.map((b) => b.name).slice(0, 20).join(", ");
-  throw new TaskError(`no bot ${wanted}${known ? ` (the bots here: ${known})` : ""}`, "unknown_bot");
+  throw new TaskError(`${say("cli.task.noBot", { name: wanted })}${known ? say("cli.task.botsHere", { names: known }) : ""}`, "unknown_bot");
 }
 
 export interface StartBotTask {
@@ -114,7 +115,7 @@ export interface StartBotTask {
 }
 
 export async function startBotTask(deps: TaskDeps, a: StartBotTask): Promise<{ task: string; kind: "bot"; session: string; seq: number; bot: { id: string; name: string } }> {
-  if (a.text.trim() === "") throw new TaskError("a task needs words", "empty");
+  if (a.text.trim() === "") throw new TaskError(say("cli.task.empty"), "empty");
   const listed = (await deps.call("bot.list", {})) as { bots?: BotRow[] };
   const bot = pickBot(listed.bots ?? [], a.bot);
   const files = (a.files ?? []).map((path, i) => ({ n: i + 1, path }));
@@ -159,7 +160,7 @@ export function isTaskLevel(name: string): name is Level {
 
 /** A level name `moss task` doesn't know, in one line with the names it takes. */
 export function unknownLevel(name: string): TaskError {
-  return new TaskError(`no level ${name.slice(0, 40)} (the levels: ${TASK_LEVELS.join(", ")})`, "unknown_level");
+  return new TaskError(say("cli.task.noLevel", { name: name.slice(0, 40), levels: TASK_LEVELS.join(", ") }), "unknown_level");
 }
 
 /** The environment a task runs on when none is named: this computer, when the home has it alone; with several, their names
@@ -170,9 +171,9 @@ async function onlyEnvironment(call: Call, local = false): Promise<string> {
   const self = all.find(c => c.link === "self");
   if (local && self) return self.name;
   if (all.length === 1) return all[0]!.name;
-  if (all.length === 0) throw new TaskError("name the environment to run on with --computer <Name>", "bad_folder");
-  const names = all.map((c) => (c.link === "self" ? `${c.name} (this environment)` : c.name)).join(", ");
-  throw new TaskError(`name the environment to run on with --computer <Name>: ${names}`, "which_computer");
+  if (all.length === 0) throw new TaskError(say("cli.code.nameEnvironment"), "bad_folder");
+  const names = all.map((c) => (c.link === "self" ? `${c.name}${say("cli.device.here")}` : c.name)).join(", ");
+  throw new TaskError(say("cli.task.whichEnvironment", { names }), "which_computer");
 }
 
 export interface StartedAgentTask {
@@ -184,7 +185,7 @@ export interface StartedAgentTask {
 }
 
 export async function startAgentTask(deps: TaskDeps, a: StartAgentTask): Promise<StartedAgentTask> {
-  if (a.prompt.trim() === "") throw new TaskError("a task needs words", "empty");
+  if (a.prompt.trim() === "") throw new TaskError(say("cli.task.empty"), "empty");
   if (a.level !== undefined && !isTaskLevel(a.level)) throw unknownLevel(a.level);
   let computer = a.computer ?? (a.env ?? process.env)["MOSS_COMPUTER"];
   // A folder that names its environment (`home/<Name>/…`) says where; anything else runs on this computer when it is the only one.
@@ -192,10 +193,10 @@ export async function startAgentTask(deps: TaskDeps, a: StartAgentTask): Promise
   const root = treeRootOf(a.folder, { cwd: a.cwd ?? process.cwd(), home: a.home ?? homedir(), ...(computer ? { computer } : {}) });
   if (!root.ok) throw new TaskError(root.message, "bad_folder");
   if (a.computer && root.computer && a.computer.toLowerCase() !== root.computer.toLowerCase()) {
-    throw new TaskError(`The folder is on ${root.computer}. Choose a folder on ${a.computer}.`, "bad_folder");
+    throw new TaskError(say("cli.task.folderElsewhere", { there: root.computer, name: a.computer }), "bad_folder");
   }
   const on = root.computer ?? computer;
-  if (!on) throw new TaskError("name the environment to run on with --computer <Name>", "bad_folder");
+  if (!on) throw new TaskError(say("cli.code.nameEnvironment"), "bad_folder");
   const level = a.level as Level | undefined;
   // With a level, the session opens first, takes its level while idle (so it holds from the first turn), then gets the prompt.
   const withLevel = level !== undefined;
@@ -211,7 +212,7 @@ export async function startAgentTask(deps: TaskDeps, a: StartAgentTask): Promise
     try {
       await deps.call("session.setLevel", { id: r.session, level });
     } catch (err) {
-      throw new TaskError(`${out.task} was opened, but its level wasn't set, so its prompt wasn't sent: ${err instanceof Error ? err.message : String(err)}`, "level_refused");
+      throw new TaskError(say("cli.task.levelRefused", { task: out.task, reason: err instanceof Error ? err.message : String(err) }), "level_refused");
     }
     out.level = level;
   }
@@ -219,7 +220,7 @@ export async function startAgentTask(deps: TaskDeps, a: StartAgentTask): Promise
   try {
     await deps.call("session.send", { id: r.session, message: { text: a.prompt, clientMessageId } });
   } catch (err) {
-    throw new TaskError(`${out.task} was opened, but its prompt wasn't sent: ${err instanceof Error ? err.message : String(err)}`, "not_sent");
+    throw new TaskError(say("cli.task.promptNotSent", { task: out.task, reason: err instanceof Error ? err.message : String(err) }), "not_sent");
   }
   return out;
 }
@@ -228,12 +229,12 @@ export async function startAgentTask(deps: TaskDeps, a: StartAgentTask): Promise
 // A change of instructions goes to the same conversation. Keep the old result addressable, and return the id of the new reply.
 export async function editTask(deps: TaskDeps, task: string, text: string, level?: string) {
   const { kind, session } = parseTaskId(task);
-  if (!text.trim() && level === undefined) throw new TaskError("give new instructions or a level", "empty");
+  if (!text.trim() && level === undefined) throw new TaskError(say("cli.task.editEmpty"), "empty");
   let applies: "now" | "at-turn-end" | undefined;
   if (level !== undefined) {
     if (!isTaskLevel(level)) throw unknownLevel(level);
-    if (kind === "bot") throw new TaskError("a bot uses its environment's level, set in Settings", "bot_level");
-    if (level === CONFIRMED_LEVEL) throw new TaskError("set automatic in the session's level control in MOSS", "confirmation_needed");
+    if (kind === "bot") throw new TaskError(say("cli.task.botLevel"), "bot_level");
+    if (level === CONFIRMED_LEVEL) throw new TaskError(say("cli.task.setAutomatic"), "confirmation_needed");
     ({ applies } = await deps.call("session.setLevel", { id: session, level }) as { applies: "now" | "at-turn-end" });
   }
   const change = level === undefined ? {} : { level, applies };
@@ -244,7 +245,7 @@ export async function editTask(deps: TaskDeps, task: string, text: string, level
     return { task: kind === "bot" ? botTaskId(session, seq) : followTaskId(session, seq), session, ...change };
   } catch (err) {
     if (level === undefined) throw err;
-    throw new TaskError(`The level was set to ${level}, but the instructions weren't sent: ${err instanceof Error ? err.message : String(err)}`, "not_sent");
+    throw new TaskError(say("cli.task.levelOnly", { level: String(level), reason: err instanceof Error ? err.message : String(err) }), "not_sent");
   }
 }
 
@@ -319,8 +320,8 @@ export function botVerdict(events: readonly Ev[], ourSeq: number, o: { joined?: 
   // numbers its records its own way) nothing is matched, rather than someone else's reply taken.
   // No record at that seq yet: on a computer that doesn't run the bot, `session.send` relays and answers with the runner's
   // seq before the local copy has it. `taskInfo` reads that as "running" for a while.
-  if (ours === undefined) throw new TaskError(`the message this task sent (record ${ourSeq}) isn't in this environment's copy of the conversation yet`, "not_here");
-  if (ours.type !== "user_message") throw new TaskError(`the record at ${ourSeq} in this conversation isn't the message this task sent, so its reply can't be told from another's`, "not_ours");
+  if (ours === undefined) throw new TaskError(say("cli.task.notHere", { seq: ourSeq }), "not_here");
+  if (ours.type !== "user_message") throw new TaskError(say("cli.task.notOurs", { seq: ourSeq }), "not_ours");
   // A message the engine steered into the turn that was running (`disposition: "folded"`, an agent that takes one mid-turn)
   // is answered by that turn, not a later one.
   const folded = ours.disposition === "folded";
@@ -332,10 +333,10 @@ export function botVerdict(events: readonly Ev[], ourSeq: number, o: { joined?: 
     if (t.end === undefined) return { state: "running" };
     if (t.stop === "aborted" && t.users.length > 0) {
       // The person wrote while it ran and that message stopped it: the next turn answers THEIR message, never read as ours.
-      return { state: "cancelled", reason: "a message the person wrote stopped it; the next reply is theirs", ...(last === undefined ? {} : { text: last }) };
+      return { state: "cancelled", reason: say("cli.task.stoppedByMessage"), ...(last === undefined ? {} : { text: last }) };
     }
-    if (t.stop === "error") return { state: "failed", reason: t.error ?? "the turn ended with an error", ...(last === undefined ? {} : { text: last }) };
-    if (t.stop === "aborted") return { state: "cancelled", reason: "the turn was stopped", ...(last === undefined ? {} : { text: last }) };
+    if (t.stop === "error") return { state: "failed", reason: t.error ?? say("cli.task.turnError"), ...(last === undefined ? {} : { text: last }) };
+    if (t.stop === "aborted") return { state: "cancelled", reason: say("cli.task.turnStopped"), ...(last === undefined ? {} : { text: last }) };
     return { state: "done", text: last ?? "" };
   }
   return { state: "running" };
@@ -346,8 +347,8 @@ export function agentVerdict(events: readonly Ev[]): Verdict {
   const t = turnsOf(events)[0];
   if (!t || t.end === undefined) return { state: "running" };
   const text = joinRun(t.run);
-  if (t.stop === "error") return { state: "failed", reason: t.error ?? "the turn ended with an error", ...(text ? { text } : {}) };
-  if (t.stop === "aborted") return { state: "cancelled", reason: "the turn was stopped", ...(text ? { text } : {}) };
+  if (t.stop === "error") return { state: "failed", reason: t.error ?? say("cli.task.turnError"), ...(text ? { text } : {}) };
+  if (t.stop === "aborted") return { state: "cancelled", reason: say("cli.task.turnStopped"), ...(text ? { text } : {}) };
   return { state: "done", text };
 }
 
@@ -379,7 +380,7 @@ export async function taskInfo(deps: TaskDeps, id: string, o: { withText: boolea
   try {
     row = ((await deps.call("session.get", { id: p.session })) as { session: SessionRow }).session;
   } catch (err) {
-    throw new TaskError(`no session behind ${id}: ${err instanceof Error ? err.message : String(err)}`, "not_found");
+    throw new TaskError(say("cli.task.noSession", { id, reason: err instanceof Error ? err.message : String(err) }), "not_found");
   }
   const base = { task: id, kind: p.kind === "follow" ? "agent" : p.kind, session: p.session, ...(row.status ? { sessionStatus: row.status } : {}) } as const;
   const waiting = row.needsYou && (row.needsYou.cards > 0 || row.needsYou.questions > 0) ? row.needsYou : undefined;
@@ -400,14 +401,14 @@ export async function taskInfo(deps: TaskDeps, id: string, o: { withText: boolea
       const at = (deps.now ?? Date.now)();
       if (o.arrival) {
         o.arrival.since ??= at;
-        if (at - o.arrival.since >= ARRIVAL_WAIT_MS) throw new TaskError(`${err.message}, ${Math.round(ARRIVAL_WAIT_MS / 1000)} seconds after it was sent: the environment running the bot may be unreachable`, "not_arrived");
+        if (at - o.arrival.since >= ARRIVAL_WAIT_MS) throw new TaskError(say("cli.task.notArrived", { reason: err.message, seconds: Math.round(ARRIVAL_WAIT_MS / 1000) }), "not_arrived");
       }
       v = { state: "running" };
     }
   }
   if (v.state === "running") {
-    if (row.status === "failed") v = { state: "failed", reason: row.failure ? `the session failed (${row.failure})` : "the session failed" };
-    else if (row.status === "stopped") v = { state: "cancelled", reason: "the session was stopped" };
+    if (row.status === "failed") v = { state: "failed", reason: row.failure ? say("cli.task.sessionFailedWhy", { reason: row.failure }) : say("cli.task.sessionFailed") };
+    else if (row.status === "stopped") v = { state: "cancelled", reason: say("cli.task.sessionStopped") };
     else if (waiting) v = { state: "waiting_for_you" };
   }
   const out: TaskInfo = { ...base, state: v.state };

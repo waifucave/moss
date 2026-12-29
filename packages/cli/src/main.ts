@@ -395,7 +395,7 @@ export const INIT_PROMPT =
 // module's `import.meta.main`-gated CLI dispatch. Uses the same raw DIM/RESET escapes (task-block.ts)
 // this file already writes with elsewhere, rather than a fresh Chalk instance, for one convention.
 export function formatResumeHint(sessionId: string): string {
-  return `${DIM}\nResume this session with:\n  moss resume ${sessionId}\n${RESET}`;
+  return `${DIM}\n${t("cli.sessions.resumeWith")}\n  moss resume ${sessionId}\n${RESET}`;
 }
 
 // Chat mode Slice B1 Task 4: the TTY question_asked handler's per-question headline. `header` is
@@ -743,7 +743,7 @@ async function runTurnSession(opts: { promptOverride?: string; forceAuto?: boole
   const wakeNews: string[] = [];
   const declineCard = (card: HeadlessCardEvent): void => {
     if (card.elicitationId === undefined) return;
-    declineElicitationHeadless({ elicitationId: card.elicitationId, serverName: card.serverName ?? "an MCP server", host: card.host ?? "" }, sessionId, {
+    declineElicitationHeadless({ elicitationId: card.elicitationId, serverName: card.serverName ?? t("cli.link.aServer"), host: card.host ?? "" }, sessionId, {
       emitLine: (line) => emit(`${DIM}${line}${RESET}\n`),
       request: (m, p) => c.request(m, p),
     });
@@ -883,7 +883,7 @@ async function runTurnSession(opts: { promptOverride?: string; forceAuto?: boole
                 // M1: choosing "Other" BY ITS MENU NUMBER isn't itself an answer — that digit is a
                 // selection, not free text. Re-prompt for the real answer so the model never sees
                 // the literal number as if the user had typed it as their response.
-                emit("your answer: ");
+                emit(t("cli.card.yourAnswer"));
                 answers[q.question] = ((await readLine("")) ?? "").trim();
                 if (resolvedElsewhere.aborted) return;
               } else {
@@ -894,7 +894,7 @@ async function runTurnSession(opts: { promptOverride?: string; forceAuto?: boole
             // answer itself (e.g. "why I picked this"). Blank input means "skip" — nothing is
             // collected, so a no-note run sends the exact same `{ sessionId, callId, answers }`
             // payload as before this feature (notes omitted below, not sent as `{}`).
-            emit("note (enter to skip): ");
+            emit(t("cli.card.note"));
             const note = ((await readLine("")) ?? "").trim();
             if (resolvedElsewhere.aborted) return;
             if (note !== "") notes[q.question] = note;
@@ -910,9 +910,9 @@ async function runTurnSession(opts: { promptOverride?: string; forceAuto?: boole
       // resolves the plan and the engine proceeds, same guard as question_asked above.
       if (process.stdin.isTTY) {
         cards.raiseInteractive(e.callId, async (resolvedElsewhere) => {
-          emit(`\n${AQUA}Plan${RESET}\n${e.plan}\n\n`);
-          emit(`  1) approve — I'll approve each edit\n  2) approve + auto-accept edits\n  3) reject (type: 3 <reason>)\n`);
-          emit("choose (number or text): ");
+          emit(`\n${AQUA}${t("cli.card.plan")}${RESET}\n${e.plan}\n\n`);
+          emit(t("cli.card.planChoices"));
+          emit(t("cli.card.choose"));
           const input = (await readLine("")) ?? "";
           if (resolvedElsewhere.aborted) return; // answered in another window meanwhile
           const r = parsePlanResponse(input);
@@ -923,7 +923,7 @@ async function runTurnSession(opts: { promptOverride?: string; forceAuto?: boole
       cards.resolved(e.callId); // answered elsewhere while waiting its turn: it never prompts here
     } else if (e.type === "plan_resolved") {
       cards.resolved(e.callId);
-      emit(`${DIM}${e.approved ? `plan approved${e.autoAccept ? " (auto-accept edits)" : ""}` : "plan rejected"}${RESET}\n`);
+      emit(`${DIM}${t(!e.approved ? "cli.card.planRejected" : e.autoAccept ? "cli.card.planApprovedAuto" : "cli.card.planApproved")}${RESET}\n`);
     } else if (e.type === "task_updated") {
       tasks = upsertTask(tasks, e.task);
       // TTY: the per-line print is replaced by the pinned block (upserted above); non-TTY
