@@ -104,7 +104,7 @@ describe("saving a project", () => {
     expect(files.tree.has("grant:g1/package.json")).toBe(true);
     expect(files.tree.has("grant:g1/tsconfig.json")).toBe(true);
     expect(files.tree.has("grant:g1/meshes/a.json")).toBe(false);
-    expect(files.removes).toEqual(["grant:g1/meshes/a.json"]);
+    expect(files.removes).toEqual(["grant:g1/meshes/a.json", "grant:g1/.mochi-save.json"]);
     // A top-level file this panel saved earlier is the project's: dropped by a later save, it goes.
     await desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")], ["parameters.json", bytes("[]")], ["meshes/b.json", bytes("b")], [assetName("a"), bytes("png-a")]], "k");
     await desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")], ["meshes/b.json", bytes("b")], [assetName("a"), bytes("png-a")]], "k");
@@ -117,7 +117,8 @@ describe("saving a project", () => {
     files.picks.folder.push({ token: "grant:g7", name: "Fresh" });
     files.tree.set("grant:g7/meshes/x.json", bytes("x"));
     await desktop.saveProject(null, "n", [["mochi-project.json", bytes("{}")]], "k");
-    expect(files.removes).toEqual([]);
+    // The save's own record comes and goes; nothing that was there does.
+    expect(files.removes).toEqual(["grant:g7/.mochi-save.json"]);
   });
 
   test("a save writes only project file names", async () => {
@@ -136,7 +137,7 @@ describe("saving a project", () => {
     const saved = await desktop.saveProject(null, "New", [["mochi-project.json", bytes("{}")]], "k");
     expect(saved).toEqual({ dir: "Fresh", name: "Fresh" });
     expect(files.pickedFolderWriting).toEqual([true, true]);
-    expect(files.writes).toEqual(["grant:g9/mochi-project.json"]);
+    expect(files.writes).toEqual(["grant:g9/.mochi-save.json", "grant:g9/mochi-project.json"]);
   });
 
   test("a 5 MB project file is saved through the channel, whole, by the host half, inside the grant", async () => {
