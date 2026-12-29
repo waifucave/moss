@@ -222,10 +222,15 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   // are, and the answer counts when it comes.
   let one: OneGroup | undefined;
   let removedByAccount: ReadonlySet<string> = new Set();
-  let removedFirst: string[] | undefined = [];
+  let removedFirst: string[] | undefined = [], cutFirst: string[] | undefined = [];
+  // What is left of their pairs with this device ends, once the parts that end it are there.
+  const endCut = (ids: readonly string[]): void => {
+    if (cutFirst) cutFirst.push(...ids);
+    else void endAfterCut(revokeOptions(), ids, o.clock.now()).catch(() => undefined);
+  };
   if (o.account && signedIn) {
     const from = performance.now();
-    const asked = syncRemoved({ registry, account: o.account, heard: (ids) => { removedByAccount = ids; }, group: { signRemoved: (ids) => { if (one) one.signRemoved(ids); else removedFirst?.push(...ids); }, tellAll: () => one?.tellAll() } })
+    const asked = syncRemoved({ registry, account: o.account, heard: (ids) => { removedByAccount = ids; }, group: { signRemoved: (ids) => { if (one) one.signRemoved(ids); else removedFirst?.push(...ids); }, tellAll: () => one?.tellAll() }, ended: endCut })
       .then((out) => (out.length > 0 ? `${out.length} device(s) removed on the account are out here` : "nobody new was removed on the account"), () => "the account didn't answer");
     let timer: ReturnType<typeof setTimeout> | undefined;
     const said = await Promise.race([asked, new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), o.accountFirstMs ?? ACCOUNT_FIRST_MS); })]);
@@ -618,6 +623,9 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     }
   }
   removedFirst = undefined;
+  const cut = cutFirst;
+  cutFirst = undefined;
+  if (cut.length > 0) endCut(cut);
 
   const refresh = async () => {
     await readNet().catch(() => undefined);
@@ -642,7 +650,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     ...(o.account ? { syncAccount: async () => void (await syncAccountDevices({
       registry, account: o.account!, device: key, boxKey, heard: (ids) => { removedByAccount = ids; },
       ...(one ? { group: one, selfRemoved: () => one!.removedByAccount() } : {}),
-      ended: (ids) => void endAfterCut(revokeOptions(), ids, o.clock.now()).catch(() => undefined),
+      ended: endCut,
     })) } : {}),
     refresh,
     ...(o.driver ?? {}),
