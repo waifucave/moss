@@ -51,7 +51,7 @@ export class PhoneEngine {
   #call(plugin: string, call: string, args: unknown[]): unknown {
     switch (call) {
       // (With no key: every one that is set.)
-      case "settings.get": return args[0] === undefined ? { botFigure: PICK } : args[0] === "botFigure" ? PICK : undefined;
+      case "settings.get": return args[0] == null ? { botFigure: PICK } : args[0] === "botFigure" ? PICK : undefined;
       case "points.entries":
         if (args[0] === PACKS) return [{ ...ENTRY, value: { id: ENTRY.entryId, name: this.figure.name, file: this.figure.src, format: this.figure.format, ...(this.figure.face !== undefined ? { face: this.figure.face } : {}) } }];
         return args[0] === FORMATS ? RENDERERS.map((r) => ({ pluginId: r.plugin, entryId: r.format.id, value: r.format })) : [];
