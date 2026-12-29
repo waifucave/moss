@@ -594,7 +594,8 @@ export class AcpAgentSession implements AgentSession {
       throw err instanceof ContractError && err.code === "failed" && err.detail?.code !== undefined && err.detail.waited !== true ? new ContractError("failed", err.message, { ...err.detail, notTaken: option }) : err;
     });
     if (opts.model !== undefined) await choose("model", opts.model);
-    if (opts.effort !== undefined && !this.#quirks.config.effortInModel) await choose("effort", opts.effort);
+    // (One kept from an earlier model goes with no model that has none: the agent then reports no such option.)
+    if (opts.effort !== undefined && this.takesEffort()) await choose("effort", opts.effort);
     // Its mode for the level after its model: some modes are there with some models only (Claude Code's auto).
     if (this.#levelModes && this.#level !== undefined) await this.#holdLevelModes(this.#levelModes, this.#level);
     opts.mark?.("acp.settings");
@@ -808,6 +809,14 @@ export class AcpAgentSession implements AgentSession {
     // Another maker's agent that doesn't end its turn when told to is ended itself: it would work on after the Stop, and take no other message.
     // (MOSS's own holds its background work too: only the next message ends it, where it still hangs then.)
     if (this.#turn === turn && !this.#stopping && this.#inProcess === undefined) await this.stop();
+  }
+
+  /** Whether an effort can be set on the model in use: the agent reports an option for it (one that reports no options at all has the one its
+   *  plugin names). An adapter leaves it out for a model with no efforts. */
+  takesEffort(): boolean {
+    const q = this.#quirks.config;
+    if (q.effortInModel) return false;
+    return this.#config.length === 0 ? q.effortOption !== null : this.#config.some((c) => c.id === q.effortOption || c.category === "thought_level");
   }
 
   async setConfig(option: "model" | "effort", value: string): Promise<void> {

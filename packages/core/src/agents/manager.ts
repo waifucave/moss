@@ -343,7 +343,8 @@ const PAUSE_POLL_MS = 1_000;
  *  `BotServiceOptions.reattach`. */
 export interface AgentSessionHooks {
   agents: { list(): SessionView[]; waitingForBackend?(id: string): string | undefined; missingProgram?(id: string): Promise<string | undefined>; placedOff?(id: string): Promise<string | undefined>; resumable?(id: string): boolean };
-  setAgentModel(id: string, model: string, effort?: string): Promise<void>;
+  /** `noEffort`: the agent has no efforts for that model, so none is kept. */
+  setAgentModel(id: string, model: string, effort?: string): Promise<{ noEffort: true } | void>;
   setAgentOption(id: string, option: string, value: string): Promise<void>;
   /** What its agent takes: for `session.offers`. */
   agentOffers(id: string): Promise<AgentOffers>;
@@ -3805,7 +3806,7 @@ export class AgentManager {
   }
 
   /** `session.setModel` on an agent or coding session (item 90's model picker). */
-  async setModel(sessionId: string, model: string, effort?: string): Promise<void> {
+  async setModel(sessionId: string, model: string, effort?: string): Promise<{ noEffort: true } | void> {
     const r = this.#remote.get(sessionId);
     if (r) {
       await r.driver.setModel?.(model, effort);
@@ -3816,14 +3817,18 @@ export class AgentManager {
     const e = this.#entries.get(sessionId);
     if (!e) throw new ContractError("not_found", `no agent ${sessionId} on this environment`);
     const before = this.#compactShareOf(e).compactAt;
-    await e.driver.setModel(model, effort);
+    const none = (await e.driver.setModel(model, effort))?.noEffort === true;
     // The agent started again after a failed turn starts on it.
     e.model = model;
     // A chosen size is another share of another window: the agent is opened again with that one.
     if (e.session !== undefined && this.#compactShareOf(e).compactAt !== before) e.toolsRestart = true;
-    if (effort !== undefined) e.effort = effort;
-    e.record = { ...e.record, model, ...(effort === undefined ? {} : { effort }) };
+    if (none) delete e.effort;
+    else if (effort !== undefined) e.effort = effort;
+    const { effort: was, ...record } = e.record;
+    const kept = none ? undefined : effort ?? was;
+    e.record = { ...record, model, ...(kept === undefined ? {} : { effort: kept }) };
     e.transcript.writeRecord(e.record);
+    if (none) return { noEffort: true };
   }
 
   #closed = false;
