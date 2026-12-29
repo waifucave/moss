@@ -390,23 +390,21 @@ export const checkNoteStays = (page, id, target) =>
   }, [id, target]);
 
 /** Takes the keyboard's focus from whatever the page had it on, so that a check starts with nothing focused. A window whose focus comes back from a page
- *  inside it gives it to the element that last had it (the UI kit's `restoreFocus`), which is told a moment later: so that is waited for, and it is let go
- *  of too. Answers what still has it, where something takes it again and again. */
+ *  inside it gives it, a moment later, to the element that last had it (the UI kit's `restoreFocus`; the frame itself, when that is let go of): so a button
+ *  of the moment takes it, that moment is waited for, and the button goes. Answers what has the focus where something takes it by itself after that. */
 export const letGoOfFocus = (page) =>
   page.evaluate(async () => {
-    const frames = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
-    const nothing = () => document.activeElement === null || document.activeElement === document.body;
-    for (let i = 0; i < 5; i++) {
-      const at = document.activeElement;
-      if (at instanceof HTMLIFrameElement) {
-        const back = new Promise((ok) => { addEventListener("focus", ok, { once: true }); setTimeout(ok, 500); });
-        at.blur();
-        await back;
-      } else if (!nothing()) at.blur();
-      await frames();
-      if (nothing()) return [];
-    }
-    return [`the keyboard's focus stays on ${document.activeElement.tagName.toLowerCase()}.${document.activeElement.className}`];
+    const taker = document.createElement("button");
+    taker.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none";
+    document.body.append(taker);
+    const back = document.activeElement instanceof HTMLIFrameElement ? new Promise((ok) => { addEventListener("focus", ok, { once: true }); setTimeout(ok, 500); }) : undefined;
+    taker.focus({ preventScroll: true });
+    await back;
+    taker.blur();
+    taker.remove();
+    await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    const at = document.activeElement;
+    return at === null || at === document.body ? [] : [`with nothing pressed, the keyboard's focus is on ${at.tagName.toLowerCase()}.${at.className}`];
   });
 
 /** A tab's cross, before the pointer comes: at rest the tab in front alone shows one in its row, and the keyboard's focus on another tab brings
@@ -493,6 +491,7 @@ export async function checkCross(page, id, act, keys = true) {
     if (end.visibility !== "visible") problems.push("the pointer on the tab does not bring its cross");
     else if (!end.onCross) problems.push("something lies over the cross under the pointer");
     if (!end.hover) problems.push("the tab lost hover");
+    if (keys && end.focus !== "body") problems.push(`the keyboard's focus was let go of and is on ${end.focus} again`);
     if (!end.sameClose || !end.sameTab) problems.push("the hovered tab or its cross was replaced");
     if (end.floating) problems.push("a copy of the tab floats while the pointer is on its cross");
     if (JSON.stringify(seen.before.tab) !== JSON.stringify(end.tab)) problems.push("the tab moved while the pointer rested on it");
