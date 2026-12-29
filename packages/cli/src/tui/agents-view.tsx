@@ -35,6 +35,7 @@ import {
 } from "../agents-cli";
 import { createMouseFilter, isMouseArtifact } from "./input-model";
 import { mountFullscreen, type RenderLike } from "./mount";
+import { FadingText } from "./fading-text";
 import { theme } from "./theme";
 import { fitColumns, padColumns, t } from "../words";
 
@@ -44,11 +45,6 @@ const STATE_WIDTH = 10;
 /** app.tsx's own geometry read (its module-local `readRows`), duplicated as the same one-liner
  *  because neither file exports it: live `process.stdout.rows` with the classic 24 fallback. */
 const readRows = (): number => (typeof process.stdout.rows === "number" ? process.stdout.rows : 24);
-
-/** Truncated with a trailing "…" only when actually cut short — `routinePromptHead`'s own rule. */
-function titleCell(row: AgentRow): string {
-  return fitColumns(row.title ?? row.sessionId, TITLE_WIDTH);
-}
 
 function AgentRowView({ row, selected, nowMs, home, oneLine }: { row: AgentRow; selected: boolean; nowMs: number; home: string; oneLine?: boolean }) {
   // A backgrounded session is the one doing work nobody is watching — the filled dot. An active one
@@ -63,7 +59,7 @@ function AgentRowView({ row, selected, nowMs, home, oneLine }: { row: AgentRow; 
       <Text color={selected ? undefined : row.activity === "background" ? theme.warning : theme.accent}>
         {`${glyph} ${row.activity.padEnd(STATE_WIDTH)}`}
       </Text>
-      {titleCell(row)}
+      <FadingText text={(row.title ?? row.sessionId).padEnd(TITLE_WIDTH)} columns={TITLE_WIDTH} />
       <Text dimColor={!selected}>
         {`  ${formatForColumn(row, nowMs).padStart(8)}  ${padColumns(formatCwdColumn(row.cwd, home), CWD_WIDTH)}  ${row.sessionId}`}
       </Text>

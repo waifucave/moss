@@ -107,7 +107,8 @@ describe("PendingCards — approval", () => {
     const frame = lastFrame() ?? "";
     expect(frame).toContain("⚠ reviewer:");
     expect(frame).not.toContain(longReason); // full 250-char string never appears verbatim
-    expect(frame).toContain("…"); // truncation marker present
+    expect(frame).not.toContain("…");
+    expect(frame).toContain("x".repeat(40));
   });
 
   test("(d1d) approve/deny keystrokes still work when reviewerReason is present", async () => {
@@ -390,9 +391,9 @@ describe("capReviewerReason (pure helper — Swift-twin parity)", () => {
     expect(capReviewerReason(exact)).toBe(exact);
   });
 
-  test("one past the threshold (101) -> capped at 100 + trailing ellipsis", () => {
+  test("one past the threshold (101) -> capped at 100 without dots", () => {
     const over = "x".repeat(101);
-    expect(capReviewerReason(over)).toBe("x".repeat(100) + "…");
+    expect(capReviewerReason(over)).toBe("x".repeat(100));
   });
 });
 

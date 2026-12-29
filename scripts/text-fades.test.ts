@@ -7,8 +7,8 @@ import { resolve } from "node:path";
 const surfaces = {
   "MOSS": ["apps/moss/src", "apps/moss/mock"],
   "MOSS Code": ["apps/desktop/src", "plugins/moss/plugins"],
-  "System menus": ["packages/app-release/src", "extensions/winter-for-chrome/src"],
-  "Notifications": ["plugins/moss/plugins/notifications/src", "packages/core/src/notify", "packages/core/src/engine-notices"],
+  "System menu": ["packages/app-release/src"],
+  "Notification service": ["plugins/moss/plugins/notifications/src", "packages/core/src/notify", "packages/core/src/engine-notices"],
   "Web companion": ["services/web/src"],
   "Usage": ["plugins/moss/plugins/usage/src"],
   "Island": ["plugins/moss/plugins/island/src"],
@@ -16,6 +16,7 @@ const surfaces = {
   "Stage": ["plugins/alpha/client", "plugins/alpha/tab", "plugins/alpha/server"],
   "Site": ["services/site/src/client", "services/site/src/style"],
   "iPhone": ["apps/ios/Packages/MossPhoneKit/Sources/MossPhoneKit"],
+  "Terminal": ["packages/cli/src"],
   "Android": ["apps/android/shared/src/main/kotlin"],
 };
 const style = /(?:text-?overflow\s*:\s*["']?ellipsis|(?:-webkit-)?line-?clamp\s*:|TextOverflow\.(?:Start|Middle)?Ellipsis|\.truncationMode\s*\()/i;

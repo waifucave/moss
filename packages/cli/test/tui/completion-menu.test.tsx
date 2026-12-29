@@ -71,7 +71,7 @@ describe("CompletionMenu", () => {
     expect(frame).toContain("/cmd10");
   });
 
-  test("a row longer than `columns` is hard-truncated with an ellipsis, never wrapped", () => {
+  test("a row longer than `columns` is faded without dots, never wrapped", () => {
     const { lastFrame } = render(
       <CompletionMenu items={[{ label: "/add-dir", hint: "a very long description that will not fit" }]} selected={0} columns={20} />,
     );
@@ -79,6 +79,7 @@ describe("CompletionMenu", () => {
     const lines = frame.split("\n").filter((l) => l.length > 0);
     expect(lines).toHaveLength(1); // one row stays one physical line, not wrapped
     expect(lines[0]!.length).toBeLessThanOrEqual(20);
-    expect(lines[0]).toContain("…");
+    expect(lines[0]).not.toContain("…");
+    expect(lines[0]).toContain("a very");
   });
 });

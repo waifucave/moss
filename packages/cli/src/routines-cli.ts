@@ -17,12 +17,12 @@ export interface RoutineLike {
 
 const PROMPT_HEAD_LEN = 60;
 
-/** First line of `prompt`, truncated to 60 chars with a trailing "…" only when actually cut short
+/** First line of `prompt`, up to 60 characters
  *  — mirrors `agent/tools/schedule.ts`'s own `promptHead` (core) so `moss routines`/`/routines`
  *  read the same shape as the `schedule` tool's `op:"list"` output the model itself sees. */
 export function routinePromptHead(prompt: string): string {
   const line = (prompt.split("\n", 1)[0] ?? "").trim();
-  return line.length > PROMPT_HEAD_LEN ? `${line.slice(0, PROMPT_HEAD_LEN - 1)}…` : line;
+  return line.length > PROMPT_HEAD_LEN ? line.slice(0, PROMPT_HEAD_LEN).replace(/[\uD800-\uDBFF]$/, "") : line;
 }
 
 /** Everything after the id — enabled marker, spec, next-run ISO timestamp, prompt head. This is
