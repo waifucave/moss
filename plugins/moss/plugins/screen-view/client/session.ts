@@ -1,3 +1,4 @@
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "./window-text";
 // A remote screen session in this plugin's component, without React (so a test drives it with fakes): the engine calls are the app's door for
 // parts (`useCore().call` of `screen.remote.watch` and `.stop`; the app's `tree-calls.ts` must class them, each by the capability
@@ -20,12 +21,14 @@ export interface SessionDeps {
 
 const said = (e: unknown, lead: string): string => {
   const m = e instanceof Error ? e.message.trim() : typeof e === "string" ? e.trim() : "";
-  return m === "" ? lead : `${lead} ${m}`;
+  return m === "" ? lead : `${lead} ${saidWords(m)}`;
 };
 
 export interface SessionView {
   viewer: ScreenViewer;
   session: string;
+  /** That computer's own name for the watch, which taking its screen over goes by. */
+  stream?: string;
   close(): Promise<void>;
 }
 
@@ -48,10 +51,12 @@ const WINDOW = 8;
 
 export async function startSession(deps: SessionDeps, computer: string, asked: Display, hooks: SessionHooks): Promise<Started>;
 export async function startSession(deps: SessionDeps, computer: string, asked: Display | undefined, hooks: SessionHooks): Promise<Started | Listed>;
-export async function startSession(deps: SessionDeps, computer: string, asked: Display | undefined, hooks: SessionHooks): Promise<Started | Listed> {
-  let a: { session: string; viewer: string; window: number; relayed?: true; mode?: "stills"; only?: Display; displays?: Display[]; os?: unknown; away?: unknown };
+/** `main`: of several displays the main one. */
+export async function startSession(deps: SessionDeps, computer: string, asked: Display | undefined, hooks: SessionHooks, main: true | undefined): Promise<Started | Listed>;
+export async function startSession(deps: SessionDeps, computer: string, asked: Display | undefined, hooks: SessionHooks, main?: true): Promise<Started | Listed> {
+  let a: { session: string; stream?: string; viewer: string; window: number; relayed?: true; mode?: "stills"; only?: Display; displays?: Display[]; os?: unknown; away?: unknown };
   try {
-    a = await deps.core.call("screen.remote.watch", { computer, ...(asked !== undefined ? { display: asked.id } : {}), window: WINDOW, viewerPlugin: deps.plugin ?? VIEWER_PLUGIN });
+    a = await deps.core.call("screen.remote.watch", { computer, ...(asked !== undefined ? { display: asked.id } : main === true ? { main } : {}), window: WINDOW, viewerPlugin: deps.plugin ?? VIEWER_PLUGIN });
   } catch (e) {
     return { ok: false, why: said(e, windowText("moss.screen-view.dynamic.unavailable", { computer })) };
   }
@@ -103,6 +108,7 @@ export async function startSession(deps: SessionDeps, computer: string, asked: D
     view: {
       viewer,
       session: a.session,
+      ...(a.stream !== undefined ? { stream: a.stream } : {}),
       close: async () => {
         await viewer.close();
         await reader.cancel().catch(() => undefined);

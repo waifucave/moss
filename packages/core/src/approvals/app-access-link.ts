@@ -39,7 +39,7 @@ const SETTLED_MAX = 200;
 const Session = z.string().min(1).max(256);
 const Ask = z.string().regex(/^[0-9a-f]{24}$/);
 const WhoParams = z.object({ session: Session });
-const WhoResult = z.object({ bot: z.string().min(1).max(256).optional(), waits: z.boolean() });
+const WhoResult = z.object({ bot: z.string().min(1).max(256).optional(), waits: z.boolean(), private: z.literal(true).optional() });
 const AskParams = z.object({ ask: Ask, session: Session, kind: z.enum(["app", "foreground"]), id: z.string().min(1).max(512), name: z.string().max(512), note: z.boolean() });
 const OfferParams = z.object({ ask: Ask, session: Session, id: z.string().min(1).max(512), name: z.string().max(512), why: z.enum([...BLOCKED_WHYS, ...CONNECT_WHYS]) });
 const UnofferParams = z.object({ ask: Ask });
@@ -64,6 +64,8 @@ export interface AccessConversation {
   agent?: string;
   /** Whether its call may wait for the person (a coding agent's), or is told at once (a bot's). */
   waits: boolean;
+  /** A private chat (`SessionView.private`). */
+  private?: true;
 }
 
 export interface AccessLinkOptions {
@@ -92,6 +94,9 @@ export interface AccessLinkOptions {
   named?(session: string): string;
   /** A conversation here waits for the person to unlock that environment, or no longer. */
   waitsForUnlock?(session: string, computer: string | undefined): void;
+  /** A card here for what a session's call does on `device`, until what this gives is called: the script that made the call isn't out of time
+   *  meanwhile. */
+  holds?(device: string, session: string): () => void;
   log?(line: string): void;
 }
 
@@ -122,6 +127,8 @@ interface Shown {
   offer?: true;
   /** A card that asks to unlock it. */
   unlock?: true;
+  /** The calls it holds go on (`AccessLinkOptions.holds`). */
+  over?: () => void;
 }
 
 export class AccessLink {
@@ -135,6 +142,8 @@ export class AccessLink {
   readonly #asked = new Map<string, Set<string>>();
   /** Where a conversation was allowed something once: they hear when its turn ends. */
   readonly #once = new Map<string, Set<string>>();
+  /** Conversations that wait for a screen there to be unlocked, by `<device> <session>`: what lets their calls go on. */
+  readonly #locked = new Map<string, () => void>();
   readonly #settled = new Map<string, { open: boolean; tell: boolean }>();
   /** What an environment that is away still has to hear, in order. */
   readonly #owed = new Map<string, (() => Promise<void>)[]>();
@@ -152,7 +161,7 @@ export class AccessLink {
     };
     serve("access.who", WhoParams, ({ session }) => {
       const c = this.#conversation(session);
-      return { ...(c.bot === undefined ? {} : { bot: c.bot }), waits: c.waits };
+      return { ...(c.bot === undefined ? {} : { bot: c.bot }), waits: c.waits, ...(c.private === undefined ? {} : { private: true as const }) };
     });
     serve("access.ask", AskParams, (p, from) => this.#show(p, from));
     serve("access.close", CloseParams, (p, from) => this.#close(p, from));
@@ -171,6 +180,10 @@ export class AccessLink {
       this.#conversation(p.session);
       const there = o.nameOf(from) ?? "That environment";
       o.waitsForUnlock?.(p.session, p.waits ? there : undefined);
+      const lock = `${from} ${p.session}`;
+      this.#locked.get(lock)?.();
+      this.#locked.delete(lock);
+      if (p.waits && o.holds !== undefined) this.#locked.set(lock, o.holds(from, p.session));
       if (!p.waits && p.unlocked === true) o.tell(p.session, unlockedLine(there));
       if (!p.waits && p.declined === true) o.tell(p.session, declinedLine(there));
     });
@@ -202,6 +215,8 @@ export class AccessLink {
 
   close(): void {
     for (const off of this.#off.splice(0)) off();
+    for (const go of this.#locked.values()) go();
+    this.#locked.clear();
     this.#owed.clear();
   }
 
@@ -226,7 +241,7 @@ export class AccessLink {
     let w: z.infer<typeof WhoResult>;
     try { w = await who; } catch (err) { this.#log(`${session} on ${device} isn't known there`, err); return undefined; }
     return {
-      session: key, ...(w.bot === undefined ? {} : { bot: w.bot }), waits: w.waits,
+      session: key, ...(w.bot === undefined ? {} : { bot: w.bot }), waits: w.waits, ...(w.private === undefined ? {} : { private: true as const }),
       there: {
         ask: async (q) => { await this.#request(device, "access.ask", { ...q, session }); },
         close: (ask, how, tell) => void this.#send(device, "access.close", { ask, how, tell }),
@@ -267,11 +282,12 @@ export class AccessLink {
     if (who.bot !== undefined) add(this.#asked, `bot:${who.bot}`, device);
     const cardId = broker.raiseHeld(accessRequest(p, { session: p.session, ...who }, on, on), (d) => {
       if (this.#shown.get(key) !== shown) return;
-      this.#shown.delete(key);
+      this.#gone(key);
       this.#answer(shown, accessChoiceOf(d));
     });
-    if (cardId === undefined) { this.#shown.delete(key); throw new ContractError("busy", "no card can be shown here now"); }
+    if (cardId === undefined) { this.#gone(key); throw new ContractError("busy", "no card can be shown here now"); }
     shown.cardId = cardId;
+    if (this.#shown.get(key) === shown) shown.over = this.#o.holds?.(device, p.session);
   }
 
   /** The card about a browser there that can't be used: what the person chooses is done there. */
@@ -288,12 +304,13 @@ export class AccessLink {
     if (who.bot !== undefined) add(this.#asked, `bot:${who.bot}`, device);
     const cardId = broker.raiseHeld(blockedRequest(p, { session: p.session, ...who }, on, on), (d) => {
       if (this.#shown.get(key) !== shown) return;
-      this.#shown.delete(key);
+      this.#gone(key);
       const choice: BrowserChoiceId | undefined = browserChoiceOf(d);
       void this.#send(device, "access.chose", { ask: p.ask, session: p.session, choice: choice ?? null });
     });
-    if (cardId === undefined) { this.#shown.delete(key); throw new ContractError("busy", "no card can be shown here now"); }
+    if (cardId === undefined) { this.#gone(key); throw new ContractError("busy", "no card can be shown here now"); }
     shown.cardId = cardId;
+    if (this.#shown.get(key) === shown) shown.over = this.#o.holds?.(device, p.session);
   }
 
   /** The card that asks to unlock that environment's screen: a password typed on it goes there sealed, and there the screen is opened. */
@@ -317,21 +334,29 @@ export class AccessLink {
       },
     }, (yes) => {
       if (this.#shown.get(key) !== shown) return;
-      this.#shown.delete(key);
+      this.#gone(key);
       // Until the turn that uses it is over, that environment stays open.
       if (yes === true) add(this.#once, p.session, device);
       this.#send(device, "access.unlock.answer", { ask: p.ask, session: p.session, yes: yes ?? null }, (r) => {
         if (yes === true && !UnlockAnswerResult.parse(r).open) this.#o.tell(p.session, `The person wanted to unlock ${on}, but nothing there waits for it any more, so nothing was typed. If you still need its screen, try again and they are asked again.`);
       });
     });
-    if (cardId === undefined) { this.#shown.delete(key); throw new ContractError("busy", "no card can be shown here now"); }
+    if (cardId === undefined) { this.#gone(key); throw new ContractError("busy", "no card can be shown here now"); }
     shown.cardId = cardId;
+    if (this.#shown.get(key) === shown) shown.over = this.#o.holds?.(device, p.session);
+  }
+
+  /** A card is no longer up: the calls it held go on. */
+  #gone(key: string): void {
+    const shown = this.#shown.get(key);
+    this.#shown.delete(key);
+    shown?.over?.();
   }
 
   #unshow(key: string): void {
     const shown = this.#shown.get(key);
     if (shown?.offer !== true && shown?.unlock !== true) return;
-    this.#shown.delete(key);
+    this.#gone(key);
     if (shown.cardId !== undefined) this.#o.broker()?.withdrawHeld({ cardId: shown.cardId });
   }
 
@@ -352,7 +377,7 @@ export class AccessLink {
     const key = `${device} ${p.ask}`;
     const shown = this.#shown.get(key);
     if (shown === undefined || shown.offer === true || shown.unlock === true) return;
-    this.#shown.delete(key);
+    this.#gone(key);
     if (shown.cardId !== undefined) this.#o.broker()?.withdrawHeld({ cardId: shown.cardId });
     if (p.tell && p.how !== "cancel") this.#o.tell(shown.session, lateAnswerText(this.#named(shown), p.how !== "refuse", p.how, shown.bot !== undefined));
   }
@@ -388,7 +413,7 @@ export class AccessLink {
   #drop(which: (s: Shown) => boolean): void {
     for (const [key, s] of [...this.#shown]) {
       if (!which(s)) continue;
-      this.#shown.delete(key);
+      this.#gone(key);
       if (s.cardId !== undefined) this.#o.broker()?.withdrawHeld({ cardId: s.cardId });
     }
   }

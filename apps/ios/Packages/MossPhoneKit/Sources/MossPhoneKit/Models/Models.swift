@@ -838,6 +838,7 @@ public struct StartedElsewhere: Error, Equatable, Sendable {
 }
 /// An environment said why it didn't do it, in words for the person.
 public struct EnvironmentRefused: Error, Equatable, Sendable {
+    public static let archivedSession = EnvironmentRefused(words: "This session is archived. Restore it first.")
     public var words: String
     public init(words: String) { self.words = words }
 }

@@ -1,4 +1,7 @@
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { joinWords } from "./needs-you";
+import { workPort } from "../../../../plugins/moss/plugins/screen-view/client/work/port";
+import type { WorkPort } from "../../../../plugins/moss/plugins/screen-view/client/work/work";
 import { sessionStates, windowText } from "../shared/window-words";
 import { readMadePage } from "../../../desktop/src/main/ui/app-page";
 // MOSS's seam to the engine (spec §3.6 "What the engine gives MOSS as plain data", §6.10): every piece the window shows,
@@ -25,6 +28,7 @@ import { oneLine } from "@waifucave/moss-protocol/status-line";
 import { isForkedTask, sessionMotion, type AtWork, type ScreenUse } from "@waifucave/moss-protocol";
 import type { SealedFrames } from "./sealed";
 import { cardQuestion, sealedEscape } from "./sealed-pages";
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { talkCommandOf, type TalkCommand } from "./voice";
 import { type AnswerBubble, QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
@@ -36,8 +40,7 @@ import type {
   Attachment, Warning, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineTrigger, RoutineNew, RoutineRow, RoutineStart, ToolRow,
 } from "../shared/view";
 
-/** The notifier plugin, whose own fields hold the notification switches. */
-const NOTIFIER = "moss/notifications";
+import { notifierOf } from "../../../desktop/src/main/notification-settings";
 
 /** The pauses before the tries that follow a setup read which got no answer in time (a read already waited 10 s): four more tries. */
 export const SETUP_REREAD_WAITS: readonly number[] = [2_000, 5_000, 10_000, 30_000];
@@ -77,7 +80,7 @@ export function leaseOf(raw: unknown): LeaseNow | undefined {
 }
 
 /** The areas whose events MOSS follows (of `sessions`, the routines' list alone: `routines_changed`). */
-export const MOSS_EVENT_AREAS = ["bots", "sessions", "activity", "approvals", "surfaces", "plugins", "host", "release", "devices", "computers", "app", "browser"] as const;
+export const MOSS_EVENT_AREAS = ["bots", "sessions", "activity", "approvals", "surfaces", "plugins", "host", "release", "devices", "computers", "app", "browser", "screen"] as const;
 
 /** Whether an error is the engine's "not served yet" (a method with no handler). */
 export function notServed(err: unknown): boolean {
@@ -196,7 +199,7 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
       ...(detail ? { failureDetail: detail } : {}), ...(shorten ? { recovery: "shorten" } : retry ? {} : { recovery: "none" }) };
   }
   // No internet: the model MOSS runs itself answered, or the message waits.
-  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at, warning: e.warning };
+  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: saidWords(e.text.slice(0, 500)), at, warning: e.warning };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: windowText("moss.bots.engine.errorTurn"), at, failed: true };
   // What other hands put in the conversation: a coding agent's report, another bot's, a session's or a plugin's message, a note.
@@ -429,9 +432,9 @@ function stripTokens(text: string): string {
   return text.replace(/\s*\[(?:File|Image) #\d+\]\s*/g, " ").trim();
 }
 
-/** A name the engine sent as text or as a table of languages: its English. */
-export function textOf(t: string | { en: string }): string {
-  return typeof t === "string" ? t : t.en;
+/** A name the engine sent as text or as a table of languages: the window's language, else its English. */
+export function textOf(t: string | ({ en: string } & Readonly<Record<string, string>>), lang = windowLanguage()): string {
+  return typeof t === "string" ? t : t[lang] ?? t[lang.split("-")[0]!] ?? t.en;
 }
 
 /** A routine's triggers in a few words. */
@@ -505,7 +508,7 @@ const emptyListed = (): Record<ListKey, boolean> => ({ bots: false, summaries: f
 
 export class MossEngine {
   private client: EngineClient | undefined;
-  private connection: { kind: ConnectionKind; reason?: string } = { kind: "connecting" };
+  private connection: MossView["connection"] = { kind: "connecting" };
   private engineRelease: string | undefined;
   /** The home's setup as the engine last said it (`setup.state`), for the setup guide; absent until it answers. */
   private setupNow: SetupRow | undefined;
@@ -697,17 +700,17 @@ export class MossEngine {
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
       cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), ...(c.session !== undefined ? { session: c.session } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && (c.change === "local-model" || c.change === "default-model") ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), ...(c.away !== undefined ? { away: c.away } : {}), title: sealedEscape(cardQuestion(this.sealed.get(c.id) ?? { fields: {} })), place: p.kind });
     }
-    const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}), ...(this.saidOfTalk !== undefined ? { said: this.saidOfTalk } : {}) } : { ready: false as const, why: this.talk.why };
+    const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}), ...(this.saidOfTalk !== undefined ? { said: { ...this.saidOfTalk, why: saidWords(this.saidOfTalk.why) } } : {}) } : { ready: false as const, why: saidWords(this.talk.why) };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
     const botsRun = botsRunOf(this.leaseNow, this.localEnvironment);
-    return { connection: this.connection, ...(this.language ? { language: this.language } : {}), pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.atWork.length > 0 ? { atWork: this.atWork } : {}), ...(this.smallNow ? { small: true as const } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
+    return { connection: this.connection.reason === undefined ? this.connection : { ...this.connection, reason: saidWords(this.connection.reason) }, ...(this.updateNow !== undefined ? { update: this.updateNow } : {}), ...(this.language ? { language: this.language } : {}), pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.atWork.length > 0 ? { atWork: this.atWork } : {}), ...(this.smallNow ? { small: true as const } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: { ...this.pairingNow.row, ...(this.pairingNow.row.ended !== undefined ? { ended: saidWords(this.pairingNow.row.ended) } : {}) } } : {}), ...(this.chatPairResult ? { chatPairResult: { ...this.chatPairResult, ...(this.chatPairResult.ended !== undefined ? { ended: saidWords(this.chatPairResult.ended) } : {}) } } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: saidWords(HOST_DOWN_NOTICE) } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
   }
 
   /** The notices newest first, with how many are unseen. */
   private noticeView(): { unseen: number; items: NoticeRow[] } {
     const items = [...this.notices.values()].sort((a, b) => b.at - a.at);
-    return { unseen: items.filter((n) => !n.seen).length, items };
+    return { unseen: items.filter((n) => !n.seen).length, items: items.map((n) => ({ ...n, text: saidWords(n.text), ...(n.said === undefined ? {} : { said: saidWords(n.said) }) })) };
   }
 
   /** How many pending cards MOSS knows that the router hasn't placed yet (anywhere): the smoke run waits for none. */
@@ -847,8 +850,16 @@ export class MossEngine {
     this.changed();
   }
 
-  setConnection(kind: ConnectionKind, reason?: string, engine?: string): void {
-    this.connection = { kind, ...(reason !== undefined ? { reason } : {}) };
+  /** The downloaded update that waits for the person's press, or none. */
+  private updateNow: MossView["update"];
+  setUpdate(update: MossView["update"]): void {
+    if (JSON.stringify(update) === JSON.stringify(this.updateNow)) return;
+    this.updateNow = update;
+    this.changed();
+  }
+
+  setConnection(kind: ConnectionKind, reason?: string, engine?: string, more: Pick<MossView["connection"], "title" | "asks"> = {}): void {
+    this.connection = { kind, ...(reason !== undefined ? { reason } : {}), ...more };
     if (engine !== undefined) this.engineRelease = engine;
     if (kind !== "connected") {
       const had = this.client !== undefined;
@@ -1270,6 +1281,7 @@ export class MossEngine {
         if (Array.isArray(e.list)) { this.atWork = e.list as AtWork[]; this.heardAtWork = true; }
         break;
       case "computers_screen_use_changed": this.screenUse(e); this.heardScreenUse = true; break;
+      case "screen_work_changed": for (const fn of this.workListeners) fn(e as unknown as Parameters<typeof fn>[0]); break;
       case "secret_prompts_changed": void this.refreshPrompts(); break;
       case "pairing_changed":
         this.pairingStep(e);
@@ -1337,6 +1349,8 @@ export class MossEngine {
         this.listed.host = true;
         this.hostHeard(e);
         return;
+      case "plugin_ui_changed":
+      case "plugin_removed":
       case "plugin_changed":
       case "plugin_point_changed":
         // A plugin on, off or changed may change who fills the voice point or which command holds the key, and which
@@ -1581,7 +1595,7 @@ export class MossEngine {
       // The engine's plain sentence about a file (too many, too big, a folder, MOSS's own) is shown as it is.
       if (err instanceof RpcCallError) {
         switch ((err.data as { code?: unknown } | undefined)?.code) {
-          case "file_reference_invalid": return { ok: false, why: err.message };
+          case "file_reference_invalid": return { ok: false, why: saidWords(err.message) };
           case "image_input_unsupported": return { ok: false, why: windowText("moss.bots.engine.noImages") };
           case "image_too_large": return { ok: false, why: windowText("moss.bots.engine.imageTooLarge") };
           case "image_data_invalid": case "image_type_mismatch": case "image_type_unsupported":
@@ -1737,7 +1751,7 @@ export class MossEngine {
     } catch (err) {
       if (notServed(err)) return { ok: false, why: windowText("moss.bots.actions.unsupported", { what }) };
       const message = err instanceof Error ? err.message.replace(/^[a-z]+\.[a-zA-Z.]+: /, "").slice(0, 300) : "";
-      return { ok: false, why: message === "" ? windowText("moss.bots.actions.failed", { what }) : windowText("moss.bots.actions.said", { message }) };
+      return { ok: false, why: message === "" ? windowText("moss.bots.actions.failed", { what }) : windowText("moss.bots.actions.said", { message: saidWords(message) }) };
     }
   }
 
@@ -1753,6 +1767,13 @@ export class MossEngine {
     }
     return r.pictures.map((p) => ({ id: p.id, publisher: p.publisher, ...(names.has(p.publisher) ? { publisherName: names.get(p.publisher)! } : {}), ...(p.tool !== undefined ? { tool: p.tool } : {}), width: p.width, height: p.height, screen: p.screen }));
   }
+
+  /** Who uses a computer now, for the card in the chat and the Screen page (the screen-view plugin's `WorkPort`, the window's half of it). */
+  private readonly workListeners = new Set<Parameters<WorkPort["changed"]>[0]>();
+  readonly work: WorkPort = workPort({
+    call: (method, params) => this.client === undefined ? Promise.reject(new Error("MOSS's engine isn't running")) : this.client.request(method, params, 10_000),
+    on: (_event, fn) => { const hear = fn as unknown as Parameters<WorkPort["changed"]>[0]; this.workListeners.add(hear); return () => this.workListeners.delete(hear); },
+  });
 
   async openPicture(id: string): Promise<boolean> {
     const request = {}, client = this.client;
@@ -1787,7 +1808,7 @@ export class MossEngine {
   }
 
   async plugins(): Promise<PluginRow[] | { waiting: true }> {
-    const list = await this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string }[] }>("plugins", "plugin.list");
+    const list = await this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string; labels?: string[] }[] }>("plugins", "plugin.list");
     if (list === undefined) return { waiting: true };
     const perms = await this.read<{ plugins: { pluginId: string; name: string; server: string; connector?: boolean; unmarked?: boolean; tools: { name: string; title?: string; permission: "allow" | "ask" | "deny"; availability?: ToolRow["availability"]; declared?: "preload" | "on-demand"; readOnly?: boolean; isNew?: boolean; cardRules?: { bot?: string; computers: string[] }[] }[] }[]; unconnected?: { pluginId: string; name: string }[] }>("tools", "tool.permissions");
     const toolsOf = new Map<string, ToolRow[]>();
@@ -1809,7 +1830,7 @@ export class MossEngine {
       });
       toolsOf.set(p.pluginId, [...(toolsOf.get(p.pluginId) ?? []), ...rows]);
     }
-    return list.plugins.filter((p) => p.parent === undefined || connector(p)).map((p) => ({ id: p.id, name: textOf(p.name), enabled: p.enabled, tools: toolsOf.get(p.id) ?? [], ...servicesOf(p.id) }));
+    return list.plugins.filter((p) => p.parent === undefined || connector(p)).map((p) => ({ id: p.id, name: textOf(p.name), enabled: p.enabled, labels: p.labels, tools: toolsOf.get(p.id) ?? [], ...servicesOf(p.id) }));
   }
 
   async setAvailability(server: string, tool: string, availability: ToolRow["availability"]): Promise<boolean> {
@@ -1896,9 +1917,9 @@ export class MossEngine {
       return { ok: true, value: await client.request(method, params, method === "library.open" ? 30 * 60_000 : 30_000) };
     } catch (err) {
       // What is missing before a plugin can go on is for the person ("Fill in App id first …").
-      if (method === "plugin.setEnabled" && err instanceof Error && err.message.startsWith("Fill in ")) return { ok: false, why: err.message.slice(0, 300) };
+      if (method === "plugin.setEnabled" && err instanceof Error && err.message.startsWith("Fill in ")) return { ok: false, why: saidWords(err.message.slice(0, 300)) };
       // Why a proxy's address isn't taken: the engine's own sentence, which never repeats what was typed.
-      if (method === "settings.set" && params.id === "browser.proxyAddress" && err instanceof Error) return { ok: false, why: err.message.slice(0, 300) };
+      if (method === "settings.set" && params.id === "browser.proxyAddress" && err instanceof Error) return { ok: false, why: saidWords(err.message.slice(0, 300)) };
       return { ok: false };
     }
   }
@@ -1917,7 +1938,7 @@ export class MossEngine {
         // A field whose choices its plugin names (`settings.choices`): drawn as a choice; as text where they can't be read.
         const named = choices === true ? await this.pluginChoices(`plugin:${p.pluginId}.${s.key}@${bot}`) : undefined;
         if (named !== undefined) {
-          out.push({ ...rest, type: "enum", options: named, title: textOf(title), ...(description !== undefined ? { description: textOf(description) } : {}), pluginId: p.pluginId, pluginName: textOf(p.name) });
+          out.push({ ...rest, type: "enum", ...named, title: textOf(title), ...(description !== undefined ? { description: textOf(description) } : {}), pluginId: p.pluginId, pluginName: textOf(p.name) });
           continue;
         }
         out.push({
@@ -1930,12 +1951,13 @@ export class MossEngine {
   }
 
   /** What a plugin names for one of its fields on this environment, or undefined when it can't be read. */
-  private async pluginChoices(list: string): Promise<NonNullable<BotSetting["options"]> | undefined> {
+  private async pluginChoices(list: string): Promise<Required<Pick<BotSetting, "options">> & Pick<BotSetting, "more"> | undefined> {
     const listed = await this.ask<{ computers: { computer: string; self: boolean }[] }>("settings.list", {});
     const computer = listed?.computers.find((c) => c.self)?.computer;
     if (computer === undefined) return undefined;
-    const r = await this.ask<{ choices: { value: unknown; title: string; detail?: string; help?: string }[] }>("settings.choices", { computer, list });
-    return r?.choices.flatMap((c) => (typeof c.value === "string" ? [{ value: c.value, title: c.title, ...(c.detail !== undefined ? { detail: c.detail } : {}), ...(c.help !== undefined ? { help: c.help } : {}) }] : []));
+    const r = await this.ask<{ choices: { value: unknown; title: string; detail?: string; help?: string }[]; more?: unknown }>("settings.choices", { computer, list });
+    if (r === undefined) return undefined;
+    return { ...(r.more === true ? { more: true as const } : {}), options: r.choices.flatMap((c) => (typeof c.value === "string" ? [{ value: c.value, title: c.title, ...(c.detail !== undefined ? { detail: c.detail } : {}), ...(c.help !== undefined ? { help: c.help } : {}) }] : [])) };
   }
 
   async setBotSetting(bot: string, pluginId: string, key: string, value: unknown): Promise<boolean> {
@@ -2026,10 +2048,12 @@ export class MossEngine {
     }
   }
 
-  /** The notifier's switches (the `moss/notifications` plugin's own fields, which MOSS Code's Settings edits too). A field the
+  /** The notifier's switches (the plugin's own fields, which MOSS Code's Settings edits too). A field the
    *  engine doesn't list is on, as the plugin's defaults are. Waiting when the engine has no answer or no such plugin. */
   async notifications(): Promise<NotificationSwitches | { waiting: true }> {
-    const r = await this.act<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: NOTIFIER }, windowText("moss.bots.actions.noticeList"));
+    const id = this.client && await notifierOf(this.client).catch(() => undefined);
+    if (!id) return { waiting: true };
+    const r = await this.act<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id }, windowText("moss.bots.actions.noticeList"));
     if (!r.ok) return { waiting: true };
     const value = (k: NotificationKey): boolean => { const f = r.value.settings.find((s) => s.key === k); return typeof f?.value === "boolean" ? f.value : true; };
     return { needsYou: value("needsYou"), agentDone: value("agentDone"), sounds: value("sounds") };
@@ -2044,7 +2068,9 @@ export class MossEngine {
       const saved = await this.act<{ applied: boolean }>("settings.set", { computer: mine.computer, id: key, value: on }, windowText("moss.bots.actions.mobile"));
       return saved.ok && saved.value.applied ? { ok: true } : { ok: false, why: windowText("moss.bots.engine.notificationFailed") };
     }
-    const r = await this.act<{ applied: boolean }>("plugin.settings.set", { id: NOTIFIER, key, value: on }, windowText("moss.bots.actions.notificationChange"));
+    const id = this.client && await notifierOf(this.client).catch(() => undefined);
+    if (!id) return { ok: false, why: windowText("moss.bots.engine.noNotifications") };
+    const r = await this.act<{ applied: boolean }>("plugin.settings.set", { id, key, value: on }, windowText("moss.bots.actions.notificationChange"));
     if (!r.ok) return r;
     return r.value.applied ? { ok: true } : { ok: false, why: windowText("moss.bots.engine.confirm") };
   }
@@ -2079,7 +2105,7 @@ export class MossEngine {
       if (notServed(err)) return { ok: false, why: windowText("moss.bots.engine.noSignIn") };
       // A refusal in the engine's own words ("MOSS Cloud isn't open to this account yet."); never one that comes with a key typed.
       const said = key === undefined && err instanceof RpcCallError && err.code !== CLIENT_ERR.TIMEOUT && err.code !== CLIENT_ERR.CLOSED ? err.message.replace(/^[a-z]+\.[a-zA-Z.]+: /, "").trim().slice(0, 300) : "";
-      return { ok: false, why: said === "" ? windowText("moss.bots.engine.signInFailed") : said };
+      return { ok: false, why: said !== "" ? saidWords(said) : windowText(key === undefined ? "moss.bots.engine.signInFailed" : "moss.bots.engine.keyNotKept") };
     }
   }
 
@@ -2203,7 +2229,7 @@ export class MossEngine {
       if (notServed(err)) return { ok: false, why: windowText("moss.bots.actions.unsupported", { what }) };
       if (!(err instanceof RpcCallError) || err.code === CLIENT_ERR.TIMEOUT || err.code === CLIENT_ERR.CLOSED) return { ok: false, why: windowText("moss.bots.engine.noAnswer") };
       const said = err.message.replace(/^[a-z]+\.[a-zA-Z.]+: /, "").trim().slice(0, 300);
-      return { ok: false, why: said === "" ? windowText("moss.bots.actions.failed", { what }) : said };
+      return { ok: false, why: said === "" ? windowText("moss.bots.actions.failed", { what }) : saidWords(said) };
     }
   }
 
@@ -2550,7 +2576,7 @@ export class MossEngine {
       this.changed();
       return { ok: true, setup: r.setup };
     } catch (err) {
-      return { ok: false, why: notServed(err) ? windowText("moss.bots.engine.noDefault") : err instanceof Error ? err.message.slice(0, 300) : windowText("moss.bots.engine.modelFailed") };
+      return { ok: false, why: notServed(err) ? windowText("moss.bots.engine.noDefault") : err instanceof Error ? saidWords(err.message.slice(0, 300)) : windowText("moss.bots.engine.modelFailed") };
     }
   }
 

@@ -1,4 +1,4 @@
-import { useCore, useKept } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, useCore, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
 import { ShowHidden, hasHidden } from "./hidden";
 import { S } from "./strings";
@@ -31,7 +31,7 @@ export function CommandOutput({ id }: { id: string }) {
       if (!core) return { why: S.failed };
       const offset = page * PAGE;
       const r = await core.call("library.read", { id, whole: true, offset, piece: PAGE + 3 }) as Piece;
-      if (r.why || r.size === undefined || r.dataBase64 === undefined) return { why: r.why || S.failed };
+      if (r.why || r.size === undefined || r.dataBase64 === undefined) return { why: r.why ? saidWords(r.why) : S.failed };
       const pages = Math.max(1, Math.ceil(r.size / PAGE));
       if (page >= pages) { if (live) go(0); return { why: S.failed }; }
       return { name: r.name, text: decode(r.dataBase64, page), pages };

@@ -76,7 +76,7 @@ export function modelApi(deps: ModelApiDeps): ApiHandlers {
         throw new ContractError("invalid", "model.complete's model is a provider-qualified tag (<provider>/<model>)");
       }
       const router = deps.router();
-      if (router === null) throw new ContractError("refused", "the daemon's model reader is not wired on this computer");
+      if (router === null) throw new ContractError("refused", "the daemon's model reader is not wired on this environment");
       const settings = deps.settings();
       const call = named !== undefined
         ? (router.resolveTag === undefined ? undefined : router.resolveTag(named.trim() as ModelTag, settings))
@@ -84,7 +84,7 @@ export function modelApi(deps: ModelApiDeps): ApiHandlers {
             const tag = deps.sessionModel?.(c.sessionId);
             return tag === undefined ? undefined : { lightOf: tag as ModelTag };
           })());
-      if (call === undefined) throw new ContractError("refused", "a named model cannot be resolved on this computer");
+      if (call === undefined) throw new ContractError("refused", "a named model cannot be resolved on this environment");
       if (isInternalRefusal(call)) throw new ContractError("refused", `no reader model could be resolved: ${call.detail}`);
       const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
       const ac = new AbortController();

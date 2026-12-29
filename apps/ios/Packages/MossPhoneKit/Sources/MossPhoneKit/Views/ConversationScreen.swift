@@ -1197,7 +1197,8 @@ struct MessageRow: View, Equatable {
                 .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
                 .accessibilityElement(children: .combine)
             } else {
-                Text(message.text).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                let words = message.text == "This agent doesn't offer an effort setting for this model. MOSS cleared your choice." ? phoneText(message.text) : message.text
+                Text(words).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
         case .question:
@@ -1366,6 +1367,7 @@ struct ReplyFilesRow: View {
                             }.clipShape(BubbleRim.shape).bubbleRim()
                                 .zoomSource(ZoomedFile.place(f.n, in: message.rowID), radius: ChatRhythm.radius)
                                 .overlay { if coming == nil, img != nil, ZoomedFile.kind(f) == .film { PlaySign() } }
+                                .overlay(alignment: .topTrailing) { if !shut, coming == nil, !kept.here.contains(key), onOpen != nil { DownloadSign() } }
                                 .overlay { if let coming { FetchRing(coming: coming).padding(12).background(.regularMaterial, in: Circle()) } }
                             if let title = f.title { Text(verbatim: title).font(.body) }
                             if let caption = f.caption { Text(verbatim: caption).font(.footnote).foregroundStyle(Theme.subtle) }

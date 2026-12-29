@@ -8,13 +8,16 @@ export const UPDATE_CHANGED = "moss.update.changed";
 
 /** What a part is told. While `waiting`: what still runs, as counts, or what else it waits for. Never a version, a name or a file. */
 export type UpdateView =
-  | { state: "none" | "ready" | "installing" }
+  | { state: "none" | "installing" }
+  /** `back`: the person went back from it, so it waits for their press alone. */
+  | { state: "ready"; back?: true }
   | { state: "waiting"; agents: number; bots: number; for?: "answer" | "unsaved" | "engine" };
 
 /** What the engine's idle verdict names (`UpdateGate.register`, packages/core), as the person knows it. */
 const AGENTS = new Set(["turns", "agent-turns", "agents", "workflows"]), ANSWERS = new Set(["approvals", "questions", "elicitations", "bot-questions"]);
 
 export function updateView(stand: UpdateStand): UpdateView {
+  if (stand.kind === "ready") return { state: "ready", ...(stand.back === true ? { back: true } : {}) };
   if (stand.kind !== "waiting") return { state: stand.kind };
   let agents = 0, bots = 0, answer = false, unsaved = false;
   for (const b of stand.busy) {

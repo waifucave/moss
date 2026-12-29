@@ -17,4 +17,6 @@ export const EVENT_AREAS: Readonly<Record<string, string>> = {
   projects_changed: "agents",
   // A coding routine made, changed or removed, or a run of one standing differently.
   code_routines_changed: "agents",
+  // A bot or a coding session began, went on or stopped using a computer (the card in the chat).
+  screen_work_changed: "screen",
 };

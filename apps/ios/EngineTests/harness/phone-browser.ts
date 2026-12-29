@@ -3,6 +3,7 @@
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
+import { lateStartWords, stoodStill, webPrograms, type WebProgram } from "./web-start";
 
 const page = (next: boolean) => `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -91,7 +92,17 @@ export class PhoneBrowserHarness {
       }
     }, 50);
     let ok = false;
+    const looks: { stepS: number; programs: WebProgram[] }[] = [];
+    let looking = process.platform === "darwin"; // (Android's web engine is in its emulator, out of sight here.)
     const began = Date.now(), took = () => `${((Date.now() - began) / 1_000).toFixed(1)} s`;
+    // (Its own `ps` stands still with the Mac: the look after that says how long a program stood.)
+    void (async () => {
+      while (looking) {
+        const ps = await new Response(Bun.spawn(["ps", "-Axo", "pid=,etime=,time=,ucomm="], { stdout: "pipe", stderr: "ignore" }).stdout).text().catch(() => "");
+        looks.push({ stepS: (Date.now() - began) / 1_000, programs: webPrograms(ps) });
+        await Bun.sleep(1_000);
+      }
+    })();
     try {
       // Touch and handback arrive over the phone link, independently of the test socket. Wait for the
       // real tab state in the engine before making a single attempt at the next act.
@@ -111,8 +122,10 @@ export class PhoneBrowserHarness {
       ok = true;
       return true;
     } catch (e) {
-      throw new Error(`${e instanceof Error ? e.message : String(e)} (${step}, after ${took()})`);
+      const words = e instanceof Error ? e.message : String(e), late = words.includes("timed out") ? stoodStill(looks) : undefined;
+      throw new Error(`${late ? `${lateStartWords(late)}; ` : ""}${words} (${step}, after ${took()})`);
     } finally {
+      looking = false;
       clearInterval(answering);
       if (step === "finish" || step === "again" || !ok) {
         this.running = undefined;

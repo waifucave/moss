@@ -6,16 +6,18 @@ import type { SceneApi } from "../host/types";
 
 export const STORE_KEY = /^(?!\.)(?!moss\.)(?!.*\.\.)[A-Za-z0-9._-]{1,128}$/;
 export interface Sent { event: string; data: any }
-export interface FakeOptions { limit?: number; files?: Record<string, string>; caller?: { sessionId: string; sessionKind: string; bot?: string } | undefined }
+export interface FakeOptions { /** The plugin's data folder; none: a MOSS without one. */ dataFolder?: string; limit?: number; files?: Record<string, string>; caller?: { sessionId: string; sessionKind: string; bot?: string } | undefined }
 
 export function fakeApi(o: FakeOptions = {}) {
   const store = new Map<string, unknown>();
   const sent: Sent[] = [];
   const written: { path: string; text: string }[] = [];
   const size = () => new TextEncoder().encode(JSON.stringify(Object.fromEntries(store))).length;
+  const watchers = new Set<(key: string) => void>();
   const state = { caller: o.caller, limit: o.limit ?? Infinity };
   const api = {
     storage: {
+      ...(o.dataFolder === undefined ? {} : { dataFolder: o.dataFolder }),
       synced: {
         get: async (k: string) => store.get(k),
         set: async (k: string, v: unknown) => {
@@ -31,6 +33,7 @@ export function fakeApi(o: FakeOptions = {}) {
         },
         delete: async (k: string) => void store.delete(k),
         keys: async () => [...store.keys()].sort(),
+        watch: (l: (key: string) => void) => { watchers.add(l); return () => void watchers.delete(l); },
       },
     },
     ui: { send: (event: string, data?: unknown) => { sent.push({ event, data }); } },
@@ -40,7 +43,7 @@ export function fakeApi(o: FakeOptions = {}) {
     },
     tools: { currentCaller: async () => { if (state.caller === undefined) throw new Error("not serving a tool call"); return { ...state.caller }; } },
   };
-  return { api: api as unknown as SceneApi & Record<string, unknown>, store, sent, written, size, state };
+  return { api: api as unknown as SceneApi & Record<string, unknown>, store, sent, written, size, state, watchers };
 }
 
 export function fakeScenes(o: FakeOptions & { now?: () => number } = {}) {

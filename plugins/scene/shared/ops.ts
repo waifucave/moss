@@ -45,6 +45,8 @@ export const OpSchema = z.discriminatedUnion("op", [
   // model, its transform, parent, children and material stay. A model's `node` is dropped (the new file holds just the part).
   z.object({ op: z.literal("setModel"), ref: Ref, path: z.string().min(1).max(512) }).strict(),
   z.object({ op: z.literal("clear") }).strict(),
+  // The panel's Undo after a remove or a clear: the nodes as they were before, while nothing else has changed since (`rev`).
+  z.object({ op: z.literal("restore"), rev: z.number().int(), nodes: DocSchema.shape.nodes }).strict(),
   // A humanoid model's pose (the Pose bar, scene_pose); null puts the model back as its file has it.
   z.object({ op: z.literal("setPose"), ref: Ref, pose: PoseSchema.nullable() }).strict(),
 ]);
@@ -174,6 +176,9 @@ export function applyOp(doc: SceneDoc, op: unknown): OpResult {
   switch (o.op) {
     case "clear":
       return done(doc, [], { note: `removed ${doc.nodes.length} node${doc.nodes.length === 1 ? "" : "s"}` });
+
+    case "restore":
+      return doc.rev === o.rev ? done(doc, o.nodes) : fail("the scene was changed since, so nothing was undone");
 
     case "add": {
       if (doc.nodes.length >= MAX_NODES) return fail(`the scene is full: at most ${MAX_NODES} nodes`);

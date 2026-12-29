@@ -1,11 +1,11 @@
 import { Database, SQLiteError } from "bun:sqlite";
-import { fromTable, fromText, textOf, type DataPage, type Source, type Cell } from "../shared/data";
+import { fromBytes, fromTable, type DataPage, type Source, type Cell } from "../shared/data";
 import { extension } from "../shared/files";
 
 // Only the bytes already read through MOSS files. Never open a source path for SQLite or accept a query.
 export function readSource(source: Source, bytes: Uint8Array): DataPage {
   const ext = extension(source.name);
-  if (ext === "csv" || ext === "json") return fromText(source, textOf(bytes));
+  if (ext === "csv" || ext === "json") return fromBytes(source, bytes);
   if (!["sqlite", "sqlite3", "db"].includes(ext)) throw new Error("Choose CSV, JSON or SQLite.");
   if (new TextDecoder().decode(bytes.subarray(0, 15)) !== "SQLite format 3") throw new Error("This isn't a SQLite file.");
   // A database that writes ahead to a file beside it (most programs' do) says so in two bytes of its header, and can't be opened from memory

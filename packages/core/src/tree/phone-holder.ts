@@ -9,13 +9,13 @@
 // Files go in pieces, and one that broke off goes on where it stopped: within a call for `BREAK_MS`, and at the next call for the
 // same file, since the phone keeps what arrived. Nothing lands in the folder before the whole of it is on the phone.
 import { createHash, randomUUID } from "node:crypto";
-import { PHONE_FILES_PIECE_BYTES, type FileStat, type Level, type PhoneFileEntry, type PhoneFilesAnswer, type PhoneFilesMethod } from "@waifucave/moss-protocol";
+import { PHONE_FILES_PIECE_BYTES, type FileStat, type Level, type PhoneFileEntry, type PhoneFilesAnswer, type PhoneFilesMethod, type TreeWas } from "@waifucave/moss-protocol";
 import { levelDecision, strictestLevel, type ActionEffect } from "../contracts/approval-broker";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { Link, LinkStream } from "../contracts/link-transport";
 import { splitTreePath, type TreeChange, type TreeData } from "../contracts/tree";
 import { personReadDeniedByName, type PersonReadRules } from "../fence/person-reads";
-import type { Holder, HolderCall } from "./holder";
+import { changedSinceRead, type Holder, type HolderCall } from "./holder";
 import { askContextOf, judgePeer, withAnswer, type Answers, type AnswerAsker, type PeerReviewer } from "./judge";
 import type { PhoneLink } from "./phone-link";
 import { T_DATA, T_ENTRY, T_ERROR, T_START, frame, json, type Entry } from "./transfer";
@@ -141,15 +141,24 @@ export class PhoneHolder implements Holder {
     return new Uint8Array(Buffer.concat(pieces));
   }
 
-  async write(path: string, data: TreeData, call: HolderCall): Promise<void> {
+  async write(path: string, data: TreeData, call: HolderCall & { was?: TreeWas }): Promise<void> {
     const rel = this.#rel(path);
     if (rel === "") throw new ContractError("invalid", `${path} is the folder itself`);
     const bytes = bytesOf(data);
     await this.judged(call, { method: "tree.write", params: { path, data } }, "edit", async () => {
       const upload = randomUUID();
       await this.#upload(upload, bytes.length, async (at, n) => bytes.subarray(at, at + n), call);
+      if (call.was !== undefined && !(await this.#isStill(rel, call.was, call))) throw changedSinceRead(path);
       await this.#through(call, () => this.#ask("files.commit", { upload, path: rel, size: bytes.length, replace: true }, call));
     });
+  }
+
+  /** Whether a file is what `was` says was there, asked right before it is replaced. */
+  async #isStill(rel: string, was: TreeWas, call: HolderCall): Promise<boolean> {
+    const { entry } = await this.#through(call, () => this.#ask("files.stat", { path: rel }, call));
+    if (entry === null || was.absent === true) return entry === null && was.absent === true;
+    if ((was.size !== undefined && was.size !== entry.size) || (was.modifiedAt !== undefined && was.modifiedAt !== entry.modifiedAt)) return false;
+    return was.sha256 === undefined || createHash("sha256").update(await this.#bytes(rel, 0, entry.size, call)).digest("hex") === was.sha256;
   }
 
   /** The bytes to the phone, from where an earlier try stopped. */

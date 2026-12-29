@@ -363,7 +363,8 @@ export const ScreenWork = z.object({
   pointer: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).optional(),
   /** `browser` alone: the tab, as `browser.stream` and `browser.take` name it with `computer`. A browser is taken over through those, not through `screen.take`. */
   tab: utf16(128, 1).optional(),
-  /** One of the person's devices has it, and the agent waits. `mine`: the device this is said to. `by`: that device's name; left out where it isn't known. */
+  /** One of the person's devices has it, and the agent waits. `mine`: the device this is said to. `by`: how that device is called: its kind
+   *  ("iPad", "iPhone", "Android phone", "Mac", "PC"), or its own name where the person has two of a kind; left out where it isn't known. */
   taken: z.object({ mine: z.literal(true).optional(), by: utf16(SCREEN_TAKEN_NAME_MAX, 1).optional() }).optional(),
 });
 export type ScreenWork = z.infer<typeof ScreenWork>;
@@ -466,6 +467,8 @@ export const SCREEN_REMOTE_METHODS = {
       /** Left out: the only one. A computer with none or several is not watched then, and the answer is what it said of them, so the
        *  person's one press on a computer is enough for one display and costs nothing for several. */
       display: ScreenDisplayId.optional(),
+      /** With none named: of several the main one is watched, for a screen that is taken over by one press. */
+      main: z.literal(true).optional(),
       preview: z.literal(true).optional(),
       maxKbps: z.number().int().min(50).max(50_000).optional(),
       window: z.number().int().min(1).max(SCREEN_WINDOW_MAX).optional(),
@@ -562,8 +565,8 @@ export const ScreenWorkChangedEvent = coreEvent("screen_work_changed", { ...Work
 export const SCREEN_EVENTS = {
   screenWorkChanged: defineEvent({
     /** `taken.mine` is said to each connection for itself. `screen_bot_changed` goes on beside it, for clients that know only that one. */
-    type: "screen_work_changed", owner: "L", roles: ["app", "remote"], schema: ScreenWorkChangedEvent, transient: true,
-    fixture: { type: "screen_work_changed", ts: 1781270000000, session: "s_alpha", computer: "Studio", now: { session: "s_alpha", computer: "Studio", on: "app", app: "Notes", doing: "Write the packing list", picture: 3, taken: { by: "Travel iPad" } } },
+    type: "screen_work_changed", owner: "L", roles: ["app", "remote", "layer"], capability: "screen.remote", schema: ScreenWorkChangedEvent, transient: true,
+    fixture: { type: "screen_work_changed", ts: 1781270000000, session: "s_alpha", computer: "Studio", now: { session: "s_alpha", computer: "Studio", on: "app", app: "Notes", doing: "Write the packing list", picture: 3, taken: { by: "iPad" } } },
     doc: "What a bot or a coding session does on one of the person's environments changed, it has a new picture, or it is over.",
   }),
   screenBotChanged: defineEvent({

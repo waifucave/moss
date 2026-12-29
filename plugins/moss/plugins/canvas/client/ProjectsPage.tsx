@@ -3,7 +3,7 @@
 // says so and can still be changed. Finished ones are a choice in the sort menu. With none yet the page says what one is, with an example.
 import { ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { Page, PageButton, PageIconButton, PageSearch } from "@waifucave/moss-plugin-sdk/page";
-import { MossIcon, needsYouOf, ProjectMark, projectStateWords, SessionShard, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, MossIcon, needsYouOf, ProjectMark, projectStateWords, SessionShard, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ProjectDialog } from "./ProjectDialog";
 import { agoOf, placeOf, projectsShown, type ProjectSort, type ProjectSource } from "./project-source";
@@ -41,7 +41,7 @@ export function ProjectsPage(p: ProjectsPageProps) {
   const dots = useRef<HTMLButtonElement | null>(null);
   const all = p.projects ?? [];
   const { pinned, rest } = projectsShown(all, { find, sort, finished });
-  const failed = (id: string) => (e: unknown) => setSaid({ id, why: e instanceof Error ? e.message : String(e) });
+  const failed = (id: string) => (e: unknown) => setSaid({ id, why: errorWords(e) });
   const open = (x: ProjectView) => {
     if (opening !== undefined) return;
     setSaid(undefined);

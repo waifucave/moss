@@ -26,6 +26,7 @@
             "props": { "type": "object", "properties": { "expanded": { "type": "boolean" } } }
           },
           "island.line": {
+            "title": { "en": "Island line", "ja": "アイランドの一行表示" },
             "shape": "list",
             "fields": {
               "type": "object",

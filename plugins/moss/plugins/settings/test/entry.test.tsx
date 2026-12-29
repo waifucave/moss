@@ -48,7 +48,7 @@ let signInRefusal: string | undefined;
 /** The first list the last mount drew, before anything has answered. */
 let firstList: string[] = [];
 const tabsNow = () => [...document.querySelectorAll("button.cl-settings__section")].map((b) => b.textContent!);
-async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdList?: Promise<void>; phoneAlerts?: boolean; holdReads?: Promise<void>; botsRun?: { heldBy: { kind: string; computer?: string }; paused: boolean }; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
+async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdList?: Promise<void>; phoneAlerts?: boolean; holdReads?: Promise<void>; holdOwner?: Promise<void>; olderEngine?: boolean; botsRun?: { heldBy: { kind: string; computer?: string }; paused: boolean }; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
   uiAppearance = undefined;
   accountNow = extra.account ?? { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
   signInRefusal = extra.refuse;
@@ -77,8 +77,15 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
       await notices.settings.set(key, value);
       return { applied: true };
     },
-    "plugin.list": () => ({ plugins: PLUGINS }),
-    "plugin.get": ({ id }) => ({ plugin: detail(PLUGINS.find((p) => p.id === id)!, id === "weather-routine" ? ["notify", "network:api.weather.example"] : ["conversation.read", "call:moss"], id === "weather-routine" ? ["api.weather.example"] : []) }),
+    "plugin.list": () => ({ plugins: [...PLUGINS, summary("moss/notifications", "Desktop", { labels: ["Notifier"] })] }),
+    // The engine names the notifier that is active; an older one lists none, and the page finds it by its manifest.
+    "point.active.list": async () => {
+      await extra.holdOwner;
+      return { points: extra.olderEngine ? [] : [{ point: "desktop.notifier", title: { en: "Desktop notifications" }, fillers: [], active: { pluginId: "moss/notifications" } }] };
+    },
+    "plugin.get": ({ id }) => id === "moss/notifications"
+      ? { plugin: { ...detail(summary(id, "Desktop"), []), manifest: { contributes: { notifiers: [{ id: "desktop" }] } } } }
+      : ({ plugin: detail(PLUGINS.find((p) => p.id === id)!, id === "weather-routine" ? ["notify", "network:api.weather.example"] : ["conversation.read", "call:moss"], id === "weather-routine" ? ["api.weather.example"] : []) }),
     "plugin.setEnabled": () => { if (setEnabledFails) throw new Error("the plugin couldn't be switched"); return { applied: true }; },
     "plugin.logs": () => ({ lines: ["14:05 started", "14:06 TypeError: scene"] }),
     "plugin.ui": () => ({ plugins: [uiPluginView("moss/base-theme", [{ id: "base", file: "base.css" }], []), uiPluginView("midnight", [{ id: "night", file: "night.css" }], [{ lang: "de", file: "de.json" }])] }),
@@ -578,6 +585,29 @@ describe("settings on the runtime", () => {
     await act(async () => { answer(); await settle(); });
     expect(api.stored.get("needsYou")).toBe(false);
     expect(sw().getAttribute("aria-checked")).toBe("false");
+  });
+
+  test.each([false, true])("a press made before the page knows which plugin holds the switches waits for that answer and is saved (an older engine: %p)", async (olderEngine) => {
+    let answer!: () => void;
+    const { notices: api } = await mount({ section: "notifications" }, { olderEngine, holdOwner: new Promise<void>((r) => { answer = r; }), seed: { "needsYou": true } });
+    const sw = () => screen.getByRole("switch", { name: /needs you/i });
+    fireEvent.click(sw());
+    await act(() => settle());
+    expect(sw().getAttribute("aria-checked")).toBe("false");
+    expect(sw().parentElement!.querySelector("[role=alert]")).toBeNull();
+    await act(async () => { answer(); await settle(); });
+    expect(api.stored.get("needsYou")).toBe(false);
+    expect(sw().getAttribute("aria-checked")).toBe("false");
+    expect(sw().parentElement!.querySelector("[role=alert]")).toBeNull();
+  });
+
+  test("the notice switches' saved values are read as Settings opens, on any page: Notifications shows them from its first draw", async () => {
+    const { core } = await mount({ section: "appearance" }, { seed: { "needsYou": false } });
+    expect(core.calls.filter((c) => c.method === "plugin.settings.get")).toHaveLength(1);
+    fireEvent.click([...document.querySelectorAll<HTMLElement>("button.cl-settings__section")].find((b) => b.textContent === "Notifications")!);
+    expect(screen.getByRole("switch", { name: /needs you/i }).getAttribute("aria-checked")).toBe("false");
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "plugin.settings.get")).toHaveLength(1);
   });
 
   test("while a change is being saved its control takes no second press", async () => {

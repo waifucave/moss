@@ -225,6 +225,7 @@ public actor FakeEngineClient: EngineClient {
     private var nextHostSeq = 2
     private var sharedPhone: Bool
     private var paired: PairedComputer?
+    private var archivedBots: [String: (Bot, BotSummary?)] = [:]
     private var botList: [Bot]
     private var summaryList: [BotSummary]
     private var conversations: [String: [ChatMessage]] = [:]      // by session id
@@ -256,6 +257,8 @@ public actor FakeEngineClient: EngineClient {
     /// Settings calls made against this fake: tests read them.
     private var takesKeys = true
     public private(set) var settingsSetCalls: [(computer: String, id: String, value: SettingValue, confirmed: Bool)] = []
+    /// The lists that aren't all there is.
+    private var openLists: Set<String> = []
     public private(set) var settingsChoicesCalls: [(computer: String, list: String)] = []
     /// Settings' own pages: each host's state, the calls made (never a typed value) and how many typed values were taken.
     private var hostStates: [String: FakeHostSettings] = [:]
@@ -2704,7 +2707,10 @@ public actor FakeEngineClient: EngineClient {
 
     public func setOlderSettings(_ older: Bool) { olderSettings = older }
     public func setSettingsEnvironments(_ list: [SettingsComputerList]) { settingsEnvironments = list }
-    public func setSettingsChoices(_ list: String, _ choices: [SettingChoice]) { settingsChoicesByList[list] = choices }
+    public func setSettingsChoices(_ list: String, _ choices: [SettingChoice], more: Bool = false) {
+        settingsChoicesByList[list] = choices
+        if more { openLists.insert(list) } else { openLists.remove(list) }
+    }
     public func setNextSettingsRefusal(_ words: String?) { nextSettingsRefusal = words }
     public func secretPending() async throws -> [PrivatePrompt] { privatePrompts }
     public func setPrivatePrompts(_ prompts: [PrivatePrompt]) {
@@ -2773,6 +2779,28 @@ public actor FakeEngineClient: EngineClient {
         // `-instructionsLost`: the first read of a bot's instructions doesn't get through.
         if request.method == "bot.instructions.get", instructionsLost { instructionsLost = false; throw Failure("lost") }
         hostCalls.append((request.method, request.params))
+        if ["bot.remove", "bot.archived", "bot.restore"].contains(request.method) {
+            let params = try JSONSerialization.jsonObject(with: Data(request.params.utf8)) as? [String: Any]
+            let id = params?["id"] as? String ?? ""
+            let reply: [String: Any]
+            switch request.method {
+            case "bot.remove":
+                guard let index = botList.firstIndex(where: { $0.id == id }) else { throw NotSaved() }
+                archivedBots[id] = (botList.remove(at: index), summaryList.first { $0.id == id })
+                summaryList.removeAll { $0.id == id }
+                emit(.botRemoved(id: id))
+                reply = ["ok": true]
+            case "bot.restore":
+                guard let (bot, summary) = archivedBots.removeValue(forKey: id) else { throw NotSaved() }
+                botList.append(bot)
+                emit(.botChanged(bot))
+                if let summary { summaryList.append(summary); emit(.botSummaryChanged(summary)) }
+                reply = ["bot": ["id": id, "name": bot.name]]
+            default:
+                reply = ["bots": archivedBots.values.map { ["id": $0.0.id, "name": $0.0.name] }]
+            }
+            return try request.answer(String(decoding: JSONSerialization.data(withJSONObject: reply), as: UTF8.self), visible: { $0 })
+        }
         if ["routine.edit", "routine.create"].contains(request.method), request.params.contains(#""trigger""#) { while checksHeld { try await Task.sleep(for: .milliseconds(20)) } }
         // Three calls may name another environment, which answers them itself.
         let named = ["plugin.list", "plugin.setEnabled", "plugin.auth.list"].contains(request.method)
@@ -2836,7 +2864,7 @@ public actor FakeEngineClient: EngineClient {
         return settingsEnvironments
     }
 
-    public func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] {
+    public func settingsChoices(computer: String, list: String) async throws -> SettingChoices {
         try await maybeFail()
         if olderSettings { throw SettingsNotOffered() }
         settingsChoicesCalls.append((computer, list))
@@ -2845,7 +2873,7 @@ public actor FakeEngineClient: EngineClient {
             throw SettingsRefused(words: "\(computer) wasn't found")
         }
         guard env.online else { throw SettingsRefused(words: "\(computer) is offline") }
-        return settingsChoicesByList[list] ?? []
+        return SettingChoices(settingsChoicesByList[list] ?? [], more: openLists.contains(list))
     }
 
     public func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {

@@ -3220,6 +3220,13 @@ pub struct SettingChoice {
     pub off: Option<String>,
 }
 
+/// A long choice list. `more`: it isn't all there is, and a value that isn't on it may be set too.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SettingChoices {
+    pub choices: Vec<SettingChoice>,
+    pub more: bool,
+}
+
 /// What this caller may do to a setting (`SettingChange`). An unknown value reads as `No`.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum SettingChange {
@@ -3399,9 +3406,9 @@ pub fn settings_list_of(v: &Value) -> Result<Vec<SettingsComputerList>, CoreErro
     Ok(arr(v, "computers").iter().filter_map(settings_computer).take(64).collect())
 }
 
-pub fn settings_choices_of(v: &Value) -> Result<Vec<SettingChoice>, CoreError> {
+pub fn settings_choices_of(v: &Value) -> Result<SettingChoices, CoreError> {
     answer_of(v, "settings.choices")?;
-    Ok(arr(v, "choices").iter().filter_map(setting_choice).take(10_000).collect())
+    Ok(SettingChoices { choices: arr(v, "choices").iter().filter_map(setting_choice).take(10_000).collect(), more: boolean(v, "more") == Some(true) })
 }
 
 pub fn settings_set_of(v: &Value) -> Result<SettingsEntry, CoreError> {
@@ -3460,7 +3467,7 @@ pub async fn settings_list(c: &impl Caller, computer: Option<String>) -> Result<
 }
 
 /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
-pub async fn settings_choices(c: &impl Caller, computer: &str, list: &str) -> Result<Vec<SettingChoice>, CoreError> {
+pub async fn settings_choices(c: &impl Caller, computer: &str, list: &str) -> Result<SettingChoices, CoreError> {
     need_computer(computer)?;
     need_choice_list(list)?;
     let r = c.call_json("settings.choices", json!({ "computer": computer, "list": list })).await?;

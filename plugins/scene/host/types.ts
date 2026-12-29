@@ -3,7 +3,7 @@
 
 /** What the host half uses of the plugin API (the real `HostPluginApi` has all of it; a test hands a fake). */
 export interface SceneApi {
-  storage: { synced: { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void>; delete?(key: string): Promise<void>; keys?(): Promise<string[]> } };
+  storage: { readonly dataFolder?: string; synced: { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void>; delete?(key: string): Promise<void>; keys?(): Promise<string[]>; watch?(listener: (key: string) => void): () => void } };
   ui: { send(event: string, data?: unknown): void | Promise<void> };
 }
 

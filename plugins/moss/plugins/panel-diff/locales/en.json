@@ -37,6 +37,8 @@
     "moss.panel-diff.rest": "Show the rest of the file",
     "moss.panel-diff.target": "Compare with",
     "moss.panel-diff.none": "No changes",
+    "moss.panel-diff.noGit": "git isn't installed on this environment. Install it there first.",
+    "moss.panel-diff.noRepository": "This folder isn't a git repository, so there are no changes to compare.",
     "moss.panel-diff.reading": "Reading the changes",
     "moss.panel-diff.tooLong": "it took too long",
     "moss.panel-diff.whatLong": "Everything this session changed so far, not one turn alone",

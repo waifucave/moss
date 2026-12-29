@@ -22,15 +22,19 @@ function Viewer({ props: p }: { props: { id: string; name: string; piece?: { id:
 /** The conversation's Markdown, as a stand-in. */
 const Reader = ({ props: p }: { props: { text: string; small?: boolean } }) => <p data-reader={p.small === true ? "small" : "whole"}>{p.text}</p>;
 
+/** The files whose copies an editor let go. */
+const gone: string[] = [];
 /** An editor: a press changes the document, another saves it, first asking where, and one gives its file another name. */
-function Editor({ props: p }: { props: { id: string; path?: string; save?: number; place?: { ask: number; path?: string }; onPlace(id: string, ask: number, ext: string): void; onState(id: string, s: { dirty: boolean; saved?: number }): void; onRenamed(id: string, path: string): void } }) {
+function Editor({ props: p }: { props: { id: string; path?: string; save?: number; closing?: boolean; place?: { ask: number; path?: string }; onPlace(id: string, ask: number, ext: string): void; onState(id: string, s: { dirty: boolean; saved?: number; kept?: boolean }): void; onRenamed(id: string, path: string): void } }) {
   const at = p.path ?? p.place?.path;
   // Save, pressed outside: through once the page has answered where, saved if it had a place.
   useEffect(() => { if (p.save !== undefined) { if (at === undefined) p.onPlace(p.id, 100 + p.save, "xlsx"); else p.onState(p.id, { dirty: false, saved: p.save }); } }, [p.save]);
   useEffect(() => { if (p.save !== undefined && p.place?.ask === 100 + p.save) p.onState(p.id, { dirty: p.place.path === undefined, saved: p.save }); }, [p.place?.ask]);
   useEffect(() => { if (p.place?.ask === 7 && p.place.path !== undefined) p.onState(p.id, { dirty: false }); }, [p.place?.ask]);
   const [written, setWritten] = useState("");
-  return <div data-editor={at ?? "new"}><button onClick={() => { setWritten("written"); p.onState(p.id, { dirty: true }); }}>Write in it</button><output>{written}</output><button onClick={() => p.onRenamed(p.id, at!.replace(/[^/]+$/, "Costs.xlsx"))}>Rename it</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button></div>;
+  // One whose changes have a copy: told that they are left, it lets the copy go first and then holds nothing. "stuck" never says so.
+  useEffect(() => { if (p.closing === true && written === "copied") { gone.push(at ?? "new"); setTimeout(() => p.onState(p.id, { dirty: false }), 20); } }, [p.closing]);
+  return <div data-editor={at ?? "new"}><button onClick={() => { setWritten("written"); p.onState(p.id, { dirty: true }); }}>Write in it</button><output>{written}</output><button onClick={() => { setWritten("copied"); p.onState(p.id, { dirty: true, kept: true }); }}>Write with a copy</button><button onClick={() => { setWritten("stuck"); p.onState(p.id, { dirty: true, kept: true }); }}>Write and get stuck</button><button onClick={() => p.onRenamed(p.id, at!.replace(/[^/]+$/, "Costs.xlsx"))}>Rename it</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button><button onClick={() => p.onPlace(p.id, 7, "xlsx")}>Save it as a new one</button></div>;
 }
 
 function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?: string } = {}, viewer = false, makes: readonly string[] = [], session?: string) {
@@ -44,7 +48,7 @@ function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?:
   const routes: unknown[] = [];
   render(<TestLayer runtime={runtimeWith({ api: () => fakeApi({}), core: () => core, ...(viewer ? {
     spot: (name) => (name === "file.view" || name === "file.edit" ? { shape: "list" as const } : undefined), component: (_: string, name: string) => (name === "Editor" ? Editor : name === "Reader" ? Reader : Viewer) as never,
-    entries: [{ pluginId: "moss/conversation", id: "view-markdown", spot: "file.view", component: "Reader", fields: { extensions: ["md"], text: true } }, { pluginId: "office", id: "edit-sheets", spot: "file.edit", component: "Editor", fields: { title: "Sheets", extensions: ["xlsx"], makes: "xlsx" } }, { pluginId: "creative", id: "edit-pdf", spot: "file.edit", component: "Editor", fields: { title: "PDF", extensions: ["pdf"] } }, { pluginId: "office", id: "view-documents", spot: "file.view", component: "Viewer", fields: { extensions: ["docx"] } }, ...makes.map((m) => ({ pluginId: "office", id: `edit-${m}`, spot: "file.edit", component: "Editor", fields: { title: m, extensions: [m], makes: m } }))],
+    entries: [{ pluginId: "drawing", id: "view-vector", spot: "file.view", component: "Viewer", fields: { extensions: ["svg"] } }, { pluginId: "moss/conversation", id: "view-markdown", spot: "file.view", component: "Reader", fields: { extensions: ["md"], text: true } }, { pluginId: "office", id: "edit-sheets", spot: "file.edit", component: "Editor", fields: { title: "Sheets", extensions: ["xlsx"], makes: "xlsx" } }, { pluginId: "creative", id: "edit-pdf", spot: "file.edit", component: "Editor", fields: { title: "PDF", extensions: ["pdf"] } }, { pluginId: "office", id: "view-documents", spot: "file.view", component: "Viewer", fields: { extensions: ["docx"] } }, ...makes.map((m) => ({ pluginId: "office", id: `edit-${m}`, spot: "file.edit", component: "Editor", fields: { title: m, extensions: [m], makes: m } }))],
   } : {}) })}><LibraryEntry props={{ params, ...(session === undefined ? {} : { session }), navigate: (r) => routes.push(r), now: 20_000 }} /></TestLayer>);
   return { core, routes, of: (m: string) => core.calls.filter((c) => c.method === m).map((c) => c.params) };
 }
@@ -55,6 +59,29 @@ const type = async (menu: string, choice: string) => { await press(menu); await 
 const names = () => [...document.querySelectorAll(".cl-library__name")].map((e) => e.textContent);
 
 describe("the library", () => {
+  test("a session SVG is drawn as a picture even when a vector viewer is installed", async () => {
+    const svg = item(8, "Sign.svg", { kind: "picture" });
+    const w = mount({ "library.list": () => ({ items: [svg], more: false, asking: false }),
+      "library.read": () => ({ mediaType: "image/svg+xml", dataBase64: btoa("<svg/>") }) }, {}, true);
+    await ready();
+    await press(/^Sign[.]svg/);
+    expect(w.of("library.read")).toEqual([{ id: svg.id }]);
+    expect(document.querySelector(".cl-library__whole")).not.toBeNull();
+    expect(document.querySelector("[data-viewer]")).toBeNull();
+  });
+
+  for (const ext of ["png", "mp4", "csv", "json"]) test("a personal ." + ext + " displays first and Edit opens its editor", async () => {
+    const name = "Sample." + ext;
+    const own = item(8, name, { id: "p.Studio/" + name, session: undefined, own: { folder: "Library", path: "home/Studio/Library/" + name } });
+    const w = mount({ "library.list": () => ({ items: [own], more: false, asking: false }), "library.read": () => ({ text: "File contents" }) }, {}, true, [ext]);
+    await ready();
+    await press(/^Sample[.]/);
+    expect(document.querySelector("[data-editor]")).toBeNull();
+    expect(w.of("library.read")).toEqual([{ id: own.id }]);
+    await press("Edit");
+    expect(document.querySelector("[data-editor]")?.getAttribute("data-editor")).toBe(own.own!.path!);
+  });
+
   test("one observer starts just the previews near the page and releases the rest on leaving", async () => {
     const real = globalThis.IntersectionObserver;
     const watching = new Set<Element>();
@@ -285,6 +312,20 @@ describe("the library", () => {
     expect([w.of("library.remove"), names(), ids()]).toEqual([[{ files: ["file_a"] }], ["Costs.xlsx"], ["p.Studio/Costs.xlsx"]]);
   });
 
+  test("a listed file whose own place is empty asks for a new one: it is that file from then on, in the same editor", async () => {
+    const at = (name: string) => ({ id: `p.Studio/${name}`, name, path: `home/Studio/MOSS/Library/${name}`, folder: "MOSS/Library" });
+    const listed = (name: string) => item(8, name, { id: at(name).id, kind: "sheet", session: undefined, own: { folder: "MOSS/Library", path: at(name).path } });
+    let files = ["Orders.xlsx"];
+    const w = mount({ "library.list": () => ({ items: files.map(listed), more: false, asking: false }), "library.place": () => { files = ["Orders 2.xlsx"]; return at("Orders 2.xlsx"); } }, {}, true);
+    await ready();
+    await press(/^Orders\.xlsx/);
+    const editor = document.querySelector("[data-editor]");
+    expect(editor).not.toBeNull();
+    await press("Save it as a new one");
+    await ready();
+    expect([w.of("library.place"), document.querySelector(".cl-library__beside-name")!.textContent, names(), document.querySelector("[data-editor]") === editor]).toEqual([[{ name: "Orders.xlsx", extension: "xlsx" }], "Orders 2.xlsx", ["Orders 2.xlsx"], true]);
+  });
+
   test("a new file saved and renamed frees its first name for the next one", async () => {
     const at = (name: string) => ({ id: `p.Studio/${name}`, name, path: `home/Studio/MOSS/Library/${name}`, folder: "MOSS/Library" });
     const files: string[] = [];
@@ -338,6 +379,25 @@ describe("the library", () => {
     await press(/^plan\.md/);
     await press("Leave without saving");
     expect([document.querySelector("[data-editor]"), document.querySelector(".cl-library__beside-name")!.textContent, w.routes]).toEqual([null, "plan.md", []]);
+  });
+
+  test("left without saving, an editor lets its copy of the changes go before it is gone; one that never answers is left all the same", async () => {
+    const sheet = item(8, "Orders.xlsx", { id: "p.Studio/Orders.xlsx", kind: "sheet", session: undefined, own: { folder: "MOSS/Library", path: "home/Studio/MOSS/Library/Orders.xlsx" } });
+    mount({ "library.list": () => ({ items: [sheet, item(2, "plan.md")], more: false, asking: false }) }, { item: "p.Studio/Orders.xlsx" }, true);
+    await ready();
+    const beside = () => document.querySelector(".cl-library__beside-name")!.textContent;
+    gone.length = 0;
+    await press("Write with a copy");
+    await press(/^plan\.md/);
+    await press("Leave without saving");
+    await act(() => Bun.sleep(60));
+    expect([gone, beside()]).toEqual([["home/Studio/MOSS/Library/Orders.xlsx"], "plan.md"]);
+    await press(/^Orders\.xlsx/);
+    await press("Write and get stuck");
+    await press(/^plan\.md/);
+    await press("Leave without saving");
+    await act(() => Bun.sleep(1_100));
+    expect([gone.length, beside()]).toEqual([1, "plan.md"]);
   });
 
   test("Save in that question saves and goes on; a new file without a name is given one there; one that can't be saved stays", async () => {

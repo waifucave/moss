@@ -89,6 +89,41 @@
           "ecproj"
         ],
         "component": "MediaOpen"
+      },
+      {
+        "spot": "file.edit",
+        "id": "edit-video",
+        "title": "Video",
+        "extensions": [
+          "fcproj",
+          "mp4",
+          "m4v",
+          "mov",
+          "mkv",
+          "webm",
+          "avi",
+          "wav",
+          "mp3",
+          "m4a",
+          "aac",
+          "flac",
+          "ogg",
+          "aif",
+          "aiff",
+          "tif",
+          "tiff",
+          "tga"
+        ],
+        "component": "VideoEdit"
+      },
+      {
+        "spot": "file.edit",
+        "id": "edit-motion",
+        "title": "Motion",
+        "extensions": [
+          "ecproj"
+        ],
+        "component": "MotionEdit"
       }
     ]
   }

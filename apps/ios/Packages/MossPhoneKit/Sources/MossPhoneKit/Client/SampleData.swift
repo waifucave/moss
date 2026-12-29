@@ -984,6 +984,8 @@ public enum SampleData {
                     trait("color", "colour", "coral", ["gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris", "ink"]),
                     trait("eyes", "eyes", "round", ["round", "tall", "dot", "calm", "capsule"]),
                     trait("temper", "temper", "steady", ["steady", "restless", "slow", "bright"]),
+                    trait("speed", "speed", "standard", ["standard", "fast"]),
+                    trait("effort", "effort", "default", ["default", "low", "high"]),
                     trait("material", "material", "flat", ["flat", "glow", "clay", "glass", "fold"]),
                     SettingsEntry(
                         id: "bot:alpha.visualAnswers", section: "bot:alpha", title: "Alpha: visual answers",

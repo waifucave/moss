@@ -1,3 +1,4 @@
+import type { EditProps } from "../../../vendor/craft/edit";
 import { kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
 // The Media plugin's components: the panels (Video and Motion), one component parameterised by its app, and the Files panel's "Open in
 // Video" / "Open in Motion" for a file the plugin takes (a project, or a media file the Files panel shows no preview of), which opens it
@@ -11,24 +12,27 @@ import { PanelController, type PanelView } from "./controller";
 import type { EditorLike } from "./editor";
 import { editorFor } from "./editors";
 import { QuietBar } from "./quiet-bar";
+import { KeptOffer } from "../../office/client/kept-offer";
+import { inWords } from "../../office/client/said";
 
-type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string } };
+type PanelProps = { props?: { tab?: string; privateChat?: boolean; closing?: boolean; app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string } };
 
 const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
 /** One panel: a card until its editor is there, then the canvas with a strip over it. The editor comes with MOSS (`app.bundled`). */
-export function MediaPanel({ app, documentId, usedLast, session, editor, bundle, onFile, sequenceFrom }: { sequenceFrom?: string; onFile?: (path: string, version?: string) => void; app: MediaApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found. */ bundle?: () => Promise<Bundled | undefined> }) {
+export function MediaPanel({ aside, tab, privateChat, closing, app, documentId, usedLast, session, editor, bundle, onFile, sequenceFrom }: { /** A project in no session (controller.ts). */ aside?: { awaits: boolean }; /** The shell's word for the tab it is in, whether that chat is a private one, and that the person closes it with its changes (plugins/office/client/kept.ts). */ tab?: string; privateChat?: boolean; closing?: boolean; sequenceFrom?: string; onFile?: (path: string, version?: string) => void; app: MediaApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found. */ bundle?: () => Promise<Bundled | undefined> }) {
   const api = usePluginApi();
   const pluginId = useEntry()?.pluginId ?? "media";
   const restart = useRestartFrame();
   const ed = useMemo(() => editor ?? editorFor(app, restart), [editor, app, restart]);
-  const ctl = useMemo(() => new PanelController({ api, app, documentId, sequenceFrom, ...(session !== undefined ? { session } : {}), editor: ed, bundle: bundle ?? (() => findBundled(app, pluginId)) }), [api, app, ed]);
+  const ctl = useMemo(() => new PanelController({ api, app, documentId, sequenceFrom, ...(aside !== undefined ? { aside } : {}), ...(session !== undefined ? { session } : {}), editor: ed, bundle: bundle ?? (() => findBundled(app, pluginId)) }), [api, app, ed]);
   const tokens = useTokens();
   const appearance = appearanceOf(tokens);
   // The Quiet style: nothing over the canvas but its name and three buttons, and those rest on it; it is told MOSS's whole look.
   useEffect(() => ed.setTheme?.(editorTheme(tokens)), [ed, tokens]);
   useEffect(() => ctl.setFront(usedLast !== false), [ctl, usedLast]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
+  useEffect(() => ctl.setPlace(tab, privateChat), [ctl, tab, privateChat, session]);
   const [view, setView] = useState<PanelView>(ctl.view);
   const stage = useRef<HTMLDivElement | null>(null);
 
@@ -46,13 +50,16 @@ export function MediaPanel({ app, documentId, usedLast, session, editor, bundle,
   }, [ed]);
   // The shell's "Close X? It has changes that aren't saved" follows the shown project's own report.
   useTabTitle(view.name ?? (view.editor === "ready" ? app.untitled : undefined));
-  useHoldAwake(view.dirty);
+  const [away, setAway] = useState(false);
+  useEffect(() => { if (closing === true) void ctl.forget().then(() => setAway(true)); }, [closing]);
+  useHoldAwake(view.dirty && !away, { kept: view.kept === undefined ? false : view.kept === "older" ? view.kept : true });
   const target = view.target?.kind === "path" ? view.target.path : view.target?.token;
   useEffect(() => { if (target) onFile?.(target, ctl.savedVersion); }, [target, ctl.savedVersion]);
 
   const started = view.fetched === "ready" && view.editor !== "idle";
   return (
-    <div className="media" data-media-panel={app.id} data-media-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
+    <div className="media" data-media-panel={app.id} data-media-state={started ? view.editor : `download-${view.fetched}`} data-kept={view.dirty ? view.kept ?? "none" : undefined} onPointerDown={() => ctl.touched()}>
+      <KeptOffer offer={view.offer} why={view.offer?.why} onKeep={() => void ctl.keepOffer()} onDiscard={() => ctl.discardOffer()} />
       {started ? null : view.fetched === "unbundled" ? <Unbundled app={app} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
       {view.held !== undefined ? (
         <div className="media__held" role="status" data-media-held={view.held.name}>
@@ -63,7 +70,7 @@ export function MediaPanel({ app, documentId, usedLast, session, editor, bundle,
       ) : null}
       {view.sheet !== undefined ? (
         <div className="media__sheet" role="dialog" aria-label={editorText("moss.kit.editor.open")} data-media-sheet="">
-          <p>{view.sheet.text}</p>
+          <p>{inWords(view.sheet.text)}</p>
           <button type="button" className="media__primary" onClick={() => ctl.answerSheet(true)}>{editorText("moss.kit.editor.continue")}</button>
           <button type="button" className="media__quiet" onClick={() => ctl.answerSheet(false)}>{editorText("moss.kit.editor.cancel")}</button>
         </div>
@@ -71,7 +78,7 @@ export function MediaPanel({ app, documentId, usedLast, session, editor, bundle,
       {view.missing.length > 0 ? (
         <ul className="media__missing" data-media-missing="" aria-label={editorText("moss.kit.editor.notFound")}>
           {view.missing.map((m) => (
-            <li key={`${m.recorded}`} data-media-missing-item={m.name}>{m.name}: {m.why}.{app.relinks ? editorText("moss.kit.editor.useImport") : ""}</li>
+            <li key={`${m.recorded}`} data-media-missing-item={m.name}>{m.name}: {inWords(m.why).replace(/(?<![。.])$/, ".")}{app.relinks ? editorText("moss.kit.editor.useImport") : ""}</li>
           ))}
         </ul>
       ) : null}
@@ -103,7 +110,7 @@ function QuietStrip({ app, view, ctl, editor, appearance }: { app: MediaApp; vie
       {about || says !== undefined ? (
         <div key={says ?? "about"} className="media__word" data-passing={(!about && view.busy === undefined && view.note?.error !== true) || undefined}>
           {about ? <p className="media__note" data-media-about="">{creditOf(app)}</p> : null}
-          {says !== undefined ? <p className={`media__note${view.note?.error === true ? " media__note--error" : ""}`} role="status" data-media-note="">{says}</p> : null}
+          {says !== undefined ? <p className={`media__note${view.note?.error === true ? " media__note--error" : ""}`} role="status" data-media-note="">{inWords(says)}</p> : null}
         </div>
       ) : undefined}
     </QuietBar>
@@ -152,7 +159,7 @@ function DownloadCard({ app, view, ctl }: { app: MediaApp; view: PanelView; ctl:
 const panelFor = (id: AppId) => {
   const app = appById(id)!;
   return function Panel({ props }: PanelProps) {
-    return <MediaPanel app={app} documentId={props?.documentId} usedLast={props?.usedLast} {...(props?.session !== undefined ? { session: props.session } : {})} />;
+    return <MediaPanel app={app} documentId={props?.documentId} usedLast={props?.usedLast} {...(props?.session !== undefined ? { session: props.session } : {})} tab={props?.tab} privateChat={props?.privateChat} closing={props?.closing} />;
   };
 };
 
@@ -208,7 +215,21 @@ export function MediaOpen({ props }: { props: { path: string; extension?: string
       <p className="media__name">{baseName(props.path)}</p>
       <button type="button" className="media__primary" onClick={press}>{editorText("moss.kit.editor.openIn", { app: app.title })}</button>
       {kind === "media" ? <p className="media__line">{editorText("moss.kit.editor.importInto")}</p> : null}
-      {said !== undefined ? <p className={`media__line${said.error === true ? " media__line--error" : ""}`} role="status">{said.text}</p> : null}
+      {said !== undefined ? <p className={`media__line${said.error === true ? " media__line--error" : ""}`} role="status">{inWords(said.text)}</p> : null}
     </section>
   );
 }
+
+function Media({ props, ...tests }: { props: EditProps; editor?: EditorLike; /** Tests: where the bundled build is found. */ bundle?: () => Promise<Bundled | undefined> }) {
+  const api = usePluginApi();
+  const app = appById(props.extension === "ecproj" ? "effectcraft" : "filmcraft")!;
+  const [why, setWhy] = useState<string>();
+  useEffect(() => {
+    if (!props.path) return;
+    void api.host.call<{ failed?: string; unsaved?: string }>("open", { path: props.path, documentId: props.id, app: app.id }, { timeoutMs: 160_000 })
+      .then(r => setWhy(r.failed ?? r.unsaved), e => setWhy(String(e)));
+  }, [props.id]);
+  return <>{why && <p role="alert">{why}</p>}<MediaPanel aside={{ awaits: props.path !== undefined }} app={app} documentId={props.id} sequenceFrom={props.path} onFile={props.onFile} closing={props.closing} {...tests} /></>;
+}
+export const VideoEdit = Media;
+export const MotionEdit = Media;

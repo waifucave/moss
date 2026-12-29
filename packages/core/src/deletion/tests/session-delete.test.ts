@@ -118,6 +118,24 @@ describe("deleting a session", () => {
     await w.host.close();
   });
 
+  test("the editors' copies of what wasn't saved in its panels go with it; another session's, and those of files opened outside one, stay", async () => {
+    const w = world();
+    for (const id of ["c_aaaa11112222", "c_aaaa111122223"]) w.host.open({ id, kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+    const copy = (plugin: string, name: string, tab?: string) => {
+      const at = join(w.home, "plugin-data", plugin, "kept", name);
+      mkdirSync(at, { recursive: true });
+      writeFileSync(join(at, "copy-5"), "text");
+      writeFileSync(join(at, "meta.json"), JSON.stringify({ app: "wordcraft", name: "Plan.docx", at: 5, size: 4, copy: "copy-5", ...(tab === undefined ? {} : { tab }) }));
+    };
+    copy("office", "copy-0001", "c_aaaa11112222/office#sheets");
+    copy("creative", "copy-0002", "c_aaaa11112222/creative#vector:2");
+    copy("office", "copy-0003", "c_aaaa111122223/office#sheets");
+    copy("office", "copy-0004");
+    await deleteSession(w.deps, "c_aaaa11112222");
+    expect([readdirSync(join(w.home, "plugin-data", "office", "kept")).sort(), readdirSync(join(w.home, "plugin-data", "creative", "kept"))]).toEqual([["copy-0003", "copy-0004"], []]);
+    await w.host.close();
+  });
+
   test("every file its id names goes, with the sessions it started; the person's files and other sessions stay", async () => {
     const w = world();
     w.host.open({ id: "c_aaaa11112222", kind: "coding", computer: "Studio" }, new FakeSessionDriver());

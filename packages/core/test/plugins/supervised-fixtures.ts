@@ -305,6 +305,7 @@ export async function createSupervisedInstance(params: {
     socketPath, serverVersion: "test", tokens: authority, store, registry, supervisor, contrib,
     providerLink, hardware: hardwareBroker, peripheral, plugins,
     mossHome: params.wireMossHome ? home : undefined,
+    pluginApprovals: { request: async () => ({ by: "card", allowed: true }) },
   });
 
   return { store, authority, registry, contrib, supervisor, server, providerLink, hardware: hardwareBroker, peripheral, plugins };

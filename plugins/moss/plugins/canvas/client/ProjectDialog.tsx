@@ -2,7 +2,7 @@
 // once it is there, also what that agent is told on every start. Everything but the name and the folder may be left empty. A change keeps the folder and the agent
 // it was started with. The press on Create or Save is the person's own.
 import { projectLeadHint } from "@waifucave/moss-plugin-sdk/session-words";
-import { HelpMark, MossIcon, PROJECT_COLOUR_WORDS, ProjectMark, SESSION_ICONS, type ProjectColour, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, errorWords, HelpMark, MossIcon, PROJECT_COLOUR_WORDS, ProjectMark, SESSION_ICONS, type ProjectColour, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
 import { Over } from "./Over";
 import { WindowOver } from "@waifucave/moss-plugin-sdk/window-over";
 import { useCallback, useState } from "react";
@@ -46,7 +46,7 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
   const [busy, setBusy] = useState(false);
   // Made where it can't be opened from yet: said, with nothing left to make.
   const [made, setMade] = useState("");
-  const refuse = useCallback((e: unknown) => setWhy(e instanceof Refused ? e.refusal.why : e instanceof Error ? e.message : String(e)), []);
+  const refuse = useCallback((e: unknown) => setWhy(e instanceof Refused ? saidWords(e.refusal.why) : errorWords(e)), []);
 
   const ready = name.trim() !== "" && made === "" && !busy && cloning === "" && (project !== undefined || (root !== undefined && agentOk && pick !== undefined));
   // Something typed and not kept: the window stays for it through Escape and a press beside it, as Settings does. Its cross and Cancel still close it.

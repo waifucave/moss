@@ -399,6 +399,9 @@ export interface DaemonBrowserInput {
   /** The Browser tool's setting, judged by the daemon for the built-in browser attach (OpenSky's
    *  `builtin` browser): undefined leaves the attach to the browser's own rules alone. */
   attachGate?: BrowserAttachGate;
+  /** A tab here is the person's now, on `device` (none: at this environment itself), or nobody's; and one that closed (screen/bot-screen.ts). */
+  tabHeld?(tab: string, held: false | { device?: string }): void;
+  tabClosed?(tab: string): void;
   /** The live-picture bridge the attach drives its tabs through, as the Browser tool's calls did. */
   browserDrives?: BrowserPictureBridge;
   /** The sessions of other environments that run a tool here now (`browser/visitors.ts`): whose tabs theirs are, and where they are told. */
@@ -427,6 +430,8 @@ export interface DaemonParts {
   place?: AnyPlace;
   /** Which of the person's environments keeps a session, and what they do with it there. */
   there?: KeptThere;
+  /** Sends to a session another environment runs. */
+  toOthers?(): Parameters<typeof ownerTold>[0] extends { away: () => infer A } ? A : never;
   /** A session the person starts on another of their computers. */
   startThere?: StartThere;
   /** The person's coding projects (`projects/service.ts`). */
@@ -1149,7 +1154,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       };
       function replyCallerOf(sessionId: string, kind: SessionMeta["kind"], bot: string | undefined) { return { kind: "session" as const, sessionId, sessionKind: kind, ...(bot === undefined ? {} : { bot }) }; }
       // Windows: whether the sandbox is set up is looked at off the event loop here; the bot side made next asks for it at once. Linux: bubblewrap is
-      // asked ahead for the first command, which waits for the answer itself; the start doesn't (a bubblewrap that hangs takes its whole limit).
+      // asked meanwhile, and the bot side starts when it has answered (below).
       const looked = bashSpawner?.look?.().catch(() => undefined);
       if (hostOs() !== "linux") await looked;
       const s = blocking("parts: the bot side made", () => createBotSide({
@@ -1319,6 +1324,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           closers.push(() => live.close());
         }
       });
+      // The start leaves no check running behind it; a bubblewrap that hangs (its limit is 10 s) isn't waited out: a command waits for the answer itself.
+      if (hostOs() === "linux") await Promise.race([looked, Bun.sleep(2_000)]);
       await during("parts: the bot side started", () => s.start(() => input.sessionsRestored?.(s.host)));
       await nextTurn();
       blocking("parts: the bot side's methods and usage", () => {
@@ -1337,7 +1344,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const own = { ...ownFolder(input), self: () => runner.self, pathOf: (name: string) => homeTreePath({ userHome: input.userHome, computer: runner.self, dir: join(ownFolder(input).dir, name) }) };
         const library = new Library({
           own, others: otherComputers,
-          home: input.mossHome, self: () => runner.self, host: { list: () => s.host.list(), movedOf: (id) => s.host.movedOf(id), runsElsewhere: (id) => s.host.runsElsewhere(id) }, up: isUp, ask: (computer, q) => elsewhere.made(computer, q), log: (line) => log(line),
+          home: input.mossHome, self: () => runner.self, host: { list: () => s.host.list(), unsure: (id) => s.host.unsure(id), movedOf: (id) => s.host.movedOf(id), runsElsewhere: (id) => s.host.runsElsewhere(id) }, up: isUp, ask: (computer, q) => elsewhere.made(computer, q), log: (line) => log(line),
           kept: { list: () => keptFiles.list() }, botName: (id) => (s.bots.has(id) ? plainText(s.bots.effective(id).name) : undefined),
         });
         closers.push(() => library.close(), keptFiles.watch(() => library.keptChanged()));
@@ -1602,6 +1609,12 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // The person's other devices (their phone, their other computers) take a tab over and give it back: the tab held as the person,
       // its input on a `browser.input` link stream (`browser/remote-take.ts`); the session that owns the tab is told by `handback.ts`.
       let takeHandlers: Record<string, (conn: MossConn, params: unknown) => unknown> | undefined;
+      let tabHolder: (tab: string) => string | undefined = () => undefined;
+      closers.push(br.service.onEvent((e) => {
+        if (e.type === "tab_closed") return o.tabClosed?.(e.id);
+        const device = e.tab.heldByUser ? tabHolder(e.tab.id) : undefined;
+        o.tabHeld?.(e.tab.id, e.tab.heldByUser ? (device === undefined ? {} : { device }) : false);
+      }));
       if (links) {
         br.service.serveStreams({ transport: live!.transport, devices: links.registry });
         // Keep the place even when asleep: a new tab must never fall back to this computer.
@@ -1614,6 +1627,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const views: DeviceViews = new DeviceViews(br.service, (tab) => take.holder(tab), (line) => log(line));
         const take: RemoteTake = new RemoteTake({ service: br.service, transport: live!.transport, asDevice: (tab) => views.shows(tab), ...(o.hostInput !== undefined ? { hostInput: o.hostInput } : {}), log: (line) => log(`[browser] ${line}`) });
         closers.push(() => { views.dispose(); take.dispose(); });
+        tabHolder = (tab) => take.holder(tab);
         takeHandlers = laneMethodHandlers(browserTakeHandlers({ take, views, service: br.service, self: nameNow }));
       }
       Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs, o.windowMayGiveBack), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser"), takeHandlers?.["browser.giveBack"], takeHandlers?.["browser.point"]));
@@ -1783,6 +1797,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       for (const l of links.transport.links()) { const c = l.up ? named(l.peer) : undefined; if (c !== undefined) linked(c); }
       moving.askAgain();
       arriving.tellAll();
+      // Sessions that couldn't be read until now: the others hear of them, and what waited for them goes on. What was put away meanwhile goes.
+      const offReturned = side!.host.onReturned((views) => {
+        void putAway?.again(views.map((v) => v.id));
+        for (const l of links.transport.links()) { const c = l.up ? named(l.peer) : undefined; if (c !== undefined) linked(c); }
+        moving.askAgain();
+        arriving.tellAll();
+      });
+      closers.push(offReturned);
       closers.push(() => { offLinks(); offPaired(); offBots(); offRoutines?.(); told.close(); lists.close(); moving.close(); off(); p.close(); });
     }
     if (agents && side && projects) {
@@ -1800,7 +1822,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       closers.push(() => made.close());
       void made.start().catch((err: unknown) => log(`code routines: not started: ${err instanceof Error ? err.message : String(err)}`));
     }
-    return { keptFiles, outOf, getFile: getFileOf, ...(everywhere ? { cards: everywhere } : {}), ...(place ? { place } : {}), ...(there ? { there } : {}), ...(moves ? { moves } : {}), ...(besides ? { besides } : {}), ...(followed ? { followed } : {}), ...(startThere ? { startThere } : {}), ...(projects ? { projects } : {}), ...(codeRoutines ? { codeRoutines } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
+    return { toOthers: () => toOthers, keptFiles, outOf, getFile: getFileOf, ...(everywhere ? { cards: everywhere } : {}), ...(place ? { place } : {}), ...(there ? { there } : {}), ...(moves ? { moves } : {}), ...(besides ? { besides } : {}), ...(followed ? { followed } : {}), ...(startThere ? { startThere } : {}), ...(projects ? { projects } : {}), ...(codeRoutines ? { codeRoutines } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
   } catch (err) {
     await close();
     throw err;
@@ -1837,6 +1859,7 @@ export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | nul
   };
   return {
     ...(relay ? { relay } : {}),
+    ...(links === null ? {} : { others: () => links.registry.list().flatMap((d) => (d.runsCore && d.revokedAt === undefined && d.computer !== undefined && d.computer !== o.computer ? [d.computer] : [])) }),
     routines,
     ...(b.compaction ? { compaction: b.compaction } : {}),
     ...(b.assetUrl ? { assetUrl: b.assetUrl } : {}),
@@ -1909,7 +1932,7 @@ export function pluginOkTicks(node: () => object | undefined, log: (line: string
     try {
       ticks.installed(id);
     } catch (err) {
-      log(`[parts] ${id}'s MCP servers couldn't be ticked on this computer: ${err instanceof Error ? err.message : String(err)}`);
+      log(`[parts] ${id}'s MCP servers couldn't be ticked on this environment: ${err instanceof Error ? err.message : String(err)}`);
     }
     return true;
   };
