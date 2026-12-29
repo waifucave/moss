@@ -31,7 +31,7 @@ const Got = z.object({ outcome: CardOutcome.optional(), resolvedAt: z.number().i
 const Answered = z.object({ accepted: z.boolean(), reason: z.string().max(500).optional() });
 
 export interface CardLinks {
-  host: Pick<DurableSessionHost, "get" | "keptHere" | "watch">;
+  host: Pick<DurableSessionHost, "get" | "keptHere" | "watch"> & Partial<Pick<DurableSessionHost, "setRemoteCards">>;
   /** This computer's device: the one whose key its own apps sign with. */
   device: string;
   /** The person's other environments whose link is up. */
@@ -176,14 +176,20 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
       return its && this.o.broker.get(card.id) === undefined && !this.#gone.has(card.id);
     }).slice(0, SHOWN_MAX);
     const ids = new Set(now.map((c) => c.id));
-    for (const [id, s] of this.#shown) if (s.computer === computer && !ids.has(id)) void this.#close(id, s, paired);
+    let changed = false;
+    for (const [id, s] of this.#shown) if (s.computer === computer && !ids.has(id)) {
+      changed = true;
+      void this.#close(id, s, paired);
+    }
     for (const card of now) {
       const phones = this.#phones.get(computer)?.[card.id] ?? [], known = this.#shown.get(card.id);
       if (known !== undefined) { known.phones = phones; continue; }
       const shown: Shown = { card, computer, name: this.#names.get(computer) ?? computer, phones };
+      changed = true;
       this.#shown.set(card.id, shown);
       this.#emit({ type: "requested", card: this.#seen(shown) });
     }
+    if (changed) links.host.setRemoteCards?.([...this.#shown.values()].flatMap(({ card }) => card.session ?? []));
   }
 
   /** It is closed where it was raised: so it is here, with what that environment says of its end. */
@@ -246,5 +252,5 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
     return () => { off(); this.#listeners.delete(fn); };
   }
 
-  close(): void { for (const off of this.#offs.splice(0)) off(); this.#listeners.clear(); this.#marks.clear(); this.#links = undefined; }
+  close(): void { for (const off of this.#offs.splice(0)) off(); this.#listeners.clear(); this.#marks.clear(); this.#links?.host.setRemoteCards?.([]); this.#links = undefined; }
 }

@@ -5405,6 +5405,28 @@ export class DurableSessionHost implements SessionHost {
     return true;
   }
 
+  /** Cards shown here but owned by another environment. Keep these out of the
+   *  local broker and its decisions. A list-only session already has its keeper's count. */
+  #remoteCards = new Map<string, number>();
+
+  /** A view can wait for a disk write before its listeners hear it. Keep the
+   *  notifier's count with that snapshot, without adding a field to the wire. */
+  readonly #localCounts = new WeakMap<SessionView, number>();
+  localCardCount(view: SessionView): number {
+    return this.#localCounts.get(view) ?? view.needsYou?.cards ?? 0;
+  }
+
+  setRemoteCards(sessions: readonly string[]): void {
+    const before = this.#remoteCards, counts = new Map<string, number>();
+    for (const id of sessions) counts.set(id, (counts.get(id) ?? 0) + 1);
+    this.#remoteCards = counts;
+    for (const id of new Set([...before.keys(), ...counts.keys()])) {
+      if (before.get(id) === counts.get(id)) continue;
+      const s = this.#sessions.get(id);
+      if (s !== undefined && s.meta.kept?.listed === undefined) this.#emitView(s);
+    }
+  }
+
   #recountCards(): void {
     const pending = this.#approvals?.pending?.();
     if (pending === undefined) return;
@@ -5450,7 +5472,10 @@ export class DurableSessionHost implements SessionHost {
     const waits = s.meta.kind === "coding" ? s.queue.filter((q) => q.input.from === "user").length : 0;
     const shows = this.#shows.get(s.meta.id);
     const terminals = this.#terminals.get(s.meta.id);
-    return { ...view, ...(shows === undefined ? {} : { shows }), ...(terminals === undefined ? {} : { terminals }), ...(waits === 0 ? {} : { queued: waits }), ...structuredClone(this.#work.get(s.meta.id)), needsYou: listed?.needsYou ?? { cards: s.cards, questions: s.questions.size }, ...(s.running?.written === undefined ? {} : { turnTokens: s.running.written }), ...((many) => (many === undefined ? {} : { manyAgents: many }))(this.tasks.manyOf(s.meta.id)), ...graph, ...(icon === undefined ? {} : { icon }) };
+    const remote = this.#remoteCards.get(s.meta.id) ?? 0;
+    const result: SessionView = { ...view, ...(shows === undefined ? {} : { shows }), ...(terminals === undefined ? {} : { terminals }), ...(waits === 0 ? {} : { queued: waits }), ...structuredClone(this.#work.get(s.meta.id)), needsYou: listed?.needsYou ?? { cards: s.cards + remote, questions: s.questions.size }, ...(s.running?.written === undefined ? {} : { turnTokens: s.running.written }), ...((many) => (many === undefined ? {} : { manyAgents: many }))(this.tasks.manyOf(s.meta.id)), ...graph, ...(icon === undefined ? {} : { icon }) };
+    if (remote > 0 && listed === undefined) this.#localCounts.set(result, s.cards);
+    return result;
   }
 
   #emitView(s: Hosted): void {
