@@ -25,7 +25,7 @@ export const mainUsage = (version: string): string => `moss ${version} — comma
   trust <dir> [--list] | trust list | trust remove <path>
   skills                                          list discovered skills for this directory
   mcp | mcp serve                              list MCP servers or serve MOSS over stdio
-  device pair [--join] | list | revoke <name>   pair this environment from its terminal (you type the four words), list or remove devices
+  device pair [--join] | list | revoke <name>   pair from this terminal (--join asks nothing: you confirm on the other one), list or remove devices
   device leave | add-back <name>               this environment leaves your devices; add one back that it alone had removed
   device main [set <name>]                     which environment is the main one; make one the main
   device rename <name> <new-name> | folders [clear <folder>]

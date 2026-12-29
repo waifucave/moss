@@ -22,6 +22,7 @@ import { fromBase64, toBase64 } from "../../identity/bytes";
 import { DeviceKey } from "../../identity/device-key";
 import { generateEd25519 } from "../../identity/keys";
 import { MemoryNetwork } from "../../links/memory-wire";
+import { hearingSent } from "../../links/tests/rewriting-hello";
 import { PairingService } from "../../links/pairing";
 import { peerCall } from "../../links/peer-call";
 import { answerKeyStatement, FileDeviceRegistry } from "../registry";
@@ -50,7 +51,9 @@ async function computer(net: MemoryNetwork, name: string, ttlMs?: number, selfOv
     const real = registry.self.bind(registry);
     (registry as unknown as { self: () => unknown }).self = () => ({ ...real(), ...selfOverride });
   }
-  const pairing = new PairingService({ self: key, registry, wire: net.endpoint(key.publicKey), clock: clk, store, selfTarget: () => ({}), account: () => null, ...(ttlMs !== undefined ? { ttlMs } : {}) });
+  /** What this computer sent as the one that joins, by name, in order. */
+  const sent: string[] = [];
+  const pairing = new PairingService({ self: key, registry, wire: hearingSent(net.endpoint(key.publicKey), (m) => sent.push(m)), clock: clk, store, selfTarget: () => ({}), account: () => null, ...(ttlMs !== undefined ? { ttlMs } : {}) });
   stops.push(() => pairing.close());
   // Who is a computer comes from this registry's kind recorded at pairing, and a device's own signature from its answer key.
   const brokerClock = new FakeClock();
@@ -64,7 +67,7 @@ async function computer(net: MemoryNetwork, name: string, ttlMs?: number, selfOv
   const events: { type: string; step?: string; reason?: string; peerName?: string }[] = [];
   stops.push(devicesEvents({ registry, transport, pairing, clock: clk }, (e) => events.push(e)));
   const call = (method: string, params: unknown, caller: Caller) => methods[method]!(params, { caller });
-  return { name, key, registry, pairing, broker, brokerClock, call, events, upNow };
+  return { name, key, registry, pairing, broker, brokerClock, call, events, upNow, store, sent };
 }
 
 // Lane XC: a pairing or a removal from a terminal while one of the person's apps or phones is connected also needs the
@@ -82,7 +85,6 @@ describe("a terminal's pairing and removal, and the person's apps", () => {
     const view = (await a.call("device.pair.begin", {}, terminal)) as { pairingId: string; qr: string };
     const joined = (await b.call("device.pair.join", { code: view.qr }, terminal)) as { words: string[] };
     await waitFor(() => a.pairing.get(view.pairingId)?.status === "words");
-    expect(await b.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words }, terminal)).toEqual({ applied: true });
     const res = (await a.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words }, terminal)) as { applied: boolean; card?: string };
     // The words typed, and still nothing added: the card waits.
     expect(res.applied).toBe(false);
@@ -131,9 +133,8 @@ describe("a terminal's pairing and removal, and the person's apps", () => {
     const view = (await a.call("device.pair.begin", {}, terminal)) as { pairingId: string; qr: string };
     const joined = (await b.call("device.pair.join", { code: view.qr }, terminal)) as { words: string[] };
     await waitFor(() => a.pairing.get(view.pairingId)?.status === "words");
-    void b.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words }, terminal);
     expect(await a.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words }, terminal)).toEqual({ applied: true });
-    await waitFor(() => a.registry.get(b.key.id) !== undefined);
+    await waitFor(() => a.registry.get(b.key.id) !== undefined && a.pairing.get(view.pairingId)?.status !== "confirmed");
     expect(lines.some((l) => l.includes("A device was paired from a terminal on") && l.includes("Laptop"))).toBe(true);
     // Kept on disk (a restart keeps it), nothing shown yet.
     expect(new TerminalChanges(home).pending().map((c) => c.kind)).toEqual(["paired"]);
@@ -159,6 +160,79 @@ describe("a terminal's pairing and removal, and the person's apps", () => {
   }, 30_000);
 });
 
+// One confirm, on the environment that shows the code: the one that joins from its terminal is asked nothing, says which environment it
+// joins, and sends its part only after the other's verified confirm.
+describe("joining from a terminal asks nothing, and follows the confirm of the environment that shows the code", () => {
+  for (const [what, personAt] of [["an app connected on the one that joins", () => true], ["no app or phone connected there", () => false]] as const) {
+    const joinedBy = async (ttlMs?: number, clk?: Clock) => {
+      const net = new MemoryNetwork();
+      const a = await computer(net, "Studio", ttlMs, undefined, { personAt: () => false, ...(clk ? { clock: clk } : {}) });
+      const home = mkdtempSync(join(tmpdir(), "moss-join-tc-"));
+      const b = await computer(net, "Server", undefined, undefined, { personAt, terminalChanges: new TerminalChanges(home), ...(clk ? { clock: clk } : {}) });
+      const before = await b.store.list();
+      const view = (await a.call("device.pair.begin", {}, terminal)) as { pairingId: string; qr: string };
+      const joined = (await b.call("device.pair.join", { code: view.qr }, terminal)) as { pairingId: string; words: string[]; peerName: string };
+      await waitFor(() => a.pairing.get(view.pairingId)?.status === "words");
+      expect(joined).toMatchObject({ pairingId: view.pairingId, words: a.pairing.get(view.pairingId)!.view.words, peerName: "Studio" });
+      const holdsNothing = async () => {
+        await new Promise((r) => setTimeout(r, 100));
+        expect([a.registry.get(b.key.id), b.registry.get(a.key.id), b.registry.group() ?? undefined, b.registry.pairs()]).toEqual([undefined, undefined, undefined, []]);
+        expect(await b.store.list()).toEqual(before);
+        expect(b.sent).toEqual(["hello", "reveal"]);
+        expect(b.broker.cards()).toEqual([]);
+        expect(new TerminalChanges(home).pending()).toEqual([]);
+      };
+      return { a, b, home, id: view.pairingId, words: joined.words, holdsNothing };
+    };
+
+    test(`${what}: nothing is sent or kept until the other environment confirms, then it is paired with no card here`, async () => {
+      const p = await joinedBy();
+      await p.holdsNothing();
+      expect(p.b.pairing.get(p.id)?.status).toBe("words");
+      await p.a.call("device.pair.confirm", { pairingId: p.id, words: p.words }, terminal);
+      await waitFor(() => p.a.registry.get(p.b.key.id) !== undefined && p.b.registry.get(p.a.key.id) !== undefined && p.b.pairing.get(p.id)?.status !== "confirmed");
+      expect(p.b.sent).toEqual(["hello", "reveal", "confirm"]);
+      expect(p.b.broker.cards()).toEqual([]);
+      expect(new TerminalChanges(p.home).pending().map((c) => c.kind)).toEqual(personAt() ? [] : ["paired"]);
+    });
+
+    test(`${what}: wrong words on the other environment end it, with nothing kept here`, async () => {
+      const p = await joinedBy();
+      await expect(p.a.call("device.pair.confirm", { pairingId: p.id, words: ["one", "two", "three", "four"] }, terminal)).rejects.toThrow("don't match");
+      await waitFor(() => p.b.pairing.get(p.id)?.status === "failed");
+      await p.holdsNothing();
+    });
+
+    test(`${what}: a code whose life ends before the confirm ends it on both, and a confirm after that adds nothing`, async () => {
+      const fake = new FakeClock();
+      const p = await joinedBy(60_000, fake);
+      fake.advance(60_000);
+      expect(p.b.pairing.get(p.id)).toMatchObject({ status: "failed", error: "expired" });
+      await expect(p.a.call("device.pair.confirm", { pairingId: p.id, words: p.words }, terminal)).rejects.toThrow();
+      await p.holdsNothing();
+    });
+
+    test(`${what}: cancelled here while it waits, it ends on both, and a confirm after that adds nothing`, async () => {
+      const p = await joinedBy();
+      await p.b.call("device.pair.cancel", { pairingId: p.id }, terminal);
+      await waitFor(() => p.a.pairing.get(p.id)?.status === "failed");
+      expect(p.a.pairing.get(p.id)?.error).toBe("the other device cancelled");
+      await expect(p.a.call("device.pair.confirm", { pairingId: p.id, words: p.words }, terminal)).rejects.toThrow();
+      expect(p.b.sent.pop()).toBe("cancel");
+      await p.holdsNothing();
+    });
+  }
+
+  test("it can't be confirmed from the one that joins", async () => {
+    const net = new MemoryNetwork();
+    const a = await computer(net, "Studio");
+    const b = await computer(net, "Laptop");
+    const { view, joined } = await showWords(a, b, terminal);
+    await expect(b.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words }, terminal)).rejects.toThrow("on the environment showing the code");
+    expect([a.registry.get(b.key.id), b.registry.get(a.key.id)]).toEqual([undefined, undefined]);
+  });
+});
+
 describe("devices methods", () => {
   test("pairing through the methods: from the terminal no card; from the app a sealed card first", async () => {
     const net = new MemoryNetwork();
@@ -167,7 +241,6 @@ describe("devices methods", () => {
     const view = (await a.call("device.pair.begin", {}, terminal)) as { pairingId: string; qr: string };
     const joined = (await b.call("device.pair.join", { code: view.qr }, terminal)) as { words: string[] };
     await waitFor(() => a.pairing.get(view.pairingId)?.status === "words");
-    expect(await b.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words }, terminal)).toEqual({ applied: true });
     const res = (await a.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words }, app)) as { applied: false; card: string };
     expect(res.applied).toBe(false);
     const card = a.broker.cards().find((c) => c.id === res.card)!;
@@ -202,7 +275,6 @@ describe("the card that removes a device is never the removed device's", () => {
     const a = await computer(net, "Studio");
     const b = await computer(net, "Laptop");
     const { view, joined } = await showWords(a, b);
-    await b.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words! }, terminal);
     await a.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words! }, terminal);
     await waitFor(() => a.registry.get(b.key.id) !== undefined && b.registry.get(a.key.id) !== undefined);
     const said = async (id: string) => {
@@ -224,7 +296,6 @@ describe("the card that removes a device is never the removed device's", () => {
     const a = await computer(net, "Studio");
     const b = await computer(net, "Laptop");
     const { view, joined } = await showWords(a, b);
-    await b.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words! }, terminal);
     await a.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words! }, terminal);
     await waitFor(() => a.registry.get(b.key.id) !== undefined);
     const res = (await a.call("device.revoke", { id: b.key.id }, app)) as { applied: false; card: string };
@@ -336,7 +407,6 @@ describe("the card that removes a device is never the removed device's", () => {
     const a = await computer(net, "Studio");
     const b = await computer(net, "Laptop");
     const { view, joined } = await showWords(a, b);
-    await b.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words! }, terminal);
     await a.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words! }, terminal);
     await waitFor(() => a.registry.get(b.key.id) !== undefined);
     expect(await a.call("device.revoke", { id: b.key.id }, terminal)).toEqual({ applied: true });
@@ -421,7 +491,7 @@ describe("pairing's edges", () => {
   });
 
   // The phone's way (native/phone-core/tests/engine.rs): the computer's pairing is begun by its app, the other device joins over the link with
-  // no card of its own (a terminal-like joiner), confirms its side, and the computer's person then types wrong words.
+  // no card of its own, confirms its side, and the computer's person then types wrong words.
   for (const joinerConfirmsFirst of [true, false]) {
     test(`a remote joiner ${joinerConfirmsFirst ? "has confirmed" : "has not yet confirmed"} when the environment's person types wrong words: the pairing fails and NO add card is left, a press on it later adds nothing (through the daemon's opener)`, async () => {
       const net = new MemoryNetwork();
@@ -431,7 +501,7 @@ describe("pairing's edges", () => {
       box.broker = a.broker;
       const phone = await computer(net, "Phone");
       const view = (await a.call("device.pair.begin", {}, app)) as { pairingId: string; qr: string };
-      await phone.call("device.pair.join", { code: view.qr }, terminal);
+      await phone.pairing.join(view.qr);
       await waitFor(() => a.broker.cards().length === 1);
       const card = a.broker.cards()[0]!;
       const frame = a.broker.frameChannel(card.id)!;
@@ -625,7 +695,6 @@ describe("pairing's edges", () => {
     await new Promise((r) => setTimeout(r, 40));
     expect(a.broker.cards()).toHaveLength(0);
     expect(b.broker.cards()).toHaveLength(0);
-    await b.call("device.pair.confirm", { pairingId: joined.pairingId, words: joined.words }, terminal);
     expect(await a.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words }, terminal)).toEqual({ applied: true });
     await waitFor(() => a.registry.get(b.key.id) !== undefined && b.registry.get(a.key.id) !== undefined);
   });
@@ -651,7 +720,6 @@ describe("pairing's edges", () => {
     const view = (await a.call("device.pair.begin", {}, app)) as { pairingId: string; qr: string };
     const joined = (await b.call("device.pair.join", { code: view.qr }, terminal)) as { words: string[] };
     await waitFor(() => a.broker.cards().length === 1);
-    await b.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words }, terminal);
     expect(await answer(a, a.broker.cards()[0]!.id, "deny")).toBe("accepted");
     await waitFor(() => a.pairing.get(view.pairingId)?.status === "failed");
     await new Promise((r) => setTimeout(r, 50));
@@ -668,7 +736,6 @@ describe("pairing's edges", () => {
     const two = await showWords(a, c);
     expect(one.view.pairingId).not.toBe(two.view.pairingId);
     for (const [x, who] of [[one, b], [two, c]] as const) {
-      await who.call("device.pair.confirm", { pairingId: x.view.pairingId, words: x.joined.words }, terminal);
       expect(await a.call("device.pair.confirm", { pairingId: x.view.pairingId, words: x.joined.words }, terminal)).toEqual({ applied: true });
     }
     await waitFor(() => a.registry.get(b.key.id) !== undefined && a.registry.get(c.key.id) !== undefined);
@@ -783,7 +850,6 @@ describe("pairing's edges", () => {
       fake.advance(120_000);
       expect(a.events.length).toBe(before);
       const { view, joined } = await showWords(a, b, terminal);
-      await b.call("device.pair.confirm", { pairingId: joined.pairingId, words: joined.words }, terminal);
       await a.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words }, terminal);
       await waitFor(() => a.registry.get(b.key.id) !== undefined && b.registry.get(a.key.id) !== undefined);
       fake.advance(120_000);

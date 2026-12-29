@@ -1418,7 +1418,7 @@
       }
     },
     "device.pair.join": {
-      "doc": "Joins by code or QR. The joining app shows the returned name and words while the host approves its card. A terminal still confirms the words.",
+      "doc": "Joins by code or QR. The joining app or terminal shows the returned name and words, asks nothing, and follows the confirm made on the environment that shows the code.",
       "owner": "H",
       "direction": "to-daemon",
       "roles": [
@@ -1486,7 +1486,7 @@
       }
     },
     "device.pair.confirm": {
-      "doc": "Confirms the four words typed by the user's own terminal (no card), or, from an app that holds them, asks for the sealed add card the engine raises anyway (once per pairing). The app's door does not offer this call to pages.",
+      "doc": "On the environment that shows the code: confirms the four words typed by the user's own terminal (no card), or, from an app that holds them, asks for the sealed add card the engine raises anyway (once per pairing). The app's door does not offer this call to pages.",
       "owner": "H",
       "direction": "to-daemon",
       "roles": [

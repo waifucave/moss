@@ -31,7 +31,7 @@ Paths without a folder are under `packages/core/src`.
 
 ## How it works
 
-- **Pairing.** One device shows a code or a QR; the other takes it. Both show the same four words. The person confirms on the one that showed the code, and the joining app follows. The words are drawn only by the engine's own card or in the person's own terminal, never by a page or a plugin.
+- **Pairing.** One device shows a code or a QR; the other takes it. Both show the same four words. The person confirms on the one that showed the code, and only there: the one that joins (an app, a terminal, a phone, by a scan or by the code's link) asks nothing, says which environment it joins, and can cancel until that confirm. The words are drawn only by the engine's own card or in the person's own terminal, never by a page or a plugin.
 - **Links.** The link proves the device by its key. Everything else about a call is checked by the environment that receives it, never taken from what the caller says about itself. Two versions of MOSS that differ agree on what both know through the features each names in its hello.
 - **The one door.** A person's call names a thing: a session, a project, a routine, a bot, an environment. The door looks up where that thing lives. If it is here, the call runs here; if not, it goes there as it is and runs with that environment's own checks. A list is asked of every environment that can answer, and the ones that couldn't are named in it.
 - **The lease.** The main holds a lease and renews it. An environment without the lease refuses to act for a bot, so two never run one bot at once.
