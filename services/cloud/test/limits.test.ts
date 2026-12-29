@@ -295,6 +295,20 @@ describe("what is kept", () => {
     expect(await runInDurableObject(object, (_i: AccountUseDO, st) => [st.storage.sql.exec("SELECT k FROM meta").toArray().length, st.storage.sql.exec("SELECT 1 FROM days").toArray().length])).toEqual([1, 0]);
   });
 
+  it("of everybody's month stays while the month lasts, however few days are kept: the ceiling holds", async () => {
+    const all = env.ALL.getByName(`all-keep-${Date.now().toString(36)}`) as DurableObjectStub<AllUseDO>, now = Date.now(), DAY = 86_400_000;
+    const tenAgo = now - 10 * DAY;
+    const l = { month: 180 * DOLLAR, monthStartsOn: Math.min(28, new Date(tenAgo).getUTCDate()), daySpread: 1.5, shareSpread: 2, most: 150_000_000, least: 30_000_000, lostMs: 660_000 };
+    expect(await all.take("first", 1_000, l, now)).toMatchObject({ ok: true });
+    await all.release("first");
+    // The whole month was used ten days ago.
+    await runInDurableObject(all, (_i: AllUseDO, st) => void st.storage.sql.exec("INSERT INTO days (day, spent, people, requests) VALUES (?, ?, 1, 1)", dayOf(tenAgo), 180 * DOLLAR));
+    expect(await all.take("before", 1_000, l, now)).toMatchObject({ ok: false, why: "month" });
+    await runInDurableObject(all, (i: AllUseDO) => { (i as unknown as { env: Record<string, unknown> }).env = { ...(i as unknown as { env: Record<string, unknown> }).env, KEEP_DAYS: "7" }; });
+    await runDurableObjectAlarm(all);
+    expect(await all.take("after", 1_000, l, now)).toMatchObject({ ok: false, why: "month" });
+  });
+
   it("goes with the account: the erase token alone wipes it, the account's last tokens are refused, and an answer still on its way writes nothing", async () => {
     const account = uniqueAccount(), s = service(), t = await accountToken({ account });
     await s.ask(t);
