@@ -5199,9 +5199,13 @@ export class DurableSessionHost implements SessionHost {
       const timer = this.#clock.setTimeout(stop, bubbleWait(chars));
       running.abort.signal.addEventListener("abort", stop, { once: true });
     });
+    // Nothing was shown yet. A partially streamed call may already have buffered a
+    // prefix of this same text. Feed the complete call once, in small pieces so the
+    // sentence splitter also gets a chance to part a single long line.
+    reply.reset();
     let shown = 0;
-    for (const line of text.trimStart().split(/(?<=\n)/)) {
-      const first = reply.shown === "", piece = reply.push(line, true);
+    for (const [chunk] of text.trimStart().matchAll(/[^\n]{1,128}\n?|\n/gu)) {
+      const first = reply.shown === "", piece = reply.push(chunk!, true);
       if (piece === undefined) continue;
       if (!first) await wait(piece.length);
       if (gone()) return;

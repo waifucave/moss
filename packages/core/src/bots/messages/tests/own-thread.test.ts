@@ -272,6 +272,27 @@ describe("a bot's own thread", () => {
     await t.close();
   });
 
+  test("a long paragraph arriving in one piece comes in sentences and reads the same on reload", async () => {
+    const t = await talk({ follow: true });
+    await t.tell("how did the trip go?");
+    await until("the bot to have it", () => t.model.seen.length === 1);
+    const sentence = "夕方の電車に乗って、海辺の小さな駅まで行きました。";
+    const text = sentence.repeat(110);
+    let done = false;
+    const sending = t.side.host.say(LUNA, { text }).then(() => { done = true; });
+    for (let i = 0; i < 10 && !done; i++) { t.clock.advance(2_000); await new Promise((r) => setImmediate(r)); }
+    await sending;
+    t.model.ends();
+    await t.turnOver(1);
+    const parts = t.live.filter((e) => e.type === "reply_bubble").map((e) => String(e["text"]));
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.every((p) => p.trimEnd().endsWith("。") && p.length < 1_000)).toBe(true);
+    const saved = String(t.page().find((e) => e.type === "assistant_message")!["text"]);
+    expect(saved.startsWith(parts.join(""))).toBe(true);
+    expect(saved.replaceAll("\n\n", "")).toBe(text);
+    await t.close();
+  });
+
   test("a stop between two paced bubbles keeps only what the person already saw", async () => {
     const t = await talk({ follow: true });
     await t.tell("how was the trip?");
