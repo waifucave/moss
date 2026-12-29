@@ -53,7 +53,9 @@ If you answer No, or something can't be removed, the uninstaller says what is st
 "%USERPROFILE%\.moss\bin\daemon\moss-core.exe" sandbox uninstall
 ```
 
-A silent uninstall shows no message; it writes the same to `%USERPROFILE%\.moss\logs\installer-hooks.log`. Another Windows user's setup isn't touched. If an earlier version of MOSS made the setup, folders named `sandbox-runtime` in `C:\ProgramData` and `%LOCALAPPDATA%` can stay, because another program may use them; the log names them. **WinFsp**, if you had it installed for live folders, is a program of its own: remove it from **Settings**, **Apps**.
+If `~/.moss` is no longer there, install MOSS again, remove it, and answer **Yes**.
+
+A silent uninstall shows no message; while `~/.moss` is there, it writes the same to `%USERPROFILE%\.moss\logs\installer-hooks.log`. Another Windows user's setup isn't touched. If an earlier version of MOSS made the setup, folders named `sandbox-runtime` in `C:\ProgramData` and `%LOCALAPPDATA%` can stay, because another program may use them; the log names them. **WinFsp**, if you had it installed for live folders, is a program of its own: remove it from **Settings**, **Apps**.
 
 ## Removing the apps without erasing
 

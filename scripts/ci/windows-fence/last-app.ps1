@@ -73,6 +73,7 @@ function Invoke-BotCommand([string]$Word) {
 }
 function Get-HomeFiles { @(Get-ChildItem -LiteralPath $Home1 -Recurse -File -Force | Where-Object { $_.FullName -notmatch "\\\.moss\\(run|logs)\\|\.db-(wal|shm)$|\.lock$|\.tmp$" } | ForEach-Object FullName) }
 
+Write-Output "C:\ProgramData as Windows has it: $((Get-Acl -LiteralPath $ProgramDataDir).Sddl)"
 $before = Get-Machine
 Get-Twice | ForEach-Object { Write-Output "before: $_" }
 Write-Output "before: $(($before.Keys | ForEach-Object { "$_ $(@($before[$_]).Count)" }) -join ', ')"
@@ -174,3 +175,22 @@ $left = @(Get-Left)
 $left | ForEach-Object { Write-Output "  LEFT: $_" }
 if ($code -ne 0 -or $left.Count -gt 0) { throw "the command the uninstaller names exited $code and left $($left.Count) thing(s)" }
 Write-Output "the command the uninstaller names leaves nothing either"
+
+# The launcher asked to take away an account that isn't there: a removal that is run again relies on its answer.
+$gone = $pool[0]
+$said = & $srtKept uninstall --sublayer-guid $gone.sublayer --user $gone.principal 2>&1 | Out-String
+Write-Output "srt-win uninstall for an account that isn't there: exit $LASTEXITCODE; $($said.Trim())"
+
+# A record MOSS's setup did not write is not acted on: a folder of the same name that belongs to the person, asked about by both halves.
+$theirs = "$ProgramDataDir\MOSS Sandbox"
+New-Item -ItemType Directory -Force -Path "$theirs\markers" | Out-Null
+Set-Content -LiteralPath "$theirs\markers\$Sid.json" -Value (@{ version = 2; ownerSid = $Sid; members = @() } | ConvertTo-Json -Compress)
+foreach ($d in @("$theirs\markers", $theirs)) { $acl = Get-Acl -LiteralPath $d; $acl.SetOwner([Security.Principal.SecurityIdentifier]::new($Sid)); Set-Acl -LiteralPath $d -AclObject $acl }
+Write-Output "the person's own folder: $((Get-Acl -LiteralPath $theirs).Sddl)"
+foreach ($half in @(@("sandbox", "uninstall"), @("sandbox", "uninstall", "--owner", $Sid))) {
+  $code = Invoke-Limited "moss-core $half, with a folder MOSS's setup did not make" $homeEngine $half 300
+  if ($code -ne 0) { throw "with no setup of MOSS's, '$half' exited $code" }
+  if (-not (Test-Path -LiteralPath "$theirs\markers\$Sid.json") -or (Test-Path -LiteralPath "$ProgramFilesDir\MOSS Sandbox")) { throw "'$half' acted on a record MOSS's setup did not write" }
+}
+Remove-Item -LiteralPath $theirs -Recurse -Force
+Write-Output "a record MOSS's setup did not write is not acted on"

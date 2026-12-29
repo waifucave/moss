@@ -107,7 +107,7 @@ async function runCheck(path: string, limitMs: number): Promise<BwrapRun> {
       if (child.exitCode !== null) { done(answer); return; }
       child.kill("SIGKILL");
       child.unref();
-      done({ status: null, error: { message: `it gave no answer in ${limitMs / 1000} s` } });
+      done({ status: null, error: { message: `it gave no answer in ${limitMs / 1000} s; MOSS checks it again with the next command after ${BWRAP_FAILURE_MS / 1000} s` } });
     }, limitMs);
   });
   try { return await Promise.race([answer, late]); } finally { clearTimeout(timer); }

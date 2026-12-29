@@ -2,17 +2,30 @@
 ; The last app's uninstall: what the sandbox's setup made in Windows goes too (packages/core/src/fence/win-uninstall.ts). With nothing set up it
 ; asks nothing; else Windows asks for permission once, as at the setup. Run from THIS install's engine: the home's may be an older one, which
 ; doesn't have the command. Whatever it answers, the uninstall goes on; what stays is said, with how to remove it (never in a silent uninstall,
-; whose log line it is: installer-hooks.log). In Japanese where Windows is, else in English.
+; whose log line it is: installer-hooks.log, while the home is there). In Japanese where Windows is, else in English.
 !macro mossSandboxGone
   nsExec::ExecToStack '"$INSTDIR\resources\daemon\moss-core.exe" sandbox uninstall'
   Pop $0
   Pop $1
   !insertmacro mossHookLog "$INSTDIR: moss-core sandbox uninstall: exit $0: $1"
   ${If} $0 == "5"
+    ; The log lies in the home: without one, the folders the files are in are named instead.
+    ReadEnvStr $2 "ProgramData"
+    StrCpy $2 "$PROGRAMFILES64\MOSS Sandbox$\r$\n$2\MOSS Sandbox"
     ${If} $LANGUAGE == 1041
-      MessageBox MB_OK|MB_ICONINFORMATION "ボットのコマンド用の保護領域は削除しましたが、いくつかのファイルを削除できませんでした。ファイル名は次のログにあります。手動で削除できます。$\r$\n$\r$\n$PROFILE\.moss\logs\installer-hooks.log" /SD IDOK
+      StrCpy $3 "ファイルは次のフォルダーにあります。手動で削除できます。"
+      ${If} ${FileExists} "$PROFILE\.moss\logs\installer-hooks.log"
+        StrCpy $2 "$PROFILE\.moss\logs\installer-hooks.log"
+        StrCpy $3 "ファイル名は次のログにあります。手動で削除できます。"
+      ${EndIf}
+      MessageBox MB_OK|MB_ICONINFORMATION "ボットのコマンド用の保護領域は削除しましたが、いくつかのファイルを削除できませんでした。$3$\r$\n$\r$\n$2" /SD IDOK
     ${Else}
-      MessageBox MB_OK|MB_ICONINFORMATION "The protected area for bots' commands is gone, but some of its files couldn't be deleted. This log names them, and you can delete them yourself:$\r$\n$\r$\n$PROFILE\.moss\logs\installer-hooks.log" /SD IDOK
+      StrCpy $3 "They are in these folders, and you can delete them yourself:"
+      ${If} ${FileExists} "$PROFILE\.moss\logs\installer-hooks.log"
+        StrCpy $2 "$PROFILE\.moss\logs\installer-hooks.log"
+        StrCpy $3 "This log names them, and you can delete them yourself:"
+      ${EndIf}
+      MessageBox MB_OK|MB_ICONINFORMATION "The protected area for bots' commands is gone, but some of its files couldn't be deleted. $3$\r$\n$\r$\n$2" /SD IDOK
     ${EndIf}
   ${ElseIf} $0 != "0"
   ${AndIf} $0 != "error"

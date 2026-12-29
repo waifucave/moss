@@ -1910,12 +1910,10 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     profileQueryArgs,
     sandboxProfileImagePath: parseProfileImagePath,
     startupFolders,
-    removeDirArgs,
     claimDirArgs,
     setDescriptionArgs,
     getDescriptionArgs,
     principalOwner,
-    isTemporaryProfile,
     knownFolderArgs,
     installMarkerPath,
     formatInstallMarker,
@@ -1923,7 +1921,6 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     markerAllowsSetup,
     markerAllowsRemove,
     minimalChildEnv,
-    deleteProfileArgs,
     registerResetTaskArgs,
     endResetTask,
     TASKLIST_ARGS,
@@ -1942,7 +1939,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     setUpAccountProfile,
     createWindowsLockStore,
     WINFSP_BLOCK, winfspCliStep, ensureWinFsp, winfspSetupLine, winfspStatus,
-    otherOwners, LAUNCHER_KEY, launcherFolder, launcherRecordPath, parseLauncherRecord, launcherKeyRemoveArgs, removeEmptyFolders, launcherStore, NO_NOTES_YET, removeLauncherStore, removeEntriesArgs, shutFoldersQuery, parseShutFolders, shutFoldersNeeded, shutFoldersArgs,
+    otherOwners, LAUNCHER_KEY, launcherFolder, launcherRecordPath, parseLauncherRecord, launcherKeyRemoveArgs, removeEmptyFolders, launcherStore, NO_NOTES_YET, removeLauncherStore, removeEntriesArgs, removeAccountProfile, recordsNotSetups, sandboxPlaces, markerToRemove, takeMarker, shutFoldersQuery, parseShutFolders, shutFoldersNeeded, shutFoldersArgs,
     dcomEditArgs, settleDcomEdit, dcomStatePath, dcomProbeArgs, dcomQueryArgs, dcomProblem, parseRegValue, regBinary, registerReapTaskArgs, reapTaskName, reapTaskQueryArgs, parseReapTaskQuery, reapFile, reapedFile, reapConfirmed, psEncodedArgs, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY,
   } = await import("@waifucave/moss-core");
   /** A profile generation: what the reset writes each time it remakes a principal's profile (`isFreshGeneration`). */
@@ -2332,8 +2329,15 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         }
         const { readFile, readdir, unlink } = await import("node:fs/promises");
         const { dirname } = await import("node:path");
+        // Only records MOSS's setup wrote are acted on: its folders are owned as setup leaves them, else nothing is read and nothing removed.
+        const foreign = recordsNotSetups(sandboxPlaces(process.env.ProgramFiles ?? "C:\\Program Files", programData, ownerSid));
+        if (foreign !== undefined) {
+          console.error(`sandbox remove refused: ${foreign.path} isn't owned by this environment's administrators, as MOSS's setup leaves it; nothing was removed`);
+          process.exitCode = 1;
+          return;
+        }
         const markerFile = installMarkerPath(programData, ownerSid);
-        const marker = await readFile(markerFile, "utf8").then((t) => parseInstallMarker(t), () => null);
+        const marker = await markerToRemove(markerFile, poolStateDir(programData, ownerSid));
         const gate = markerAllowsRemove(marker, ownerSid);
         // Another person of this computer with a setup of their own: what both use stays (the COM block, the launcher's key and folder).
         const others = otherOwners(await readdir(dirname(markerFile)).catch(() => []), ownerSid);
@@ -2393,15 +2397,13 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         }
         // The install marker next (the WS4 reviewer's item 3): a running daemon reads it at every command, so from here
         // on it leases no account (it refuses every command, "set up Bash"), and no account is leased after it is
-        // deleted. Its contents stay in memory for the loop below.
-        try { await unlink(markerFile); } catch (e) {
-          if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
-            console.error(`sandbox remove: the install marker couldn't be deleted (${(e as Error).message}); nothing removed`);
-            process.exitCode = 1;
-            return;
-          }
-        }
+        // deleted. Its contents stay in the pool's folder until the end, for a later run if this one stops part way.
         const poolDir = poolStateDir(programData, ownerSid);
+        try { await takeMarker(markerFile, poolDir, marker); } catch (e) {
+          console.error(`sandbox remove: the install marker couldn't be taken away (${(e as Error).message}); nothing removed`);
+          process.exitCode = 1;
+          return;
+        }
         let locks: ReturnType<typeof createWindowsLockStore> | null = null;
         try { locks = createWindowsLockStore(poolDir, { poolState: true }); } catch { /* no pool state (removed already): no rebuild to wait for */ }
         /** An account in use (the WS4 reviewer's item 1) is never removed under its holder: every process running as it
@@ -2447,7 +2449,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         // The launcher's list of the system folders it shuts to its accounts: it takes one account's entries off them and empties the list, so
         // the list is given back before each account, or the entries of all but the first would stay.
         const shut = parseShutFolders((await runT(shutFoldersQuery)).out);
-        const sids: string[] = [];
+        const accounts: { principal: string; sid: string; live: boolean }[] = [];
         for (const slot of pool) {
           const { principal, sublayer } = slot;
           // A bound on the whole (lane WS8): past it remove stops where it is and says so, rather than keep a person
@@ -2466,7 +2468,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
               fail(owner === "another" ? `${principal} belongs to another user` : `Windows didn't say whom ${principal} belongs to; try again in a moment`); break;
             }
           }
-          if (principalSid !== null) sids.push(principalSid);
+          if (principalSid !== null) accounts.push({ principal, sid: principalSid, live: liveSid !== null });
           step("look");
           // Held while this member is removed: a reset remaking it finishes first, and none starts on it meanwhile.
           // An account that is gone runs nothing and is remade by no reset: nothing to end or wait for.
@@ -2503,43 +2505,28 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
             fail(`${principal}: remove failed (exit ${code})${out.trim() ? `\n${out.trim().slice(0, 2000)}` : ""}${cut}`); break;
           }
           // Undo what setup did outside srt-win (best effort: the uninstall already took the account).
-          // A temporary profile is shared and keyless: never delete it or its (absent) key.
-          if (profileRoot !== null && principalSid !== null && !isTemporaryProfile(profileRoot)) {
-            // The profile as Windows deletes one (hive, ProfileList key and folder; its junctions never followed).
-            const gone = await runT([...deleteProfileArgs(principalSid)]);
-            step(gone.code === 0 ? "profile delete" : "profile delete (failed)");
-            if (gone.code !== 0) {
-              await runT(["reg", "unload", `HKU\\${principalSid}`]);
-              await runT(["reg", "delete", `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\${principalSid}`, "/f"]);
-              await runT([...removeDirArgs(profileRoot)]);
-              step("profile by hand");
-            }
-          }
+          // Its profile (hive, ProfileList key and folder; its junctions never followed), only where the folder is this account's own: a temporary
+          // one is shared and keyless, and any other is not a sandbox account's.
+          if (profileRoot !== null && principalSid !== null) step(`profile ${await removeAccountProfile({ principal, sid: principalSid, root: profileRoot, live: liveSid !== null, run: runT })}`);
           } finally { guard?.release(); }
           console.error(`sandbox remove: ${principal}: removed in ${((Date.now() - memberStarted) / 1000).toFixed(1)} s (${steps.join(", ")} s)`);
         }
         if (shutFoldersNeeded({ shut, stopped: failed, others: others.length })) await runT([...shutFoldersArgs(shut)]);
         if (failed) return;
         // The sweep: a profile a rebuild made for a member after its account went (its ProfileList entry and folder,
-        // never a temporary profile) is deleted, so remove leaves nothing of a sandbox account behind.
-        for (const sid of sids) {
+        // never one that isn't the account's own) is deleted, so remove leaves nothing of a sandbox account behind.
+        for (const { principal, sid, live } of accounts) {
           const root = await memberProfile(sid);
           const listed = (await runT(["reg", "query", `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\${sid}`])).code === 0;
           if (root === null && !listed) continue;
-          if (root !== null && isTemporaryProfile(root)) continue;
-          const gone = await runT([...deleteProfileArgs(sid)]);
-          if (gone.code !== 0) {
-            await runT(["reg", "unload", `HKU\\${sid}`]);
-            await runT(["reg", "delete", `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\${sid}`, "/f"]);
-            if (root !== null) await runT([...removeDirArgs(root)]);
-          }
-          console.error(`sandbox remove: swept a profile left for ${sid} by a late rebuild`);
+          const how = await removeAccountProfile({ principal, sid, root, live, run: runT });
+          console.error(how === "kept" ? `sandbox remove: the profile Windows lists for ${sid} (${root ?? "no folder"}) isn't ${principal}'s own and stays` : `sandbox remove: swept a profile left for ${sid} by a late rebuild`);
         }
         // The accounts' denies on the person's and everyone's Startup folders (setup's), whether or not an account had a profile at this moment.
-        if (realUserProfile !== null && commonStartup !== null && sids.length > 0) {
+        if (realUserProfile !== null && commonStartup !== null && accounts.length > 0) {
           const [, ...startups] = startupFolders({ profileRoot: realUserProfile, realUserProfile, commonStartup });
-          const off = await runT([...removeEntriesArgs(startups, sids)]);
-          if (off.code !== 0) console.error(`sandbox remove: an entry of an account that is gone stays on a Startup folder: ${off.out.trim().slice(0, 500) || `exit ${off.code}`}`);
+          const off = await runT([...removeEntriesArgs(startups, accounts.map((a) => a.sid))]);
+          if (off.code !== 0) { fail(`an entry of an account that is gone is still on a Startup folder: ${off.out.trim().slice(0, 500) || `exit ${off.code}`}; run it again`); return; }
         }
         await unlink(markerFile).catch(() => {});
         // The pool's state goes with it (its folder is administrators', made by setup).

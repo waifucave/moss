@@ -8,13 +8,16 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ELEVATION_DECLINED } from "../../src/fence/win-first-run";
 import {
-  launcherKeyRemoveArgs, launcherStore, otherOwners, parseLauncherRecord, parseShutFolders, removeEmptyFolders, removeEntriesArgs, removeLauncherStore, runSandboxUninstall, sandboxPlaces, setupThere, shutFoldersArgs, shutFoldersNeeded, UNINSTALL_EXIT, uninstallSandbox,
+  isAccountsProfile, launcherKeyRemoveArgs, launcherStore, markerToRemove, otherOwners, parseLauncherRecord, parseShutFolders, recordsNotSetups, removeAccountProfile, removeEmptyFolders, removeEntriesArgs, removeLauncherStore, runSandboxUninstall, sandboxPlaces, setupThere, shutFoldersArgs, shutFoldersNeeded, takeMarker, UNINSTALL_EXIT, uninstallSandbox,
   type ElevatedUninstallDeps, type PersonUninstallDeps,
 } from "../../src/fence/win-uninstall";
 
 const SID = "S-1-5-21-1000-2000-3000-1001", OTHER = "S-1-5-21-1000-2000-3000-1002";
 const root = mkdtempSync(join(tmpdir(), "moss-uninstall-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+/** A folder's owner as Windows says it: setup's (Administrators), and a person's own. */
+const SETUPS = "O:BAG:SYD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)", PERSONS = `O:${OTHER}G:SYD:AI(A;OICIID;FA;;;SY)`;
 
 /** A computer: the last app's folder, and what `first-run` made for `owners`. */
 function computer(name: string, owners: readonly string[]) {
@@ -39,7 +42,7 @@ describe("the person's half", () => {
   const half = (c: ReturnType<typeof computer>, over: Partial<PersonUninstallDeps> = {}) => {
     const did: string[] = [], said: string[] = [];
     const deps: PersonUninstallDeps = {
-      ownerSid: SID, programFiles: c.pf, programData: c.pd, execPath: join(c.install, "moss-core.exe"), finishWith: "C:\\Users\\mo\\.moss\\bin\\daemon\\moss-core.exe", exists: existsSync,
+      ownerSid: SID, programFiles: c.pf, programData: c.pd, execPath: join(c.install, "moss-core.exe"), finishWith: "C:\\Users\\mo\\.moss\\bin\\daemon\\moss-core.exe", exists: existsSync, sddl: () => SETUPS,
       forget: async () => { did.push("forget"); return 0; }, startElevated: async (plan) => { did.push(plan.args.join(" ")); return 0; }, say: (l) => said.push(l), ...over,
     };
     return { did, said, run: () => uninstallSandbox(deps) };
@@ -54,6 +57,16 @@ describe("the person's half", () => {
     const h = half(computer("one", [SID]));
     expect(await h.run()).toBe(UNINSTALL_EXIT.GONE);
     expect(h.did).toEqual(["forget", `sandbox uninstall --owner ${SID}`]);
+  });
+  test("records MOSS's setup did not write, and no protected copy: no sandbox is set up, Windows is asked nothing; an owner Windows doesn't tell is asked about", async () => {
+    const c = computer("persons", [SID]);
+    rmSync(c.places.copies, { recursive: true });
+    const h = half(c, { sddl: () => PERSONS });
+    expect(await h.run()).toBe(UNINSTALL_EXIT.GONE);
+    expect(h.did).toEqual([]);
+    const unread = half(c, { sddl: () => null });
+    await unread.run();
+    expect(unread.did).toHaveLength(2);
   });
   test("a No to the prompt, or a removal that failed: what is left is named, with the command that removes it", async () => {
     for (const [code, why] of [[ELEVATION_DECLINED, "answered No"], [1, "didn't finish (exit 1)"]] as const) {
@@ -75,7 +88,7 @@ describe("the elevated half", () => {
   const half = (c: ReturnType<typeof computer>, over: Partial<ElevatedUninstallDeps> = {}) => {
     const ran: string[] = [], said: string[] = [];
     const deps: ElevatedUninstallDeps = {
-      elevated: async () => true, selfPath: join(c.install, "moss-core.exe"), programFiles: c.pf, programData: c.pd,
+      elevated: async () => true, selfPath: join(c.install, "moss-core.exe"), programFiles: c.pf, programData: c.pd, sddl: () => SETUPS,
       problemOf: (p) => { try { return readFileSync(p, "utf8") === "pinned" ? null : "not the pinned launcher"; } catch { return "missing"; } },
       // What the real `sandbox remove` takes: this person's marker and pool state.
       runRemove: async (engine) => { ran.push(readFileSync(engine, "utf8")); rmSync(c.places.marker); rmSync(c.places.pool, { recursive: true }); return 0; },
@@ -113,6 +126,30 @@ describe("the elevated half", () => {
     expect(readdirSync(c.places.copy)).toEqual(["notes.txt"]);
     expect(h.said.at(-1)).toContain(c.places.copy);
   });
+  test("a record MOSS's setup did not write is not acted on: nothing runs, no protected copy is made and every file stays", async () => {
+    for (const at of ["records", "markers", "pool", "own"] as const) {
+      const c = computer(`foreign-${at}`, [SID]);
+      rmSync(c.places.copies, { recursive: true });
+      const theirs = at === "records" ? c.places.records : at === "own" ? c.places.pool : join(c.places.records, at);
+      const h = half(c, { sddl: (p) => (p === theirs ? PERSONS : SETUPS) });
+      expect(await h.run()).toBe(UNINSTALL_EXIT.GONE);
+      expect(h.ran).toEqual([]);
+      expect(h.said.at(-1)).toContain(theirs);
+      expect(existsSync(c.places.copy)).toBe(false);
+      expect(setupThere(c.places)).toEqual([c.places.marker, c.places.pool, ...c.places.logs]);
+    }
+    // With a protected copy there, it is said that something is left; an owner that can't be read counts as another's here.
+    const c = computer("foreign-copy", [SID]);
+    const h = half(c, { sddl: () => null });
+    expect(await h.run()).toBe(UNINSTALL_EXIT.STAYS);
+    expect(h.ran).toEqual([]);
+    expect(readFileSync(join(c.places.copy, "moss-core.exe"), "utf8")).toBe("old engine");
+  });
+  test("nothing set up: done, and no protected copy is made", async () => {
+    const c = computer("empty", []);
+    expect(await half(c).run()).toBe(UNINSTALL_EXIT.GONE);
+    expect([readdirSync(c.pf), readdirSync(c.pd)]).toEqual([[], []]);
+  });
   test("not elevated: exit 2; no SID: refused; nothing changed either time", async () => {
     const c = computer("refused", [SID]);
     expect(await half(c, { elevated: async () => false }).run()).toBe(2);
@@ -130,6 +167,43 @@ describe("the elevated half", () => {
 });
 
 describe("whose it is", () => {
+  test("setup's folders are Administrators' or SYSTEM's; one that isn't there is no matter", () => {
+    const { places } = computer("owned", [SID]);
+    for (const o of ["O:BAG:SYD:P", "O:SYG:SYD:P", "O:S-1-5-32-544G:SYD:P", "O:S-1-5-18D:P"]) expect(recordsNotSetups(places, { sddl: () => o })).toBeUndefined();
+    for (const o of [PERSONS, "O:LAG:SYD:P", "O:BUG:SYD:P"]) expect(recordsNotSetups(places, { sddl: () => o })).toEqual({ path: places.records, why: "another" });
+    expect(recordsNotSetups(places, { sddl: () => null })).toEqual({ path: places.records, why: "unread" });
+    expect(recordsNotSetups(computer("bare", []).places, { sddl: () => PERSONS })).toBeUndefined();
+  });
+  test("a profile that is not a sandbox account's is not deleted", async () => {
+    const principal = "moss-sb-0a1b2c-1";
+    for (const root of ["C:\\Users\\moss-sb-0a1b2c-1", "C:\\Users\\MOSS-SB-0A1B2C-1.DESKTOP", "D:\\Users\\moss-sb-0a1b2c-1.DESKTOP.000"]) expect(isAccountsProfile(root, principal)).toBe(true);
+    const others = ["C:\\Users\\mo", "C:\\Users\\TEMP", "C:\\Users\\moss-sb-0a1b2c-12", "C:\\Users\\moss-sb-0a1b2c-2", "C:\\Users\\moss-sb-0a1b2c-1\\Documents"];
+    const ran: string[] = [];
+    const run = async (argv: readonly string[]) => { ran.push(argv.join(" ")); return { code: 1 }; };
+    for (const root of others) expect(await removeAccountProfile({ principal, sid: OTHER, root, live: true, run })).toBe("kept");
+    expect(isAccountsProfile("C:\\Users\\mo", "mo")).toBe(false);
+    // An entry with no folder, known only by the SID in the record.
+    expect(await removeAccountProfile({ principal, sid: OTHER, root: null, live: false, run })).toBe("kept");
+    expect(ran).toEqual([]);
+    // The account's own: as Windows deletes one, else by hand.
+    expect(await removeAccountProfile({ principal, sid: OTHER, root: `C:\\Users\\${principal}`, live: false, run: async () => ({ code: 0 }) })).toBe("deleted");
+    expect(await removeAccountProfile({ principal, sid: OTHER, root: `C:\\Users\\${principal}`, live: true, run })).toBe("by hand");
+    expect(ran).toHaveLength(4);
+  });
+  test("a removal that stopped part way: its next run still knows the SID of every account, the ones already gone too", async () => {
+    const { places } = computer("stopped", [SID]);
+    const members = [1, 2].map((n) => ({ principal: `moss-sb-0a1b2c-${n}`, principalSid: `S-1-5-21-1-2-3-${n}`, sublayer: `g${n}` }));
+    writeFileSync(places.marker, JSON.stringify({ version: 2, ownerSid: SID, members }));
+    await takeMarker(places.marker, places.pool, await markerToRemove(places.marker, places.pool));
+    expect(existsSync(places.marker)).toBe(false);
+    const next = await markerToRemove(places.marker, places.pool);
+    expect(next?.members).toEqual(members);
+    // And once more; with nothing kept there is nothing to know.
+    await takeMarker(places.marker, places.pool, next);
+    expect((await markerToRemove(places.marker, places.pool))?.ownerSid).toBe(SID);
+    rmSync(places.pool, { recursive: true });
+    expect(await markerToRemove(places.marker, places.pool)).toBeNull();
+  });
   test("other people's setups are told by their records alone", () => {
     expect(otherOwners([`${SID}.json`, `${OTHER}.json`, "notes.txt", "S-1-x.json"], SID)).toEqual([OTHER]);
     expect(otherOwners([`${SID.toLowerCase()}.json`], SID)).toEqual([]);
@@ -186,6 +260,8 @@ describe("whose it is", () => {
     const script = Buffer.from(removeEntriesArgs(["C:\\Users\\O'Hara\\Startup"], [SID, OTHER]).at(-1)!, "base64").toString("utf16le");
     expect(script).toContain("'C:\\Users\\O''Hara\\Startup'");
     expect(script).toContain(`@('${SID}','${OTHER}')`);
+    // Setup's denies alone: an entry that gives something isn't setup's.
+    expect(script).toContain("AccessControlType -eq 'Deny'");
     expect(() => removeEntriesArgs(["C:\\x"], ["Users"])).toThrow("not a SID");
   });
   test("a folder with something in it is never removed", () => {

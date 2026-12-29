@@ -87,7 +87,7 @@ describe.skipIf(process.platform === "win32")("the check runs beside the engine'
     expect(c.state().ok).toBe(false);
     const s = await asked;
     clearInterval(timer);
-    expect(s).toMatchObject({ ok: false, missing: false, said: "it gave no answer in 1.5 s" });
+    expect(s).toMatchObject({ ok: false, missing: false, said: "it gave no answer in 1.5 s; MOSS checks it again with the next command after 30 s" });
     expect(ticks).toBeGreaterThan(5);
     expect(c.state().ok).toBe(false);
   });

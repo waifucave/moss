@@ -904,6 +904,10 @@ describe("the last app's Windows uninstall and the sandbox's setup", () => {
     // The one for a sandbox that is still there: what is left, and the command (the home's engine, which stays).
     for (const b of boxes.slice(2)) for (const part of ["moss-sb-", "MOSS Sandbox Reset", "MOSS Sandbox Reap", "$PROGRAMFILES64\\MOSS Sandbox", "$2"]) expect(b).toContain(part);
     expect(code.filter((l) => l.startsWith("StrCpy $2 '") && l.includes('"$PROFILE\\.moss\\bin\\daemon\\moss-core.exe" sandbox uninstall'))).toHaveLength(2);
+    // The home's log is named only where it is; else the two folders the files are in.
+    expect(code.filter((l) => l === '${If} ${FileExists} "$PROFILE\\.moss\\logs\\installer-hooks.log"')).toHaveLength(2);
+    expect(code).toContain('StrCpy $2 "$PROGRAMFILES64\\MOSS Sandbox$\\r$\\n$2\\MOSS Sandbox"');
+    for (const b of boxes.slice(0, 2)) expect(b).toContain("$3$\\r$\\n$\\r$\\n$2");
     // The codes are the engine's.
     expect(code).toContain(`\${If} $0 == "${UNINSTALL_EXIT.FILES}"`);
     expect(code).toContain(`\${ElseIf} $0 != "${UNINSTALL_EXIT.GONE}"`);

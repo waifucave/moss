@@ -12,8 +12,10 @@
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { heldWait } from "../platform/rename-retry";
+import { readFile, mkdir, unlink, writeFile } from "node:fs/promises";
+import { sddlOf } from "../platform/win-acl";
 import { copyIfDifferent, ELEVATION_DECLINED, FIRST_RUN_FILES, OPTIONAL_COPY, SID_SHAPE, type FirstRunPlan } from "./win-first-run";
-import { installMarkerPath, poolStateDir, psEncodedArgs, SANDBOX_EXIT } from "./win-sandbox";
+import { deleteProfileArgs, installMarkerPath, parseInstallMarker, poolStateDir, psEncodedArgs, removeDirArgs, SANDBOX_EXIT, type InstallMarker } from "./win-sandbox";
 
 const P = process.platform === "win32" ? win32 : posix;
 
@@ -44,6 +46,66 @@ export function sandboxPlaces(programFiles: string, programData: string, ownerSi
 
 /** What is there of this person's setup, as far as the caller may look. */
 export const setupThere = (p: SandboxPlaces, exists: (path: string) => boolean = existsSync): string[] => [p.copy, p.marker, p.pool, ...p.logs].filter((f) => exists(f));
+
+/** The first of MOSS's folders of records that is there and isn't owned as setup leaves it (Administrators or SYSTEM: `claimDirArgs`), or undefined. The
+ *  uninstall acts only on records MOSS's setup wrote, so this is asked before any of them is read. `unread`: Windows didn't say (setup closes the
+ *  folders, so the person may not be told; the elevated half always is). */
+export function recordsNotSetups(p: SandboxPlaces, o: { sddl?: (path: string) => string | null; exists?: (path: string) => boolean } = {}): { path: string; why: "another" | "unread" } | undefined {
+  for (const path of [p.records, ...p.folders, p.pool]) {
+    if (!(o.exists ?? existsSync)(path)) continue;
+    const owner = /^O:(.+?)(?=G:|D:|S:|$)/.exec((o.sddl ?? sddlOf)(path) ?? "")?.[1];
+    if (owner === undefined) return { path, why: "unread" };
+    if (!["BA", "SY", "S-1-5-32-544", "S-1-5-18"].includes(owner)) return { path, why: "another" };
+  }
+  return undefined;
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------
+// The accounts' SIDs, kept until the removal has finished
+// ------------------------------------------------------------------------------------------------------------------------------------
+
+/** The install marker's contents while a removal is under way: the marker goes first (from then on no command gets an account), and a removal that stops
+ *  part way needs the SIDs of the accounts it took (their profiles, their entries on the Startup folders) at its next run. It goes with the pool's folder. */
+const removalRecord = (poolDir: string): string => P.join(poolDir, "removing.json");
+
+/** The setup to remove: its marker, or what an unfinished removal kept of it. */
+export async function markerToRemove(markerFile: string, poolDir: string): Promise<InstallMarker | null> {
+  for (const f of [markerFile, removalRecord(poolDir)]) {
+    const m = parseInstallMarker(await readFile(f, "utf8").catch(() => null));
+    if (m !== null) return m;
+  }
+  return null;
+}
+/** The marker taken away, its contents kept for this removal's end. Throws when either can't be done. */
+export async function takeMarker(markerFile: string, poolDir: string, marker: InstallMarker | null): Promise<void> {
+  if (marker !== null) {
+    await mkdir(poolDir, { recursive: true });
+    await writeFile(removalRecord(poolDir), JSON.stringify(marker), "utf8");
+  }
+  await unlink(markerFile).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------
+// An account's profile
+// ------------------------------------------------------------------------------------------------------------------------------------
+
+/** Whether a profile folder, as Windows' own list gives it for the account's SID, is this sandbox account's: named after it (`C:\Users\<account>`, or
+ *  `<account>.<computer>` and the like where that name was taken). */
+export function isAccountsProfile(root: string, principal: string): boolean {
+  const leaf = win32.basename(root).toLowerCase(), name = principal.toLowerCase();
+  return /^moss-sb-[0-9a-f]{6}-(?:[1-9][0-9]?|e)$/.test(name) && (leaf === name || leaf.startsWith(`${name}.`));
+}
+
+/** A sandbox account's profile deleted as Windows deletes one, else by hand; any other profile is `kept`. `root`: its folder by Windows' list, null when the
+ *  list names none; then only an account Windows itself named in this run (`live`) has its entry taken away. */
+export async function removeAccountProfile(o: { principal: string; sid: string; root: string | null; live: boolean; run(argv: readonly string[]): Promise<{ code: number }> }): Promise<"deleted" | "by hand" | "kept"> {
+  if (o.root === null ? !o.live : !isAccountsProfile(o.root, o.principal)) return "kept";
+  if ((await o.run(deleteProfileArgs(o.sid))).code === 0) return "deleted";
+  await o.run(["reg", "unload", `HKU\\${o.sid}`]);
+  await o.run(["reg", "delete", `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\${o.sid}`, "/f"]);
+  if (o.root !== null) await o.run(removeDirArgs(o.root));
+  return "by hand";
+}
 
 /** The other people of this computer with a setup of their own, by its record (`markers\<SID>.json`). */
 export function otherOwners(markers: readonly string[], ownerSid: string): string[] {
@@ -136,7 +198,8 @@ export async function removeLauncherStore(folder: string): Promise<string | unde
   return removeEmptyFolders([folder]).length > 0 ? "there are other files in it" : undefined;
 }
 
-/** Every entry of these accounts off these folders' own lists, the accounts gone or not (icacls doesn't find one that is gone). Exit 0 when none is left. */
+/** The denies setup gave these accounts, off these folders' own lists, the accounts gone or not (icacls doesn't find one that is gone). Any other entry
+ *  stays, and a list without one isn't written. Exit 0 when none is left. */
 export function removeEntriesArgs(folders: readonly string[], sids: readonly string[]): readonly string[] {
   for (const s of sids) if (!SID_SHAPE.test(s)) throw new Error(`not a SID: ${s}`);
   const list = (xs: readonly string[]): string => `@(${xs.map((x) => `'${x.replaceAll("'", "''")}'`).join(",")})`;
@@ -144,8 +207,8 @@ export function removeEntriesArgs(folders: readonly string[], sids: readonly str
     "$ErrorActionPreference='Stop'; $bad = 0",
     `foreach ($p in ${list(folders)}) { if (-not (Test-Path -LiteralPath $p)) { continue }`,
     "try { $d = [IO.DirectoryInfo]::new($p); $a = $d.GetAccessControl('Access')",
-    `foreach ($s in ${list(sids)}) { $a.PurgeAccessRules([Security.Principal.SecurityIdentifier]::new($s)) }`,
-    "$d.SetAccessControl($a) } catch { Write-Output ($p + ': ' + $_.Exception.Message); $bad = 1 } }",
+    `$r = @($a.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.AccessControlType -eq 'Deny' -and ${list(sids)} -contains $_.IdentityReference.Value })`,
+    "if ($r.Count -gt 0) { foreach ($x in $r) { $a.RemoveAccessRuleSpecific($x) }; $d.SetAccessControl($a) } } catch { Write-Output ($p + ': ' + $_.Exception.Message); $bad = 1 } }",
     "exit $bad",
   ].join("; "));
 }
@@ -163,6 +226,8 @@ export interface PersonUninstallDeps {
   /** The engine that finishes it later, once the apps are gone: the copy in the person's home, which stays with their data (else the protected copy). */
   readonly finishWith: string;
   exists(path: string): boolean;
+  /** A folder's owner and access list (`sddlOf`), null when the person may not be told. */
+  sddl?(path: string): string | null;
   /** `sandbox forget`: the launcher's grants for this person. */
   forget(): Promise<number>;
   startElevated(plan: FirstRunPlan): Promise<number>;
@@ -174,12 +239,14 @@ export interface PersonUninstallDeps {
 export async function uninstallSandbox(d: PersonUninstallDeps): Promise<number> {
   if (d.ownerSid === null) { d.say("sandbox uninstall: Windows didn't say who you are; nothing was changed"); return UNINSTALL_EXIT.STAYS; }
   const places = sandboxPlaces(d.programFiles, d.programData, d.ownerSid);
-  if (setupThere(places, d.exists).length === 0) { d.say("sandbox uninstall: no sandbox is set up for you here"); return UNINSTALL_EXIT.GONE; }
+  // The protected copy lies where only administrators write; records alone count when setup wrote them.
+  const foreign = !d.exists(places.copy) && recordsNotSetups(places, { exists: d.exists, ...(d.sddl !== undefined ? { sddl: d.sddl } : {}) })?.why === "another";
+  if (foreign || setupThere(places, d.exists).length === 0) { d.say("sandbox uninstall: no sandbox is set up for you here"); return UNINSTALL_EXIT.GONE; }
   // As the person and before the accounts go: an administrator who answers the prompt for them would let go of their own alone.
   if (await d.forget() !== 0) d.say("sandbox uninstall: some of the folders bots' commands used may keep an entry of an account that is gone");
   const code = await d.startElevated({ file: d.execPath, args: ["sandbox", "uninstall", "--owner", d.ownerSid, ...(d.logFile !== undefined ? ["--log", d.logFile] : [])] });
   for (const line of (d.readLog?.() ?? "").split(/\r?\n/)) if (line !== "") d.say(line);
-  if (code === UNINSTALL_EXIT.GONE) { d.say("sandbox uninstall: what MOSS set up in Windows for its sandbox is gone"); return code; }
+  if (code === UNINSTALL_EXIT.GONE) { d.say("sandbox uninstall: nothing MOSS set up in Windows for its sandbox is left"); return code; }
   if (code === UNINSTALL_EXIT.FILES) return code;
   d.say(`sandbox uninstall: ${code === ELEVATION_DECLINED ? "Windows' question was answered No" : `it didn't finish (exit ${code})`}. Still there: the accounts whose names begin with moss-sb-, the tasks MOSS Sandbox Reset and MOSS Sandbox Reap, ${places.copy} and ${places.records}. To remove them: "${d.finishWith}" sandbox uninstall`);
   return UNINSTALL_EXIT.STAYS;
@@ -196,6 +263,8 @@ export interface ElevatedUninstallDeps {
   readonly programData: string;
   /** A launcher file's problem against the pin. */
   problemOf(path: string): string | null;
+  /** A folder's owner and access list (`sddlOf`). */
+  sddl?(path: string): string | null;
   /** Runs the copy's `sandbox remove`, answering its exit code; its output goes to `say`. */
   runRemove(copyEngine: string, say: (line: string) => void): Promise<number>;
   say(line: string): void;
@@ -212,6 +281,12 @@ export async function runSandboxUninstall(args: readonly string[], d: ElevatedUn
   if (owner === undefined || !SID_SHAPE.test(owner)) { say("sandbox uninstall: --owner <the person's SID> is needed"); return UNINSTALL_EXIT.STAYS; }
   if (!(await d.elevated())) { say("sandbox uninstall needs elevation"); return SANDBOX_EXIT.NOT_ELEVATED; }
   const p = sandboxPlaces(d.programFiles, d.programData, owner);
+  const foreign = recordsNotSetups(p, d.sddl !== undefined ? { sddl: d.sddl } : {});
+  if (foreign !== undefined) {
+    say(`sandbox uninstall: ${foreign.path} isn't owned by this computer's administrators, as MOSS's setup leaves it, so nothing in it is used and nothing was removed`);
+    return existsSync(p.copy) ? UNINSTALL_EXIT.STAYS : UNINSTALL_EXIT.GONE;
+  }
+  if (setupThere(p).length === 0) { say("sandbox uninstall: no sandbox is set up for this person here"); return UNINSTALL_EXIT.GONE; }
   const engine = P.join(p.copy, "moss-core.exe");
   const from = P.dirname(d.selfPath);
   const held = heldWait();
