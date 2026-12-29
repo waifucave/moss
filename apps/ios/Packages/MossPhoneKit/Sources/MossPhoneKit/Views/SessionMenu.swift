@@ -49,7 +49,7 @@ struct SessionMenu: View {
     private var rows: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let inside {
-                row(inside, mark: .chevronLeft) { self.inside = nil }
+                row(inside, trailing: .chevronDown) { self.inside = nil }
                     .fontWeight(.semibold).accessibilityHint(phoneText("Back")).accessibilityIdentifier("session-menu-back")
                 line
                 ForEach(inside.inner) { entry in row(entry) { choose(entry) } }
@@ -61,7 +61,7 @@ struct SessionMenu: View {
                             .padding(.horizontal, 24).frame(minHeight: 26).accessibilityAddTraits(.isHeader)
                     }
                     ForEach(group.entries) { entry in
-                        row(entry, opens: !entry.inner.isEmpty) {
+                        row(entry, trailing: entry.inner.isEmpty ? nil : .chevronRight) {
                             if entry.inner.isEmpty { choose(entry) } else { inside = entry }
                         }
                     }
@@ -79,13 +79,13 @@ struct SessionMenu: View {
 
     private var line: some View { Divider().padding(.horizontal, 24).padding(.vertical, 8) }
 
-    private func row(_ entry: Entry, mark: MossIcon? = nil, opens: Bool = false, press: @escaping () -> Void) -> some View {
+    private func row(_ entry: Entry, trailing: MossIcon? = nil, press: @escaping () -> Void) -> some View {
         Button(action: press) {
             HStack(spacing: 14) {
-                MossGlyph(mark ?? entry.icon, size: 20).accessibilityHidden(true)
+                MossGlyph(entry.icon, size: 20).accessibilityHidden(true)
                 Text(entry.title).font(.body).foregroundStyle(entry.removes ? Color.red : Color.primary)
                 Spacer(minLength: 0)
-                if opens { MossGlyph(.chevronRight, size: 16).foregroundStyle(Theme.subtle).accessibilityHidden(true) }
+                if let trailing { MossGlyph(trailing, size: 16).accessibilityHidden(true) }
             }
             .padding(.horizontal, 24).frame(maxWidth: .infinity, minHeight: 42, alignment: .leading).contentShape(.rect)
         }
