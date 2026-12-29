@@ -30,13 +30,15 @@ final class SmallestPhoneUITests: XCTestCase {
         if time > 0 { element.press(forDuration: time) } else { element.tap() }
     }
 
-    private struct Entry { let label: String, frame: CGRect; var card: CGRect? = nil }
+    private struct Entry { let label: String, frame: CGRect, room: CGRect?, overKeys: Bool }
     /// The entries of the menu that holds `one`: the system's is a list narrower than the screen, ours has a name.
     private func entries(with one: String) throws -> [Entry] {
         let kinds: [XCUIElement.ElementType] = [.button, .switch, .toggle, .menuItem]
         func held(_ box: XCUIElementSnapshot) -> [Entry] {
-            AuditRunner.descendants(box).filter { kinds.contains($0.elementType) && !$0.label.isEmpty && !$0.frame.isEmpty }
-                .map { Entry(label: $0.label, frame: $0.frame, card: box.identifier == "attachment-card" ? box.frame : nil) }.sorted { $0.frame.minY < $1.frame.minY }
+            // What our own rows scroll in, or the screen where they stand whole. The system's menu says nothing of its own.
+            let room = box.elementType == .collectionView ? nil : AuditRunner.descendants(box).first { $0.elementType == .scrollView }?.frame ?? screen
+            return AuditRunner.descendants(box).filter { kinds.contains($0.elementType) && !$0.label.isEmpty && !$0.frame.isEmpty }
+                .map { Entry(label: $0.label, frame: $0.frame, room: room, overKeys: box.identifier == "attachment-card") }.sorted { $0.frame.minY < $1.frame.minY }
         }
         let menus = AuditRunner.descendants(try app.snapshot()).filter {
             ["session-menu", "attachment-card"].contains($0.identifier) || ($0.elementType == .collectionView && $0.frame.width < screen.width - 1)
@@ -45,23 +47,25 @@ final class SmallestPhoneUITests: XCTestCase {
     }
     private func takesAPress(_ entry: Entry) -> Bool {
         guard entry.frame.minY >= screen.minY, entry.frame.maxY <= screen.maxY, entry.frame.minX >= screen.minX, entry.frame.maxX <= screen.maxX else { return false }
-        // The plus's card lies in a window over the keyboard, where the test tool calls nothing hittable: there it is the card's own room that counts.
-        if let card = entry.card { return entry.frame.minY >= card.minY - 1 && entry.frame.maxY <= card.maxY + 1 }
+        if let room = entry.room, entry.frame.minY < room.minY - 1 || entry.frame.maxY > room.maxY + 1 { return false }
+        // The plus's card lies in a window over the keyboard, where the test tool calls nothing hittable: there it is the room its rows have that counts.
+        if entry.overKeys { return true }
         return app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", entry.label)).allElementsBoundByIndex
             .contains { abs($0.frame.midY - entry.frame.midY) < 2 && abs($0.frame.midX - entry.frame.midX) < 2 && $0.isHittable }
     }
 
-    /// Pulls the menu a part of its way on (`up`: what is further down comes), from an entry a finger can lie on.
-    private func pull(_ now: [Entry], up: Bool) -> Bool {
+    /// Pulls the menu a part of its way on (`up`: what is further down comes), from the entry in the middle of those in sight: beside the menu it would close.
+    /// Says which: that one is there still.
+    private func pull(_ now: [Entry], up: Bool) -> String? {
         let near = now.filter(takesAPress)
-        guard let from = up ? near.last : near.first, let top = now.map(\.frame.minY).min(), let foot = now.map(\.frame.maxY).max() else { return false }
+        guard !near.isEmpty, case let from = near[near.count / 2], let top = now.map(\.frame.minY).min(), let foot = now.map(\.frame.maxY).max() else { return nil }
         let room = up ? from.frame.midY - max(top, screen.minY) - 24 : min(foot, screen.maxY) - from.frame.midY - 24
         // A shorter way would be a press.
         let way = max(60, min(160, room))
         let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: from.frame.midX, dy: from.frame.midY))
         start.press(forDuration: 0.01, thenDragTo: start.withOffset(CGVector(dx: 0, dy: up ? -way : way)), withVelocity: .default, thenHoldForDuration: 0.1)
         Thread.sleep(forTimeInterval: 0.4)
-        return true
+        return from.label
     }
 
     /// Goes through the open menu to both its ends (one that opens over its button begins at its lower end). `holds`: an entry in sight as it opens. `ends`:
@@ -85,8 +89,8 @@ final class SmallestPhoneUITests: XCTestCase {
                 // Twice no further: that is its end.
                 still = now.map(\.frame) == before ? still + 1 : 0
                 before = now.map(\.frame)
-                guard still < 2, pull(now, up: up) else { break }
-                known = now.last(where: { $0.frame.minY > screen.minY && $0.frame.maxY < screen.maxY })?.label ?? known
+                guard still < 2, let there = pull(now, up: up) else { break }
+                known = there
             }
         }
         print("IW MENU \(code ? "code" : "moss") \(name) on \(Int(screen.width))x\(Int(screen.height)): \(seen.joined(separator: " | "))")
@@ -109,9 +113,9 @@ final class SmallestPhoneUITests: XCTestCase {
                     Thread.sleep(forTimeInterval: 0.8)
                     return
                 }
-                guard now.map(\.frame) != before, pull(now, up: up) else { break }
+                guard now.map(\.frame) != before, let there = pull(now, up: up) else { break }
                 before = now.map(\.frame)
-                known = now.first(where: takesAPress)?.label ?? known
+                known = there
             }
         }
         XCTFail("\(name) can't be reached", line: line)

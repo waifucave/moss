@@ -675,7 +675,7 @@ struct ComposerView: View {
         CardRow(action: run) {
             HStack(spacing: 16) {
                 Circle().fill(.primary.opacity(0.10)).frame(width: 44, height: 44)
-                    .overlay(MossGlyph(symbol, size: 21).foregroundStyle(Color.primary))
+                    .overlay(MossGlyph(symbol, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).foregroundStyle(Color.primary))
                 Text(title).font(.body).fadesWhenLong().foregroundStyle(Color.primary)
                 Spacer(minLength: 8)
                 if selected { MossGlyph(.check, size: 18).foregroundStyle(Color.primary) }
