@@ -159,6 +159,7 @@
     "moss.bots.anotherReaction": "他のリアクション",
     "moss.bots.openInBrowser": "ブラウザで開く",
     "moss.bots.copyLink": "リンクをコピー",
+    "moss.bots.notCopied": "コピーできませんでした。クリップボードに拒否されました。",
     "moss.bots.copy": "コピー",
     "moss.bots.takeItAway": "取り消す",
     "moss.bots.replace": "置き換える",

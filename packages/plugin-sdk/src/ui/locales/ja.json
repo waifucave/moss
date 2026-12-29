@@ -2,6 +2,7 @@
   "locale": 1,
   "lang": "ja",
   "strings": {
+    "moss.kit.not_copied": "コピーできませんでした。クリップボードに拒否されました。",
     "moss.kit.move.moveTitle": "{title}を{to}に移動",
     "moss.kit.move.moveClose": "閉じる",
     "moss.kit.move.moveLooking": "セッションの状態を確認中",

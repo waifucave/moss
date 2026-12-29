@@ -171,5 +171,5 @@ export interface BranchMenuProps {
   read: () => Promise<{ name: string; remote?: boolean; elsewhere?: boolean }[]>;
   /** Switches to a branch, or makes it from here; a refusal's words are shown. */
   onSwitch: (branch: string, create: boolean) => Promise<unknown>;
-  onCopy: () => void;
+  onCopy: () => void | Promise<boolean>;
 }
