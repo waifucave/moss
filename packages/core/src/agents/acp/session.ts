@@ -356,7 +356,8 @@ export class AcpAgentSession implements AgentSession {
       },
       onClose: () => this.#gone.abort(),
     });
-    this.#proc.onData((chunk) => this.#peer.feed(chunk));
+    const clean = firstWords();
+    this.#proc.onData((chunk) => { const c = clean(chunk); if (c !== undefined) this.#peer.feed(c); });
     void this.#proc.exited.then(() => {
       this.#exited = true;
       // No live session to set the user's selection back through: the record stays for the next delegation.
@@ -1427,6 +1428,35 @@ export class AcpAgentSession implements AgentSession {
     }
     this.#events.emit(event);
   }
+}
+
+/** The most a program may print before its first message. */
+const BEFORE_FIRST_MAX = 1024 * 1024;
+
+/** An agent's output up to its first message, without what stands before that on its line: a banner or a terminal's title printed with no end
+ *  of line would take the message with it, and the start would wait for its answer to the end. Lines with no message in them are left out. */
+function firstWords(): (chunk: Uint8Array) => Uint8Array | undefined {
+  let held: Buffer | undefined = Buffer.alloc(0);
+  return (chunk) => {
+    if (held === undefined) return chunk;
+    held = Buffer.concat([held, chunk]);
+    let from = 0;
+    for (let end = held.indexOf(0x0a); end >= 0; from = end + 1, end = held.indexOf(0x0a, from)) {
+      for (let at = held.indexOf(0x7b, from), n = 0; at >= 0 && at < end && n < 64; at = held.indexOf(0x7b, at + 1), n++) {
+        try {
+          if (obj(JSON.parse(held.toString("utf8", at, end))) === undefined) continue;
+        } catch { continue; }
+        const rest = held.subarray(at);
+        held = undefined;
+        return rest;
+      }
+    }
+    held = held.subarray(from);
+    if (held.length <= BEFORE_FIRST_MAX) return undefined;
+    const all = held;
+    held = undefined;
+    return all;
+  };
 }
 
 /** Config options with every value in one list: ACP lets an agent put an option's values in groups (its models by who makes them). */
