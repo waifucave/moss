@@ -839,7 +839,7 @@ export class RoutineEngine {
       // (Paused, it hears of nothing that came before.)
       if (l.state !== "active") this.#dropCalls(l.routine.id);
       changedBots.add(l.bot);
-      if (l.state === "active") await this.#arm(l, opts.catchUp === true || before === undefined, false, before !== undefined && before.state !== "active" && this.#ofBot(l));
+      if (l.state === "active") await this.#arm(l, opts.catchUp === true || before === undefined, false, before !== undefined && before.state !== "active");
     }
     for (const [key, l] of [...this.#loaded]) {
       const id = key.includes("@") ? key.slice(0, key.indexOf("@")) : key;
@@ -967,7 +967,10 @@ export class RoutineEngine {
           // A deliberate pause is silent. Advance only through elapsed slots so a
           // restart cannot mistake them for downtime or move the next interval.
           const through = t.parsed.kind === "interval" ? now - (now - last) % t.parsed.ms : now;
-          if (through > last) this.#setFire(key, last = through);
+          if (through > last) {
+            last = through;
+            this.#setFire(key, last);
+          }
         } else if (catchUp) {
           const fires = firesBetween(t.parsed, last, now, tz, own ? MOST_COUNTED : 1), first = fires[0];
           // A fire under the grace late still runs as if on time (a coding routine's only after a sleep); the rule is for the ones made late.

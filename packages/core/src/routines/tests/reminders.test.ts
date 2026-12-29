@@ -115,6 +115,26 @@ test("a slot that passed during a deliberate pause is skipped silently even with
   engine.stop();
 });
 
+test("a resumed coding routine never catches up a deliberate pause at wake or restart", async () => {
+  for (const how of ["wake", "restart"]) {
+    const { engine, boot, clock, ran, write, pass } = setup();
+    write("every 1h", ID, "agent: moss-code\nfolder: home/Studio/shop\n");
+    await engine.start();
+    await engine.edit(ID, BOT, { paused: true });
+    clock.stall(3 * HOUR + 15 * MIN);
+    await engine.edit(ID, BOT, { paused: false });
+    const after = how === "restart" ? boot() : engine;
+    if (after === engine) await engine.wake();
+    else { engine.stop(); await after.start(); }
+    await pass(0);
+    expect([how, ran, after.runs(ID).runs]).toEqual([how, [], []]);
+    expect(after.get(ID)?.nextRunAt).toBe(START + 4 * HOUR);
+    await pass(45 * MIN);
+    expect(ran).toHaveLength(1);
+    after.stop();
+  }
+});
+
 test("a bot switched off and back on keeps its hourly schedule without reporting the gap", async () => {
   const { engine, bots, clock, told, ran, write, pass } = setup();
   write("every 1h");
