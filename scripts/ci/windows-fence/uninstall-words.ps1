@@ -41,7 +41,7 @@ $engine = Join-Path $env:USERPROFILE ".moss\bin\daemon\moss-core.exe"
 $log = Join-Path $env:USERPROFILE ".moss\logs\installer-hooks.log"
 $shown = 0
 foreach ($lang in @(@("en", "1033"), @("ja", "1041"))) {
-  foreach ($case in @(@("command", "1", $true), @("reinstall", "1", $false), @("files", "5", $true), @("files-no-home", "5", $false), @("done", "0", $true))) {
+  foreach ($case in @(@("command", "1", $true), @("reinstall", "1", $false), @("files", "5", $true), @("files-no-home", "5", $false), @("owner", "6", $true), @("owner-no-home", "6", $false), @("done", "0", $true))) {
     if ($case[2]) { New-Item -ItemType Directory -Force -Path (Split-Path $engine), (Split-Path $log) | Out-Null; Set-Content -LiteralPath $engine, $log -Value "x" } else { Remove-Item -LiteralPath $engine, $log -Force -ErrorAction SilentlyContinue }
     $env:WORDS_LANG = $lang[1]; $env:WORDS_EXIT = $case[1]
     $p = Start-Process -FilePath (Join-Path $work "words.exe") -PassThru
