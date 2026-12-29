@@ -20,7 +20,10 @@ final class LibraryModel {
     private var next: String?
     /// The list goes on further back.
     var hasMore: Bool { next != nil }
-    @ObservationIgnored private var paging = false
+    /// The list whose next page is on its way: another list's doesn't wait for it.
+    @ObservationIgnored private var paging: LibraryAsk?
+    /// The next page was asked for and didn't come. Nothing on the page asks for it again, so the next reading of the list does.
+    @ObservationIgnored private var missed = false
     init(client: any EngineClient, session: String? = nil) {
         self.client = client; kept = KeptFiles(client: client)
         ask.session = session
@@ -62,7 +65,9 @@ final class LibraryModel {
             guard asked == ask, !Task.isCancelled else { return false }
             met(page.items)
             let first = page.items.filter { !gone.contains($0.id) }
-            if of != asked || items.count <= Self.page {
+            if of != asked { missed = false }
+            // (Where the first page is all there is, what stood under it was deleted elsewhere.)
+            if of != asked || items.count <= Self.page || page.next == nil && !page.asking {
                 if items != first { items = first }
                 if next != page.next { next = page.next }
             } else {
@@ -78,6 +83,7 @@ final class LibraryModel {
             if let said = try? await client.librarySpace(), said != space { space = said }
             let unknown = items.compactMap(\.kept.first).filter { kept.states[$0] == nil }
             if !unknown.isEmpty { await kept.ask(unknown) }
+            if missed { await more() }
             return page.asking
         } catch {
             guard asked == ask, !Task.isCancelled else { return false }
@@ -95,11 +101,13 @@ final class LibraryModel {
     /// The last one shown came into view.
     func more(after item: LibraryItem) async { if item.id == items.last?.id { await more() } }
     func more() async {
-        guard let from = next, !paging, of == ask else { return }
-        paging = true
-        defer { paging = false }
         let asked = ask
-        guard let page = try? await client.library(asked, cursor: from), asked == ask, next == from, of == asked, !Task.isCancelled else { return }
+        guard let from = next, paging != asked, of == asked else { return }
+        paging = asked; missed = false
+        defer { if paging == asked { paging = nil } }
+        let page = try? await client.library(asked, cursor: from)
+        guard asked == ask, of == asked else { return }
+        guard let page, next == from, !Task.isCancelled else { missed = true; return }
         met(page.items)
         let have = gone.union(items.map(\.id)), new = page.items.filter { !have.contains($0.id) }
         items += new; next = page.next
