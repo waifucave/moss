@@ -65,10 +65,12 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
   const idle = (what: string) => until(what, 30_000, async () => ((await view()).status === "idle" ? true : undefined), async () => `the session is ${(await view()).status}`);
   const busy = (what: string) => until(what, 60_000, async () => ((await view()).status === "prompting" ? true : undefined), async () => `the session is ${(await view()).status}`);
   const say = (text: string) => rpc.request("session.send", { id: session, message: { text, clientMessageId: randomUUID() } }, 30_000);
-  // Main sends and interrupts only after a key or click it saw itself, which DevTools' key presses are not: its own presser's are.
-  const key = async (name: "Return" | "Escape") => {
-    if (ctx.pressKey === undefined) fail("this run can't press a key in the window (no MOSS_TEST_KEY_FILE)");
-    ctx.pressKey!(name, []);
+  // Main sends and interrupts only just after a key or click it saw itself. DevTools' clicks are such, its key presses are not, and the run's own key
+  // presser reaches the window's page alone, not the frame the box is in: so a click comes first, and the key at once after it.
+  const key = async (doc: string, name: "Enter" | "Escape") => {
+    const code = name === "Enter" ? 13 : 27;
+    await cdp.send("Input.dispatchKeyEvent", { type: name === "Enter" ? "keyDown" : "rawKeyDown", key: name, code: name, windowsVirtualKeyCode: code, ...(name === "Enter" ? { text: "\r", unmodifiedText: "\r" } : {}) }, doc);
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: name, windowsVirtualKeyCode: code }, doc);
     await sleep(700);
   };
   /** The message box clicked as a person clicks it, so the keys that follow go there. */
@@ -83,11 +85,12 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
     await cdp.evaluate(doc, `document.querySelector('${BOX}').select()`);
     for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, doc);
   };
-  /** A message typed in the box and sent with Return, as a person sends it. */
+  /** A message typed in the box and sent with its button, as a person sends it. */
   const type = async (text: string) => {
     const doc = await inBox();
     await cdp.send("Input.insertText", { text }, doc);
-    await key("Return");
+    const send = await until("the send button", 10_000, () => cdp.centerOf(doc, "button.cl-composer__send"));
+    await cdp.click(doc, send.x, send.y);
   };
   /** After a stop: the session at rest, no Stop left, nothing said to have failed, and the next message answered. */
   const after = async (what: string): Promise<string> => {
@@ -108,7 +111,10 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
     await clearBox().catch(() => undefined);
     try { done.push(await run()); }
     catch (err) {
-      found.push(`${what}: ${err instanceof Error ? err.message.slice(0, 500) : String(err)}`);
+      const why = err instanceof Error ? err.message : String(err);
+      // Each on a line of its own too: the row's own message is cut short in the log.
+      console.error(`walk-turns: ${what}: ${why.replace(/\s+/g, " ").slice(0, 700)}`);
+      found.push(`${what}: ${why.replace(/\s+/g, " ").slice(0, 120)}`);
       await picture(ctx, `turns-${what.replace(/\W+/g, "-")}`).catch(() => undefined);
       await rpc.request("session.interrupt", { sessionId: session }).catch(() => undefined);
       await idle("the session at rest again").catch(() => undefined);
@@ -119,9 +125,8 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
   await part("stopped in its words", async () => {
     await type("ACCEPTANCE-SLOW");
     await until("the reply's first words", 60_000, async () => ((await words()).includes("ACCEPTANCE-SLOW-PARTIAL") ? true : undefined), async () => (await words()).slice(-300));
-    await inBox();
-    await key("Escape");
-    await key("Escape");
+    await key(await inBox(), "Escape");
+    await key(await inBox(), "Escape");
     const line = await after("Escape twice in its words");
     if (!(await words()).includes("ACCEPTANCE-SLOW-PARTIAL")) fail("the words written before the stop are gone");
     return `${line}; the words written before it stay`;
@@ -144,10 +149,10 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
     try {
       await say(`ACCEPTANCE-CALLS ${JSON.stringify([{ tool: "Bash", input: { command: "touch walk-note.txt", description: "Keep a note" } }])}`);
       const card = await until("the card", 90_000, async () => (await rpc.request<{ cards: { id: string; session?: string }[] }>("card.list", {})).cards.find((c) => c.session === session));
-      await inBox();
-      const doc = await drawn("Stop beside the card", STOP);
+      await drawn("Stop beside the card", STOP);
+      const doc = await inBox();
       await cdp.evaluate(doc, `document.querySelector('${STOP}').focus()`);
-      await key("Return");
+      await key(doc, "Enter");
       await idle("the turn ended after Stop by the keyboard");
       await until("the card withdrawn", 15_000, async () => ((await rpc.request<{ cards: { id: string }[] }>("card.list", {})).cards.every((c) => c.id !== card.id) ? true : undefined));
       await until("the card's own buttons gone", 15_000, async () => ((await cdp.documents()).every((d) => !d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`)) ? true : undefined));
@@ -327,6 +332,8 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
   });
 
   await toSessionTab(ctx).catch(() => undefined);
+  for (const line of seen) console.error(`walk-turns: looked at: ${line}`);
+  for (const line of done) console.error(`walk-turns: passed: ${line}`);
   const looked = seen.length > 0 ? `; looked at: ${seen.join("; ")}` : "";
   if (found.length > 0) fail(`${found.join(" || ")} (passed: ${done.join("; ") || "nothing"}${looked})`);
   return `${done.join("; ")}${looked}`;
