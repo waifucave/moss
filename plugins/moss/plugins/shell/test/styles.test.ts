@@ -479,6 +479,18 @@ describe("the panel filling the area", () => {
       expect(Number(decl(tabsCss, part, "z-index"))).toBeGreaterThan(Number(decl(tabsCss, `${BEHIND} .cl-tab__close`, "z-index")));
     }
   });
+  test("a tab without a cross keeps its name as far from its end as its picture is from its start", () => {
+    expect(decl(rules, ".cl-tab__main", "padding")).toBe("0 0 0 var(--moss-control-tab-padding)");
+    expect(decl(rules, ".cl-tab__main:last-child", "padding-right")).toBe("var(--moss-control-tab-padding)");
+  });
+  test("a tab scrolled out at the row's start is covered over the row's side padding and no further, and takes no room for it", () => {
+    const edge = (name: string) => decl(tabsCss, ".cl-panel-tabs::before", name);
+    expect([edge("position"), edge("left"), edge("width"), edge("height")]).toEqual(["sticky", "0", "var(--moss-space-s)", "var(--moss-control-tab-height)"]);
+    expect(decl(tabsCss, ".cl-panel-tabs", "padding")).toBe("0 var(--moss-space-s) 2px");
+    expect(edge("margin")).toBe(`0 -${decl(tabsCss, ".cl-panel-tabs", "gap")} 0 calc(-1 * var(--moss-space-s))`);
+    expect(Number(edge("z-index"))).toBeGreaterThan(Number(decl(tabsCss, `${BEHIND} .cl-tab__close`, "z-index")));
+    expect(edge("pointer-events")).toBe("none");
+  });
   test("a panel tab is as wide as its name from 120 px: the one in front whole up to a hovered tab's width, another 134 at most; the session strip's are unchanged", () => {
     expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "flex")).toBe("0 1 auto");
     expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "max-width")).toBeUndefined();

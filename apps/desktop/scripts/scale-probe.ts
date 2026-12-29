@@ -57,7 +57,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
   file("src/hours.ts", "export const hours = { monday: [10, 18], wednesday: [10, 20], saturday: [9, 14] };\n");
   const turns: Turn[] = [
     { phrase: "Put the books on their shelves", title: "Opening hours worked out for both floors", rounds: [{ text: ANSWER, pace: 0 }] },
-    { phrase: "please put a reading list in my home folder", title: "A reading list for the train", rounds: [{ text: "I'll begin it as an empty file.", calls: [{ tool: "Bash", input: { command: "touch ~/books-for-the-train.txt", description: "Make the reading list" } }], pace: 0 }, { text: "It is there.", pace: 0 }] },
+    { phrase: "please throw the old reading lists away", title: "The old reading lists", rounds: [{ text: "They are in one folder, which can go as a whole.", calls: [{ tool: "Bash", input: { command: "rm -rf ~/old-reading-lists", description: "Delete the old reading lists" } }], pace: 0 }, { text: "They are gone.", pace: 0 }] },
   ];
   const port = Number(new URL(ctx.fake.url).port);
   ctx.fake.close();
@@ -146,7 +146,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
 
     const resize = async (w: number, h: number) => {
       at = { w, h };
-      if (WINDOWS) ps("screen-scale.ps1", "-Largest", "MOSS Code"); else say(`the window's place: ${await placeWindow({ x: 0, y: 33, w, h })}`);
+      if (WINDOWS) ps("screen-scale.ps1", "-Largest", "MOSS Code"); else say(`the window's place: ${await placeWindow({ x: 0, y: 33, w, h }, { largest: true })}`);
       await sleep(1_500);
       say(`the window: ${J(await page("({ w: innerWidth, h: innerHeight, s: devicePixelRatio, sw: screen.width, sh: screen.height, buttons: navigator.windowControlsOverlay?.getTitlebarAreaRect?.().toJSON?.() })"))}`);
     };
@@ -156,9 +156,15 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
     const front = async (name: string) => { await press(name, "[data-panel-tab] [role=tab]", name); await away(); };
     /** Changes, Files and a web page, each in a tab. */
     const threeTabs = async () => {
-      await press("the panel", panel);
+      // (A session's own window opens with the panel it had.)
+      if (await doc("[data-panel-tab-row]") === undefined) await press("the panel", panel);
       await sleep(1_000);
-      for (let i = 0; i < 8 && await doc("[data-panel-tab]"); i++) { await press("a tab's cross", "[data-panel-tab][data-active] .cl-tab__close"); await sleep(400); }
+      for (let i = 0; i < 12 && await doc("[data-panel-tab]"); i++) {
+        if (await doc("[data-panel-tab][data-active]") === undefined) await press("a tab", "[data-panel-tab] [role=tab]");
+        await press("a tab's cross", "[data-panel-tab][data-active] .cl-tab__close");
+        await sleep(400);
+      }
+      if (await doc("[data-panel-tab-row]") === undefined) await press("the panel again", panel);
       for (const [i, kind] of ["diff", "files", "browser"].entries()) {
         if (i > 0 && await doc(`[data-panel-option="${kind}"]`) === undefined) await press("a new tab", ".cl-panel-tabs__new[aria-label='New tab']");
         await press(kind, `[data-panel-option="${kind}"]`);
@@ -168,7 +174,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
       const box = (await doc(".cl-browser__address"))!.session;
       await cdp.send("Input.insertText", { text: `http://127.0.0.1:${site.port}/` }, box);
       for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, box);
-      await until("the page's tab", 30_000, () => doc("[data-panel-tab]", "Opening hours"));
+      await until("the page's tab", 30_000, () => doc("[data-panel-tab] [role=tab]", "Opening hours"));
       await sleep(1_500);
     };
     const settings = async () => {
@@ -217,10 +223,9 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
       await open();
     }
     await setSize("default");
-    if (WINDOWS) await step("a card", async () => {
+    await step("a card", async () => {
       const id = await start("");
-      await rpc.request("session.setLevel", { id, level: "ask" });
-      await rpc.request("session.send", { id, message: { text: "please put a reading list in my home folder", clientMessageId: crypto.randomUUID() } }, 30_000);
+      await rpc.request("session.send", { id, message: { text: "please throw the old reading lists away", clientMessageId: crypto.randomUUID() } }, 30_000);
       await toCodingSession(cdp, id, press);
       await until("the card", 60_000, async () => ((await cdp.documents()).some((d) => d.url.startsWith("moss-sealed://card/")) ? true : undefined));
       await sleep(2_500);

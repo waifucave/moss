@@ -29,6 +29,21 @@
   --cl-before-cross: linear-gradient(to right, var(--moss-color-text) calc(100% - 18px - var(--cl-fade) / 2), transparent calc(100% - 18px));
 }
 
+/* A tab scrolled out at the start goes under the row's own edge: a last sliver of its picture doesn't stand there, and one that is cut fades. A tab that
+   begins the row stands right after it. */
+.cl-panel-tabs::before {
+  content: "";
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  flex: none;
+  width: var(--moss-space-s);
+  height: var(--moss-control-tab-height);
+  margin: 0 -2px 0 calc(-1 * var(--moss-space-s));
+  background: linear-gradient(to right, var(--moss-color-surface) 50%, transparent);
+  pointer-events: none;
+}
+
 /* This window's bar has its content in the middle of the 44 over its line (styles.css, .cl-window__bar): so has the panel's row. */
 .cl-window .cl-panel-tabs {
   padding-bottom: 0;
