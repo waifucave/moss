@@ -523,7 +523,12 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
         if (typeof p.value !== typeof before.value || (before.choices && !before.choices.some(x => x.value === p.value))) return { text: "No change made. Choose one of its values.", isError: true };
         if (wisher(d) !== undefined && !await confirmChange(d, "Change this setting?", { Environment: c.computer, Setting: before.title, ...fromTo(before, p.value) }, signal)) return NOT_ALLOWED;
         if (!d.granted() || signal?.aborted) return NOT_GRANTED;
-        const after = (await inWindow(c, { id: p.id, value: p.value as string | boolean })).find(x => x.id === p.id);
+        let after: WindowSetting | undefined;
+        try { after = (await inWindow(c, { id: p.id, value: p.value as string | boolean })).find(x => x.id === p.id); }
+        catch (err) {
+          if (!mayHaveRun(err)) throw err;
+          return { text: "It may have been done: MOSS's window didn't answer, so the setting may or may not be changed.", isError: true };
+        }
         if (after?.value !== p.value) return unchanged("MOSS's window didn't take the value.");
         d.changed?.("neighbours");
         return ok(after.title + " is now " + JSON.stringify(after.value) + ". Undo by setting " + p.id + " to " + JSON.stringify(before.value) + ".");

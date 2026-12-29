@@ -121,7 +121,7 @@ describeWithEmbeddedRuntime("what a bot is told back", () => {
   test("a window setting nobody answered for isn't said to be refused: it may be set", async () => {
     app.window.silent = true;
     try {
-      expect(await say("SettingsSet", { id: "window.menuBar", value: !app.menu.on })).toBe("ERR It may have been done: MOSS didn't answer app.windowSettings within 10 s");
+      expect(await say("SettingsSet", { id: "window.menuBar", value: !app.menu.on })).toBe("ERR It may have been done: MOSS's window didn't answer, so the setting may or may not be changed.");
     } finally { app.window.silent = false; }
   }, 120_000);
   test("a refusal says why, and what the action takes", async () => {
