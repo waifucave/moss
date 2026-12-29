@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fitPictures, PICTURE_MAX_BYTES, PickedAttachments, smallerCopy, STORE_FILES_MAX, STORE_IMAGES_MAX } from "../src/main/attachments";
 import { jpegTurn } from "@waifucave/moss-protocol/raster-picture";
 import { PASTE_MAX_BYTES, readDrop } from "../src/main/dropped";
-import { STAGE_IMAGE_MAX_BYTES } from "@waifucave/moss-protocol";
+import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES } from "@waifucave/moss-protocol";
 
 const dir = mkdtempSync(join(tmpdir(), "moss-attach-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -151,6 +151,8 @@ describe("the store of picked attachments", () => {
     const sent = fitPictures(pasted, 10, small);
     expect(sent?.files).toEqual([]);
     expect(sent?.images.map((i) => i.mediaType).sort()).toEqual(["image/jpeg", "image/png"]);
+    // The words travel in the same request: beside many of them, one more is made smaller.
+    expect(fitPictures(sent!.images, 10, small, "x".repeat(STAGE_IMAGE_B64_MAX_LENGTH - 1024))?.images.map((i) => i.mediaType)).toEqual(["image/jpeg", "image/jpeg"]);
     // Nothing left to try: said, not sent.
     expect(fitPictures(pasted, 10, () => undefined)).toBeUndefined();
   });

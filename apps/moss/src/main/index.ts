@@ -1203,7 +1203,7 @@ function wireBridge(): void {
       const picture = attachments.images.get(along.id), paper = attachments.files.get(along.id);
       if (picture !== undefined) images.push(picture); else if (paper !== undefined) files.push(paper);
     }
-    const fitted = fitPictures(images, BOT_FILES_MAX - files.length, smallerPicture);
+    const fitted = fitPictures(images, BOT_FILES_MAX - files.length, smallerPicture, text);
     if (fitted === undefined) {
       if (alongside !== undefined) attachments.release([alongside]);
       return { ok: false, why: windowText("moss.bots.engine.imagesTooLarge") };

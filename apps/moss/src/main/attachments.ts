@@ -133,12 +133,12 @@ export class PickedAttachments {
   }
 }
 
-/** One message's pictures made to fit the one request they travel in. While together they don't, the largest goes another way: one
+/** One message's pictures made to fit the one request they travel in, beside its words. While together they don't, the largest goes another way: one
  *  with a file of its own as that file (the bot opens it, whole), a pasted one smaller. `room`: how many more files the message
  *  takes. Undefined when they can't be made to fit. */
-export function fitPictures(images: readonly PickedImage[], room: number, shrink: Shrink): { images: PickedImage[]; files: PickedFile[] } | undefined {
+export function fitPictures(images: readonly PickedImage[], room: number, shrink: Shrink, words = ""): { images: PickedImage[]; files: PickedFile[] } | undefined {
   const kept = [...images], files: PickedFile[] = [], made = new Set<PickedImage>();
-  while (kept.reduce((n, i) => n + i.data.length, 0) > STAGE_IMAGE_B64_MAX_LENGTH) {
+  while (kept.length > 0 && kept.reduce((n, i) => n + i.data.length, Buffer.byteLength(words)) > STAGE_IMAGE_B64_MAX_LENGTH) {
     let at = -1;
     kept.forEach((image, i) => {
       const can = image.path !== undefined ? files.length < room : !made.has(image);
