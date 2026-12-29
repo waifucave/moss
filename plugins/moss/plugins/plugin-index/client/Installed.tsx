@@ -1,4 +1,3 @@
-import { windowText } from "./window-text";
 import { chip } from "./chip";
 // The Plugins page's front: what needs the person first, then their plugins, a few of them and the rest behind "Show all", narrowed by the
 // search and by what a plugin brings. And one plugin opened: what it is, where it came from, what its OK lets it do, the tools it gives, its
