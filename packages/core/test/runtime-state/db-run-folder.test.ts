@@ -106,6 +106,41 @@ describe("runtime-state schema v7 (WS-21)", () => {
     rs.close();
   });
 
+  test("an update of several steps whose second one fails leaves the store exactly as it was, for the MOSS from before it", () => {
+    const h = home();
+    const first = openRuntimeStateDb(h);
+    insertSession(first.db, "s_a", "official-spool", "/h/spool");
+    insertGeneration(first.db, "s_a", 1);
+    first.close();
+    rewindToV6(h);
+    // A v5 store (v6 makes `runtime_sink_calls`) whose sessions table isn't the one v7 rebuilds: v6 goes through, v7 can't.
+    const old = new Database(dbPath(h));
+    old.run("PRAGMA foreign_keys = OFF");
+    old.run("DROP TABLE runtime_sink_calls");
+    old.run("ALTER TABLE memory_key_manifest DROP COLUMN undo_target");
+    const sql = old.query<{ sql: string }, []>("SELECT sql FROM sqlite_master WHERE type='table' AND name='runtime_sessions'").get()!.sql;
+    old.run(sql.replace("IN ('official-spool','sdk-resume-staging')", "IN ('official-spool')").replace(/^CREATE TABLE "?runtime_sessions"?/, "CREATE TABLE runtime_sessions_old"));
+    old.run("INSERT INTO runtime_sessions_old SELECT * FROM runtime_sessions");
+    old.run("DROP TABLE runtime_sessions");
+    old.run("ALTER TABLE runtime_sessions_old RENAME TO runtime_sessions");
+    old.run("PRAGMA user_version = 5");
+    old.close();
+    const whole = () => {
+      const db = new Database(dbPath(h), { readonly: true });
+      try {
+        const tables = db.query<{ name: string; sql: string | null }, []>("SELECT name, sql FROM sqlite_master ORDER BY name").all();
+        return { version: db.query("PRAGMA user_version").get(), tables, rows: tables.filter((t) => t.sql?.startsWith("CREATE TABLE")).map((t) => [t.name, db.query(`SELECT * FROM "${t.name}"`).all()]) };
+      } finally { db.close(); }
+    };
+    const before = whole();
+    expect(before.version).toEqual({ user_version: 5 });
+    expect(() => openRuntimeStateDb(h)).toThrow("is not the shape v7 expects");
+    expect(whole()).toEqual(before);
+    // And again at the next start.
+    expect(() => openRuntimeStateDb(h)).toThrow();
+    expect(whole()).toEqual(before);
+  });
+
   test("the connection's foreign keys are back ON after the migration", () => {
     const h = home();
     openRuntimeStateDb(h).close();
