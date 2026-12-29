@@ -871,11 +871,15 @@ describe("Settings from the conversation", () => {
     expect((await set("model.reviewer.effort", "high")).isError).toBe(true);
     expect(cards).toHaveLength(2);
     approve();
-    expect((await set("model.reviewer", "anthropic/claude-x")).isError).toBe(false);
+    const pinned = await set("model.reviewer", "anthropic/claude-x");
+    expect(pinned.isError).toBe(false);
+    expect(pinned.text).toContain('Undo by setting model.reviewer to "auto"');
+    expect((await set("model.reviewer", "auto")).isError).toBe(false);
+    expect(cards).toHaveLength(4);
     for (const value of ["", null, " "]) {
       await expect(w.list.set(app, { computer: "Studio", id: "model.reviewer", value })).rejects.toThrow();
     }
-    expect(writes).toEqual([["titles.model", "anthropic/claude-x"], ["pins.dream", undefined, "low"], ["reviewer.model", "anthropic/claude-x"]]);
+    expect(writes).toEqual([["titles.model", "anthropic/claude-x"], ["pins.dream", undefined, "low"], ["reviewer.model", "anthropic/claude-x"], ["reviewer.model", null]]);
   });
   test("only the default record or a grant offers settings", () => {
     expect(managesSettings({ madeBy: { kind: "default" } })).toBe(true);

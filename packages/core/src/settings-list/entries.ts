@@ -423,10 +423,9 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   });
 
   for (const { id, role, title, effortTitle, model, explicit, effort, efforts } of state.jobs ?? []) {
-    const safety = role === "reviewer.model";
     const common = { section: "models", apps: BOTH, kind: "choice", belongs: "person", rule: "open" } as const;
-    put({ ...common, id, title, choicesFrom: id, value: explicit || safety ? model : "auto" }, async value => {
-      if (typeof value !== "string" || !value.trim() || (safety && value === "auto")) throw new ContractError("invalid", "Choose a model.");
+    put({ ...common, id, title, choicesFrom: id, value: explicit ? model : "auto" }, async value => {
+      if (typeof value !== "string" || !value.trim()) throw new ContractError("invalid", "Choose a model.");
       s.jobs!.set(role, value === "auto" ? null : value);
     });
     const choices = [{ value: "default", title: "Default effort" }, ...(efforts ?? []).map(value => ({ value, title: value }))];
