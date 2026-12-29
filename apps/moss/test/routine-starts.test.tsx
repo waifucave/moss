@@ -71,6 +71,27 @@ async function fresh(o: Options, panel = false) {
 }
 const here = (...unconnected: Parameters<typeof sampleStarts>) => ({ routineStarts: { computer: "Studio", starts: sampleStarts(...unconnected) } });
 
+test("how many can be rubbed out and typed again, and nothing is saved while the field is empty", async () => {
+  const { calls } = await fresh(here());
+  await change("[data-routine-often]", "every");
+  const count = () => q("[data-routine-count]")!;
+  await change("[data-routine-count]", "");
+  expect([count().value, save().disabled]).toEqual(["", true]);
+  await change("[data-routine-count]", "5");
+  expect([count().value, save().disabled]).toEqual(["5", false]);
+  await press("[data-routine-save]");
+  await until(() => calls("routine.create").length === 1);
+  expect(calls("routine.create")[0]!.schedule).toBe("every 5h");
+});
+
+test("a half written routine is still there when the list can't be read again", async () => {
+  await fresh(here());
+  window.moss!.routines = async () => ({ waiting: true });
+  await act(async () => { window.dispatchEvent(new Event("focus")); await new Promise((r) => setTimeout(r, 20)); });
+  expect(q("[data-routine-form]")).not.toBeNull();
+  expect([q("[data-routine-name]")!.value, q<HTMLTextAreaElement>("[data-routine-instructions]")!.value]).toEqual(["Morning", "Tell me."]);
+});
+
 /** Each kind with what is written in its form, and what goes to the engine. */
 const MADE: [type: string, fields: Record<string, string>][] = [
   ["slack", { in: "#general", words: "invoice" }], ["page", { url: "https://example.com/tickets", part: "Tickets" }], ["gmail", { from: "anna@example.com" }],
