@@ -624,7 +624,7 @@ struct SettingEntryRow: View {
     /// The local model's download says where it stands in a sentence: under its label, whole.
     private var saysItsState: Bool { entry.id == "model.localFiles" }
     /// An address, and what stands over it: beside their labels a phone would cut both.
-    private var ownLine: Bool { entry.id == "browser.proxy" || entry.id == "browser.proxyAddress" }
+    private var ownLine: Bool { entry.id == "coding.startLevel" || entry.id == "browser.proxy" || entry.id == "browser.proxyAddress" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -684,7 +684,7 @@ struct SettingEntryRow: View {
                                     }
                                 }
                             )
-                        } else if saysItsState {
+                        } else if saysItsState || entry.id == "coding.startLevel" {
                             Text(current)
                                 .foregroundStyle(Theme.subtle)
                                 .fixedSize(horizontal: false, vertical: true)
