@@ -1,11 +1,11 @@
 // The host half's working core, over the plugin API: applies operations (the person's, from the panel, and a bot's, from
 // the tools) one after another per scope, saves each result, announces it to the open panels, keeps what the panel
 // reports about the model files it loaded, and puts the requests only an open panel can answer (a snapshot, an export).
-import { EVENT_CHANGED, EVENT_EXPORT, type ApplyResult, type ChangedMessage, type Scope } from "../shared/contract";
+import { EVENT_CHANGED, EVENT_EXPORT, type ApplyResult, type ChangedMessage, type GetResult, type SceneCopy, type Scope } from "../shared/contract";
 import type { SceneDoc } from "../shared/doc";
 import { applyOp } from "../shared/ops";
 import { askFirst, EXPORT_MS, Requests, SNAPSHOT_MS, takeSnapshot, type Picture } from "./requests";
-import { SceneStore, storeKey } from "./store";
+import { sceneOf, SceneStore, storeKey } from "./store";
 import { Uploads, type UploadAnswer } from "./uploads";
 import type { ModelInfo, SceneApi } from "./types";
 
@@ -23,9 +23,12 @@ export class Scenes {
   readonly #info = new Map<string, ModelInfo>();
   readonly uploads: Uploads;
 
-  constructor(api: SceneApi, store: SceneStore = new SceneStore(api), uploadOptions: { max?: number; idleMs?: number } = {}) {
+  /** The scopes asked for so far, by their scene's key: whose panel to tell when another environment's store arrives. */
+  readonly #scopes = new Map<string, Scope>();
+
+  constructor(api: SceneApi, now?: () => number, uploadOptions: { max?: number; idleMs?: number } = {}) {
     this.#api = api;
-    this.store = store;
+    this.store = new SceneStore(api, { ...(now === undefined ? {} : { now }), taken: (key) => void this.#taken(key).catch(() => undefined) });
     this.uploads = new Uploads(() => {
       const files = "files" in api ? (api as { files?: { write(p: string, d: Uint8Array): Promise<void> } }).files : undefined;
       return files === undefined ? undefined : (p, d) => files.write(p, d);
@@ -38,30 +41,54 @@ export class Scenes {
   }
 
   read(scope: Scope): Promise<SceneDoc> {
+    this.#scopes.set(storeKey(scope), scope);
     return this.store.read(scope);
+  }
+
+  /** What a panel shows of a scope: its scene, the copies kept of it, and where a scene is that hasn't come here. */
+  async get(scope: Scope): Promise<GetResult> {
+    const doc = await this.read(scope), copies = await this.store.copies(scope), elsewhere = await this.store.elsewhere(scope);
+    return { doc, ...(copies.length === 0 ? {} : { copies }), ...(elsewhere === undefined ? {} : { elsewhere }) };
+  }
+
+  async #taken(key: string): Promise<void> {
+    const scope = this.#scopes.get(sceneOf(key));
+    if (scope !== undefined) await this.announce(scope, await this.store.read(scope), await this.store.copies(scope));
+  }
+
+  /** Shows a kept copy as the scene; what was shown is kept in its place. */
+  swap(scope: Scope, copy: string): Promise<ApplyResult> {
+    return this.store.locked(scope, async () => {
+      const r = await this.store.swap(scope, copy);
+      if (!r.ok) return { ok: false as const, error: r.error };
+      const doc = await this.read(scope);
+      await this.announce(scope, doc, await this.store.copies(scope));
+      return { ok: true as const, doc };
+    });
   }
 
   /** Applies one operation to a scope's scene: saved, then announced; a refusal changes and announces nothing. */
   apply(scope: Scope, op: unknown): Promise<ApplyResult> {
-    return this.store.locked(scope, async () => {
+    const once = async (again: number): Promise<ApplyResult> => {
       let doc: SceneDoc;
       try {
-        doc = await this.store.read(scope);
+        doc = await this.read(scope);
       } catch (e) {
         return { ok: false as const, error: e instanceof Error ? e.message : String(e) };
       }
       const result = applyOp(doc, op);
       if ("error" in result) return { ok: false as const, error: result.error };
       const saved = await this.store.save(scope, result.doc);
-      if (!saved.ok) return { ok: false as const, error: saved.error };
+      if (!saved.ok) return saved.moved === true && again > 0 ? once(again - 1) : { ok: false as const, error: saved.error };
       await this.announce(scope, result.doc);
       return { ok: true as const, doc: result.doc, ...(result.id === undefined ? {} : { id: result.id }), ...(result.note === undefined ? {} : { note: result.note }) };
-    });
+    };
+    return this.store.locked(scope, () => once(5));
   }
 
   /** Tells the open panels the scene changed (they redraw). A failed send never undoes a saved scene. */
-  async announce(scope: Scope, doc: SceneDoc): Promise<void> {
-    const message: ChangedMessage = { scope, doc };
+  async announce(scope: Scope, doc: SceneDoc, copies?: readonly SceneCopy[]): Promise<void> {
+    const message: ChangedMessage = { scope, doc, ...(copies === undefined ? {} : { copies }) };
     try {
       await this.#api.ui.send(EVENT_CHANGED, message);
     } catch {

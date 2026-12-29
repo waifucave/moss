@@ -6,7 +6,7 @@ import { kitText as viewText } from "@waifucave/moss-plugin-sdk/ui";
 import { MossIcon, Spot, useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  EVENT_CHANGED, EVENT_EXPORT, EVENT_MESH_OP, EVENT_SNAPSHOT, UNREADABLE, type ApplyResult, type ChangedMessage, type ExportChunk, type ExportData, type ExportRequest, type MeshOpRequest, type ModelInfo, type Scope, type SnapshotRequest,
+  EVENT_CHANGED, EVENT_EXPORT, EVENT_MESH_OP, EVENT_SNAPSHOT, UNREADABLE, type ApplyResult, type ChangedMessage, type ExportChunk, type ExportData, type ExportRequest, type Elsewhere, type GetResult, type MeshOpRequest, type ModelInfo, type SceneCopy, type Scope, type SnapshotRequest,
 } from "../shared/contract";
 import { TOOLBAR_SPOT, type OpenedMessage } from "../shared/points";
 import { SHAPES, emptyDoc, type SceneDoc, type Shape } from "../shared/doc";
@@ -67,6 +67,11 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   const [removed, setRemoved] = useState<{ rev: number; before: SceneDoc; strokes: boolean } | undefined>(undefined);
   const [loading, setLoading] = useState(0);
   const [gpu, setGpu] = useState(webglAvailable);
+  /** Copies kept of this scene, and where a newer one is that hasn't come here. */
+  const [copies, setCopies] = useState<readonly SceneCopy[]>([]);
+  const [elsewhere, setElsewhere] = useState<Elsewhere | undefined>(undefined);
+  /** The change that brought another environment's scene: nothing was removed by it. */
+  const brought = useRef<number | undefined>(undefined);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const graphRef = useRef<SceneGraph | undefined>(undefined);
@@ -105,6 +110,22 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
       return undefined;
     }
   }, [call, scope]);
+  const swap = async (copy: string): Promise<void> => {
+    try {
+      const r = await call<ApplyResult>("swap", { ...scope, copy });
+      if (!r.ok) return setMessage(S.refused(r.error));
+      brought.current = r.doc.rev;
+      setMessage(null);
+      setDoc((prev) => (r.doc.rev >= prev.rev ? r.doc : prev));
+    } catch (e) {
+      setMessage(e instanceof Error && e.message !== "" ? e.message : S.callFailed);
+    }
+  };
+  const untold = copies.find((c) => c.seen !== true);
+  const known = (): void => {
+    setCopies((all) => all.map((c) => ({ ...c, seen: true })));
+    void call("seen", scope).catch(() => {});
+  };
   const sendRef = useRef(send);
   sendRef.current = send;
 
@@ -179,7 +200,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
     if (graphRef.current !== undefined) editorsRef.current?.keepUnder(graphRef.current.root);
     const strokes = editorsRef.current?.unsaved === true;
     setStrokes(strokes);
-    const gone = before !== undefined && doc.rev === before.rev + 1 && before.nodes.some((n) => !doc.nodes.some((m) => m.id === n.id));
+    const gone = before !== undefined && doc.rev === before.rev + 1 && doc.rev !== brought.current && before.nodes.some((n) => !doc.nodes.some((m) => m.id === n.id));
     setRemoved(gone ? { rev: doc.rev, before, strokes: stroked && !strokes } : undefined);
     if (selected !== null && !doc.nodes.some((n) => n.id === selected)) setSelected(null);
   }, [doc]);
@@ -190,9 +211,11 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   // ---- the host: the document, its changes, and the requests only an open panel can answer ------------------------
   useEffect(() => {
     let live = true;
-    call<{ doc: SceneDoc }>("get", scope).then((r) => {
+    call<GetResult>("get", scope).then((r) => {
       if (!live) return;
       got.current = true;
+      setCopies(r.copies ?? []);
+      setElsewhere(r.elsewhere);
       setDoc((prev) => (r.doc.rev >= prev.rev ? r.doc : prev));
     }, (e: unknown) => {
       // A change heard meanwhile carried the whole scene: this read isn't needed any more.
@@ -206,6 +229,11 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
         if (!live || !sameScope(m.scope, scope)) return;
         // It carries the whole scene: a first read that failed is made good by it.
         got.current = true;
+        if (m.copies !== undefined) {
+          brought.current = m.doc.rev;
+          setCopies(m.copies);
+          setElsewhere(undefined);
+        }
         setDoc((prev) => (m.doc.rev >= prev.rev ? m.doc : prev));
       }),
       api.host.on(EVENT_SNAPSHOT, (d) => {
@@ -379,6 +407,14 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
         }} />
       ) : null}
       {message !== null ? <p className="moss-scene__note" role="status">{message}</p> : null}
+      {elsewhere !== undefined ? <p className="moss-scene__note" role="status">{doc.nodes.length === 0 ? S.elsewhere(elsewhere) : S.newerElsewhere(elsewhere)}</p> : null}
+      {untold !== undefined ? (
+        <p className="moss-scene__note" role="status">
+          {S.both(untold)}{" "}
+          <button type="button" className="moss-scene__link" onClick={() => void swap(untold.id)}>{S.showOther}</button>{" "}
+          <button type="button" className="moss-scene__link" onClick={known}>{S.ok}</button>
+        </p>
+      ) : null}
       {removed !== undefined ? (
         <p className="moss-scene__note" role="status">
           {removedLine(removed.before, doc)} {removed.strokes ? `${S.strokesGone} ` : ""}
@@ -398,6 +434,12 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
           onRemove={(n) => void send({ op: "remove", ref: n.id })}
         />
         {doc.nodes.length > 0 ? <button type="button" className="moss-scene__link" onClick={() => void send({ op: "clear" })}>{S.clear}</button> : null}
+        {copies.length > 0 ? (
+          <select aria-label={S.copies} value="" onChange={(e) => { if (e.target.value !== "") void swap(e.target.value); }}>
+            <option value="">{S.copies}</option>
+            {copies.map((c) => <option key={c.id} value={c.id}>{S.copy(c)}</option>)}
+          </select>
+        ) : null}
         <Properties node={node} send={(op) => void send(op)} />
       </div>
     </div>

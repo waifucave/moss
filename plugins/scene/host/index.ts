@@ -7,6 +7,7 @@
 //   start(api) / stop(reason)        the host half's lifecycle
 //   mcp.scene                        serves the `scene` server's tools (tools.ts) on one in-process transport
 //   ui.get, ui.apply                 the panel's reads and edits
+//   ui.swap, ui.seen                 the kept copies of a scene: one shown instead, and that the person knows of them
 //   ui.snapshotDone, ui.exportDone,
 //   ui.meshOpDone                    the panel's answers to requests
 //   ui.exportData                    a piece of a big file for an export (uploads.ts)
@@ -73,6 +74,7 @@ function depsFor(a: HostPluginApi, s: Scenes): ToolDeps {
   return {
     scopeOfCall: () => callerScope(a),
     read: (scope) => s.read(scope),
+    beside: async (scope) => ({ copies: await s.store.copies(scope), elsewhere: await s.store.elsewhere(scope) }),
     apply: (scope, op) => s.apply(scope, op),
     modelInfo: (scope, path) => s.modelInfo(scope, path),
     snapshot: (scope, o) => s.snapshot(scope, o),
@@ -96,12 +98,15 @@ export async function ask(a: Pick<SceneApi, "ui">, event: string, request: Recor
 export const ui = {
   get: async (args: unknown): Promise<GetResult> => {
     const s = running();
-    return { doc: await s.read(scopeOf(args as GetArgs)) };
+    return s.get(scopeOf(args as GetArgs));
   },
   apply: async (args: unknown): Promise<ApplyResult> => {
     const s = running();
     return s.apply(scopeOf(args as ApplyArgs), (args as { op?: unknown }).op);
   },
+  /** A kept copy becomes the scene, and the scene a kept copy. */
+  swap: async (args: unknown): Promise<ApplyResult> => running().swap(scopeOf(args), String((args as { copy?: unknown }).copy)),
+  seen: async (args: unknown): Promise<void> => running().store.seen(scopeOf(args)),
   snapshotDone: (args: unknown): void => void scenes?.requests.deliver(args as SnapshotPiece),
   exportDone: (args: unknown): void => void scenes?.requests.deliver(args as ExportDone),
   /** The panel's answer to a mesh operation (the bot's `scene_decimate`, `scene_paint`). */

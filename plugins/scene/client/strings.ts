@@ -1,10 +1,17 @@
 // Every string the 3D panel and the model preview show, in the window's language (locales/).
-import { windowWords } from "@waifucave/moss-plugin-sdk/ui";
+import { windowLanguage, windowWords } from "@waifucave/moss-plugin-sdk/ui";
 import { UNREADABLE } from "../shared/contract";
 import type { Shape } from "../shared/doc";
 import en from "../locales/en.json" with { type: "json" };
 
 export const t = windowWords(en.strings);
+
+interface Place { by: string; at: number }
+/** An environment's name and a time, as a sentence takes them; a build before the names told neither. */
+const where = ({ by, at }: Place): { by: string; time: string } => ({
+  by: by === "" ? t("scene.anotherEnvironment") : by,
+  time: at > 0 ? new Date(at).toLocaleString(windowLanguage(), { dateStyle: "medium", timeStyle: "short" }) : t("scene.earlier"),
+});
 
 export const S = {
   get panel() { return t("scene.panel"); },
@@ -63,6 +70,13 @@ export const S = {
   refused: (why: string): string => (why === UNREADABLE ? t("scene.unreadable") : why),
   removedOne: (name: string) => t("scene.removedOne", { name }),
   removedMany: (n: number) => t("scene.removedMany", { n }),
+  both: (c: Place) => t("scene.both", where(c)),
+  copy: (c: Place) => t("scene.copy", where(c)),
+  get showOther() { return t("scene.showOther"); },
+  get ok() { return t("scene.ok"); },
+  get copies() { return t("scene.copies"); },
+  elsewhere: (e: Place) => t("scene.elsewhere", where(e)),
+  newerElsewhere: (e: Place) => t("scene.newerElsewhere", where(e)),
   get undo() { return t("scene.undo"); },
   get strokesGone() { return t("scene.strokesGone"); },
   get stillLoading() { return t("scene.stillLoading"); },
