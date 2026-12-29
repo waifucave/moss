@@ -322,6 +322,8 @@ export class AcpAgentSession implements AgentSession {
   #exited = false;
   /** Its link is closed: it was stopped, or its program ended. */
   readonly #gone = new AbortController();
+  /** Ended by a Stop, new with the next prompt: what it asks for with no turn running is answered `cancelled` in between. */
+  #apart = new AbortController();
   #lastProgress: number;
   #preamble: string | undefined;
   /** Updates a load or replaying resume sent, dropped (S5 edit 8). */
@@ -649,6 +651,7 @@ export class AcpAgentSession implements AgentSession {
     if (this.#state === "starting") throw new ContractError("conflict", "the agent is still starting");
     // A mode the agent switched itself into since (a `current_mode_update`) is held to the floor before each turn.
     if (this.#modeFloor) await this.#holdFloorOrStop();
+    if (this.#apart.signal.aborted) this.#apart = new AbortController();
     const turn: Turn = { text: "", abort: new AbortController(), toolIds: new Set(), endedOnRefusal: false };
     this.#turn = turn;
     this.#state = "prompting";
@@ -790,6 +793,7 @@ export class AcpAgentSession implements AgentSession {
   }
 
   async cancel(): Promise<void> {
+    this.#apart.abort();
     const turn = this.#turn;
     if (this.#state !== "prompting" || !turn) return;
     this.#state = "cancelling";
@@ -1191,8 +1195,9 @@ export class AcpAgentSession implements AgentSession {
       const no = options.find((o) => o.kind === "reject_once");
       return picked !== undefined ? { outcome: "selected", optionId: picked.optionId } : no !== undefined ? { outcome: "selected", optionId: no.optionId } : { outcome: "cancelled" };
     }
-    // Asked with no turn running (its own work in the background goes on after its answer): a card all the same, for as long as its program runs.
-    if (turn === undefined && this.#state !== "starting") return this.#judged(record, ask, undefined, this.#gone.signal, true);
+    // Asked with no turn running (its own work in the background goes on after its answer): a card all the same, for as long as its program runs
+    // and nobody presses Stop.
+    if (turn === undefined && this.#state !== "starting") return this.#judged(record, ask, undefined, AbortSignal.any([this.#gone.signal, this.#apart.signal]), true);
     return this.#judged(record, ask, turn, turn?.abort.signal, false);
   }
 
