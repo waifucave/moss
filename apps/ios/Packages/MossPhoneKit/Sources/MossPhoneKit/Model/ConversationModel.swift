@@ -1103,7 +1103,8 @@ public final class ConversationModel {
     /// `at`: the environment it is known to be on.
     static func browserTab(of source: Source, at: String? = nil, client: any EngineClient) async -> (tab: ViewableTab, on: String?)? {
         // What another environment runs has its pages there: they come through the one this phone is connected to.
-        let place = at ?? (switch source { case .bot(let b): b.computer; case .session(let s): s.computer })
+        let its = switch source { case .bot(let b): b.computer; case .session(let s): s.computer }
+        let place = at ?? its
         var on: String?
         if let place, !place.isEmpty, let here = await client.hosts().first(where: \.isActive)?.name, here.lowercased() != place.lowercased() { on = place }
         var listed = try? await client.watchableTabs(on: on)
