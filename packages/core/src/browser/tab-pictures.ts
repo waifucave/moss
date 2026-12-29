@@ -6,6 +6,7 @@
 //   * a tab that has none, or whose page was loaded anew or used by the person since, is asked for one, once;
 //   * one is made small enough for a phone's link only when a device asks, at most once in `PICTURE_MS`, whoever asks.
 import { PICTURE_MS, shrinkForLink, type Picture } from "../screen/bot-screen";
+import type { TabView } from "./contract";
 import type { BrowserEvent } from "./service";
 
 /** The tabs whose agents' pictures are kept; an older one is asked for again when somebody looks. */
@@ -37,10 +38,13 @@ interface Row {
   shown?: Picture & { number: number; of: SeenFrame; madeAt: number };
   making?: Promise<void>;
   /** The page as it was last told of. */
-  url?: string;
-  loading?: boolean;
-  held?: boolean;
+  url: string;
+  loading: boolean;
+  held: boolean;
 }
+
+/** The tab as the service has it now. */
+type PageNow = Pick<TabView, "id" | "url" | "loading" | "heldByUser">;
 
 export class TabPictures {
   readonly #rows = new Map<string, Row>();
@@ -50,12 +54,12 @@ export class TabPictures {
   constructor(private readonly o: TabPicturesOptions) { this.#now = o.now ?? Date.now; }
 
   /** A picture was taken of the whole tab. */
-  took(tab: string, data: string): void {
+  took(tab: PageNow, data: string): void {
     const row = this.#row(tab);
     row.taken = { data, at: this.#now() };
     // The newest last.
-    this.#rows.delete(tab);
-    this.#rows.set(tab, row);
+    this.#rows.delete(tab.id);
+    this.#rows.set(tab.id, row);
     const kept = [...this.#rows.values()].filter((r) => r.taken !== undefined);
     for (const old of kept.slice(0, Math.max(0, kept.length - KEPT_MAX))) { delete old.taken; old.asked = false; }
   }
@@ -66,16 +70,13 @@ export class TabPictures {
     const row = this.#rows.get(e.tab.id);
     if (row === undefined) return;
     const { url, loading, heldByUser } = e.tab;
-    if ((row.url !== undefined && row.url !== url) || (row.loading === true && !loading) || (row.held === true && !heldByUser)) { row.since = this.#now(); row.asked = false; }
+    if (row.url !== url || (row.loading && !loading) || (row.held && !heldByUser)) { row.since = this.#now(); row.asked = false; }
     Object.assign(row, { url, loading, held: heldByUser });
   }
 
   /** The newest picture; undefined where it is the one numbered `after`, or there is none. */
-  async newest(tab: { id: string; url: string; loading: boolean; heldByUser: boolean }, after?: number): Promise<(Picture & { number: number }) | undefined> {
-    const row = this.#row(tab.id);
-    row.url ??= tab.url;
-    row.loading ??= tab.loading;
-    row.held ??= tab.heldByUser;
+  async newest(tab: PageNow, after?: number): Promise<(Picture & { number: number }) | undefined> {
+    const row = this.#row(tab);
     if (row.making === undefined) {
       row.making = this.#make(tab.id, row).finally(() => { delete row.making; });
     }
@@ -84,9 +85,9 @@ export class TabPictures {
     return s === undefined || s.number === after ? undefined : { number: s.number, width: s.width, height: s.height, data: s.data };
   }
 
-  #row(tab: string): Row {
-    let row = this.#rows.get(tab);
-    if (row === undefined) this.#rows.set(tab, row = { since: 0, asked: false });
+  #row({ id, url, loading, heldByUser }: PageNow): Row {
+    let row = this.#rows.get(id);
+    if (row === undefined) this.#rows.set(id, row = { since: 0, asked: false, url, loading, held: heldByUser });
     return row;
   }
 
