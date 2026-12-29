@@ -93,6 +93,25 @@ test("the library still opens familiar rows and remembers a newer row and its ex
   expect(saved).toMatchObject({ extra: true, sessions: { later: before.sessions.later, s0: { extra: 2, read: { extra: 3 } } } });
 });
 
+test("what was found in a session's log stays while the session can't be read, and goes once it is gone", async () => {
+  const t = set(["s0", "s1"]);
+  writeFileSync(t.log("s0"), t.shows("/Users/me/plan.md", 1_000));
+  writeFileSync(t.log("s1"), t.shows("/Users/me/tree.png", 2_000));
+  let unread = true;
+  const read: string[] = [], l = t.library({ host: { list: () => t.views, movedOf: () => undefined, runsElsewhere: () => false, unsure: (id: string) => unread && !t.views.some((v) => v.id === id) } });
+  expect((await settled(l)).map((f) => f.name)).toEqual(["tree.png", "plan.md"]);
+  const gone = t.views.splice(0, 1);
+  await settled(l);
+  const keeps = async () => { const end = Date.now() + 2_000; do { await Bun.sleep(20); read.splice(0, read.length, ...Object.keys((await Bun.file(join(t.home, "library.json")).json()).sessions)); } while (Date.now() < end && read.includes("s0") !== unread); return read.includes("s0"); };
+  expect(await keeps()).toBe(true);
+  t.views.unshift(...gone);
+  expect((await settled(l)).map((f) => f.name)).toEqual(["tree.png", "plan.md"]);
+  t.views.splice(0, 1);
+  unread = false;
+  await settled(l);
+  expect(await keeps()).toBe(false);
+});
+
 test("a file's kind is its name's", () => {
   expect(["a.html", "a.MD", "a.whiteboard", "a.xlsx", "a.datapage", "a.pptx", "a.png", "a.mov", "a.mp3", "a.zip", "README", ".env"].map(libraryKind)).toEqual(["page", "document", "document", "sheet", "sheet", "slides", "picture", "video", "sound", "file", "file", "file"]);
 });

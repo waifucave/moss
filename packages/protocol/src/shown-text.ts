@@ -7,24 +7,42 @@
 export function shownText(bytes: Uint8Array, cut = false): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes, { stream: cut });
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes, { stream: cut });
-  const whole = (encoding: "utf-8" | "shift_jis" | "euc-jp"): string | undefined => {
-    try { return new TextDecoder(encoding, { fatal: true }).decode(bytes, { stream: cut }); } catch { return undefined; }
-  };
-  const utf8 = whole("utf-8");
+  const utf8 = whole("utf-8", bytes, cut);
   if (utf8 !== undefined) return utf8;
-  // How many letters beyond ASCII read as UTF-8, and how many bytes don't. Another encoding's bytes seldom make UTF-8 letters.
-  const loose = new TextDecoder("utf-8").decode(bytes, { stream: cut });
-  let read = 0, unread = 0;
-  for (const ch of loose) if (ch === "\ufffd") unread++; else if (ch > "\u007f") read++;
+  const { loose, read, unread } = asUtf8(bytes, cut);
   // UTF-8 with a little damage, plainly.
   if (read > unread * 4) return loose;
-  const shiftJis = whole("shift_jis");
-  if (shiftJis !== undefined && japanese(shiftJis) && kanaLeads(bytes)) return shiftJis;
-  const eucJp = whole("euc-jp");
+  const shiftJis = inShiftJis(bytes, cut);
+  if (shiftJis !== undefined) return shiftJis;
+  const eucJp = whole("euc-jp", bytes, cut);
   if (eucJp !== undefined && japanese(eucJp)) return eucJp;
   // A short file: as many letters read as UTF-8 as bytes don't.
   if (read > 0 && read >= unread) return loose;
   return new TextDecoder("windows-1252").decode(bytes);
+}
+
+/** A whole file's words where they are Japanese in Shift_JIS, by the same rule: for what goes on working with them, and must not take a
+ *  western file for one. Undefined for everything else, UTF-8 with a little damage too. */
+export function shiftJisText(bytes: Uint8Array): string | undefined {
+  const { read, unread } = asUtf8(bytes, false);
+  return unread === 0 || read > unread * 4 ? undefined : inShiftJis(bytes, false);
+}
+
+const whole = (encoding: "utf-8" | "shift_jis" | "euc-jp", bytes: Uint8Array, cut: boolean): string | undefined => {
+  try { return new TextDecoder(encoding, { fatal: true }).decode(bytes, { stream: cut }); } catch { return undefined; }
+};
+
+/** How many letters beyond ASCII read as UTF-8, and how many bytes don't. Another encoding's bytes seldom make UTF-8 letters. */
+function asUtf8(bytes: Uint8Array, cut: boolean): { loose: string; read: number; unread: number } {
+  const loose = new TextDecoder("utf-8").decode(bytes, { stream: cut });
+  let read = 0, unread = 0;
+  for (const ch of loose) if (ch === "\ufffd") unread++; else if (ch > "\u007f") read++;
+  return { loose, read, unread };
+}
+
+function inShiftJis(bytes: Uint8Array, cut: boolean): string | undefined {
+  const words = whole("shift_jis", bytes, cut);
+  return words !== undefined && japanese(words) && kanaLeads(bytes) ? words : undefined;
 }
 
 /** Japanese has kana, or signs side by side. */

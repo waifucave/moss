@@ -118,6 +118,10 @@ export interface RecordSource<V> {
    *  default the build made, untouched). Once the stream holds one (a removal made here, or a version taken), it syncs
    *  as any item. */
   offers?(id: string): boolean;
+  /** When an item that isn't there now may have been lost to damage of what held it (the time of day), rather than removed. A version from before then
+   *  is no removal: the record is kept as `forget` keeps one, neither removed elsewhere nor offered from here, until the item is written here again
+   *  or a newer version comes. */
+  lostAt?(id: string): number | undefined;
 }
 
 /** A record's current version, without its value. */
@@ -232,6 +236,9 @@ export class RecordStream<V> {
   #startScan = false;
   #queue: Promise<unknown> = Promise.resolve();
   #flushing = false;
+  /** The damage each record is past (`RecordSource.lostAt`), kept with the state (`past`): it was kept through that one, or its item was here after it. An
+   *  item that goes from then on is removed as any; only a later damage counts again. */
+  readonly #past = new Map<string, number>();
   /** When each item was last said to have changed here, until it is looked at. */
   readonly #changedAt = new Map<string, number>();
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -644,8 +651,10 @@ export class RecordStream<V> {
     const firstMeeting = !t || (!leq(t.cur.vv, c.v.vv) && Object.keys(t.ctx).every((w) => w === this.#o.self));
     const put = async (): Promise<"locked" | "failed" | undefined> => {
       this.#arriving.set(c.id, c.v);
+      const damage = this.#o.source.lostAt?.(c.id);
       try {
         await this.#o.source.apply(c.id, c.value, { writer: c.v.by, via, firstMeeting });
+        if (c.value !== undefined && damage !== undefined) this.#past.set(c.id, damage);
         return undefined;
       } catch (e) {
         return isLocked(e) ? "locked" : "failed";
@@ -701,11 +710,14 @@ export class RecordStream<V> {
       return;
     }
     const made: string[] = [];
+    let kept = false;
     try {
       for (const id of ids) {
         // An item the source doesn't offer is looked at only once the stream holds a version of it (it then syncs as any).
         if (!validId(id) || !this.#o.source.accepts(id) || (this.#o.source.offers?.(id) === false && !this.#records.has(id))) continue;
         let value: V | undefined;
+        // (Asked first: an item read after it was here after it.)
+        const damage = this.#o.source.lostAt?.(id);
         try {
           value = await this.#o.source.read(id);
         } catch (e) {
@@ -720,11 +732,20 @@ export class RecordStream<V> {
         const t = this.#records.get(id);
         if (value === undefined) {
           if (t && !t.cur.deleted && !t.quiet) {
+            const lost = this.#o.source.lostAt?.(id);
+            if (lost !== undefined && lost > t.cur.ts && lost > (this.#past.get(id) ?? -Infinity)) {
+              this.#past.set(id, lost);
+              this.#records.set(id, { cur: t.cur, ctx: t.ctx, quiet: "forgotten" });
+              this.#log(`${id} was lost here with a damaged file; the other environments keep it`);
+              kept = true;
+              continue;
+            }
             this.#version(id, undefined, at);
             made.push(id);
           }
           continue;
         }
+        if (damage !== undefined && damage > (this.#past.get(id) ?? -Infinity)) { this.#past.set(id, damage); kept ||= t !== undefined; }
         const text = this.#o.source.encode(value);
         if (utf8(text).length > this.#limits.valueBytes) {
           this.#warn(`big:${id}`, `${id} is over ${this.#limits.valueBytes} bytes and doesn't sync`);
@@ -745,7 +766,7 @@ export class RecordStream<V> {
       if (rethrow) throw e;
       this.#warn(`read:${errCode(e)}`, `the items can't be read now (${errCode(e)}); their changes wait`);
     } finally {
-      if (made.length > 0) {
+      if (made.length > 0 || kept) {
         await this.#save();
         for (const id of made) this.#mark(id, undefined);
         this.#emit(made);
@@ -846,12 +867,13 @@ export class RecordStream<V> {
     this.#stored = new StoredFields(saved, ["stream", "records", "signed"]);
     if (isVv(saved?.signed)) Object.assign(this.#signed, saved.signed);
     if (saved && Array.isArray(saved.records)) {
-      for (const r of saved.records as { id?: unknown; vv?: unknown; ts?: unknown; by?: unknown; deleted?: unknown; sig?: unknown; mac?: unknown; ctx?: unknown; quiet?: unknown }[]) {
+      for (const r of saved.records as { id?: unknown; vv?: unknown; ts?: unknown; by?: unknown; deleted?: unknown; sig?: unknown; mac?: unknown; ctx?: unknown; quiet?: unknown; past?: unknown }[]) {
         if (!validId(r?.id) || !isVv(r.vv) || !isVv(r.ctx) || typeof r.ts !== "number" || typeof r.by !== "string" || typeof r.deleted !== "boolean" || typeof r.sig !== "string") {
           if (r && typeof r === "object") this.#stored.other.push(r);
           continue;
         }
-        this.#stored.remember(r.id, r, ["id", "vv", "ts", "by", "deleted", "sig", "ctx", "mac", "quiet"]);
+        this.#stored.remember(r.id, r, ["id", "vv", "ts", "by", "deleted", "sig", "ctx", "mac", "quiet", "past"]);
+        if (typeof r.past === "number" && Number.isFinite(r.past)) this.#past.set(r.id, r.past);
         const cur: Version = { vv: r.vv, ts: r.ts, by: r.by, deleted: r.deleted, sig: r.sig };
         // An older MOSS kept what it cleared when it was removed (`true`): the others' copies are wanted again once it is paired again.
         if (r.quiet === true) { this.#noteSigned(cur); continue; }
@@ -868,7 +890,7 @@ export class RecordStream<V> {
   /** Resolves once the records are on the drive. Awaited inside the queue (`#serial`), so no version is sent, offered or answered for before it is kept. */
   #save(): Promise<void> {
     // The signatures stay as they are: this file is in the person's own home on his own computer.
-    const rows = [...this.#records].filter(([, t]) => t.quiet !== "left").sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, t]) => ({ ...this.#stored.row(id), id, ...t.cur, ctx: t.ctx, ...(t.mac !== undefined ? { mac: t.mac } : {}), ...(t.quiet ? { quiet: t.quiet } : {}) }));
+    const rows = [...this.#records].filter(([, t]) => t.quiet !== "left").sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, t]) => ({ ...this.#stored.row(id), id, ...t.cur, ctx: t.ctx, ...(t.mac !== undefined ? { mac: t.mac } : {}), ...(t.quiet ? { quiet: t.quiet } : {}), ...(this.#past.has(id) ? { past: this.#past.get(id) } : {}) }));
     const records = [...rows, ...this.#stored.other];
     return queueFileWrite(this.#file(), `${JSON.stringify({ v: 1, ...this.#stored.extra, stream: this.stream, records, signed: this.#signed }, null, 2)}\n`, { mode: 0o600, flush: true, what: `sync ${this.stream}`, log: (l) => this.#log(l) });
   }

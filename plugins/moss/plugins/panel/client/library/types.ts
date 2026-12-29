@@ -77,6 +77,7 @@ export interface LibraryProps {
   selected?: LibraryItem;
   shown?: LibraryShown;
   onSelect(item: LibraryItem | undefined): void;
+  onEdit?(): void;
   onOpen(action: "open" | "reveal"): void;
   /** Why it wasn't opened. */
   problem?: string;

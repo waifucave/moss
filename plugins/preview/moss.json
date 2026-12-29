@@ -64,6 +64,7 @@
         "spot": "panel",
         "id": "preview",
         "key": "preview",
+        "simulator": { "status": "status", "open": "phoneOpen", "input": "phoneInput", "close": "close" },
         "title": "Device preview",
         "icon": "assets/icon.svg",
         "component": "PreviewPanel",

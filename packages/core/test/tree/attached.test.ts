@@ -70,6 +70,19 @@ describe("attached: where each call goes", () => {
     expect(r.route("Read", { file_path: share })).toMatchObject({ kind: "refused", reason: expect.stringContaining("File Explorer on Beta") });
   });
 
+  test("blanks around a file tool's path are no part of it: it goes where the same path without them goes, and on without them", () => {
+    const r = router("attached");
+    r.attach("Beta");
+    for (const [tool, field] of [["Read", "file_path"], ["Write", "file_path"], ["Edit", "file_path"], ["NotebookEdit", "notebook_path"], ["Glob", "path"], ["Grep", "path"]] as const) {
+      const rest = tool === "Glob" ? { pattern: "*" } : {};
+      expect([tool, r.route(tool, { ...rest, [field]: " home/Gamma/n.ipynb" })]).toEqual([tool, { kind: "refused", reason: expect.stringContaining("attach_environment with Gamma") }]);
+      expect([tool, r.route(tool, { ...rest, [field]: "\thome/Beta/n.ipynb " })]).toMatchObject([tool, { kind: "other", computer: "Beta", input: { ...rest, [field]: "home/Beta/n.ipynb" } }]);
+      expect([tool, r.route(tool, { ...rest, [field]: " n.ipynb" })]).toMatchObject([tool, { kind: "other", computer: "Beta", input: { ...rest, [field]: "n.ipynb" } }]);
+    }
+    // A command is its own text.
+    expect(r.route("Bash", { command: " ls" })).not.toHaveProperty("input");
+  });
+
   test("attached to Beta: commands and paths require Beta", () => {
     const r = router("attached");
     r.attach("Beta");

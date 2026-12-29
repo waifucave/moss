@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { UNINSTALL_EXIT } from "../packages/core/src/fence/win-uninstall";
+import { giveBackCommand, UNINSTALL_EXIT } from "../packages/core/src/fence/win-uninstall";
 import { AUTOSTART_SUBCOMMAND, INSTALLER_HOOKS, LAUNCHD_LABEL, autostartArgs } from "../packaging/installer-hooks";
 import { BWRAP_ATTACH } from "../packages/core/src/fence/linux-userns-hint";
 import { linkBinaryName } from "../packages/core/src/links/sidecar-binary";
@@ -898,12 +898,15 @@ describe("the last app's Windows uninstall and the sandbox's setup", () => {
   });
   test("what couldn't be removed is said in English and Japanese, with how to remove it; a silent uninstall shows nothing", () => {
     const boxes = code.filter((l) => l.startsWith("MessageBox "));
-    expect(boxes).toHaveLength(4);
+    expect(boxes).toHaveLength(6);
     for (const b of boxes) expect(b).toEndWith("/SD IDOK");
-    expect(boxes.filter((b) => /[ぁ-んァ-ヶ]/.test(b))).toHaveLength(2);
+    expect(boxes.filter((b) => /[ぁ-んァ-ヶ]/.test(b))).toHaveLength(3);
+    // The one for a folder that no longer belongs to the administrators: why, the command that gives it back, then the removal.
+    expect(code).toContain(`\${ElseIf} $0 == "${UNINSTALL_EXIT.OWNER}"`);
+    for (const b of boxes.slice(2, 4)) { expect(b.replaceAll('$\\"', '"')).toContain(giveBackCommand("$3")); expect(b).toContain("$2"); }
     // The one for a sandbox that is still there: what is left, and the command (the home's engine, which stays).
-    for (const b of boxes.slice(2)) for (const part of ["moss-sb-", "MOSS Sandbox Reset", "MOSS Sandbox Reap", "$PROGRAMFILES64\\MOSS Sandbox", "$2"]) expect(b).toContain(part);
-    expect(code.filter((l) => l.startsWith("StrCpy $2 '") && l.includes('"$PROFILE\\.moss\\bin\\daemon\\moss-core.exe" sandbox uninstall'))).toHaveLength(2);
+    for (const b of boxes.slice(4)) for (const part of ["moss-sb-", "MOSS Sandbox Reset", "MOSS Sandbox Reap", "$PROGRAMFILES64\\MOSS Sandbox", "$2"]) expect(b).toContain(part);
+    expect(code.filter((l) => l.startsWith("StrCpy $2 '") && l.includes('"$PROFILE\\.moss\\bin\\daemon\\moss-core.exe" sandbox uninstall'))).toHaveLength(4);
     // The home's log is named only where it is; else the two folders the files are in.
     expect(code.filter((l) => l === '${If} ${FileExists} "$PROFILE\\.moss\\logs\\installer-hooks.log"')).toHaveLength(2);
     expect(code).toContain('StrCpy $2 "$PROGRAMFILES64\\MOSS Sandbox$\\r$\\n$2\\MOSS Sandbox"');

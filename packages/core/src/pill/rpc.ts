@@ -6,9 +6,10 @@
 // To a bot or a session, it is the user's message exactly as the composer sends it: the same `session.stageImage` and
 // `session.send` handlers (lane D's), so a bot asleep, an update closing the daemon, a bot not installed or a session
 // on another computer refuse the same way. Its pictures are staged first, each named in the text as `[Image #n]`.
-// To a `pill.target` entry, the words go to the entry's handler (`PillTargetHandler.send`) through the plugin host,
+// A message target receives the words through its declared handler in the plugin host,
 // as the plugin's own: the call is the plugin's, never the user's, so nothing it does with them counts as the user.
 import { APP_METHODS, MOSS_ERR, ERR, FILE_REFERENCE_INVALID } from "@waifucave/moss-protocol";
+import { spotInfo } from "@waifucave/moss-plugin-sdk";
 import type { PluginHost } from "../contracts/plugin-host";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { ContractError } from "../contracts/common";
@@ -32,18 +33,18 @@ export interface UserSendMethodsDeps {
   /** The session host's record of a user message by its `clientMessageId` (`DurableSessionHost.sentAs`): a resend
    *  with pictures returns the first one's `seq` without staging them again. Absent, every send stages. */
   sentAs?: (session: string, clientMessageId: string) => { seq: number } | undefined;
-  /** The `pill.target` entries (`ui` entries on that spot) and the host that runs their plugins' handlers. Absent, a
+  /** The UI entries that accept messages and the host that runs their plugins' handlers. Absent, a
    *  send to an entry is refused as not installed. */
   targets?: { registry: Pick<PluginRegistry, "entries">; host: Pick<PluginHost, "invoke"> };
   /** Where a bot's files are looked at and kept (`attach-files.ts`). Absent, a send with files is refused. */
   files?: AttachFilesDeps;
 }
 
-/** An active `pill.target` entry by its ref (`<plugin-id>#<entry-id>`), with its handler's name. */
+/** An active message target by its ref (`<plugin-id>#<entry-id>`), with its handler's name. */
 function targetEntry(registry: Pick<PluginRegistry, "entries">, ref: string): { pluginId: string; handler: string } | undefined {
   for (const c of registry.entries("ui")) {
     const v = c.value as { spot?: unknown; handler?: unknown };
-    if (c.state !== "active" || v.spot !== "pill.target" || typeof v.handler !== "string") continue;
+    if (c.state !== "active" || typeof v.spot !== "string" || !spotInfo(v.spot)?.acceptsText || typeof v.handler !== "string") continue;
     if (`${c.pluginId}#${c.entryId ?? ""}` === ref) return { pluginId: c.pluginId, handler: v.handler };
   }
   return undefined;
@@ -68,9 +69,9 @@ export function userSendMethods(deps: UserSendMethodsDeps): Record<string, Metho
       if ("target" in to) {
         const entry = deps.targets === undefined ? undefined : targetEntry(deps.targets.registry, to.target);
         if (deps.targets === undefined || entry === undefined) {
-          throw new MethodError(MOSS_ERR.NOT_INSTALLED, `no pill.target entry ${to.target} is installed and active`);
+          throw new MethodError(MOSS_ERR.NOT_INSTALLED, `no message target ${to.target} is installed and active`);
         }
-        if ((images !== undefined && images.length > 0) || (files !== undefined && files.length > 0)) throw new MethodError(ERR.INVALID_PARAMS, "a pill.target entry takes words only");
+        if ((images !== undefined && images.length > 0) || (files !== undefined && files.length > 0)) throw new MethodError(ERR.INVALID_PARAMS, "a message target takes words only");
         await deps.targets.host.invoke({
           pluginId: entry.pluginId,
           handler: entry.handler,

@@ -402,6 +402,12 @@ describe("saves from the panel", () => {
     await act(async () => press());
     for (let i = 0; i < 20 && !told.some((x) => x.saved === 3); i++) await act(() => settle());
     expect([told.find((x) => x.saved === 3), w.writes.at(-1)!.to]).toEqual([{ dirty: false, saved: 3 }, { kind: "grant", token: "home/S/MOSS/Library/Costs.xlsx" }]);
+    // Typed while that save was being written: the page is told that something is unsaved, so leaving after the save waits.
+    const saved = editor.saved.bind(editor);
+    editor.saved = (name) => { saved(name); editor.dirty = true; editor.tell(); };
+    await act(async () => press());
+    for (let i = 0; i < 20 && !told.some((x) => x.saved === 4); i++) await act(() => settle());
+    expect(told.find((x) => x.saved === 4)).toEqual({ dirty: true, saved: 4 });
     manifest.mockRestore();
   });
 

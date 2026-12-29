@@ -1,9 +1,30 @@
 import { describe, expect, test } from "bun:test";
-import { CONTRIBUTION_LABEL_ORDER, contributionLabels } from "../src";
+import { CONTRIBUTION_LABEL_ORDER, contributionLabels, declaredPointWords } from "../src";
 
 const m = (contributes: Record<string, unknown>) => ({ manifest: 1, name: "X", contributes });
 
 describe("the labels a plugin shows for what it brings", () => {
+  test("a contribution on another plugin's point names what it brings", () => {
+    const words = {
+      "moss.voice.providers": "Voice", "moss.voice.modes": "Voice", "moss.voice.conversations": "Voice",
+      "moss.character.packs": "Avatar pack", "moss.character.renderer": "Avatar renderer",
+      "island.line": "Island line", "usage.sources": "Usage source",
+    };
+    for (const [point, label] of Object.entries(words)) {
+      const points = new Map([[point, { title: label }]]);
+      const filler = m({ [point]: [{ id: "sample" }], locales: [{}] });
+      expect(contributionLabels([filler], points)).toEqual([label, "Translation"]);
+      expect(contributionLabels([filler])).toEqual(["Translation"]);
+      expect(contributionLabels([m({ [point]: [] })], points)).toEqual([]);
+    }
+  });
+  test("the owner labels data and UI contributions once in stable order, with the title as a fallback", () => {
+    const points = declaredPointWords([{ host: { declares: { "maps.layers": { title: "Layer" }, "maps.empty": {} } },
+      contributes: { ui: [{ declares: { "maps.draw": { title: "Map drawing", label: { en: "Drawing", ja: "描画" } } } }] } }]);
+    const data = m({ "maps.layers": [{}], "maps.empty": [{}], "maps.other": [{}], locales: [{}] });
+    const ui = m({ ui: [{ spot: "maps.draw" }, { spot: "maps.draw" }] });
+    for (const entries of [[data, ui], [ui, data]]) expect(contributionLabels(entries, points)).toEqual(["Drawing", "Layer", "Translation"]);
+  });
   test("each contribution gives its label, in the one order", () => {
     expect(contributionLabels([m({ bot: { name: "Luna" }, mcpServers: { s: { type: "host" } }, skills: ["skills/*"], themes: [{ id: "t", file: "t.json" }] })])).toEqual(["Bot", "Tools", "Skills", "Theme"]);
     expect(contributionLabels([m({ ui: [{ spot: "island.tab", id: "a", component: "A" }, { spot: "sidebar.app", id: "b", component: "B" }, { spot: "settings.section", id: "s", component: "S" }] })]))

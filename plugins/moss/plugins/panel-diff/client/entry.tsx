@@ -194,7 +194,7 @@ function SessionDiff({ props }: { props: DiffEntryProps }) {
         {...(without.length > 0 ? { without: S.without(without) } : {})}
         {...(core && session ? { onSeen: seen, readLines: (path: string, from: number, to: number) => core.call("session.diffLines", { id: session, path, from, to, ...asked }) } : {})}
         {...(props.onOpenFile ? { onOpenFile: props.onOpenFile } : {})}
-        {...(diff.notice ? { notice: diff.notice } : {})}
+        {...(diff.notice ? { notice: S.notice(diff.notice) } : {})}
       />
     </>
   );

@@ -1,16 +1,19 @@
 // The event log (../event-log.ts): appends land at the log's known end and only after a load; a failed write is cut
 // back off, and a failed flush makes the log read-only; a bad line in the middle is a lost record, not the end of the
 // log; a line over the cap is never held whole; a long field is cut to fit.
-import { afterEach, describe, expect, test } from "bun:test";
-import { closeSync, constants, ftruncateSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { closeSync, constants, ftruncateSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionRecord } from "../../contracts/session-host";
-import { appendLine, FlushError, logFlushForTests, logFlushesForTests, LOST_EVENT_TYPE, MAX_RECORD_BYTES, SessionLogFile, shrinkRecord, type AppendIo } from "../event-log";
+import { fsWriteIo } from "../../file-writes";
+import { appendLine, FlushError, logFlushForTests, logFlushesForTests, LOST_EVENT_TYPE, MAX_RECORD_BYTES, repairIo, SessionLogFile, shrinkRecord, type AppendIo } from "../event-log";
 
 const dirs: string[] = [];
+const realRepairIo = { ...repairIo };
 afterEach(() => {
   logFlushForTests();
+  Object.assign(repairIo, realRepairIo);
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 function logPath(): string {
@@ -213,6 +216,29 @@ describe("loading", () => {
     expect(later).toEqual([]);
   });
 
+  test("damage over several records, their newlines too, loses those alone: what comes after them stays", () => {
+    const path = logPath();
+    const whole = Buffer.from(Array.from({ length: 40 }, (_, i) => line(i)).join(""), "utf8");
+    const from = whole.indexOf('"seq":10,') - 20, to = whole.indexOf('"seq":14,');
+    whole.fill(0, from, to);
+    writeFileSync(path, whole);
+    const { log, seqs, result } = loaded(path);
+    expect(result).toEqual({ records: 40, lost: 5 });
+    expect(seqs).toEqual([...Array.from({ length: 10 }, (_, n) => n), ...Array.from({ length: 25 }, (_, n) => n + 15)]);
+    expect(log.read(0).map((r) => r.seq)).toEqual(Array.from({ length: 40 }, (_, n) => n));
+    log.append(record(40), { durable: false });
+    expect(loaded(path).result).toEqual({ records: 41 });
+  });
+
+  test("a line that says it is a message or an event and holds none is a lost record", () => {
+    const path = logPath();
+    const bare = (type: string, seq: number) => `${JSON.stringify({ type, seq, sessionId: "b_alpha", ts: 1 })}\n`;
+    writeFileSync(path, line(0) + bare("driver", 1) + bare("input", 2) + bare("a_later_kind", 3) + line(4));
+    const { seqs, result } = loaded(path);
+    expect(seqs).toEqual([0, 3, 4]);
+    expect(result).toEqual({ records: 5, lost: 2 });
+  });
+
   test("a line that was no record at all is dropped from the middle; bad lines at the end are cut", () => {
     const path = logPath();
     writeFileSync(path, line(0) + "{not a record}\n" + line(1) + line(2) + "bad\n" + "worse\n");
@@ -243,5 +269,98 @@ describe("loading", () => {
     expect(loaded(path, warnings).result).toEqual({ records: 1, repaired: "torn-tail" });
     expect(readdirSync(join(path, "..")).some((f) => f.includes(".corrupt-"))).toBe(false);
     expect(readFileSync(path, "utf8")).toBe(line(0));
+  });
+
+  test("a log whose repair can't be written now is read all the same, and repaired before the next record", () => {
+    for (const damaged of [line(0) + "not a record\n" + line(2), line(0) + line(1) + "not a record\n"]) {
+      const path = logPath();
+      writeFileSync(path, damaged);
+      const now = spyOn(Date, "now").mockReturnValue(5_000);
+      try {
+        // No copy can be made under that name: a folder has it.
+        mkdirSync(`${path}.corrupt-5000`);
+        const warnings: string[] = [];
+        const { log } = loaded(path, warnings);
+        const held = log.length;
+        expect(log.read(0).map((r) => r.seq)).toEqual(Array.from({ length: held }, (_, n) => n));
+        expect(warnings.join("\n")).toContain("couldn't be repaired now");
+        expect(() => log.append(record(held), { durable: false })).toThrow();
+        expect(readFileSync(path, "utf8")).toBe(damaged);
+        rmSync(`${path}.corrupt-5000`, { recursive: true });
+        log.append(record(held), { durable: false });
+        expect(readFileSync(`${path}.corrupt-5000`, "utf8")).toBe(damaged);
+        const again: string[] = [];
+        expect(loaded(path, again).result).toEqual({ records: held + 1 });
+        expect(again).toEqual([]);
+      } finally {
+        now.mockRestore();
+      }
+    }
+  });
+
+  /** What lies beside the log: the copies of what it was, and a repair's own files. */
+  const beside = (path: string) => readdirSync(join(path, "..")).filter((f) => f !== "b_alpha.ndjson");
+  const damaged = line(0) + "not a record\n" + line(2) + line(3);
+
+  test("a repair whose folder can't be flushed is done: the log reads and goes on, and its copy stays", () => {
+    const path = logPath();
+    writeFileSync(path, damaged);
+    let flushes = 0;
+    repairIo.flushFolder = () => { flushes++; throw new Error("EIO: i/o error, fsync"); };
+    const { log } = loaded(path);
+    expect(log.read(0).map((r) => r.seq)).toEqual([0, 1, 2, 3]);
+    log.append(record(4), { durable: false });
+    log.append(record(5), { durable: false });
+    expect(flushes).toBe(1);
+    expect(log.read(0).map((r) => r.seq)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(beside(path)).toEqual([expect.stringContaining(".corrupt-")]);
+    expect(readFileSync(join(path, "..", beside(path)[0]!), "utf8")).toBe(damaged);
+    const again: string[] = [];
+    expect(loaded(path, again).result).toEqual({ records: 6 });
+    expect(again).toEqual([]);
+  });
+
+  test("the folder a repair couldn't flush is flushed with the next record that must last", async () => {
+    const path = logPath();
+    writeFileSync(path, damaged);
+    repairIo.flushFolder = () => { throw new Error("EIO: i/o error, fsync"); };
+    const flush = fsWriteIo.flush!, folders: string[] = [];
+    fsWriteIo.flush = async (at, kind) => { if (kind === "folder") folders.push(at); await flush(at, kind); };
+    try {
+      const { log } = loaded(path);
+      log.append(record(4), { durable: true });
+      await logFlushesForTests();
+      expect(log.told).toBe(5);
+      expect(folders).toContain(join(path, ".."));
+    } finally { fsWriteIo.flush = flush; }
+  });
+
+  test("a repair that keeps failing leaves the log as it is and no files beside it", () => {
+    for (const [text, call] of [[damaged, "rename"], [line(0) + line(1) + "not a record\n", "cut"]] as const) {
+      const path = logPath();
+      writeFileSync(path, text);
+      repairIo[call] = () => { throw new Error("EACCES: permission denied"); };
+      const { log } = loaded(path);
+      const held = log.length;
+      expect(log.read(0).map((r) => r.seq)).toEqual(Array.from({ length: held }, (_, n) => n));
+      for (let i = 0; i < 3; i++) expect(() => log.append(record(held), { durable: false })).toThrow("EACCES");
+      expect(beside(path)).toEqual([]);
+      expect(readFileSync(path, "utf8")).toBe(text);
+      Object.assign(repairIo, realRepairIo);
+      log.append(record(held), { durable: false });
+      expect(loaded(path).result).toEqual({ records: held + 1 });
+      expect(beside(path)).toEqual([expect.stringContaining(".corrupt-")]);
+    }
+  });
+
+  test("bad lines cut from the end stay cut, and their copy stays, though the cut couldn't be flushed", () => {
+    const path = logPath(), text = line(0) + line(1) + "not a record\n";
+    writeFileSync(path, text);
+    repairIo.flushFile = () => { throw new Error("EIO: i/o error, fsync"); };
+    const { log } = loaded(path);
+    log.append(record(2), { durable: false });
+    log.append(record(3), { durable: false });
+    expect(beside(path).map((f) => readFileSync(join(path, "..", f), "utf8"))).toEqual([text]);
+    expect(loaded(path).result).toEqual({ records: 4 });
   });
 });

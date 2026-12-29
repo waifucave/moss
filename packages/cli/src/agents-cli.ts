@@ -40,6 +40,7 @@ import { homedir } from "node:os";
 import type { MossClient } from "./client";
 import { formatElapsed } from "./task-display";
 import type { WheelEvent } from "./tui/input-model";
+import { padColumns, t } from "./words";
 
 /** The client name this roster hello's with. `cli-` prefix ⇒ TERMINAL kind by T5's
  *  `TERMINAL_CLIENT_PREFIXES` (core/src/sessions/activity-enforcement.ts). That classification is
@@ -50,12 +51,12 @@ import type { WheelEvent } from "./tui/input-model";
 export const AGENTS_CLIENT_NAME = "cli-agents";
 
 /** Shown instead of an empty list — the brief's hard requirement: never a blank screen. */
-export const AGENTS_EMPTY_STATE = "no background sessions";
+export const AGENTS_EMPTY_STATE = t("cli.agents.none");
 
 /** The footer. Also a parity list: every verb named here must be a verb `runAgentVerb` accepts
  *  (pinned in agents-cli.test.ts) and a key `keyToAgentsAction` maps. */
 export const AGENTS_KEY_HINT =
-  "↑↓ select · s stop · b background · c clear · a archive · o open (print resume) · q quit";
+  t("cli.agents.keys");
 
 /** How often the roster re-reads `session.list`. The transient carries every state CHANGE instantly,
  *  so this poll exists for the rest — new sessions, titles, and any state a client could have missed
@@ -243,8 +244,8 @@ export function agentResumeCommand(sessionId: string): string {
 export function formatAgentsSnapshot(s: AgentsState, nowMs: number, home = homedir()): string[] {
   if (s.rows.length === 0) return [AGENTS_EMPTY_STATE];
   return s.rows.map((r) =>
-    `${r.activity.padEnd(10)} ${(r.title ?? r.sessionId).padEnd(40)} ${formatForColumn(r, nowMs).padStart(8)}  `
-    + `${formatCwdColumn(r.cwd, home).padEnd(CWD_WIDTH)}  ${r.sessionId}`);
+    `${r.activity.padEnd(10)} ${padColumns(r.title ?? r.sessionId, 40)} ${formatForColumn(r, nowMs).padStart(8)}  `
+    + `${padColumns(formatCwdColumn(r.cwd, home), CWD_WIDTH)}  ${r.sessionId}`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -363,11 +364,11 @@ export async function runAgentVerb(
       // on every row the roster can show (including one whose turn ended a moment ago).
       const { wasRunning } = await client.interrupt(row.sessionId);
       const res = await client.sessionSetActivity({ sessionId: row.sessionId, activity: "unbackground" });
-      const state = res.activity ?? "(no lifecycle)";
+      const state = res.activity ?? t("cli.agents.noState");
       return {
         message: wasRunning
-          ? `${row.sessionId} stopped → ${state}`
-          : `${row.sessionId}: nothing was running → ${state}`,
+          ? t("cli.agents.stopped", { id: row.sessionId, state })
+          : t("cli.agents.nothingRan", { id: row.sessionId, state }),
         changed: true,
       };
     }
@@ -379,7 +380,7 @@ export async function runAgentVerb(
     const activity: "background" | "archived" | "unbackground" =
       verb === "background" ? "background" : verb === "archive" ? "archived" : "unbackground";
     const res = await client.sessionSetActivity({ sessionId: row.sessionId, activity });
-    return { message: `${row.sessionId} → ${res.activity ?? "(no lifecycle)"}`, changed: true };
+    return { message: `${row.sessionId} → ${res.activity ?? t("cli.agents.noState")}`, changed: true };
   } catch (e) {
     return { message: `${row.sessionId}: ${(e as Error).message}`, changed: false };
   }

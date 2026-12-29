@@ -1470,12 +1470,24 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
           await frame.evaluate(e => e.scrollIntoView({ block: "center" }));
           await sample(page, `shared page ${i}`, true);
         }
+        // The same after a page inside the window had the keyboard: the window gives a focus that comes back from there to what last had it, this tab.
+        await page.evaluate(() => {
+          const inside = document.createElement("iframe");
+          inside.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none";
+          inside.dataset.hadKeyboard = "";
+          document.body.append(inside);
+          inside.focus();
+        });
+        await sample(page, "shared page, the keyboard in a page inside", true);
+        await page.evaluate(() => document.querySelector("iframe[data-had-keyboard]").remove());
         // A real click goes to a window of its own: a click on the shared page dismisses other stories' menus.
         const single = await openGallery(id);
         try {
           await single.emulateMedia({ colorScheme: theme });
           await single.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
           await single.locator(".g-frame").evaluate(e => e.scrollIntoView({ block: "center" }));
+          // Nothing was pressed in this window: a tab that has the keyboard here took it by itself.
+          if (await single.evaluate(() => document.activeElement?.closest(".cl-tab") != null)) problems.push(`${theme}/${id}: a tab of a window just opened has the keyboard`);
           for (let i = 1; i <= 12; i++) {
             await single.locator('[data-panel-button][aria-pressed="true"]').click();
             await single.locator('[data-panel-button][aria-pressed="false"]').click();
