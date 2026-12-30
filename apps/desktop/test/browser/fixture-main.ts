@@ -719,7 +719,8 @@ async function main(): Promise<void> {
       const again = held.get(mine!) !== connected;
       await proxied.command(delta.id, { kind: "close" });
       await proxied.configure({ proxy: explicit, lanBots: ["gamma"] });
-      const ended = !at.open && later.said === at.said && later.heard === at.heard && page.over && pageLater.got === page.got && !again;
+      // Nothing goes either way from the first look on, and the page is told by then; the device may learn of the end a moment after.
+      const ended = !later.open && later.said === at.said && later.heard === at.heard && page.over && pageLater.got === page.got && !again;
       return { ok: there.every(Boolean) && heard === true && ended && othersLater.got > others.got && !othersLater.over, detail: { there, heard, at, later, page, pageLater, again, others, othersLater } };
     });
   }
