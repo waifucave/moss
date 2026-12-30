@@ -558,6 +558,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
     "files.writeEnd": route(files, "files.writeEnd"),
     "files.list": route(files, "files.list"),
     "files.path": route(files, "files.path"),
+    "files.folderSave": route(files, "files.folderSave"),
     "files.remove": route(files, "files.remove"),
     "files.move": route(files, "files.move"),
     "files.glob": route(files, "files.glob"),

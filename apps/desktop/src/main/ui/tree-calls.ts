@@ -718,7 +718,7 @@ export interface TreeRoute {
   appUpdate?: { read(pluginId: string): UpdateView; press(): UpdateView };
   /** Main's own question before a raise to Fully automatic from Settings (`settings.set`): a native dialog the page can't draw
    *  or answer. True on the person's yes. Absent: such a raise is refused. */
-  confirmFullyAutomatic?(windowId: number, q: { environment: string; self: boolean; choice: string }): Promise<boolean>;
+  confirmFullyAutomatic?(windowId: number, q: { environment: string; self: boolean; choice: string; codingStart?: string }): Promise<boolean>;
   /** Opens an address in the person's own browser (the app's link opener, the same the part's links go through): the page the
    *  engine answers to `account.signIn`, on the press that made the call. */
   openLink?(url: string): void;
@@ -756,15 +756,19 @@ const SETTING_KEY_RE = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 /** A field's kind from the plugin's manifest as the registry holds it (`plugin.get` on the app's connection), never
  *  from the page. */
 /** A setting's field as the plugin's manifest has it (main reads it from the core's record, never from the page). */
+/** Whether a field has one value per bot. */
+const botsOwn = (f: { scope?: unknown } | undefined): boolean => f?.scope === "bot" || f?.scope === "bot-device";
+
 interface PageSettingField {
   type?: unknown;
   options?: unknown;
   min?: unknown;
   max?: unknown;
   scope?: unknown;
+  userOnly?: unknown;
 }
 
-async function settingField(r: TreeRoute, id: string, key: string): Promise<PageSettingField | undefined> {
+export async function settingField(r: Pick<TreeRoute, "request">, id: string, key: string): Promise<PageSettingField | undefined> {
   const got = (await r.request("plugin.get", { id })) as { plugin?: { manifest?: { settings?: Record<string, PageSettingField> } } };
   const settings = got.plugin?.manifest?.settings;
   const f = settings !== undefined && Object.hasOwn(settings, key) ? settings[key] : undefined;
@@ -775,7 +779,7 @@ async function settingField(r: TreeRoute, id: string, key: string): Promise<Page
  *  bounds, true or false for a switch, one of an enum's choices, `#rrggbb` for a color; null puts the default back.
  *  The core checks again (`checkSettingValue`); main refuses first so a wrong value never reaches a card. */
 export function pageSettingWhy(key: string, field: PageSettingField, value: unknown, forBot = false): string | undefined {
-  if (field.scope === "bot" && !forBot) return `${key} has one value per bot: it is set in that bot's settings`;
+  if (botsOwn(field) && !forBot) return `${key} has one value per bot: it is set in that bot's settings`;
   if (value === null) return undefined;
   switch (field.type) {
     case "string":
@@ -992,6 +996,8 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
         r.log(`tree: ${part}: plugin.settings.set refused (${why})`);
         throw r.refuse(why);
       }
+      // The press this call was let through with is the person's own: a switch only they turn on takes it.
+      if (field?.userOnly === true) return r.request(r.method, { ...(shaped.params as object), byHand: true });
     }
     if (r.method === "plugin.auth.signIn") return pluginSignIn(r, part, shaped.params);
     return r.request(r.method, logsCapped(r.method, shaped.params));
@@ -1025,9 +1031,9 @@ async function settingsSet(r: TreeRoute, part: string, c: TreeCaller): Promise<u
   const env = (Array.isArray(listed.computers) ? listed.computers : []).map(obj)[0];
   const entry = (env !== undefined && Array.isArray(env.entries) ? env.entries : []).map(obj).find((e) => e.id === p.id);
   const choice = (entry !== undefined && Array.isArray(entry.choices) ? entry.choices : []).map(obj).find((x) => x.value === value);
-  if (entry !== undefined && choice?.confirm === true && entry.value !== value) {
+  if (entry !== undefined && choice?.confirm === true && (entry.value !== value || (p.id === "computer.level" && value === "ask-risky"))) {
     const ask = r.confirmFullyAutomatic;
-    const yes = ask === undefined ? false : await ask(c.windowId, { environment: typeof env?.computer === "string" ? env.computer : p.computer, self: env?.self === true, choice: typeof choice.title === "string" ? choice.title : String(value) });
+    const yes = ask === undefined ? false : await ask(c.windowId, { environment: typeof env?.computer === "string" ? env.computer : p.computer, self: env?.self === true, choice: typeof choice.title === "string" ? choice.title : String(value), ...(p.id === "coding.startLevel" && typeof value === "string" ? { codingStart: value } : {}) });
     if (!yes) {
       r.log(`tree: ${part}: settings.set ${p.id.slice(0, 80)}: not confirmed, nothing sent`);
       throw r.refuse(`${typeof choice.title === "string" ? choice.title : "That level"} wasn't confirmed: nothing changed`);
@@ -1118,8 +1124,8 @@ async function editorSetting(r: TreeRoute, part: string): Promise<unknown> {
     throw r.refuse(why);
   }
   // The bot is named to the core only for a setting kept per bot.
-  const { bot: _named, ...rest } = shaped.params as { bot?: unknown };
-  return r.request("plugin.settings.set", field?.scope === "bot" ? { ...rest, bot } : rest);
+  const { bot: _named, ...said } = shaped.params as { bot?: unknown }, rest = field?.userOnly === true ? { ...said, byHand: true } : said;
+  return r.request("plugin.settings.set", botsOwn(field) ? { ...rest, bot } : rest);
 }
 
 /** `ui.secret`: the app's own key dialog for one plugin's secret setting (`{id, key}`) or `api-key` sign-in

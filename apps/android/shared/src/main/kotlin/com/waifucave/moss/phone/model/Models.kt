@@ -258,6 +258,9 @@ data class ChatMessage(
     val failureCode: String? = null,
     /** What the bot can't say itself about the connection, a plan or its model: a card like a failed turn's, orange, or red when the model has ended. */
     val warning: Warning? = null,
+    /** The same in a coding session, which says it as a line of its own. */
+    val lineWarning: Warning? = null,
+    val savedSecret: String? = null,
     /** The person's own message: it waits for the next turn, or it was dropped. `null`: nothing is drawn. */
     val delivery: Delivery? = null,
     /** The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words. */
@@ -665,7 +668,7 @@ data class PairedHost(
 data class PairingProposal(val pairingId: String, val computer: String, val words: List<String>)
 
 /** `openInMoss` and `openInMossCode`: a pairing link made for the other phone app (the one named) was read here. */
-enum class PairingError { unreadableCode, expired, wordsDoNotMatch, unreachable, openInMoss, openInMossCode }
+enum class PairingError { unreadableCode, expired, wordsDoNotMatch, computerDeclined, cancelledThere, connectionLost, unreachable, openInMoss, openInMossCode }
 
 /** Swift throws the error enums themselves; Kotlin throws them wrapped. */
 class PairingException(val error: PairingError) : Exception(error.name)
@@ -699,6 +702,8 @@ sealed class EngineEvent {
     data class BotOrderChanged(val order: BotOrder) : EngineEvent()
     /** What a bot does on the screen changed (`screen_bot_changed`): read it again. */
     data class BotScreenChanged(val bot: String) : EngineEvent()
+    /** A computer in use changed (`screen_work_changed`), on any of the person's environments; [now] null: it is over there. */
+    data class ScreenWorkChanged(val worker: ScreenWorker, val computer: String, val now: ScreenWork?) : EngineEvent()
     data class BotRemoved(val id: String) : EngineEvent()
     /** A turn's one status line for a bot or session; `null` when the turn ended. */
     data class StatusLine(val subject: String, val line: String?, val completed: Long? = null, val failed: Boolean = false) : EngineEvent()

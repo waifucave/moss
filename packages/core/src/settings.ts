@@ -3500,6 +3500,9 @@ export function loadPermissionDirs(homeDir: string, projectDir?: string, project
   return merged;
 }
 
+/** `addLocalDir` left a project's settings file as it is: it isn't a JSON object. */
+export class ProjectSettingsRefused extends Error {}
+
 /** Persist a runtime-granted directory to the project's local (gitignored) settings. */
 export function addLocalDir(projectDir: string, dir: string, mossHome: string = resolveMossHome()): void {
   const dotMoss = join(projectDir, ".moss");
@@ -3509,11 +3512,11 @@ export function addLocalDir(projectDir: string, dir: string, mossHome: string = 
   finishCutSaves(notes, path); // before it is read
   let obj: any = {};
   if (existsSync(path)) {
-    try {
-      obj = JSON.parse(readSettingsText(path));
-    } catch {
-      obj = {};
-    }
+    let parsed: unknown;
+    try { parsed = JSON.parse(readSettingsText(path)); } catch { parsed = undefined; }
+    // (Never an empty one written over it: its rules would be gone, what it forbids among them.)
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new ProjectSettingsRefused(`${path} is not a readable JSON object — it was left untouched, and the folder was not saved in it`);
+    obj = parsed;
   }
   obj.permissions ??= {};
   obj.permissions.additionalDirectories ??= [];

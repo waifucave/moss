@@ -40,7 +40,7 @@ describe("the Dock's menu", () => {
   test("a title is one line, cut where it is long, and its & stays a &", () => {
     expect(iconWords({ title: "  Two\n lines " })).toBe("Two lines");
     const long = iconWords({ title: "x".repeat(200), news: "needs you" });
-    expect(long).toBe(`${"x".repeat(59)}… · needs you`);
+    expect(long).toBe(`${"x".repeat(60)} · needs you`);
     expect(dockItems("New bot", [{ id: "a", title: "Salt & Pepper" }], () => {})[2]!.label).toBe("Salt && Pepper");
   });
 });

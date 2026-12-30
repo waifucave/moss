@@ -18,6 +18,13 @@ class QuietLineMappingTest {
     private fun item(kind: ItemKind, reportOf: String? = null) = SessionItem("c1#7", "c1", 7uL, 9L, false, kind, reportOf = reportOf)
     private fun line(kind: ItemKind, bot: Boolean = false) = Typed.message(item(kind), bot) { null }
 
+    @Test fun anUnfinishedProjectSaveKeepsItsFileNameInTheConversation() {
+        val words = "/work/Studio/.moss/settings.local.json could not be finished."
+        val message = line(ItemKind.Note(null, words, null))!!
+        assertFalse(message.forBot)
+        assertEquals(words, message.text)
+    }
+
     @Test fun eachRecordIsItsLine() {
         val all = listOf(
             ItemKind.TurnStarted(emptyList()) to QuietLine.Began,

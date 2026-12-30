@@ -1,8 +1,8 @@
-// Lane J's computers methods for the app (computers/rpc.ts), bound to the real registry: a lone Mac lists itself; a
-// lowering applies at once; a raise applies only from the user's own terminal (no card binds a call yet), never from
-// the app; renames keep the old name as an alias; holds are listed with the user-working mark.
+// The app changes the level through a bound card. A terminal can change its own environment directly.
 import { describe, expect, test } from "bun:test";
 import { MOSS_ERR, ERR, type Caller } from "@waifucave/moss-protocol";
+import { MossApprovalBroker } from "../../src/approvals/broker";
+import { FakeClock } from "../../src/contracts/fakes/clock";
 import { computerMethods } from "../../src/computers/rpc";
 import { CoreComputerRegistry } from "../../src/computers/registry";
 
@@ -39,6 +39,22 @@ describe("computer.* for the app", () => {
     expect(registry.self().level).toBe(start);
     // A peer's own variant (no name) isn't this door's.
     expect(await code(call("computer.setLevel", { level: "read-only" }))).toBe(ERR.INVALID_PARAMS);
+  });
+
+  test("the app raises the level only after the person answers the matching card", async () => {
+    const clock = new FakeClock();
+    const approvals = new MossApprovalBroker({ clock, localComputer: "Studio" });
+    const registry = new CoreComputerRegistry({ clock, self: { name: "Studio", device: "studio00000000000000" }, cardRecord: (id) => approvals.get(id) });
+    const change = computerMethods({ registry, approvals })["computer.setLevel"]!;
+    for (const optionId of ["deny", "approve"]) {
+      const pending = await change({ name: "Studio", level: "automatic" }, { caller: app });
+      const card = approvals.cards().at(-1)!;
+      expect(pending).toEqual({ applied: false, card: card.id });
+      expect(registry.self().level).toBe("ask-risky");
+      expect(await approvals.answer(card.id, { optionId, hash: card.hash, proof: { via: "sealed-frame", frame: approvals.frameChannel(card.id)!, input: "click", at: clock.now() } }, { role: "app" })).toBe("accepted");
+      await Bun.sleep(0);
+      expect(registry.self().level).toBe(optionId === "approve" ? "automatic" : "ask-risky");
+    }
   });
 
   test("a rename keeps the old name as an alias; a taken or bad name is refused", async () => {

@@ -1,10 +1,12 @@
 // Which files make a Mochi Maker project, and which paths a folder write may take. These are Mochi Maker's own rules
 // (its desktop build's project folder writer), so a folder this plugin saves is exactly the folder that build saves.
 
-/** Files of the project layout (core's project folder), by their path in the folder. */
-export const PROJECT_FILE = /^(mochi-project\.json|[a-z]+\.json|(meshes|deformers|expressions|motions)\/[^/]+\.json|assets\/sha256-[0-9a-f]{64}\.[a-z0-9]+)$/;
-
+export const JOURNAL = ".mochi-save.json";
+export const LOCK = ".mochi-save.lock";
+export const PROJECT_FILE = /^(mochi-project|parameters|parts|layers|glues|physics|motionsync|sounds)\.json$|^(meshes|deformers|expressions|motions)\/[^/\\:\0]+\.json$|^assets\/sha256-[0-9a-f]{64}\.(png|wav)$/;
 export const isProjectFile = (path: string): boolean => PROJECT_FILE.test(path) && !path.includes("..");
+export const isOwnFile = isProjectFile;
+export const isSaveFile = (rel: string) => rel === JOURNAL || rel === LOCK || /^\.mochi-[^/]+\.tmp$|^\.mochi-save-[^/]+\.ignored$/.test(rel);
 
 /** A path inside a folder: relative, with `/`, and no `..` or empty step. */
 export function isRelativeInside(path: string): boolean {
@@ -25,3 +27,13 @@ export type FolderCaps = { maxEntryBytes: number; maxTotalBytes: number; maxEntr
 export const KEEP = 5;
 /** An autosave key, as the editor makes them. */
 export const isAutosaveKey = (key: string): boolean => /^[A-Za-z0-9._-]{1,80}$/.test(key);
+
+export const objectFolders = ["assets", "meshes", "deformers", "expressions", "motions"];
+/** The project layout has one spelling in memory on a case-insensitive disk. */
+export function memberName(path: string, fold: boolean): string {
+  if (!fold) return path;
+  const lower = path.toLowerCase();
+  return isOwnFile(lower) || isSaveFile(lower) || objectFolders.includes(lower) ? lower : path;
+}
+
+export type Observation = { stamp: string; fold: boolean; linked?: string; unsupported?: boolean };

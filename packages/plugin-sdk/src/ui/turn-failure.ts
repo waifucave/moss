@@ -2,6 +2,7 @@ import { saidWords } from "./said-words";
 import catalog from "./failure-codes.json" with { type: "json" };
 import en from "./locales/en.json" with { type: "json" };
 import { kitText } from "./kit-text";
+import { noticeText } from "./notice-words";
 import { windowLanguage } from "./strings";
 
 const codes: Readonly<Record<string, readonly string[]>> = catalog.codes;
@@ -15,6 +16,9 @@ export function turnFailureText(code: string | undefined, text: string): string 
   if (text.startsWith("The local model cannot fit") || text.startsWith("This environment could not load the local model") ||
       text.includes(" is no longer available. Choose ") || text.includes(" is unavailable through this provider.")) return saidWords(text);
   if (!code || !Object.hasOwn(codes, code) || /^en(?:-|$)/i.test(windowLanguage())) return text;
+  // Refused because it has ended: the engine's sentence names it, and where to pick another.
+  const ended = code === "model_not_found" ? noticeText("model_ended", text) : text;
+  if (ended !== text) return ended;
   const variants = codes[code]!;
   const again = english("again");
   const repeated = text.startsWith(again);

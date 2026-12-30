@@ -1,0 +1,46 @@
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+--- a/crates/ui-egui/src/quiet.rs
++++ b/crates/ui-egui/src/quiet.rs
+@@ -525,2 +525,13 @@
+
++/// Keep the translated Fit or Fill label between the two zoom controls.
++fn zoom_space(text_width: f32) -> f32 {
++    (text_width.ceil() + 16.0).max(48.0)
++}
++
++#[test]
++fn the_zoom_buttons_leave_room_for_the_entire_label() {
++    assert_eq!(zoom_space(18.0), 48.0);
++    assert!(zoom_space(67.5) >= 83.5);
++}
++
+ /// Which photo is in view, or how many there are, and how large they show.
+@@ -534,3 +545,5 @@
+     let shown = match at {
++        Some(i) if single && parts::japanese() => format!("{} / {} 枚", i + 1, ids.len()),
+         Some(i) if single => format!("{} of {}", i + 1, ids.len()),
++        _ if parts::japanese() => format!("{} 枚", ids.len()),
+         _ => format!("{} photo{}", ids.len(), if ids.len() == 1 { "" } else { "s" }),
+@@ -558,3 +571,13 @@
+     let (minus, plus) = if detail { ("view.zoomOut", "view.zoomIn") } else { ("view.thumbSizeDown", "view.thumbSizeUp") };
+-    let middle = Rect::from_min_size(pos2(less.max.x, less.min.y), vec2(if detail { 48.0 } else { 0.0 }, 30.0));
++    let size = if detail {
++        match app.ui.zoom {
++            Zoom::Fit => tr("Fit").to_string(),
++            Zoom::Fill => tr("Fill").to_string(),
++            Zoom::Percent(v) => format!("{v:.0}%"),
++        }
++    } else {
++        String::new()
++    };
++    let span = if detail { zoom_space(ui.painter().layout_no_wrap(size.clone(), font(), p.muted).rect.width()) } else { 0.0 };
++    let middle = Rect::from_min_size(pos2(less.max.x, less.min.y), vec2(span, 30.0));
+     let more = Rect::from_min_size(pos2(middle.max.x, less.min.y), vec2(26.0, 30.0));
+@@ -568,7 +591,2 @@
+     if detail {
+-        let size = match app.ui.zoom {
+-            Zoom::Fit => tr("Fit").to_string(),
+-            Zoom::Fill => tr("Fill").to_string(),
+-            Zoom::Percent(v) => format!("{v:.0}%"),
+-        };
+         let resp = parts::cell(ui, middle, ui.scope_id().with("quiet_size"), false, look);

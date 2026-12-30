@@ -224,7 +224,7 @@ fn the_phone_core_builds_the_engines_bytes() {
 }
 
 /// The visible-text rule against vectors the protocol's own `visible-text.ts` produced (`tests/visible_vectors.json`,
-/// from the integration tree's own function at 778e29c80 over `tests/harness/visible-cases.json`): runs without the
+/// from the protocol's function at e96a00a013 over `tests/harness/visible-cases.json`): runs without the
 /// engine; `the_phone_core_builds_the_engines_bytes` checks the same cases live against the tree.
 #[test]
 fn the_visible_text_rule_matches_the_protocols() {

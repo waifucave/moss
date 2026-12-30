@@ -71,13 +71,23 @@ describe("the add-on's frames and the gesture around them", () => {
     let sink: ((t: number, flat: number[]) => void) | undefined;
     const addon: TouchAddon = { start: (cb) => { sink = cb; calls.push("start"); return true; }, reattach: () => { calls.push("reattach"); return true; }, stop: () => calls.push("stop") };
     let taps = 0;
-    const g = new FourFingerTap(addon, () => taps++, () => undefined);
+    const lines: string[] = [];
+    const g = new FourFingerTap(addon, () => { taps++; return "1 surface(s) put away or shown"; }, (l) => lines.push(l));
     g.start();
     g.start();
     const flat = (f: TouchSample[]) => f.flatMap((t) => [t.id, t.x, t.y]);
     for (let i = 0; i < 8; i++) sink!(1000 + i * 0.01, flat(four(i)));
     sink!(1000.08, []);
     expect(taps).toBe(1);
+    // A touch held too long is said with its numbers; two fingers, and a swipe of four, are not.
+    for (let i = 0; i < 30; i++) sink!(1001 + i * 0.01, flat(four(i)));
+    sink!(1001.3, []);
+    for (let i = 0; i < 8; i++) sink!(1002 + i * 0.01, flat(four(0).slice(0, 2)));
+    sink!(1002.08, []);
+    for (let i = 0; i < 8; i++) sink!(1003 + i * 0.01, flat(four(i, 0.05)));
+    sink!(1003.08, []);
+    expect(taps).toBe(1);
+    expect(lines).toEqual(["touches: four-finger tap listening", "touches: the trackpad is heard", "touches: a tap of four fingers: 1 surface(s) put away or shown", expect.stringMatching(/^touches: four fingers, no tap: 300 ms, moved 0\.0\d\d$/)]);
     g.reattach();
     g.stop();
     g.stop();
@@ -87,7 +97,7 @@ describe("the add-on's frames and the gesture around them", () => {
   test("an add-on that throws on start is one log line and the gesture off", () => {
     const lines: string[] = [];
     const addon: TouchAddon = { start: () => { throw new Error("boom"); }, reattach: () => { throw new Error("boom"); }, stop: () => { throw new Error("boom"); } };
-    const g = new FourFingerTap(addon, () => undefined, (l) => lines.push(l));
+    const g = new FourFingerTap(addon, () => "", (l) => lines.push(l));
     expect(g.start()).toBe(false);
     expect(lines).toEqual(["touches: four-finger tap off (boom)"]);
     expect(() => { g.reattach(); g.stop(); }).not.toThrow();

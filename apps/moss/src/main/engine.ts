@@ -200,6 +200,7 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
       ...(detail ? { failureDetail: detail } : {}), ...(shorten ? { recovery: "shorten" } : retry ? {} : { recovery: "none" }) };
   }
   // No internet: the model MOSS runs itself answered, or the message waits.
+  if (e.type === "continuity_warning" && e.warning === "project_rules_unfinished" && typeof e.text === "string") return { id, from: "note", text: e.text, at };
   if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: saidWords(e.text.slice(0, 500)), at, warning: e.warning };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: windowText("moss.bots.engine.errorTurn"), at, failed: true };
@@ -238,6 +239,7 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     const said = body.trim();
     if (said === "" && label === "") return undefined;
     if ((e.from as { kind?: unknown } | undefined)?.kind === "core") {
+      if (label === "Saved secret" && /^[A-Za-z0-9._-]{1,96}$/.test(said)) return { id, from: "note", text: said, at, savedSecret: said };
       // The person's plan is nearly used up: no bot says it.
       if (label === "Paused by itself" && said !== "") return { id, from: "note", text: said.slice(0, 500), at, warning: "plan" };
       // An older engine still sends the person two that only its bot needs.
@@ -688,7 +690,7 @@ export class MossEngine {
       const a = this.activity.get(r.id);
       const mood: ActivityState = a !== undefined && (ACTIVITY_STATES as readonly string[]).includes(a.state) ? a.state : "idle";
       return {
-        id: r.id, name: textOf(r.name), ...(r.face !== undefined ? { face: r.face } : {}), mood,
+        id: r.id, name: textOf(r.name), ...(r.face !== undefined ? { face: r.face } : {}), ...(r.portrait !== undefined ? { portrait: r.portrait } : {}), mood,
         ...(mood === "working" && a?.tool !== undefined ? { tool: a.tool } : {}),
         ...(this.steps.has(r.id) ? { step: this.steps.get(r.id)! } : {}),
         ...(s?.last !== undefined ? { last: s.last } : {}), unread: s?.unread === true,
@@ -879,7 +881,7 @@ export class MossEngine {
       this.screenUses = [];
       this.stopSetupTries();
       if (had) for (const l of [...this.connectionLostListeners]) l();
-    }
+    } else this.settingsRev++; // What the window read of the engine before is read again: another engine may answer now.
     this.changed();
   }
 
@@ -1922,8 +1924,8 @@ export class MossEngine {
     } catch (err) {
       // What is missing before a plugin can go on is for the person ("Fill in App id first …").
       if (method === "plugin.setEnabled" && err instanceof Error && err.message.startsWith("Fill in ")) return { ok: false, why: saidWords(err.message.slice(0, 300)) };
-      // Why a proxy's address isn't taken: the engine's own sentence, which never repeats what was typed.
-      if (method === "settings.set" && params.id === "browser.proxyAddress" && err instanceof Error) return { ok: false, why: saidWords(err.message.slice(0, 300)) };
+      // Why a proxy's address isn't taken, or the model can't be fetched again: the engine's own sentence, which never repeats what was typed.
+      if (method === "settings.set" && (params.id === "browser.proxyAddress" || params.id === "model.localFiles") && err instanceof Error) return { ok: false, why: saidWords(err.message.slice(0, 300)) };
       return { ok: false };
     }
   }
@@ -1931,23 +1933,25 @@ export class MossEngine {
   /** Every plugin's bot-scoped settings for one bot (a voice plugin's voice), with this bot's values (`bot.pluginSettings`),
    *  for the window to draw from their schema. A secret is never drawn here. */
   async botSettings(bot: string): Promise<BotSetting[] | { waiting: true }> {
+    // A plugin's own words in the window's language, where it has them.
+    const lang = this.language, wordsOf = (t: string | { en: string }): string => (typeof t === "string" ? t : (t as Record<string, string>)[lang ?? "en"] ?? t.en);
     type Row = Omit<BotSetting, "pluginId" | "pluginName" | "options"> & { scope?: string; choices?: true; options?: (string | { value: string; title: string | { en: string } })[]; title: string | { en: string }; description?: string | { en: string } };
     const r = await this.read<{ plugins: { pluginId: string; name: string | { en: string }; settings: Row[] }[] }>("bots", "bot.pluginSettings", { id: bot });
     if (r === undefined) return { waiting: true };
     const out: BotSetting[] = [];
     for (const p of r.plugins) {
       for (const s of p.settings) {
-        if ((s.scope !== undefined && s.scope !== "bot") || s.type === "secret") continue;
+        if ((s.scope !== undefined && s.scope !== "bot") || s.type === "secret" || s.idle === true) continue;
         const { scope: _scope, options, choices, title, description, ...rest } = s;
         // A field whose choices its plugin names (`settings.choices`): drawn as a choice; as text where they can't be read.
         const named = choices === true ? await this.pluginChoices(`plugin:${p.pluginId}.${s.key}@${bot}`) : undefined;
         if (named !== undefined) {
-          out.push({ ...rest, type: "enum", ...named, title: textOf(title), ...(description !== undefined ? { description: textOf(description) } : {}), pluginId: p.pluginId, pluginName: textOf(p.name) });
+          out.push({ ...rest, type: "enum", ...named, title: wordsOf(title), ...(description !== undefined ? { description: wordsOf(description) } : {}), pluginId: p.pluginId, pluginName: wordsOf(p.name) });
           continue;
         }
         out.push({
-          ...rest, title: textOf(title), ...(description !== undefined ? { description: textOf(description) } : {}), pluginId: p.pluginId, pluginName: textOf(p.name),
-          ...(options !== undefined ? { options: options.map((o) => typeof o === "string" ? { value: o, title: o } : { value: o.value, title: textOf(o.title) }) } : {}),
+          ...rest, title: wordsOf(title), ...(description !== undefined ? { description: wordsOf(description) } : {}), pluginId: p.pluginId, pluginName: wordsOf(p.name),
+          ...(options !== undefined ? { options: options.map((o) => typeof o === "string" ? { value: o, title: o } : { value: o.value, title: wordsOf(o.title) }) } : {}),
         });
       }
     }
@@ -1964,8 +1968,12 @@ export class MossEngine {
     return { ...(r.more === true ? { more: true as const } : {}), ...(r.reset === true ? { reset: true as const } : {}), options: r.choices.flatMap((c) => (typeof c.value === "string" ? [{ value: c.value, title: c.title, ...(c.detail !== undefined ? { detail: c.detail } : {}), ...(c.help !== undefined ? { help: c.help } : {}) }] : [])) };
   }
 
+  /** The person's own press on the window (`moss:set-bot-setting` checks it). */
   async setBotSetting(bot: string, pluginId: string, key: string, value: unknown): Promise<boolean> {
-    return (await this.read("plugins", "plugin.settings.set", { id: pluginId, key, value, bot, noSecret: true })) !== undefined;
+    const set = (await this.read("plugins", "plugin.settings.set", { id: pluginId, key, value, bot, noSecret: true, byHand: true })) !== undefined;
+    // What the window draws from it (a bot's character) reads it again.
+    if (set) { this.settingsRev++; this.changed(); }
+    return set;
   }
 
   // Pairing (spec §8.1). The engine owns the pairing; this keeps the steps it sends for the page. Adding the device is the engine's

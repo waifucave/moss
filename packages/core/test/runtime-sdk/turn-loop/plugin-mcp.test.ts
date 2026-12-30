@@ -88,6 +88,26 @@ function fakeRegistry(entries: Contribution[], folders: Record<string, string>, 
 const entry = (pluginId: string, name: string, value: Record<string, unknown>, state: Contribution["state"] = "active"): Contribution =>
   ({ point: "mcpServers", pluginId, ref: `mcpServers/${name}`, entryId: name, value: { name, ...value }, state }) as Contribution;
 
+test("a server that loads with one of a bot's own settings: from the start for the bot that has picked one, on demand for every other session, and never for a plugin that isn't MOSS's own", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "moss-a3-pmcp-"));
+  temps.push(folder);
+  const value = { type: "host", tools: { "*": "on-demand" }, preloadWith: "figure" };
+  const registry = fakeRegistry([entry("moss", "web", value), entry("free", "kit", value)], { moss: folder, free: folder });
+  const asked: string[] = [];
+  const mcp = new PluginMcp({ registry, host: fakeHost().host, self: () => "Studio", computers: () => ["Studio"], picked: (id, key, bot) => { asked.push(`${id} ${key}`); return bot === "juniper"; } });
+  try {
+    await mcp.refresh();
+    const loads = (kind: "bot" | "agent" | "coding", bot?: string) => mcp.servers(kind, undefined, bot).map((s) => [s.plugin, [...new Set(s.tools.map((t) => t.load))].join()]);
+    expect(loads("bot", "juniper")).toEqual([["moss", "preload"], ["free", "on-demand"]]);
+    expect(loads("bot", "kite")).toEqual([["moss", "on-demand"], ["free", "on-demand"]]);
+    expect(loads("agent", "juniper").every(([, load]) => load === "on-demand")).toBe(true);
+    expect(loads("coding").every(([, load]) => load === "on-demand")).toBe(true);
+    expect(new Set(asked)).toEqual(new Set(["moss figure"]));
+  } finally {
+    mcp.close();
+  }
+});
+
 test("a host server's tools are listed with their loading and instructions, placed remote (saveTo) or here, and scoped", async () => {
   const folder = mkdtempSync(join(tmpdir(), "moss-a3-pmcp-"));
   temps.push(folder);

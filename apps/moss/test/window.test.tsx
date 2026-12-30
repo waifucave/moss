@@ -49,6 +49,7 @@ let handTo: ((bot: string, items: import("../src/shared/view").Attached[], why?:
 let saidTo: ((cardId: string, words: string) => void)[] = [];
 let frameOf: ((id: string) => string) | undefined;
 let heightTo: ((cardId: string, height: number) => void)[] = [];
+const { LIVE_AFTER_MS } = await import("../src/window/faces/live");
 function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBridge {
   const none = () => () => {};
   return {
@@ -126,6 +127,95 @@ test("removing a bot while its look is open closes the editor even after Bring b
   expect(r.container.querySelectorAll("[data-bot-look]")).toHaveLength(0);
   r.unmount();
 });
+
+test("a bot with a portrait is shown by it wherever it is small, and one without keeps its face", async () => {
+  const portrait = "data:image/webp;base64,UklGRg==", v = view();
+  const r = await draw({ ...v, bots: [{ ...v.bots[0]!, portrait }, v.bots[1]!] }, { bot: "juniper", messages: [], hasMore: false });
+  const row = (id: string) => r.container.querySelector(`[data-bot-row=${id}]`)!;
+  expect([row("juniper").querySelector("img.bot-portrait")?.getAttribute("src"), row("juniper").querySelector(".face"), row("juniper").querySelector("[data-unread]") !== null]).toEqual([portrait, null, true]);
+  expect([row("kite").querySelector(".bot-portrait"), row("kite").querySelector(".face") !== null]).toEqual([null, true]);
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-find-open]")!); });
+  expect(document.querySelectorAll("[role=dialog] img.bot-portrait").length).toBe(1);
+  r.unmount();
+});
+
+test("a bot whose character has no portrait yet gets one drawn out of sight, one bot at a time, and never the one whose chat makes its own", async () => {
+  const { PortraitMaker } = await import("../src/window/faces/PortraitMaker");
+  const { render } = await import("@testing-library/react");
+  const asked: unknown[][] = [], closed: string[] = [], had = (window as unknown as { moss: unknown }).moss;
+  (window as unknown as { moss: unknown }).moss = { figureOpen: async (...a: unknown[]) => { asked.push(a); return a[0] === "kite" ? undefined : { src: `about:blank#${String(a[0])}`, size: "small" }; }, figureClose: (s: string) => { closed.push(s); } };
+  const bot = (id: string, portrait?: string) => ({ id, name: id, mood: "idle" as const, ...(portrait !== undefined ? { portrait } : {}) });
+  const rows = [bot("juniper"), bot("kite"), bot("luna"), bot("nova")] as never[];
+  const settle = () => act(async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 2)); });
+  const r = render(<PortraitMaker bots={rows} open="juniper" rev={1} after={0} />);
+  await settle();
+  const frames = () => [...document.querySelectorAll("iframe.portrait-maker")].map((f) => f.getAttribute("src"));
+  expect([asked, frames()]).toEqual([[["kite", undefined, true], ["luna", undefined, true]], ["about:blank#luna"]]);
+  r.rerender(<PortraitMaker bots={[rows[0]!, rows[1]!, bot("luna", "data:image/webp;base64,UklGRg==") as never, rows[3]!]} open="juniper" rev={1} after={0} />);
+  await settle();
+  expect([closed, frames(), asked.length]).toEqual([["about:blank#luna"], ["about:blank#nova"], 3]);
+  r.unmount();
+  (window as unknown as { moss: unknown }).moss = had;
+});
+
+test("a bot's character stands in the place of its face once it can be drawn, and the face comes back when it can't; a bot without one keeps its face", async () => {
+  const asked: string[] = [], closed: string[] = [];
+  const src = "moss-figure://one/";
+  const v = view(), api = stub(v, { bot: "juniper", messages: [], hasMore: false });
+  let has = true;
+  Object.assign(api, { figureOpen: async (bot: string) => { asked.push(bot); return has && bot === "juniper" ? { src, size: "medium" as const } : undefined; }, figureClose: (s: string) => { closed.push(s); } });
+  window.moss = api;
+  const r = render(h(App));
+  await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=juniper]")!); await new Promise((res) => setTimeout(res, 10)); });
+  const head = () => r.container.querySelector(".conversation__who")!;
+  const frame = head().querySelector("iframe") as HTMLIFrameElement;
+  expect([frame.getAttribute("src"), frame.getAttribute("aria-hidden"), head().querySelector(".face") !== null]).toEqual([src, "true", true]);
+  const say = (stands: boolean, origin = "moss-figure://one") => act(async () => { window.dispatchEvent(Object.assign(new Event("message"), { data: { stands }, origin, source: frame.contentWindow })); });
+  await say(true, "https://example.com");
+  expect(head().querySelector(".face")).not.toBeNull();
+  await say(true);
+  expect([head().querySelector(".face"), head().querySelector("[data-character]")?.getAttribute("data-size")]).toEqual([null, "medium"]);
+  await say(false);
+  expect(head().querySelector(".face")).not.toBeNull();
+  await say(true);
+  // Taken away in its look page: the settings changed, and it is asked again.
+  has = false;
+  await act(async () => { viewTo.at(-1)!({ ...v, settingsRev: 1 }); await new Promise((res) => setTimeout(res, 10)); });
+  expect([head().querySelector("iframe"), head().querySelector(".face") !== null, closed]).toEqual([null, true, [src]]);
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=kite]")!); await new Promise((res) => setTimeout(res, 10)); });
+  expect([asked.at(-1), head().querySelector("iframe"), head().querySelector(".face") !== null]).toEqual(["kite", null, true]);
+  r.unmount();
+});
+
+test("a character in the sidebar: the open bot's is the drawing at the top of its chat, another's is drawn there small, and the still portrait stands until then", async () => {
+  const g = globalThis as unknown as Record<string, unknown>, had = g.IntersectionObserver;
+  g.IntersectionObserver = class { constructor(private readonly heard: (e: unknown[]) => void) {} observe(target: unknown) { this.heard([{ target, isIntersecting: true }]); } unobserve() {} disconnect() {} };
+  const portrait = "data:image/webp;base64,UklGRg==", v = view(), asked: unknown[][] = [], closed: string[] = [];
+  const all = { ...v, bots: v.bots.map((b) => ({ ...b, portrait })) };
+  const api = stub(all, { bot: "juniper", messages: [], hasMore: false });
+  Object.assign(api, { figureOpen: async (...a: unknown[]) => { asked.push(a); return { src: `moss-figure://${String(a[0])}${a[3] === true ? "-small" : ""}/`, size: "small" as const }; }, figureClose: (s: string) => { closed.push(s); } });
+  window.moss = api;
+  const r = render(h(App));
+  const wait = (ms: number) => act(async () => { await new Promise((res) => setTimeout(res, ms)); });
+  await wait(30);
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=juniper]")!); });
+  await wait(LIVE_AFTER_MS + 100);
+  const row = (id: string) => r.container.querySelector(`[data-bot-row=${id}] .live-portrait`)!;
+  const own = () => row("kite").querySelector("iframe") as HTMLIFrameElement | null;
+  expect([row("juniper").querySelector("iframe"), row("juniper").querySelector("canvas") !== null, own()?.getAttribute("src")]).toEqual([null, true, "moss-figure://kite-small/"]);
+  expect([row("juniper").hasAttribute("data-alive"), row("kite").hasAttribute("data-alive"), row("kite").querySelector("img")?.getAttribute("src")]).toEqual([false, false, portrait]);
+  const from = own()!;
+  await act(async () => { window.dispatchEvent(Object.assign(new Event("message"), { data: { stands: true }, origin: "moss-figure://kite-small", source: from.contentWindow })); });
+  expect(row("kite").hasAttribute("data-alive")).toBe(true);
+  // Its chat opened: it is drawn at the top of it, and no longer by itself here.
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=kite]")!); });
+  await wait(30);
+  expect([own(), closed.includes("moss-figure://kite-small/"), r.container.querySelector(".bot-head iframe")?.getAttribute("src")]).toEqual([null, true, "moss-figure://kite/"]);
+  expect(row("juniper").querySelector("iframe")?.getAttribute("src")).toBe("moss-figure://juniper-small/");
+  r.unmount();
+  g.IntersectionObserver = had;
+}, 15_000);
 
 test("an update they went back from stands as a line with its button: Install asks for it, Not now puts the line away; behind the engine the connection's line has the button", async () => {
   const update = { text: "MOSS 1.2.0 is ready. You went back from 1.2.0, so it isn't installed by itself.", button: "Install" };
@@ -264,6 +354,9 @@ describe("MOSS's window", () => {
     const prompt = { request: crypto.randomUUID(), bot: "juniper", name: "calendar", purpose: "Read upcoming events", replacing: false };
     const r = await draw(view({ secretPrompts: [prompt] }), { bot: "juniper", hasMore: false, messages: [] });
     const field = r.container.querySelector('input[type="password"]') as HTMLInputElement;
+    expect(field.closest("[data-secret-card]")).toBeTruthy();
+    expect(field.closest(".composer")).toBeNull();
+    expect(field.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
     const value = crypto.randomUUID();
     let received = false;
     window.moss!.submitSecret = async (id, text) => { received = id === prompt.request && text === value; return true; };
@@ -275,6 +368,28 @@ describe("MOSS's window", () => {
     expect(sent.length).toBe(before);
     expect(r.container.innerHTML.includes(value)).toBe(false);
     r.unmount();
+  });
+
+  test("Escape declines the private request and earlier receipts stay in order", async () => {
+    const prompt = { request: crypto.randomUUID(), bot: "juniper", name: "API_KEY", purpose: "Juniper needs a key to fetch the forecast.", replacing: true };
+    const r = await draw(view({ secretPrompts: [prompt] }), { bot: "juniper", hasMore: false, messages: [
+      { id: "s:1", at: 1, from: "note", text: "FIRST", savedSecret: "FIRST" },
+      { id: "s:2", at: 2, from: "bot", text: "Between" },
+      { id: "s:3", at: 3, from: "note", text: "SECOND", savedSecret: "SECOND" },
+    ] });
+    try {
+      const stopsBefore = stopped.length;
+      expect([...r.container.querySelectorAll("[data-secret-saved] bdi")].map(el => el.textContent)).toEqual(["FIRST", "SECOND"]);
+      expect([...r.container.querySelectorAll("[data-secret-saved] bdi")].map(el => el.getAttribute("title"))).toEqual(["FIRST", "SECOND"]);
+      let refused = false;
+      window.moss!.submitSecret = async (id, value) => (refused = id === prompt.request && value === null);
+      const field = r.container.querySelector('input[type="password"]') as HTMLInputElement;
+      fireEvent.input(field, { target: { value: crypto.randomUUID() } });
+      await act(async () => { fireEvent.keyDown(field, { key: "Escape" }); });
+      expect(refused).toBe(true);
+      expect(field.value.length).toBe(0);
+      expect(stopped.length).toBe(stopsBefore);
+    } finally { r.unmount(); }
   });
 
   test("\"Open in MOSS\": the bot the engine asked the window to show is the one drawn, at load and while open", async () => {
@@ -334,6 +449,7 @@ describe("MOSS's window", () => {
       expect([dialog.hidden, line() === null]).toEqual([false, true]);
       await at("asking");
       expect(line()!.textContent).toBe("Kiteneeds youShow");
+      expect(line()!.querySelector('.cl-over-waits__who[dir="auto"]')?.getAttribute("title")).toBe("Kite");
       await settled(() => { fireEvent.click(line()!); });
       expect([dialog.hidden, shows("Kite")]).toEqual([true, true]);
       await at("idle");
@@ -973,6 +1089,11 @@ describe("MOSS's window", () => {
     expect(r.container.querySelector("[data-card=card_a1b2c3] [data-card-said]")?.textContent).toBe("Computer use is acting right now.");
     await act(async () => { for (const f of saidTo) f("card_zzz", "<b>not this one</b>"); await new Promise((res) => setTimeout(res, 10)); });
     expect(r.container.querySelectorAll("[data-card-said]").length).toBe(1);
+    const reason = "The change was refused for " + "a".repeat(300) + " <b>until tomorrow</b>.";
+    await act(async () => { for (const f of saidTo) f("card_a1b2c3", reason); });
+    const said = r.container.querySelector("[data-card-said]")!;
+    expect(said.textContent).toBe(reason);
+    expect(said.querySelector("b")).toBeNull();
     r.unmount();
   });
 
@@ -1006,6 +1127,7 @@ describe("MOSS's window", () => {
     await act(async () => { r.container.querySelector<HTMLElement>(".notification__line")!.click(); await new Promise((res) => setTimeout(res, 10)); });
     expect([...r.container.querySelectorAll(".notification [data-card]")].map((c) => c.getAttribute("data-card"))).toEqual(["card_b2c3d4"]);
     const other = r.container.querySelector<HTMLButtonElement>('.notification__line[aria-label^="Kite:"]')!;
+    expect(other.querySelector(".notification__title")?.getAttribute("dir")).toBe("auto");
     await act(async () => { other.click(); other.focus(); });
     expect([...r.container.querySelectorAll(".notification [data-card]")].map((c) => c.getAttribute("data-card"))).toEqual(["card_d4e5f6"]);
     await act(async () => { fireEvent.keyDown(other, { key: "Escape" }); });
@@ -1101,6 +1223,7 @@ describe("MOSS's window", () => {
       expect(r.container.querySelector(".strip [data-card=card_s1]")).not.toBeNull();
       expect(r.container.querySelector("[data-card=card_s2]")).toBeNull();
       expect(items()[1]!.textContent).toContain("Kite needs you");
+      expect(items()[1]!.querySelector<HTMLElement>('strong[dir="auto"]')?.title).toBe("Kite");
       expect([...items()[1]!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Open", "Show what it asks"]);
       await act(async () => { (items()[1]!.querySelector("[data-open-card]") as HTMLButtonElement).click(); });
       expect(items().map((e) => e.hasAttribute("data-folded"))).toEqual([true, false]);
@@ -1113,6 +1236,26 @@ describe("MOSS's window", () => {
     } finally {
       Object.defineProperty(window, "innerHeight", { configurable: true, value: realHeight });
     }
+  });
+
+  test("over the window the newest question is the whole one; the person opens the one before it, and the next that comes is whole again", async () => {
+    const realHeight = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 820 });
+    heightTo = [];
+    try {
+      const { Strip } = await import("../src/window/cards/CardFrame");
+      (await draw(view(), { bot: "maple", hasMore: false, messages: [] })).unmount();
+      const strip = (...ids: string[]) => <Strip newest cards={ids.map((id) => ({ id, kind: "plugin-ok", mine: true as const, place: "strip" as const }))} botName={() => undefined} onOpen={() => {}} />;
+      const r = render(strip("card_n1", "card_n2"));
+      const whole = () => [...r.container.querySelectorAll(".strip__item:not([data-folded])")].map((e) => e.querySelector("[data-card]")?.getAttribute("data-card"));
+      await act(async () => { for (const f of heightTo) for (const id of ["card_n1", "card_n2", "card_n3"]) f(id, 450); });
+      expect(whole()).toEqual(["card_n2"]);
+      await act(async () => { r.container.querySelector<HTMLButtonElement>("[data-open-card]")!.click(); });
+      expect(whole()).toEqual(["card_n1"]);
+      await act(async () => { r.rerender(strip("card_n1", "card_n2", "card_n3")); });
+      expect(whole()).toEqual(["card_n3"]);
+      r.unmount();
+    } finally { Object.defineProperty(window, "innerHeight", { configurable: true, value: realHeight }); }
   });
 
   test("a plugin added in a terminal stands alone over the dimmed window, with no band and no heading; with Settings open it is asked there, and Settings stays", async () => {

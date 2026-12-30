@@ -63,6 +63,8 @@ public struct ConversationScreen: View {
     @State private var atTarget = false
     /// The permission card under a finger stays in the message box.
     @State private var hold = CardHold()
+    /// The bot's or the session's screen is open over the conversation.
+    @State private var showsScreen = false
     private var followsEnd: Bool {
         atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil))
     }
@@ -94,6 +96,7 @@ public struct ConversationScreen: View {
             place.after = 1
             below = (room.heights[ChatRoom.thinking] ?? 0) + ChatRhythm.sameSpeaker + ChatRhythm.extra(after: messages.last?.stands, before: .bot)
         }
+        if model.computer.uses { below += (room.heights["computer"] ?? 0) + ChatRhythm.sameSpeaker }
         for i in messages.indices.reversed() where below < sight {
             let m = messages[i]
             place.below = below
@@ -240,6 +243,13 @@ public struct ConversationScreen: View {
                             Task { if let url = await model.fetchReplyFile(f, in: m) { openFile = url } }
                         }).equatable()
                     }
+                    if let topBot {
+                        ForEach(privateRequests) { prompt in
+                            PrivateEntryCard(prompt: prompt, entries: cards.privateEntries, accent: CardPalette.botAccent(name: topBot.name, face: topBot.face))
+                                .padding(.top, ChatRhythm.extra(after: model.messages.last?.stands, before: .bot))
+                                .transition(.opacity)
+                        }
+                    }
 
                     // A question whose message isn't among the loaded ones stands at the end.
                     if let q = chatQuestion, !messages.contains(where: { $0.question?.callId == q.callId }) {
@@ -247,9 +257,6 @@ public struct ConversationScreen: View {
                             .padding(.top, ChatRhythm.extra(after: messages.last?.stands, before: .bot))
                     }
                     if cards.loaded, let place = AnswerThere.place(of: sessionControls?.row, linked: linkedEnvironment, cards: cards.cards) { AnswerThere(environment: place) }
-                    if let topBot {
-                        PrivateEntryCards(bot: topBot, entries: cards.privateEntries)
-                    }
                     if writing {
                         HStack {
                             if topBot != nil {
@@ -258,7 +265,7 @@ public struct ConversationScreen: View {
                                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured(ChatRoom.thinking, $0) }
                                     .onAppear { room.thinks = true }.onDisappear { room.thinks = false }
                                     // The words are the one element there is: they are read with the bot's name.
-                                    .accessibilityLabel("\(speaker): \(model.stepLine ?? "Thinking")")
+                                    .accessibilityLabel("\(speaker): \(model.stepLine ?? phoneText("Thinking"))")
                                     .accessibilityAddTraits(.updatesFrequently)
                                     .accessibilityIdentifier("bot-turn-dots")
                             } else {
@@ -274,6 +281,16 @@ public struct ConversationScreen: View {
                         .transition(.identity)
                         .padding(.top, ChatRhythm.extra(after: topBot == nil ? messages.last?.role : messages.last?.stands, before: .bot))
                         .id("status")
+                    }
+                    // The last thing in the chat for as long as it is there: what is said meanwhile comes in over it.
+                    if model.computer.uses {
+                        ComputerCard(name: speaker, face: topBot?.face, computer: model.computer) {
+                            if topBot != nil, docked, let show = botControls?.showScreen { show(model.computer.now) } else { showsScreen = true }
+                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured("computer", $0) }
+                        .padding(.top, writing ? 0 : ChatRhythm.extra(after: topBot == nil ? messages.last?.role : messages.last?.stands, before: .bot))
+                        .transition(.opacity)
+                        .id("computer")
                     }
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
                     Color.clear.frame(height: ChatRhythm.endGap - ChatRhythm.sameSpeaker).id("end")
@@ -480,6 +497,9 @@ public struct ConversationScreen: View {
             .onChange(of: chatQuestion?.callId) { _, asked in
                 if asked != nil, followsEnd { withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) } }
             }
+            .modifier(FollowsComputer(computer: model.computer) {
+                if followsEnd { withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) } }
+            })
             .onChange(of: busy) { _, _ in
                 if followsEnd {
                     withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }
@@ -597,6 +617,7 @@ public struct ConversationScreen: View {
         .modifier(ShowsWork(model: model))
         .modifier(KeepsSessions(model: model))
         .modifier(TakesHandedFiles(model: model))
+        .modifier(ShowsComputer(shown: $showsScreen, source: topBot.map { .bot($0) } ?? model.source, computer: model.computer, client: model.client))
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
         .modifier(ShowsLinked(linked: $linked, cards: cards, open: cardSession))
         .modifier(MadeFilePreview(file: $openFile, enabled: model.kind == .codingSession))
@@ -1133,7 +1154,7 @@ struct MessageRow: View, Equatable {
                 if let id = message.answersQuestion, (message.answers?.count ?? 1) == 1 {
                     // The person's answer to (or skip of) a question asked above: the question small above it.
                     Text(answered[id] ?? message.answersQuestionText ?? phoneText("Answer to a question"))
-                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.caption2).foregroundStyle(.secondary).fadesWhenLong(alwaysFade: true)
                 }
                 if let quote = parts.quote { ReplyLine(words: quote) {}.disabled(true) }
                 if !parts.body.isEmpty { userWords(parts.body)
@@ -1180,8 +1201,8 @@ struct MessageRow: View, Equatable {
                 .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
                 .accessibilityElement(children: .combine)
             } else {
-                let words = message.text == "This agent doesn't offer an effort setting for this model. MOSS cleared your choice." ? phoneText(message.text) : message.text
-                Text(words).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                let words = message.text == "This agent doesn't offer an effort setting for this model. MOSS cleared your choice." ? phoneText(message.text) : PhoneWords.current.notice(message.lineWarning?.code, message.text)
+                Text(verbatim: words).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
         case .question:
@@ -1486,7 +1507,7 @@ struct AskedQuestionRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Label(s.title, moss: s.symbol).font(.footnote.weight(.semibold))
                         // The plugin's id, small and as plain text.
-                        if let d = s.detail { Text(verbatim: d).font(.caption2).lineLimit(1).truncationMode(.middle) }
+                        if let d = s.detail { Text(verbatim: d).font(.caption2).fadesWhenLong(alwaysFade: true) }
                     }
                 } else { Label(phoneText("Waiting for your answer below"), moss: .question).font(.footnote) }
             }
@@ -1500,7 +1521,7 @@ struct AskedQuestionRow: View {
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
         .contentShape(.rect).onTapGesture { whole.toggle() }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(phoneText("{0} asked: {1}. {2}", asker, question.parts.map(\.text).joined(separator: " "), question.state.status.map { s in s.detail.map { "\(s.title): \($0)" } ?? s.title } ?? "Waiting for your answer"))
+        .accessibilityLabel(phoneText("{0} asked: {1}. {2}", asker, question.parts.map(\.text).joined(separator: " "), question.state.status.map { s in s.detail.map { "\(s.title): \($0)" } ?? s.title } ?? phoneText("Waiting for your answer")))
     }
 }
 

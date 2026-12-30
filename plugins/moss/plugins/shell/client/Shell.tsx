@@ -54,6 +54,7 @@ import { Waiting, waitingSessions } from "./Waiting";
 import { SessionTabs, markOf, type OpenTab } from "./SessionTabs";
 import { CloseConfirm, useCloseGuard } from "./close-guard";
 import { Bell, waitingPlace } from "./Bell";
+import { windowUp } from "./window-up";
 import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { FoundKind } from "./find";
 import { type Held, useStill } from "./held";
@@ -765,7 +766,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const tabChord = useRef<(chord: "new" | "close" | "next" | "prev", where?: "panel") => void>(() => undefined);
   const panelKey = useRef<(id: string) => boolean>(() => false);
   tabChord.current = (chord, where) => {
-    if (dialog !== undefined || searching !== undefined) return;
+    if (dialog !== undefined || searching !== undefined || windowUp()) return;
     const inPanel = kind !== undefined && model.shown && (where === "panel" || (document.activeElement?.closest(".cl-window__panel") ?? null) !== null);
     if (inPanel) {
       if (chord === "new") return setModel(T.showOptions);
@@ -788,6 +789,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, []);
   const windowKey = useRef<(id: WindowKey) => void>(() => undefined);
   windowKey.current = (id) => {
+    if (windowUp()) return;
     if (id === "search") { if (searching !== undefined) closeSearch(); else if (!asksOverAll && !guard.asking) setSearching({}); }
     else if (searching === undefined) (id === "back" ? goBack : goForward)?.();
   };

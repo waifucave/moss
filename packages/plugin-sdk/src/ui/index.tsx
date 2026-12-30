@@ -26,18 +26,22 @@ import type { SealedLook, UserSendMessage,
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
 import { CALLBACK_KEY, NOT_YET_ERROR, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk, type WaitingSession, type KeptHere } from "./bridge";
-import { EMPTY_STRINGS, setWindowStrings, translate } from "./strings";
+import { EMPTY_STRINGS, setWindowStrings, translate, windowLanguage } from "./strings";
 import type { BotFaceProps } from "./marks";
 export { AgentMark, SessionIdentity } from "./SessionIdentity";
 import { FaceCanvas, faceCss, makeBot } from "./faces";
 
 export * from "./bridge";
 // The question mark beside a title (./HelpMark): the text a person does not need to choose, on hover, focus and press.
+export { FadingText } from "./FadingText";
 export { HelpMark, type HelpMarkProps } from "./HelpMark";
 export { WEEKDAYS, weekday, momentWords, needsYouWords, routineStateWords, runTitle, runWord, scheduleWords, specOf, timeOf, useCodeRoutines, type CodeRoutineOpened, type CodeRoutineView, type RoutineEvery, type RoutineRunView, type RoutineTime } from "./code-routines";
 import { kitText } from "./kit-text";
 import { usePixelRatio, wholePixels } from "./whole-pixels";
 export { kitText };
+export { copyText, notCopied } from "./copy";
+export { noticeText } from "./notice-words";
+export { editorLanguage, EditorLanguageNote } from "./editor-language";
 export { turnFailureText } from "./turn-failure";
 export { errorWords, saidBy, saidWords } from "./said-words";
 export { ProjectMark, PROJECT_COLOUR_WORDS, SESSION_ICONS, needsYouOf, projectStateWords, useProjects, type ProjectView, type ProjectState, type ProjectOpened, type ProjectSuggestion, type ProjectColour, type ProjectMissed, type ProjectToldAll } from "./projects";
@@ -55,6 +59,8 @@ export { agentMark, AGENT_MARK_NEUTRAL, isChromatic, type AgentMarkLook, type Ag
 export { faceAccentPaint, FaceCanvas, makeBot, MOODS, faceMotion, type FaceCanvasProps, type Mood } from "./faces";
 export { UltraThinMaterial, type UltraThinMaterialProps } from "./UltraThinMaterial";
 export { conversationChrome, ConversationEdge, useConversationDock } from "./conversation-chrome";
+export { DRAW_FLOOR_FPS, DRAW_SHARE, DrawBudget, DrawMeter } from "./draw-budget";
+export { drawnPicture, drawnShape, shapeGrid, shapeHolds, SHAPE_CELLS } from "./drawn-shape";
 export { useDimmed, useDims } from "./dims";
 export { OverStateContext, OverWaitsLine, useOverWaits, type OverState, type OverWaits } from "./over-waits";
 export { ModelChoice } from "./daybreak/choices";
@@ -1035,6 +1041,12 @@ export function useTokens(): Readonly<Record<string, TokenValue>> {
 
 /** Strings from the plugin's own keys (`<top-level id>.…`), in the user's language: `{name}` placeholders filled,
  *  plural forms chosen by `count` under the language's rules. A key with no string reads as itself. */
+/** The window's language (`windowLanguage`), for a component that shows something else once the person chooses another. */
+export function useWindowLanguage(): string {
+  useContext(StringsContext);
+  return windowLanguage();
+}
+
 export function useT(): (key: string, params?: Record<string, string | number>) => string {
   const table = useContext(StringsContext);
   return useCallback((key: string, params?: Record<string, string | number>) => translate(table, key, params), [table]);
@@ -1200,17 +1212,19 @@ function watcher<T>(mount: string, pluginId: string, area: string, type: string,
   };
 }
 
-/** How often, and how long apart, a call or watch refused for the page's calls-per-second cap is sent again. */
-const WATCH_BUSY_TRIES = 5;
-const WATCH_BUSY_RETRY_MS = 1_000;
+/** How often a call or watch refused for the page's calls-per-second cap is sent again, and after how long: longer each time, so many parts
+ *  that start at once don't stay in each other's way. */
+const BUSY_TRIES = 5;
 const BUSY = /calls this second/;
+const busyWaitMs = (tries: number, first: number): number => Math.min(first * 2 ** Math.max(0, tries - 1), 8_000);
+const WATCH_BUSY_RETRY_MS = 1_000;
 const BUSY_CALL_RETRY_MS = 400;
 /** A call the core refused only for the page's calls-per-second cap (it ran nothing) is sent again a moment later, a few
  *  times, so a read made in a busy first second (many parts mounting at once) isn't lost: a page that never hears the
  *  value draws as if it had none. Any other refusal or failure is the caller's at once. */
 export function untilNotBusy<T>(send: () => Promise<T>, tries = 0): Promise<T> {
   return send().catch((err: unknown) => {
-    if (tries < WATCH_BUSY_TRIES && BUSY.test(String((err as { message?: unknown } | null)?.message ?? err))) return new Promise<T>((resolve, reject) => setTimeout(() => untilNotBusy(send, tries + 1).then(resolve, reject), BUSY_CALL_RETRY_MS));
+    if (tries < BUSY_TRIES && BUSY.test(String((err as { message?: unknown } | null)?.message ?? err))) return new Promise<T>((resolve, reject) => setTimeout(() => untilNotBusy(send, tries + 1).then(resolve, reject), busyWaitMs(tries, BUSY_CALL_RETRY_MS)));
     throw err;
   });
 }
@@ -1280,7 +1294,7 @@ function layerWatch(mount: string, pluginId: string, path: string, args: readonl
     opening = false;
     early.length = 0;
     const why = err instanceof Error ? err.message : String(err);
-    if (!stopped && busy < WATCH_BUSY_TRIES && BUSY.test(why)) return new Promise<void>((resolve, reject) => setTimeout(() => open(busy + 1, retries).then(resolve, reject), WATCH_BUSY_RETRY_MS));
+    if (!stopped && busy < BUSY_TRIES && BUSY.test(why)) return new Promise<void>((resolve, reject) => setTimeout(() => open(busy + 1, retries).then(resolve, reject), busyWaitMs(busy, WATCH_BUSY_RETRY_MS)));
     const giveUp = (): never => {
       off();
       early.length = 0;
@@ -1616,7 +1630,7 @@ export function usePluginApi(): PluginApi {
       points: {
         stream: (point: string, entry: unknown, field: string, args?: unknown, opts?: { method?: string; timeoutMs?: number; signal?: AbortSignal }, onEvent?: (e: StreamReadEvent) => void) =>
           pointStream(layerStreams(part.mount, part.entry.pluginId), point, entry, field, args, opts, onEvent),
-        entries: <T,>(point: string) => call<{ result: T[] }>("plugin.layer.call", { call: "points.entries", args: [point] }).then((r) => r.result),
+        entries: <T,>(point: string) => untilNotBusy(() => call<{ result: T[] }>("plugin.layer.call", { call: "points.entries", args: [point] })).then((r) => r.result),
         watch: <T,>(point: string, listener: (entries: T[]) => void): Unsubscribe => {
           subscribe(part.mount, part.entry.pluginId, "plugins");
           let live = true;
@@ -1681,7 +1695,7 @@ export function usePluginApi(): PluginApi {
         // Its own plugin's settings, every part alike on its own connection (`plugin.layer.call`'s `settings.get`): the
         // value in effect at its scope, a `bot` field for the bot it names (F2: as the host half reads it), a `secret`
         // field only as `{ set }`.
-        get: async <T,>(key: string, opts?: { bot?: string }) =>
+        get: async <T,>(key: string | null, opts?: { bot?: string }) =>
           (await untilNotBusy(() => call<{ result: T | undefined }>("plugin.layer.call", { call: "settings.get", args: opts?.bot !== undefined ? [key, { bot: opts.bot }] : [key] }))).result,
         // Its own plain settings, with no card (`plugin.layer.call`'s `settings.set`: never a secret or a setting written
         // into what the plugin runs), a `bot` field for the bot it names.
@@ -1988,11 +2002,14 @@ function keepLate(name: string, say: () => void): void {
 /** The app's own parts only (main takes it from no other): what this window had open, and the words and files that stand in its boxes and were not sent, kept on this
  *  computer for the next time a window opens. A box is a session's by its id, or `new`. Where nothing is kept (a test, an older app) it reads as nothing. */
 export function useKeptHere(): {
-  /** What is kept now, with what this document said last. */
-  read(): KeptHere;
+  /** What is kept now, with what this document said last. `kept`: the app keeps it, so what isn't there is empty. */
+  read(): KeptHere & { kept?: true };
   window(state: unknown): void;
   /** For the new box only, the selected folder token, or null when the choice is cleared. */
   box(name: string, words: string, files: readonly string[], folder?: string | null): void;
+  sent(name: string, words: string, files: readonly string[]): boolean;
+  flushBox(name: string): void;
+  cancelBox(name: string): void;
   /** The word for a file the person attached (the file itself, or its grant's token); none where it lies nowhere (a pasted picture). */
   file(file: File | string): Promise<string | undefined>;
   files(box: string): Promise<{ id: string; file: { name: string; data: Uint8Array } }[]>;
@@ -2003,9 +2020,16 @@ export function useKeptHere(): {
     const bridge = mount === undefined ? undefined : runtime?.bridge;
     const nothing = Promise.resolve(undefined);
     return {
-      read: () => { keepNow(); try { return bridge?.kept?.(mount!) ?? { boxes: {} }; } catch { return { boxes: {} }; } },
+      read: () => { keepNow(); try { const got = bridge?.kept?.(mount!); return got ? { ...got, kept: true as const } : { boxes: {} }; } catch { return { boxes: {} }; } },
       window: (state) => { if (bridge?.keep !== undefined) keepLate("window", () => bridge.keep!(mount!, { window: state })); },
       box: (name, words, files, folder) => { if (bridge?.keep !== undefined) keepLate(`box:${name}`, () => bridge.keep!(mount!, { box: name, words, files: [...files], ...(folder === undefined ? {} : { folder }) })); },
+      sent: (name, words, files) => bridge?.sentBox?.(mount!, name, words, files) === true,
+      flushBox: (name) => {
+        const key = `box:${name}`, save = keepLater.get(key);
+        keepLater.delete(key);
+        save?.();
+      },
+      cancelBox: (name) => { keepLater.delete(`box:${name}`); },
       file: (file) => bridge?.keepFile?.(mount!, file).catch(() => undefined) ?? nothing,
       files: (name) => bridge?.keptFiles?.(mount!, name).catch(() => []) ?? Promise.resolve([]),
     };

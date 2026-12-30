@@ -50,7 +50,7 @@ Each change is one entry under `contributes`, `ui`. It names a `spot`, a `key` f
 | `component` | Your own React component, from the plugin's `client` entry, in your plugin's own frame. In a list spot it is added beside the others, placed by `order` (lower first; 500 when left out). |
 | `web` | A web page in its place: an address (`url`) or a page in the folder (`entry`), with storage of its own (`partition`). |
 
-`when` limits an entry to some systems (`os`), a setting's value, or kinds of session. `moss plugin new ui my-part` writes a plugin to start from, with a section of its own in Settings.
+`when` limits an entry to some systems (`os`), a setting's value, or kinds of session; a window that floats can open while any one of several switches is on (`anySetting`). `moss plugin new ui my-part` writes a plugin to start from, with a section of its own in Settings.
 
 This restyles the composer:
 
@@ -131,6 +131,7 @@ Files your pages need that are too big for the plugin's folder, such as a web bu
 | Spot | What fills it |
 | :- | :- |
 | `app.root` | The whole window: the shell, which holds every other spot. In a window given to one session (a session dragged out of MOSS Code's tab bar), its `session` prop names that session. |
+| `bot.head` | What stands at the top of a bot's chat in MOSS, in a circle in the place of its face, such as a character. `size` names the setting that says how large. |
 | `app.surface` | Windows of their own that float, such as the message pill. |
 | `app.background` | A part with no place in the window, which runs while MOSS is open. |
 | `app.tray` | A line in the menu-bar menu. |
@@ -151,6 +152,7 @@ Files your pages need that are too big for the plugin's folder, such as a web bu
 | `conversation.message.extra` | Something of your own under every message, each in a frame of its own. For a button, use the next spot. |
 | `conversation.message.action` | A small button in a message's row of actions, beside copy and speak: a `title`, an `icon`, and a `call` to a handler of your plugin. |
 | `tool.result` | A tool's result, keyed by the tool's name. |
+| `conversation.end` | A part below the agent’s activity line in an active conversation. It receives `session` and, when available, the agent’s display name in `agent`. It needs `sessions.read`. Render nothing when there’s no activity to show. |
 | `file.preview` | A file's preview, keyed by its media type: an exact type such as `application/pdf`, or a prefix such as `image/*`. The Files panel sends pictures, PDFs and Office documents here. |
 | `file.open` | A way to open a file in a panel of your own, for the file extensions you name. An entry has a `title`, which is the title of one of your plugin's own panels, and `extensions` (lower case, no dot, such as `ai`). The Files panel offers each matching entry as "Open in" and the title: your component draws the button, opens your panel and hands it the file. A file no preview or text view can show gets these as its only way in. |
 | `file.view` | A file shown where it is only looked at, such as beside the library's list, for the `extensions` an entry names (lower case, without the dot). It gets the file's bytes, or with `text` set its text, never its path, and needs the `files` capability. |

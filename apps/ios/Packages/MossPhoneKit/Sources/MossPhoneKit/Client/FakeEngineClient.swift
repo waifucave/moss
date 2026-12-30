@@ -145,6 +145,8 @@ public actor FakeEngineClient: EngineClient {
         case delivery
         /// Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape.
         case screenShare
+        /// Paired; Ember and the coding session c2 use the computer (`-use waiting|browser|held|other`: the card's other states).
+        case computer
         /// Paired; the engine has three notices for the person (one with where names, one said 3 times, one with "and 2 more").
         case notices
         /// Paired; MOSS Code's tab bar: four sessions running (two with an icon of their own).
@@ -471,8 +473,8 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             privatePrompts = [PrivatePrompt(request: "dc17303e-9097-4657-b9b5-e428853bf249", bot: "alpha",
-                                            name: "Weather service key", purpose: "Check tomorrow’s forecast for your morning summary.", replacing: false)]
-            conversations["s_alpha"] = [ChatMessage(id: "weather", role: .user, text: "Add the forecast to my morning summary.", at: SampleData.ago(90))]
+                                            name: "Weather service key", purpose: "Alpha needs your weather key to add the forecast to your morning summary.", replacing: false)]
+            conversations["s_alpha"] = [.receipt(id: "calendar", name: "CALENDAR_KEY", at: SampleData.ago(100)), ChatMessage(id: "weather", role: .user, text: "Add the forecast to my morning summary.", at: SampleData.ago(90))]
         case .quiet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -735,6 +737,13 @@ public actor FakeEngineClient: EngineClient {
         case .screenShare:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
+        case .computer:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_ember"] = SampleData.usesComputer(role: .bot); conversations["c2"] = SampleData.usesComputer(role: .agent)
+            statusLines["s_ember"] = "Ember is using the computer"; statusLines["c2"] = "Using the computer"
+            if let i = botList.firstIndex(where: { $0.id == "ember" }) { botList[i].state = .thinking }
+            if let i = sessionList.firstIndex(where: { $0.id == "c2" }) { sessionList[i].needsYou = nil }
         case .notices:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             noticeList = SampleData.notices
@@ -1095,7 +1104,12 @@ public actor FakeEngineClient: EngineClient {
         return PairingProposal(pairingId: "pair_\(pairingDials)", computer: name, words: ["maple", "orbit", "velvet", "canyon"])
     }
     public func confirmPairing(_ proposal: PairingProposal) async throws -> PairedComputer {
-        if waitForComputer || scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
+        if scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
+        if waitForComputer {
+            pairingAnswer = nil
+            while pairingAnswer == nil { try await Task.sleep(for: .milliseconds(50)) }
+            if pairingAnswer == false { throw PairingError.computerDeclined }
+        }
         if let f = failNext { failNext = nil; throw f }
         saveActiveToRecord()
         let isFirst = hostOrder.isEmpty
@@ -1134,7 +1148,10 @@ public actor FakeEngineClient: EngineClient {
         emit(.connection(connection))
         return rec.paired
     }
-    public func cancelPairing(_ proposal: PairingProposal) async {}
+    /// What the environment's person says while it is asked (`waitForComputer`): the first answer counts, a cancel here among them.
+    private var pairingAnswer: Bool?
+    public func answerPairing(_ yes: Bool) { pairingAnswer = pairingAnswer ?? yes }
+    public func cancelPairing(_ proposal: PairingProposal) async { pairingAnswer = pairingAnswer ?? false }
 
     // MARK: Bots
 
@@ -1178,12 +1195,69 @@ public actor FakeEngineClient: EngineClient {
             if let hold = beforeScreenReply { beforeScreenReply = nil; await hold() }
             return now
         }
-        guard scenario == .everything, on == nil, let b = botList.first(where: { $0.id == bot }) else { return nil }
+        guard scenario == .everything || scenario == .computer && bot == "ember", on == nil, let b = botList.first(where: { $0.id == bot }) else { return nil }
         return await MainActor.run { FakeMac.of(bot: b).now }
     }
-    public func giveBackScreen(bot: String, on: String?) async throws {
-        givenBack.append(bot)
-        if scenario == .everything, let b = botList.first(where: { $0.id == bot }) { await MainActor.run { FakeMac.of(bot: b).taken(false) } }
+    /// The computers in use, as a test sets them; Ember's and c2's in `computer`.
+    private var works: [ScreenWork] = [], workPictures: [UInt64: Data] = [:]
+    /// How often they were asked for, and the numbers each picture was asked with.
+    public private(set) var workLists = 0, workAsks: [UInt64?] = []
+    /// An older environment, which doesn't know the calls.
+    public private(set) var olderScreens = false
+    public func setOlderScreens(_ on: Bool) { olderScreens = on }
+    public func setWork(_ work: ScreenWork, jpeg: Data? = nil) {
+        if let n = work.picture, let jpeg { workPictures[n] = jpeg }
+        works.removeAll { $0.worker == work.worker && $0.computer == work.computer }
+        works.insert(work, at: 0)
+        emit(.screenWorkChanged(work.worker, computer: work.computer, work))
+    }
+    public func endWork(_ worker: ScreenWorker, computer: String) {
+        works.removeAll { $0.worker == worker && $0.computer == computer }
+        emit(.screenWorkChanged(worker, computer: computer, nil))
+    }
+    public func screenWorks() async throws -> [ScreenWork] {
+        workLists += 1
+        if olderScreens { throw ScreenNotOffered() }
+        guard scenario == .computer else { return works }
+        return await [sampleWork(.bot("ember")), sampleWork(.session("c2"))].compactMap { $0?.now }
+    }
+    public func screenWork(_ worker: ScreenWorker, after: UInt64?, on: String?) async throws -> (now: ScreenWork, picture: ScreenPicture?)? {
+        try reaches(on == SampleData.computerName ? nil : on)
+        if let on, offPlaces.contains(on) { try await Task.sleep(for: offTakes); throw Failure("not reachable") }
+        if olderScreens { throw ScreenNotOffered() }
+        workAsks.append(after)
+        if scenario == .computer { return await sampleWork(worker) }
+        guard let work = works.first(where: { $0.worker == worker && (on == nil || $0.computer == on) }) else { return nil }
+        return (work, work.picture.flatMap { n in n == after ? nil : workPictures[n].map { ScreenPicture(number: n, jpeg: $0) } })
+    }
+    private func sampleWork(_ worker: ScreenWorker) async -> (now: ScreenWork, picture: ScreenPicture?)? {
+        guard [.bot("ember"), .session("c2")].contains(worker) else { return nil }
+        let name = switch worker { case .bot(let id): botList.first { $0.id == id }?.name ?? id; case .session(let id): sessionList.first { $0.id == id }.map { AgentLook.of($0.backend).name } ?? id }
+        let now = await MainActor.run { FakeMac.of(bot: Bot(id: worker.id, name: name, mainSession: worker.id)).now }
+        var work = ScreenWork(worker: worker, computer: SampleData.computerName, app: now.app, doing: now.doing, picture: now.number, pointer: now.pointer, taken: now.taken ? .init(mine: true) : nil)
+        switch UserDefaults.standard.string(forKey: "use") {
+        case "waiting": work.picture = nil; work.pointer = nil; return (work, nil)
+        case "browser": work.on = .browser
+        case "held": work.taken = .init(mine: true); work.pointer = nil
+        case "other": work.taken = .init(by: "iPad"); work.pointer = nil
+        default: break
+        }
+        return (work, now.number.flatMap { n in now.picture.map { ScreenPicture(number: n, jpeg: $0) } })
+    }
+    /// The thinking bubble says what the bot does on the made-up computer.
+    private func playComputer() async {
+        guard !playing, let bot = botList.first(where: { $0.id == "ember" }) else { return }
+        playing = true
+        while !continuations.isEmpty, statusLines["s_ember"] != nil {
+            emit(.turnStep(subject: "s_ember", text: await MainActor.run { FakeMac.of(bot: bot).doing }))
+            for worker in [ScreenWorker.bot("ember"), .session("c2")] { if let work = await sampleWork(worker)?.now { emit(.screenWorkChanged(worker, computer: work.computer, work)) } }
+            try? await Task.sleep(for: .seconds(1))
+        }
+        playing = false
+    }
+    public func giveBackScreen(_ worker: ScreenWorker, on: String?) async throws {
+        givenBack.append(worker.id)
+        if scenario == .everything || scenario == .computer { await MainActor.run { FakeMac.own.taken(false) } }
     }
     public func routines(bot: String) async throws -> RoutineListing {
         try await maybeFail()
@@ -1465,7 +1539,7 @@ public actor FakeEngineClient: EngineClient {
         guard scenario == .work || ProcessInfo.processInfo.arguments.contains("-everyPlace") else { throw SessionPanelUnavailable() }
         // What only some environments have: where every place is asked for.
         let rare = ProcessInfo.processInfo.arguments.contains("-everyPlace") ? ["simulator", "talk"] : []
-        return PhoneControls(features: rare + ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession", "saveFile", "browserPoint", "browserDevice"], privateChats: privateChats)
+        return PhoneControls(features: rare + ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession", "saveFile", "browserPoint", "browserDevice", "pluginLog"], privateChats: privateChats)
     }
     private var terminals: [String: FakeTerminal] = [:]
     /// What reached a terminal, a piece for each call.
@@ -1545,7 +1619,7 @@ public actor FakeEngineClient: EngineClient {
         }
         switch group {
         case "source": return UsageTotals(groups: [of("claude-code", 758_000, 74_000, nil), of("codex", 535_000, 41_000, nil), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04)])
-        case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 1_400_000, 151_000, 4.62), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
+        case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 2_275_000, 232_000, 5.45), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
         case "bot": return UsageTotals(groups: [of("-", 1_375_000, 129_000, 2.35), of("alpha", 1_200_000, 120_000, 3.1), of("luna", 90_000, 8000, 0)])
         case "computer": return UsageTotals(groups: [of("Laptop", 275_000, 28_000, 0.4), of("Studio", 2_300_000, 221_000, 5.05)])
         case "day":
@@ -1826,6 +1900,8 @@ public actor FakeEngineClient: EngineClient {
     private var held: CheckedContinuation<Void, Never>?
     private var awaited: CheckedContinuation<Void, Never>?
     public func holdSend() { holdsSend = true }
+    private var loseAnswer = false
+    func loseNextSendAnswer() { loseAnswer = true }
     public func sendIsOnItsWay() async { if held == nil { await withCheckedContinuation { awaited = $0 } } }
     public func letSendGo() { holdsSend = false; held?.resume(); held = nil }
 
@@ -1862,6 +1938,7 @@ public actor FakeEngineClient: EngineClient {
             m.answers(ReplyLink(id: all[i].id, thread: root(i, in: all), said: .init(mine: all[i].role == .user, text: all[i].text), on: on))
         }
         conversations[session, default: []].append(m)
+        if loseAnswer { loseAnswer = false; throw Failure("No answer") }
         emit(.message(subject: session, m))
         let isBot = botList.contains { $0.mainSession == session }
         let line = isBot ? "\(botList.first { $0.mainSession == session }?.name ?? "Bot") is thinking" : "Working"
@@ -2133,8 +2210,12 @@ public actor FakeEngineClient: EngineClient {
     private var libraryLooks = 0
     public func setLibraryLooks(_ n: Int) { libraryLooks = n }
     public func setLibrary(_ items: [LibraryItem]) { libraryItems = items }
+    /// Tests: the next page further back waits on its way.
+    private var beforeLibraryPage: (@Sendable () async -> Void)?
+    func holdNextLibraryPage(_ hold: @escaping @Sendable () async -> Void) { beforeLibraryPage = hold }
     public func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage {
         try await maybeFail()
+        if cursor != nil, let hold = beforeLibraryPage { beforeLibraryPage = nil; await hold() }
         if libraryLooks > 0 { libraryLooks -= 1; return LibraryPage(items: [], next: nil, asking: true) }
         let words = ask.words.lowercased().split(separator: " ")
         func by(_ i: LibraryItem) -> LibraryAsk.By { i.attached || i.own ? .person : i.session == nil && i.bot != nil ? .bots : .sessions }
@@ -2206,6 +2287,9 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var offersWatching = true
     public func setOffersWatching(_ on: Bool) { offersWatching = on }
 
+    /// The tabs a test lists; nil: the sample's.
+    private var tabs: [ViewableTab]?
+    public func setTabs(_ all: [ViewableTab]) { tabs = all }
     /// How many times the tabs were listed.
     public private(set) var watchableCalls = 0
     /// The environments the calls about pages and screens named, in order; "" is the one this phone is connected to. One in `olderPlaces` can't be shown from here.
@@ -2222,6 +2306,8 @@ public actor FakeEngineClient: EngineClient {
         // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
         guard offersWatching else { throw Failure("no such door") }
         if case .unreachable = connection { throw Failure("unreachable") }
+        if let on, offPlaces.contains(on) { try await Task.sleep(for: offTakes); throw Failure("not reachable") }
+        if let tabs { return tabs }
         if scenario == .work, let openedTab { return [openedTab] }
         return scenario == .browserTab ? [SampleData.alphaTab] : []
     }
@@ -2314,7 +2400,7 @@ public actor FakeEngineClient: EngineClient {
         try reaches(on)
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
-        if scenario == .everything { return await MainActor.run { ComputerDisplays(displays: [FakeMac.own.display]) } }
+        if scenario == .everything || scenario == .computer { return await MainActor.run { ComputerDisplays(displays: [FakeMac.own.display]) } }
         guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this environment yet") }
         return ComputerDisplays(displays: screenDisplays ?? FakeScreenSamples.shared, away: FakeScreenSamples.away)
     }
@@ -2323,7 +2409,7 @@ public actor FakeEngineClient: EngineClient {
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
         if let words = screenRefusal ?? (FakeScreenSamples.kind == "refused" ? FakeScreenSamples.refusal : nil) { throw ScreenRefused(words: words) }
-        if scenario == .everything, let w = await MainActor.run(body: { FakeMac.with(id: display).map(FakeMacWatch.init) }) { return w }
+        if scenario == .everything || scenario == .computer, let w = await MainActor.run(body: { FakeMac.with(id: display).map(FakeMacWatch.init) }) { return w }
         guard scenario == .screenShare, (screenDisplays ?? FakeScreenSamples.shared).contains(where: { $0.id == display }) else { throw Failure("no such display") }
         let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces(of: display), cursor: FakeScreenSamples.cursorEvents(relayed: screenRelayed), relayed: screenRelayed, canControl: screenControl,
                                 // In the app, not in a test: what is copied there is a sample, so that copying can be seen.
@@ -2680,7 +2766,15 @@ public actor FakeEngineClient: EngineClient {
         emit(.secretPromptsChanged)
     }
     public func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool {
-        guard privatePrompts.contains(prompt), !value.isEmpty, value.utf16.count <= 8192 else { return false }
+        guard privatePrompts.contains(prompt), !value.isEmpty, value.utf16.count <= 8192,
+              let session = botList.first(where: { $0.id == prompt.bot })?.mainSession else { return false }
+        let row = ChatMessage.receipt(id: prompt.id, name: prompt.name, at: SampleData.ago(0))
+        conversations[session, default: []].append(row)
+        emit(.message(subject: session, row))
+        setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
+        return true
+    }
+    public func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool {
         setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
         return true
     }
@@ -2784,6 +2878,7 @@ public actor FakeEngineClient: EngineClient {
         }
     }
     public func saveSecret(name: String, purpose: String, value: String) async throws {
+        while hostHeld { try await Task.sleep(for: .milliseconds(20)) }
         guard hostPagesOffered, SavedSecret.named(name), !value.isEmpty else { throw NotSaved() }
         typedValuesTaken += 1
         withHost { $0.secrets.removeAll { $0.name == name }; $0.secrets.append((name, purpose, nil)) }
@@ -2995,6 +3090,7 @@ public actor FakeEngineClient: EngineClient {
             }
         }
         if [.botSteps, .botStepsLong, .botStepStands].contains(scenario), !UserDefaults.standard.bool(forKey: "numbered") { Task { await playSteps() } }
+        if scenario == .computer { Task { await playComputer() } }
         if case .unreachable = connection { c.yield(.connection(connection)) }
         for id in answeredElsewhereIDs { c.yield(.cardResolved(id: id)) }
     }

@@ -179,5 +179,6 @@ export const UNIQUE_ENTRY_FIELD: Readonly<Partial<Record<keyof CoreEntries, stri
   computerProviders: "id",
 };
 
-/** The spots the app's own plugin runtime declares (§5.3 "App core points"). Every other spot is a plugin's. */
-export const CORE_SPOTS: readonly string[] = ["app.root", "app.surface", "app.background"];
+/** The spots the app's own plugin runtime declares (§5.3 "App core points"). Every other spot is a plugin's, and an entry at one waits until it is declared. The
+ *  catalog's spots of `app`, written out because the contracts import no SDK (plugin-host/tests/bot-switches.test.ts holds them equal). */
+export const CORE_SPOTS: readonly string[] = ["app.root", "bot.head", "app.surface", "app.background", "app.tray"];

@@ -28,7 +28,7 @@ interface Box { words: string; files: string[]; at: number; folder?: string | nu
 interface Kept { version: number; windows: Record<string, { state: unknown; at: number }>; boxes: Record<string, Box> }
 
 /** What a window's document is told as it starts: its own state, and every box's words with how many files stood by them. */
-export interface KeptHere { window?: unknown; boxes: Record<string, { words: string; files: number; start?: { computer: string; token: string } | null }> }
+export interface KeptHere { window?: unknown; boxes: Record<string, { words: string; files: number; fileIds?: readonly string[]; start?: { computer: string; token: string } | null }> }
 export interface KeptFile { name: string; data: Uint8Array }
 
 const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -82,7 +82,7 @@ export class KeptWindows {
       ...(state === undefined ? {} : { window: state }),
       boxes: Object.fromEntries(Object.entries(this.#kept.boxes).map(([name, b]) => {
         const start = b.folder === undefined || !offer ? undefined : b.folder === null ? null : { computer: b.folder.split("/")[1]!, token: offer(b.folder) };
-        return [name, { words: b.words, files: b.files.length, ...(start === undefined ? {} : { start }) }];
+        return [name, { words: b.words, files: b.files.length, ...(b.files.length ? { fileIds: b.files.map((path) => this.placed(path)!) } : {}), ...(start === undefined ? {} : { start }) }];
       })),
     };
   }
@@ -114,6 +114,13 @@ export class KeptWindows {
       this.#kept.boxes = newest(this.#kept.boxes, BOXES_MAX);
     }
     this.#writeLate();
+  }
+
+  /** Only the acknowledged draft leaves the store. A later edit may already be here from another window. */
+  sentBox(session: string, words: string, files: readonly string[]): void {
+    const saved = this.#kept.boxes[session];
+    if (saved && saved.words === words.slice(0, WORDS_MAX) && saved.files.length === files.length &&
+        saved.files.every((path, i) => this.#places.get(files[i]!) === path)) this.keepBox(session, "", []);
   }
 
   /** A file the person attached, by its place: the word for it the page may keep. */

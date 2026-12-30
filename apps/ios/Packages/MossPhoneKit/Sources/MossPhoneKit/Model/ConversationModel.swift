@@ -232,7 +232,7 @@ public final class ConversationModel {
     public private(set) var changeNote: String?
     public var kind: ConversationKind { if case .bot = source { return .bot } else { return .codingSession } }
 
-    @ObservationIgnored private let client: EngineClient
+    @ObservationIgnored let client: EngineClient
     /// The connectors' pages open in this conversation (`ConnectorPageView`).
     @ObservationIgnored private(set) lazy var pages = ConnectorPages(client: client, session: sessionID)
     @ObservationIgnored private(set) var sessionID: String
@@ -251,10 +251,14 @@ public final class ConversationModel {
 
     /// What the library says of the files in this conversation.
     @ObservationIgnored public let keptFiles: KeptFiles
+    /// The computer it uses now (`ComputerCard`).
+    @ObservationIgnored let computer: ComputerInUse
     public init(source: Source, client: EngineClient, makeID: @escaping () -> String = { UUID().uuidString }, autoSend: String? = nil, hostID: String = "default", draftStore: HostDraftStore? = nil) {
         self.autoSend = autoSend
         self.source = source; self.client = client; self.makeID = makeID
         keptFiles = KeptFiles(client: client)
+        let worker: ScreenWorker = switch source { case .bot(let b): .bot(b.id); case .session(let s): .session(s.id) }
+        computer = ComputerInUse(worker: worker, client: client)
         self.hostID = hostID; self.draftStore = draftStore; works = draftStore ?? HostDraftStore()
         switch source {
         case .bot(let b): sessionID = b.mainSession
@@ -383,6 +387,7 @@ public final class ConversationModel {
     public func prepare() async {
         guard !prepared else { return }
         prepared = true
+        Task { await computer.list() }
         await load()
         await loadComposer()
         await refreshBrowser()
@@ -395,6 +400,7 @@ public final class ConversationModel {
         listener = Task(executorPreference: OwnQueue.link) { @MainActor [weak self] in
             guard let self else { return }
             let stream = await client.events()
+            Task { await self.computer.list() }
             await self.load()
             await self.loadComposer()
             await self.refreshBrowser()
@@ -501,7 +507,9 @@ public final class ConversationModel {
         case .connection(let state) where retry != nil && state != .connected:
             // Whether it still goes on isn't known then: the next one says.
             retries(nil)
+        case .screenWorkChanged(let worker, let place, let now): computer.changed(worker, computer: place, now)
         case .eventsMissed:
+            Task { await self.computer.list() }
             retries(nil)
             behind = true
             toolMarks.removeAll()
@@ -509,6 +517,7 @@ public final class ConversationModel {
             refreshBox(asking: true)
             if kind == .bot { Task { [rereadTask] in await rereadTask?.value; await self.refreshQuestion() } }
         case .connection(.connected) where !gone:
+            Task { await self.computer.list() }
             // Back after a failed read: read now what was missed.
             if readAgain || errorText == Self.unreachable {
                 readAgain = false
@@ -628,7 +637,7 @@ public final class ConversationModel {
     private func shown(_ all: [ChatMessage]) -> [ChatMessage] {
         if kind == .bot { return ChatMessage.settled(all.filter { !$0.forBot }) }
         // A coding session keeps them as lines.
-        return AgentReport.named(all.contains { $0.warning != nil } ? all.map { var m = $0; m.warning = nil; return m } : all)
+        return AgentReport.named(all.contains { $0.warning != nil } ? all.map { var m = $0; m.lineWarning = m.warning ?? m.lineWarning; m.warning = nil; return m } : all)
     }
 
     /// A message that comes while the person is here: where its first bubbles stand already, it takes their place.
@@ -785,6 +794,18 @@ public final class ConversationModel {
         errorText = kind == .bot ? "This bot was deleted on your environment." : "This conversation was deleted on your environment."
     }
 
+    /// The side sheet can close during a send. Its live composer owns the result and all staged copies.
+    var hasSideDraft: Bool {
+        submitting || failed != nil || !draft.isEmpty || reply != nil || !staged.isEmpty || !stagedFiles.isEmpty || !uploading.isEmpty || !coming.isEmpty
+    }
+
+    /// The first question was sent directly, before this conversation had a composer.
+    func restoreQuestion(_ question: SideAsk.Pending) {
+        let message = Submission(session: sessionID, text: question.words, images: [], files: [], replyTo: nil, on: nil)
+        failed = (message, question.id, false)
+        putBack(question.words)
+    }
+
     /// Sends the draft. The field clears only when the send was accepted: a refused prompt stays in it (and so does a picture).
     /// `queue`: it waits for the running turn's end, also where the agent would take it now.
     @discardableResult
@@ -793,7 +814,8 @@ public final class ConversationModel {
         guard canSend, !gone else { return false }
         if let anew { return await send(body, inPlaceOf: anew) }
         var waits = queue && isRunning && box != nil
-        if reply == nil, let (command, rest) = SlashCommands.meant(body, in: commands) {
+        // An unchanged first question such as "/compact" was sent as text, even if it looks like a command.
+        if reply == nil, failed?.message.text != body, let (command, rest) = SlashCommands.meant(body, in: commands) {
             switch command.does {
             // A command of the agent's own is only ever a message of its own.
             case .agent(let own): waits = waits || (own && isRunning)
@@ -933,7 +955,7 @@ public final class ConversationModel {
     @ObservationIgnored private var hintsSeen: [BoxHint] = []
     /// What a command opens: the composer's sheets, or a panel of the session's.
     /// `version`: another version of this chat, at the message with this place, and words that didn't go there.
-    enum BoxPanel: Equatable { case model, permissions, changes, sideChat(String, unsent: String?), ask(about: String?), version(String, at: Int64?, unsent: String?) }
+    enum BoxPanel: Equatable { case model, permissions, changes, sideChat(String, unsent: SideAsk.Pending?), ask(about: String?), version(String, at: Int64?, unsent: String?) }
     var opens: BoxPanel?
     /// The read on its way, if any (tests wait for it).
     @ObservationIgnored private(set) var boxTask: Task<Void, Never>?
@@ -1092,15 +1114,18 @@ public final class ConversationModel {
         if found.tab != browserTab { browserTab = found.tab }
     }
     /// The tab a conversation drives, and the environment it is asked through when that is another one.
-    static func browserTab(of source: Source, client: any EngineClient) async -> (tab: ViewableTab, on: String?)? {
+    /// `at`: the environment it is known to be on, and no other is asked. `tab`: the one that is meant, where it has several.
+    static func browserTab(of source: Source, at: String? = nil, tab: String? = nil, client: any EngineClient) async -> (tab: ViewableTab, on: String?)? {
         // What another environment runs has its pages there: they come through the one this phone is connected to.
-        let place = switch source { case .bot(let b): b.computer; case .session(let s): s.computer }
+        let its = switch source { case .bot(let b): b.computer; case .session(let s): s.computer }
+        let place = at ?? its
         var on: String?
         if let place, !place.isEmpty, let here = await client.hosts().first(where: \.isActive)?.name, here.lowercased() != place.lowercased() { on = place }
         var listed = try? await client.watchableTabs(on: on)
         // (That one's MOSS, or this one's, is older: the session's page is shown if it is here after all.)
-        if listed == nil, on != nil { on = nil; listed = try? await client.watchableTabs(on: nil) }
+        if listed == nil, on != nil, at == nil { on = nil; listed = try? await client.watchableTabs(on: nil) }
         let mine = listed?.first { t in
+            if let tab, t.id != tab { return false }
             switch (source, t.owner) {
             case (.bot(let b), .bot(let id)): return id == b.id
             case (.session(let s), .session(let id)): return id == s.id

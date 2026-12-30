@@ -4,7 +4,7 @@
 // controls, zero-width ones, tags, variation selectors) show as visible marks in names and lines, and a
 // file holding any says so.
 import { coloured } from "@waifucave/moss-plugin-sdk/code-colours";
-import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { copyText, notCopied, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { ChoiceMenu, type MenuSection } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { createContext, Fragment, useCallback, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { gapsOf, type Gap } from "./gaps";
@@ -208,6 +208,7 @@ function Unfold({ gap, path, layout, readLines }: { gap: Gap; path: string; layo
 }
 
 function FileRow({ file, open, onToggle, layout, onOpenFile, onSeen, readLines }: { file: DiffFile; open: boolean; onToggle: () => void; layout: DiffLayout } & Pick<DiffPanelProps, "onOpenFile" | "onSeen" | "readLines">) {
+  const [why, setWhy] = useState<string | undefined>(undefined);
   const slash = file.path.lastIndexOf("/");
   const name = file.path.slice(slash + 1);
   const folder = slash > 0 ? file.path.slice(0, slash) : "";
@@ -261,9 +262,10 @@ function FileRow({ file, open, onToggle, layout, onOpenFile, onSeen, readLines }
         <MenuButton label={S.fileMenu(file.path)} title={S.menu} className="cl-diff-file__open" icon={<MoreIcon />} sections={[{ items: [
           ...(onOpenFile && file.status !== "deleted" ? [{ id: "open", label: S.openFile, action: true, onPick: () => onOpenFile(file.path) }] : []),
           ...(onSeen && file.mark !== undefined ? [{ id: "seen", label: file.seen === true ? S.notSeen : S.asSeen, action: true, onPick: () => onSeen(file, file.seen !== true) }] : []),
-          { id: "copy", label: S.copyPath, action: true, onPick: () => void globalThis.navigator?.clipboard?.writeText(file.path).catch(() => undefined) },
+          { id: "copy", label: S.copyPath, action: true, onPick: () => void copyText(file.path).then((ok) => setWhy(ok ? undefined : notCopied())) },
         ] }]} />
       </div>
+      {why !== undefined && <div className="cl-diff__notice" role="alert">{why}</div>}
       {open && canOpen && (
         // Another edit of the file draws it anew: what was unfolded was of the file before.
         <Language.Provider key={file.mark} value={/\.([a-z0-9+]+)$/i.exec(name)?.[1]}>

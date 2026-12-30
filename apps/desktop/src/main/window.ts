@@ -140,6 +140,8 @@ export interface SurfaceWindow {
   type: "overlay" | "window";
   alwaysOnTop?: boolean;
   transparent?: boolean;
+  /** `never`: it never takes the keyboard. */
+  focus?: "never";
 }
 
 /** A surface window (`app.surface` with `window`): an overlay floats over everything without taking the focus. */
@@ -187,7 +189,8 @@ export function surfaceWindowPlan(input: { surface: SurfaceWindow; webPreference
     // A click on the pill's field types into the window. On a Mac the panel may become the key
     // window without making MOSS the active app. On Windows and Linux an always-on-top overlay takes the keyboard when it is
     // clicked (it is still shown without focus, so only a click brings MOSS forward). Any other overlay never takes the keyboard.
-    focusable: !overlay || panel || (overlay && input.surface.alwaysOnTop === true && (input.platform ?? process.platform) !== "darwin"),
+    // One that says `focus: "never"` takes it nowhere: its clicks still reach it.
+    focusable: input.surface.focus === "never" ? false : !overlay || panel || (overlay && input.surface.alwaysOnTop === true && (input.platform ?? process.platform) !== "darwin"),
     // The click that finds the panel not yet key (the app is not the active one) is the click on its button: it reaches the page
     // as the press it is, not only as the click that makes the panel key (a card's Approve pressed once, not twice).
     ...(panel ? { acceptFirstMouse: true } : {}),

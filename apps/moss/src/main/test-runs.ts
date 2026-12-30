@@ -11,7 +11,7 @@ import type { MossEngine } from "./engine";
 import { releaseBanner, updateLine } from "./release";
 import { windowText } from "../shared/window-words";
 import { SMALL_MIN, SMALL_SIZE } from "@waifucave/moss-app-release/small-window";
-import { type CardSet, PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, COMPUTER_FILE, type ComputerScene, IDLE_WORK_FILE, LEASE_FILE, LOCAL_FILES_FILE, type LocalFiles, LONG_MODELS_FILE, REPLIES_FILE, TURN_FILE } from "./render-marker";
+import { type CardSet, PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, COMPUTER_FILE, type ComputerScene, IDLE_WORK_FILE, LEASE_FILE, LOCAL_FILES, LOCAL_FILES_FILE, type LocalFiles, LONG_MODELS_FILE, REPLIES_FILE, TURN_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -121,7 +121,8 @@ const PROBE = `(() => {
     cardFrames: q("iframe[data-card-frame]").length,
     composer: (q("[data-composer] textarea")[0] || {}).placeholder || null,
     panel: q(".side [data-routine]").length,
-    picture: q("[data-picture] img:not(.cl-use-screen__foot img)").length,
+    picture: q("[data-picture] .screen__view > img").length,
+    pictureLogo: q("[data-picture] .cl-use-screen__foot > img").length,
     scripts: q("script").length,
   };
 })()`;
@@ -1025,6 +1026,9 @@ export const SCENES: readonly Scene[] = [
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
   // No internet: the one card, in the chat that asked, under the line that says his message waits (MOSS_RENDER_SCENES=no-internet).
   { name: "warnings", cards: "warnings", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
+  { name: "warnings-ja", cards: "warnings", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
+  // A turn on the local model that failed, each reason (MOSS_RENDER_SCENES=local-fails).
+  ...(["memory", "start", "stopped", "moved"] as const).map((why): Scene => ({ name: `local-fails-${why}`, cards: `fails-${why}`, go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` })),
   { name: "warnings-bell", cards: "warnings", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => {
     const until = async (what, get) => { for (let i = 0; i < 100; i++) { const e = get(); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + what); };
     (await until("bell", () => document.querySelector(".bell > button"))).click();
@@ -1045,7 +1049,7 @@ export const SCENES: readonly Scene[] = [
   { name: "no-internet-settings", go: { page: "settings", section: "models", strip: false } },
   { name: "no-internet-settings-help", go: { page: "settings", section: "models", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector("[data-item='model.local'] [data-help-mark] button"); if (!m) throw new Error("no question mark on the Local model row"); m.click(); })()` },
   // The local model's download, its one line in Settings (MOSS_RENDER_SCENES=local-files).
-  ...(["waiting", "battery", "coming", "paused", "no-room", "here", "removed"] as const).map((at): Scene => ({ name: `local-files-${at}`, localFiles: at, go: { page: "settings", section: "models", strip: false }, run: `(async () => { for (let i = 0; i < 100 && !document.querySelector("[data-item='model.localFiles']"); i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 1500)); })()` })),
+  ...LOCAL_FILES.flatMap((at) => [[at, `local-files-${at}`], [at, `local-files-ja-${at}`]] as const).filter(([at, name]) => !name.includes("-ja-") || at === "proxy" || at === "folder" || at === "tight").map(([at, name]): Scene => ({ name, localFiles: at, go: { page: "settings", section: "models", strip: false }, run: `(async () => { for (let i = 0; i < 100 && !document.querySelector("[data-item='model.localFiles']"); i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 1500)); })()` })),
   { name: "routine-edit", go: { bot: "juniper", panel: true, side: "routines", strip: false }, run: ROUTINE_EDIT },
   // One the bot made beside the chat, one that didn't run, and one whose time is in another zone.
   { name: "routine-bots-own", go: { bot: "juniper", panel: true, side: "routines", strip: false }, run: routineOpen("juniper-ferry") },
@@ -1147,6 +1151,10 @@ const DESKTOP_BAR = `(() => {
 
 /** The scenes a run draws: those whose name starts with `only` (or with one of several, parted by commas); with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
+  if (only?.startsWith("private-entry")) return [1, 1.75].map((zoom): Scene => ({
+    name: only + (zoom === 1 ? "" : "-largest"), zoom, go: { bot: "juniper", panel: false, strip: false },
+    run: NEED("[data-secret-card] input[type=password]"),
+  }));
   if (only === "warnings-dismiss") return ["rest", "hover"].map((state): Scene => ({
     name: `warnings-dismiss-${state}`, cards: "warnings", go: { bot: "juniper", panel: false, strip: false },
     run: `(async () => {
@@ -1489,6 +1497,30 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       { name: "language-3-recovery", go: { bot: "wren", panel: false, strip: false }, run: ready(".error-card", "チャットを要約") },
     ];
   }
+  // What MOSS says in one line: a conversation the search couldn't read (among what was found, and with nothing found), a key that came from another
+  // environment, and the library's size. `-ja`: in Japanese, with the engine that says so (render.ts).
+  if (only === "told-lines" || only === "told-lines-ja") {
+    const search = (words: string) => `(async () => {
+      const until = async (selector) => { for (let i = 0; i < 150; i++) { const el = document.querySelector(selector); if (el) return el; await new Promise((r) => setTimeout(r, 100)); } throw new Error("Missing " + selector); };
+      if (!document.querySelector(".finder")) (await until("[data-find-open]")).click();
+      const field = await until(".finder input[type=search]");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, ${JSON.stringify(words)});
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      (await until("[data-missed]")).scrollIntoView({ block: "end" });
+      await new Promise((r) => setTimeout(r, 400));
+    })()`;
+    const shown = (selector: string) => `(async () => {
+      for (let i = 0; i < 80; i++) { const el = document.querySelector(${JSON.stringify(selector)}); if (el) { el.scrollIntoView({ block: "center" }); return; } await new Promise((r) => setTimeout(r, 100)); }
+      throw new Error("Missing " + ${JSON.stringify(selector)});
+    })()`;
+    return [
+      { name: `${only}-search`, go: { bot: "fern", panel: false, strip: false }, run: search("morning") },
+      { name: `${only}-search-none`, go: { bot: "fern", panel: false, strip: false }, run: search("zeppelin") },
+      { name: `${only}-key`, go: { page: "settings", section: "keys", strip: false }, run: shown("[data-key-row^='moss/model-anthropic']") },
+      { name: `${only}-library`, go: { page: "settings", section: "library", strip: false }, run: "new Promise((r) => setTimeout(r, 1000))" },
+    ];
+  }
+  if (only === "cloud-ja") return [{ name: "cloud-ja-settings", cards: "cloud-on", go: { page: "settings", section: "keys", strip: false, guide: false }, run: CLOUD_ROW(false) }];
   if (only === "bot-page") return [
     { name: "bot-page-open", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))" },
     { name: "bot-page-pressed", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))", inPage: { press: "#n", says: "Walks, week 2" } },
@@ -1808,7 +1840,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
       nativeTheme.themeSource = theme;
-      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only?.startsWith("desktop-bar") ? [{ name: "wide", width: 1512, height: 949 } as const, SIZES[1]] : only === "warnings-dismiss" || only?.startsWith("triggers") || only === "paste-picture" || only === "photo-row" || only?.startsWith("file-") || only === "page-watch-before" || only === "page-watch-after" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
+      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only?.startsWith("desktop-bar") ? [{ name: "wide", width: 1512, height: 949 } as const, SIZES[1]] : only === "warnings-dismiss" || only?.startsWith("private-entry") || only?.startsWith("triggers") || only === "paste-picture" || only === "photo-row" || only?.startsWith("file-") || only === "page-watch-before" || only === "page-watch-after" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
         win.setContentSize(size.width, size.height);
         const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);

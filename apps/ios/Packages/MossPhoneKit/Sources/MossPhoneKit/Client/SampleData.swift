@@ -270,6 +270,13 @@ public enum SampleData {
         EngineNotice(id: "n1", text: "A file was moved aside because another environment changed it too.", names: "\"Laptop\" · \"notes.md\"", more: 2, first: ago(86400), at: ago(5400), seen: true),
     ]
 
+    /// What a bot or a coding session said before it went to the computer.
+    static func usesComputer(role: MessageRole) -> [ChatMessage] {
+        let bot = role == .bot
+        return [ChatMessage(id: "u1", role: .user, text: bot ? "Book me the 9:40 to the coast on Friday, two seats together, and put it in my notes." : "Open the booking page and check that two seats can be picked.", at: ago(60)),
+                ChatMessage(id: "u2", role: role, text: bot ? "On it. I'll use the browser for the seats." : "I'll open it in the browser and go through it like a visitor would.", at: ago(40))]
+    }
+
     /// A conversation with a message waiting for the next turn, one dropped with the engine's reason, and one the person's Stop dropped.
     public static func deliveryConversation(role: MessageRole) -> [ChatMessage] {
         [
@@ -822,10 +829,15 @@ public enum SampleData {
     // MARK: The one settings list
 
     public static let settingsLevelChoices: [SettingChoice] = [
+        SettingChoice(value: .text("ask-risky"), title: "Ask if risky"),
+        SettingChoice(value: .text("automatic"), title: "Fully automatic", confirm: true),
+    ]
+
+    public static let codingStartChoices: [SettingChoice] = [
         SettingChoice(value: .text("read-only"), title: "Read only"),
         SettingChoice(value: .text("ask"), title: "Ask before every action"),
         SettingChoice(value: .text("ask-risky"), title: "Ask before risky actions"),
-        SettingChoice(value: .text("accept-edits"), title: "Ask before risky actions, edits allowed"),
+        SettingChoice(value: .text("accept-edits"), title: "Ask before risky actions, edits allowed", confirm: true),
         SettingChoice(value: .text("automatic"), title: "Fully automatic", confirm: true),
     ]
 
@@ -942,6 +954,11 @@ public enum SampleData {
                         id: "computer.level", section: "levels", title: "Studio's level",
                         help: "What bots and agents on this environment may do without asking you.",
                         apps: ["moss", "moss-code"], kind: "choice", choices: settingsLevelChoices,
+                        value: .text("automatic"), belongs: .computer, change: .confirm, asOf: studioAt),
+                    SettingsEntry(
+                        id: "coding.startLevel", section: "levels", title: "New coding sessions start at",
+                        help: "Applies to new coding sessions on this environment. Existing sessions keep their own level.",
+                        apps: ["moss-code"], kind: "choice", choices: codingStartChoices,
                         value: .text("ask-risky"), belongs: .computer, change: .confirm, asOf: studioAt),
                     SettingsEntry(
                         id: "computers.mode", section: "levels", title: "Where agents run",
@@ -1008,7 +1025,7 @@ public enum SampleData {
                         id: "computer.level", section: "levels", title: "Laptop's level",
                         help: "What bots and agents on this environment may do without asking you.",
                         apps: ["moss", "moss-code"], kind: "choice", choices: settingsLevelChoices,
-                        value: .text("ask"), belongs: .computer, change: .confirm, asOf: laptopAt),
+                        value: .text("ask-risky"), belongs: .computer, change: .confirm, asOf: laptopAt),
                 ]
             ),
         ]
@@ -1101,7 +1118,7 @@ public enum SampleData {
                         id: "computer.level", section: "levels", title: "Workstation's level",
                         help: "What bots and agents on this environment may do without asking you.",
                         apps: ["moss", "moss-code"], kind: "choice", choices: settingsLevelChoices,
-                        value: .text("ask"), belongs: .computer, change: .confirm, asOf: wsAt),
+                        value: .text("ask-risky"), belongs: .computer, change: .confirm, asOf: wsAt),
                     SettingsEntry(
                         id: "bot:cedar.name", section: "bot:cedar", title: "Cedar: name",
                         apps: ["moss"], kind: "text", value: .text("Cedar"),

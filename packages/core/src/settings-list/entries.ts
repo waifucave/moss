@@ -10,7 +10,7 @@
 // and cards); a plugin's on/off switch and the keys of providers with no key stored yet (hundreds of each: the Plugins
 // and Keys pages keep their own calls); a bot's instructions (the bot's page keeps them).
 import type { AppAccessAnswer, BotRecordView, Level, ModelListing, Os, PluginSettingView, RelayView, SettingChoice, SettingValue, SettingsApp, SettingsRecordEntry, UiSettings } from "@waifucave/moss-protocol";
-import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_ID_PREFIX, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
+import { LEVELS, levelAbove, CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_ID_PREFIX, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS } from "@waifucave/moss-protocol";
 import { categories, switches } from "@waifucave/moss-service-shared/telemetry";
 import type { Reporting } from "../telemetry";
 import { parseProxyUrl, type BrowserProxySetting } from "../browser/proxy";
@@ -22,6 +22,7 @@ import { scriptWorkerAvailable } from "../runtime-sdk/script-worker";
 import { REASONING_EFFORTS, AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE, type InternalJobRole } from "../settings";
 import { bytesText } from "../computers/copy-room";
 import type { ModelFilesState } from "../local-model/files";
+import { botLevel, BOT_LEVELS } from "../bots/level";
 import { DESK_LEVELS, type DeskLevel } from "../notify/desk-notices";
 import { LOCAL_MODEL_LIMIT } from "../local-model/model";
 import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "../local-model/offline";
@@ -29,7 +30,10 @@ import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline }
 /** How a setter was reached: the person's terminal on this environment, or a press that carried its confirmation. */
 export interface SetHow {
   terminal: boolean;
+  localApp?: boolean;
   confirmed: boolean;
+  /** The person's own press in a window here: not a tool's, nor another device's. */
+  hand: boolean;
 }
 
 /** Why a proxy's address isn't taken, where the person types it. The address itself is never said back. */
@@ -57,17 +61,20 @@ export function proxyAddressRefused(typed: string): string | undefined {
 
 export interface BrowserProxyRow { mode: BrowserProxySetting["mode"]; address: string }
 
-export type LocalFilesAct = "on" | "paused" | "removed" | "again";
+export type LocalFilesAct = "on" | "paused" | "removed" | "again" | "keep";
 
 /** The one line of the local model's files: where they stand is its value, and what can be done about it are its other choices. */
 /** `off`: the local model is switched off, so nothing is fetched whatever is asked for; what is here can go. */
 export function localFilesChoices(s: ModelFilesState, off = false): { value: string; choices: SettingChoice[] } {
   const size = bytesText(s.total);
   const far = "bytes" in s ? `${Math.floor((s.bytes / s.total) * 100)}% of ${size}` : size;
-  const pause = { value: "paused", title: "Pause" }, remove = { value: "removed", title: "Remove" };
+  const beside = "beside" in s && s.beside === true;
+  // While a new copy comes, the way out is to keep the one that is here, not to lose both.
+  const pause = { value: "paused", title: "Pause" }, remove = beside ? { value: "keep", title: "Keep the one here" } : { value: "removed", title: "Remove" };
+  if (off && beside) return { value: "here", choices: [{ value: "here", title: `On this environment, ${size}` }, { value: "removed", title: "Remove" }] };
   if (off && "bytes" in s) return { value: s.at, choices: [{ value: s.at, title: `Off, with ${far} downloaded` }, remove] };
   switch (s.at) {
-    case "here": return { value: "here", choices: [{ value: "here", title: `On this environment, ${size}` }, ...(off ? [] : [{ value: "again", title: "Download again" }]), remove] };
+    case "here": return { value: "here", choices: [{ value: "here", title: `On this environment, ${size}` }, ...(off ? [] : [s.tight === true ? { value: "again", title: "No room for both: remove it and download again", confirm: true as const } : { value: "again", title: "Download again" }]), remove] };
     case "coming": return { value: "coming", choices: [{ value: "coming", title: `Downloading, ${far}` }, pause, remove] };
     case "waiting": return { value: "waiting", choices: [{ value: "waiting", title: s.why ?? (s.bytes > 0 ? `Goes on by itself, ${far}` : "Starts by itself in a few minutes") }, { value: "on", title: "Download now" }, pause, remove] };
     case "stopped": return { value: "stopped", choices: [{ value: "stopped", title: cut(s.why, 200) }, { value: "on", title: "Try again" }, remove] };
@@ -109,7 +116,8 @@ export interface SettingsSources {
   setLocalModel?(on: boolean): Promise<void>;
   /** Where its files stand (`local-model/files.ts`), and the person's word on them. */
   localFiles?(): ModelFilesState | undefined;
-  setLocalFiles?(what: LocalFilesAct): Promise<void>;
+  /** `first`: he said yes to letting the ones here go before the new ones come. */
+  setLocalFiles?(what: LocalFilesAct, first?: boolean): Promise<void>;
   /** What a turn and a routine do with no internet (`local-model/offline.ts`). */
   offline?(): { when: WhenOffline; routines: RoutineOffline };
   setOffline?(patch: { whenOffline?: WhenOffline; routines?: RoutineOffline }): Promise<void>;
@@ -160,13 +168,14 @@ export interface SettingsSources {
   /** Another program here has the key for a new session, as the app said last. */
   keyTaken?(): boolean;
   /** This environment. */
-  self(): { name: string; device: string; os: Os; level: Level };
+  self(): { name: string; device: string; os: Os; level: Level; codingStart?: Level; heldBot?: boolean };
   /** The main environment's name, when there is one. */
   mainName(): string | undefined;
   /** Calls one of this engine's methods as the person's app on this environment: the handler that owns the value. */
   call(method: string, params: unknown): Promise<unknown>;
   /** Changes this environment's own level. A raise carries its proof: the person's terminal, or the list's confirmed press. */
-  setLevel(level: Level, proof: "terminal" | "confirmed"): Promise<void>;
+  setLevel(level: Level, proof?: "terminal" | "confirmed"): Promise<void>;
+  setCodingStart?(level: Level, proof?: "terminal" | "confirmed"): Promise<void>;
   /** The person's stored `computers.mode` (settings.ts's one reader), and its writer (settings.json). */
   attach(): string | undefined;
   setAttach(mode: "attached" | "by-folder"): Promise<void>;
@@ -187,6 +196,18 @@ export const LEVEL_TITLES: Record<Level, string> = {
   "accept-edits": "Ask before risky actions, edits allowed",
   automatic: "Fully automatic",
 };
+
+/** Keep the saved choice in the owner's record. Only the displayed bot value is projected. */
+function botLevelSetting(saved: Level, held = false) {
+  if (held) return { value: "read-only", choices: [{ value: "read-only", title: "Read only" }], rule: "no" as const };
+  const help = saved === botLevel(saved) ? "What bots and agents on this environment may do without asking you."
+    : "The previous level is no longer available for bots. They now use Ask if risky.";
+  const choices = BOT_LEVELS.map((value) => ({
+    value, title: value === "automatic" ? "Fully automatic" : "Ask if risky",
+    ...(levelAbove(value, saved) ? { confirm: true as const } : {}),
+  }));
+  return { value: saved, choices, help };
+}
 
 /** The language names Settings shows, by tag. */
 const LANGUAGE_NAMES: Record<string, string> = {
@@ -213,7 +234,7 @@ export function plainText(t: unknown): string {
   return "";
 }
 
-const cut = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0, n - 1)}…`);
+const cut = (s: string, n: number): string => (s.length <= n ? s : s.slice(0, n).replace(/[\uD800-\uDBFF]$/, ""));
 const hereLine = (name: string) => `Do this on ${name}`;
 
 /** Where a plugin's settings sit on the pages: MOSS Code's own settings part puts its text size under Appearance, where the message pill's one switch is too; the
@@ -323,7 +344,7 @@ export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "zone" | "jobs" | "telemetry" | "setBrowserProxy" | "setHelperLimit" | "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow" | "setAttachedPointer"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices" | "setStatusLabels"> };
+export type SettingsSetters = Pick<SettingsSources, "zone" | "jobs" | "telemetry" | "setBrowserProxy" | "setHelperLimit" | "call" | "setLevel" | "setCodingStart" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow" | "setAttachedPointer"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices" | "setStatusLabels"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -473,11 +494,13 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     // Off, and nothing of it here: there is nothing to say.
     if (files !== undefined && s.setLocalFiles !== undefined && (own.state !== "off" || files.at === "here" || ("bytes" in files && files.bytes > 0))) {
       const { value, choices } = localFilesChoices(files, own.state === "off");
-      put({ id: "model.localFiles", ...size, section: "models", title: "Local model download", help: "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.", apps: BOTH, kind: "choice", choices, value, belongs: "computer", rule: "open" }, async (value) => {
+      put({ id: "model.localFiles", ...size, section: "models", title: "Local model download", help: "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.", apps: BOTH, kind: "choice", choices, value, belongs: "computer", rule: "open" }, async (value, how) => {
         if (value === files.at) return;
-        if (value !== "on" && value !== "paused" && value !== "removed" && value !== "again") throw new ContractError("invalid", "Choose download, pause or remove.");
+        if (value !== "on" && value !== "paused" && value !== "removed" && value !== "again" && value !== "keep") throw new ContractError("invalid", "Choose download, pause or remove.");
         if (own.state === "off" && value !== "removed") throw new ContractError("invalid", "The local model is off. Turn it on first.");
-        await s.setLocalFiles!(value);
+        // An older phone confirms the download size alone. Only the local app confirms removal.
+        const first = files.at === "here" && files.tight === true && how.localApp === true && how.confirmed;
+        await s.setLocalFiles!(value, first);
       }, (value) => value === "on" && (files.at === "coming" || files.at === "here"));
     }
   } else if (own?.reason !== undefined && own.name !== undefined) {
@@ -644,8 +667,8 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
         // A value that feeds what the plugin runs or reaches asks on a card first: changed on the plugin's own page.
         rule: v.asks === true ? "no" : "open",
       };
-      const setter: OwnSetting["set"] = v.asks === true ? undefined : async (val) => {
-        const r = (await s.call("plugin.settings.set", { id: pluginId, key: v.key, value: val })) as { applied?: boolean };
+      const setter: OwnSetting["set"] = v.asks === true ? undefined : async (val, how) => {
+        const r = (await s.call("plugin.settings.set", { id: pluginId, key: v.key, value: val, ...(how.hand ? { byHand: true } : {}) })) as { applied?: boolean };
         if (r?.applied === false) throw new ContractError("refused", `${entry.title} asks on a card on ${self.name} first`);
       };
       (place.section.startsWith("plugin:") ? later : out).push({ entry, ...(setter ? { set: setter } : {}) });
@@ -749,15 +772,23 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
 
   // ---- Approval level.
   put({
-    id: "computer.level", section: "levels", title: `${self.name}'s level`, help: "What bots and agents on this environment may do without asking you.", apps: BOTH, kind: "choice",
-    choices: LEVELS.map((l) => ({ value: l, title: LEVEL_TITLES[l], ...(l === "automatic" ? { confirm: true as const } : {}) })),
-    value: self.level, belongs: "computer", rule: "level",
+    id: "computer.level", section: "levels", title: `${self.name}'s level`, apps: BOTH, kind: "choice",
+    belongs: "computer", rule: "level", ...botLevelSetting(self.level, self.heldBot),
   }, async (value, how) => {
     const level = value as Level;
-    // The list has judged this change for its caller (who.ts: Fully automatic only with `confirmed`, or from the terminal
-    // here), so every raise it lets through carries the list's proof; a lowering needs none.
-    await s.setLevel(level, how.terminal ? "terminal" : "confirmed");
+    await s.setLevel(level, how.terminal ? "terminal" : how.confirmed ? "confirmed" : undefined);
   });
+
+  if (s.setCodingStart !== undefined) {
+    const start = self.codingStart ?? self.level;
+    const set = s.setCodingStart;
+    put({
+      id: "coding.startLevel", section: "levels", title: "New coding sessions start at", apps: CODE, kind: "choice",
+      help: "Applies to new coding sessions on this environment. Existing sessions keep their own level.",
+      choices: LEVELS.map((value) => ({ value, title: LEVEL_TITLES[value], ...(levelAbove(value, start) ? { confirm: true as const } : {}) })),
+      value: start, belongs: "computer", rule: "level",
+    }, (value, how) => set(value as Level, how.terminal ? "terminal" : how.confirmed ? "confirmed" : undefined));
+  }
 
   if (state.agentsPerBot !== undefined && s.setAgentsPerBot !== undefined) {
     put({
@@ -852,15 +883,15 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     });
     for (const { pluginId, bots: per } of parts.botFields) {
       for (const v of per[bot.id] ?? []) {
-        if (v.scope !== "bot" || v.hidden === true || v.asks === true) continue;
+        if (v.scope !== "bot" || v.hidden === true || v.asks === true || v.idle === true) continue;
         const field = pluginField(pluginId, v, bot.id);
         const value = v.type === "secret" ? undefined : shownValue(v);
         if (field === undefined || (v.type !== "secret" && v.value !== undefined && value === undefined)) continue;
         put({
           id: `bot:${bot.id}.plugin:${pluginId}.${v.key}`, section, title: cut(`${name}: ${plainText(v.title) || v.key}`, 200), apps: MOSS, ...field,
           ...(v.type === "secret" ? { set: v.set } : { value: value ?? null }), belongs, rule: "open",
-        }, async (val) => {
-          const r = (await s.call("plugin.settings.set", { id: pluginId, key: v.key, value: val, bot: bot.id })) as { applied?: boolean };
+        }, async (val, how) => {
+          const r = (await s.call("plugin.settings.set", { id: pluginId, key: v.key, value: val, bot: bot.id, ...(how.hand ? { byHand: true } : {}) })) as { applied?: boolean };
           if (r?.applied === false) throw new ContractError("refused", `${name}'s setting asks on a card on ${self.name} first`);
         });
       }

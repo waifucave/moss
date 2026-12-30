@@ -1,16 +1,19 @@
 // What the engine says to a bot beside what reaches it (spec §6.4 "A bot's own thread"): which message this is and when it came, which one it answers, what the
 // person reacted to, and that anything else came into the bot's own thread. In the model's input only, never recorded, never shown.
+import { toolPreview } from "../../tool-preview";
 import type { TurnInput, UserInput } from "../../contracts/session-host";
 import type { BotMessage } from "./ledger";
 
 /** The live zone comes from the same reader as the bot's schedules. */
 export function timeOf(at: number, timeZone?: string): string {
   try {
-    return new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(at);
+    // Put together here: how the parts are joined ("2026, 08:30" or "2026 at 08:30") goes by the version of the system's date words.
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(at).map((x) => [x.type, x.value]));
+    return `${p.weekday}, ${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute}`;
   } catch { return new Date(0).toISOString(); }
 }
 
-const oneLine = (text: string, most: number): string => { const line = text.replace(/\s+/g, " ").trim(); return JSON.stringify(line.length <= most ? line : `${line.slice(0, most).toWellFormed()}…`); };
+const oneLine = (text: string, most: number): string => { const line = text.replace(/\s+/g, " ").trim(); return JSON.stringify(toolPreview(line, most)); };
 const wordsIn = (m: { text: string; files?: readonly string[] }, most: number): string => (m.text.trim() !== "" ? oneLine(m.text, most) : m.files !== undefined && m.files.length > 0 ? `the files ${m.files.join(", ")}` : "a message with no words");
 
 /** Said with each message of the person's, where the model reads it last: only what is sent reaches them. */

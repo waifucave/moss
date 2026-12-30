@@ -111,16 +111,24 @@ class SettingsTest {
         val c = FakeEngineClient()
         val m = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
         m.load()
-        val level = m.entry("levels.default")!!
+        val level = m.entry("computer.level")!!
 
         // Non-confirm choice applies immediately without dialog
-        m.choose(level, SettingValue.Text("accept-edits"))
+        assertEquals(listOf("Ask if risky", "Fully automatic"), level.choices?.map { it.title })
+        val old = level.copy(value = SettingValue.Text("ask")).forBotSettings()
+        assertFalse(old.helpInline)
+        assertEquals(SettingValue.Text("ask"), old.value)
+        val code = SettingsModel(c, "1.0 (1)", PhoneApp.code)
+        code.load()
+        assertEquals(5, code.entry("coding.startLevel")!!.choices!!.size)
+        assertTrue(m.sections.flatMap { it.entries }.none { it.id == "coding.startLevel" })
+        m.choose(level, SettingValue.Text("ask-risky"))
         assertNull(m.pendingConfirmation)
         assertEquals(1, c.settingsSetCalls.size)
         assertFalse(c.settingsSetCalls.last().confirmed)
 
         // Confirm choice holds pending confirmation and sends nothing yet
-        val after = m.entry("levels.default")!!
+        val after = m.entry("computer.level")!!
         m.choose(after, SettingValue.Text("automatic"))
         assertNotNull(m.pendingConfirmation)
         assertEquals(1, c.settingsSetCalls.size)
@@ -136,7 +144,7 @@ class SettingsTest {
         assertNull(m.pendingConfirmation)
         assertEquals(2, c.settingsSetCalls.size)
         assertTrue(c.settingsSetCalls.last().confirmed)
-        assertEquals(SettingValue.Text("automatic"), m.entry("levels.default")?.value)
+        assertEquals(SettingValue.Text("automatic"), m.entry("computer.level")?.value)
     }
 
     @Test fun downloadWaitsForThePersonWithTheSizeFromTheEnvironment() = runTest {
@@ -239,7 +247,7 @@ class SettingsTest {
         val offline = m.offlineAsOfText(SampleData.now)
         assertNotNull(offline)
         assertTrue("offline text says as of: $offline", offline!!.startsWith("Offline · as of "))
-        assertFalse(m.canEdit(m.entry("levels.default")!!))
+        assertFalse(m.canEdit(m.entry("computer.level")!!))
 
         val oldClient = FakeEngineClient(Scenario.olderSettings)
         val oldModel = SettingsModel(oldClient, "1.0 (1)", PhoneApp.moss)
@@ -284,6 +292,13 @@ class SettingsUiTest {
         compose.onNodeWithText("Controls when MOSS asks for your approval", substring = true).assertIsDisplayed()
         compose.onNodeWithText("OK").performClick()
         compose.waitForIdle()
+    }
+
+    @Test fun thePhoneRowKeepsThePairedEnvironmentName() {
+        val model = SettingsModel(FakeEngineClient(), "1", PhoneApp.moss)
+        compose.setContent { MossTheme(dark = true) { SettingsScreen(model, "MOSS", onUnpaired = {}, onBack = {}) } }
+        compose.waitForIdle()
+        compose.onNodeWithText("Paired with " + requireNotNull(model.computer).name).assertIsDisplayed()
     }
 
     @Test fun searchingHelpOpensTheMatchingSetting() {

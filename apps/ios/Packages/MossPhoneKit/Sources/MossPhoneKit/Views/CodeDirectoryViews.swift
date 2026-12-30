@@ -87,6 +87,14 @@ struct MessageMatches: View {
     }
 }
 
+extension Array where Element: Identifiable {
+    /// The list with those of `more` it doesn't hold yet.
+    func adding(_ more: [Element]) -> [Element] {
+        var seen = Set(map(\.id))
+        return self + more.filter { seen.insert($0.id).inserted }
+    }
+}
+
 private struct EarlierSessions: View {
     let client: EngineClient
     @State private var query = ""
@@ -120,8 +128,8 @@ private struct EarlierSessions: View {
                 if !query.isEmpty { try await Task.sleep(for: .milliseconds(300)) }
                 let page = try await client.earlierSessions(query, cursor: next)
                 try Task.checkCancellation()
-                if next == nil { items = [] }
-                items += page.sessions; cursor = page.cursor
+                // This page runs again when one comes back to it: what is listed already is not listed twice.
+                items = (next == nil ? [] : items).adding(page.sessions); cursor = page.cursor
             } catch { if !Task.isCancelled { failed = true } }
             if !Task.isCancelled { loading = false }
         }
@@ -221,6 +229,8 @@ private struct UsageList: View {
     @State private var group = UsageSplit.source
     @State private var perDay: UsageTotals?
     @State private var amounts: UsageTotals?
+    /// The same use by model: what the sum is told from.
+    @State private var models: UsageTotals?
     /// The bots' and the sessions' names by their ids, and what each bot did by itself.
     @State private var names: [String: String] = [:]
     @State private var own: [String: UsageTotals.Total] = [:]
@@ -280,11 +290,11 @@ private struct UsageList: View {
                 Section("Totals") {
                     if amounts.groups.isEmpty { Text("No usage in this period") }
                     else {
-                        let all = amounts.headline(measure)
+                        let all = amounts.headline(measure, models: models)
                         line(all.large, all.beside, note: all.note)
                             .accessibilityIdentifier("usage-sum")
                     }
-                    ForEach(amounts.lines(by: group, drawn: amounts.drawn(measure), names: names, own: own, services: services)) { value in
+                    ForEach(amounts.lines(by: group, drawn: amounts.drawn(measure, models: models), names: names, own: own, services: services)) { value in
                         line(value.title, value.words, quiet: value.own || value.service, share: value.service ? nil : value.share).padding(.leading, value.own || value.service ? 16 : 0)
                             .accessibilityIdentifier(value.service ? "usage-service" : value.own ? "usage-own" : "usage-line")
                     }
@@ -303,14 +313,15 @@ private struct UsageList: View {
             }
         }
         .task(id: [computer ?? "", String(days), group.rawValue]) {
-            next = nil; cursor = nil; rows = []; amounts = nil; plans = nil; names = [:]; own = [:]; services = [:]
+            next = nil; cursor = nil; rows = []; amounts = nil; models = nil; plans = nil; names = [:]; own = [:]; services = [:]
             loading = true; failed = false
             async let p = try? client.planUsage(on: computer)
             async let t = try? client.usageTotals(on: computer, from: since, to: until, group: group.rawValue, bot: nil)
+            async let m = group == .model ? nil : (try? await client.usageTotals(on: computer, from: since, to: until, group: UsageSplit.model.rawValue, bot: nil))
             async let page = try? client.usageRows(on: computer, from: since, to: until, cursor: nil)
-            let (current, total, first) = await (p, t, page)
+            let (current, total, byModel, first) = await (p, t, m, page)
             guard !Task.isCancelled else { return }
-            plans = current; amounts = total; rows = first?.rows ?? []; cursor = first?.next
+            plans = current; amounts = total; models = group == .model ? total : byModel; rows = first?.rows ?? []; cursor = first?.next
             failed = total == nil || first == nil; loading = false
             if group == .session { names = Dictionary(sessions.rows.map { ($0.id, $0.title ?? $0.untitled) }, uniquingKeysWith: { a, _ in a }) }
             if let total, group == .bot || group == .session { await details(total, split: group) }

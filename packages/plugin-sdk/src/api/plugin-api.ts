@@ -337,6 +337,8 @@ export interface PointEntry<T = Record<string, unknown>> {
   /** Its `id`, or its index in the contributing list. */
   readonly entryId: string;
   readonly key?: string;
+  /** What its plugin's files are now: another one once any of them changed. */
+  readonly version?: string;
   readonly value: T;
 }
 
@@ -675,7 +677,9 @@ export const KEYS_PER_PLUGIN_MAX = 16;
 export type SettingChoiceAnswer = readonly ({ value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true } | { more: true } | { reset: true })[];
 
 export interface SettingsApi {
-  get<T = unknown>(key: string, opts?: { bot?: string }): Promise<T | undefined>;
+  /** `null` for the key gives every setting that has a value, by key (`get<Record<string, unknown>>(null)`), a bot's own with `{ bot }`; a
+   *  secret only as `{ set }`. One call for a part that needs several. */
+  get<T = unknown>(key: string | null, opts?: { bot?: string }): Promise<T | undefined>;
   watch(key: string | null, listener: (key: string) => void): Unsubscribe;
   set(key: string, value: unknown, opts?: { bot?: string }): Promise<void>;
 }
@@ -917,11 +921,25 @@ export interface ApprovalsApi {
   watch(listener: (cards: CardMeta[]) => void): Unsubscribe;
 }
 
+export type FolderSaveOperation =
+  | { action: "inspect"; members: string[] }
+  | { action: "status" | "begin"; name: string }
+  | { action: "release"; handle: string }
+  | { action: "remove"; handle: string; member: string; journalHash: string }
+  | { action: "finish" | "preserve"; handle: string; journalHash: string };
+
 /** `files`: the folder tree (§9.1), inside the fence. Paths are tree paths (`home/<Computer>/…`). `noFollow` (lane J's
  *  `tree/nofollow.ts`, tree protocol 1.1) follows no link anywhere on the way, refusing one, and reads only a plain file
  *  reached without one: for a viewer of files a runner may have left a link among. A computer on an older build can't
  *  honour it, so the call is refused (`unsupported`) rather than sent. */
 export interface FilesApi {
+  /** Host only. Hold a picked writable folder for a journaled save. The engine
+   * owns .<name>-save.lock. A removal must be named, with its old SHA-256,
+   * for removal in .<name>-save.json. Finish drops that exact journal. Preserve moves it aside only while all changed members still have their old hashes.
+   * Older engines have no such call. Use writeBegin with the returned save
+   * handle and expectedHash (previous SHA-256 or null for a new file) for
+   * atomic replacements and release the lock in a finally. */
+  folderSave?(folder: string, operation: FolderSaveOperation): Promise<{ handle?: string; busy?: boolean; linked?: string }>;
   stat(path: string, opts?: { noFollow?: boolean }): Promise<FileStat | null>;
   /** The file as text: UTF-8 with no NUL byte, or the call fails `invalid` with reason `not_text` (never a string with
    *  bytes it couldn't decode turned into U+FFFD). The same rule for a tree path and a picked file (`grant:`). A part
@@ -936,7 +954,7 @@ export interface FilesApi {
    *  `writeEnd` with `commit: true` puts the temp in the file's place in one rename (a reader sees the old file or the
    *  whole new one); `commit: false` removes it. A handle with no piece for ten minutes is ended and its temp removed.
    *  The old file's executable bit is kept unless `executable` says. Optional in the type so a stand-in needn't carry them. */
-  writeBegin?(path: string, opts?: { createDirs?: boolean; executable?: boolean }): Promise<{ handle: string }>;
+  writeBegin?(path: string, opts?: { createDirs?: boolean; executable?: boolean; saveHandle?: string; expectedHash?: string | null }): Promise<{ handle: string }>;
   writePiece?(handle: string, data: Uint8Array, offset: number): Promise<{ written: number }>;
   writeEnd?(handle: string, opts: { commit: boolean }): Promise<void>;
   list(path: string): Promise<FileStat[]>;
@@ -1187,7 +1205,11 @@ export interface DownloadsApi {
    *  path inside the files `base` serves: the file the download placed, still of the size and time it had then, reached
    *  through no link; it is made executable (0755). Answers its real `path` and `dir`, the download's files folder (a
    *  program's own folder to run in). Refused with why otherwise: not ready, changed, another platform's, or a host half
-   *  that doesn't run programs. A host half in a process of its own only. */
+   *  that doesn't run programs. A host half in a process of its own only.
+   *
+   *  A plugin that ships with MOSS may name a folder MOSS's build staged for it instead of a download: `staged:<folder>`, from the
+   *  tree's top folder, and `path` in it without `.exe` (`program("staged:editors/draw-cli", "draw-cli")`). The folder is checked
+   *  against what the build measured before the program is answered. */
   program(name: string, path: string): Promise<{ path: string; dir: string }>;
   /** A component's import of an ES module (`.js` or `.mjs`) of its own download, once it is ready (waiting as `fetch`
    *  does): a web build's glue code, which a built client can't `import()` by a computed name. `path` is relative to the

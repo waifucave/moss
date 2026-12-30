@@ -55,19 +55,25 @@ export interface OsWindow {
 export interface WindowList {
   above: (windowId: number) => OsWindow[];
   bundleOf: (pid: number) => string | undefined;
+  /** Every window on the screen, front first (none from an add-on older than it). */
+  onScreen: () => OsWindow[];
 }
 
 /** The add-on's read, if this OS has one and it was built; undefined otherwise (the in-page half then stands alone). */
 export function loadWindowList(path: string, log: (line: string) => void, platform: NodeJS.Platform = process.platform): WindowList | undefined {
   if (platform !== "darwin") return undefined;
   try {
-    const m = createRequire(import.meta.url)(path) as { windowsAbove?: (id: number) => unknown; bundleOf?: (pid: number) => unknown };
+    const m = createRequire(import.meta.url)(path) as { windowsAbove?: (id: number) => unknown; bundleOf?: (pid: number) => unknown; windowsOnScreen?: () => unknown };
     if (typeof m.windowsAbove !== "function" || typeof m.bundleOf !== "function") return undefined;
     const read = m.windowsAbove;
     const bundle = m.bundleOf;
     return {
       above: (id) => {
         const raw = read(id);
+        return Array.isArray(raw) ? raw.filter(isOsWindow) : [];
+      },
+      onScreen: () => {
+        const raw = m.windowsOnScreen?.();
         return Array.isArray(raw) ? raw.filter(isOsWindow) : [];
       },
       bundleOf: (pid) => {

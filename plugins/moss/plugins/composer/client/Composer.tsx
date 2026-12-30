@@ -33,7 +33,7 @@ import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { IconArrowUp, IconAttach, IconBack, IconBranch, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconModel, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconPlusRow, IconServer, IconShield, IconSlash, IconStop } from "./icons";
 import { ContextCard, Meter, percent } from "./ContextCard";
 import { canSend, keyAction } from "./keys";
-import { slashLine } from "./slash";
+import { RESULT_MAX, slashLine } from "./slash";
 import { GoBack } from "./GoBack";
 import { slashGroups, type SlashEntry, type SlashGroup } from "./slash-rows";
 import { COMMAND_TITLES, COMMAND_WORDS } from "./slash-words";
@@ -671,8 +671,8 @@ export function Composer(props: ComposerProps) {
     ...(slash?.entries ?? []),
   ].map((e: SlashEntry) => ({
     ...e,
-    // A command done is off the line, before it acts: what it puts there itself stays.
-    ...(e.run ? { run: (rest: string) => { onChange(""); e.run!(rest); } } : {}),
+    // A command done is off the line, before it acts: what it puts there itself stays. So do the words after one that reads none.
+    ...(e.run ? { run: (rest: string) => { onChange(e.takes !== undefined || e.reads || e.skill || e.agent ? "" : rest); e.run!(rest); } } : {}),
     ...(e.choices ? { choices: () => cleared(e.choices!()) } : {}),
   }));
   const cleared = (groups: SlashGroup[]): SlashGroup[] => groups.map((g) => ({ ...g, rows: g.rows.map((r) => ({ ...r, ...(r.pick ? { pick: () => { onChange(""); r.pick!(); } } : {}) })) }));
@@ -689,7 +689,7 @@ export function Composer(props: ComposerProps) {
   const slashResult = slash?.result ? (
     <div className="cl-composer__slash-result" role="status" data-refused={slash.result.refused || undefined} aria-label={slash.result.refused ? S.slashRefused(slash.result.name) : S.slashResult(slash.result.name)}>
       <span className="cl-composer__slash-result-name">/{slash.result.name}</span>
-      <span className="cl-composer__slash-result-text">{slash.result.text}</span>
+      <span className="cl-composer__slash-result-text" dir="auto" data-cut={slash.result.text.length > RESULT_MAX || undefined} title={slash.result.text}>{slash.result.text.slice(0, RESULT_MAX).replace(/[\uD800-\uDBFF]$/, "")}</span>
       <button type="button" className="cl-composer__slash-dismiss" aria-label={S.dismiss} title={S.dismiss} onClick={slash.onDismissResult}>
         <IconCross />
       </button>

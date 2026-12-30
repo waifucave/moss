@@ -21,6 +21,9 @@ extension SampleData {
         case "waiting": (now, can) = (("waiting", "Starts by itself in a few minutes"), [("on", "Download now"), ("paused", "Pause"), ("removed", "Remove")])
         case "paused": (now, can) = (("paused", "Paused, 42% of 1.2 GB"), [("on", "Go on"), ("removed", "Remove")])
         case "no-room": (now, can) = (("stopped", "It needs 3 GB of free space, and there is 1.2 GB."), [("on", "Try again"), ("removed", "Remove")])
+        case "proxy": (now, can) = (("waiting", "MOSS's downloads don't go through your proxy, and GitHub can't be reached without it."), [("on", "Download now"), ("paused", "Pause"), ("removed", "Remove")])
+        case "folder": (now, can) = (("stopped", "It can't be saved in /Users/sam/.moss/run/local-model/lfm3. See whether that disk works and MOSS may write there."), [("on", "Try again"), ("removed", "Remove")])
+        case "tight": (now, can) = (("here", "On this environment, 1.2 GB"), [("again", "No room for both: remove it and download again"), ("removed", "Remove")])
         default: (now, can) = (("coming", "Downloading, 42% of 1.2 GB"), [("paused", "Pause"), ("removed", "Remove")])
         }
         return [
@@ -32,7 +35,7 @@ extension SampleData {
                 id: "model.localFiles", section: "models", title: "Local model download",
                 help: "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.",
                 apps: ["moss", "moss-code"], kind: "choice",
-                choices: ([now] + can).map { SettingChoice(value: .text($0.value), title: $0.title) },
+                choices: ([now] + can).map { SettingChoice(value: .text($0.value), title: $0.title, confirm: state == "tight" && $0.value == "again") },
                 value: .text(now.value), belongs: .computer, change: .yes, asOf: asOf, downloadBytes: 1_252_647_520),
         ]
     }

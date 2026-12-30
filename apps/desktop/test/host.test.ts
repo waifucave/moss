@@ -344,6 +344,12 @@ describe("surface windows", () => {
     expect(wayland).toMatchObject({ show: false, frame: true, focusable: true, skipTaskbar: false, transparent: false, alwaysOnTop: false });
   });
 
+  test("one that never takes the keyboard is not focusable on any system, stands out of the task switcher, and still takes the first click", () => {
+    const surface = { type: "overlay" as const, alwaysOnTop: true, transparent: true, focus: "never" as const };
+    for (const platform of ["darwin", "win32", "linux"] as const) expect(surfaceWindowPlan({ surface, title: "t", webPreferences: prefs, platform })).toMatchObject({ focusable: false, skipTaskbar: true, frame: false, transparent: true, hasShadow: false, show: false });
+    expect(surfaceWindowPlan({ surface, title: "t", webPreferences: prefs, platform: "darwin" })).toMatchObject({ type: "panel", acceptFirstMouse: true });
+  });
+
   test("a floating overlay on macOS turns the menu-bar frame constraint off (one may hang from the screen's top edge); nothing else does", () => {
     const float = { type: "overlay" as const, alwaysOnTop: true, transparent: true };
     expect(surfaceWindowPlan({ surface: float, title: "t", webPreferences: prefs, platform: "darwin" }).enableLargerThanScreen).toBe(true);

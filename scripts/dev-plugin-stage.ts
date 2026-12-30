@@ -10,14 +10,15 @@
 // dev-engine.ts) as a bundle under the manifest's identifier, before the folder is handed to the build as `staged`, so the
 // build measures the signed bytes. A helper that can't be built (its runtime fetch missing, no swiftc) leaves the folder
 // out, said in one line, as a fetch that couldn't be downloaded does. A plugin's own program (one Swift file: the Mac's voice) is
-// compiled as a release compiles it, once per change of its source, and kept in the same cache. A CI artifact (none is left in a bundled plugin) is
-// not fetched here: it is said in one line.
+// compiled as a release compiles it, once per change of its source, and kept in the same cache. A CI artifact (a program moss-craft hasn't
+// released yet) is fetched as a release's dry run fetches it, with the person's GitHub sign-in, once per run it names; without it the folder is
+// left out and said in one line.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ShipTarget, StagedFolder } from "../packages/core/src/registry/ship";
-import { BUILD_FILE, declaredFor, downloadPinned, FETCH_STAMP, firstSymlink, readManifest, type FetchDecl, programCommand, type ProgramDecl, unpackFetched } from "./release/plugin-staging";
+import { BUILD_FILE, type CiArtifactDecl, type CiArtifactDownload, declaredFor, downloadCiArtifact, downloadPinned, FETCH_STAMP, fetchCiArtifact, firstSymlink, githubToken, readManifest, type FetchDecl, programCommand, type ProgramDecl, repositoryOf, unpackFetched } from "./release/plugin-staging";
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -45,6 +46,16 @@ export function fetchInPlace(dest: string, decl: Pick<FetchDecl, "url" | "sha256
   }
 }
 
+/** Whether `dest` already holds this CI artifact's files (its own stamp says so). */
+function ciInPlace(dest: string, decl: CiArtifactDecl): boolean {
+  try {
+    const stamp = JSON.parse(readFileSync(join(dest, FETCH_STAMP), "utf8")) as { run?: unknown; artifact?: unknown; files?: unknown };
+    return stamp.run === decl.run && stamp.artifact === decl.artifact && Bun.deepEquals(stamp.files, decl.files);
+  } catch {
+    return false;
+  }
+}
+
 export interface DevStageResult {
   /** The folders each plugin's build declares and now holds, by plugin id (`buildDevBundledPlugins`' `staged`). */
   staged: Record<string, StagedFolder[]>;
@@ -60,7 +71,7 @@ export interface DevStageResult {
 /** Stages the pinned fetches, the programs and the helper builds of every plugin under `sources` that has a build file, for `target`. A helper
  *  build runs through `run` (default: its command, no shell) and is signed through `signHelper` when one is given (the app's
  *  path and its manifest's identifier), as a bundle, before it is named as staged. */
-export async function stageDevPluginFetches(o: { sources: string; target: ShipTarget; cacheDir: string; get?: typeof fetch; sleep?: (ms: number) => Promise<void>; log?: (line: string) => void; run?: (command: readonly string[], cwd: string) => void; signHelper?: (app: string, identifier: string, entitlements: readonly string[]) => void }): Promise<DevStageResult> {
+export async function stageDevPluginFetches(o: { sources: string; target: ShipTarget; cacheDir: string; get?: typeof fetch; /** Fetches a CI artifact (a test's stand-in). */ ci?: (decl: CiArtifactDecl) => Promise<CiArtifactDownload>; sleep?: (ms: number) => Promise<void>; log?: (line: string) => void; run?: (command: readonly string[], cwd: string) => void; signHelper?: (app: string, identifier: string, entitlements: readonly string[]) => void }): Promise<DevStageResult> {
   const out: DevStageResult = { staged: {}, downloaded: [], inPlace: 0, fromCache: 0, notMade: [] };
   for (const id of bundledPluginIds(o.sources)) {
     const dir = join(o.sources, id);
@@ -90,7 +101,19 @@ export async function stageDevPluginFetches(o: { sources: string; target: ShipTa
         unpackFetched(bytes, decl, dest, { stamp: { url: decl.url, sha256: decl.sha256 } });
         o.log?.(`${id}: ${folder} staged (SHA-256 ${decl.sha256.slice(0, 12)}…)`);
       }
-      for (const c of unit.ciArtifacts) out.notMade.push(`${id}: ${unit.base}${c.into} (a CI artifact, which a run from source doesn't fetch)`);
+      for (const c of unit.ciArtifacts) {
+        const folder = `${unit.base}${c.into}`;
+        if (!ciInPlace(join(unitDir, ...c.into.split("/")), c)) {
+          try {
+            await fetchCiArtifact(unitDir, c, o.ci ?? ((d) => downloadCiArtifact(d, { repo: repositoryOf(o.sources), token: githubToken(), ...(o.get ? { get: o.get } : {}) })));
+            o.log?.(`${id}: ${folder} staged (run ${c.run} of ${c.workflow})`);
+          } catch (err) {
+            out.notMade.push(`${id}: ${folder} (couldn't fetch the CI build it is pinned to: ${(err as Error).message}); the plugin runs without it`);
+            continue;
+          }
+        } else out.inPlace++;
+        (out.staged[id] ??= []).push({ folder, kind: "fetch" });
+      }
       for (const p of unit.programs ?? []) {
         const folder = `${unit.base}${dirname(p.out)}`;
         const place = join(unitDir, ...dirname(p.out).split("/"));

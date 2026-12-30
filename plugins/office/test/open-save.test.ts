@@ -241,7 +241,7 @@ async function world(appId: "wordcraft" | "gridcraft" | "deckcraft", files: Reco
   await ctl.init();
   for (let i = 0; i < 400 && frames.list(appId)[0]?.state?.ready !== true; i++) await new Promise((r) => setTimeout(r, 5));
   expect(frames.list(appId)[0]?.state?.ready).toBe(true);
-  const deps: ToolDeps = { frames, files: fs, guards, checkWaitMs: 0, downloads: { status: async () => ({ state: "ready", size: 1 }) }, timeoutMs: 3_000, saveTimeoutMs: 3_000 };
+  const deps: ToolDeps = { frames, files: fs, guards, checkWaitMs: 0, timeoutMs: 3_000, saveTimeoutMs: 3_000 };
   const tool = async (name: string, args: Record<string, unknown>) => {
     const r = await runTool(deps, name, args);
     return { text: (r.content[0] as { text: string }).text, error: r.isError === true };

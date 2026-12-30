@@ -9,7 +9,7 @@
  *  in `min(6, filteredCount)` as the menu's contribution to the pinned bottom bar's JS-computed
  *  height (HARD CONSTRAINT 2 from app.tsx's file doc: never lean on Yoga overflow/wrap for this
  *  region). That means every VISIBLE row here must occupy exactly one terminal line — so overlong
- *  `"{label} — {hint}"` text is hard-truncated (JS, ellipsis-terminated) rather than left to wrap.
+ *  `"{label} — {hint}"` text is hard-truncated (JS, faded at its end) rather than left to wrap.
  *  When there are more matches than `maxRows`, the render window slides to keep `selected` visible
  *  (centered when possible, clamped at the list's edges) rather than always showing the first N.
  *
@@ -18,7 +18,8 @@
  *  secondary text" convention `task-list.tsx`/`footer.tsx` already use elsewhere in this app. */
 
 import React from "react";
-import { Box, Text } from "ink";
+import { Box } from "ink";
+import { MenuWords } from "./fading-text";
 import { theme } from "./theme";
 
 export interface CompletionMenuItem {
@@ -54,23 +55,6 @@ function windowStart(selected: number, total: number, rows: number): number {
   return Math.max(0, Math.min(centered, total - rows));
 }
 
-/** Hard-truncates `label`/`hint` (JS, not Yoga wrap — see the file doc) so the assembled
- *  `"{label} — {hint}"` line never exceeds `columns` cells. The label is truncated only in the
- *  (rare, very-narrow-terminal) case where it alone doesn't fit; the hint is dropped/truncated
- *  first since it's the less essential half of the row. */
-function truncateRow(label: string, hint: string | undefined, columns: number): { label: string; hint: string } {
-  const cols = Math.max(1, columns);
-  if (label.length > cols) {
-    return { label: cols > 1 ? `${label.slice(0, cols - 1)}…` : label.slice(0, cols), hint: "" };
-  }
-  if (!hint) return { label, hint: "" };
-  const sep = " — ";
-  const available = cols - label.length - sep.length;
-  if (available <= 0) return { label, hint: "" };
-  if (hint.length <= available) return { label, hint };
-  return { label, hint: available > 1 ? `${hint.slice(0, available - 1)}…` : "" };
-}
-
 export function CompletionMenu({ items, selected, maxRows = MAX_MENU_ROWS, columns = DEFAULT_COLUMNS }: CompletionMenuProps) {
   if (items.length === 0) return null;
   const rows = Math.min(maxRows, items.length);
@@ -82,13 +66,9 @@ export function CompletionMenu({ items, selected, maxRows = MAX_MENU_ROWS, colum
       {visible.map((item, i) => {
         const idx = start + i;
         const isSelected = idx === selected;
-        const { label, hint } = truncateRow(item.label, item.hint, columns);
         return (
           <Box key={`${idx}-${item.label}`} flexDirection="row">
-            <Text inverse={isSelected} color={isSelected ? theme.accent : undefined}>
-              {label}
-            </Text>
-            {hint ? <Text dimColor>{` — ${hint}`}</Text> : null}
+            <MenuWords label={item.label} hint={item.hint} columns={columns} selected={isSelected} accent={theme.accent} />
           </Box>
         );
       })}

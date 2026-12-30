@@ -1,8 +1,14 @@
 // Unsaved work in Creative's editors has its copy (plugins/office/client/kept.ts): the real controller, editors and host half over the fake page APIs.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { KeptWork } from "../../office/client/kept";
 import { contentOf, type FakeFig, type FakePdf, type FakePhoto, live, pdfFile, photoFile, svgFile, textOf, world, zipFile } from "./world";
 
 afterEach(() => { for (const c of live.splice(0)) c.dispose(); });
+/** The panel's next look whether a copy is due (its own clock asks every second), and what it did then, are done. */
+const looked = () => new Promise<void>((done) => {
+  const tick = KeptWork.prototype.tick;
+  KeptWork.prototype.tick = async function (this: KeptWork) { KeptWork.prototype.tick = tick; await tick.call(this); done(); };
+});
 const until = async (is: () => boolean) => { for (let i = 0; i < 300 && !is(); i++) await Bun.sleep(10); expect(is()).toBe(true); };
 
 for (const [id, ext, make] of [["vectorcraft", "svg", svgFile], ["figcraft", "figcraft", zipFile]] as const) describe(id, () => {
@@ -148,8 +154,13 @@ for (const [id, ext, make, own] of [["pdfcraft", "pdf", pdfFile, "file.save"], [
   });
 
   test("an older build without the command has no copy, as before: nothing says there is one, and Save works", async () => {
-    const w = await edited({ older: true });
-    await expect(w.rest()).rejects.toThrow("no copy");
+    const w = await edited({ older: true }), asks = spyOn(w.editor, "givesCopies");
+    w.away();
+    await looked();
+    expect(await asks.mock.results[0]!.value).toBe(false);
+    // The look after the editor said no: no copy is made some other way, and it isn't asked again.
+    await looked();
+    expect(asks).toHaveBeenCalledTimes(1);
     expect([w.ctl.view.dirty, w.ctl.view.copied, (w.craft as FakePdf | FakePhoto).calls.includes(own)]).toEqual([true, undefined, false]);
     expect(await w.ctl.save()).toMatchObject({ saved: true });
     expect(held(w.fs.store.get(A)!)).toBe("first+edit");

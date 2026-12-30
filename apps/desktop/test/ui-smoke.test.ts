@@ -402,7 +402,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     expect(fixture, r.output).toMatchObject({ visible: false, bounds: { width: 360, height: 120 } });
     const surfaceFrame = fixture!.frames.find((x) => x.origin === "moss-plugin://fixture-surface");
     expect(surfaceFrame, r.output).toMatchObject({ text: "Menu: second", node: false, bridge: "object" });
-    // The avatar plugin's on-screen figure (`when.setting: { onScreen: true }`) has no window: its setting is off.
+    // The avatar plugin's on-screen figure (`when.setting: { screenUsed: true }`) has no window: no one put a figure on the screen.
     expect(surfaces.map((x) => x.id).sort()).toEqual(["fixture", "pill"]);
     expect(r.facts!.mounts).toMatchObject({ root: 4, frame: 5 });
     for (const x of surfaces) expect(x.visible).toBe(false);
@@ -445,7 +445,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     const closed = r.all.indexOf("surface: fixture-gated#gated closed");
     expect(opened, r.output).toBeGreaterThan(-1);
     expect(closed, r.output).toBeGreaterThan(opened);
-    // The avatar plugin's on-screen figure, gated the same way on its `onScreen` (off): never opened.
+    // The avatar plugin's on-screen figure, gated the same way on its `screenUsed` (off): never opened.
     expect(r.all).not.toContain("surface: moss/character#on-screen opened");
     expect((r.facts!.surfaces as { id: string }[]).map((x) => x.id)).not.toContain("gated");
   }, 120_000);

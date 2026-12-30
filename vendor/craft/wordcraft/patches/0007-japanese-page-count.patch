@@ -1,0 +1,25 @@
+diff --git a/apps/wordcraft-web/src/web.rs b/apps/wordcraft-web/src/web.rs
+--- a/apps/wordcraft-web/src/web.rs
++++ b/apps/wordcraft-web/src/web.rs
+@@ -71,2 +71,8 @@
++                        let tag = quiet_canvas.get_attribute("lang").filter(|s| !s.trim().is_empty()).or_else(|| {
++                            let nav = js_sys::Reflect::get(&js_sys::global(), &"navigator".into()).ok()?;
++                            js_sys::Reflect::get(&nav, &"language".into()).ok()?.as_string()
++                        });
++                        let ja = tag.as_deref().is_some_and(|s| s.trim().split('-').next().is_some_and(|l| l.eq_ignore_ascii_case("ja")));
++                        quiet::ask(if ja { "locale:ja" } else { "locale:en" }.to_owned());
+                         let wake = waker(&ctx);
+                         moss_quiet_web::connect("wordcraft", &quiet_canvas, move |what| {
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+--- a/crates/ui-egui/src/quiet.rs
++++ b/crates/ui-egui/src/quiet.rs
+@@ -669,2 +669,8 @@
+-    let count = format!("Page {} of {}", app.canvas.viewed_page.map_or(1, |n| n + 1), app.chrome.page_total.max(1));
++    let current = app.canvas.viewed_page.map_or(1, |n| n + 1);
++    let total = app.chrome.page_total.max(1);
++    let count = if parts::japanese() {
++        format!("{current} / {total} ページ")
++    } else {
++        format!("Page {current} of {total}")
++    };
+     let word = |ui: &Ui, text: &str| ui.painter().layout_no_wrap(text.to_string(), font(), p.muted).rect.width();

@@ -130,6 +130,7 @@ export interface FakeEngineOptions {
   pairScanWhileFile?: string;
   /** No approval cards at all (a render of a scene that is about something else: its sealed fields cannot draw offscreen). */
   noCards?: boolean;
+  privateCard?: boolean;
   /** A connector beside the plugins, as `tool.permissions` answers for it (its own plugin row follows from it). */
   connector?: ToolsAnswer;
   /** A third card waiting (Cobalt's): the strip scene with three cards. */
@@ -172,6 +173,10 @@ export interface FakeEngineOptions {
   /** The look the person chose before; none: the system's. */
   appearance?: "light" | "dark";
   language?: string;
+  /** The bots whose conversation can't be read (`bot.conversation` is refused). */
+  unread?: readonly string[];
+  /** What `library.space` answers; without it the method is unknown. */
+  librarySpace?: { on: string; bytes: number; files: number; waiting: readonly { computer: string; files: number; bytes: number }[] };
 }
 
 interface Conn {
@@ -496,7 +501,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       if (method === "plugin.auth.list" && cloud === "cloud-google" && params.id === "moss/model-vertex-anthropic") return { auth: [{ index: 0, method: "api-key", secret: "gcp-service-account", state: "signed-out" }, { index: 1, method: "custom", secret: "savedKey", name: "The key saved for Google Vertex AI", state: "signed-out" }] };
       if (method === "plugin.auth.list" && mine) return { auth: [{ index: 0, method: "core", state: cloud === "cloud-on" ? "signed-in" : "signed-out", ...name }] };
       if (method === "plugin.auth.signIn" && mine) return { state: "refreshing" };
-      if (method === "usage.plans") return { readings: [{ source: "moss-cloud", computer: "Studio", plan: "Free", window: "other@1440", usedPercent: 62, readAt: now, resetsAt: Math.ceil(now / 86_400_000) * 86_400_000 }] };
+      if (method === "usage.plans") return { readings: [{ source: "moss-cloud", computer: "Studio", plan: "Free", window: "other@1440", usedPercent: 62, readAt: now, resetsAt: Math.ceil(now / 86_400_000) * 86_400_000, ...(o.language === "ja" ? { note: "Today’s share is smaller because many people use MOSS Cloud." } : {}) }] };
     }
     if (o.guide !== undefined) {
       const own = o.guide.plugins.find((p) => p.id === params.id);
@@ -528,6 +533,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { sessions: coding.sessions };
       case "agent.backends":
         return { backends: coding.backends };
+      case "secret.pending":
+        return { prompts: o.privateCard ? [{ request: "dc17303e-9097-4657-b9b5-e428853bf249", bot: "juniper", name: "FORECAST_KEY", replacing: false,
+          purpose: o.language === "ja" ? "Juniper が朝のまとめで天気予報を確認するためにキーを必要としています。" : "Juniper needs your weather key to add the forecast to your morning summary." }] : [] };
       case "bot.records":
         piece("bots", method);
         return { bots: bots.list() };
@@ -539,6 +547,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         const id = String(params.id);
         const v = bots.get(id);
         if (v === undefined) throw new RpcError(-32004, `no bot ${id}`);
+        if (o.unread?.includes(id)) throw new RpcError(-32000, "the conversation can't be read now");
         // Pages as the engine's do: the `limit` events before `before` (a seq), newest last, and whether any is older.
         const all = talk.get(id) ?? [];
         const before = typeof params.before === "number" ? params.before : Number.POSITIVE_INFINITY;
@@ -916,6 +925,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { state: typeof params.key === "string" ? "signed-in" : "signed-out", ...(typeof params.key === "string" ? {} : { authorizeUrl: "https://example.test/authorize" }) };
       case "plugin.auth.signOut":
         return { applied: false, card: "card_signout_000001" };
+      case "library.space":
+        if (o.librarySpace === undefined) throw notServed(method);
+        return o.librarySpace;
       case "signins.renewHere":
         return { state: "renewed" };
       case "bot.archived":

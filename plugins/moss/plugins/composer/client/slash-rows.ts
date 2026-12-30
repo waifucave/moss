@@ -19,6 +19,8 @@ export interface SlashEntry {
   words?: readonly string[];
   /** It takes text after its name, and what that is. */
   takes?: string;
+  /** It reads what follows its name, though it doesn't wait for any. */
+  reads?: true;
   /** Why it can't be had now: listed, never run. */
   unavailable?: string;
   skill?: boolean;

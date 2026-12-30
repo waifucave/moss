@@ -176,11 +176,11 @@ function devHostSteps(input: DevAppSignInput, nested: readonly string[], keychai
 }
 
 /** Whether the signed copy must be made again: none yet, or made from another Electron or with another identity. */
-export function devAppStale(stamp: string | null, want: { electron: string; identity: string; host?: number; libs?: number; mic?: number }): boolean {
+export function devAppStale(stamp: string | null, want: { electron: string; identity: string; host?: number; version?: string; libs?: number; mic?: number }): boolean {
   if (stamp === null) return true;
   try {
-    const got = JSON.parse(stamp) as { electron?: unknown; identity?: unknown; host?: unknown; libs?: unknown; mic?: unknown };
-    return got.electron !== want.electron || got.identity !== want.identity || got.host !== want.host || got.libs !== want.libs || got.mic !== want.mic;
+    const got = JSON.parse(stamp) as { electron?: unknown; identity?: unknown; host?: unknown; version?: unknown; libs?: unknown; mic?: unknown };
+    return got.electron !== want.electron || got.identity !== want.identity || got.host !== want.host || got.version !== want.version || got.libs !== want.libs || got.mic !== want.mic;
   } catch { return true; }
 }
 
@@ -235,10 +235,11 @@ export function ensureDevSignedApp(o: { root: string; electron: string; program:
   const stampPath = join(o.root, paths.stamp);
   const run = (args: string[]) => spawnSync(args[0]!, args.slice(1), { encoding: "utf8" });
   const version = (JSON.parse(readFileSync(join(dirname(dirname(source)), "package.json"), "utf8")) as { version: string }).version;
-  // `host`: the layout's version with the background host's dev helper inside (lane HS); a copy made before it is made again.
+  // `host`: the layout's version with the background host's dev helper inside (lane HS); a copy made before it is made again. `version`: the release that
+  // helper says it is; one of another release would be turned away by the engine as an older copy.
   // `libs`: the loose libraries are signed too; a copy made before that starts and ends at once, so it is made again.
   // `mic`: signed with the microphone entitlement and its usage line; a copy made before can't open the microphone, so it is made again.
-  const want = { electron: version, identity: o.identity.hash, libs: 1, mic: 1, ...(o.host ? { host: 1 } : {}) };
+  const want = { electron: version, identity: o.identity.hash, libs: 1, mic: 1, ...(o.host ? { host: 1, version: (JSON.parse(readFileSync(join(o.root, "apps", "desktop", "package.json"), "utf8")) as { version: string }).version } : {}) };
   const stamp = existsSync(stampPath) ? readFileSync(stampPath, "utf8") : null;
   const executable = join(target, DEV_APP_EXECUTABLE);
   if (!devAppStale(stamp, want) && existsSync(executable)
@@ -251,7 +252,8 @@ export function ensureDevSignedApp(o: { root: string; electron: string; program:
     ...(process.env.MOSS_MAC_DEV_KEYCHAIN ? { keychain: process.env.MOSS_MAC_DEV_KEYCHAIN } : {}),
   });
   for (const step of steps) {
-    const r = run(step);
+    // (The helper's own step runs on this Bun: a pinned one is not always the `bun` on the path.)
+    const r = run(step[0] === "bun" ? [process.execPath, ...step.slice(1)] : step);
     if (r.status !== 0) throw new Error(`${step[0]} failed (exit ${r.status ?? r.signal}): ${(r.stderr ?? "").trim().slice(0, 400)}`);
   }
   // The daemon's check also wants the hardened runtime (every step signs with it) and none of the entitlements that

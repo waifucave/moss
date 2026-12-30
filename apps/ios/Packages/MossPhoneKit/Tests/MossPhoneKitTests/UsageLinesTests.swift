@@ -53,6 +53,16 @@ final class UsageLinesTests: XCTestCase {
         XCTAssertEqual(UsageTotals(groups: [of("a", 10, 1, 0)]).sum.total.costWords, "Free of charge")
     }
 
+    func testMissingModelTotalsNeverMakeTheCostLookComplete() {
+        let sources = UsageTotals(groups: [of("source", 100, 40, 3)])
+        for measure in UsageMeasure.allCases {
+            XCTAssertEqual(sources.headline(measure, models: nil).note, "Cost is incomplete. Usage by model couldn’t be loaded.")
+            XCTAssertNil(sources.headline(measure, models: sources).note)
+        }
+        XCTAssertEqual(sources.headline(.cost, models: nil).large, "$3.00")
+        XCTAssertEqual(UsageTotals(groups: [of("source", 100, 40, 0)]).headline(.cost, models: nil).large, "Not priced")
+    }
+
     func testSharesAndBarsCountCostOrTokensAndTokensWhereAllWasFree() {
         let paid = UsageTotals(groups: [of("a", 100, 0, 3), of("b", 300, 0, 1)])
         XCTAssertEqual(paid.lines(by: .model, drawn: paid.drawn(.cost)).map { "\($0.title) \($0.share)" }, ["a 75", "b 25"])
@@ -62,6 +72,20 @@ final class UsageLinesTests: XCTestCase {
         XCTAssertEqual(free.lines(by: .model, drawn: free.drawn(.cost)).map(\.share), [75, 25])
         XCTAssertEqual([paid.headline(.cost).large, paid.headline(.cost).beside], ["$4.00", "400 in · 0 out"])
         XCTAssertEqual([paid.headline(.tokens).large, paid.headline(.tokens).beside], ["400 tokens", "400 in · 0 out · $4.00"])
+    }
+
+    /// One source's own sum holds only what has a price: the models say that some of it has none.
+    func testTheSumSaysWhatIsNotPricedHoweverItIsGrouped() {
+        let sources = UsageTotals(groups: [of("moss", 1000, 100, 3)]), models = UsageTotals(groups: [of("a", 600, 60, 3), of("b", 400, 40, nil)])
+        XCTAssertNil(sources.headline(.cost).note)
+        XCTAssertEqual(sources.headline(.cost, models: models).large, "$3.00")
+        XCTAssertEqual(sources.headline(.cost, models: models).beside, "1k in · 100 out")
+        XCTAssertEqual(sources.headline(.cost, models: models).note, "Some of it is not priced: the cost is at least this")
+        XCTAssertEqual(sources.headline(.tokens, models: models).note, "Some of it is not priced: the cost is at least this")
+        // A day of free use and use without a price is not told as free.
+        let day = UsageTotals(groups: [of("2026-11-05", 1000, 100, nil)]), mixed = UsageTotals(groups: [of("a", 600, 60, 0), of("b", 400, 40, nil)])
+        XCTAssertEqual(day.headline(.cost, models: mixed).large, "Not priced")
+        XCTAssertEqual(day.drawn(.cost, models: mixed), .cost)
     }
 
     func testEveryDayHasItsPlaceAlsoOneWithoutUse() throws {

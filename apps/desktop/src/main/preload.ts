@@ -147,6 +147,10 @@ if (isRoot && location.pathname === "/menu.html") {
     sessionWindow: (mount, ask) => ipcRenderer.send("moss:session-window", { mount, ask }),
     kept: (mount) => ipcRenderer.sendSync("moss:kept", { mount }) as ReturnType<NonNullable<LayerBridge["kept"]>>,
     keep: (mount, what) => ipcRenderer.send("moss:keep", { mount, what }),
+    sentBox: (mount, session, words, files) => {
+      ipcRenderer.send("moss:keep", { mount, what: { sent: session, words, files } });
+      return true;
+    },
     // Where a file of the person's lies is known only here, and goes to the main process alone; a File a page made up has no place.
     keepFile: async (mount, file) => {
       if (typeof file === "string") return ask("moss:keep-file", { mount, token: file });

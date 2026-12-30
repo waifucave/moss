@@ -1,6 +1,8 @@
 // The editor boots with `window.mochiDesktop` already in place: the file layer is on the editor's window before any of its
 // script is added, and the addresses are under the download's base.
 import { describe, expect, test } from "bun:test";
+import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
+import { panelHost } from "../client/controls";
 import { bootEditor, type FrameHost, type FrameWindow } from "../client/editor-frame";
 
 const BASE = "/_x/mochi-maker/editor/";
@@ -25,6 +27,16 @@ function fakeHost(): { host: FrameHost; ops: string[]; win: FrameWindow & Record
 }
 
 describe("the editor's page", () => {
+  test("the editor finds MOSS's language on its window before any of its scripts runs, whatever the browser's is", async () => {
+    for (const [chosen, told] of [["ja", "ja-JP"], ["en", "en-US"]] as const) {
+      setWindowStrings({ lang: chosen, strings: {} });
+      const { host, win } = fakeHost(), seen: unknown[] = [];
+      await bootEditor(host, {}, {}, { base: BASE, scripts: ["assets/index.js"], styles: [] }, async () => void seen.push((win.mochiPanel as { language?: string }).language), panelHost);
+      expect(seen).toEqual([told]);
+    }
+    setWindowStrings(EMPTY_STRINGS);
+  });
+
   test("the editor's entry scripts are imported into the editor frame, in order, after the file layer is on its window", async () => {
     const { host, ops, win } = fakeHost();
     const desktop = { marker: true };

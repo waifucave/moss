@@ -32,7 +32,7 @@ public final class InputInjector {
                 heldButtons.contains("left") ? (.leftMouseDragged, .left)
                 : heldButtons.contains("right") ? (.rightMouseDragged, .right)
                 : heldButtons.contains("middle") ? (.otherMouseDragged, .center) : (.mouseMoved, .left)
-            return post(CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: button))
+            return pointer(CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: button))
         case "down", "up":
             let name = (m["button"] as? String) ?? "left"
             let p = CGPoint(x: num("x") ?? lastPoint.x, y: num("y") ?? lastPoint.y)
@@ -48,16 +48,21 @@ public final class InputInjector {
             if down { heldButtons.insert(name) } else { heldButtons.remove(name) }
             let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: button)
             e?.setIntegerValueField(.mouseEventClickState, value: Int64(num("clicks") ?? 1))
-            return post(e)
+            return pointer(e)
         case "wheel":
             let dx = Int32(num("dx") ?? 0), dy = Int32(num("dy") ?? 0)
-            return post(CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0))
+            return pointer(CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0))
         case "keyDown", "keyUp":
             guard let code = num("code") else { return "key needs a code" }
-            let e = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(code), keyDown: kind == "keyDown")
-            e?.flags = flags(m["flags"])
-            if kind == "keyDown" { heldKeys[Int(code)] = flags(m["flags"]) } else { heldKeys[Int(code)] = nil }
-            return post(e)
+            let down = kind == "keyDown", key = Int(code)
+            var with = flags(m["flags"])
+            if down { heldKeys[key] = with } else { heldKeys[key] = nil }
+            // A modifier's own key that goes up is no longer held, whatever the message says, unless its other side is.
+            if !down, let own = Self.modifierKeys[key], !heldModifiers.contains(own) { with.remove(own) }
+            let e = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(code), keyDown: down)
+            e?.flags = with
+            if let why = post(e) { return why }
+            return down || Self.modifierKeys[key] != nil ? nil : letGo(of: with)
         case "text":
             guard let text = m["text"] as? String else { return "text needs text" }
             let units = Array(text.utf16)
@@ -100,6 +105,34 @@ public final class InputInjector {
             if let why = handle(["kind": "keyUp", "code": k, "flags": names]) { failed.append(why) }
         }
         return failed
+    }
+
+    /// The modifiers' own keys, both sides.
+    private static let modifierKeys: [Int: CGEventFlags] = [56: .maskShift, 60: .maskShift, 59: .maskControl, 62: .maskControl,
+                                                            58: .maskAlternate, 61: .maskAlternate, 55: .maskCommand, 54: .maskCommand]
+
+    /// The modifiers whose own keys are down.
+    private var heldModifiers: CGEventFlags { heldKeys.keys.reduce(into: []) { if let own = Self.modifierKeys[$1] { $0.insert(own) } } }
+
+    /// The system takes a key's flags for held modifiers until it hears otherwise, and every click after Control-Up would be a secondary one:
+    /// those whose own keys aren't down are let go of with the key they came with.
+    private func letGo(of flags: CGEventFlags) -> String? {
+        let held = heldModifiers
+        var left = flags.union(held)
+        for (key, own) in [(56, CGEventFlags.maskShift), (59, .maskControl), (58, .maskAlternate), (55, .maskCommand)] where flags.contains(own) && !held.contains(own) {
+            left.remove(own)
+            let e = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(key), keyDown: false)
+            e?.type = .flagsChanged
+            e?.flags = left
+            if let why = post(e) { return why }
+        }
+        return nil
+    }
+
+    /// A pointer's event has the modifiers held here and no others.
+    private func pointer(_ e: CGEvent?) -> String? {
+        e?.flags = heldModifiers
+        return post(e)
     }
 
     private func post(_ e: CGEvent?) -> String? {

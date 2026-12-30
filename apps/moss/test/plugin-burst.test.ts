@@ -23,6 +23,8 @@ test("a batch of plugin events asks for voice and setup once, with the last chan
   try {
     await engine.attach(client);
     reads.length = 0;
+    // (The connection itself counts: another engine may answer now.)
+    const before = engine.view().settingsRev ?? 0;
     for (let i = 0; i < 40; i++) {
       version++;
       engine.notification("core.event", { type: i % 2 ? "plugin_changed" : "plugin_point_changed" });
@@ -30,7 +32,7 @@ test("a batch of plugin events asks for voice and setup once, with the last chan
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(engine.view().setup?.providers).toEqual(["40"]);
     expect(engine.view().talk?.ready).toBe(true);
-    expect(engine.view().settingsRev).toBe(40);
+    expect(engine.view().settingsRev).toBe(before + 40);
     expect(reads.length).toBe(3);
     expect(reads.sort()).toEqual(["command.list", "point.active.list", "setup.state"]);
     engine.notification("core.event", { type: "plugin_changed" });

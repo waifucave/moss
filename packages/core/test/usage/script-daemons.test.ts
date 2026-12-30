@@ -55,6 +55,7 @@ const NO_DAEMON_OF_ITS_OWN: Record<string, string> = {
   "scripts/release/installer-smoke-mac-login.sh": "CI only, on a disposable GitHub-hosted macOS runner (it refuses elsewhere): a compiled moss-core's login item, started by launchd, which retires itself with no app installed; the runner has no Codex, Claude Code or other usage to read",
   "scripts/release/installer-smoke.test.ts": "rows for the two installer-smoke scripts' refusal off a hosted runner (the scripts are started with an environment that makes them refuse) and for the status line's parser; starts no daemon",
   "scripts/release/installed-core-sandbox-check.sh": "runs the installed moss-core's `sandbox status` (one fenced command in a throwaway home, then it exits), never a daemon",
+  "scripts/acceptance/character-screen-step.ts": "the steps of the figure's window over DevTools; names the host's `moss-core://app/` page URL (to find that window), starts no daemon",
   "scripts/acceptance/ui-steps.ts": "the window steps over DevTools; names the app's `moss-core://app/` page URL (for a screenshot), starts no daemon",
   "scripts/acceptance/setup-step.ts": "the setup unit's rows over DevTools; names MOSS Code's `moss-core://app/` page, starts no daemon (run.ts starts the unit's)",
   "scripts/acceptance/canvas-app-step.ts": "the canvas-app unit's rows over DevTools; names MOSS Code's `moss-core://app/` page, starts no daemon (run.ts starts the unit's)",

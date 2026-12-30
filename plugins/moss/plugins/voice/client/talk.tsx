@@ -324,6 +324,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     setMode("talk");
     setPhase("listening");
     mark({ voiceTalkBytes: 0 });
+    let opening = false;
     try {
       // One recording at a time on this device.
       rec.turn = await soon(api.turns.take(DEVICE_MICROPHONE, { limitMs: 70_000, note: bot ?? "a coding session" }));
@@ -339,6 +340,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
       let bytes = 0;
       const starts = Number((typeof document !== "undefined" ? document.documentElement.dataset.voiceTalkStarts : undefined) ?? 0) + 1;
       mark({ voiceTalkStarts: starts, voiceTalkSource: made !== undefined ? "test" : testBuild() ? "clip" : "mic", voiceTalkBytes: 0 });
+      opening = true;
       rec.handle = await source({
         chunk: (pcm) => {
           bytes += pcm.length;
@@ -362,7 +364,8 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
       // Dropped before: that was told, and another may be on by now.
       if (gone(rec)) return;
       setPhase("idle");
-      setNote(S.talkRefused);
+      // The microphone itself not opening is said as a click says it.
+      setNote(opening && rec.handle === undefined ? S.dictationRefused : S.talkRefused);
     }
   }, [api, bot, session, whom, finish, drop, mark, showing]);
 

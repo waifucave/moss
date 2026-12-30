@@ -25,6 +25,18 @@ export interface MenuItem {
   checked?: boolean;
   type?: "normal" | "separator" | "checkbox";
   submenu?: MenuItem[];
+  /** A place the core opens when the person picks the item (the asking part's plugin holds `shell.control`). */
+  opens?: OpenTarget;
+}
+
+/** The place the item with that id opens, or undefined. */
+export function menuOpens(items: readonly MenuItem[], id: string | null): OpenTarget | undefined {
+  for (const it of items) {
+    if (id !== null && it.id === id) return it.opens;
+    const below = it.submenu === undefined ? undefined : menuOpens(it.submenu, id);
+    if (below !== undefined) return below;
+  }
+  return undefined;
 }
 
 export interface MenuRequest {
@@ -67,6 +79,9 @@ export function checkMenu(raw: unknown): { items: MenuItem[] } | { error: string
         if (ids.has(it.id)) return `two items have the id ${it.id}`;
         ids.add(it.id);
         item.id = it.id;
+        const opens = it.opens === undefined ? undefined : openTarget(it.opens);
+        if (it.opens !== undefined && opens === undefined) return "an item opens a place in the app";
+        if (opens !== undefined) item.opens = opens;
       }
       out.push(item);
     }
@@ -211,22 +226,34 @@ export function inRegions(point: { x: number; y: number }, regions: readonly Rec
 
 /** How click-through follows the cursor where the OS doesn't forward its moves to an ignoring window (Linux). */
 export const CLICK_THROUGH_POLL_MS = 120;
+/** And with the cursor on a window whose shape matters, or as near as a hand moves it between two looks. */
+export const CLICK_THROUGH_NEAR_MS = 16;
+export const CLICK_THROUGH_NEAR_PX = 240;
+export function cursorNear(at: { x: number; y: number }, b: { x: number; y: number; width: number; height: number }): boolean {
+  return at.x >= b.x - CLICK_THROUGH_NEAR_PX && at.y >= b.y - CLICK_THROUGH_NEAR_PX && at.x < b.x + b.width + CLICK_THROUGH_NEAR_PX && at.y < b.y + b.height + CLICK_THROUGH_NEAR_PX;
+}
 
 /** A surface's click-through (§5.5, G's ask): it takes clicks inside its regions and lets the rest through to what is
  *  under it. On macOS and Windows the OS forwards the cursor's moves to a window that ignores the mouse, so the window
  *  follows them with no timer; on Linux, where it doesn't, the cursor's place is read every `CLICK_THROUGH_POLL_MS`.
  *  It calls `apply` only when the answer changes. */
 export class ClickThrough {
-  private regions: readonly Rect[] = [];
+  private takes: (at: { x: number; y: number }) => boolean = () => false;
   private on = false;
+  private held = false;
   private ignoring: boolean | undefined;
 
   constructor(private readonly apply: (ignore: boolean) => void) {}
 
   /** The surface's regions, and whether it shows; with none (or hidden) it takes every click, as a normal window. */
   set(regions: readonly Rect[], visible: boolean, at: { x: number; y: number } | undefined): void {
-    this.regions = regions;
-    this.on = visible && regions.length > 0;
+    this.follow((p) => inRegions(p, regions), visible && regions.length > 0, at);
+  }
+
+  /** The same for a surface that says its shape another way (`takes`: whether it takes a click there). */
+  follow(takes: (at: { x: number; y: number }) => boolean, on: boolean, at: { x: number; y: number } | undefined): void {
+    this.takes = takes;
+    this.on = on;
     if (!this.on) {
       this.decide(false);
       return;
@@ -237,7 +264,13 @@ export class ClickThrough {
   /** The cursor, in the window's own space, moved (undefined: it left the window). */
   move(at: { x: number; y: number } | undefined): void {
     if (!this.on) return;
-    this.decide(at === undefined || !inRegions(at, this.regions));
+    this.decide(!this.held && (at === undefined || !this.takes(at)));
+  }
+
+  /** While the person moves the surface it keeps the mouse, wherever the cursor is on it. */
+  hold(on: boolean, at: { x: number; y: number } | undefined): void {
+    this.held = on;
+    this.move(at);
   }
 
   get active(): boolean {

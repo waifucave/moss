@@ -281,7 +281,15 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
 
     /// What the bot can't say itself about the connection, a plan or its model: a card like a failed turn's, orange, or red when the model has ended.
     public enum Warning: Sendable { case internet, localModel, allowance, plan, modelEnded }
+    public var savedSecret: String?
+    public static func receipt(id: String, name: String, at: Int64) -> ChatMessage {
+        var row = ChatMessage(id: id, role: .note, text: name, at: at)
+        row.savedSecret = name
+        return row
+    }
     public var warning: Warning?
+    /// The same in a coding session, which says it as a line of its own.
+    var lineWarning: Warning?
     public static func warning(_ warning: Warning, id: String, text: String, at: Int64) -> ChatMessage {
         var m = ChatMessage(id: id, role: .note, text: text, at: at)
         m.warning = warning
@@ -563,7 +571,7 @@ public struct PairingProposal: Hashable, Sendable {
     public init(pairingId: String, computer: String, words: [String]) { self.pairingId = pairingId; self.computer = computer; self.words = words }
 }
 
-public enum PairingError: Error, Equatable, Sendable { case unreadableCode, expired, wordsDoNotMatch, computerDeclined, unreachable, openInOtherApp(PhoneApp) }
+public enum PairingError: Error, Equatable, Sendable { case unreadableCode, expired, wordsDoNotMatch, computerDeclined, cancelledThere, connectionLost, unreachable, openInOtherApp(PhoneApp) }
 
 /// Only the state and identity from the engine's activity feed.
 public struct PhoneActivity: Decodable, Hashable, Sendable {
@@ -656,6 +664,8 @@ public enum EngineEvent: Hashable, Sendable {
     case botOrderChanged(BotOrder)
     /// What a bot does on the screen changed (`screen_bot_changed`): read it again.
     case botScreenChanged(bot: String)
+    /// A computer in use changed (`screen_work_changed`), on any of the person's environments; nil: it is over there.
+    case screenWorkChanged(ScreenWorker, computer: String, ScreenWork?)
     /// A turn's one status line for a bot or session; `nil` when the turn ended.
     case statusLine(subject: String, line: String?)
     /// Only a live, dated start supplies an elapsed clock. A reconnect alone never starts a timer.

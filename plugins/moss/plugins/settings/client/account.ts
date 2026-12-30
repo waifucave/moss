@@ -33,7 +33,8 @@ export function sayOf(err: unknown, fallback: string): string {
   const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").replace(/^[a-z]+\.[a-zA-Z.]+: /, "").replace(/\s+/g, " ").trim();
   if (text === "") return fallback;
-  return saidWords(text.length > 300 ? `${text.slice(0, 299)}…` : text);
+  const said = saidWords(text);
+  return said.length > 300 ? said.slice(0, 300).replace(/[\uD800-\uDBFF]$/, "") : said;
 }
 
 export interface AccountOptions {

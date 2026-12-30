@@ -1,0 +1,385 @@
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index 44d2142..28263c4 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -39,6 +39,7 @@ use serde_json::Value as Json;
+ pub use cmd::{CommandInfo, CommandSpec, command_specs, find_command, register_test_command};
+ pub use gridcraft_calc as calc;
+ pub use gridcraft_core as core;
++pub use gridcraft_pdf::JAPANESE_FACE;
+ pub use gridcraft_formula as formula;
+ pub use gridcraft_math as math;
+ pub use gridcraft_model as model;
+diff --git a/crates/pdf/src/arabic.rs b/crates/pdf/src/arabic.rs
+index 4a24695..b187664 100644
+--- a/crates/pdf/src/arabic.rs
++++ b/crates/pdf/src/arabic.rs
+@@ -1,6 +1,6 @@
+ //! Arabic shaping and subset Type3 fonts. Outlines use the same variation coordinates as the
+ //! shaper; ActualText preserves the logical source independently of visual glyph order.
+-use std::{borrow::Cow, collections::BTreeMap, fmt::Write as _, sync::OnceLock};
++use std::{borrow::Cow, collections::{BTreeMap, HashMap}, fmt::Write as _, sync::OnceLock};
+ 
+ use harfrust::{Direction, ShaperData, ShaperInstance, UnicodeBuffer};
+ use skrifa::{
+@@ -10,7 +10,7 @@ use skrifa::{
+ };
+ use unicode_bidi::BidiInfo;
+ 
+-use crate::{CID_FONT, EXT_FONT, Error, FONT_COUNT, Font, Run, TextDirection, n, pdf_ext_string, pdf_string, pdf_utf16_string, run_kind};
++use crate::{CID_FONT, CID_WIDTH, EXT_FONT, Error, FONT_COUNT, Font, Run, TextDirection, japanese, n, pdf_ext_string, pdf_string, pdf_utf16_string, run_kind};
+ 
+ include!(concat!(env!("OUT_DIR"), "/arabic_fonts.rs"));
+ 
+@@ -436,6 +436,9 @@ pub(crate) struct Subset {
+     pub(crate) uses_ext: [bool; FONT_COUNT],
+ }
+ 
++/// Marks a glyph of the Japanese face among the page's glyphs (a font has at most 65,535).
++const JAPANESE: u32 = 1 << 16;
++
+ struct Glyph {
+     path: String,
+     width: f32,
+@@ -455,27 +458,66 @@ fn glyph_procedure(glyph: &Glyph) -> String {
+ 
+ impl Subset {
+     fn insert(&mut self, font: Font, id: u32, source: String) -> Result<usize, Error> {
+-        let key = (id, bold(font), italic(font), source.clone());
++        let face = loaded_face(font)?;
++        let raw = face.font()?;
++        let location = skrifa::instance::LocationRef::new(face.instance.coords());
++        let width =
++            raw.glyph_metrics(Size::new(1000.0), location).advance_width(id.into()).ok_or_else(|| Error("Missing Arabic PDF glyph width".into()))?;
++        self.outline(&raw, location, face.synthetic_bold, width, (id, bold(font), italic(font), source))
++    }
++
++    /// The operators that set `run`, which the standard fonts lack, from where the text stands. Japanese is drawn from its own
++    /// face. A run of Chinese or Korean keeps the CID font whole, so its glyphs match; a character of another width than that
++    /// font's is drawn from the face even then.
++    pub(crate) fn cid(&mut self, font: Font, run: &str, size: &str) -> Result<String, Error> {
++        let whole = japanese::sets(run);
++        let (mut out, mut rest) = (String::new(), String::new());
++        for ch in run.chars() {
++            let Some((id, width)) = japanese::glyph(ch).filter(|(_, width)| whole || *width != CID_WIDTH) else {
++                rest.push(ch);
++                continue;
++            };
++            self.cid_font(&mut out, &mut rest, size);
++            let raw = japanese::font()?;
++            let at = japanese::weight(&raw, bold(font));
++            let index = self.outline(&raw, (&at).into(), false, width.into(), (id | JAPANESE, bold(font), italic(font), ch.to_string()))?;
++            let _ = writeln!(out, "/A{} {size} Tf\n<{:02X}> Tj", index / 255 + 1, index % 255 + 1);
++        }
++        self.cid_font(&mut out, &mut rest, size);
++        Ok(out)
++    }
++
++    fn cid_font(&mut self, out: &mut String, run: &mut String, size: &str) {
++        if !run.is_empty() {
++            self.uses_cid = true;
++            let _ = writeln!(out, "/F{} {size} Tf\n{} Tj", CID_FONT + 1, pdf_utf16_string(run));
++            run.clear();
++        }
++    }
++
++    fn outline(
++        &mut self,
++        raw: &FontRef<'_>,
++        location: skrifa::instance::LocationRef<'_>,
++        emboldened: bool,
++        width: f32,
++        key: (u32, bool, bool, String),
++    ) -> Result<usize, Error> {
+         if let Some(index) = self.keys.get(&key) {
+             return Ok(*index);
+         }
+         if self.glyphs.len() >= MAX_SUBSET_GLYPHS {
+-            return Err(Error("PDF page has too many distinct Arabic glyphs".into()));
++            return Err(Error("PDF page has too many distinct glyphs".into()));
+         }
+-        let face = loaded_face(font)?;
+-        let raw = face.font()?;
+-        let location = skrifa::instance::LocationRef::new(face.instance.coords());
++        let (id, source) = (key.0 & (JAPANESE - 1), key.3.clone());
+         let glyph = raw.outline_glyphs().get(id.into()).ok_or_else(|| Error("Missing Arabic PDF glyph outline".into()))?;
+-        let width =
+-            raw.glyph_metrics(Size::new(1000.0), location).advance_width(id.into()).ok_or_else(|| Error("Missing Arabic PDF glyph width".into()))?;
+-        let mut pen = Pen { shear: if italic(font) { 0.212_556_56 } else { 0.0 }, ..Default::default() };
++        let mut pen = Pen { shear: if key.2 { 0.212_556_56 } else { 0.0 }, ..Default::default() };
+         glyph.draw(DrawSettings::unhinted(Size::new(1000.0), location), &mut pen).map_err(|e| Error(format!("Cannot draw Arabic PDF glyph: {e}")))?;
+         if pen.full || self.bytes.saturating_add(pen.path.len()).saturating_add(source.len().saturating_mul(2)) > MAX_SUBSET_BYTES {
+             return Err(Error("Arabic PDF outlines exceed the page size limit".into()));
+         }
+         let index = self.glyphs.len();
+         self.bytes += pen.path.len() + source.len() * 2;
+-        let emboldened = face.synthetic_bold;
+         let grow = if emboldened { SYNTHETIC_BOLD_STROKE / 2.0 } else { 0.0 };
+         let [x0, y0, x1, y1] = pen.bounds;
+         self.glyphs.push(Glyph { path: pen.path, width, source, bounds: [x0 - grow, y0 - grow, x1 + grow, y1 + grow], emboldened });
+@@ -517,8 +559,8 @@ impl Subset {
+                     );
+                 }
+                 Item::Cid { text, x } => {
+-                    self.uses_cid = true;
+-                    let _ = writeln!(out, "/F{} {} Tf 1 0 0 1 {} 0 Tm {} Tj", CID_FONT + 1, n(size), n(x * size / 1000.0), pdf_utf16_string(&text));
++                    let _ = writeln!(out, "1 0 0 1 {} 0 Tm", n(x * size / 1000.0));
++                    out.push_str(&self.cid(font, &text, &n(size).to_string())?);
+                 }
+             }
+         }
+@@ -527,7 +569,8 @@ impl Subset {
+     }
+ 
+     /// Writes the subset fonts into `out` and returns their page resource entries.
+-    pub(crate) fn write_objects(&self, next: &mut u32, out: &mut craft_pdf::classic::Writer) -> Result<String, Error> {
++    /// `outlines`: the glyphs earlier pages wrote, by their procedure, which this page shares and adds to.
++    pub(crate) fn write_objects(&self, next: &mut u32, out: &mut craft_pdf::classic::Writer, outlines: &mut HashMap<String, u32>) -> Result<String, Error> {
+         let mut resources = String::new();
+         for (batch, glyphs) in self.glyphs.chunks(255).enumerate() {
+             let id = *next;
+@@ -540,12 +583,20 @@ impl Subset {
+             let mut bounds = [0.0_f32; 4];
+             for (i, glyph) in glyphs.iter().enumerate() {
+                 let code = i + 1;
+-                let _ = write!(procs, "/g{code} {} 0 R ", *next);
+                 let _ = write!(names, "/g{code} ");
+                 let _ = write!(widths, "{} ", n(glyph.width));
+                 let body = glyph_procedure(glyph);
+-                out.stream(*next, "", body.as_bytes())?;
+-                *next += 1;
++                let drawn = match outlines.get(&body) {
++                    Some(id) => *id,
++                    None => {
++                        let id = *next;
++                        out.stream(id, "", body.as_bytes())?;
++                        *next += 1;
++                        outlines.insert(body, id);
++                        id
++                    }
++                };
++                let _ = write!(procs, "/g{code} {drawn} 0 R ");
+                 bounds[0] = bounds[0].min(glyph.bounds[0]);
+                 bounds[1] = bounds[1].min(glyph.bounds[1]);
+                 bounds[2] = bounds[2].max(glyph.bounds[2]);
+diff --git a/crates/pdf/src/cell_faces.rs b/crates/pdf/src/cell_faces.rs
+index e17e27f..b76bc00 100644
+--- a/crates/pdf/src/cell_faces.rs
++++ b/crates/pdf/src/cell_faces.rs
+@@ -1,7 +1,7 @@
+ //! The same sans faces as the web grid. Only used styles enter the PDF, once across all pages.
+ use std::sync::OnceLock;
+ use skrifa::{FontRef, MetadataProvider, instance::{LocationRef, Size}};
+-use super::{Error, EXT_FONT, Family, Font, CID_WIDTH, ext_code, metrics, needs_cid, win_ansi};
++use super::{Error, EXT_FONT, Family, Font, ext_code, japanese, metrics, needs_cid, win_ansi};
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+ pub enum CellFace { Regular, Bold, Italic, BoldItalic, Inter, InterBold }
+@@ -116,7 +116,7 @@ impl CellFace {
+     }
+ 
+     pub(super) fn width(self, ch: char) -> u16 {
+-        if needs_cid(ch) { return CID_WIDTH; }
++        if needs_cid(ch) { return japanese::width(ch); }
+         let Some(face) = self.face() else { return 0 };
+         match ext_code(ch) {
+             Some(byte) => face.extended[usize::from(byte - 128)],
+diff --git a/crates/pdf/src/japanese.rs b/crates/pdf/src/japanese.rs
+new file mode 100644
+index 0000000..b19ed7a
+--- /dev/null
++++ b/crates/pdf/src/japanese.rs
+@@ -0,0 +1,54 @@
++//! MOSS: Japanese in a page's text. It is drawn from the pinned Noto Sans JP, as the panel's cells are, so a page looks the
++//! same on a computer that has no Japanese font: its glyphs go into the page's subset fonts (`arabic::Subset`) with their text.
++use std::{collections::HashMap, sync::OnceLock};
++
++use skrifa::{FontRef, MetadataProvider, instance::{Location, Size}};
++
++use crate::{CID_WIDTH, Error};
++
++/// The face's file, held once: the panel's font table points here too.
++pub static JAPANESE_FACE: [u8; include_bytes!("../../ui-egui/moss-fonts/NotoSansJP.ttf").len()] = *include_bytes!("../../ui-egui/moss-fonts/NotoSansJP.ttf");
++
++pub(crate) fn font() -> Result<FontRef<'static>, Error> {
++    FontRef::from_index(&JAPANESE_FACE, 0).map_err(|e| Error(format!("Invalid Japanese PDF font: {e}")))
++}
++
++/// The file holds every weight, and its own default is the thinnest.
++pub(crate) fn weight(font: &FontRef<'_>, bold: bool) -> Location {
++    font.axes().location([("wght", if bold { 700.0 } else { 400.0 })])
++}
++
++/// Kana, kanji, their punctuation and full- and half-width forms, and the signs and marks written among them.
++fn japanese(code: u32) -> bool {
++    matches!(code, 0x2010..=0x27bf | 0x2e80..=0x30ff | 0x31f0..=0x4dbf | 0x4e00..=0x9fff | 0xf900..=0xfaff | 0xfe30..=0xfe4f | 0xff00..=0xffef | 0x20000..=0x3ffff)
++}
++
++fn glyphs() -> &'static HashMap<char, (u32, u16)> {
++    static GLYPHS: OnceLock<HashMap<char, (u32, u16)>> = OnceLock::new();
++    GLYPHS.get_or_init(|| {
++        let Ok(font) = font() else { return HashMap::new() };
++        let at = weight(&font, false);
++        let metrics = font.glyph_metrics(Size::new(1000.0), &at);
++        font.charmap()
++            .mappings()
++            .filter(|(code, _)| japanese(*code))
++            .filter_map(|(code, glyph)| Some((char::from_u32(code)?, (glyph.to_u32(), metrics.advance_width(glyph)?.round() as u16))))
++            .collect()
++    })
++}
++
++/// The glyph of `ch` and its width in 1/1000 em, when the face has it.
++pub(crate) fn glyph(ch: char) -> Option<(u32, u16)> {
++    japanese(ch as u32).then(|| glyphs().get(&ch).copied()).flatten()
++}
++
++/// Whether the face can set a run's writing: it has kana, or no Chinese or Korean letter the face lacks. An emoji says nothing.
++pub(crate) fn sets(run: &str) -> bool {
++    let letter = |code| matches!(code, 0x1100..=0x11ff | 0x2e80..=0x9fff | 0xac00..=0xd7ff | 0xf900..=0xfaff | 0x20000..=0x3ffff);
++    run.chars().any(|ch| matches!(ch as u32, 0x3041..=0x30fa | 0xff66..=0xff9d)) || run.chars().all(|ch| glyph(ch).is_some() || !letter(ch as u32))
++}
++
++/// How wide a character the standard fonts lack is set.
++pub(crate) fn width(ch: char) -> u16 {
++    glyph(ch).map_or(CID_WIDTH, |(_, width)| width)
++}
+diff --git a/crates/pdf/src/lib.rs b/crates/pdf/src/lib.rs
+index 0881e9e..fd69390 100644
+--- a/crates/pdf/src/lib.rs
++++ b/crates/pdf/src/lib.rs
+@@ -21,6 +21,8 @@
+ mod arabic;
+ mod cell_faces;
+ pub use cell_faces::CellFace;
++mod japanese;
++pub use japanese::JAPANESE_FACE;
+ mod metrics;
+ mod symbol;
+ 
+@@ -256,7 +258,7 @@ impl Font {
+             _ => None,
+         };
+         if needs_cid(c) {
+-            return CID_WIDTH;
++            return japanese::width(c);
+         }
+         let Some(table) = table else { return 600 };
+         let ascii = |c: char| -> Option<u16> {
+@@ -1033,6 +1035,26 @@ impl Page {
+             let kind = kind_of(first);
+             let end = rest.char_indices().find(|(_, c)| kind_of(*c) != kind).map_or(rest.len(), |(i, _)| i);
+             let (run, tail) = rest.split_at(end);
++            if kind == Run::Cid {
++                let drawn = match self.arabic.cid(font, run, &size) {
++                    Ok(drawn) => drawn,
++                    Err(error) => {
++                        self.error.get_or_insert(error);
++                        return;
++                    }
++                };
++                if self.arabic.uses_cid {
++                    if let Some(f) = self.fonts.get_mut(CID_FONT) {
++                        *f = true;
++                    }
++                }
++                if runs.is_empty() {
++                    let _ = writeln!(runs, "{matrix} Tm");
++                }
++                runs.push_str(&drawn);
++                rest = tail;
++                continue;
++            }
+             let (slot, string) = match kind {
+                 Run::Cid => (CID_FONT, pdf_utf16_string(run)),
+                 Run::Ext => (EXT_FONT + fi, pdf_ext_string(run)),
+@@ -1366,8 +1388,10 @@ impl PdfDoc {
+         // Images already written, by content hash: (page, image, object id). A hash match is
+         // confirmed by comparing the pixels before an object is shared.
+         let mut written: HashMap<u64, Vec<(usize, usize, u32)>> = HashMap::new();
++        // Glyphs already written: a page uses an earlier page's.
++        let mut outlines: HashMap<String, u32> = HashMap::new();
+         for (pi, ((page, content), links)) in self.pages.iter().zip(contents).zip(page_links).enumerate() {
+-            let arabic_fonts = page.arabic.write_objects(&mut next, &mut out)?;
++            let arabic_fonts = page.arabic.write_objects(&mut next, &mut out, &mut outlines)?;
+             let page_fonts = format!("{font_dict}{arabic_fonts}");
+             let mut xobjects = String::new();
+             for (k, img) in page.images.iter().enumerate() {
+diff --git a/crates/pdf/src/tests.rs b/crates/pdf/src/tests.rs
+index 488d298..a1f6c40 100644
+--- a/crates/pdf/src/tests.rs
++++ b/crates/pdf/src/tests.rs
+@@ -80,6 +80,51 @@ fn minimal_document() -> Result<(), Box<dyn Error>> {
+     Ok(())
+ }
+ 
++#[test]
++fn moss_japanese_is_drawn_from_its_own_face() -> Result<(), Box<dyn Error>> {
++    let body = Font::cell("Calibri", false, false);
++    let page = |doc: &mut PdfDoc| {
++        doc.add_page(320.0, 100.0).text(8.0, 16.0, 11.0, body, [0; 3], "Total 見積もり、合計①〒ｱｲｳ 3月");
++    };
++    let mut doc = PdfDoc::new();
++    page(&mut doc);
++    let one = doc.finish()?;
++    check_xref(&one)?;
++    let raw = String::from_utf8_lossy(&one);
++    assert!(raw.contains("/Subtype /Type3") && raw.contains("(Total ) Tj") && raw.contains("( 3) Tj"));
++    assert!(!raw.contains(CID_BASE_FONT), "nothing is left to a font of the reader's computer");
++    // Each glyph says which character it is, so the text can be copied and found.
++    for ch in ['見', 'も', '①', '〒', 'ｱ', '月'] {
++        assert!(raw.contains(&format!("> <{:04X}>\n", ch as u32)), "{ch}");
++    }
++    assert_eq!(text_width(body, 10.0, "見も、"), 30.0);
++    assert_eq!(text_width(body, 10.0, "ｱｲ"), 10.0);
++    // An emoji beside it leaves the Japanese as it is; Chinese keeps the font it had.
++    let kept = |text: &str| {
++        let mut doc = PdfDoc::new();
++        doc.add_page(320.0, 100.0).text(8.0, 16.0, 11.0, body, [0; 3], text);
++        doc.finish().map(|pdf| String::from_utf8_lossy(&pdf).into_owned())
++    };
++    assert!(kept("見積😀")?.contains("> <898B>\n") && kept("見積😀")?.contains("<D83DDE00> Tj"));
++    assert!(kept("签字清单")?.contains("<7B7E5B576E055355> Tj"));
++    // The bold face is another drawing, and the same text on two pages is drawn once.
++    let mut both = PdfDoc::new();
++    page(&mut both);
++    page(&mut both);
++    let two = both.finish()?;
++    check_xref(&two)?;
++    let glyphs = |pdf: &[u8]| String::from_utf8_lossy(pdf).matches(" 0 d0\n").count();
++    assert!(glyphs(&one) >= 10);
++    assert_eq!(glyphs(&two), glyphs(&one));
++    let drawn = |bold| {
++        let mut doc = PdfDoc::new();
++        doc.add_page(320.0, 100.0).text(8.0, 16.0, 11.0, Font::styled(Family::Sans, bold, false), [0; 3], "見");
++        doc.finish()
++    };
++    assert_ne!(drawn(false)?, drawn(true)?);
++    Ok(())
++}
++
+ #[test]
+ fn moss_cell_faces_and_widths() -> Result<(), Box<dyn Error>> {
+     let mut doc = PdfDoc::new();
+@@ -1269,7 +1314,7 @@ fn explicit_rtl_standard_text_reorders_without_an_arabic_font() {
+     assert!(page.content.contains("(! ABC) Tj"), "{}", page.content);
+     let mut objects = craft_pdf::classic::Writer::with_capacity(0).unwrap();
+     let mut next = 4;
+-    assert!(page.arabic.write_objects(&mut next, &mut objects).unwrap().is_empty());
++    assert!(page.arabic.write_objects(&mut next, &mut objects, &mut HashMap::new()).unwrap().is_empty());
+     assert_eq!(next, 4, "Latin-only RTL text must not allocate Arabic font objects");
+     assert_eq!(text_width_with_direction(Font::Helvetica, 12.0, source, TextDirection::RightToLeft), text_width(Font::Helvetica, 12.0, source));
+     let pdf = doc.finish().unwrap();
+diff --git a/crates/ui-egui/build.rs b/crates/ui-egui/build.rs
+index fc793c5..42c5811 100644
+--- a/crates/ui-egui/build.rs
++++ b/crates/ui-egui/build.rs
+@@ -55,7 +55,7 @@ fn emit_craft_fonts() {
+     let _ = writeln!(src, "pub static CRAFT_FONTS_REQUIRED: bool = {required};");
+     src.push_str("pub static CRAFT_FONTS: &[CraftFont] = &[\n");
+     if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32") {
+-        src.push_str(r#"    CraftFont { family: "Noto Sans JP", style: "Regular", scripts: &["Jpan", "Latn"], bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/moss-fonts/NotoSansJP.ttf")) },"#);
++        src.push_str(r#"    CraftFont { family: "Noto Sans JP", style: "Regular", scripts: &["Jpan", "Latn"], bytes: &gridcraft_engine::JAPANESE_FACE },"#);
+     }
+     match std::env::var_os("CRAFT_FONTS_DIR").map(std::path::PathBuf::from) {
+         Some(dir) => match craft_fonts(&dir, wasm, required) {

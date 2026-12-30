@@ -125,6 +125,8 @@ class FakeEngineClient(
         browserTab,
         /** Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape. */
         screenShare,
+        /** Paired; Ember and the coding session c2 use the computer. */
+        computer,
         /** Paired; Alpha's conversation holds four notes about commands that waited for the person: allowed, finished (exit 0 and 2) and declined. */
         approvals,
         /** Paired; every warning a bot's chat can hold, one of each kind, at the foot of Alpha's conversation. */
@@ -350,6 +352,16 @@ class FakeEngineClient(
                     ChatMessage("side2-2", MessageRole.agent, "The four words come from the other device, so the test has to wait until they are there.", clock() - 1_300_000))
             }
             Scenario.quiet -> cardList = mutableListOf()
+            Scenario.computer -> {
+                cardList = mutableListOf()
+                sessionList.replaceAll { if (it.id == "c2") it.copy(needsYou = null) else it }
+                statusLines["s_ember"] = "Ember is using the computer"
+                statusLines["c2"] = "Using the computer"
+                conversations["s_ember"] = mutableListOf(ChatMessage("u1", MessageRole.user, "Book me the 9:40 to the coast on Friday, two seats together, and put it in my notes.", SampleData.ago(60)),
+                    ChatMessage("u2", MessageRole.bot, "On it. I'll use the browser for the seats.", SampleData.ago(40)))
+                conversations["c2"] = mutableListOf(ChatMessage("c2#1", MessageRole.user, "Open the booking page and check that two seats can be picked.", SampleData.ago(60)),
+                    ChatMessage("c2#2", MessageRole.agent, "I'll open it in the browser and go through it like a visitor would.", SampleData.ago(40)))
+            }
             Scenario.work -> {
                 cardList = mutableListOf()
                 sessionList.replaceAll { if (it.id == "c3") it.copy(title = "Check the folder picker", backend = "moss-code") else it }
@@ -645,8 +657,11 @@ class FakeEngineClient(
 
     /** How many times a pairing was dialled (a code reached the engine): tests read it. */
     var pairingDials = 0
+    /** While set and not completed, a dialled environment hasn't answered yet. */
+    var dialsUntil: CompletableDeferred<Unit>? = null
     override suspend fun beginPairing(code: String): PairingProposal {
         pairingDials += 1
+        dialsUntil?.await()
         // Adding a host when another host is unreachable still dials the new host cleanly.
         if (scenario == Scenario.loading) awaitCancellation()
         failNext?.let { failNext = null; throw it }
@@ -663,10 +678,16 @@ class FakeEngineClient(
         return PairingProposal("pair_1", hostName, listOf("maple", "orbit", "velvet", "canyon"))
     }
     var waitingForComputer = false
+    /** What the environment's person says while it is asked ([waitingForComputer]): the first answer counts, a cancel here among them. */
+    var pairingAnswer: CompletableDeferred<Boolean>? = null
+        private set
     var confirmationCount = 0
     override suspend fun confirmPairing(proposal: PairingProposal): PairedComputer {
         confirmationCount++
-        if (waitingForComputer) awaitCancellation()
+        if (waitingForComputer) {
+            val asked = CompletableDeferred<Boolean>().also { pairingAnswer = it }
+            if (!asked.await()) throw PairingException(PairingError.computerDeclined)
+        }
         if (scenario == Scenario.loading) awaitCancellation()
         failNext?.let { failNext = null; throw it }
         saveActiveHostSnapshot()
@@ -730,7 +751,7 @@ class FakeEngineClient(
         }
         return p
     }
-    override suspend fun cancelPairing(proposal: PairingProposal) {}
+    override suspend fun cancelPairing(proposal: PairingProposal) { pairingAnswer?.complete(false); kotlinx.coroutines.yield() }
 
     // Bots
 
@@ -982,11 +1003,22 @@ class FakeEngineClient(
         emit(EngineEvent.SecretPromptsChanged)
     }
     override suspend fun pendingSecrets() = prompts
+    override suspend fun refuseSecret(prompt: SecretPrompt): Boolean {
+        maybeFail()
+        check(prompt in prompts)
+        showPrompts(prompts - prompt)
+        return true
+    }
     override suspend fun submitSecret(prompt: SecretPrompt, value: String): Boolean {
         maybeFail()
         check(prompt in prompts)
         showPrompts(prompts - prompt)
-        return value.isNotEmpty()
+        if (value.isEmpty()) return false
+        val session = botList.first { it.id == prompt.bot }.mainSession
+        val row = ChatMessage(prompt.request, MessageRole.note, prompt.name, System.currentTimeMillis(), savedSecret = prompt.name)
+        conversations.getOrPut(session) { mutableListOf() }.add(row)
+        hear(session, row)
+        return true
     }
 
     val deletedCodingSessions = mutableListOf<String>()
@@ -1452,8 +1484,11 @@ class FakeEngineClient(
     val removed = mutableListOf<List<String>>()
     /** The next so many answers come before the list was made: nothing in them, and it is still looked for. */
     var libraryLooks = 0
+    /** Tests: the next page further back waits on its way. */
+    var libraryGate: CompletableDeferred<Unit>? = null
     override suspend fun library(ask: com.waifucave.moss.phone.model.LibraryAsk, cursor: String?): com.waifucave.moss.phone.model.LibraryPage {
         maybeFail()
+        if (cursor != null) libraryGate?.let { libraryGate = null; it.await() }
         if (libraryLooks > 0) { libraryLooks--; return com.waifucave.moss.phone.model.LibraryPage(emptyList(), null, asking = true) }
         val words = ask.words.lowercase().split(" ").filter { it.isNotEmpty() }
         fun by(i: com.waifucave.moss.phone.model.LibraryItem) = if (i.attached || i.own) com.waifucave.moss.phone.model.LibraryAsk.By.person else if (i.session == null && i.bot != null) com.waifucave.moss.phone.model.LibraryAsk.By.bots else com.waifucave.moss.phone.model.LibraryAsk.By.sessions
@@ -1765,7 +1800,8 @@ class FakeEngineClient(
         // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
         if (!offersWatching) throw Failure("no such door")
         if (connection is ConnectionState.Unreachable) throw Failure("unreachable")
-        return if (scenario == Scenario.browserTab) listOf(SampleData.alphaTab) else emptyList()
+        if (on != null && on in offPlaces) { kotlinx.coroutines.delay(5_000); throw Failure("not reachable") }
+        return tabs ?: if (scenario == Scenario.browserTab) listOf(SampleData.alphaTab) else emptyList()
     }
     private var stills = 1L
     private var still: TabStill? = null
@@ -1789,6 +1825,8 @@ class FakeEngineClient(
     }
     /** The tab's first picture; a test without the platform's graphics gives its own. */
     var tabStill: () -> ByteArray = { SampleData.tabJPEG(242, "Quarterly report") }
+    /** The tabs a test lists; null: the sample's. */
+    var tabs: List<ViewableTab>? = null
     override suspend fun watchTab(id: String, on: String?): TabWatching {
         reaches(on)
         maybeFail()
@@ -1826,23 +1864,55 @@ class FakeEngineClient(
         if (on != null && on in offPlaces) { kotlinx.coroutines.delay(5_000); throw Failure("not reachable") }
         botScreenAsks.add(after)
         if (connectionState() != ConnectionState.Connected) throw Failure("not reachable")
-        val now = botScreens[bot] ?: return null
+        val now = botScreens[bot] ?: atWork.takeIf { scenario == Scenario.computer && bot == "ember" && on == null } ?: return null
         return if (now.number != after) now else BotScreenNow(now.whole, now.app, now.doing, now.number, null, now.pointer, now.taken)
     }
-    override suspend fun giveBackScreen(bot: String, on: String?) { givenBack.add(bot) }
+    /** What the sample computer shows a bot at work. */
+    private val atWork by lazy { BotScreenNow(whole = true, app = "Browser", doing = SAMPLE_DOING, number = 1, picture = sampleDesktop, pointer = SAMPLE_POINTER) }
+    private val sampleDesktop by lazy { FakeDesktop.jpeg() }
+    /** The computers in use, the newest use first, as a test or a picture sets them; Ember's and c2's in `computer`. */
+    private val works = mutableListOf<ScreenWork>().apply {
+        if (scenario == Scenario.computer) for (w in listOf(ScreenWorker.OfBot("ember"), ScreenWorker.OfSession("c2"))) add(ScreenWork(w, SampleData.computerName, app = "Browser", doing = SAMPLE_DOING, picture = 1, pointer = SAMPLE_POINTER))
+    }
+    private val workPictures = mutableMapOf<Long, ByteArray>()
+    /** The number each picture was asked with. */
+    val workAsks = mutableListOf<Long?>()
+    /** An older environment, which doesn't know the calls. */
+    var olderScreens = false
+    fun setWork(work: ScreenWork, jpeg: ByteArray? = null) {
+        if (work.picture != null && jpeg != null) workPictures[work.picture] = jpeg
+        works.removeAll { it.worker == work.worker && it.computer == work.computer }
+        works.add(0, work)
+        emit(EngineEvent.ScreenWorkChanged(work.worker, work.computer, work))
+    }
+    fun endWork(worker: ScreenWorker, computer: String = SampleData.computerName) {
+        works.removeAll { it.worker == worker && it.computer == computer }
+        emit(EngineEvent.ScreenWorkChanged(worker, computer, null))
+    }
+    override suspend fun screenWorks(): List<ScreenWork> { if (olderScreens) throw ScreenNotOffered(); return works.toList() }
+    override suspend fun screenWork(worker: ScreenWorker, after: Long?, on: String?): ScreenWorkNow? {
+        reaches(on.takeIf { it != SampleData.computerName })
+        if (on != null && on in offPlaces) { kotlinx.coroutines.delay(5_000); throw Failure("not reachable") }
+        if (olderScreens) throw ScreenNotOffered()
+        workAsks.add(after)
+        val work = works.firstOrNull { it.worker == worker && (on == null || it.computer == on) } ?: return null
+        return ScreenWorkNow(work, work.picture?.takeIf { it != after }?.let { n -> (workPictures[n] ?: sampleDesktop.takeIf { scenario == Scenario.computer })?.let { ScreenPicture(n, it) } })
+    }
+    override suspend fun giveBackScreen(worker: ScreenWorker, on: String?) { givenBack.add(worker.id) }
 
+    private val sharesScreen get() = scenario == Scenario.screenShare || scenario == Scenario.computer || botScreens.isNotEmpty() || works.isNotEmpty()
     override suspend fun computerDisplays(on: String?): ComputerDisplays {
         reaches(on)
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
-        return if (scenario == Scenario.screenShare || botScreens.isNotEmpty()) ComputerDisplays(screens.displays, away = FakeScreenSamples.away)
+        return if (sharesScreen) ComputerDisplays(screens.displays, away = FakeScreenSamples.away)
         else ComputerDisplays(emptyList(), "screen control is not on this environment yet")
     }
     override suspend fun watchScreen(display: Long, on: String?): ScreenWatching {
         reaches(on)
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
-        if ((scenario != Scenario.screenShare && botScreens.isEmpty()) || screens.displays.none { it.id == display }) throw Failure("no such display")
+        if (!sharesScreen || screens.displays.none { it.id == display }) throw Failure("no such display")
         screens.asked.add(display)
         screens.refusal?.let { throw ScreenRefused(it) }
         return screens.start()
@@ -2063,3 +2133,6 @@ class FakeTabWatch(pieces: List<TabPiece>, override val relayed: Boolean = false
         channel.close()
     }
 }
+
+private const val SAMPLE_DOING = "Looking for a train on Coast Railway"
+private val SAMPLE_POINTER = Pt(0.42, 0.55)

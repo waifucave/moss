@@ -172,14 +172,15 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
   // A field that asks on a card first is the engine's `no` in the list; the plugin's own call raises that card.
   const asks = entry.change === "no" && field !== null && entry.kind !== "state";
   const open = entry.change === "yes" || entry.change === "confirm" || asks;
-  const set = (value: SettingInput): void => change.run(() => (asks ? door.setField(field![1]!, field![2]!, value) : door.set(computer, entry.id, value)), value);
+  const set = (value: SettingInput, confirmed?: true): void => change.run(() => (asks ? door.setField(field![1]!, field![2]!, value) : door.set(computer, entry.id, value, confirmed)), value);
   const value = change.state.value !== undefined ? change.state.value : entry.value;
   const busy = change.state.busy === true;
   // Under the row's name, not beside its control: the sentence is long, and there it would press the name together.
   const failed = change.state.failed ? <span className="cl-settings__save-failed" role="alert">{change.state.why ?? S.choiceFailed(title)}</span> : undefined;
-  const row = (control: ReactNode, stacked = false, wraps = false, failure?: ReactNode) => (
+  const under = change.state.note ?? (!open ? entry.hereLine : undefined);
+  const row = (control: ReactNode, stacked = false, wraps = false, failure?: ReactNode, stands?: string) => (
     <Saves.Provider value={change.saves}>
-      <Row label={title} {...(entry.help ? { help: entry.help } : {})} {...(change.state.note ?? (!open ? entry.hereLine : undefined) ? { detail: (change.state.note ?? entry.hereLine)! } : {})} mark={marks(item, entry.id)} stacked={stacked} wraps={wraps} failed={failure} {...(entry.id.startsWith(APP_ENTRY) ? { icon: <AppMark door={door} computer={computer} id={entry.id} name={title} /> } : {})}>{control}</Row>
+      <Row label={title} {...(entry.help ? { help: entry.help } : {})} {...(under !== undefined ? { detail: under } : stands !== undefined ? { detail: stands, detailMark: { role: "status" as const } } : {})} mark={marks(item, entry.id)} stacked={stacked} wraps={wraps} failed={failure} {...(entry.id.startsWith(APP_ENTRY) ? { icon: <AppMark door={door} computer={computer} id={entry.id} name={title} /> } : {})}>{control}</Row>
     </Saves.Provider>
   );
   if (entry.id === "telemetry.preview") {
@@ -203,14 +204,16 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
     case "choice": {
       // Where it stands isn't something to pick: it is said, and what can be done about it are buttons.
       if (entry.id === "model.localFiles" || entry.id === "opensky:unlock") {
-        const all = entry.choices ?? [];
+        const all = entry.choices ?? [], stands = all.find((c) => c.value === entry.value)?.title ?? "";
+        // Under the row's name where it and the buttons together would leave the name no room. (A Japanese letter is as wide as two others.)
+        const long = all.map((c) => c.title).join("").replace(/[^\x00-\xff]/g, "xx").length > 60;
         return row(
           <>
-            <span className="cl-settings__value" role="status">{all.find((c) => c.value === entry.value)?.title}</span>
-            {all.filter((c) => c.value !== entry.value).map((c) => c.value === "removed"
-              ? <Sure key="removed" label={c.title} name={`${c.title}: ${title}`} yes={S.removeIt} onYes={() => set(c.value)} />
+            {long ? null : <span className="cl-settings__value" role="status">{stands}</span>}
+            {all.filter((c) => c.value !== entry.value).map((c) => c.value === "removed" || c.confirm === true
+              ? <Sure key={String(c.value)} label={c.title} name={`${c.title}: ${title}`} yes={S.removeIt} onYes={() => set(c.value, c.confirm)} />
               : <button key={String(c.value)} type="button" className="cl-settings__button" aria-label={`${c.title}: ${title}`} disabled={busy} onClick={() => set(c.value)}>{c.title}</button>)}
-          </>, false, true, failed);
+          </>, false, true, failed, long ? stands : undefined);
       }
       if (entry.choicesFrom !== undefined || (entry.choices ?? []).length > PICK_SHOWN) {
         return (

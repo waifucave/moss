@@ -91,6 +91,7 @@ export interface TestRuntime {
   /** What the app keeps of the window and its boxes on this computer (`useKeptHere`); none: nothing. */
   kept?: {
     here(): KeptHere | undefined;
+    sent?(session: string, words: string, files: readonly string[]): void;
     keep?(what: { window: unknown } | { box: string; words: string; files: readonly string[]; folder?: string | null }): void;
     file?(file: File | string): string | undefined;
     files?(box: string): { id: string; file: { name: string; data: Uint8Array } }[];
@@ -199,7 +200,7 @@ export function fakeApi(
     plugin: { id: pluginId, namespace: pluginId.split(/[/.]/)[0]!, version: "0.0.0", computer },
     t: (key: string) => key,
     settings: {
-      get: async <T,>(key: string) => stored.get(key) as T | undefined,
+      get: async <T,>(key: string | null) => (key === null ? Object.fromEntries(stored) : stored.get(key)) as T | undefined,
       set: async (key: string, value: unknown) => void stored.set(key, value),
       watch: () => () => undefined,
     },
@@ -641,6 +642,10 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
     shellReport: (mount, report) => note("shellReport", mount, [report]),
     sessionWindow: (mount, ask) => note("sessionWindow", mount, [ask]),
     kept: () => runtime.kept?.here(),
+    ...(runtime.kept?.sent ? { sentBox: (_mount: string, session: string, words: string, files: readonly string[]) => {
+      runtime.kept!.sent!(session, words, files);
+      return true as const;
+    } } : {}),
     keep: (mount, what) => { note("keep", mount, [what]); runtime.kept?.keep?.(what); },
     keepFile: async (_mount, file) => runtime.kept?.file?.(file),
     keptFiles: async (_mount, box) => runtime.kept?.files?.(box) ?? [],

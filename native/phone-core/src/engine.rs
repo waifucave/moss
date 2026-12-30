@@ -646,6 +646,7 @@ pub enum ItemKind {
     AgentFinished { agent: Option<String>, backend: Option<String>, end: AgentEnd, text: String },
     /// A note (`note`). `approval` is the structured outcome of a bot's command that waited for the person (the core's
     /// "Command approval" note): the apps draw it in their own words and ignore `label` and `text` then.
+    SavedSecret { name: String },
     Note { label: Option<String>, text: String, approval: Option<CommandApproval> },
     /// `continuity_warning` of a kind the person should know, or the engine's note about their plan: a card in a bot's conversation, a line in a coding session.
     Warning { warning: WarningKind, text: String },
@@ -1550,11 +1551,20 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             end: agent_end(raw_str(v, "stopReason")),
             text: msg("text").unwrap_or_default(),
         },
+        "note" if raw_str(v, "label") == Some("Saved secret")
+            && get(v, "from").and_then(|f| raw_str(f, "kind")) == Some("core")
+            && raw_str(v, "text").is_some_and(secret_name) => ItemKind::SavedSecret { name: raw_str(v, "text")?.to_owned() },
         "note" if is_plan_note(v) => ItemKind::Warning { warning: WarningKind::Plan, text: msg("text")? },
         "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v) },
         "continuity_warning" if warning_kind(v).is_some() => ItemKind::Warning { warning: warning_kind(v)?, text: msg("text")? },
         "continuity_warning" if raw_str(v, "warning") == Some("connection_problem") => ItemKind::ConnectionProblem,
         "continuity_warning" if raw_str(v, "warning") == Some("compacted") => ItemKind::Compacted { tokens: int(v, "preTokens").filter(|n| *n > 0).map(|n| n as u64) },
+        // Older phones can show the engine's exact words without knowing its warning code.
+        // This includes project_rules_unfinished and the path of the project settings file.
+        "continuity_warning" => match msg("text").filter(|s| !s.trim().is_empty()) {
+            Some(text) => ItemKind::Note { label: None, text, approval: None },
+            None => return other_item(v, kind_name, session, seq),
+        },
         "bg_task_exited" => match task_ended(v) {
             Some(k) => k,
             None => return other_item(v, kind_name, session, seq),
@@ -2879,10 +2889,159 @@ pub async fn bot_screen_now(c: &impl Caller, bot: &str, after: Option<u64>, on: 
     Ok(BotScreenNow { now, picture })
 }
 
-/// `screen.giveBack`: the bot has its screen again and goes on. Nothing happens where this phone hasn't taken it.
-pub async fn give_back_screen(c: &impl Caller, bot: &str, on: Option<&str>) -> Result<(), CoreError> {
-    let r = c.call_json("screen.giveBack", whose(json!({ "bot": bot }), on)).await?;
+/// `screen.giveBack`: the bot or the session has its screen again and goes on. Nothing happens where this phone hasn't taken it.
+pub async fn give_back_screen(c: &impl Caller, worker: &ScreenWorker, on: Option<&str>) -> Result<(), CoreError> {
+    let r = c.call_json("screen.giveBack", whose(worker.named(), on)).await?;
     answer_of(&r, "screen.giveBack")
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Computers in use, by bots and by coding sessions (`screen.works`, `screen.work`, `screen_work_changed`): the card in a conversation
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The most `screen.works` answers with.
+const WORKS_MAX: usize = 256;
+
+/// Whose work it is.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum ScreenWorker {
+    Bot { id: String },
+    Session { id: String },
+}
+
+impl ScreenWorker {
+    /// As a call names it: `{ "bot": .. }` or `{ "session": .. }`.
+    pub fn named(&self) -> Value {
+        match self {
+            ScreenWorker::Bot { id } => json!({ "bot": id }),
+            ScreenWorker::Session { id } => json!({ "session": id }),
+        }
+    }
+    /// The one of the two that is named; none where both are, or neither.
+    fn read(v: &Value) -> Option<ScreenWorker> {
+        match (raw_str(v, "bot"), raw_str(v, "session")) {
+            (Some(b), None) if crate::cards::is_bot_id(b) => Some(ScreenWorker::Bot { id: b.to_string() }),
+            (None, Some(s)) if crate::cards::is_session_id(s) => Some(ScreenWorker::Session { id: s.to_string() }),
+            _ => None,
+        }
+    }
+    pub fn size(&self) -> usize {
+        match self {
+            ScreenWorker::Bot { id } | ScreenWorker::Session { id } => id.len(),
+        }
+    }
+}
+
+/// What the work is on: one app's window, the whole screen, or MOSS's built-in browser.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+pub enum ScreenWorkOn {
+    App,
+    Screen,
+    Browser,
+}
+
+/// One of the person's devices has the screen: this one, or another by its name where that is known.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenTaken {
+    pub mine: bool,
+    pub by: Option<String>,
+}
+
+/// A computer in use: what a bot or a coding session does there now.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenWork {
+    pub worker: ScreenWorker,
+    /// The environment it is on, by its name.
+    pub computer: String,
+    pub on: ScreenWorkOn,
+    pub app: Option<String>,
+    /// What it does, in the words the agent gave its step.
+    pub doing: Option<String>,
+    /// The newest picture's number, which only grows; none: there is no picture yet.
+    pub picture: Option<u64>,
+    /// Where the agent's pointer is in that picture, as parts of its width and height.
+    pub pointer_x: Option<f64>,
+    pub pointer_y: Option<f64>,
+    /// The browser's tab, for `watch_tab` on `computer`.
+    pub tab: Option<String>,
+    pub taken: Option<ScreenTaken>,
+}
+
+impl ScreenWork {
+    pub fn size(&self) -> usize {
+        let len = |t: &Option<String>| t.as_ref().map_or(0, String::len);
+        self.worker.size() + self.computer.len() + len(&self.app) + len(&self.doing) + len(&self.tab) + self.taken.as_ref().map_or(0, |t| len(&t.by)) + 64
+    }
+}
+
+/// `now` None: it uses nothing there. `picture` None: there is none, or none newer than the one asked with.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenWorkNow {
+    pub now: Option<ScreenWork>,
+    pub picture: Option<BotScreenPicture>,
+}
+
+/// A change: whose work, on which environment, and what it is now; None: it is over there.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenWorkChange {
+    pub worker: ScreenWorker,
+    pub computer: String,
+    pub now: Option<ScreenWork>,
+}
+
+fn computer_of(v: &Value) -> Option<String> {
+    value(v, "computer", 63)
+}
+
+pub fn screen_work(v: &Value) -> Option<ScreenWork> {
+    let part = |k: &str| get(v, "pointer").and_then(|p| get(p, k)).and_then(Value::as_f64).filter(|n| (0.0..=1.0).contains(n));
+    let (x, y) = (part("x"), part("y"));
+    let words = |v: &Value, k: &str, max: usize| text(v, k, max).filter(|t| !t.trim().is_empty());
+    let on = match raw_str(v, "on")? {
+        "app" => ScreenWorkOn::App,
+        "screen" => ScreenWorkOn::Screen,
+        "browser" => ScreenWorkOn::Browser,
+        _ => return None,
+    };
+    Some(ScreenWork {
+        worker: ScreenWorker::read(v)?,
+        computer: computer_of(v)?,
+        on,
+        app: words(v, "app", 80),
+        doing: words(v, "doing", 80),
+        picture: int(v, "picture").filter(|n| *n > 0).map(|n| n as u64),
+        pointer_x: x.filter(|_| y.is_some()),
+        pointer_y: y.filter(|_| x.is_some()),
+        tab: value(v, "tab", 128).filter(|_| on == ScreenWorkOn::Browser),
+        taken: get(v, "taken").filter(|t| t.is_object()).map(|t| ScreenTaken { mine: boolean(t, "mine") == Some(true), by: words(t, "by", 200) }),
+    })
+}
+
+/// A `screen_work_changed` event.
+pub fn screen_work_change(v: &Value) -> Option<ScreenWorkChange> {
+    let (worker, computer) = (ScreenWorker::read(v)?, computer_of(v)?);
+    let now = get(v, "now").and_then(screen_work).filter(|n| n.worker == worker && n.computer == computer);
+    Some(ScreenWorkChange { worker, computer, now })
+}
+
+/// `screen.works`: every bot and coding session at a computer now, on any of the person's environments, the newest use first and without pictures.
+pub async fn screen_works(c: &impl Caller) -> Result<Vec<ScreenWork>, CoreError> {
+    let r = c.call_json("screen.works", json!({})).await?;
+    answer_of(&r, "screen.works")?;
+    Ok(get(&r, "list").and_then(Value::as_array).map(|l| l.iter().take(WORKS_MAX).filter_map(screen_work).collect()).unwrap_or_default())
+}
+
+/// `screen.work`: what one does on an environment, with the newest picture it took itself unless that is the one numbered `after`.
+pub async fn screen_work_now(c: &impl Caller, worker: &ScreenWorker, after: Option<u64>, on: Option<&str>) -> Result<ScreenWorkNow, CoreError> {
+    let mut p = worker.named();
+    if let Some(n) = after {
+        p["after"] = json!(n);
+    }
+    let r = c.call_json("screen.work", whose(p, on)).await?;
+    answer_of(&r, "screen.work")?;
+    let now = get(&r, "now").and_then(screen_work).filter(|n| n.worker == *worker);
+    let picture = if now.is_some() { get(&r, "image").and_then(bot_picture) } else { None };
+    Ok(ScreenWorkNow { now, picture })
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -3467,6 +3626,7 @@ impl SessionItem {
             ItemKind::AgentFinished { agent, backend, end, text } =>
                 opt(agent) + opt(backend) + text.len() + if let AgentEnd::Other { value } = end { value.len() } else { 0 },
             ItemKind::FromBot { bot, text } => opt(bot) + text.len(),
+            ItemKind::SavedSecret { name } => name.len(),
             ItemKind::Note { label, text, approval } => opt(label) + text.len() + approval.as_ref().map_or(0, CommandApproval::size),
             ItemKind::TurnEnded { reason } => reason.len(),
             ItemKind::QuestionAsked { question } => question.size(),
@@ -3534,6 +3694,18 @@ pub fn secret_pending_of(r: &Value) -> Result<Vec<SecretPrompt>, CoreError> {
 
 pub async fn secret_pending(c: &impl Caller) -> Result<Vec<SecretPrompt>, CoreError> {
     secret_pending_of(&c.call_json("secret.pending", json!({})).await?)
+}
+
+/// Null ends the request on every device. A normal reply confirms that no save was made,
+/// including when another device already answered. No retry on another connection.
+pub async fn secret_refuse(c: &impl Caller, request: &str) -> Result<bool, CoreError> {
+    if !request_uuid(request) { return Err(CoreError::invalid("invalid private entry")); }
+    let r = c.call_json("secret.submit", json!({"request": request, "value": null})).await
+        .map_err(|_| CoreError::refused("private entry not confirmed"))?;
+    match boolean(&r, "saved") {
+        Some(false) => Ok(true),
+        _ => Err(CoreError::protocol("invalid secret.submit response")),
+    }
 }
 
 pub async fn secret_submit(c: &impl Caller, request: &str, value: String) -> Result<bool, CoreError> {

@@ -10,7 +10,12 @@ import { saveAnswerInProject } from "../src/agent/saved-answers";
 import { TrustStore } from "../src/agent/trust";
 import { authorityRevision } from "../src/authority-revision";
 import { bootstrapMossDir, bootstrapMossDirLater } from "../src/moss-dir";
-import { cutSaveNotes, finishCutSavesLater, saveJsonFile } from "../src/sessions/atomic-file";
+import { coldResumeRunHomeFor } from "../src/runtime-sdk/session-driver";
+import { buildRunHome } from "../src/runtime-sdk/host";
+import { CORE_BRAND } from "../src/runtime-sdk/brand";
+import { projectDenyRules } from "../src/fence/win-project-rules";
+import { pendingProjectRules } from "../src/sessions/recovery-rules";
+import { cutSaveNotes, finishCutRulesFirst, finishCutSaves, finishCutSavesLater, saveJsonFile } from "../src/sessions/atomic-file";
 import { addLocalDir, loadSettings, saveSettings, setProviderModel } from "../src/settings";
 import { settingsSource } from "../src/sync/settings";
 
@@ -221,7 +226,7 @@ function powerCut(save: () => void, message = "the power went"): void {
 }
 const home = (): string => { const at = dir(); bootstrapMossDir(at); return at; };
 /** What the engine's start runs, unwaited, for the notes of projects' files. */
-const started = (at: string): Promise<void> => finishCutSavesLater(cutSaveNotes(at));
+const started = (at: string): Promise<void> => finishCutSavesLater(cutSaveNotes(at), { again: [] });
 /** The notes of unfinished saves a home holds. */
 const notes = (at: string): string[] => [at, join(at, "run", "cut-saves")].flatMap((f) => (existsSync(f) ? readdirSync(f) : [])).filter((n) => n.includes(".next-"));
 const folders = (path: string): string[] => JSON.parse(readFileSync(path, "utf8")).permissions.additionalDirectories as string[];
@@ -332,7 +337,17 @@ test("a file edited by hand since a cut save stays as it is, JSON or not, and th
   } finally {
     said.mockRestore();
   }
-  expect([readFileSync(p.path, "utf8"), notes(at)]).toEqual([theirs, []]);
+  expect(readFileSync(p.path, "utf8")).toBe(theirs);
+  expect(notes(at)).toHaveLength(1);
+  const told: string[] = [];
+  const runHome = { inputFor: (f: { cwd: string }) => ({ cwd: f.cwd, trustedProjectRoot: f.cwd, gitRoot: null }), build: async () => ({}) } as unknown as Parameters<typeof coldResumeRunHomeFor>[0]["runHome"];
+  const resume = coldResumeRunHomeFor({ home: at, store: { meta: () => ({}), dirs: () => [] } as never, records: undefined, runHome, log: () => {}, say: (_, text) => told.push(text) });
+  await resume({ sessionId: "s_hand", leg: "winter", cwd: p.at, mode: "code" });
+  expect(told).toEqual([expect.stringContaining(p.path)]);
+  expect(readFileSync(p.path, "utf8")).toBe(theirs);
+  writeFileSync(p.path, p.before);
+  await started(at);
+  expect([readFileSync(p.path, "utf8"), notes(at)]).toEqual([p.before, []]);
 });
 
 test("a settings save made after a cut one finishes it before it reads, so nothing of it is lost", () => {
@@ -419,15 +434,30 @@ test("a file left with zeros where the new text never arrived is finished", () =
   }
 });
 
-test("a note a month old is forgotten where its file can't be reached, and finished where it can", async () => {
+test("a month after the first try that failed, a note is forgotten where its file can't be reached", async () => {
   const at = home(), gone = project(), here = project();
   powerCut(() => addLocalDir(gone.at, "/more", at));
   powerCut(() => addLocalDir(here.at, "/more", at));
   renameSync(gone.at, `${gone.at}.away`);
-  age(at, MONTH);
+  await started(at);
+  expect(notes(at)).toHaveLength(1);
+  firstFailed(at, MONTH);
   const said = spyOn(console, "error").mockImplementation(() => {});
   try { await started(at); } finally { said.mockRestore(); }
   expect([folders(here.path), notes(at)]).toEqual([["/kept", "/more"], []]);
+});
+
+test("a note long written is not forgotten at its first failed try", async () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  age(at, MONTH);
+  renameSync(p.at, `${p.at}.away`);
+  await started(at);
+  await started(at);
+  expect(notes(at)).toHaveLength(1);
+  renameSync(`${p.at}.away`, p.at);
+  await started(at);
+  expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more"], []]);
 });
 
 test("a project on a drive that no longer answers is left for later, and holds nothing up", async () => {
@@ -437,12 +467,12 @@ test("a project on a drive that no longer answers is left for later, and holds n
   const real = fsp.stat;
   const spy = spyOn(fsp, "stat").mockImplementation(((path: string) => (path === join(realpathSync(p.at), ".moss") ? new Promise(() => {}) : real(path))) as typeof fsp.stat);
   try {
-    await finishCutSavesLater(cutSaveNotes(at), 50);
+    await finishCutSavesLater(cutSaveNotes(at), { waitMs: 50, again: [] });
     expect([readFileSync(p.path, "utf8"), notes(at).length]).toEqual([cut, 1]);
   } finally {
     spy.mockRestore();
   }
-  await finishCutSavesLater(cutSaveNotes(at), 50);
+  await started(at);
   expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more"], []]);
 });
 
@@ -511,4 +541,174 @@ test("where nothing of the new text got in and the old can't be written again, n
   }) as typeof fs.writeSync);
   try { expect(() => addLocalDir(p.at, "/more", at)).toThrow(/^the drive refuses writes$/); } finally { spy.mockRestore(); }
   expect([readFileSync(p.path, "utf8"), notes(at)]).toEqual([p.before, []]);
+});
+
+/** The notes say their file first couldn't be finished `ms` ago. */
+function firstFailed(at: string, ms: number): void {
+  const folder = join(at, "run", "cut-saves");
+  for (const n of readdirSync(folder)) writeFileSync(join(folder, n), JSON.stringify({ ...JSON.parse(readFileSync(join(folder, n), "utf8")), waitingSince: Date.now() - ms }));
+}
+const until = async (done: () => boolean): Promise<void> => { for (const end = Date.now() + 4_000; !done() && Date.now() < end;) await Bun.sleep(5); };
+/** `stat` of one folder answers as `how` says; everything else as it does. */
+function statOf(folder: string, how: (real: () => Promise<unknown>) => Promise<unknown>): { mockRestore(): void } {
+  const real = fsp.stat;
+  return spyOn(fsp, "stat").mockImplementation(((path: string) => (path === folder ? how(() => real(path)) : real(path))) as typeof fsp.stat);
+}
+
+test("a responsive folder never makes the engine thread read its project file", async () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  const read = fs.readFileSync;
+  const spy = spyOn(fs, "readFileSync").mockImplementation(((path: string, ...args: unknown[]) => {
+    if (path === p.path) throw new Error("project read on the engine thread");
+    return Reflect.apply(read, fs, [path, ...args]);
+  }) as typeof fs.readFileSync);
+  try {
+    expect(await finishCutRulesFirst(cutSaveNotes(at), p.at)).toBeUndefined();
+    expect(spy.mock.calls.some(([path]) => path === p.path)).toBe(false);
+  } finally { spy.mockRestore(); }
+  expect(folders(p.path)).toEqual(["/kept", "/more"]);
+});
+
+test("a drive that answers late still has its cut save finished at the start", async () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  const spy = statOf(join(p.at, ".moss"), async (real) => { await Bun.sleep(150); return real(); });
+  try {
+    await finishCutSavesLater(cutSaveNotes(at), { waitMs: 20, again: [] });
+    await until(() => notes(at).length === 0);
+  } finally {
+    spy.mockRestore();
+  }
+  expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more"], []]);
+});
+
+test("a folder that isn't there at the start is asked for again", async () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  renameSync(p.at, `${p.at}.away`);
+  await finishCutSavesLater(cutSaveNotes(at), { again: [20] });
+  renameSync(`${p.at}.away`, p.at);
+  await until(() => notes(at).length === 0);
+  expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more"], []]);
+});
+
+test("before a session reads a project's rules its cut save is finished, for a session in a folder under it too", async () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  mkdirSync(join(p.at, "src", "deep"), { recursive: true });
+  expect(await finishCutRulesFirst(cutSaveNotes(at), join(p.at, "src", "deep"))).toBeUndefined();
+  expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more"], []]);
+});
+
+test("where the cut save can't be finished before a session reads the rules, the file is named", async () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  const spy = statOf(join(p.at, ".moss"), () => new Promise(() => {}));
+  try {
+    expect(await finishCutRulesFirst(cutSaveNotes(at), p.at, 30)).toBe(p.path);
+  } finally {
+    spy.mockRestore();
+  }
+  expect(await finishCutRulesFirst(cutSaveNotes(at), join(dir(), "elsewhere"))).toBeUndefined();
+});
+
+test("a silent project costs one wait, keeps its old rules and finishes in the background", async () => {
+  const at = home(), p = project(), folder = cutSaveNotes(at);
+  const input = {
+    home: at, cwd: p.at, trustedProjectRoot: p.at, gitRoot: null, brand: CORE_BRAND,
+    mode: "code" as const, leg: "winter" as const, dispatchChild: false, mcpDisabled: [],
+    reservedMcpServerNames: [], memoryDir: join(at, "sdk", "memory"),
+  };
+  writeFileSync(join(p.at, ".moss", "settings.json"), JSON.stringify({ permissions: { deny: ["Read(./private)"] } }));
+  writeFileSync(p.path, JSON.stringify({ permissions: { deny: ["Edit(./notes)"], ask: ["Bash(git:*)"], additionalDirectories: ["/kept"] } }));
+  const first = await buildRunHome(input);
+  await first.dispose();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  const wake = Promise.withResolvers<void>();
+  let asked = 0, paths = 0;
+  const slow = statOf(join(p.at, ".moss"), async (real) => { asked++; await wake.promise; return real(); });
+  const realpath = fsp.realpath;
+  const path = spyOn(fsp, "realpath").mockImplementation(((name: string) => {
+    if (name === p.at) { paths++; return new Promise(() => {}); }
+    return realpath(name);
+  }) as typeof fsp.realpath);
+  try {
+    expect(await finishCutRulesFirst(folder, p.at, 30)).toBe(p.path);
+    expect(await finishCutRulesFirst(folder, p.at, 30)).toBe(p.path);
+    expect(await finishCutRulesFirst(folder, join(p.at, "sub"), 30)).toBe(p.path);
+    expect([paths, asked]).toEqual([0, 1]);
+    expect(pendingProjectRules(at, p.at)?.slow).toBe(true);
+    const next = await buildRunHome(input);
+    try {
+      expect(next.effectiveSettings.permissions).toMatchObject({ deny: ["Read(./private)", "Edit(./notes)"], ask: ["Bash(git:*)"] });
+      expect(projectDenyRules(p.at, { trusted: true, userHome: at, mossHome: at })).toEqual(["Read(./private)", "Edit(./notes)"]);
+      expect(projectDenyRules(p.at, { trusted: false, userHome: at, mossHome: at })).toEqual([]);
+    } finally { await next.dispose(); }
+  } finally { path.mockRestore(); slow.mockRestore(); wake.resolve(); }
+  await until(() => notes(at).length === 0);
+  expect(await finishCutRulesFirst(folder, p.at)).toBeUndefined();
+  expect(pendingProjectRules(at, p.at)).toBeUndefined();
+  expect(folders(p.path)).toEqual(["/kept", "/more"]);
+});
+
+test("the router's own resume finishes a project's cut save before its run folder is built", async () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  let read: string[] = [];
+  const runHome = {
+    inputFor: (f: { cwd: string }) => ({ cwd: f.cwd, trustedProjectRoot: f.cwd, gitRoot: null }),
+    build: async () => { read = folders(p.path); return {}; },
+  } as unknown as Parameters<typeof coldResumeRunHomeFor>[0]["runHome"];
+  const resume = coldResumeRunHomeFor({ home: at, store: { meta: () => ({}), dirs: () => [] } as never, records: undefined, runHome, log: () => {} });
+  await resume({ sessionId: "s_one", leg: "winter", cwd: p.at, mode: "code" });
+  expect(read).toEqual(["/kept", "/more"]);
+});
+
+test("a project's settings that aren't JSON are left, and the folder is refused", () => {
+  const at = home(), p = project();
+  writeFileSync(p.path, "{ half a file");
+  expect(() => addLocalDir(p.at, "/more", at)).toThrow("is not a readable JSON object");
+  expect(readFileSync(p.path, "utf8")).toBe("{ half a file");
+});
+
+test("a note dropped because its file still holds the old text is said in the log", async () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  writeFileSync(p.path, p.before);
+  const said = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await started(at);
+    expect(said.mock.calls.flat().join(" ")).toContain(p.path);
+  } finally {
+    said.mockRestore();
+  }
+  expect([readFileSync(p.path, "utf8"), notes(at)]).toEqual([p.before, []]);
+});
+
+test("a save that spells the path in another case finds its file's note where the disk takes the two for one", () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  const cut = readFileSync(p.path, "utf8");
+  finishCutSaves(cutSaveNotes(at), p.path.toUpperCase());
+  // On Linux they are two files, and this save is the other one's.
+  if (process.platform === "linux") expect([readFileSync(p.path, "utf8"), notes(at).length]).toEqual([cut, 1]);
+  else expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more"], []]);
+});
+
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a session is told once of the file whose rules may be missing, however often its run folder is built", async () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  chmodSync(p.path, 0o400);
+  const told: string[] = [];
+  const runHome = { inputFor: (f: { cwd: string }) => ({ cwd: f.cwd, trustedProjectRoot: f.cwd, gitRoot: null }), build: async () => ({}) } as unknown as Parameters<typeof coldResumeRunHomeFor>[0]["runHome"];
+  const resume = coldResumeRunHomeFor({ home: at, store: { meta: () => ({}), dirs: () => [] } as never, records: undefined, runHome, log: () => {}, say: (session, text) => told.push(`${session} ${text}`) });
+  const said = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await resume({ sessionId: "s_told", leg: "winter", cwd: p.at, mode: "code" });
+    await resume({ sessionId: "s_told", leg: "winter", cwd: p.at, mode: "code" });
+  } finally {
+    said.mockRestore();
+  }
+  expect(told).toEqual([expect.stringContaining(`s_told ${p.path} couldn't be finished`)]);
 });

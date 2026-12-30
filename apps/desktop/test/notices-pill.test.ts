@@ -36,6 +36,20 @@ function rig(initial: unknown[]) {
 }
 
 describe("the notices pill", () => {
+  test("a list scrolled down stays where it was when a new notice arrives", async () => {
+    const r = rig(Array.from({ length: 30 }, (_, i) => row(`n-${i}`, { seen: true })));
+    const n = r.mount();
+    await n.refresh();
+    r.host.querySelector<HTMLButtonElement>("[data-notices-row]")!.click();
+    const panel = () => r.host.querySelector<HTMLElement>("[data-notices-list]")!;
+    panel().scrollTop = 240;
+    r.set([row("n-new", { seen: true }), ...Array.from({ length: 30 }, (_, i) => row(`n-${i}`, { seen: true }))]);
+    await n.refresh();
+    expect([panel().querySelectorAll("[data-notice-id]").length, panel().scrollTop]).toEqual([31, 240]);
+    n.close();
+    r.host.remove();
+  });
+
   test("nothing to say: nothing drawn", async () => {
     const r = rig([]);
     await r.mount().refresh();

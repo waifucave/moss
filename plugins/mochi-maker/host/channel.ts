@@ -2,6 +2,7 @@
 // `{ method, args }` with optional bytes, answered by the handler of that name in the `ui` table, the same handlers
 // `host.call` reaches.
 export interface ChannelHandlerLike {
+  onClose?(listener: (reason: string) => void): () => void;
   on(handler: (msg: unknown, bytes: Uint8Array | undefined, reply: (((msg: unknown) => Promise<void>) & { fail(message: string): Promise<void> }) | undefined) => void | Promise<void>): () => void;
 }
 

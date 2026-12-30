@@ -37,7 +37,7 @@ internal fun SearchAcross(model: SessionsListModel, query: String, environment: 
     Column {
         val actions = listOf(phoneText("Settings") to settings, phoneText("Library") to library, phoneText("New session") to create) +
             listOf(CodePage.Projects, CodePage.Routines, CodePage.Usage, CodePage.Memory).map { to -> phoneText(to.title) to { page(to) } }
-        actions.filter { it.first.contains(query, true) }.forEach { (title, go) -> TextButton(go) { Text(title) } }
+        actions.filter { fits(it.first, searchWords(query)) }.forEach { (title, go) -> TextButton(go) { Text(title) } }
         CodeRead(query to revision, { delay(300); code.search(query.take(200)) }) { found ->
             val rows = found.hits.mapNotNull { hit ->
                 model.rows.firstOrNull { it.id == hit.session && it.archived != true && (environment == null || it.computer == environment) }?.let { it to hit }
@@ -54,7 +54,7 @@ internal fun SearchAcross(model: SessionsListModel, query: String, environment: 
         CodeRead(query to environment, {
             delay(350)
             val files = workReply { model.client.library(LibraryAsk(query.take(200), computer = environment), null).items.take(5) }.orEmpty()
-            val routines = workReply { code.routines().rows.filter { it.name.contains(query, true) && (environment == null || it.computer == environment) } }.orEmpty()
+            val routines = workReply { code.routines().rows.filter { fits(it.name + " " + it.computer, searchWords(query)) && (environment == null || it.computer == environment) } }.orEmpty()
             files to routines
         }) { (files, routines) ->
             if (files.isNotEmpty()) WorkHeading(phoneText("Library"))
@@ -144,6 +144,7 @@ internal fun UsagePanel(sessions: SessionsListModel) {
         }
         CodeRead(group, {
             val totals = code.usage(host, from, to, group.key)
+            val models = if (group == UsageSplit.Model) totals else workReply { code.usage(host, from, to, UsageSplit.Model.key) }
             // Fetch details for the rows that can appear under either measure.
             val names = when (group) {
                 UsageSplit.Bot -> workReply { sessions.client.bots() }.orEmpty().associate { it.id to it.name }
@@ -162,16 +163,17 @@ internal fun UsagePanel(sessions: SessionsListModel) {
                     }.orEmpty() }
                 }.awaitAll().toMap()
             }
-            Triple(totals, names, parts)
-        }) { (totals, names, parts) ->
+            Triple(totals to models, names, parts)
+        }) { (told, names, parts) ->
+            val (totals, models) = told
             val own = parts.mapNotNull { (id, kinds) -> kinds.firstOrNull { it.title == "own" }?.let { id to it } }.toMap()
             WorkHeading(phoneText("Totals"))
             if (totals.isEmpty()) CodeNote(phoneText("No usage in this period."))
             else {
-                val (large, beside, note) = totals.headline(measure)
+                val (large, beside, note) = totals.headline(measure, models)
                 AmountLine(large, beside, note = note)
             }
-            totals.lines(group, totals.drawn(measure), names, own, parts).forEachIndexed { i, line ->
+            totals.lines(group, totals.drawn(measure, models ?: totals), names, own, parts).forEachIndexed { i, line ->
                 AmountLine(line.title, line.words, line.own || line.service, share = line.share.takeUnless { line.service }, tag = if (i == 0) "usage-line-first" else if (line.service) "usage-service" else null)
             }
         }

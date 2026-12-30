@@ -4,8 +4,8 @@ public struct ProjectList: Decodable, Sendable {
     let projects: [ProjectInfo]
 }
 
-public struct ProjectInfo: Identifiable, Decodable, Sendable {
-    struct State: Decodable, Sendable { let sessions, working, needsYou: Int }
+public struct ProjectInfo: Identifiable, Decodable, Equatable, Sendable {
+    struct State: Decodable, Equatable, Sendable { let sessions, working, needsYou: Int }
     public let id: String
     var name: String
     let computer, root, backend: String

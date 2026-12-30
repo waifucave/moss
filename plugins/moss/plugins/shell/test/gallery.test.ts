@@ -476,7 +476,7 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     expect(plugins.textContent).toContain("Details");
     // MOSS Code can't change a level (the core takes one only from MOSS): each is said, not drawn as a choice.
     const levels = [...frame("settings-levels").querySelectorAll(".cl-window__dialog [data-level]")].map((r) => r.textContent);
-    expect(levels).toEqual(["Ask before risky actions", "Ask before every action", "Fully automatic"]);
+    expect(levels).toEqual(["Ask if risky", "Ask before every action", "Fully automatic"]);
     expect(frame("settings-levels").querySelector('.cl-window__dialog [role="radiogroup"]')).toBeNull();
     // Keys and sign-ins: the two connected listed, the rest behind Add a provider.
     const keys = frame("settings-keys").querySelector(".cl-window__dialog .cl-settings")!;

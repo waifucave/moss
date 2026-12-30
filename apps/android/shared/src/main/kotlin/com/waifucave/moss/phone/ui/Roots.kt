@@ -272,7 +272,7 @@ fun MossApp(
     LaunchedEffect(launch.screen) {
         when (launch.screen) {
             AppLaunch.Screen.pairWords -> sample?.pairCode?.let { pairing.scanned(it) }
-            // For pictures: the app opened by a link (the same call: the screen that asks first), for this app's link and for the other's.
+            // For pictures: the app opened by a link (the same call: the words, as after a scan), for this app's link and for the other's.
             AppLaunch.Screen.pairLink -> sample?.pairCode?.let { pairing.opened(PairingLink.link(PhoneApp.moss, it)) }
             AppLaunch.Screen.pairLinkOther -> sample?.pairCode?.let { pairing.opened(PairingLink.link(PhoneApp.code, it)) }
             else -> {}
@@ -490,7 +490,7 @@ fun MossApp(
                                                 }
                                                 PhoneTab.Agents -> AgentsPage(client, cards, hostID, draftStore, nav)
                                                 PhoneTab.Computer -> ComputersPage(settings, nav)
-                                                PhoneTab.Screen -> BotScreenPage(currentBot, model, client, nav)
+                                                PhoneTab.Screen -> BotScreenPage(currentBot, model, client, nav = nav)
                                                 PhoneTab.Plugins -> SettingsScreen(settings, "MOSS", onUnpaired = {}, onBack = { if (tab == PhoneTab.More) place = null else tab = PhoneTab.Chat }, cards = cards, only = "plugins", nav = nav)
                                                 else -> ConversationScreen(model, cards, onBack = open, preset = if (typing == dest.bot.id) launch.composer.copy(focus = true) else launch.composer, hosted = true,
                                                     startsAtTop = launch.scrollTop, scrollTo = dest.target ?: launch.scrollTo, scrollBy = launch.scrollBy,

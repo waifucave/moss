@@ -282,7 +282,7 @@ screen, not the parts around you.
   stylesheet). CSS variables don't cross into another plugin's frame, so a host reads them and passes the values. The
   avatar plugin does so for its renderers: a renderer's frame fills the figure's place, and its props hold `{ mount,
   src, file, format, name, portrait? }` and `framing: { mode?, crop?, headroom? }`, the theme's
-  `--moss-avatar-framing` (`full`, `bust`, `waist`), `--moss-avatar-crop` and `--moss-avatar-headroom`, read again as
+  `--moss-avatar-framing` (`full`, `bust`, `waist`, or `face`: the face and a little more, for a circle), `--moss-avatar-crop` and `--moss-avatar-headroom`, read again as
   the place resizes. A renderer frames the figure by its own box and that `framing`.
 - **A renderer's mouth**: it fills MOSS Voice's point `moss.voice.speech` (an entry, `{ "id": "mouth" }`) and hears
   `{ bot, frames: [{ t, rms, centroid? }], cut? }` with `api.points.onMessage("moss.voice.speech", …)`: levels stamped in
@@ -372,7 +372,7 @@ for `got` of `size` to draw progress, and ask the person before you fetch from a
 MOSS has no avatar of its own; the bundled avatar plugin (`moss/character`) shows one figure at a time and declares its
 own points. A renderer fills its UI spot `moss.character.renderer` keyed by a format of its own, and declares the format
 in `moss.character.formats` (`{ id, format, name, capabilities: ["lipsync", "expressions", …] }`); a pack fills
-`moss.character.packs` (`{ id, name, file, format, portrait?, license? }`, the model's files beside `file` coming along by
+`moss.character.packs` (`{ id, name, file, format, portrait?, license?, states? }`, `states` saying by the model's own names what it wears and does in each state, `{ "done": { "expression": "smile", "motions": ["nod"] } }`, of `idle`, `listening`, `thinking`, `working`, `asking`, `stuck`, `done`, `asleep`; at `idle` one of the motions plays now and then; the model's files beside `file` coming along by
 the kinds the point declares). The avatar plugin sends `{ mount, cue }` on the renderer spot for the drawing whose `mount`
 prop it is, and the renderer sends back `{ mount, names }` (what its model answers to) and `{ mount, box }` (where the
 figure stands) with `api.points.send`. The helpers MOSS's own renderers use are in `@waifucave/moss-plugin-sdk/ui`, the one

@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "all: every job. link: the link suites on Linux, Windows and macOS. acceptance: only the acceptance run (and the names and layout checks), to run it again alone. acceptance-linux: only the Linux acceptance (lane LX), which no other choice but `all` and `acceptance` runs. acceptance-windows: only the Windows acceptance (lane WA), likewise. computers-windows: only the `computers` unit with both engines on one Windows runner (lane XC, owed item 7), likewise. win-peer-probe: only the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0), likewise. preview-device: only the device preview plugin against the real tool (its OK card and the engine's fetch of baguette), one macOS job on macos-26; a change to plugins/preview or the plugin host's outside code starts it in a scoped run too. transfer-speed: only the file copy's speed table (`tree.copy` of a 1 GiB file over the real link against the raw stream, both ways, on a fast link and, on Linux, one shaped to 100 Mbit/s with a 20 ms round trip); it measures and gates nothing. acceptance-upgrade: only the upgrade pair from source (scripts/acceptance/upgrade.ts: the `from` build keeps its state, this build starts on it), one macOS job; nothing else starts it"
+        description: "all: every job. link: the link suites on Linux, Windows and macOS (set areas=typecheck to include typechecking). acceptance: only the acceptance run (and the names and layout checks), to run it again alone. acceptance-linux: only the Linux acceptance (lane LX), which no other choice but `all` and `acceptance` runs. acceptance-windows: only the Windows acceptance (lane WA), likewise. computers-windows: only the `computers` unit with both engines on one Windows runner (lane XC, owed item 7), likewise. win-peer-probe: only the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0), likewise. preview-device: only the device preview plugin against the real tool (its OK card and the engine's fetch of baguette), one macOS job on macos-26; a change to plugins/preview or the plugin host's outside code starts it in a scoped run too. transfer-speed: only the file copy's speed table (`tree.copy` of a 1 GiB file over the real link against the raw stream, both ways, on a fast link and, on Linux, one shaped to 100 Mbit/s with a 20 ms round trip); it measures and gates nothing. acceptance-upgrade: only the upgrade pair from source (scripts/acceptance/upgrade.ts: the `from` build keeps its state, this build starts on it), one macOS job; nothing else starts it"
         type: choice
         options: [all, link, acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe, preview-device, bridge-proof, transfer-speed, acceptance-upgrade, macos]
         default: all
@@ -306,7 +306,7 @@ jobs:
                  # The bridge proof and the transfer speed table are jobs of their own (`bridge-proof`, `transfer-speed`): no area, no acceptance unit.
                  bun scripts/ci-changes.ts --only-none --why "a manual run of only: $ONLY"
                elif [ "$ONLY" = link ]; then
-                 bun scripts/ci-changes.ts --only-area link --why "a manual run of only: link"
+                 bun scripts/ci-changes.ts --only-area link --areas "$AREAS" --why "a manual run of only: link"
                elif [ "$ONLY" = preview-device ]; then
                  bun scripts/ci-changes.ts --only-area previewdevice --why "a manual run of only: $ONLY"
                elif [ "$ONLY" = acceptance ] || [ "$ONLY" = acceptance-linux ] || [ "$ONLY" = acceptance-windows ] || [ "$ONLY" = computers-windows ] || [ "$ONLY" = win-peer-probe ] || [ "$ONLY" = acceptance-upgrade ]; then
@@ -951,7 +951,9 @@ jobs:
           # The bundled plugins' inputs are checked against the tarballs bun.lock pins (#285): GitHub Packages needs
           # the token to read the @waifucave ones, as for the install.
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bun scripts/build-packages.ts --arch ${{ matrix.arch }} --check
+          # A plugin's build file may pin a CI artifact until its release is out (the editors' programs): it is read with this token.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun scripts/build-packages.ts --arch ${{ matrix.arch }} --check --allow-ci-artifacts
 
       # The folder holds exactly the artifact table's files for this system, both apps (the build checked it; this is the log's proof).
       - name: Every artifact of the table is built, and nothing else
@@ -1288,6 +1290,22 @@ jobs:
           echo "appimage-host: the real AppImage mounted:"; (command -v xvfb-run >/dev/null || sudo apt-get install -y -qq --no-install-recommends xvfb); xvfb-run -a bun scripts/release/appimage-host-check.ts "$appimage" || status=1
           exit $status
 
+      # A bot's OfficeOpen with no panel, by the program that came in the installer (scripts/release/installed-office-check.ts): the deb as
+      # installed, under Ubuntu's own settings; then the AppImage, which can't add the sandbox's profile, with that restriction lifted.
+      - name: The installed programs open a document for a bot (deb, AppImage)
+        if: ${{ !cancelled() }}
+        run: |
+          version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
+          sudo apt-get install -y -qq "./apps/desktop/out/dist/moss_${version}_${{ matrix.deb }}.deb"
+          status=0
+          bun scripts/release/installed-office-check.ts deb /opt/moss/resources/daemon/moss-core || status=1
+          sudo apt-get remove -y -qq moss
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+          appimage="$(ls "$PWD"/apps/desktop/out/dist/MOSS-[0-9]*.AppImage | head -1)"
+          ai="$(mktemp -d)"; (cd "$ai" && "$appimage" --appimage-extract > /dev/null)
+          bun scripts/release/installed-office-check.ts AppImage "$ai/squashfs-root/resources/daemon/moss-core" || status=1
+          exit $status
+
       # Both rpms in a Fedora container (the runner has docker): installed, `moss` answers, removed one at a time. For the
       # mount launcher a container shows only what is on disk (owner, mode, every folder up its path, its bubblewrap
       # list): it has no AppArmor or SELinux of its own and makes no mount. Whether Fedora's own policy (SELinux) lets it
@@ -1468,8 +1486,10 @@ jobs:
           # The bundled plugins' inputs are checked against the tarballs bun.lock pins (#285): GitHub Packages needs
           # the token to read the @waifucave ones, as for the install.
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A plugin's build file may pin a CI artifact until its release is out (the editors' programs): it is read with this token.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          bun scripts/release/build.ts --channel latest
+          bun scripts/release/build.ts --channel latest --allow-ci-artifacts
           ls -l apps/desktop/out/dist
 
       # What fills the installers: the largest pieces of each app, with what each is for (scripts/release/installer-sizes.ts).
@@ -2846,6 +2866,8 @@ jobs:
       - name: The editors that come with MOSS (the plugin's build file's pinned releases, scripts/ci/stage-source-builds.ts)
         if: matrix.unit == 'office' || matrix.unit == 'creative' || matrix.unit == 'media'
         run: bun scripts/ci/stage-source-builds.ts plugins/${{ matrix.unit }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Mochi Maker's editor, which comes with MOSS
         if: matrix.unit == 'plugin-app'
@@ -3060,6 +3082,8 @@ jobs:
       - name: The editors that come with MOSS (the plugin's build file's pinned releases, scripts/ci/stage-source-builds.ts)
         if: matrix.unit == 'office' || matrix.unit == 'creative' || matrix.unit == 'media'
         run: bun scripts/ci/stage-source-builds.ts plugins/${{ matrix.unit }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Mochi Maker's editor, which comes with MOSS
         if: matrix.unit == 'plugin-app'
@@ -3310,6 +3334,8 @@ jobs:
       - name: The editors that come with MOSS (the plugin's build file's pinned releases, scripts/ci/stage-source-builds.ts)
         if: matrix.unit == 'office' || matrix.unit == 'creative' || matrix.unit == 'media'
         run: bun scripts/ci/stage-source-builds.ts plugins/${{ matrix.unit }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Mochi Maker's editor, which comes with MOSS
         if: matrix.unit == 'plugin-app'

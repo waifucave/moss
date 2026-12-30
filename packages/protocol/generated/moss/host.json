@@ -543,7 +543,7 @@
       }
     },
     "host.front": {
-      "doc": "Whether a MOSS or MOSS Code window is focused and visible now (the router's presence): what the host draws steps aside for it.",
+      "doc": "Whether a MOSS or MOSS Code window is focused and visible now (the router's presence): what the host draws steps aside for it. And whether either app runs at all, for a surface that shows only with them.",
       "owner": "HS",
       "direction": "from-daemon",
       "roles": [
@@ -554,6 +554,9 @@
         "type": "object",
         "properties": {
           "front": {
+            "type": "boolean"
+          },
+          "apps": {
             "type": "boolean"
           }
         },
@@ -572,6 +575,33 @@
         },
         "required": [
           "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "host.screenFilled": {
+      "doc": "Whether another program fills the screen now, as Windows says it: the host's surfaces that ask for it stay off it then. False where the engine can't tell.",
+      "owner": "HS",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "filled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "filled"
         ],
         "additionalProperties": false
       }
@@ -623,6 +653,14 @@
                 "width",
                 "height"
               ]
+            }
+          },
+          "outOfPictures": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 128
             }
           }
         },

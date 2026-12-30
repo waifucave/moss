@@ -1,0 +1,25 @@
+diff --git a/crates/text/src/fonts.rs b/crates/text/src/fonts.rs
+--- a/crates/text/src/fonts.rs
++++ b/crates/text/src/fonts.rs
+@@ -385,1 +385,8 @@
++        #[cfg(target_arch = "wasm32")]
++        {
++            let face: &'static [u8] = include_bytes!("../../../assets/moss-fonts/NotoSansJP.ttf");
++            for info in read_faces_bytes(face) {
++                push(&mut db, info_from(info, FaceData::Static(face), "bundled"));
++            }
++        }
+         RwLock::new(db)
+diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
+--- a/crates/ui-egui/src/theme.rs
++++ b/crates/ui-egui/src/theme.rs
+@@ -449,1 +449,9 @@
++    #[cfg(target_arch = "wasm32")]
++    {
++        let bytes = include_bytes!("../../../assets/moss-fonts/NotoSansJP.ttf");
++        fonts.font_data.insert("moss-jp".into(), Arc::new(FontData::from_static(bytes)));
++        for stack in fonts.families.values_mut() {
++            stack.push("moss-jp".into());
++        }
++    }
+     craft_ui::fonts::load(ctx, fonts);

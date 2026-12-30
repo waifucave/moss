@@ -1,0 +1,141 @@
+diff --git a/crates/ui-egui/src/app/files.rs b/crates/ui-egui/src/app/files.rs
+index fbc5579..ef6725e 100644
+--- a/crates/ui-egui/src/app/files.rs
++++ b/crates/ui-egui/src/app/files.rs
+@@ -853,6 +853,23 @@ impl PhotocraftApp {
+         self.saved_automation(doc, revision, &target, &warnings, false);
+         Ok(reply(&target, &warnings))
+     }
++
++    /// MOSS: writes the document as it stands to `path` through the control session's writer, whole or not at all. A copy
++    /// only: the document's own path, its unsaved mark, its history and the status line stay as they are, and no save
++    /// event runs. A box still being dragged and text still being typed are not applied for it.
++    pub fn save_copy_automation(&mut self, path: &str, choices: FormatChoices) -> Result<Value, String> {
++        let settings = ExportSettings { read_linked_files: false, ..choices.apply(self.save_settings()) };
++        let state = self.session.active().ok_or("no document")?;
++        if state.path.as_deref().is_some_and(|own| photocraft_engine::file_cmds::same_file(own, path)) {
++            return Err(format!("{path} is the document's own file: a copy goes to another path"));
++        }
++        ensure_memory_to_save(&state.doc, path)?;
++        let export = self.services.export.as_ref().ok_or("no exporter configured")?;
++        let (bytes, warnings) = export(&state.doc, path, &settings)?;
++        let write = self.services.automation_write.as_mut().ok_or("automation write authority is not configured")?;
++        write(path, &bytes)?;
++        Ok(json!({"path": path, "bytes": bytes.len(), "warnings": warnings}))
++    }
+ }
+ 
+ /// The name a new document starts with.
+diff --git a/crates/ui-egui/src/control.rs b/crates/ui-egui/src/control.rs
+index 94ac600..ffce5f0 100644
+--- a/crates/ui-egui/src/control.rs
++++ b/crates/ui-egui/src/control.rs
+@@ -39,6 +39,8 @@
+ //!   Raises the window first (default) because occluded macOS windows stop rendering
+ //! - `ui.focus`: bring the main window to the front
+ //! - `app.open {path}` / `app.save {path}`: relative file I/O under the automation roots; reply with `warnings`
++//! - `file.saveCopy {path}`: write the document as it stands to `path`, with `app.save`'s format fields; the document keeps
++//!   its own path, unsaved mark and history. Replies `{path, bytes, warnings}`
+ //! - `app.quit`
+ //! - `jobs.list` / `jobs.cancel {job?}`: background jobs (#210) with progress; cancel one (or all).
+ //!   `engine.execute`, `ui.menu.invoke` and `ui.dialog.confirm` wait for a command that runs as a
+@@ -136,6 +138,7 @@ pub(super) const METHODS: &[&str] = &[
+     "app.save",
+     "engine.commands",
+     "engine.execute",
++    "file.saveCopy",
+     "jobs.cancel",
+     "jobs.list",
+     "ui.capsLock",
+diff --git a/crates/ui-egui/src/control/dispatch.rs b/crates/ui-egui/src/control/dispatch.rs
+index 05f420d..37c4d12 100644
+--- a/crates/ui-egui/src/control/dispatch.rs
++++ b/crates/ui-egui/src/control/dispatch.rs
+@@ -1609,6 +1609,12 @@ fn app_methods(app: &mut PhotocraftApp, ctx: &egui::Context, req: &ControlReques
+             }
+             Err(e) => err(e),
+         },
++        // MOSS: a copy for keeping unsaved work, under the name the other editors have for it.
++        "file.saveCopy" => match (str_param(p, "path"), crate::FormatChoices::from_params(p, "file.saveCopy")) {
++            (Some(path), Ok(choices)) if !path.trim().is_empty() => Reply::from_result(app.save_copy_automation(path, choices)),
++            (_, Ok(_)) => err("missing `path`"),
++            (_, Err(e)) => err(e),
++        },
+         "app.quit" => {
+             app.allow_close = true;
+             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+diff --git a/crates/ui-egui/src/save_identity_tests.rs b/crates/ui-egui/src/save_identity_tests.rs
+index 3ae0b08..7274e2b 100644
+--- a/crates/ui-egui/src/save_identity_tests.rs
++++ b/crates/ui-egui/src/save_identity_tests.rs
+@@ -322,3 +322,70 @@ fn unconfirmed_download_names_the_document_but_keeps_it_unsaved() {
+     app.save_as(Some("download.psd".into())).unwrap();
+     assert!(!app.has_unsaved_work());
+ }
++
++/// `file.saveCopy` as the page and an agent ask for it.
++fn moss_copy(app: &mut PhotocraftApp, params: serde_json::Value) -> Result<serde_json::Value, String> {
++    let ctx = app.ctx().clone();
++    let (request, _reply) = crate::ControlRequest::new("file.saveCopy", params);
++    let crate::control::Reply::Done(answer) = crate::control::handle(app, &ctx, &request) else { panic!("a copy is answered at once") };
++    if answer["ok"] == true { Ok(answer["result"].clone()) } else { Err(answer["error"].as_str().unwrap_or_default().to_owned()) }
++}
++
++/// Everything a copy must leave alone.
++fn moss_standing(app: &PhotocraftApp) -> (String, Option<String>, u64, u64, bool, usize, usize, String) {
++    let st = app.session.active().unwrap();
++    let (name, path, revision, saved) = identity(app);
++    (name, path, revision, saved, st.is_dirty(), st.history.past_len(), app.session.journal.len(), app.ui.status.clone())
++}
++
++/// MOSS: the copy holds the unsaved work, layers too; the document stays the file it is, as unsaved as it was, with its undo steps.
++#[test]
++fn moss_save_copy_writes_the_document_as_it_stands_and_leaves_it_as_it_is() {
++    for ending in ["psd", "pcraft"] {
++        let mut app = app();
++        app.save_as(Some("original.psd".into())).unwrap();
++        app.run("layer.new.layer", json!({"name": "Not saved yet"})).unwrap();
++        let written = Rc::new(RefCell::new(Vec::<(String, Vec<u8>)>::new()));
++        let sink = written.clone();
++        app.services.automation_write = Some(Box::new(move |path, bytes| {
++            sink.borrow_mut().push((path.to_owned(), bytes.to_vec()));
++            Ok(())
++        }));
++        app.services.write = Some(Box::new(|_, _| panic!("a copy goes through the control session's writer")));
++        let before = moss_standing(&app);
++        assert!(before.4, "the last layer isn't saved");
++        let path = format!("写し/copy.{ending}");
++        let answer = moss_copy(&mut app, json!({"path": path})).unwrap();
++        assert_eq!(moss_standing(&app), before);
++        let written = written.borrow();
++        assert_eq!((written.len(), written[0].0.as_str()), (1, path.as_str()));
++        assert_eq!((answer["path"].as_str(), answer["bytes"].as_u64()), (Some(path.as_str()), Some(written[0].1.len() as u64)));
++        let copy = photocraft_io::import(&format!("copy.{ending}"), &written[0].1).unwrap().document;
++        let open = &app.session.active().unwrap().doc;
++        assert_eq!((copy.size, copy.layer_count()), (open.size, open.layer_count()));
++        let layers = open.layer_count();
++        app.run("edit.undo", json!({})).unwrap();
++        assert_eq!(app.session.active().unwrap().doc.layer_count(), layers - 1, "the last step can still be undone");
++    }
++}
++
++/// MOSS: a copy that can't be made or written changes nothing; one without a path, a document or a path of its own is refused.
++#[test]
++fn moss_save_copy_that_fails_or_has_no_place_leaves_everything_as_it_is() {
++    let mut app = app();
++    app.save_as(Some("original.psd".into())).unwrap();
++    app.run("layer.new.layer", json!({})).unwrap();
++    let before = moss_standing(&app);
++    for params in
++        [json!({}), json!({"path": " "}), json!({"path": 7}), json!({"path": "original.psd"}), json!({"path": "copy.psd", "maximizeCompatibility": "no"})]
++    {
++        assert!(moss_copy(&mut app, params.clone()).is_err(), "{params}");
++    }
++    app.services.automation_write = Some(Box::new(|_, _| Err("disk full".into())));
++    assert_eq!(moss_copy(&mut app, json!({"path": "copy.psd"})).unwrap_err(), "disk full");
++    app.services.export = Some(Box::new(|_, _, _| Err("cannot encode".into())));
++    assert_eq!(moss_copy(&mut app, json!({"path": "copy.psd"})).unwrap_err(), "cannot encode");
++    assert_eq!(moss_standing(&app), before);
++    let mut empty = PhotocraftApp::new(Session::new(), Services::default());
++    assert_eq!(moss_copy(&mut empty, json!({"path": "copy.psd"})).unwrap_err(), "no document");
++}

@@ -309,7 +309,7 @@ describe("the review's edges", () => {
     long.push(frame(3, new TextEncoder().encode(JSON.stringify({ reason: "failed", message: "é".repeat(500) }))));
     const message = (ended.at(-1) as { message: string }).message;
     expect(Array.from(message)).toHaveLength(ENDED_MESSAGE_MAX);
-    expect(message.endsWith("…")).toBe(true);
+    expect(message).toBe("é".repeat(ENDED_MESSAGE_MAX));
   });
 
   test("a JSON payload that isn't an object is a format error, as in lane L's decoder", () => {

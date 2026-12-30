@@ -40,8 +40,12 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     /// What a bot is looking at now; no engine serves a phone this yet.
     /// What a bot does on an environment's screen (`on`: another one than the phone is connected to), its picture only where it isn't the one numbered `after`; nil: it uses nothing there.
     func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow?
+    /// Every bot and coding session at a computer now, on any of the person's environments, the newest use first; an older environment tells of none.
+    func screenWorks() async throws -> [ScreenWork]
+    /// What one of them does on an environment, with its picture unless that is the one numbered `after`; nil: it uses nothing there.
+    func screenWork(_ worker: ScreenWorker, after: UInt64?, on: String?) async throws -> (now: ScreenWork, picture: ScreenPicture?)?
     /// The bot has the screen again that this phone took over (`ScreenWatching.takeFrom`), and goes on.
-    func giveBackScreen(bot: String, on: String?) async throws
+    func giveBackScreen(_ worker: ScreenWorker, on: String?) async throws
     func botMoods() async -> [String: String]
     /// Activity already received before the session tabs subscribed.
     func sessionActivity() async -> [PhoneActivity]
@@ -198,6 +202,8 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     /// taken; else the card's words for why not.
     func unlockAbout(card: String) async throws -> UnlockAbout?
     func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String?
+    /// "Not now" on its card: the engine's `secret.submit` with no value, which ends the bot's request.
+    func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool
     func settingsList(computer: String?) async throws -> [SettingsComputerList]
     /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
     func settingsChoices(computer: String, list: String) async throws -> SettingChoices
@@ -359,7 +365,9 @@ public extension EngineClient {
     func memory(bot: String) async throws -> [BotMemoryFile] { [] }
     func memoryText(bot: String, path: String) async throws -> String { "" }
     func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? { nil }
-    func giveBackScreen(bot: String, on: String?) async throws {}
+    func screenWorks() async throws -> [ScreenWork] { [] }
+    func screenWork(_ worker: ScreenWorker, after: UInt64?, on: String?) async throws -> (now: ScreenWork, picture: ScreenPicture?)? { nil }
+    func giveBackScreen(_ worker: ScreenWorker, on: String?) async throws {}
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
         let page = try await conversation(bot: bot, before: cursor, limit: 60)
         return (page.messages, page.hasMore ? page.messages.first?.at : nil)
@@ -404,6 +412,7 @@ public extension EngineClient {
     func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool { throw PrivateEntryUnavailable() }
     func unlockAbout(card: String) async throws -> UnlockAbout? { nil }
     func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? { throw PrivateEntryUnavailable() }
+    func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool { throw PrivateEntryUnavailable() }
     func settingsList(computer: String? = nil) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
     func settingsChoices(computer: String, list: String) async throws -> SettingChoices { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }

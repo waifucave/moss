@@ -19,18 +19,18 @@ const LOCAL: LocalModelPresence = { model: "local/small", name: "Small", baseUrl
 const until = async (what: () => boolean, why: string): Promise<void> => { for (let i = 0; i < 400 && !what(); i++) await Bun.sleep(5); expect([why, what()]).toEqual([why, true]); };
 
 /** A computer with a network that can be taken away, some bots on a provider out on the internet, and the person. */
-function computer(o: { home?: string; setting?: WhenOffline; online?: boolean; model?: string } = {}) {
+function computer(o: { home?: string; setting?: WhenOffline; online?: boolean; model?: string; lookMs?: number } = {}) {
   const home = o.home ?? temp();
   const s = { online: o.online ?? false, setting: o.setting ?? ("ask" as WhenOffline), local: true, routines: false, /** On a network, whatever it reaches; how long it takes to say that nothing answers. */ wifi: false, slowMs: 0, model: o.model ?? "anthropic/claude" };
   const cards: { id: string; session: string; answer(allow: boolean): void; open: boolean }[] = [];
   const asked = { own: [] as string[], small: [] as string[] };
   const offline: Offline = new Offline({
-    home, setting: () => s.setting, routines: () => s.routines, canAnswer: () => s.local, resume: () => host.resume(), stillWaits: (id) => host.waiting(id) > 0 || host.turnOrigin(id) !== undefined, heWaits: (id) => host.userWaits(id), lookMs: 10,
+    home, setting: () => s.setting, routines: () => s.routines, canAnswer: () => s.local, resume: () => host.resume(), stillWaits: (id) => host.waiting(id) > 0 || host.turnOrigin(id) !== undefined, heWaits: (id) => host.userWaits(id), lookMs: o.lookMs ?? 10,
     ask: (session, answered) => { const card = { id: `card_${cards.length + 1}`, session, open: true, answer: (allow: boolean) => { card.open = false; answered(allow); } }; cards.push(card); return card.id; },
     withdraw: (id) => { cards.find((c) => c.id === id)!.open = false; },
     link: { interfaces: () => (s.online || s.wifi ? { en0: [{ address: "192.168.1.5", family: "IPv4", internal: false }] } : {}) as never, reach: async () => { if (s.slowMs > 0) await Bun.sleep(s.slowMs); return s.online; }, env: {} },
   });
-  const host = new DurableSessionHost({ home, clock: new FakeClock(), mayStart: (v) => offline.mayStart(v.id), waits: (v) => offline.waits(v.id) });
+  const host = new DurableSessionHost({ home, clock: new FakeClock(), mayStart: (v) => offline.mayStart(v.id), waits: (v) => offline.waits(v.id), tryNow: (v) => offline.tryNow(v.id) });
   const scripted = (list: string[], from: string): SessionDriver => ({
     canFold: true, acksInputs: true, interrupt: async () => {}, stop: async () => {},
     turn: async (input, ctl) => { ctl.inputsTaken?.(1); list.push((input as { text: string }).text); return { reason: "end_turn", text: from }; },
@@ -186,6 +186,53 @@ describe("no internet: decided in Settings", () => {
     b.s.setting = "never";
     await until(() => b.open().length === 0, "taken away");
     expect(b.host.waiting("b_luna")).toBe(1);
+  });
+});
+
+describe("no internet, and no local model here", () => {
+  test("the message is kept and says so, with no card; it is sent when the connection is back", async () => {
+    const c = computer();
+    c.s.local = false;
+    await c.say("luna", "one");
+    await until(() => c.host.waiting("b_luna") === 1 && c.notes("luna").length === 1, "kept");
+    expect([c.cards, c.asked, c.notes("luna")[0]!.text]).toEqual([[], { own: [], small: [] }, WAITING_TEXT]);
+    c.s.online = true;
+    await until(() => c.asked.own.length === 1, "sent");
+    expect(c.asked.own).toEqual(["one"]);
+  });
+  test("turning on the local model offers it for a waiting message, including Send now, only once", async () => {
+    for (const press of [false, true]) {
+      const c = computer({ lookMs: 60_000 });
+      c.s.local = false;
+      await c.say("luna", "held");
+      await until(() => c.host.waiting("b_luna") === 1 && c.notes("luna").length === 1, "kept");
+      expect(c.cards).toHaveLength(0);
+      c.s.local = true;
+      const seq = c.host.history("b_luna").find((r) => r.type === "input")!.seq;
+      if (press) await c.host.sendWaiting("b_luna", seq);
+      else await c.offline.look();
+      await c.offline.look();
+      expect(c.cards.map((card) => card.session)).toEqual(["b_luna"]);
+      expect(c.asked.small).toEqual([]);
+      c.open()[0]!.answer(true);
+      await until(() => c.asked.small.length === 1, "answered");
+      expect(c.asked).toEqual({ own: [], small: ["held"] });
+    }
+  });
+
+  test("Send now, and a further message, look for the connection at once instead of at the next look", async () => {
+    for (const how of ["press", "write"] as const) {
+      const c = computer({ lookMs: 60_000 });
+      c.s.local = false;
+      await c.say("luna", "one");
+      await until(() => c.host.waiting("b_luna") === 1, "kept");
+      const seq = c.host.history("b_luna").find((r) => r.type === "input")!.seq;
+      await c.host.sendWaiting("b_luna", seq);
+      expect([how, c.asked.own, c.host.waiting("b_luna")]).toEqual([how, [], 1]);
+      c.s.online = true;
+      if (how === "press") await c.host.sendWaiting("b_luna", seq); else await c.say("luna", "two");
+      await until(() => c.asked.own.length === (how === "press" ? 1 : 2), `sent (${how})`);
+    }
   });
 });
 

@@ -22,6 +22,8 @@ export interface HostRuntimeDeps {
   tabInput(id: string, events: readonly TabInputEvent[]): void;
   /** The engine says whether a MOSS or MOSS Code window is in front now (`host.front`). */
   front?(front: boolean): void;
+  /** Whether MOSS or MOSS Code runs now (`host.front`'s `apps`). */
+  apps?(running: boolean): void;
   log(line: string): void;
   /** Runs `fn` after `ms` (default: a timer). */
   after?(ms: number, fn: () => void): void;
@@ -68,6 +70,7 @@ export function installHostHandlers(pair: HandlerHost, d: HostRuntimeDeps): void
   pair.handle(HOST_METHODS.hostFront.name, (raw) => {
     const p = HOST_METHODS.hostFront.params.parse(raw);
     d.front?.(p.front);
+    if (p.apps !== undefined) d.apps?.(p.apps);
     return { ok: true };
   });
 }

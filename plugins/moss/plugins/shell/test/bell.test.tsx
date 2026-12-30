@@ -47,6 +47,15 @@ describe("the bell while a card waits", () => {
     frame.remove();
   });
 
+  test("open when its last request is answered elsewhere, the next request doesn't bring the list up by itself", () => {
+    const { rerender, onGo } = mount();
+    fireEvent.click(screen.getByRole("button", { name: "Needs you (2)" }));
+    rerender(<Bell waiting={[]} notices={false} overSidebar onGo={onGo} />);
+    expect(screen.queryByRole("button")).toBeNull();
+    rerender(<Bell waiting={ROWS} notices={false} overSidebar onGo={onGo} />);
+    expect([screen.getByRole("button", { name: "Needs you (2)" }).getAttribute("aria-expanded"), rows()]).toEqual(["false", []]);
+  });
+
   test("with the sidebar hidden a press goes to the one that waited longest, not the one in front", () => {
     const { onGo } = mount({ overSidebar: false, shown: "a" });
     fireEvent.click(screen.getByRole("button", { name: "Needs you (2)" }));

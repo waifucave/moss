@@ -234,6 +234,11 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991
+                },
+                "portrait": {
+                  "type": "string",
+                  "maxLength": 16384,
+                  "pattern": "^data:image\\/(?:webp|png);base64,[A-Za-z0-9+/]+=*$"
                 }
               },
               "required": [
@@ -598,6 +603,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              },
+              "portrait": {
+                "type": "string",
+                "maxLength": 16384,
+                "pattern": "^data:image\\/(?:webp|png);base64,[A-Za-z0-9+/]+=*$"
               }
             },
             "required": [
@@ -1260,6 +1270,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              },
+              "portrait": {
+                "type": "string",
+                "maxLength": 16384,
+                "pattern": "^data:image\\/(?:webp|png);base64,[A-Za-z0-9+/]+=*$"
               }
             },
             "required": [
@@ -1570,6 +1585,20 @@
                         }
                       },
                       "choices": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "about": {
+                        "type": "string",
+                        "enum": [
+                          "look"
+                        ]
+                      },
+                      "idle": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "someBot": {
                         "type": "boolean",
                         "const": true
                       },
@@ -2330,6 +2359,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              },
+              "portrait": {
+                "type": "string",
+                "maxLength": 16384,
+                "pattern": "^data:image\\/(?:webp|png);base64,[A-Za-z0-9+/]+=*$"
               }
             },
             "required": [

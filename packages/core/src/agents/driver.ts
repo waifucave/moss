@@ -98,6 +98,8 @@ export interface AgentDriverOptions {
   /** A line the person should read before this turn runs (the agent keeps the plugin tools it started with): recorded
    *  in the session's log as a notice, never sent to the agent. Asked after `beforeTurn`; undefined says nothing. */
   noticeBeforeTurn?(): string | undefined;
+  /** A project warning belongs in the conversation even if this turn succeeds. */
+  rulesBeforeTurn?(): string | undefined;
   /** A turn starts, from this input and origin (before the agent is started or asked anything): what the conversation
    *  saw, as a bot's turn reports it (the addresses the user gave, the fetch budget's reset). */
   turnStarted?(input: TurnInput, origin: TurnOrigin | undefined): void;
@@ -411,7 +413,7 @@ export class AgentDriver implements SessionDriver {
       const suffix = ` — ${note}`;
       const title = e.title.replace(/\s+/g, " ").trim();
       const room = 60 - suffix.length;
-      return { ...out, displayTitle: `${title.length > room ? `${title.slice(0, Math.max(1, room - 1))}…` : title}${suffix}` };
+      return { ...out, displayTitle: `${title.length > room ? title.slice(0, Math.max(1, room)).replace(/[\uD800-\uDBFF]$/, "") : title}${suffix}` };
     } catch {
       return out;
     }
@@ -504,6 +506,8 @@ export class AgentDriver implements SessionDriver {
         return { reason: "interrupted" };
       }
     }
+    const rules = this.#opts.rulesBeforeTurn?.();
+    if (rules) this.#record(ctl, { type: "agent_notice", warning: "project_rules_unfinished", text: rules });
     const notice = this.#opts.noticeBeforeTurn?.();
     if (notice !== undefined) this.#record(ctl, { type: "agent_notice", text: notice });
     const flusher = new TextRuns((e) => this.#record(ctl, e), this.#opts.coalesceMs ?? 250, this.#opts.threadId);

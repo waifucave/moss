@@ -42,6 +42,7 @@ import { FAILED_TURN_STEP } from "./failed-turn-step";
 import { CARDS_STEP } from "./cards-step";
 import { ROUTER_STEP } from "./router-step";
 import { CODE_WALK_STEP } from "./code-walk-step";
+import { CODE_TURNS_STEP } from "./code-turns-step";
 import { WORKSHOP_STEP } from "./workshop-step";
 import { ARRIVALS_STEP } from "./arrivals-step";
 import { CHILD_STEP, NOTIFY_STEP } from "./child-notify-step";
@@ -100,6 +101,7 @@ import { MOVE_SESSION_STEPS } from "./move-session-step";
 import { MOUNT_STEPS } from "./mount-step";
 import { BOT_HOLD_STEP } from "./bot-hold-step";
 import { NOTIFICATION_CLICK_STEP } from "./notification-click-step";
+import { CHARACTER_SCREEN_STEP } from "./character-screen-step";
 import { BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP } from "./host-step";
 import { ROWS_ELSEWHERE } from "./elsewhere";
 
@@ -151,7 +153,7 @@ const WINDOW_ESTIMATES: Readonly<Record<string, number>> = { "window-1": 120, "w
 const OTHERS: readonly Unit[] = [
   { id: "examples", rows: [EXAMPLE_NOTES_STEP, EXAMPLE_WEATHER_STEP], phase: "parallel", estimate: 90 },
   { id: "bundled-tools", rows: [BUNDLED_TOOLS_STEP, TOOL_SETTING_STEP, CODE_TOOLS_STEP, FAILED_TURN_STEP], phase: "parallel", estimate: 130 },
-  { id: "cards", rows: [CARDS_STEP, ROUTER_STEP, CODE_WALK_STEP], phase: "parallel", estimate: 220 },
+  { id: "cards", rows: [CARDS_STEP, ROUTER_STEP, CODE_WALK_STEP, CODE_TURNS_STEP], phase: "parallel", estimate: 340 },
   { id: "workshop", rows: [WORKSHOP_STEP], phase: "parallel", estimate: 60 },
   { id: "reopen", rows: [...REOPEN_STEPS.map((s) => s.name), UPDATE_ROW_STEP], phase: "parallel", estimate: 170 },
   { id: "arrivals", rows: [ARRIVALS_STEP], phase: "parallel", estimate: 45 },
@@ -200,7 +202,7 @@ const OTHERS: readonly Unit[] = [
   // lane HS: the background host's rows start their own daemon (and the host) on a home no other unit has used: beside other
   // units each is a run of its own (`ownHome`), so a set that names them with others runs every unit, not just the first of them.
   // lane HS: the background host's row, alone (its own daemon starts the host, host-step.ts).
-  { id: "host", rows: [HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, BOT_HOLD_STEP, NOTIFICATION_CLICK_STEP], phase: "serial", estimate: 520, ownHome: true },
+  { id: "host", rows: [HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, CHARACTER_SCREEN_STEP, BOT_HOLD_STEP, NOTIFICATION_CLICK_STEP], phase: "serial", estimate: 620, ownHome: true },
   // …and the Browser rows with that host running (the controller's ruling: every browser row passes with a host too).
   { id: "browser-host", rows: [BROWSER_HOST_STEP], phase: "serial", estimate: 90, ownHome: true },
   // lane HS: row 65 (the pill's copy) with the background host drawing the screen (the controller's R12 ruling).

@@ -9,9 +9,9 @@
 //   Winter keeps working as it was (the rollback source).
 // * **Routines** become files in `<home>/routines/alpha/`, one per Winter routine, each `paused: true` with a note
 //   saying where it came from, so none runs before the user has looked at it. Its schedule, prompt and policy carry
-//   over (the policy as a level; a raised one still needs its card). A routine Winter had switched off stays paused too.
+//   over (the policy as a bot level). A routine Winter had switched off stays paused too.
 //   Deleting `paused: true` gains a bot nothing: the file is then like any fresh routine file, at the computer's level,
-//   and a raised level in it still waits for the user's card.
+//   and a level in it can only lower that choice.
 // * **Memories:** the `_assistant` bucket's files are copied into Alpha's memory, `home/memory/` in its tree (stored in
 //   `<home>/bots/alpha/memory/`, which syncs to the user's other computers), with the seed's own rules (no links
 //   followed, nothing overwritten).
@@ -32,7 +32,7 @@ import { parseSpec } from "./spec";
 
 /** Winter's approval policies (SP-policies) as MOSS's levels. */
 export const WINTER_POLICY_LEVELS: Readonly<Record<string, Level>> = {
-  plan: "read-only", ask: "ask", "dont-ask": "ask-risky", "accept-edits": "accept-edits", auto: "ask-risky", bypass: "automatic",
+  plan: "ask-risky", ask: "ask-risky", "dont-ask": "ask-risky", "accept-edits": "ask-risky", auto: "ask-risky", bypass: "automatic",
 };
 
 /** Where Winter keeps its `_assistant` memories: under its runtime home when it has one, else its home. */

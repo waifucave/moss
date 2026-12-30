@@ -55,6 +55,7 @@ How to read it:
 | spot | shape | declared by | needs | what it is |
 | :- | :- | :- | :- | :- |
 | `app.root` | single | app | — | A window's root: the shell, which declares every other spot. `session`: set in a window given to one session (a session window). |
+| `bot.head` | list | app | — | What stands in MOSS at the top of a bot's chat, in a circle in the place of its face, such as a character: the first entry whose bot has something. `size` names the plugin's `bot` setting that says how large it stands t… |
 | `app.surface` | list | app | — | Top-level floating windows, such as the Dispatch pill; `window` says how they float. |
 | `app.background` | list | app | — | A part with no place in the window: it runs in a hidden window of its own while MOSS is open and the plugin runs, outlives the main window, is never slept or slowed, and may play sound when the plugin holds `audio`. At… |
 | `app.tray` | list | app | `tray` | A line in the menu-bar (tray) menu, with the `tray` capability: `toggles` names one of the plugin's own `app.surface` entries (the line hides and shows it, and the choice is kept), or `command` names a command of the pl… |
@@ -159,7 +160,7 @@ How to read it:
 - **computers.control**: `computers.holds` (both), `computers.mossWindows` (host), `computers.releaseHold` (host), `computers.setActionRunning` (host), `computers.setUserWorking` (host), `computers.takeHold` (host)
 - **devices.read**: `devices.list` (both), `devices.revoked` (both), `devices.watch` (both)
 - **approvals**: `approvals.pending` (ui), `approvals.watch` (ui)
-- **files**: `files.glob` (both), `files.grep` (both), `files.list` (both), `files.move` (both), `files.onDrop` (ui), `files.path` (host), `files.pickFolder` (ui), `files.pickOpen` (ui), `files.pickSave` (ui), `files.readBytes` (both), `files.readText` (both), `files.remove` (both), `files.stat` (both), `files.url` (ui), `files.watch` (both), `files.write` (both), `files.writeBegin` (both), `files.writeEnd` (both), `files.writePiece` (both)
+- **files**: `files.folderSave` (host), `files.glob` (both), `files.grep` (both), `files.list` (both), `files.move` (both), `files.onDrop` (ui), `files.path` (host), `files.pickFolder` (ui), `files.pickOpen` (ui), `files.pickSave` (ui), `files.readBytes` (both), `files.readText` (both), `files.remove` (both), `files.stat` (both), `files.url` (ui), `files.watch` (both), `files.write` (both), `files.writeBegin` (both), `files.writeEnd` (both), `files.writePiece` (both)
 - **browser**: `browser.cdp` (both), `browser.close` (both), `browser.giveBack` (ui), `browser.hide` (both), `browser.navigate` (both), `browser.onCdpEvent` (ui), `browser.open` (both), `browser.point` (ui), `browser.screenshot` (both), `browser.show` (both), `browser.tabs` (both), `browser.toolCaller` (host), `browser.watch` (ui)
 - **terminal**: `terminal.close` (ui), `terminal.input` (ui), `terminal.join` (ui), `terminal.onData` (ui), `terminal.open` (ui), `terminal.resize` (ui)
 - **shell.read**: `shell.account` (ui), `shell.apps` (ui), `shell.state` (ui), `shell.watch` (ui)

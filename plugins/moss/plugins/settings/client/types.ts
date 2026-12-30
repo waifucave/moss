@@ -114,6 +114,8 @@ export interface SettingsComputerLevel {
   /** This device. */
   here?: boolean;
   level: string;
+  legacy?: boolean;
+  oldTitle?: string;
   /** Its level can't be changed from here now (it is off, or its MOSS is older): it is said, not offered. */
   fixed?: true;
   /** A change asked for, its card still waiting (one drawn on another device). */

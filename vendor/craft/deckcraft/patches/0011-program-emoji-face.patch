@@ -1,0 +1,28 @@
+diff --git a/crates/fonts/build.rs b/crates/fonts/build.rs
+index 02708cf..5e24c64 100644
+--- a/crates/fonts/build.rs
++++ b/crates/fonts/build.rs
+@@ -52,9 +52,8 @@ fn main() {
+     let dir = std::env::var_os("CRAFT_FONTS_DIR").map(PathBuf::from);
+     let required = std::env::var_os("CRAFT_FONTS_REQUIRED").is_some();
+     let wasm = std::env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|a| a == "wasm32");
+-    if wasm {
+-        src.push_str(r#"    CraftFont { family: "Noto Emoji", style: "Regular", scripts: &["Zsye"], bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/moss-fonts/NotoEmoji.ttf")) },"#);
+-    }
++    // MOSS: the page and the command-line program both draw an emoji with this face where the computer has no colour one.
++    src.push_str(r#"    CraftFont { family: "Noto Emoji", style: "Regular", scripts: &["Zsye"], bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/moss-fonts/NotoEmoji.ttf")) },"#);
+     match input_fonts(dir.as_deref(), wasm, required) {
+         Ok(entries) => src.push_str(&entries),
+         Err(e) if required => println!("cargo::error={e}"),
+diff --git a/crates/fonts/src/fallback.rs b/crates/fonts/src/fallback.rs
+index 7642261..6bba7bb 100644
+--- a/crates/fonts/src/fallback.rs
++++ b/crates/fonts/src/fallback.rs
+@@ -144,7 +144,6 @@ impl FontDb {
+             return f.clone();
+         }
+         // Text presentation (U+FE0E) and keycaps: a plain face, not a colour emoji one.
+-        #[cfg(target_arch = "wasm32")]
+         if is_emoji_cluster(cluster) {
+             let face = self.face("Noto Emoji", "Regular");
+             if covers_cluster(&face, cluster) {

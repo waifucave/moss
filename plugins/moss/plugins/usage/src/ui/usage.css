@@ -166,8 +166,12 @@
 
 .cl-usage__table td:first-child {
   max-width: 220px;
+}
+
+.cl-usage__table td:first-child > span {
+  display: block;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
 }
 
 .cl-usage__table tr[data-own] td {

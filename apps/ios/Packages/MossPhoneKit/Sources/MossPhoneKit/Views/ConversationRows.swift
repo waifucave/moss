@@ -322,8 +322,11 @@ struct ConversationRows: View, Equatable {
                         TurnFailure(message: m, model: model, card: chat)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if chat { room?.measured(ChatRoom.piece(m.rowID, 0), $0) } }
                             .modifier(MakesRoom(place: places[m.rowID]?.end ?? BubblePlace(), room: chat ? room : nil))
+                    } else if let name = m.savedSecret {
+                        SavedSecretBlock(name: name)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.measured(ChatRoom.piece(m.rowID, 0), $0) }
                     } else if let warning = m.warning {
-                        WarningCard(words: m.text, red: warning == .modelEnded)
+                        WarningCard(words: PhoneWords.current.notice(warning.code, m.text), red: warning == .modelEnded)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.measured(ChatRoom.piece(m.rowID, 0), $0) }
                             .modifier(MakesRoom(place: places[m.rowID]?.end ?? BubblePlace(), room: room))
                     } else if let open, m.question?.callId == open.callId { answering(open) } else if chat, let q = m.question {

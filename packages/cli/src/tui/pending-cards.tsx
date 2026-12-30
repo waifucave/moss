@@ -84,17 +84,9 @@ function useBufferedInput(onEnter: (line: string) => void) {
   return [buffer, setBuffer] as const;
 }
 
-// Phase 5e T5: reviewer text is model-summarized input riding a NEW client-facing surface — already
-// newline-stripped + capped at 300 on the wire (engine.ts's sanitizeReviewText), but treated as
-// tainted for LAYOUT here too: a defensive second newline-strip plus a much tighter single-line cap
-// (the wire limit is a payload cap, not a terminal-width one) — same "cap + trailing ellipsis on
-// truncation" convention as format.ts's `formatArgsHead`. Exported for the pure-helper unit tests
-// (pending-cards.test.tsx) — the exact-boundary cases can't be pinned through a rendered frame
-// (Ink wraps at terminal width), matching the Swift twin's unit-tested capReviewerReason.
-const REVIEWER_REASON_MAX_CHARS = 100;
-export function capReviewerReason(reason: string): string {
-  const oneLine = reason.replace(/\r?\n/g, " ");
-  return oneLine.length > REVIEWER_REASON_MAX_CHARS ? `${oneLine.slice(0, REVIEWER_REASON_MAX_CHARS)}…` : oneLine;
+/** Keep the whole warning. Ink wraps it to the terminal width. */
+export function reviewerWords(reason: string): string {
+  return reason.replace(/\r\n?|\n/g, " ");
 }
 
 type ApprovalCardPending = Extract<PendingCard, { kind: "approval" }>;
@@ -200,12 +192,12 @@ function ConfirmCard({ pending, onApprove }: { pending: ApprovalCardPending; onA
 
     // Phase 5e T5: reviewerReason absent → the EXACT SAME single <Text> returned before this field
     // existed (no wrapping Box) — byte-identical regression pin (pending-cards.test.tsx). Present →
-    // one distinct dim `⚠ reviewer: …` line ABOVE the action row.
+    // the full `⚠ reviewer: …` warning ABOVE the action row.
     if (pending.reviewerReason === undefined) return actionRow;
 
     return (
       <Box flexDirection="column">
-        <Text dimColor>⚠ reviewer: {capReviewerReason(pending.reviewerReason)}</Text>
+        <Text dimColor>⚠ reviewer: {reviewerWords(pending.reviewerReason)}</Text>
         {actionRow}
       </Box>
     );
@@ -218,7 +210,7 @@ function ConfirmCard({ pending, onApprove }: { pending: ApprovalCardPending; onA
   return (
     <Box flexDirection="column">
       {pending.reviewerReason !== undefined && (
-        <Text dimColor>⚠ reviewer: {capReviewerReason(pending.reviewerReason)}</Text>
+        <Text dimColor>⚠ reviewer: {reviewerWords(pending.reviewerReason)}</Text>
       )}
       <Text color={theme.permission}>
         approve {pending.toolName}? <Text dimColor>{pending.summary}</Text>

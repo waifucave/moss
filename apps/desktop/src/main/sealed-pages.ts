@@ -182,7 +182,7 @@ const COMMAND_FIT = `addEventListener("DOMContentLoaded", () => {
   if (!line) return;
   const fit = () => {
     const cut = line.scrollWidth > line.clientWidth;
-    line.style.maskImage = cut ? "linear-gradient(to right,black calc(100% - 24px),transparent)" : "";
+    line.style.maskImage = cut ? "linear-gradient(to " + (getComputedStyle(line).direction === "rtl" ? "left" : "right") + ",black calc(100% - 24px),transparent)" : "";
     line.nextElementSibling.hidden = !cut;
   };
   new ResizeObserver(fit).observe(line);
@@ -217,7 +217,8 @@ export function askHtml(s: CardSummary, language?: string): string {
   const q = questionOf(s);
   const many = s.count !== undefined && s.count > 1;
   const target = s.target === undefined ? "" : many ? ` ${s.count} files, the first <b class="target">${e(s.target)}</b>` : ` <b class="target">${e(s.target)}</b>`;
-  const asked = s.asked !== undefined ? ` <span class="note">(asked as ${e(s.asked)})</span>` : "";
+  const omitted = s.askedOmitted ? " " + esc(cardWord(s.askedOmitted === 1 ? "(1 more character)" : "({count} more characters)", language).replace("{count}", String(s.askedOmitted))) : "";
+  const asked = s.asked !== undefined ? ` <span class="note">(asked as ${e(s.asked)}${omitted})</span>` : "";
   return `Allow <span class="by">${e(q.who)}</span> to ${e(q.act)}${target}${q.on === undefined ? "" : ` on ${e(q.on)}`}?${asked}${s.note !== undefined ? ` <span class="note">${e(s.note)}</span>` : ""}${also(s.also)}`;
 }
 

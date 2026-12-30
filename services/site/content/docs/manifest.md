@@ -89,9 +89,14 @@ Each setting is a key, with:
 | `title`, `description` | What Settings shows. |
 | `default`, `options`, `min`, `max` | Its first value, an `enum`'s choices, and a number's bounds. |
 | `choices` | For a `string` whose choices aren't fixed: the function of your host file's `ui` table that names them, asked each time someone opens the list. Without all there is on it, it adds an entry `{ "more": true }`: people can then type a value that isn't listed. |
-| `scope` | `account`, the default, the same on all your environments; `device`, for this environment only; or `bot`, one value per bot. |
+| `scope` | `account`, the default, the same on all your environments; `device`, for this environment only; `bot`, one value per bot; or `bot-device`, one value per bot on each environment. |
 | `required` | The plugin waits until it has a value. |
 | `hidden` | The plugin's own state, never listed in Settings. Not for a secret. |
+| `about` | For a bot's setting: `look` shows it on the bot's look page. `portrait` makes a hidden one the bot's picture, which lists show in a circle in place of its face. |
+| `dependsOn` | Another of the bot's settings, by key: this one is shown, and counts, only while that one differs from its default. |
+| `userOnly` | `true` on a `boolean` of one environment: only you can switch it on, in MOSS or in the plugin's own page. No bot, no tool and no other device can. |
+
+`about`, `dependsOn`, `userOnly` and `bot-device` need `"engines": { "moss": "^1.1.0" }`; an older MOSS refuses a plugin that uses them.
 
 ## contributes
 

@@ -276,7 +276,7 @@ function checkInterpolated(f: Findings, path: Seg[], value: unknown, secrets: bo
   return true;
 }
 
-function checkSetting(f: Findings, key: string, s: Record<string, unknown>, hasHost: boolean): void {
+function checkSetting(f: Findings, key: string, s: Record<string, unknown>, hasHost: boolean, all: Record<string, unknown>): void {
   const at = ["settings", key];
   const type = s.type as string;
   const options = Array.isArray(s.options) ? s.options.map((o) => (typeof o === "string" ? o : isObject(o) && (typeof o.value === "string" || typeof o.value === "number") ? String(o.value) : "")) : undefined;
@@ -286,6 +286,11 @@ function checkSetting(f: Findings, key: string, s: Record<string, unknown>, hasH
   if (s.choices !== undefined && type !== "string") f.warn("setting_options", at, "`choices` applies only to a `string` setting");
   if (s.choices !== undefined && !hasHost) f.error("plugin", "handler_needs_host", [...at, "choices"], "`choices` names a handler of `host.entry`, and the plugin has no `host`");
   if (type !== "number" && (s.min !== undefined || s.max !== undefined)) f.warn("setting_range", at, "`min` and `max` apply only to a `number` setting");
+  const perBot = (x: unknown) => isObject(x) && (x.scope === "bot" || x.scope === "bot-device");
+  if (s.about !== undefined && !perBot(s)) f.warn("setting_about", at, "`about` applies only to a setting of scope `bot` or `bot-device`");
+  if (s.about === "portrait" && !(type === "string" && s.scope === "bot" && s.hidden === true && s.dependsOn !== undefined)) f.warn("setting_portrait", at, "`about: \"portrait\"` applies only to a `hidden` `string` of scope `bot` that names in `dependsOn` what it is a picture of");
+  if (s.dependsOn !== undefined && !(perBot(s) && perBot(all[s.dependsOn as string]))) f.warn("setting_depends_on", at, "`dependsOn` names another setting of this plugin, and both are of scope `bot` or `bot-device`");
+  if (s.userOnly === true && !(type === "boolean" && (s.scope === "device" || s.scope === "bot-device") && s.default !== true)) f.error("plugin", "setting_user_only", at, "`userOnly` is for a `boolean` setting of scope `device` or `bot-device` that isn't on by default: one that syncs would be switched on from another device");
   if (s.default === undefined) return;
   if (type === "secret") {
     f.error("plugin", "setting_secret_default", [...at, "default"], "a secret has no default: secrets go to the credential store only");
@@ -605,7 +610,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     else if (capabilities.indexOf(c) !== i) f.warn("capability_duplicate", ["capabilities", i], `"${c}" is listed twice`);
   });
 
-  if (isObject(top.settings)) for (const [k, s] of Object.entries(top.settings)) if (isObject(s)) checkSetting(f, k, s, isObject(top.host));
+  if (isObject(top.settings)) for (const [k, s] of Object.entries(top.settings)) if (isObject(s)) checkSetting(f, k, s, isObject(top.host), top.settings);
   // A helper (§5.2): a macOS app in the plugin's tree that the engine starts through Launch Services and supervises,
   // which holds the OS permissions its plugin's programs need. macOS only, top-level only, and spoken to over the socket
   // the engine names (`--socket`): an app Launch Services starts has no pipes to anyone.
@@ -786,6 +791,10 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
 
   // Tool names are unique within a top-level plugin and contain no `__` (§5.9, §6.7).
   const toolNames: string[] = [];
+  if (isObject(kept.mcpServers)) for (const [server, m] of Object.entries(kept.mcpServers)) {
+    const key = isObject(m) ? m.preloadWith : undefined, own = typeof key === "string" && isObject(top.settings) ? top.settings[key] : undefined;
+    if (key !== undefined && !(isObject(own) && (own.scope === "bot" || own.scope === "bot-device"))) f.warn("mcp_preload_with", ["contributes", "mcpServers", server, "preloadWith"], "`preloadWith` names one of this plugin's settings of scope `bot` or `bot-device`");
+  }
   if (isObject(kept.mcpServers) && namespace !== undefined) {
     const seenTools = new Map<string, string>();
     for (const [server, s] of Object.entries(kept.mcpServers)) {
@@ -1346,6 +1355,7 @@ function checkUi(f: Findings, e: Record<string, unknown>, at: Seg[], ctx: CoreCt
     f.error("entry", "ui_background_component", [...at, "component"], "a background part is a `component` of the plugin's client: it has no page of its own to show");
     return false;
   }
+  if (isObject(e.when) && e.when.anySetting !== undefined && spotName !== "app.surface") f.warn("ui_any_setting", [...at, "when", "anySetting"], "`when.anySetting` applies only to an `app.surface` entry");
   if (e.window !== undefined && spotName !== "app.surface") {
     f.error("entry", "ui_window_not_surface", [...at, "window"], "`window` is for `app.surface` entries");
     return false;
@@ -1359,6 +1369,10 @@ function checkUi(f: Findings, e: Record<string, unknown>, at: Seg[], ctx: CoreCt
       return false;
     };
     if (e.window.alwaysOnTop === true && !needs("alwaysOnTop", "overlay", "an always-on-top surface")) return false;
+    if (e.window.moves === true && e.window.cards === true) {
+      f.error("entry", "ui_window_moves", [...at, "window", "moves"], "a surface that draws the pending cards has its own place: the person doesn't move it");
+      return false;
+    }
     if (e.window.cards === true && !needs("cards", "approvals.all", "a surface that draws the pending cards")) return false;
     if (e.window.cards === true && !ctx.capabilities.includes("approvals")) {
       f.error("entry", "ui_window_capability", [...at, "window", "cards"], "a surface that draws the pending cards needs the `approvals` capability");

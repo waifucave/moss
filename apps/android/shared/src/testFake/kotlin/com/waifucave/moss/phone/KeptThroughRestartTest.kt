@@ -72,6 +72,8 @@ class KeptThroughRestartTest {
         val start = FakeLaunch.of(Screen.home, Scenario.quiet).still()
         val client = start.client()
         restart.setContent { MossApp(client, start.launch) }
+        // (The panel has its button once the bots are read.)
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("New bot").fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithContentDescription("New bot").onFirst().performClick()
         compose.onNodeWithTag("new-bot-task").performTextInput("Plan our meals")
         restart.emulateSavedInstanceStateRestore()

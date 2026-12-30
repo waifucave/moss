@@ -5,15 +5,20 @@ import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
 import jaTable from "../../../packages/plugin-sdk/src/ui/locales/ja.json" with { type: "json" };
 import { exporters } from "../client/run-glue";
 import { beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { hostname } from "node:os";
+import { performance } from "node:perf_hooks";
+import { stop } from "../host/index";
+import { memberName } from "../shared/project-files";
+import { linkSync, readFileSync, chmodSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { MossDesktop, READ_PART, WHOLE_READ, WRITE_ONE } from "../client/editor-files";
 import { assetName, bytes, channelFor, fakeFiles, startHost, text, type FakeFiles, type Hub } from "./fakes";
 
+const oldMesh = '{"kind":"artMesh","uid":"a"}';
 let files: FakeFiles;
 let hub: Hub;
 let desktop: MossDesktop;
-let requests: { method: string; size: number }[];
+let requests: { method: string; size: number; path?: string }[];
 let channel: ReturnType<typeof channelFor>["channel"];
 
 function make(limit = Infinity): void {
@@ -27,7 +32,7 @@ beforeEach(() => {
   files = fakeFiles();
   hub = startHost(files);
   files.tree.set("grant:g1/mochi-project.json", bytes('{"v":1}'));
-  files.tree.set("grant:g1/meshes/a.json", bytes("old mesh"));
+  files.tree.set("grant:g1/meshes/a.json", bytes(oldMesh));
   files.tree.set("grant:g1/notes.txt", bytes("mine"));
   files.tree.set(`grant:g1/${assetName("a")}`, bytes("png-a"));
   files.picks.folder.push({ token: "grant:g1", name: "Hana" });
@@ -40,9 +45,9 @@ describe("opening a project", () => {
     expect(opened?.dir).toBe("Hana");
     expect(opened?.name).toBe("Hana");
     expect(Object.fromEntries((opened?.files ?? []).map(([p, b]) => [p, text(b)]))).toEqual({
-      "mochi-project.json": '{"v":1}', "meshes/a.json": "old mesh", "notes.txt": "mine", [assetName("a")]: "png-a",
+      "mochi-project.json": '{"v":1}', "meshes/a.json": oldMesh, "notes.txt": "mine", [assetName("a")]: "png-a",
     });
-    expect(files.pickedFolderWriting).toEqual([false]);
+    expect(files.pickedFolderWriting).toEqual([true]);
   });
 
   test("a cancelled pick opens nothing", async () => {
@@ -86,13 +91,13 @@ describe("saving a project", () => {
     // Written in place, in the folder that was picked.
     expect(text(files.tree.get("grant:g1/mochi-project.json"))).toBe('{"v":2}');
     expect(text(files.tree.get("grant:g1/meshes/b.json"))).toBe("new mesh");
-    expect(files.writes.every((p) => p.startsWith("grant:g1/"))).toBe(true);
+    expect(requests.filter((r) => r.method === "writeFile" && !r.path?.startsWith("grant:g1/"))).toEqual([]);
     // The project file the new save no longer has is gone; the person's other file is left alone.
     expect(files.tree.has("grant:g1/meshes/a.json")).toBe(false);
     expect(text(files.tree.get("grant:g1/notes.txt"))).toBe("mine");
     // An asset the folder already has (its name is its content's hash) is not written again.
-    expect(files.writes.some((p) => p.includes("assets/"))).toBe(false);
-    expect(files.pickedFolderWriting).toEqual([false]);
+    expect(requests.filter((r) => r.method === "writeFile" && r.path?.includes("assets/"))).toEqual([]);
+    expect(files.pickedFolderWriting).toEqual([true]);
   });
 
   test("a save into a folder holding package.json leaves it alone; a mesh the project dropped is removed", async () => {
@@ -104,7 +109,7 @@ describe("saving a project", () => {
     expect(files.tree.has("grant:g1/package.json")).toBe(true);
     expect(files.tree.has("grant:g1/tsconfig.json")).toBe(true);
     expect(files.tree.has("grant:g1/meshes/a.json")).toBe(false);
-    expect(files.removes).toEqual(["grant:g1/meshes/a.json"]);
+    expect(files.removes).toEqual(["grant:g1/meshes/a.json", "grant:g1/.mochi-save.json"]);
     // A top-level file this panel saved earlier is the project's: dropped by a later save, it goes.
     await desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")], ["parameters.json", bytes("[]")], ["meshes/b.json", bytes("b")], [assetName("a"), bytes("png-a")]], "k");
     await desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")], ["meshes/b.json", bytes("b")], [assetName("a"), bytes("png-a")]], "k");
@@ -117,13 +122,15 @@ describe("saving a project", () => {
     files.picks.folder.push({ token: "grant:g7", name: "Fresh" });
     files.tree.set("grant:g7/meshes/x.json", bytes("x"));
     await desktop.saveProject(null, "n", [["mochi-project.json", bytes("{}")]], "k");
-    expect(files.removes).toEqual([]);
+    // The save's own record comes and goes; nothing that was there does.
+    expect(files.removes).toEqual(["grant:g7/.mochi-save.json"]);
   });
 
   test("a save writes only project file names", async () => {
     for (const bad of ["../x.json", "notes.txt", "/abs.json", "meshes/../x.json", "assets/evil.png", "meshes/deep/a.json", "run.sh"]) {
       await expect(desktop.saveProject(null, "x", [["mochi-project.json", bytes("{}")], [bad, bytes("x")]], "k")).rejects.toThrow(/is not a file of a Mochi Maker project/);
     }
+    expect(requests).toEqual([]);
     expect(files.writes).toEqual([]);
     expect(files.removes).toEqual([]);
     expect(files.pickedFolderWriting).toEqual([]);
@@ -136,7 +143,8 @@ describe("saving a project", () => {
     const saved = await desktop.saveProject(null, "New", [["mochi-project.json", bytes("{}")]], "k");
     expect(saved).toEqual({ dir: "Fresh", name: "Fresh" });
     expect(files.pickedFolderWriting).toEqual([true, true]);
-    expect(files.writes).toEqual(["grant:g9/mochi-project.json"]);
+    expect(requests.filter((r) => r.method === "writeFile").map((r) => r.path)).toEqual(["grant:g9/.mochi-save.json", "grant:g9/mochi-project.json"]);
+    expect([...files.tree.keys()].filter((p) => p.startsWith("grant:g9/"))).toEqual(["grant:g9/mochi-project.json"]);
   });
 
   test("a 5 MB project file is saved through the channel, whole, by the host half, inside the grant", async () => {
@@ -144,7 +152,7 @@ describe("saving a project", () => {
     await desktop.openProject();
     const name = `assets/sha256-${"c".repeat(64)}.png`;
     await desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")], [name, big]], "k");
-    const sent = requests.find((r) => r.method === "writeFile")!;
+    const sent = requests.find((r) => r.method === "writeFile" && r.path?.endsWith(name))!;
     expect(sent.size).toBeGreaterThanOrEqual(big.length);
     const written = files.tree.get(`grant:g1/${name}`)!;
     expect(written.length).toBe(big.length);
@@ -182,6 +190,7 @@ describe("a folder that holds another project", () => {
   });
 
   test("saved over, it is the new project alone; the person's other files stay", async () => {
+    files.tree.set("grant:g1/layers.json", bytes(JSON.stringify({ layers: [{ kind: "layer", asset: "a".repeat(64) }] })));
     const d = panel(true), dir = await d.pickFolder("project");
     expect(await d.saveProject(dir, "New", project, "k")).toEqual({ dir: "Hana", name: "Hana" });
     expect([...files.tree.keys()].sort()).toEqual(["grant:g1/meshes/n.json", "grant:g1/mochi-project.json", "grant:g1/notes.txt"]);
@@ -269,7 +278,7 @@ describe("the folder asked for before the work", () => {
     expect(await desktop.saveProject(dir, "Untitled", [["mochi-project.json", bytes("{}")]], "k")).toEqual({ dir: "New", name: "New" });
     const out = await desktop.pickFolder("export");
     expect(await desktop.exportToFolder([["a.moc3", bytes("x")]], out!)).toEqual({ dir: "Out" });
-    expect(files.writes).toContain("grant:g6/mochi-project.json");
+    expect(files.tree.has("grant:g6/mochi-project.json")).toBe(true);
     expect(files.writes).toContain("grant:g7/a.moc3");
     expect(files.pickedFolderWriting.slice(asked)).toEqual([true, true]);
     expect(await desktop.pickFolder("project")).toBeNull();
@@ -282,6 +291,94 @@ describe("the folder asked for before the work", () => {
     const dir = await desktop.pickFolder("export");
     expect(await desktop.exportToFolder([["Hana.moc3", bytes("moc")]], dir!)).toEqual({ dir: "Hana/export" });
     expect(files.pickedFolderWriting.length).toBe(asked);
+  });
+});
+
+describe("Mochi Maker's save journal", () => {
+  const sha = (t: string) => new Bun.CryptoHasher("sha256").update(t).digest("hex");
+  const record = (...files: [path: string, old: string | null, text: string | null][]) => bytes(JSON.stringify({ version: 1, files: files.map(([path, old, text]) => ({ path, oldHash: old === null ? null : sha(old), newHash: text === null ? null : sha(text), text })) }));
+  const at = "grant:g1/.mochi-save.json";
+  const here = () => Object.fromEntries([...files.tree].filter(([p]) => p.startsWith("grant:g1/")).map(([p, b]) => [p.slice(9), text(b)]));
+  const opened = async () => Object.fromEntries((await desktop.openProject())!.files.map(([p, b]) => [p, text(b)]));
+  let told: string[];
+  beforeEach(() => { told = []; desktop = new MossDesktop({ files, channel, onNote: (t) => told.push(t) }); });
+
+  test("a save of the desktop app cut short: the project opens with all of it, the person is told, and MOSS's next save finishes it and takes the record away", async () => {
+    // Large, as a real one is: no size keeps it from being seen.
+    const long = `{"v":2,"note":"${"x".repeat(2_500_000)}"}`;
+    files.tree.set(at, record(["mochi-project.json", '{"v":1}', long], ["meshes/a.json", oldMesh, null], ["glues.json", "[1]", null], ["meshes/b.json", null, "new mesh"]));
+    // A file at the folder's top that this save takes out: it goes too, or it would be back in the project the next time.
+    files.tree.set("grant:g1/glues.json", bytes("[1]"));
+    // One of its changes had been made already.
+    files.tree.set("grant:g1/meshes/b.json", bytes("new mesh"));
+    const got = await opened();
+    expect([got["mochi-project.json"] === long, got["glues.json"], got["meshes/a.json"], got["meshes/b.json"], ".mochi-save.json" in got]).toEqual([true, undefined, undefined, "new mesh", false]);
+    expect(told).toEqual([expect.stringContaining("was cut short. It is opened with everything")]);
+    expect(files.tree.has(at)).toBe(true);
+    await desktop.saveProject("Hana", "Hana", Object.entries(got).filter(([p]) => p !== "notes.txt").map(([p, t]) => [p, bytes(t)]), "k");
+    expect(here()).toEqual({ "mochi-project.json": long, "meshes/b.json": "new mesh", "notes.txt": "mine", [assetName("a")]: "png-a" });
+  });
+
+  test("a record that can't be used says why, the folder is opened as it is, and no save goes over it", async () => {
+    for (const [bad, why] of [[record(["meshes/a.json", "another mesh", "new"]), "because meshes/a.json was changed since"], [bytes('{"version":1,"files":[{"path":"../up.json"}]}'), "its record can’t be read"], [bytes("{"), "its record can’t be read"]] as const) {
+      told = [];
+      desktop = new MossDesktop({ files, channel, onNote: (t) => told.push(t) });
+      files.picks.folder.push({ token: "grant:g1", name: "Hana" });
+      files.tree.set(at, bad);
+      const before = here();
+      expect((await opened())["meshes/a.json"]).toBe(oldMesh);
+      expect(told).toEqual([expect.stringContaining(why)]);
+      await expect(desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")]], "k")).rejects.toThrow("save a copy in another folder");
+      expect(here()).toEqual(before);
+    }
+  });
+
+  test("a record that came since the project was opened here is somebody else's: the save says so and leaves it", async () => {
+    await opened();
+    files.tree.set(at, record(["mochi-project.json", '{"v":1}', '{"v":5}']));
+    await expect(desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")]], "k")).rejects.toThrow("Another save of this project was cut short since");
+    expect([files.tree.has(at), here()["mochi-project.json"]]).toEqual([true, '{"v":1}']);
+  });
+
+  test("MOSS's own save, stopped after any step: the project is the old one or the whole new one, and the next save leaves no record", async () => {
+    const next: [string, string][] = [["mochi-project.json", '{"v":2}'], ["parameters.json", "[1]"], ["meshes/c.json", "third"], [assetName("a"), "png-a"], [assetName("b"), "png-b"]];
+    const start = new Map(files.tree);
+    const { write, remove } = files, { request } = channel;
+    let steps = 0;
+    for (let stop = 0; ; stop++) {
+      files.tree.clear();
+      for (const [p, b] of start) files.tree.set(p, b);
+      files.picks.folder.push({ token: "grant:g1", name: "Hana" });
+      desktop = new MossDesktop({ files, channel });
+      await opened();
+      let left = stop;
+      const step = () => { if (left-- <= 0) throw new Error("the power went"); };
+      // The files API's own write empties a file first: stopped there, half of it is left.
+      files.write = async (path, data, o) => { try { step(); } catch (e) { await write.call(files, path, data.slice(0, 1) as Uint8Array, o); throw e; } return write.call(files, path, data, o); };
+      channel.request = (async (...a: Parameters<typeof request>) => { if (a[0] === "writeFile" || a[0] === "removeProjectFile") step(); return request.apply(channel, a); }) as typeof request;
+      files.remove = async (...a) => { step(); return remove.apply(files, a); };
+      const done = await desktop.saveProject("Hana", "Hana", next.map(([p, t]) => [p, bytes(t)]), "k").then(() => true, () => false);
+      Object.assign(files, { write, remove });
+      channel.request = request;
+      if (done) { steps = stop; break; }
+      files.picks.folder.push({ token: "grant:g1", name: "Hana" });
+      desktop = new MossDesktop({ files, channel });
+      const { [assetName("b")]: _, ...got } = await opened();
+      const old = { "mochi-project.json": '{"v":1}', "meshes/a.json": oldMesh, "notes.txt": "mine", [assetName("a")]: "png-a" };
+      const whole = { "mochi-project.json": '{"v":2}', "parameters.json": "[1]", "meshes/c.json": "third", "notes.txt": "mine", [assetName("a")]: "png-a" };
+      expect([stop, got]).toEqual([stop, got["mochi-project.json"] === '{"v":1}' ? old : whole]);
+      await desktop.saveProject("Hana", "Hana", next.map(([p, t]) => [p, bytes(t)]), "k");
+      expect([stop, files.tree.has(at), here()["meshes/a.json"], here()["meshes/c.json"]]).toEqual([stop, false, undefined, "third"]);
+    }
+    // The new picture, the record, three files, one removed, and the record gone.
+    expect(steps).toBe(7);
+  });
+
+  test("a file too large to be the project's is named, and stays in the folder", async () => {
+    files.tree.set("grant:g1/export/turn 春.mp4", new Uint8Array(1024 * 1024 + 1));
+    expect("export/turn 春.mp4" in (await opened())).toBe(false);
+    expect(told).toEqual([expect.stringContaining("not opened with it: export/turn 春.mp4.")]);
+    expect(files.tree.has("grant:g1/export/turn 春.mp4")).toBe(true);
   });
 });
 
@@ -398,7 +495,7 @@ describe("recent projects, autosave and recovery", () => {
     const big = new Uint8Array(40 * 1024 * 1024);
     for (let i = 0; i < big.length; i += 4093) big[i] = i % 251;
     await desktop.autosave("p4", "Large", null, [["mochi-project.json", bytes("{}")], [assetName("d"), big], ["notes.txt", new Uint8Array()]]);
-    expect(requests.filter((r) => r.method === "autosavePart")).toHaveLength(1 + 3 + 1);
+    expect(requests.filter((r) => r.method === "autosavePart")).toHaveLength(1 + 5 + 1);
     const back = new Map(await desktop.readAutosave("p4", (await desktop.recovery())[0]!.time));
     expect([[...back.keys()].sort(), back.get("notes.txt")!.length, Buffer.compare(back.get(assetName("d"))!, big)]).toEqual([["mochi-project.json", "notes.txt", assetName("d")].sort(), 0, 0]);
     const send = channel.request.bind(channel);
@@ -449,3 +546,282 @@ describe("the rest of the file layer", () => {
     expect(seen).toEqual([{ dirty: true, name: "Hana", key: "k" }]);
   });
 });
+
+describe("two editors in one picked folder", () => {
+  const lock = "grant:g1/.mochi-save.lock", marker = "grant:g1/.mochi-save.json";
+  const save = () => desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("mine")]], "k");
+
+  test("the host removes picked project members and the record while the page cannot", async () => {
+    await desktop.openProject();
+    await expect(files.remove("grant:g1/meshes/a.json")).rejects.toThrow("picked file");
+    await save();
+    expect(existsSync(files.diskPath("grant:g1/meshes/a.json"))).toBe(false);
+    expect(existsSync(files.diskPath(marker))).toBe(false);
+    expect(existsSync(files.diskPath(lock))).toBe(false);
+    expect(requests.filter((r) => r.method === "removeProjectFile").map((r) => r.path)).toContain(marker);
+  });
+
+  test("a finished desktop save, deletion or new member cannot be silently replaced", async () => {
+    await desktop.openProject();
+    for (const [path, value] of [["meshes/a.json", "new mesh"], ["meshes/a.json", null], ["parts.json", "new"]] as const) {
+      const key = "grant:g1/" + path, was = files.tree.get(key);
+      if (value === null) files.tree.delete(key); else files.tree.set(key, bytes(value));
+      await expect(save()).rejects.toThrow("changed since it was opened here");
+      expect(text(files.tree.get(key))).toBe(value ?? "");
+      expect(existsSync(files.diskPath(lock))).toBe(false);
+      if (was) files.tree.set(key, was); else files.tree.delete(key);
+    }
+    await save();
+    await save();
+    files.tree.set("grant:g1/mochi-project.json", bytes("changed again"));
+    await expect(save()).rejects.toThrow("changed since it was opened here");
+  });
+
+  test("a journal finished elsewhere since open is a different revision", async () => {
+    files.tree.set(marker, bytes('{"version":1,"files":[]}'));
+    await desktop.openProject();
+    files.tree.delete(marker);
+    await expect(save()).rejects.toThrow("changed since it was opened here");
+  });
+
+  test("a complete desktop save during open restarts the read and ignores private save files", async () => {
+    files.tree.set("grant:g1/.mochi-staged.tmp", bytes("part"));
+    files.tree.set("grant:g1/.mochi-save-old.ignored", bytes("backup"));
+    const read = files.readBytes;
+    let once = true;
+    files.readBytes = async (path, opts) => {
+      const result = await read(path, opts);
+      if (once && !opts && path.endsWith("mochi-project.json")) {
+        once = false;
+        files.tree.set(path, bytes('{"v":2}'));
+        files.tree.set("grant:g1/meshes/a.json", bytes("new mesh"));
+      }
+      return result;
+    };
+    const opened = new Map((await desktop.openProject())!.files);
+    expect(text(opened.get("mochi-project.json"))).toBe('{"v":2}');
+    expect(text(opened.get("meshes/a.json"))).toBe("new mesh");
+    expect([...opened.keys()].some((n) => n.startsWith(".mochi-"))).toBe(false);
+  });
+
+  test("a live or foreign writer is respected and an old local process can be recovered", async () => {
+    await desktop.openProject();
+    const first = channelFor(hub);
+    expect(await first.channel.request("beginSave", { token: "grant:g1" })).toBe(true);
+    const path = files.diskPath(lock);
+    const record = JSON.parse(readFileSync(path, "utf8"));
+    expect(record.hostname).toBe(hostname());
+    expect(record.pid).toBe(process.pid);
+    expect(record.started).toBe(performance.timeOrigin);
+    if (process.platform === "linux") expect(record.pidNamespace).toMatch(/^pid:/);
+    await expect(save()).rejects.toThrow(".mochi-save.lock");
+    await expect(desktop.openRecent("Hana")).rejects.toThrow(".mochi-save.lock");
+    first.close();
+    await waitForLockRelease(path);
+    files.tree.set(lock, bytes(JSON.stringify({ ...record, hostname: "elsewhere", started: 1 })));
+    await expect(save()).rejects.toThrow(".mochi-save.lock");
+    files.tree.set(lock, bytes(JSON.stringify({ ...record, started: 1 })));
+    await save();
+    expect(existsSync(path)).toBe(false);
+    expect(await channel.request("beginSave", { token: "grant:g1" })).toBe(true);
+    await stop();
+    expect(existsSync(path)).toBe(false);
+  });
+
+  test("an older engine opens normally and refuses a save before changing anything", async () => {
+    hub = startHost(files, undefined, true);
+    make();
+    await desktop.openProject();
+    await expect(save()).rejects.toThrow("Update MOSS");
+    expect(files.removes).toEqual([]);
+    expect(requests.some(r => r.method === "writeFile")).toBe(false);
+    expect(existsSync(files.diskPath(lock))).toBe(false);
+  });
+
+  test("names alone never add another file to a project's removal list", async () => {
+    const neighbours = ["meshes/notes.json", "meshes/wrong.json", assetName("b")];
+    for (const n of neighbours) files.tree.set("grant:g1/" + n, bytes(n.includes("wrong") ? oldMesh : "{}"));
+    await desktop.openProject();
+    await save();
+    for (const n of neighbours) expect(files.tree.has("grant:g1/" + n)).toBe(true);
+    expect(files.tree.has("grant:g1/meshes/a.json")).toBe(false);
+  });
+
+  test("a folder that can be read but cannot be locked stays unchanged", async () => {
+    const original = files.diskPath;
+    files.diskPath = (ref) => {
+      if (ref === "grant:g1") throw Object.assign(new Error("Cannot open a path here"), { code: "EPERM" });
+      return original(ref);
+    };
+    expect((await desktop.openProject())?.name).toBe("Hana");
+    await expect(save()).rejects.toThrow("cannot lock it for saving");
+    expect(text(files.tree.get("grant:g1/mochi-project.json"))).toBe('{"v":1}');
+    expect(files.tree.has(marker)).toBe(false);
+  });
+
+  test("a missing journal picture stops opening with its name", async () => {
+    const name = assetName("d");
+    files.tree.set(marker, bytes(JSON.stringify({ version: 1, files: [], unchanged: { [name]: "a".repeat(64) } })));
+    await expect(desktop.openProject()).rejects.toThrow(name);
+    expect(files.tree.has(marker)).toBe(true);
+    expect(files.removes).toEqual([]);
+  });
+
+  test("a picture the previous version also needs never offers an incomplete recovery", async () => {
+    const sha = (s: string) => new Bun.CryptoHasher("sha256").update(s).digest("hex");
+    const old = '{"v":1}', next = '{"v":2}', layers = JSON.stringify({ layers: [{ asset: "d".repeat(64) }] });
+    files.tree.set("grant:g1/layers.json", bytes(layers));
+    files.tree.set(marker, bytes(JSON.stringify({ version: 1, files: [
+      { path: "mochi-project.json", text: next, oldHash: sha(old), newHash: sha(next) },
+    ], unchanged: { "meshes/a.json": sha(oldMesh), "layers.json": sha(layers), [assetName("a")]: sha("png-a"), [assetName("d")]: "d".repeat(64) } })));
+    const offered: string[] = [];
+    desktop = new MossDesktop({ files, channel, press: async (ask, go) => { if (ask.careful) offered.push(ask.button); return go(); } });
+    await expect(desktop.openProject()).rejects.toThrow(assetName("d"));
+    expect(offered).toEqual([]);
+    expect(files.tree.has(marker)).toBe(true);
+  });
+
+  test("a hard-linked member is reported before saving and a fresh copy is possible", async () => {
+    const notes: string[] = [];
+    desktop = new MossDesktop({ files, channel, onNote: t => notes.push(t) });
+    linkSync(files.diskPath("grant:g1/meshes/a.json"), files.diskPath("grant:g1/spare"));
+    const opened = await desktop.openProject();
+    expect(notes[0]).toContain("meshes/a.json is linked");
+    await expect(save()).rejects.toThrow("save a copy in another folder");
+    expect(files.tree.has(marker)).toBe(false);
+    files.picks.folder.push({ token: "grant:other", name: "Other" });
+    await desktop.saveProject(null, "New", opened!.files.filter(([p]) => p !== "notes.txt"), "key");
+    expect(files.tree.has("grant:other/meshes/a.json")).toBe(true);
+  });
+
+  test("a linked folder the grant cannot read never opens as an empty one", async () => {
+    const list = files.list;
+    files.list = async path => (await list(path)).map(f => f.path.endsWith("/meshes") ? { ...f, type: "symlink" as const } : f);
+    await expect(desktop.openProject()).rejects.toThrow("meshes is linked");
+    expect(files.tree.has(marker)).toBe(false);
+  });
+
+  test("a refused writable pick says read-only, without asking for an update", async () => {
+    hub = startHost(files, undefined, "readOnly");
+    make();
+    await desktop.openProject();
+    await expect(save()).rejects.toThrow("read-only");
+    expect(files.tree.has(marker)).toBe(false);
+    expect(existsSync(files.diskPath(lock))).toBe(false);
+  });
+
+  test("a host with folder saves but no link inspection can open and save", async () => {
+    hub = startHost(files, undefined, "noInspect");
+    make();
+    await desktop.openProject();
+    await save();
+    expect(text(files.tree.get("grant:g1/mochi-project.json"))).toBe("mine");
+    expect(files.tree.has(marker)).toBe(false);
+    expect(existsSync(files.diskPath(lock))).toBe(false);
+  });
+
+  test("an old engine's refusal is recognized by code regardless of its words", async () => {
+    hub = startHost(files, undefined, "unsupported");
+    make();
+    await desktop.openProject();
+    await expect(save()).rejects.toThrow("Update MOSS");
+    expect(files.tree.has(marker)).toBe(false);
+    files.tree.set(lock, bytes("busy"));
+    await expect(desktop.openRecent("Hana")).rejects.toThrow("Update MOSS");
+  });
+
+  test("an edit between the panel check and the write is named and kept, also in Japanese", async () => {
+    await desktop.openProject();
+    const { request } = channel;
+    channel.request = (async (...a: Parameters<typeof request>) => {
+      if (a[0] === "writeFile" && (a[1] as { path: string }).path === "grant:g1/mochi-project.json")
+        files.tree.set("grant:g1/mochi-project.json", bytes("external"));
+      return request.apply(channel, a);
+    }) as typeof request;
+    setWindowStrings(jaTable);
+    try {
+      const error = await save().catch((e: Error) => e.message);
+      expect(error).toContain("mochi-project.json が変更");
+      expect(error).toContain("別のフォルダ");
+      expect(error).not.toContain("replaced");
+      await expect(desktop.saveProject(null, "new", [["notes.txt", bytes("x")]], "key")).rejects.toThrow("プロジェクトファイル");
+      await expect(desktop.readFolder("grant:g1", { maxEntries: 100, maxEntryBytes: 1, maxTotalBytes: 1000 })).rejects.toThrow("大きすぎます");
+    } finally { setWindowStrings(EMPTY_STRINGS); }
+    expect(text(files.tree.get("grant:g1/mochi-project.json"))).toBe("external");
+    expect(files.tree.has(marker)).toBe(true);
+  });
+
+  test("disk spelling is normalized only on a folded volume", () => {
+    expect(memberName("Meshes", true)).toBe("meshes");
+    expect(memberName("Meshes/MESH_0001.JSON", true)).toBe("meshes/mesh_0001.json");
+    expect(memberName("MOCHI-PROJECT.JSON", true)).toBe("mochi-project.json");
+    expect(memberName("MOCHI-PROJECT.JSON", false)).toBe("MOCHI-PROJECT.JSON");
+    expect(memberName("My notes.TXT", true)).toBe("My notes.TXT");
+  });
+
+  test("a large member stays staged until its final piece, and a closed panel discards the partial write", async () => {
+    await desktop.openProject();
+    const first = channelFor(hub);
+    const path = "grant:g1/mochi-project.json";
+    const expectedHash = new Bun.CryptoHasher("sha256").update(files.tree.get(path)!).digest("hex");
+    expect(await first.channel.request("beginSave", { token: "grant:g1" })).toBe(true);
+    await first.channel.request("projectPart", { path, expectedHash, offset: 0, last: false }, { bytes: bytes("one") });
+    expect(text(files.tree.get(path))).toBe('{"v":1}');
+    first.close();
+    await waitForLockRelease(files.diskPath(lock));
+    expect(text(files.tree.get(path))).toBe('{"v":1}');
+    expect(await channel.request("beginSave", { token: "grant:g1" })).toBe(true);
+    await channel.request("projectPart", { path, expectedHash, offset: 0, last: false }, { bytes: bytes("one") });
+    await channel.request("projectPart", { path, expectedHash, offset: 3, last: true }, { bytes: bytes("two") });
+    await channel.request("endSave", { token: "grant:g1" });
+    expect(text(files.tree.get(path))).toBe("onetwo");
+  });
+
+  test("a separate manual change and the interrupted save are both visible", async () => {
+    const sha = (t: string) => new Bun.CryptoHasher("sha256").update(t).digest("hex");
+    const notes: string[] = [];
+    desktop = new MossDesktop({ files, channel, onNote: (s) => notes.push(s) });
+    files.tree.set(marker, bytes(JSON.stringify({version: 1, files: [
+      { path: "mochi-project.json", oldHash: sha('{"v":1}'), newHash: sha("new"), text: "new" },
+    ], unchanged: { "meshes/a.json": sha("earlier"), [assetName("a")]: sha("png-a") } })));
+    const got = new Map((await desktop.openProject())!.files);
+    expect(text(got.get("mochi-project.json"))).toBe("new");
+    expect(text(got.get("meshes/a.json"))).toBe(oldMesh);
+    expect(notes.at(-1)).toContain("meshes/a.json");
+  });
+
+  test("a hand edit after publication survives a planned removal", async () => {
+    await desktop.openProject();
+    const mesh = "grant:g1/meshes/a.json", { request } = channel;
+    channel.request = (async (...a: Parameters<typeof request>) => {
+      const result = await request.apply(channel, a);
+      if (a[0] === "writeFile" && (a[1] as { path: string }).path === marker) files.tree.set(mesh, bytes("by hand"));
+      return result;
+    }) as typeof request;
+    await expect(save()).rejects.toThrow("changed since it was opened here");
+    expect(text(files.tree.get(mesh))).toBe("by hand");
+    expect(files.tree.has(marker)).toBe(true);
+    expect(existsSync(files.diskPath(lock))).toBe(false);
+  });
+
+  test("a failed final removal reports a committed save and releases the lock for a retry", async () => {
+    await desktop.openProject();
+    const { request } = channel;
+    channel.request = (async (...a: Parameters<typeof request>) => {
+      if (a[0] === "removeProjectFile" && (a[1] as { path: string }).path === marker) throw new Error("busy disk");
+      return request.apply(channel, a);
+    }) as typeof request;
+    await expect(save()).rejects.toThrow("couldn’t be finished");
+    expect(files.tree.has(marker)).toBe(true);
+    expect(existsSync(files.diskPath(lock))).toBe(false);
+    channel.request = request;
+    await save();
+    expect(files.tree.has(marker)).toBe(false);
+  });
+});
+
+async function waitForLockRelease(path: string): Promise<void> {
+  const end = Date.now() + 2000;
+  while (existsSync(path) && Date.now() < end) await Bun.sleep(5);
+  expect(existsSync(path)).toBe(false);
+}

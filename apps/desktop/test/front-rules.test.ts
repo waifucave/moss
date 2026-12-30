@@ -32,6 +32,12 @@ describe("the pill steps aside while MOSS's own window is in front", () => {
     expect(surfaceShown(PILL, false, { ...FRONT, focused: false })).toBe(false);
     expect(surfaceShown(STAYS, false, FRONT)).toBe(false);
   });
+  test("one that waits (no MOSS app runs, or another app fills its display) isn't shown, summoned or not", () => {
+    const away = { ...FRONT, focused: false };
+    expect(surfaceShown({ ...ISLAND, waits: true }, true, away)).toBe(false);
+    expect(surfaceShown({ ...ISLAND, waits: true }, true, away, "summoned")).toBe(false);
+    expect(surfaceShown({ ...ISLAND, waits: false }, true, away)).toBe(true);
+  });
   test("a surface that doesn't say steps-aside is not touched", () => {
     expect(surfaceShown({ stepsAside: false }, true, FRONT)).toBe(true);
   });

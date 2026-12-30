@@ -282,7 +282,7 @@ describe("plugin-ui's \"Fitting the space you get\" matches the runtime", () => 
     expect(read("packages/plugin-sdk/src/ui/bridge.ts")).toContain("window: { narrow: boolean };");
     const figure = read("plugins/moss/plugins/character/client/figure.tsx");
     for (const v of AVATAR_FRAMING) expect({ v, read: figure.includes(`"${v}"`) }).toEqual({ v, read: true });
-    expect(figure).toContain("export interface FigureFraming { mode?: \"full\" | \"bust\" | \"waist\"; crop?: number; headroom?: number }");
+    expect(figure).toContain("export interface FigureFraming { mode?: \"full\" | \"bust\" | \"face\" | \"waist\"; crop?: number; headroom?: number }");
     expect(figure).toContain("return { mount, src: c.src, file: c.src, format: c.format, name: c.name,");
     const flat = text("plugin-ui").replace(/\s+/g, " ");
     expect(flat).toContain("`useMountContext().window.narrow` says so, and changes live");

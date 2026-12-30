@@ -48,6 +48,16 @@ class UsageLinesTest {
         assertEquals(UsageLine("3 others", "6 in · 0 out · $6.00", 11), lines.last())
     }
 
+    @Test fun missingModelTotalsNeverMakeTheCostLookComplete() {
+        val sources = listOf(of("source", 100, 40, 3.0))
+        for (measure in UsageMeasure.entries) {
+            assertEquals("Cost is incomplete. Usage by model couldn’t be loaded.", sources.headline(measure, null).third)
+            assertEquals(null, sources.headline(measure, sources).third)
+        }
+        assertEquals("$3.00", sources.headline(UsageMeasure.Cost, null).first)
+        assertEquals("Not priced", listOf(of("source", 100, 40, 0.0)).headline(UsageMeasure.Cost, null).first)
+    }
+
     @Test fun allTogetherSaysWhatIsNotPriced() {
         val (some, partly) = listOf(of("a", 10, 1, 1234.4), of("b", 5, 0, null)).sum()
         assertEquals("$1,234" to true, some.costWords to partly)
@@ -65,6 +75,18 @@ class UsageLinesTest {
         assertEquals(listOf(75, 25), free.lines(UsageSplit.Model, free.drawn(UsageMeasure.Cost)).map { it.share })
         assertEquals(Triple("$4.00", "400 in · 0 out", null), paid.headline(UsageMeasure.Cost))
         assertEquals(Triple("400 tokens", "400 in · 0 out · $4.00", null), paid.headline(UsageMeasure.Tokens))
+    }
+
+    /** One source's own sum holds only what has a price: the models say that some of it has none. */
+    @Test fun theSumSaysWhatIsNotPricedHoweverItIsGrouped() {
+        val sources = listOf(of("moss", 1000, 100, 3.0)); val models = listOf(of("a", 600, 60, 3.0), of("b", 400, 40, null))
+        assertEquals(null, sources.headline(UsageMeasure.Cost).third)
+        assertEquals(Triple("$3.00", "1k in · 100 out", "Some of it is not priced: the cost is at least this"), sources.headline(UsageMeasure.Cost, models))
+        assertEquals("Some of it is not priced: the cost is at least this", sources.headline(UsageMeasure.Tokens, models).third)
+        // A day of free use and use without a price is not told as free.
+        val day = listOf(of("2026-11-05", 1000, 100, null)); val mixed = listOf(of("a", 600, 60, 0.0), of("b", 400, 40, null))
+        assertEquals("Not priced", day.headline(UsageMeasure.Cost, mixed).first)
+        assertEquals(UsageMeasure.Cost, day.drawn(UsageMeasure.Cost, mixed))
     }
 
     @Test fun everyDayHasItsPlaceAlsoOneWithoutUse() {
