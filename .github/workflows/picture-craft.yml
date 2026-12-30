@@ -189,6 +189,10 @@ jobs:
         if: runner.os == 'Linux'
         run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 xvfb xauth x11-utils bubblewrap socat
 
+      - name: Japanese glyphs for the install card pages
+        if: runner.os == 'Linux' && inputs.editors == 'bot-app'
+        run: bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends fonts-noto-cjk
+
       - name: Native X11 window capture
         if: runner.os == 'Linux' && inputs.editors == 'bot-window'
         run: bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends imagemagick

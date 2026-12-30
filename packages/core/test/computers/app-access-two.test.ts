@@ -6,6 +6,7 @@ import { LINK_FEATURE_APP_ACCESS, type Caller, type Card, type Level } from "@wa
 import { AccessLink, callRunsOn, peerSession } from "../../src/approvals/app-access-link";
 import { AccessQuestion, AppAccess, type AccessRow } from "../../src/approvals/app-access";
 import { MossApprovalBroker } from "../../src/approvals/broker";
+import { withCardWaits } from "../../src/approvals/card-waits";
 import { FileMcpTicks, mcpTicksPath } from "../../src/computers/mcp-ticks";
 import { parseMcpToolName, type McpResult, type McpServerPlacement } from "../../src/computers/mcp";
 import { FakeClock } from "../../src/contracts/fakes/clock";
@@ -74,6 +75,8 @@ async function world(o: { features?: Partial<Record<Name, readonly string[]>>; a
     const link = new AccessLink({
       transport: c.net.endpoint(pc.device), mayCall: () => true, features: (d) => o.features?.[nameOf(d)!] ?? [LINK_FEATURE_APP_ACCESS], access,
       conversation: (s) => (n === "Studio" && s === "s_alpha" ? { bot: "alpha", waits: false } : undefined), nameOf, broker: () => broker, tell: () => {},
+      // As the engine joins them.
+      holds: (device, session) => pc.node.mcp!.cardFor(device, session),
     });
     closing.push(() => link.close());
     by[n] = { access, link, broker, pc };
@@ -104,6 +107,18 @@ describe("a bot on Studio uses an app on Laptop", () => {
     expect(w.acted.length).toBeGreaterThan(0);
     expect(w.cards.Studio).toHaveLength(1);
     expect(w.callCards).toEqual([]);
+  }, 30_000);
+
+  test("a script's call that runs there is held while its question shows here, and is held no longer once it is over", async () => {
+    const w = await world();
+    const heard: [string, boolean][] = [];
+    const { mcpServers } = withCardWaits({ mcpServers: { sky: { type: "sdk", name: "sky", instance: { callTool: () => w.js() } } } } as never, () => "exec_1__n1", (id, open) => { heard.push([id, open]); }) as unknown as { mcpServers: { sky: { instance: { callTool(): Promise<string> } } } };
+    // (A bot's call is told at once that the person hasn't answered yet: the card stays, the call is over.)
+    expect(await mcpServers.sky.instance.callTool()).toBe("Laptop cancel");
+    expect(heard).toEqual([["exec_1__n1", true], ["exec_1__n1", false]]);
+    expect(w.cards.Studio).toHaveLength(1);
+    await w.press(w.cards.Studio[0]!, "always");
+    expect(heard).toHaveLength(2);
   }, 30_000);
 
   test("read-only on either side leaves looking: an act is refused with no card", async () => {

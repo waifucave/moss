@@ -179,7 +179,7 @@ describe("the composer entry", () => {
   });
 
   test("a refused send keeps the draft and says why, in a few words, by the composer", async () => {
-    for (const [refuse, said] of [["the user's words go only right after their own key press or click", "press Send, or Enter, again"], ["MOSS isn't running", "MOSS isn't running"], ["bad request", "wasn't sent"]] as const) {
+    for (const [refuse, said] of [["the user's words go only right after their own key press or click", "press Send, or Enter, again"], ["MOSS isn't running", "MOSS isn't running"], ["bad request", "wasn't sent"], ["the engine said: This session is archived. Restore it first.", "Put back"]] as const) {
       cleanup();
       await mount(session({}), { refuse });
       const box = screen.getByRole("textbox", { name: "Message to Alpha" }) as HTMLTextAreaElement;

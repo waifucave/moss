@@ -341,6 +341,7 @@ struct LibraryView: View {
                 let shape = RoundedRectangle(cornerRadius: strip ? 16 : 20, style: .continuous)
                 Color.clear.aspectRatio(1, contentMode: .fit)
                     .overlay { Preview(item: item, client: client, model: model, sign: strip ? 28 : 34, plays: true) }
+                    .overlay(alignment: .topTrailing) { if !away, coming == nil, !model.kept.here.contains(LibraryModel.key(item)) { DownloadSign() } }
                     .overlay { if let coming { FetchRing(coming: coming).foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.35)).environment(\.colorScheme, .dark) } }
                     .clipShape(shape).cardRim(strip ? 16 : 20).zoomSource(item.id, radius: strip ? 16 : 20).padding(.bottom, 5)
                 Text(verbatim: FileSign.short(item.name)).font(.footnote).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: nil)
@@ -369,6 +370,7 @@ struct LibraryView: View {
                         }
                         Spacer(minLength: 0)
                         if let coming { FetchRing(coming: coming) }
+                        else if !away, !model.kept.here.contains(LibraryModel.key(item)) { MossGlyph(.downCircle, size: 23).foregroundStyle(Theme.subtle) }
                     }
                     .opacity(away ? 0.5 : 1)
                     .padding(.horizontal, strip ? 10 : 12).padding(.vertical, 9).frame(minHeight: 60)

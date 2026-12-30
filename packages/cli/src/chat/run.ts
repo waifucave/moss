@@ -5,6 +5,7 @@ import { arrangeBots, type OrderOfBots } from "@waifucave/moss-protocol/bot-orde
 import type { DeviceConn } from "../device-cli";
 import { cardShown, opened, PLACES_END, type Event } from "./model";
 import type { Bot, Door } from "./app";
+import { t } from "../words";
 
 const PAGE = 200;
 
@@ -52,7 +53,7 @@ export async function chatDoor(conn: DeviceConn, onClosed: (fn: () => void) => v
     // An older engine reads a terminal no card: the count alone says that one waits.
     async cards(bot) {
       const r = await conn.request<{ cards: Event[] }>("card.list", {});
-      return r.cards.filter((c) => c.session === bot.session).flatMap((c) => cardShown(c) ?? []);
+      return r.cards.filter((c) => c.session === bot.session).flatMap((c) => cardShown(c, c.bot === bot.id ? bot.name : undefined) ?? []);
     },
     onCards(changed) { cardsChanged = changed; },
     onLost(lost) { onClosed(lost); },
@@ -65,7 +66,7 @@ export async function runChat(o: { connect(closed: () => void): Promise<DeviceCo
   const conn = await o.connect(() => { if (!over) lost?.(); });
   try {
     const door = await chatDoor(conn, (fn) => { lost = fn; });
-    if (door.bots.length === 0) { o.out("You have no bot yet. Open MOSS and set one up, then run moss again."); return 1; }
+    if (door.bots.length === 0) { o.out(t("cli.chat.noBot")); return 1; }
     const [{ render }, { createElement }, { ChatApp }] = await Promise.all([import("ink"), import("react"), import("./app")]);
     let code = 0;
     const ui = render(createElement(ChatApp, { door, style: hasStyle(o.env), leave: (n: number) => { code = n; ui.unmount(); } }), { exitOnCtrlC: false });

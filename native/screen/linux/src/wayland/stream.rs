@@ -10,7 +10,7 @@ use crate::convert::bgra_to_i420;
 use crate::encoder::{self, H264Encoder};
 use crate::out;
 use moss_screen_core::control::StartOp;
-use moss_screen_core::events::{Cursor, ErrorMessage, Event, RestoreToken, StopReason, Started, Stopped, Waiting};
+use moss_screen_core::events::{Cursor, ErrorMessage, Event, Notice, RestoreToken, StopReason, Started, Stopped, Waiting};
 use moss_screen_core::pacer::{Pacer, PacerAction, StreamCounters};
 use moss_screen_core::pictures::{self, Image, PixelFormat};
 use moss_screen_core::refiner::Refiner;
@@ -250,6 +250,9 @@ fn watch(op: &StartOp, opened: super::portal::Opened, portal: &mut Portal, annou
     }));
     if let Some(line) = note {
         out::event(&ErrorMessage::event(line));
+    }
+    if link.lock().unwrap_or_else(|e| e.into_inner()).remote.is_none() {
+        out::event(&Notice::event(lines::NO_CONTROL));
     }
     if !opened.cursor_metadata {
         out::event(&ErrorMessage::event(lines::CURSOR_EMBEDDED));

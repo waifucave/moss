@@ -13,7 +13,7 @@ import { STREAM_EVENT_NOTIFICATION, ScreenDisplay, ScreenOs } from "@waifucave/m
 type RemoteDisplay = ScreenDisplay & { os?: ScreenOs };
 type RemoteDisplays = { ok: true; displays: RemoteDisplay[]; reason?: string; away?: string[] };
 type RemoteEnvironment = { name: string; state: string; hasDisplay: boolean; link?: string };
-type RemoteWatch = { ok: true; session: string; window: number; relayed: boolean; stills: boolean; only?: RemoteDisplay; away?: string[] } | { ok: false; why: string };
+type RemoteWatch = { ok: true; session: string; stream?: string; window: number; relayed: boolean; stills: boolean; only?: RemoteDisplay; away?: string[] } | { ok: false; why: string };
 
 /** A window's frame is an ack or an input: a few bytes to a few hundred. */
 export const UPLINK_MAX = 64 * 1024;
@@ -73,10 +73,10 @@ export class RemoteScreens {
     }]);
   }
 
-  async watch(computer: string, display?: number): Promise<RemoteWatch | RemoteDisplays> {
-    let answer: { session?: unknown; window?: unknown; relayed?: unknown; mode?: unknown; only?: unknown; displays?: unknown; reason?: unknown; os?: unknown; away?: unknown };
+  async watch(computer: string, display?: number, main?: true): Promise<RemoteWatch | RemoteDisplays> {
+    let answer: { session?: unknown; stream?: unknown; window?: unknown; relayed?: unknown; mode?: unknown; only?: unknown; displays?: unknown; reason?: unknown; os?: unknown; away?: unknown };
     try {
-      answer = await this.#deps.request("screen.remote.watch", { computer, ...(display !== undefined ? { display } : {}), window: WINDOW }, 40_000);
+      answer = await this.#deps.request("screen.remote.watch", { computer, ...(display !== undefined ? { display } : main === true ? { main } : {}), window: WINDOW }, 40_000);
     } catch (e) {
       return { ok: false, why: why(e, `${computer}'s screen couldn't be watched.`) };
     }
@@ -107,7 +107,7 @@ export class RemoteScreens {
       return { ok: false, why: why(e, `${computer}'s screen couldn't be opened.`) };
     }
     const w = Number(answer.window);
-    return { ok: true, session, window: w >= 1 && w <= 8 ? w : 2, relayed: answer.relayed === true, stills: answer.mode === "stills", ...(only !== undefined ? { only } : {}), ...awayOf(answer.away) };
+    return { ok: true, session, ...(typeof answer.stream === "string" ? { stream: answer.stream } : {}), window: w >= 1 && w <= 8 ? w : 2, relayed: answer.relayed === true, stills: answer.mode === "stills", ...(only !== undefined ? { only } : {}), ...awayOf(answer.away) };
   }
 
   async write(session: string, bytes: Uint8Array): Promise<void> {

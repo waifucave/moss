@@ -9,11 +9,11 @@ import { WaveButton, type TalkTold } from "../client/wave";
 afterEach(cleanup);
 const TALK: OpenTalk = { id: "talk_1", session: "s_1", environment: "Studio", plugin: "moss/voice", since: 0, until: 1 };
 
-function world(o: { open?: OpenTalk; now?: unknown; refuse?: string; none?: true; unset?: true } = {}) {
+function world(o: { open?: OpenTalk; now?: unknown; refuse?: string; none?: true; unset?: true; /** The host half is away. */ away?: true } = {}) {
   const w = { calls: [] as unknown[], ended: 0, told: [] as (TalkTold | undefined)[], opened: [] as unknown[], say: (_: unknown): void => {} };
   const api = Object.assign(fakeApi({ pluginId: "moss/voice", settings: {} }), {
     host: {
-      call: async (name: string, args: unknown) => { if (name === "talkNow") return o.now ?? null; if (name === "talkReady") return { ready: o.unset !== true }; w.calls.push([name, args]); return { ok: true }; },
+      call: async (name: string, args: unknown) => { if (name === "talkNow") return o.now ?? null; if (name === "talkReady") return { ready: o.unset !== true }; w.calls.push([name, args]); if (o.away === true) throw new Error("the plugin crashed"); return { ok: true }; },
       on: (_: string, fn: (d: unknown) => void) => { w.say = fn; return () => undefined; },
     },
   }) as unknown as PluginApi;
@@ -92,4 +92,20 @@ test("what its host half says goes to the box as it changes, with the presses; o
 test("no button where the box gives it no talk", () => {
   world({ none: true });
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("a press that switches the microphone off while the host half is away is done once it is back; a later press, or another talk, takes its place", async () => {
+  const ON = { talk: "talk_1", session: "s_1", phase: "listening" }, off = ["talkMicrophone", { talk: "talk_1", on: false }];
+  for (const then of ["back", "pressed again", "another"]) {
+    const o: Parameters<typeof world>[0] = { open: TALK, now: ON, away: true }, w = world(o);
+    await act(() => settle(4));
+    await act(async () => { w.told.at(-1)!.onMicrophone!(false); await settle(2); });
+    expect(w.calls).toEqual([off]);
+    delete o.away;
+    if (then === "pressed again") await act(async () => { w.told.at(-1)!.onMicrophone!(true); await settle(2); });
+    await act(async () => { w.say(then === "another" ? { ...ON, talk: "talk_2" } : ON); await settle(2); });
+    await act(async () => { w.say(then === "another" ? { ...ON, talk: "talk_2" } : { ...ON, muted: then === "back" }); await settle(2); });
+    expect([then, w.calls.length, w.calls.at(-1)]).toEqual([then, then === "another" ? 1 : 2, then === "pressed again" ? ["talkMicrophone", { talk: "talk_1", on: true }] : off]);
+    cleanup();
+  }
 });

@@ -88,7 +88,7 @@ export async function checkedLocal(deps: ReplyFileDoorDeps, sessionId: string, e
     const tree = entry.treePath;
     const computer = tree === undefined ? undefined : treeComputer(tree);
     throw new ContractError("refused", computer === undefined || computer.toLowerCase() === deps.computer.toLowerCase()
-      ? `${entry.name} isn't a file this computer can reach.`
+      ? `${entry.name} isn't a file this environment can reach.`
       : `${entry.name} is on ${computer}; open or fetch it there.`);
   }
   if (deps.refusal !== undefined) {

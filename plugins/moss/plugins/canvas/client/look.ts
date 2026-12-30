@@ -90,11 +90,10 @@ export function metaLine(parts: readonly (string | undefined)[]): string {
 
 /** How a session that ended reads: the same words the conversation's agent report and the sidebar use. Only the engine's
  *  own failure kinds name a cause; a stop is "Stopped"; anything else ended reads "Ended". */
-const END_WORDS = { stopped: END_LABEL.stopped, stalled: END_LABEL.stalled, "sign-in": END_LABEL["sign-in"], crashed: END_LABEL.crashed, failed: END_LABEL.failed } as const;
 function endLabel(view: Pick<SessionView, "status" | "failure">): string {
-  if (view.failure === "sign-in" || view.failure === "crashed" || view.failure === "stalled") return END_WORDS[view.failure];
-  if (view.failure === "error" || view.status === "failed") return END_WORDS.failed;
-  return view.status === "stopped" ? END_WORDS.stopped : S.ended;
+  if (view.failure === "sign-in" || view.failure === "crashed" || view.failure === "stalled") return END_LABEL[view.failure];
+  if (view.failure === "error" || view.status === "failed") return END_LABEL.failed;
+  return view.status === "stopped" ? END_LABEL.stopped : S.ended;
 }
 
 /** Whether a session waits for the person: a card or a question of its is open. Its turn still counts as running then, and this comes before it. */
@@ -106,7 +105,7 @@ export function statusLine(view: Pick<SessionView, "status" | "waiting" | "needs
   // The engine keeps a coding or agent session `idle` after a failed turn, the cause in `failure`: the sidebar names it
   // before anything else (`agentStatus`), so the canvas does too, unless a turn runs (the engine keeps the failure until one
   // ends well, so it is no news while the next turn runs).
-  if (!turnRunning(view.status) && (view.failure === "sign-in" || view.failure === "crashed" || view.failure === "stalled")) return END_WORDS[view.failure];
+  if (!turnRunning(view.status) && (view.failure === "sign-in" || view.failure === "crashed" || view.failure === "stalled")) return END_LABEL[view.failure];
   const motion = motionOf(view);
   if (motion === "ended") return endLabel(view);
   if (motion === "running") {

@@ -1,5 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, expect, test } from "bun:test";
+import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { MossEngine } from "../src/main/engine";
 import { SealedFrames } from "../src/main/sealed";
 
@@ -15,6 +16,7 @@ const { BATTERY_TEXT, METERED_TEXT } = await import("../../../packages/core/src/
 const { turnFailureText } = await import("@waifucave/moss-plugin-sdk/ui");
 const { L } = await import("../../../plugins/moss/plugins/panel/client/library/strings");
 const { scheduleWords, specOf, whenOf } = await import("../src/window/panel/when");
+const kit = await import("../../../packages/plugin-sdk/src/ui/locales/en.json");
 afterAll(async () => { showLanguage("en-US"); await GlobalRegistrator.unregister(); });
 
 test("a failure follows the chosen language, retaining the provider and unknown codes verbatim", () => {
@@ -28,6 +30,8 @@ test("a failure follows the chosen language, retaining the provider and unknown 
     expect(turnFailureText("network", "Studio didn't answer. Check that it is running, then try again.")).toContain("起動しているか");
     expect(turnFailureText("history_still_invalid", "This chat is still too long. Send just the details you need in a new chat.")).toStartWith("このチャットはまだ長すぎます。");
     expect(turnFailureText("retry_still_failed", "The agent stopped again. Reopen this chat and check what finished before continuing.")).toStartWith("エージェントが再び停止しました。");
+    expect(turnFailureText("no_default_model", kit.strings["moss.kit.failure.no_default_model"])).toStartWith("返信に使うモデルがまだありません。");
+    expect(turnFailureText("no_default_model", kit.strings["moss.kit.failure.no_recommended_default"])).toStartWith("既定のモデルは自動では選ばれていません。");
     expect(turnFailureText("refusal", "This happened again. The model declined to answer this. Ask in another way, or choose another model.")).toStartWith("同じ問題が再び発生しました。モデルが");
     for (const code of [undefined, "unknown_future_code", "constructor", "__proto__"]) expect(turnFailureText(code, busy)).toBe(busy);
   } finally { showLanguage("en-US"); }
@@ -127,4 +131,38 @@ test("MOSS chooses a language through the environment's settings and redraws its
     showLanguage("en-US");
     expect(S.title).toBe("Settings");
   } finally { await act(async () => { view.unmount(); }); container.remove(); }
+});
+
+test("the bell says a waiting card's question in the window's language", async () => {
+  const { Bell } = await import("../src/window/Bell");
+  const cards = [{ id: "card_1", kind: "change", title: "Change a setting?", place: "strip" }, { id: "card_2", kind: "change", title: "Use Notes?", place: "strip" }] as never;
+  try {
+    showLanguage("ja");
+    const view = render(<Bell cards={cards} bots={[]} />);
+    await act(async () => { fireEvent.click(view.container.querySelector("button")!); });
+    const said = [...view.container.querySelectorAll(".notification__title")].map((e) => e.textContent);
+    // A question with a name inside it stays as the engine said it.
+    expect(said).toEqual(["設定を変更しますか？", "Use Notes?"]);
+    view.unmount();
+  } finally { showLanguage("en-US"); }
+});
+
+test("what MOSS's main process says to its window is Japanese there: a press that didn't count, a pairing, voice, a paste; the engine's own words stay", async () => {
+  const { refusalWords, writeRefusalWords } = await import("../src/main/press");
+  const { KEY_LOST_WORDS, KEY_WAITING_PRESS_WORDS, OWN_KEY_CARD_WORDS } = await import("../src/main/answer-key");
+  const { HOST_DOWN_NOTICE } = await import("../src/main/engine");
+  const { talkCommandOf } = await import("../src/main/voice");
+  const { saidWords } = await import("@waifucave/moss-plugin-sdk/ui/bridge");
+  const ja = (await import("../src/window/locales/ja.json")).default;
+  const why = (t: { why: string } | object): string => ("why" in t ? t.why : "");
+  try {
+    setWindowStrings({ lang: "ja", strings: ja.strings });
+    expect(refusalWords({ reason: "the press didn't come to this button" })).toBe("このボタンが押されたことを確認できませんでした");
+    expect(writeRefusalWords({ check: "no press seen" })).toBe("自分でキーを押すかクリックした直後にだけ送信できます。");
+    expect(saidWords("The pairing didn't finish: the words differ")).toBe("ペアリングできませんでした：the words differ");
+    expect(saidWords("Paired with Fern's phone")).toBe("Fern's phoneとペアリングしました");
+    const said = [KEY_LOST_WORDS, KEY_WAITING_PRESS_WORDS, OWN_KEY_CARD_WORDS, HOST_DOWN_NOTICE, why(talkCommandOf(undefined, undefined)), why(talkCommandOf([], []))];
+    expect(said.filter((t) => !/[ぁ-んァ-ヶ一-龠]/.test(saidWords(t)))).toEqual([]);
+    expect(saidWords("A sentence of the engine's.")).toBe("A sentence of the engine's.");
+  } finally { setWindowStrings({ lang: "en", strings: {} }); }
 });

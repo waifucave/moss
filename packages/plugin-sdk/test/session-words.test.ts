@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { END_LABEL, endOfFailure, endOfSession, failureEndWhenIdle, turnRunning } from "../src/session-words";
+import { END_LABEL, endOfFailure, endOfSession, failureEndWhenIdle, modelEnds, privateLine, projectLeadHint, turnRunning } from "../src/session-words";
+import { setWindowStrings } from "../src/ui/bridge";
 import type { SessionView } from "../src/views";
 
 const STATUSES: SessionView["status"][] = ["starting", "ready", "prompting", "cancelling", "idle", "stopped", "failed"];
@@ -50,7 +51,7 @@ describe("the words for how a session ended", () => {
     expect([END_LABEL.finished, END_LABEL.crashed, END_LABEL["sign-in"], END_LABEL.failed]).toEqual(["Finished", "Crashed", "Needs sign-in", "Failed"]);
   });
 
-  test("the end words are written in one source file, this one", () => {
+  test("the end words are written once, in the kit's word tables, and in no source file", () => {
     const here = join(import.meta.dir, "../../..");
     const roots = ["packages/plugin-sdk/src", ...["panel", "shell", "sidebar", "canvas", "conversation"].map((p) => `plugins/moss/plugins/${p}/client`)];
     const files: string[] = [];
@@ -64,6 +65,17 @@ describe("the words for how a session ended", () => {
     for (const r of roots) walk(join(here, r));
     // Compared with "/" between folders on every system (Windows' relative() gives "\").
     const holding = files.filter((f) => /["'`](Needs sign-in|Crashed)["'`]/.test(readFileSync(f, "utf8"))).map((f) => relative(here, f).split(sep).join("/"));
-    expect(holding).toEqual(["packages/plugin-sdk/src/session-words.ts"]);
+    expect(holding).toEqual([]);
+    const kit = readFileSync(join(here, "packages/plugin-sdk/src/ui/locales/en.json"), "utf8");
+    for (const word of ["Needs sign-in", "Crashed"]) expect(kit.split(`"${word}"`)).toHaveLength(2);
   });
+});
+
+test("how a session ended, and a private chat's line follow the window's language at the time they are drawn", () => {
+  try {
+    setWindowStrings({ lang: "ja", strings: {} });
+    expect([END_LABEL.finished, END_LABEL["sign-in"], END_LABEL.failed]).toEqual(["完了", "ログインが必要", "失敗"]);
+    expect([privateLine(), projectLeadHint("moss-code"), modelEnds("2027-02-18")]).toEqual(["保存されません。閉じると消えます。", "作業を割り振って結果を確認します。プラグインは引き続き利用できます。", "2月18日に終了"]);
+  } finally { setWindowStrings({ lang: "en", strings: {} }); }
+  expect([END_LABEL.finished, privateLine()]).toEqual(["Finished", "Not saved. It's gone when you close it."]);
 });

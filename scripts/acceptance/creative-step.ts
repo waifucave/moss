@@ -19,6 +19,7 @@ import { downloadNameFolder } from "../../packages/core/src/plugin-downloads/pat
 import { thisPlatform } from "../../packages/core/src/registry/core";
 import { answerOf, callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, readPng, toCodingSession } from "./ui-steps";
+import { cameBack, copied, stopPage } from "./kept-step";
 import { renamesInLibrary, showsInLibrary } from "./library-step";
 import { pressSaveKey, savedByKey } from "./save-key";
 
@@ -57,7 +58,8 @@ export const CREATIVE_LIBRARY_RESTART_STEP = "creative: the library survives an 
 export const CREATIVE_LIBRARY_BROKEN_STEP = "creative: a kept backup that is not a zip: after an app restart the Photo library panel says plainly that the library could not be brought back, LibraryStatus says the restore failed, and the backup file's bytes are unchanged";
 export const CREATIVE_VIEW_STEP = "creative: the library shows a .pdf and an .eps a session made beside its list, each in its editor and unchanged on disk";
 export const CREATIVE_LIBRARY_NAME_STEP = "creative: a .pdf of the person's own, open beside the library's list with a change that isn't saved, gets another name in its editor: the page, the list, the disk and a later opening go by it, the change stays and is saved there; a name that is taken is said and changes nothing";
-export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_VECTOR_FIT_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_LIBRARY_NAME_STEP, CREATIVE_READ_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_LARGE_PDF_STEP, CREATIVE_LARGE_VECTOR_STEP, CREATIVE_LARGE_DESIGN_STEP, CREATIVE_PHOTO_FIRST_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_PHOTO_LAYERS_STEP, CREATIVE_PHOTO_LOWER_STEP, CREATIVE_PHOTO_OWN_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_WAITING_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
+export const CREATIVE_KEPT_STEP = "creative: MOSS ended with no question while a drawing in Vector isn't saved, and Design's page stopped with a design that isn't: each has the work back by itself when it opens again and says so, the file is as it was, and a save writes the change";
+export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_VECTOR_FIT_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_LIBRARY_NAME_STEP, CREATIVE_READ_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_LARGE_PDF_STEP, CREATIVE_LARGE_VECTOR_STEP, CREATIVE_LARGE_DESIGN_STEP, CREATIVE_PHOTO_FIRST_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_PHOTO_LAYERS_STEP, CREATIVE_PHOTO_LOWER_STEP, CREATIVE_PHOTO_OWN_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_WAITING_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_KEPT_STEP] as const;
 
 /** What a save of a REST .json opened in Design says (the plugin's `JSON_READ_ONLY`). */
 export const JSON_SENTENCE = "a .json is opened read-only; save as .figcraft";
@@ -2059,5 +2061,50 @@ export async function creativeLibraryBrokenStep(ctx: ExampleCtx): Promise<string
     const kept = bytesOf(backupFile(ctx));
     if (!same(kept, junk)) fail(`the kept file changed (${kept.length} bytes, not ${junk.length})`);
     return `creative ${osName()}: with a kept backup that was not a zip the panel said "${problem.slice(0, 110)}…", LibraryStatus said the restore failed, and the file's ${junk.length} bytes are unchanged`;
+  })();
+}
+
+/** The last row: unsaved work comes back after the app ended (Vector) and after the panel's page did (Design). */
+export async function creativeKeptStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (ctx.restartApp === undefined) { console.error(SKIPPED_NO_APP); return SKIPPED_NO_APP; }
+  return guard("kept", async () => {
+    const folder = need(), session = run.session ?? fail("no coding session"), restart = ctx.restartApp!;
+    const of = (p: PanelSel) => ({ plugin: PLUGIN_ID, root: p.root, title: p.title }), note = (p: PanelSel) => `${p.root} [data-creative-note]`;
+    const svg = join(folder, "Kept.svg");
+    writeFileSync(svg, smallSvg("Kept"));
+    const svgBefore = bytesOf(svg), shapes = (b: Uint8Array) => shapeCount(new TextDecoder().decode(b));
+    await editorUp(ctx, VECTOR);
+    await tool(ctx, "CreativeOpen", { path: await treePath(ctx, "Kept.svg"), app: "vector", discard: true });
+    await named(ctx, VECTOR, "Kept.svg");
+    await tool(ctx, "CreativeExecute", { app: "vector", command: "shape.rectangle", params: { x: 20, y: 20, width: 40, height: 30 } });
+    const vectorMs = await copied(ctx, of(VECTOR));
+    await restart();
+    await toCodingSession(ctx.cdp, session, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
+    await editorUp(ctx, VECTOR);
+    const vector = await cameBack(ctx, of(VECTOR), note(VECTOR), "vector");
+    await named(ctx, VECTOR, "Kept.svg");
+    if (!same(svgBefore, bytesOf(svg))) fail("the .svg on disk changed though nothing was saved");
+    await tool(ctx, "CreativeSave", { app: "vector", path: await treePath(ctx, "Kept-out.svg") });
+    const [was, now] = [shapes(svgBefore), shapes(bytesOf(join(folder, "Kept-out.svg")))];
+    out(`kept vector copied_after_ms=${vectorMs} shapes=${was}->${now} said=${vector}`);
+    if (now <= was) fail(`the saved drawing holds ${now} shapes, and the opened one held ${was}`);
+
+    const design = join(folder, DESIGN_FIGCRAFT), designBefore = bytesOf(design);
+    await editorUp(ctx, DESIGN);
+    await tool(ctx, "CreativeOpen", { path: await treePath(ctx, DESIGN_FIGCRAFT), app: "design", discard: true });
+    await named(ctx, DESIGN, DESIGN_FIGCRAFT);
+    await addBox(ctx, "Kept box");
+    const designMs = await copied(ctx, of(DESIGN));
+    await stopPage(ctx, of(DESIGN));
+    const said = await cameBack(ctx, of(DESIGN), note(DESIGN), "design");
+    await named(ctx, DESIGN, DESIGN_FIGCRAFT);
+    if (!same(designBefore, bytesOf(design))) fail("the .figcraft on disk changed though nothing was saved");
+    const outline = await tool(ctx, "CreativeInspect", { app: "design", params: { outline: true, allPages: true } });
+    if (!/"name":\s*"Kept box"/.test(outline.text)) fail(`after "${said}" the design doesn't hold the shape: ${outline.text.slice(0, 300)}`);
+    await tool(ctx, "CreativeSave", { app: "design" });
+    if (same(designBefore, bytesOf(design))) fail("the save of the design that came back wrote nothing");
+    out(`kept design copied_after_ms=${designMs} said=${said}`);
+    return `creative ${osName()}: Vector after MOSS ended with no question: "${vector}", ${was} shapes on disk as before and ${now} in the saved copy; Design after its page stopped: "${said}", the shape was there and CreativeSave wrote it into ${DESIGN_FIGCRAFT}`;
   })();
 }

@@ -14,6 +14,7 @@ export function remoteScreenPort(bridge: object): RemoteScreenPort | undefined {
 export interface RemoteView {
   viewer: ScreenViewer;
   session: string;
+  stream?: string;
   /** Ends the view: the viewer releases what it holds and the session is stopped on the engine. */
   close(): Promise<void>;
 }
@@ -30,7 +31,9 @@ const EARLY_BYTES = 4 * 1024 * 1024;
  *  downlink as soon as the engine writes, which can be before `watch` answers, and a viewer that missed the config would parse from the middle. */
 export async function startRemoteView(port: RemoteScreenPort, computer: string, asked: RemoteDisplay, hooks: RemoteViewHooks): Promise<RemoteStarted>;
 export async function startRemoteView(port: RemoteScreenPort, computer: string, asked: RemoteDisplay | undefined, hooks: RemoteViewHooks): Promise<RemoteStarted | RemoteDisplays>;
-export async function startRemoteView(port: RemoteScreenPort, computer: string, asked: RemoteDisplay | undefined, hooks: RemoteViewHooks): Promise<RemoteStarted | RemoteDisplays> {
+/** `main`: of several displays the main one. */
+export async function startRemoteView(port: RemoteScreenPort, computer: string, asked: RemoteDisplay | undefined, hooks: RemoteViewHooks, main: true | undefined): Promise<RemoteStarted | RemoteDisplays>;
+export async function startRemoteView(port: RemoteScreenPort, computer: string, asked: RemoteDisplay | undefined, hooks: RemoteViewHooks, main?: true): Promise<RemoteStarted | RemoteDisplays> {
   let viewer: ScreenViewer | undefined;
   let session: string | undefined;
   const early = new Map<string, Uint8Array[]>();
@@ -51,7 +54,7 @@ export async function startRemoteView(port: RemoteScreenPort, computer: string, 
     if (viewer !== undefined && s === session) viewer.lost(new Error(why));
     else if (viewer === undefined) earlyEnd.set(s, why);
   });
-  const w = await port.watch(computer, asked?.id);
+  const w = await port.watch(computer, asked?.id, main);
   const off = (): void => { offData(); offEnd(); };
   if (!w.ok || "displays" in w) { off(); return w; }
   const display = asked ?? w.only;
@@ -84,7 +87,7 @@ export async function startRemoteView(port: RemoteScreenPort, computer: string, 
   return {
     ok: true, display, ...(w.away !== undefined ? { away: w.away } : {}),
     view: {
-      viewer: made, session: id,
+      viewer: made, session: id, ...(w.stream !== undefined ? { stream: w.stream } : {}),
       close: async () => {
         offData();
         offEnd();

@@ -19,7 +19,7 @@
 //   none: such a call stays refused.
 // * Not here: the fence (the daemon's one MossFence, passed in the node options, which the spawner is built on) and
 //   MCP (lane A's host).
-import type { Level } from "@waifucave/moss-protocol";
+import type { Level, TreePatchChange } from "@waifucave/moss-protocol";
 import type { Caller, Os, TurnOrigin } from "@waifucave/moss-protocol";
 import type { ReviewInput, ReviewVerdict } from "../agent/reviewer";
 import type { MossApprovalRequest } from "../approvals/broker";
@@ -113,12 +113,20 @@ function inputFor(call: Parameters<PeerReviewer>[0], rules: readonly string[]): 
     if (tool === "Bash" && typeof input.command === "string") return { class: "bash", command: input.command, justification: why };
     return { class: "external", precis: cut(`${tool} ${JSON.stringify(input)} (${why})`) };
   }
+  if (call.method === "tree.patch") return { class: "fs", precis: plainOf(patchPrecis(p.changes, why)), ...(call.open === undefined ? {} : { open: true }) };
   const paths = ["path", "cwd", "file", "from", "to", "target", "source", "destination"]
     .flatMap((k) => (str(p[k]) !== undefined ? [`${k}: ${str(p[k])}`] : typeof p[k] === "object" && p[k] && str((p[k] as { path?: unknown }).path) ? [`${k}: ${(p[k] as { path: string }).path}`] : []));
-  const data = p.data as { text?: unknown; base64?: unknown } | undefined;
-  const size = typeof data?.text === "string" ? `, ${data.text.length} characters` : typeof data?.base64 === "string" ? `, ${Math.floor((data.base64.length * 3) / 4)} bytes` : "";
+  const data = p.data as { text?: unknown; data?: unknown } | undefined;
+  const size = typeof data?.text === "string" ? `, ${data.text.length} characters` : typeof data?.data === "string" ? `, ${Buffer.byteLength(data.data, "base64")} bytes` : "";
   return { class: "fs", precis: cut(`${call.method} ${paths.join(", ")}${size} (${why})`), ...(call.open === undefined ? {} : { open: true }) };
 }
+
+/** A patch for the reviewer: every file and what happens to it, with its new size; never its text. */
+function patchPrecis(changes: unknown, why = ""): string {
+  return `tree.patch, all or none: ${(changes as readonly TreePatchChange[]).map((c) => `${c.now === null ? "remove" : c.from !== undefined ? `move ${c.from.path} to` : c.was === null ? "add" : "change"} ${c.path}${c.now === null ? "" : ` (${c.now.length} characters)`}`).join("; ")} (${why})`;
+}
+/** The most of a patch's files the reviewer is shown (characters); it never judges a list it was shown a part of. */
+const PATCH_PRECIS_MAX = 6_000;
 
 /** The node's reviewer for another computer's calls at "ask for risky actions": `safe` only on the reviewer's own
  *  safe verdict; `risky` on unsafe; `unavailable` (the user's answer, then) with no reviewer, no runnable model, or any
@@ -126,6 +134,8 @@ function inputFor(call: Parameters<PeerReviewer>[0], rules: readonly string[]): 
 export function peerReviewer(reviewer: SafetyReviewer | undefined, log?: (line: string) => void, rules: () => readonly string[] = () => []): PeerReviewer {
   return async (call) => {
     if (!reviewer) return "unavailable";
+    // More than it can be shown: the person is asked, on the card that names every file.
+    if (call.method === "tree.patch" && patchPrecis((call.params as { changes: unknown }).changes).length > PATCH_PRECIS_MAX) return "unavailable";
     try {
       let kept: readonly string[] = [];
       try { kept = rules(); } catch { /* the review goes on without them */ }

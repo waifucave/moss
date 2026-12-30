@@ -1,3 +1,4 @@
+import { t } from "./words";
 // Plan-immunity Task 2 (mode×surface matrix, ledger .superpowers/sdd/2026-07-28-plan-immunity/
 // progress.md, USER DIRECTIVE 2026-07-28): code = TUI + macOS app + iOS app; chat = apps
 // only; dispatch = apps + orb. Cowork was planned as app-only but is not available today.
@@ -42,8 +43,8 @@ export function filterCodeSessions<T extends { mode?: string }>(rows: T[]): T[] 
 export function sessionModeMarker(mode?: string): string {
   if (isCodeMode(mode)) return "";
   const m = mode as string;
-  if (m === "dispatch") return " [dispatch — orb/app only]";
-  return ` [${m} — app only]`; // chat and any future/unknown mode (including synthetic cowork rows)
+  if (m === "dispatch") return ` [${t("cli.sessions.dispatchOnly")}]`;
+  return ` [${t("cli.sessions.appOnly", { mode: m })}]`; // chat and any future/unknown mode (including synthetic cowork rows)
 }
 
 /** Winter Phase 8d (Task 4.3): `moss sessions`' runtime tag — "" when absent (an engine-era row,
@@ -61,9 +62,9 @@ export function sessionRuntimeMarker(runtimeKind?: string): string {
  *  wording), with a generic apps-only fallback for any future/unknown mode. Cowork appears only
  *  as a synthetic fallback fixture today; this text is not a promise that the app supports it. */
 export function nonCodeRefusalMessage(mode: string): string {
-  if (mode === "chat") return "chat sessions live in the MOSS app";
-  if (mode === "dispatch") return "dispatch lives in the orb and the app";
-  return `${mode} sessions are app-only`; // future/unknown modes, including synthetic cowork rows
+  if (mode === "chat") return t("cli.sessions.chatInApp");
+  if (mode === "dispatch") return t("cli.sessions.dispatchInApp");
+  return t("cli.sessions.modeInApp", { mode }); // future/unknown modes, including synthetic cowork rows
 }
 
 /** Shared gate for the CLI's direct-attach surfaces (send/watch/resume's existingSessionId path):
@@ -76,7 +77,7 @@ export function checkCodeSession<T extends { sessionId: string; mode?: string }>
   sessionId: string,
 ): { ok: true; row: T } | { ok: false; message: string } {
   const row = rows.find((r) => r.sessionId === sessionId);
-  if (!row) return { ok: false, message: `no such session: ${sessionId}` };
+  if (!row) return { ok: false, message: t("cli.sessions.unknown", { id: sessionId }) };
   // Fix round 1 Minor: `row.mode!` — `!isCodeMode(row.mode)` already proves `row.mode` is neither
   // undefined nor "code" (isCodeMode's own body: `(mode ?? "code") === "code"`), so it's always a
   // defined, non-code string here. The `?? "code"` this used to fall back to was unreachable dead

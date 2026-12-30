@@ -4,7 +4,7 @@
 import { accessSync, constants, readlinkSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
-const APPLES = "/usr/bin/git", ASKED_AGAIN_MS = 60_000;
+const APPLES = "/usr/bin/git", TOOLS = "/Library/Developer/CommandLineTools", ASKED_AGAIN_MS = 60_000;
 export interface GitWorld { platform: string; /** The first git of the PATH. */ first: string | undefined; developer: string | undefined; runs(file: string): boolean; link(file: string): string | undefined }
 
 // (The PATH in force now, said by name: the engine takes the person's own over as it starts, and `Bun.which` alone looks in the one before it.)
@@ -19,8 +19,11 @@ export function findGit(w: GitWorld): string {
   // (By its whole path: a program started with no environment of its own is looked for in the PATH the engine began with, not in this one.)
   if (w.first !== undefined && w.first !== APPLES) return w.first;
   // (As Apple's own does: the variable, the person's choice, then where the tools lie by default.)
-  const folders = [w.developer, w.link("/var/db/xcode_select_link"), "/Applications/Xcode.app/Contents/Developer", "/Library/Developer/CommandLineTools"];
-  return folders.filter((d) => d !== undefined && d !== "").map((d) => join(d!, "usr", "bin", "git")).find((f) => w.runs(f)) ?? "git";
+  const folders = [w.developer, w.link("/var/db/xcode_select_link"), "/Applications/Xcode.app/Contents/Developer", TOOLS];
+  return folders.filter((d) => d !== undefined && d !== "").map((d) => join(d!, "usr", "bin", "git")).find((f) => w.runs(f))
+    // Only the stand-in is there: run, it opens Apple's installer over whatever the person is doing. The tools' own place instead: nothing is there until they
+    // are installed, which every caller takes for "no git", and the real one is found there afterwards.
+    ?? (w.first === APPLES ? join(TOOLS, "usr", "bin", "git") : "git");
 }
 
 let found: { at: number; path: string | undefined; program: string } | undefined;

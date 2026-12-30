@@ -23,10 +23,19 @@
 .ma2-none { display: grid; gap: 6px; max-width: 240px; line-height: 1.45; }
 .ma2-none strong { color: var(--text); font-weight: 600; font-size: 13px; }
 .ma2-none span { font-size: 12px; }
-.screen__from { display: flex; flex-wrap: wrap; gap: 0 2px; }
 .ma2-publisher { color: var(--text); font-weight: 600; }
 
 /* ---- The Plugins page ---- */
+.ma2-labels, .ma2-updates .cl-plugin-index__action { display: flex; flex-wrap: wrap; gap: 6px; }
+.ma2-labels { margin-block: 6px 12px; }
+.ma2-labels .chip { margin: 0; background: var(--chip-off); color: var(--muted); }
+.ma2-updates .cl-plugin-index__results { list-style: none; padding: 0; }
+.ma2-updates .cl-plugin-index__result { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; border-top: 1px solid var(--line); padding-block: 10px; }
+.ma2-updates .cl-plugin-index__text { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.ma2-updates .cl-plugin-index__meta, .ma2-updates .cl-plugin-index__note, .ma2-updates .cl-plugin-index__description { color: var(--muted); font-size: 12px; }
+.ma2-updates button { padding: 5px 11px; border: 1px solid var(--line-strong); border-radius: 9px; background: transparent; color: var(--text); font-weight: 500; }
+.ma2-updates button:hover { background: var(--hover); }
+.ma2-updates .cl-plugin-index__install { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
 .ma2-legend { display: grid; gap: 6px; padding: 12px 14px; border-radius: var(--radius); border: 1px dashed var(--line-strong); font-size: 12.5px; color: var(--muted); }
 .ma2-legend p { margin: 0; }
 .ma2-legend strong { color: var(--text); font-weight: 600; }

@@ -91,6 +91,12 @@ test("a downloaded update shows a row over the account, which a press installs; 
   now = { state: "none" };
   await changed();
   expect(row()).toBeNull();
+  // One they went back from: the same button, and why it wasn't installed.
+  now = { state: "ready", back: true };
+  await changed();
+  expect(row()?.textContent).toBe("Relaunch to updateYou went back from this version");
+  fireEvent.click(row()!);
+  expect(core.calls.filter((c) => c.method === "app.installUpdate")).toHaveLength(2);
 });
 
 test("a window that loads anew shows the update again at once, with no event", async () => {

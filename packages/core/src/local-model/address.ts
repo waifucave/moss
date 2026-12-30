@@ -66,4 +66,4 @@ export function localModelGone(): string {
 }
 
 /** Said where a turn is on the local model and this computer hasn't got it. */
-export const LOCAL_MODEL_GONE = "The local model is off, or this computer can't run it. Pick another model, or turn it on in Settings.";
+export const LOCAL_MODEL_GONE = "The local model is off, or this environment can't run it. Pick another model, or turn it on in Settings.";

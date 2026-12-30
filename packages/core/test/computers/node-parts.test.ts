@@ -1,12 +1,17 @@
 // The computer node's own parts in the daemon (lane J's `nodeParts`): the paste card through the broker, and the safety
 // reviewer for another computer's calls, which fails closed.
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { SessionView } from "@waifucave/moss-protocol";
 import { ReviewerNoRunnableModel, type ReviewInput } from "../../src/agent/reviewer";
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
 import { MossApprovalBroker } from "../../src/approvals/broker";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { LocalTerminals, PASTE_WITHDRAWN } from "../../src/tree/terminals";
 import { confirmPasteVia, nodeParts, PASTE_CARD_LINES, PASTE_CARD_TEXT, pasteCardRequest, peerReviewer, reviewInputFor, type SafetyReviewer } from "../../src/computers/node-parts";
+import { sessionPanelMethods } from "../../src/sessions/panel-reads";
+import { Cluster } from "../tree/cluster-support";
 
 const PEER = { kind: "peer", device: "d_laptop", sessionId: "s_code" } as const;
 
@@ -121,6 +126,26 @@ describe("the safety reviewer for another environment's calls", () => {
     expect(reviewInputFor({ computer: "Studio", method: "tree.move", params: { from: "home/Studio/a", to: "home/Studio/b" }, as: PEER, effect: "move" }))
       .toMatchObject({ class: "fs", precis: expect.stringContaining("from: home/Studio/a, to: home/Studio/b") });
   });
+
+  test("a file saved from the phone into another environment's folder reaches the reviewer there with its size, never its words", async () => {
+    const seen: ReviewInput[] = [], cluster = new Cluster();
+    try {
+      const studio = await cluster.add("Studio");
+      const laptop = await cluster.add("Laptop1", { held: true, reviewer: () => peerReviewer({ review: async (i) => { seen.push(i); return { verdict: "safe", reason: "a note" }; } }) });
+      await laptop.node.registry.setLevel("Laptop1", "ask-risky", { via: "terminal" });
+      await cluster.join();
+      mkdirSync(join(laptop.home, "work"));
+      const view = { id: "s_code", kind: "coding", root: "home/Laptop1/work", level: "ask-risky" } as unknown as SessionView;
+      const m = sessionPanelMethods({
+        home: studio.home, view: () => view, history: () => [], length: () => 0, localFolder: () => ({ reason: "on Laptop1" }),
+        access: { self: "Studio", refused: async () => undefined, tree: studio.node.tree },
+      });
+      const words = "確認お願いします";
+      expect(await m["session.saveFile"]!({ id: "s_code", path: "a.md", data: Buffer.from(words).toString("base64") }, { caller: { kind: "user", client: "android", device: "phone00000000000000" } } as never)).toMatchObject({ saved: true, size: 24 });
+      expect(readFileSync(join(laptop.home, "work", "a.md"), "utf8")).toBe(words);
+      expect(seen.map((i) => (i as { precis: string }).precis)).toEqual([expect.stringMatching(/^tree\.write path: home\/Laptop1\/work\/a\.md, 24 bytes \(/)]);
+    } finally { cluster.close(); }
+  }, 30_000);
 
   test("at ask for risky actions, the reviewer's input for a file's write grant (tree 1.4) names the file", async () => {
     const seen: ReviewInput[] = [];

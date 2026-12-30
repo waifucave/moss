@@ -8,7 +8,7 @@
 // tables build the same card. Each binds exactly its call (`binds`: the computer that runs it, the method, and SHA-256
 // over the call's canonical JSON; for `tree.transfer` both computers). Names and paths lose characters that hide or
 // reorder text (`plainOf`).
-// A file's text is there to be read (`writtenText`): the characters it is, and as an escape only one that can't be shown safely (it shows
+// A file's text is there to be read (`writtenText`, and a patch's lines, `changesShown`): the characters it is, and as an escape only one that can't be shown safely (it shows
 // nothing, turns the text round, or is of a script with Latin look-alikes in a word with Latin letters: a file may be a script that runs later),
 // which the card then says. One too long for a card says so first, then shows its beginning and its end.
 // What runs (a command, a tool's input, Mirror's setup) and where a link points (a path, which must not read as another one) show every character
@@ -18,11 +18,12 @@
 // review), in brackets that can't come from the text. A long path goes whole into code, and a long name shows its beginning and its end with
 // its length.
 import {
-  TREE_TRANSFER, UNSHOWN_CHAR, callBindingInput, canonicalJson, cutText,
-  type CallBinding, type CardContent, type CardOption, type Level, type SealedValue, type TreeTransferParams,
+  TREE_TRANSFER, UNSHOWN_CHAR, callBindingInput, canonicalJson, cutText, insideEmoji,
+  type CallBinding, type CardContent, type CardOption, type Level, type SealedValue, type TreePatchChange, type TreeTransferParams,
 } from "@waifucave/moss-protocol";
 import { hides, plainOf } from "../approvals/strings";
 import type { CallCardRenderer } from "../contracts/approval-broker";
+import { computeLineDiff } from "../diffs/myers";
 
 /** The longest code a card shows in one field (the sealed limit is 64,000; the rest is room for escapes). */
 export const CALL_CARD_CODE_MAX = 48_000;
@@ -81,9 +82,6 @@ const LATIN = /\p{Script=Latin}/u;
 /** Letters of scripts with look-alikes of Latin ones; of Greek only the look-alikes. */
 const LOOKS_LATIN = /[\p{Script=Cyrillic}\p{Script=Armenian}\p{Script=Cherokee}ΑΒΕΖΗΙΚΜΝΟΡΤΥΧανορυϲϳ]/u;
 
-/** An emoji of several characters as Unicode lists them: its joiners and marks are part of what shows (a flag's tag characters stay codes, as the
- *  phones draw them). */
-const EMOJI = /\p{RGI_Emoji}/gv;
 /** The signs that make the Indian scripts' letters join, where a joiner chooses how they do. */
 const JOINS_LETTERS = /[\u094D\u09CD\u0A4D\u0ACD\u0B4D\u0C4D\u0CCD\u0D4D\u0DCA]/;
 const ARABIC = /[\u0620-\u063F\u0641-\u064A\u066E-\u06D3\u06D5\u06EE\u06EF\u06FA-\u06FC\u06FF\u0750-\u077F]/;
@@ -106,8 +104,8 @@ function joinerShows(chars: readonly string[], i: number): boolean {
  *  emoji, of a Han character or of a joined word), a half of a pair, one with no meaning, a blank that isn't a space, the card's own brackets, and in a
  *  word with Latin letters one of a script that has look-alikes of them. */
 function unsafeIn(chars: readonly string[]): boolean[] {
-  const inEmoji = new Set<number>();
-  for (const m of chars.join("").matchAll(EMOJI)) for (let at = m.index; at < m.index + m[0].length; at++) inEmoji.add(at);
+  // (A flag's tag characters stay codes inside one, as the phones draw them.)
+  const inEmoji = insideEmoji(chars.join(""));
   let offset = 0;
   const out = chars.map((c, i) => {
     const at = c.codePointAt(0)!, start = offset;
@@ -129,8 +127,9 @@ function unsafeIn(chars: readonly string[]): boolean[] {
 }
 
 /** A text as its card shows it: the characters it is, those that can't be shown safely as `\u{…}`, with how many such codes it holds, and how many line
- *  ends are CRLF. A backslash is doubled only where it would read as such a code; long runs of blanks and of blank lines are marked. */
-function readable(text: string): { shown: string; codes: number; crlf: number } {
+ *  ends are CRLF. A backslash is doubled only where it would read as such a code; long runs of blanks and of blank lines are marked. `changed`: the lines of a change,
+ *  whose indentation comes after their + or -. */
+function readable(text: string, changed = false): { shown: string; codes: number; crlf: number } {
   const chars = [...text], unsafe = unsafeIn(chars);
   let out = "", codes = 0, crlf = 0;
   for (let i = 0; i < chars.length; i++) {
@@ -146,7 +145,7 @@ function readable(text: string): { shown: string; codes: number; crlf: number } 
     else out += c;
   }
   out = out.replace(new RegExp(`[ \\t\\u3000]{${WHITESPACE_RUN},}`, "g"), (run, at: number, all: string) =>
-    (at === 0 || all[at - 1] === "\n") && run.length + 3 * (run.split("\t").length - 1) + (run.split("\u3000").length - 1) <= INDENT_MAX ? run : ` ⟦${run.length} spaces⟧ `);
+    (at === 0 || all[at - 1] === "\n" || (changed && /[+-]/.test(all[at - 1]!) && all[at - 2] === "\n")) && run.length + 3 * (run.split("\t").length - 1) + (run.split("\u3000").length - 1) <= INDENT_MAX ? run : ` ⟦${run.length} spaces⟧ `);
   // (A line of braille blanks looks as blank as one of spaces: in a run of such lines the marker says so, and its codes are gone from the count.)
   out = out.replace(new RegExp(`\\n(?:(?:[ \\t\\u3000]|\\\\u\\{2800\\})*\\n){${BLANK_LINES},}`, "g"), (run) => {
     codes -= run.split("\\u{2800}").length - 1;
@@ -156,6 +155,14 @@ function readable(text: string): { shown: string; codes: number; crlf: number } 
 }
 
 const count = (n: number): string => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
+
+/** What a card says of a text it shows: how many of its characters are written as codes, and how many of its lines end the Windows way. */
+function readingRows(codes: number, crlf: number): { label: string; value: string }[] {
+  const rows: { label: string; value: string }[] = [];
+  if (codes > 0) rows.push({ label: "Written as codes", value: `${count(codes)} of the characters shown here ${codes === 1 ? "is" : "are"} written as \\u{…}. That is done for what doesn't show, unusual blanks, ⟦ and ⟧, and in a word with Latin letters for Cyrillic, Armenian and Cherokee letters and the Greek ones that look Latin` });
+  if (crlf > 0) rows.push({ label: "Line ends", value: `${count(crlf)} ${crlf === 1 ? "line ends" : "lines end"} the Windows way (CRLF)` });
+  return rows;
+}
 
 /** What a write puts there, to be read before it is allowed: the whole text, or for one longer than a card holds first how much of it isn't shown, then
  *  its beginning and its end. What the yes binds is the whole text either way (`bindingOf`). */
@@ -174,8 +181,7 @@ function writtenText(text: string, what: string): { command: SealedValue; detail
     }
   }
   const codes = parts.reduce((n, p) => n + p.codes, 0), crlf = parts.reduce((n, p) => n + p.crlf, 0);
-  if (codes > 0) rows.push({ label: "Written as codes", value: `${count(codes)} of the characters shown here ${codes === 1 ? "is" : "are"} written as \\u{…}. That is done for what doesn't show, unusual blanks, ⟦ and ⟧, and in a word with Latin letters for Cyrillic, Armenian and Cherokee letters and the Greek ones that look Latin` });
-  if (crlf > 0) rows.push({ label: "Line ends", value: `${count(crlf)} ${crlf === 1 ? "line ends" : "lines end"} the Windows way (CRLF)` });
+  rows.push(...readingRows(codes, crlf));
   return { command: { type: "code", code }, ...(rows.length === 0 ? {} : { detail: { type: "rows", rows } }) };
 }
 
@@ -183,6 +189,37 @@ function writtenText(text: string, what: string): { command: SealedValue; detail
 function textOf(bytes: Uint8Array): string | undefined {
   if (bytes.includes(0)) return undefined;
   try { return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); } catch { return undefined; }
+}
+
+/** What a patch does to one file, in its line on the card. */
+function changeSaid(c: TreePatchChange): string {
+  if (c.now === null) return `Remove ${c.path}`;
+  if (c.from !== undefined) return `Move ${c.from.path} to ${c.path}${c.was === null ? "" : ", replacing the file there"}`;
+  return `${c.was === null ? "Add" : "Change"} ${c.path}`;
+}
+
+/** The largest texts compared line by line for a card. */
+const COMPARED_MAX = 512 * 1024;
+
+/** Every file's changed lines, under its number in the list. A change too long for what room is left isn't cut: it says how long it is and that it
+ *  isn't shown, and the ones after it still are. The lines read as a written file's text does (`readable`). */
+function changesShown(changes: readonly TreePatchChange[]): { command: SealedValue; detail?: SealedValue } {
+  let left = CALL_CARD_CODE_MAX, codes = 0, crlf = 0;
+  const code = changes.map((c, i) => {
+    const before = c.from?.was ?? c.was ?? "", after = c.now ?? "";
+    const head = changes.length === 1 ? "" : `${i + 1}.\n`;
+    const lines = c.now === null || left <= 0 || before.length + after.length > COMPARED_MAX ? undefined : before === after ? { shown: "(its text stays as it is)\n", codes: 0, crlf: 0 } : readable(computeLineDiff(before, after, 1).patch, true);
+    if (lines !== undefined && lines.shown.length <= left) {
+      left -= lines.shown.length;
+      codes += lines.codes;
+      crlf += lines.crlf;
+      return `${head}${lines.shown}`;
+    }
+    const size = c.now === null ? `the whole file goes, ${before.length} characters` : `${after.length} characters, ${before === "" ? "" : `${before.length} before, `}too long to show on this card`;
+    return `${head}(${size})\n`;
+  }).join("\n").trimEnd();
+  const rows = readingRows(codes, crlf);
+  return { command: { type: "code", code }, ...(rows.length === 0 ? {} : { detail: { type: "rows", rows } }) };
 }
 
 /** A name as a card shows it: plain; one longer than a line shows its beginning and its end, with its length. */
@@ -232,6 +269,14 @@ function fieldsFor(computer: string, method: string, params: unknown, open = fal
         title: text("Move from another environment"), what: text("Move this?"), computer: on,
         paths: pathsField([str(p.from), str(p.to)]),
       } };
+    case "tree.patch": {
+      const changes = (Array.isArray(p.changes) ? p.changes : []) as TreePatchChange[];
+      return { kind: "tool", fields: {
+        title: text("Change files from another environment"),
+        what: text(changes.length === 1 ? "Make this change?" : `Make these ${changes.length} changes? All of them are made, or none.`),
+        computer: on, paths: pathsField(changes.map((c, i) => `${changes.length === 1 ? "" : `${i + 1}. `}${changeSaid(c)}`)), ...changesShown(changes),
+      } };
+    }
     case "tree.mkdir":
       return { kind: "tool", fields: { title: text("Make a folder from another environment"), what: text("Make this folder?"), computer: on, paths: pathsField([str(p.path)]) } };
     case "tree.symlink":

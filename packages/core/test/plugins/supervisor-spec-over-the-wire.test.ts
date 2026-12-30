@@ -142,7 +142,7 @@ describe("plugin.list says plainly that a project/local install's background pro
     const tokens = await authority.ensureTokens();
     const socketPath = join(home, "core.sock");
     writeFileSync(join(home, "settings.json"), JSON.stringify({ schemaVersion: 3, provider: { model: "codex-oauth/gpt-5.6-sol" } }));
-    const server = startIpcServer({ socketPath, serverVersion: "test", tokens: authority, store, mossHome: home, secrets: new FileSecretStore(join(home, "s2")) });
+    const server = startIpcServer({ socketPath, serverVersion: "test", tokens: authority, store, mossHome: home, pluginApprovals: { request: async () => ({ by: "card", allowed: true }) }, secrets: new FileSecretStore(join(home, "s2")) });
     const c = await TestClient.connect(socketPath);
     try {
       await c.request(METHODS.hello, { protocolVersion: PROTOCOL_VERSION, role: "harness", token: tokens.harness, clientName: "cli" });

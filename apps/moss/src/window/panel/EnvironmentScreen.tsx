@@ -8,12 +8,17 @@ import { ScreenView, type ScreenSources } from "../../../../../plugins/moss/plug
 import type { RemoteScreenPort } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { remoteScreenPort, startRemoteView, type RemoteViewHooks } from "@waifucave/moss-plugin-sdk/screen-viewer";
 
+/** This window's way to the person's other environments' screens, for the view both apps have. */
+export function screenSources(port: RemoteScreenPort | undefined): ScreenSources | undefined {
+  return port === undefined ? undefined : {
+    computers: () => port.environments(),
+    start: (computer, display, hooks, main) => startRemoteView(port, computer, display, hooks, main),
+  };
+}
+
 export function EnvironmentScreen(props: { host: HTMLElement; hidden?: boolean; pick?: { computer: string; n: number }; port?: RemoteScreenPort; hooks?: Partial<RemoteViewHooks> }) {
   const port = props.port ?? remoteScreenPort(window.moss ?? {});
-  const sources = useMemo((): ScreenSources | undefined => port === undefined ? undefined : {
-    computers: () => port.environments(),
-    start: (computer, display, hooks) => startRemoteView(port, computer, display, hooks),
-  }, [port]);
+  const sources = useMemo(() => screenSources(port), [port]);
   return createPortal(<ScreenView sources={sources} hidden={props.hidden ?? false} {...(props.pick !== undefined ? { pick: props.pick } : {})} {...(props.hooks !== undefined ? { hooks: props.hooks } : {})} />, props.host);
 }
 

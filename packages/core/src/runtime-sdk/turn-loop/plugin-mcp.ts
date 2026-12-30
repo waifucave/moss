@@ -39,6 +39,7 @@ import type { Resource } from "./mcp-resources";
 import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { topPluginIdOf, type Caller } from "@waifucave/moss-protocol";
+import { OpenCalls } from "../../approvals/card-waits";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
 import { withoutCard } from "../../agent/mcp/connector-sign-in";
 import { afterRunning, type WaitClock } from "../../clock/running-time";
@@ -809,10 +810,10 @@ export class PluginMcp {
           const running = session === undefined ? undefined : this.#calling.get(key)?.get(session);
           if (session === undefined || running === undefined) return "cancel";
           asked.add(session);
-          const said = await access.answer(question, { as: running.as, session, icon: async (id) => {
+          const said = await this.#cards.under(`${key}\0${session}`, () => access.answer(question, { as: running.as, session, icon: async (id) => {
             const r = await client.request("opensky/icon", { id }, { timeoutMs: 5_000 });
             return isObject(r) && typeof r.png === "string" ? r.png : null;
-          } });
+          } }));
           if (typeof said === "string" || "accept" in said) return said;
           running.refusals.add(said.refused);
           return "decline";
@@ -2095,6 +2096,8 @@ export class PluginMcp {
 
   /** The calls that run on each server now, by session: whose question a server's own request is. */
   readonly #calling = new Map<string, Map<string, { as: Caller; n: number; refusals: Set<string> }>>();
+  /** A question of the server's doesn't say which of a session's calls it is for: its card is for all that aren't over. */
+  readonly #cards = new OpenCalls();
   /** `refusals`: what the engine itself refused the session's calls there (`AppAccessReply`), for their results. */
   #calls(server: string, session: string, as: Caller): { refusals: ReadonlySet<string>; over(): void } {
     let of = this.#calling.get(server);
@@ -2102,10 +2105,12 @@ export class PluginMcp {
     let at = of.get(session);
     if (at === undefined) of.set(session, at = { as, n: 1, refusals: new Set() });
     else { at.n++; at.as = as; }
+    const call = this.#cards.begin(`${server}\0${session}`);
     return {
       refusals: at.refusals,
       over: () => {
         const now = of.get(session);
+        call.over();
         if (now === undefined || --now.n > 0) return;
         of.delete(session);
         if (this.#clients.get(server)?.client.confirmed !== undefined) this.#o.appAccess?.over?.({ as, session });

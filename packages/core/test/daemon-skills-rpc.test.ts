@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LineDecoder, encodeLine, METHODS, PROTOCOL_VERSION, ConnWriter, ERR, SkillsListResult, type WritableSocket } from "@waifucave/moss-protocol";
+import { MemoryNetwork } from "../src/links/memory-wire";
 import { startDaemon, type RunningDaemon } from "../src/daemon";
 import { setRunHomeSupportForTests } from "../src/runtime-sdk/run-home-support";
 import { startIpcServer } from "../src/ipc/server";
@@ -246,7 +247,12 @@ describe("skills.read/write/delete RPCs (Phase 5c Task 3)", () => {
       schemaVersion: 3, provider: { model: "codex-oauth/gpt-5.6-sol" },
     }));
     const secrets = new FileSecretStore(join(home, "test-secrets"));
-    daemon = await startDaemon({ home, secrets, agentProvider: null });
+    const net = new MemoryNetwork();
+    daemon = await startDaemon({ home, secrets, agentProvider: null, links: {
+      wire: (k) => net.endpoint(k.publicKey), handshake: null, publicTime: null,
+      mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio", os: "macos" },
+    } });
+    await daemon.mossParts.ready;
     harnessToken = daemon.tokens.harness;
     const c = await TestClient.connect(daemon.socketPath);
     await c.hello(harnessToken, "skills-tester-plugin");
@@ -261,7 +267,16 @@ describe("skills.read/write/delete RPCs (Phase 5c Task 3)", () => {
 
     const mktRes = await c.request(METHODS.pluginMarketplaceAdd, { source: mktDir });
     expect(mktRes.result.ok).toBe(true);
-    const installRes = await c.request(METHODS.pluginInstall, { spec: "p@m", scope: "user" });
+    const broker = daemon.mossParts.broker()!;
+    const install = c.request(METHODS.pluginInstall, { spec: "p@m", scope: "user" });
+    const waiting = () => broker.cards().find(card => card.kind === "plugin-ok" && JSON.stringify(card.fields).includes("p@m"));
+    for (let i = 0; i < 300 && !waiting(); i++) await Bun.sleep(10);
+    const card = waiting()!;
+    expect(card.kind).toBe("plugin-ok");
+    expect((await c.request(METHODS.pluginList, {})).result.plugins).toEqual([]);
+    const frame = broker.frameChannel(card.id)!;
+    expect(await broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame, input: "click", at: Date.now() } }, { role: "app" })).toBe("accepted");
+    const installRes = await install;
     expect(installRes.result.ok).toBe(true); // installed AND enabled by default (Contract B)
 
     const listed = await c.request(METHODS.skillsList, {});

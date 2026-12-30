@@ -124,6 +124,7 @@ export const S = {
     idle: "",
   } satisfies Record<AgentStatus | "idle", string>,
   get relaunch() { return t("moss.sidebar.relaunch"); },
+  get relaunchBack() { return t("moss.sidebar.relaunchBack"); },
   get relaunching() { return t("moss.sidebar.relaunching"); },
   /** Pressed while something runs: what it waits for. */
   relaunchWaits: (w: { agents: number; bots: number; for?: "answer" | "unsaved" | "engine" }) => {

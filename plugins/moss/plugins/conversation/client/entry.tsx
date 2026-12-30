@@ -26,8 +26,8 @@ import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { followTerminal } from "@waifucave/moss-plugin-sdk/terminal-screen";
 import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
-import { failureEndWhenIdle, PRIVATE_HELP, PRIVATE_LINE } from "@waifucave/moss-plugin-sdk/session-words";
-import { botFaceLook, HelpMark, Spot, SpotHints, useApprovals, useBackendNames, useCore, useDrawing, useKept, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { failureEndWhenIdle, privateHelp, privateLine } from "@waifucave/moss-plugin-sdk/session-words";
+import { saidWords, botFaceLook, HelpMark, Spot, SpotHints, useApprovals, useBackendNames, useCore, useDrawing, useKept, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { AgentStatus } from "./agents";
 import { ConversationView, DEFAULT_RENDERERS, type MessageRenderers } from "./ConversationView";
@@ -36,6 +36,7 @@ import { ReplyLibrary } from "./openui/Block";
 import { library } from "./openui/library";
 import { codeLibrary } from "./openui/code/library";
 import { TurnLiveContext } from "./openui/press";
+import { SpeechTurns } from "./openui/block-context";
 import { SettingsFeed, type Feed, type LiveLookup, type Snapshot } from "./openui/code/connected";
 import { liveKindOfSecret } from "../src/live";
 import type { MemberLive, MessageSpotProps } from "./context";
@@ -192,7 +193,7 @@ export function pressRefusal(err: unknown): string {
   const text = err instanceof Error ? err.message : "";
   const at = text.indexOf(ENGINE_SAID);
   const said = at < 0 ? "" : text.slice(at + ENGINE_SAID.length).trim();
-  if (said !== "") return `${/[.!?…]$/.test(said) ? said : `${said}.`} ${PRESS_REFUSED.again}`;
+  if (said !== "") return `${saidWords(/[.!?…]$/.test(said) ? said : `${said}.`)} ${PRESS_REFUSED.again}`;
   return /isn't running/.test(text) ? PRESS_REFUSED.stopped : /key press or click/.test(text) ? PRESS_REFUSED.gesture : PRESS_REFUSED.other;
 }
 
@@ -201,7 +202,7 @@ export function sendOnRefusal(err: unknown): string {
   const text = err instanceof Error ? err.message : "";
   const at = text.indexOf(ENGINE_SAID);
   const said = at < 0 ? "" : text.slice(at + ENGINE_SAID.length).trim();
-  return said !== "" ? said : windowText("moss.conversation.dynamic.repeat");
+  return said !== "" ? saidWords(said) : windowText("moss.conversation.dynamic.repeat");
 }
 
 /** The commands of replies the person ran, whose terminals are there. */
@@ -211,7 +212,8 @@ const ranOf = (s: Pick<SessionView, "terminals">): RanLine[] => (s.terminals ?? 
 function pinRefusal(err: unknown): string {
   const text = err instanceof Error ? err.message : "";
   const at = text.indexOf(ENGINE_SAID);
-  return (at < 0 ? text.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:Error|LayerError|ContractError):\s*/, "") : text.slice(at + ENGINE_SAID.length)).trim() || S.actionFailed;
+  const said = (at < 0 ? text.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:Error|LayerError|ContractError):\s*/, "") : text.slice(at + ENGINE_SAID.length)).trim();
+  return said === "" ? S.actionFailed : saidWords(said);
 }
 
 interface NamedFile { exists?: boolean; size?: number; why?: string; on?: string; state?: "away" | "deleted" }
@@ -240,7 +242,7 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
       if ("path" in name) return { exists: false };
       throw err;
     });
-    if (got.why !== undefined) setPressNotice(got.why);
+    if (got.why !== undefined) setPressNotice(saidWords(got.why));
     else if ("path" in name && got.exists === false) setPressNotice(S.fileGone);
     return got;
   }, [core, props.session]);
@@ -267,13 +269,13 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
   /** The level the session goes on with once its plan is started; undefined: it doesn't plan. */
   const [planThen, setPlanThen] = useState<string | undefined>(undefined);
   const [input, setInput] = useState<Pick<SessionView, "id" | "inputQuestion" | "needsYou">>();
-  const [kindOf, setKindOf] = useState<{ session: string; kind: string; computer?: string; /** Only listed here (`SessionView.listed`). */ listed?: boolean } | undefined>(undefined);
+  const [kindOf, setKindOf] = useState<{ session: string; kind: string; backend?: string; computer?: string; /** Only listed here (`SessionView.listed`). */ listed?: boolean } | undefined>(undefined);
   useEffect(() => {
     if (archived) return;
     let live = true;
     conv?.get?.(props.session).then((v) => {
       if (!live) return;
-      setKindOf({ session: props.session, kind: String(v.kind), ...(v.computer === undefined ? {} : { computer: v.computer }), listed: v.listed === true });
+      setKindOf({ session: props.session, kind: String(v.kind), ...(typeof v.backend === "string" ? { backend: v.backend } : {}), ...(v.computer === undefined ? {} : { computer: v.computer }), listed: v.listed === true });
       setPlanThen(v.planning?.then);
       setInput(v);
       setChosen({ session: props.session, view: viewOf(v), ...(v.chat !== undefined ? { chat: true } : {}), ...(v.private === true ? { private: true } : {}) });
@@ -671,10 +673,11 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
   return (
     <SpotHints.Provider value={hints}>
      <ReplyLibrary.Provider value={shownKind === "coding" ? codeLibrary : library}>
+     <SpeechTurns.Provider value={api.turns}>
      <SettingsFeed.Provider value={liveFeeds}>
      <TurnLiveContext.Provider value={turn?.running === true}>
       <div ref={frame} style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
-      {isPrivate && <div className="cl-conv__notice cl-conv__private"><p>{PRIVATE_LINE}<HelpMark text={PRIVATE_HELP} /></p></div>}
+      {isPrivate && <div className="cl-conv__notice cl-conv__private"><p>{privateLine()}<HelpMark text={privateHelp()} /></p></div>}
       <ConversationView
         bot={props.bot}
         waitingStatus={props.waitingStatus === true}
@@ -723,6 +726,7 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
         renderToolResult={(call, standard): ReactNode => (
           <Inner name="tool.result" spotKey={call.name} props={{ ...at, tool: call.name, item: call, ctx: {} }} fallback={standard} />
         )}
+        {...(archived ? {} : { end: <Inner name="conversation.end" props={{ session: props.session, ...(kindOf?.session === props.session && nameOf(kindOf.backend) !== undefined ? { agent: nameOf(kindOf.backend)! } : {}) }} /> })}
         renderMessageExtra={(item) => <Inner name="conversation.message.extra" props={{ ...at, item, ctx: {} }} />}
         extraInline={extraInline}
         onAnswerQuestion={archived ? undefined : (callId: string, answer: QuestionAnswer) => api.conversation?.answer?.(props.session, callId, answer.answers)}
@@ -802,6 +806,7 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
       </div>
      </TurnLiveContext.Provider>
      </SettingsFeed.Provider>
+     </SpeechTurns.Provider>
      </ReplyLibrary.Provider>
     </SpotHints.Provider>
   );

@@ -7,6 +7,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import type { TabInputEvent } from "@waifucave/moss-protocol";
 import type { BotRow, PictureRow } from "../src/shared/view";
 import type { TabTakeOver, TakeOverTab } from "../src/window/panel/takeover";
+import type { Work, WorkPort } from "../../../plugins/moss/plugins/screen-view/client/work/work";
 
 GlobalRegistrator.register();
 afterAll(async () => { await GlobalRegistrator.unregister(); });
@@ -71,9 +72,8 @@ describe("taking a bot's browser tab over from the side panel", () => {
     expect(screen).not.toBeNull();
     expect(r.container.querySelector("[data-watch-only]")).toBeNull();
     expect(screen.getAttribute("data-held")).toBe("false");
-    expect(r.container.querySelector("[data-take-over-state]")?.textContent).toBe("Click the page to take it over; Juniper waits while you have it.");
+    expect(r.container.querySelector("[data-take]")?.textContent).toBe("Take over");
     expect(r.container.querySelector("[data-give-back]")).toBeNull();
-    expect(r.container.querySelector(".screen__from")?.textContent).toContain("you can take it over");
     sized(screen);
 
     // A hover and a wheel turn before the person has the tab send nothing (the wheel is the panel's own scroll).
@@ -85,7 +85,7 @@ describe("taking a bot's browser tab over from the side panel", () => {
     pointer(screen, "pointerdown", 320, 200);
     expect(t.inputs).toEqual([{ tab: "tab_1", events: [{ kind: "mouse", type: "down", x: 640, y: 400, button: "left", clicks: 1 }] }]);
     expect(screen.getAttribute("data-held")).toBe("true");
-    expect(r.container.querySelector("[data-take-over-state]")?.textContent).toBe("You have Juniper's browser tab. Juniper waits until you give it back.");
+    expect(r.container.querySelector("[data-screen-doing]")?.textContent).toBe("Juniper waits until you give it back");
     pointer(screen, "pointerup", 320, 200);
     expect(t.inputs.at(-1)).toEqual({ tab: "tab_1", events: [{ kind: "mouse", type: "up", x: 640, y: 400, button: "left", clicks: 1 }] });
     r.unmount();
@@ -151,6 +151,17 @@ describe("taking a bot's browser tab over from the side panel", () => {
     r.unmount();
   });
 
+  test("Take over: the tab is the person's before anything is pressed on the page, and nothing is typed there; the button is Give back then", async () => {
+    const t = fakePort({ tab: "tab_1", title: "Cart", held: false });
+    install(t.port);
+    const r = await panel();
+    act(() => { fireEvent.click(r.container.querySelector("[data-take]")!); });
+    expect(t.inputs.flatMap((i) => i.events)).toEqual([{ kind: "ime", text: "" }]);
+    act(() => t.engineSays("tab_1", true));
+    expect([r.container.querySelector("[data-take]"), r.container.querySelector("[data-give-back]")?.textContent, r.container.querySelector("[data-screen-doing]")?.textContent]).toEqual([null, "Give back", "Juniper waits until you give it back"]);
+    r.unmount();
+  });
+
   test("a give-back the engine refuses says so and keeps the tab; the engine's word that the tab is free (the view hid it) shows at once", async () => {
     const t = fakePort({ tab: "tab_1", title: "Cart", held: true }, false);
     install(t.port);
@@ -159,7 +170,7 @@ describe("taking a bot's browser tab over from the side panel", () => {
     await act(async () => { fireEvent.click(r.container.querySelector("[data-give-back]")!); await Promise.resolve(); });
     await settle();
     expect(screen.getAttribute("data-held")).toBe("true");
-    expect(r.container.querySelector("[data-take-over-state]")?.textContent).toBe("Juniper's tab wasn't given back. Try again.");
+    expect(r.container.querySelector("[data-screen-doing]")?.textContent).toBe("Juniper's tab wasn't given back. Try again.");
     act(() => t.engineSays("other_tab", false));
     expect(screen.getAttribute("data-held")).toBe("true");
     act(() => t.engineSays("tab_1", false));
@@ -176,7 +187,6 @@ describe("taking a bot's browser tab over from the side panel", () => {
       expect(r.container.querySelector("[data-take-over]")).toBeNull();
       const view = r.container.querySelector("[data-watch-only]")!;
       expect(view).not.toBeNull();
-      expect(r.container.querySelector(".screen__from")?.textContent).toContain("watch only");
       expect(r.container.querySelector(".screen")!.querySelectorAll("button, input, textarea, select, a, iframe, webview, [tabindex], [contenteditable]").length).toBe(0);
       fireEvent.pointerDown(view);
       expect(said).toEqual(["pointer"]);
@@ -210,4 +220,51 @@ test("the shared top row opens two reply documents, switches, closes and yields 
   r.rerender(h(SidePanel, { ...props, blocked: true }));
   expect(r.container.querySelector(".bot-tabs")?.hasAttribute("data-full")).toBe(false);
   expect(r.container.querySelector("[data-panel-expand]")?.hasAttribute("disabled")).toBe(true);
+});
+
+describe("the bot at a computer", () => {
+  type Hears = Parameters<WorkPort["changed"]>[0];
+  const NOTES = { bot: "juniper", computer: "Studio", on: "app", app: "Notes", doing: "Writing the packing list", picture: 2 } as const;
+  const withWork = (now: Work | null) => {
+    const { said } = install(undefined);
+    let list = now === null ? [] : [now];
+    const hears = new Set<Hears>(), calls: string[] = [];
+    (window as unknown as { moss: { work: WorkPort } }).moss.work = {
+      works: async () => list, picture: async () => ({ number: 2, width: 1600, height: 1000, url: "data:image/jpeg;base64,AAA=" }), changed: (fn) => { hears.add(fn); return () => hears.delete(fn); },
+      take: async (_w, computer, stream) => { calls.push(`take ${computer} ${stream}`); return true; }, giveBack: async (_w, computer) => { calls.push(`give back ${computer}`); return true; },
+    };
+    return { said, calls, say: (next: Work | null) => act(async () => { list = next === null ? [] : [next]; for (const fn of hears) fn({ bot: "juniper", computer: "Studio", now: next }); await Promise.resolve(); }) };
+  };
+
+  test("a page the person has in hand stays with its Give back when the bot opens another one meanwhile", async () => {
+    const t = fakePort({ tab: "tab_1", title: "Cart", held: true }), pictures = [PICTURE];
+    install(t.port, pictures);
+    const now: Work = { bot: "juniper", computer: "Studio", here: true, on: "browser", tab: "tab_1", taken: { mine: true, by: "Mac" } };
+    (window as unknown as { moss: { work: WorkPort } }).moss.work = { works: async () => [now], picture: async () => undefined, changed: () => () => {}, take: async () => false, giveBack: async () => false };
+    const r = await panel();
+    await settle();
+    expect(r.container.querySelector(".screen")?.getAttribute("data-picture")).toBe("pic1");
+    // The list is read again as the bot moves on, with its newer page first.
+    (window as unknown as { moss: { pictures: () => Promise<PictureRow[]> } }).moss.pictures = async () => [{ ...PICTURE, id: "pic2" }, PICTURE];
+    r.rerender(h(SidePanel, { bot: { ...BOT, mood: "working", tool: "Browser" } as BotRow, onClose: () => {} }));
+    await settle(30);
+    expect([r.container.querySelector(".screen")?.getAttribute("data-picture"), r.container.querySelector("[data-give-back]")?.textContent]).toEqual(["pic1", "Give back"]);
+    r.unmount();
+  });
+
+  test("its Screen page is headed by its own picture and what it does, with no \"Live\"; on another environment with none of its screens here there is no button", async () => {
+    const w = withWork({ ...NOTES });
+    const r = await panel();
+    await settle();
+    expect(r.container.querySelector(".cl-use-screen__view img")?.getAttribute("src")).toBe("data:image/jpeg;base64,AAA=");
+    expect(r.container.querySelector("[data-screen-doing]")?.textContent).toBe("Writing the packing list");
+    expect(r.container.querySelector(".cl-use-screen__take")).toBeNull();
+    expect(r.container.textContent).not.toContain("Live");
+    await w.say({ ...NOTES, taken: { by: "iPad" } });
+    expect(r.container.querySelector("[data-screen-doing]")?.textContent).toBe("Your iPad has control of Studio");
+    // It is done there: the page is as it was before, and the picture is gone.
+    await w.say(null);
+    expect([r.container.querySelector("[data-agent-screen]"), r.container.querySelector("img[src^='data:image/jpeg']")]).toEqual([null, null]);
+    r.unmount();
+  });
 });

@@ -2,7 +2,7 @@ import { windowText } from "../window-text";
 // The library on the runtime: `main` keyed `library`. The list, the previews and the file shown are the engine's (`library.*`); it
 // answers at once from memory and says when it is still looking (`asking`), so the page asks again until it isn't.
 // `LibraryFiles` is the page itself, for MOSS Code's layer and for the bots' own window alike: each gives it its host.
-import { AppView, Spot, useCore, useKept, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, errorWords, AppView, Spot, useCore, useKept, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 import { fieldText } from "./local";
 import { Library } from "./Library";
@@ -93,6 +93,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   const [sort, setSort] = useKept<LibrarySort>(`${keptAt}.sort`, "newest");
   const [look, setLook] = useKept<LibraryLook>(`${keptAt}.look`, "grid");
   const [page, setPage] = useState<{ of: string; items: LibraryItem[]; more: boolean; cursor?: string; asking: boolean } | undefined>(undefined);
+  const [editingId, setEditingId] = useState<string>();
   const [selected, setSelected] = useState<LibraryItem | undefined>(undefined);
   const [shown, setShown] = useState<{ id: string; is: LibraryShown } | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
@@ -107,6 +108,9 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   const [place, setPlace] = useState<{ ask: number; path?: string; name?: string } | undefined>(undefined);
   const [dirty, setDirty] = useState(false);
   const [leaving, setLeaving] = useState<(() => void) | undefined>(undefined);
+  /** "Leave" was pressed over changes: the editor lets its copy of them go first. */
+  const [going, setGoing] = useState(false);
+  const copied = useRef(false);
   const [saved, setSaved] = useState(0);
   /** Deleted from the library here: out of the list at once, also while the list still has it from before. */
   const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
@@ -117,7 +121,9 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   const [saving, setSaving] = useState<number | undefined>(undefined);
   const [save, setSave] = useState<number | undefined>(undefined);
   /** Goes on at once, or after the person says so when the file edited here has changes that aren't saved. */
-  const leave = (go: () => void) => { const then = () => { setLeaving(undefined); setDirty(false); setPlace(undefined); setDraft(undefined); setSave(undefined); setSaving(undefined); go(); }; if (dirty) setLeaving(() => then); else then(); };
+  const leave = (go: () => void) => { const then = () => { setLeaving(undefined); setEditingId(undefined); setGoing(false); setDirty(false); setPlace(undefined); setDraft(undefined); setSave(undefined); setSaving(undefined); go(); }; if (dirty) setLeaving(() => then); else then(); };
+  // (An editor that says nothing is left all the same.)
+  useEffect(() => { if (!going) return; const t = setTimeout(() => leaving?.(), 1_000); return () => clearTimeout(t); }, [going]); // eslint-disable-line react-hooks/exhaustive-deps
   const words = query.trim();
   const ask = useMemo(() => ({ ...(made === undefined ? {} : { session: made }), ...(words === "" ? {} : { query: words.slice(0, 200) }), ...(kindsOf(filter) === undefined ? {} : { kinds: kindsOf(filter) }), ...(from === "all" ? {} : from === "sessions" || from === "own" ? { from } : { by: from.slice(3) }), ...(bot === null ? {} : { bot }), ...(sort === "newest" ? {} : { sort }) }), [made, words, filter, from, bot, sort]);
   const of = JSON.stringify(ask);
@@ -212,11 +218,15 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
 
   const extension = selected === undefined ? "" : extOf(selected.name);
   const opens = (e: { fields: Record<string, unknown> }) => Array.isArray(e.fields.extensions) && e.fields.extensions.includes(extension);
-  const editor = host.openEditor || selected?.own?.path === undefined ? undefined : editors.find(opens)?.ref;
+  // Ordinary media and data imports have a plain preview. Opening one
+  // must not start a project or convert the file until Edit is pressed.
+  const plain = /^(svg|png|jpg|jpeg|webp|gif|bmp|tif|tiff|tga|mp4|m4v|mov|mkv|webm|avi|wav|mp3|m4a|aac|flac|ogg|aif|aiff|csv|json|db|sqlite|sqlite3|fcproj|ecproj)$/.test(extension);
+  const available = host.openEditor || selected?.own?.path === undefined ? undefined : editors.find(opens)?.ref;
+  const editor = plain && editingId !== selected?.id ? undefined : available;
   const at = selected === undefined || selected.off === true || editor !== undefined ? undefined : `${selected.id} ${selected.at}`;
   /** A viewer that reads the file's text (Markdown's), and one that takes its bytes. */
   const reads = viewers.find((e) => opens(e) && e.fields.text === true);
-  const viewer = viewers.find((e) => opens(e) && e.fields.text !== true)?.ref;
+  const viewer = plain ? undefined : viewers.find((e) => opens(e) && e.fields.text !== true)?.ref;
   useEffect(() => { setProblem(undefined); setSource(false); setPiece(undefined); setShown(undefined); setDeleting(undefined); }, [at, selected?.id]);
   /** A viewer's next piece (`file.view`): only of the file picked now. */
   const newest = useRef(at);
@@ -226,7 +236,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
     if (from < 0) return setPiece(undefined);
     (core.call("library.read", { id: selected.id, whole: true, offset: from }) as Promise<{ dataBase64?: string; next?: number; why?: string }>).then((r) => {
       if (newest.current !== of) return;
-      if (r.dataBase64 === undefined) setShown({ id: selected.id, is: { why: r.why ?? L.failed } });
+      if (r.dataBase64 === undefined) setShown({ id: selected.id, is: { why: r.why === undefined ? L.failed : saidWords(r.why) } });
       else setPiece({ id: of, ask, at: from, dataBase64: r.dataBase64, ...(r.next === undefined ? {} : { next: r.next }) });
     }, () => { if (newest.current === of) setShown({ id: selected.id, is: { why: L.failed } }); });
   }, [core, at]);
@@ -264,15 +274,18 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   useEffect(() => { if (now !== undefined && selected !== undefined && (now.off !== selected.off || now.at !== selected.at)) setSelected(now); }, [now?.off, now?.at]);
   const edited = draft !== undefined ? { id: draft.key, entry: draft.entry, extension: draft.extension } : editor !== undefined && now !== undefined && now.off !== true ? { id: now.id, entry: editor, extension, path: now.own!.path! } : undefined;
   const onPlace = (_id: string, ask: number, ext: string) => {
-    if (core === undefined || draft === undefined) return setPlace({ ask });
+    // A file of the list asks too, once its own place is empty: it is a new one from then on, under the key that its editor has.
+    const of = draft ?? (edited !== undefined && beside !== undefined ? { key: edited.id, entry: edited.entry, extension: edited.extension, name: beside.name, item: beside } : undefined);
+    if (core === undefined || of === undefined) return setPlace({ ask });
     setProblem(undefined);
-    (core.call("library.place", { name: draft.name.trim() === "" ? draft.item.name : draft.name, extension: ext }) as Promise<{ id: string; name: string; path: string; folder: string }>).then((r) => {
+    (core.call("library.place", { name: of.name.trim() === "" ? of.item.name : of.name, extension: ext }) as Promise<{ id: string; name: string; path: string; folder: string }>).then((r) => {
       // The name is this new file's now, whatever had it before.
       movedTo.delete(r.id);
       setRenamed((m) => { if (!m.has(r.id)) return m; const next = new Map(m); next.delete(r.id); return next; });
       setPlace({ ask, path: r.path, name: r.name });
-      setDraft((d) => (d === undefined ? d : { ...d, placed: true, name: r.name, item: { ...d.item, id: r.id, name: r.name, own: { folder: r.folder, path: r.path } } }));
-    }, (err: unknown) => { setPlace({ ask }); setProblem(err instanceof Error && err.message !== "" ? err.message : L.failed); });
+      setDraft((d) => (d === undefined && draft !== undefined ? d : { ...(d ?? of), placed: true, name: r.name, item: { ...(d ?? of).item, id: r.id, name: r.name, own: { folder: r.folder, path: r.path } } }));
+      if (draft === undefined) setSelected(undefined);
+    }, (err: unknown) => { setPlace({ ask }); setProblem(err instanceof Error && err.message !== "" ? errorWords(err) : L.failed); });
   };
   /** The file edited here has another name: the page, its list and what is opened later go by that. Its editor stays the one it is, under the
    *  key it has, with what isn't saved in it. */
@@ -295,8 +308,10 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   const shownItems = useMemo(() => renamedItems.flatMap((i) => (gone.size === 0 || i.kept === undefined || !i.kept.files.every((f) => gone.has(f)) ? [i] : i.id.startsWith("k.") ? [] : [(({ kept: _kept, ...own }) => own)(i)])), [renamedItems, gone]);
   const listed = draft?.placed === true ? renamedItems.find((i) => i.id === draft.item.id) : undefined;
   const beside = draft === undefined ? now : listed ?? draft.item;
-  const view = edited !== undefined ? host.part("file.edit", edited.entry, { id: edited.id, extension: edited.extension, ...("path" in edited ? { path: edited.path } : {}), ...(place === undefined ? {} : { place }), ...(save === undefined ? {} : { save }), onPlace, onRenamed, onState: (_id: string, s: { dirty: boolean; saved?: number }) => {
+  const view = edited !== undefined ? host.part("file.edit", edited.entry, { id: edited.id, extension: edited.extension, ...("path" in edited ? { path: edited.path } : {}), ...(place === undefined ? {} : { place }), ...(save === undefined ? {} : { save }), ...(going ? { closing: true } : {}), onPlace, onRenamed, onState: (_id: string, s: { dirty: boolean; saved?: number; kept?: boolean | "older" }) => {
+    copied.current = s.kept !== undefined;
     setDirty(s.dirty);
+    if (going && !s.dirty) return leaving?.();
     if (!s.dirty) setSaved((n) => n + 1);
     if (s.saved === undefined || s.saved !== saving) return;
     setSaving(undefined);
@@ -321,14 +336,15 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
         setSelected(undefined); setProblem(undefined);
         setDraft({ key: `new-${Date.now()}`, entry, extension: ext, name: "", item: { id: "new", name: L.untitledFile(fieldText(e?.fields.title) ?? "file"), kind: MADE_KIND[ext] ?? "file", at: props.now ?? Date.now(), computer: "", own: { folder: "" } } });
       })}
+      {...(available && !edited && selected && !selected.off ? { onEdit: () => setEditingId(selected.id) } : {})}
       {...(edited === undefined ? {} : { editing: { ...(draft === undefined || draft.placed === true ? {} : { name: draft.name }), onName: (name: string) => setDraft((d) => (d === undefined ? d : { ...d, name })) } })}
-      {...(leaving === undefined ? {} : { leaving: { onStay: () => { setLeaving(undefined); setSaving(undefined); }, onLeave: leaving, onSave: () => { const n = (save ?? 0) + 1; setProblem(undefined); setSave(n); setSaving(n); }, saving: saving !== undefined } })}
+      {...(leaving === undefined ? {} : { leaving: { onStay: () => { setLeaving(undefined); setSaving(undefined); }, onLeave: () => (copied.current ? setGoing(true) : leaving()), onSave: () => { const n = (save ?? 0) + 1; setProblem(undefined); setSave(n); setSaving(n); }, saving: saving !== undefined } })}
       {...(space === undefined ? {} : { space })}
       onAskDelete={() => { if (beside !== undefined) { setProblem(undefined); setDeleting({ id: beside.id }); } }}
       {...(deleting === undefined || beside?.kept === undefined || deleting.id !== beside.id ? {} : { deleting: { onKeep: () => setDeleting(undefined), busy: deleting.busy === true, onDelete: () => {
         if (core === undefined) return;
         setDeleting({ id: beside.id, busy: true });
-        (core.call as (m: string, p: unknown) => Promise<unknown>)("library.remove", { files: beside.kept!.files }).then(() => { setDeleting(undefined); setGone((was) => new Set([...was, ...beside.kept!.files])); setSelected((was) => (was?.id === beside.id ? undefined : was)); setSaved((n) => n + 1); }, (err: unknown) => { setDeleting(undefined); setProblem(err instanceof Error && err.message !== "" ? err.message : L.removeFailed); });
+        (core.call as (m: string, p: unknown) => Promise<unknown>)("library.remove", { files: beside.kept!.files }).then(() => { setDeleting(undefined); setGone((was) => new Set([...was, ...beside.kept!.files])); setSelected((was) => (was?.id === beside.id ? undefined : was)); setSaved((n) => n + 1); }, (err: unknown) => { setDeleting(undefined); setProblem(err instanceof Error && err.message !== "" ? errorWords(err) : L.removeFailed); });
       } } })}
       {...(host.onPlugins === undefined ? {} : { onPlugins: () => leave(() => host.onPlugins!()) })}
       {...(host.onStart === undefined ? {} : { onStart: (item: LibraryItem) => leave(() => host.onStart!(item)) })} {...(host.drag === undefined ? {} : { drag: host.drag })}
@@ -337,7 +353,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
         if (core === undefined || beside === undefined) return;
         if (host.openEditor && action === "open" && editors.some(opens)) return host.openEditor(beside.name, beside);
         setProblem(undefined);
-        (core.call("library.open", { id: beside.id, action }) as Promise<{ name: string; exists?: boolean; why?: string }>).then((r) => { if (r.exists !== true) setProblem(r.why ?? windowText("moss.panel.named.missingFile", { name: r.name })); }, () => setProblem(L.failed));
+        (core.call("library.open", { id: beside.id, action }) as Promise<{ name: string; exists?: boolean; why?: string }>).then((r) => { if (r.exists !== true) setProblem(r.why !== undefined ? saidWords(r.why) : windowText("moss.panel.named.missingFile", { name: r.name })); }, () => setProblem(L.failed));
       }}
       {...(problem === undefined ? {} : { problem })}
       onSession={(id) => leave(() => { setProblem(undefined); void Promise.resolve(host.onSession(id)).then((why) => { if (typeof why === "string") setProblem(why); }); })}

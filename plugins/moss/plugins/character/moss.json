@@ -88,6 +88,7 @@
               }
             },
             "title": "Figure renderers",
+            "label": { "en": "Avatar renderer", "ja": "アバター描画" },
             "doc": "Draws the figure, keyed by its model's format (`vrm`, `live2d`, or a renderer plugin's own, which it declares in `moss.character.formats`). Props: `mount` (this drawing's id), `src` (the model's entry file, as a URL), `format`, `name`, `portrait?`, `framing?`. The avatar plugin sends the renderer `{ mount, cue }` as point messages (`points.onMessage(\"moss.character.renderer\")`), and the renderer sends back `{ mount, names?, box? }` (`points.send`): what its model answers to and where the figure stands. Its mouth comes from MOSS Voice's `moss.voice.speech`, which a renderer fills itself.",
             "fills": {
               "ok": "it draws the figure the avatar plugin shows: it is handed the figure's model files and the avatar plugin's cues"
@@ -145,6 +146,7 @@
               }
             },
             "title": "Figure renderers",
+            "label": { "en": "Avatar renderer", "ja": "アバター描画" },
             "doc": "Draws the figure, keyed by its model's format (`vrm`, `live2d`, or a renderer plugin's own, which it declares in `moss.character.formats`). Props: `mount` (this drawing's id), `src` (the model's entry file, as a URL), `format`, `name`, `portrait?`, `framing?`. The avatar plugin sends the renderer `{ mount, cue }` as point messages (`points.onMessage(\"moss.character.renderer\")`), and the renderer sends back `{ mount, names?, box? }` (`points.send`): what its model answers to and where the figure stands. Its mouth comes from MOSS Voice's `moss.voice.speech`, which a renderer fills itself.",
             "fills": {
               "ok": "it draws the figure the avatar plugin shows: it is handed the figure's model files and the avatar plugin's cues"
@@ -289,6 +291,7 @@
               }
             },
             "title": "Avatar packs",
+            "label": { "en": "Avatar pack", "ja": "アバターパック" },
             "doc": "A figure: its model's entry file (a path in the pack's folder; the files beside it, of the kinds listed, come along), its format (a renderer's `moss.character.formats` id), a name, a portrait and a licence note.",
             "fills": {
               "ok": "its figures are offered in the avatar plugin's picker, and the renderer that draws one reads its model files"

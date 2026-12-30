@@ -1,7 +1,7 @@
 // The host's helper app inside the packaged app (lane HS, scripts/host-helper.mjs): its fixed identifier, its own
 // frameworks and renamed helpers, the app's code and asar integrity, no Dock icon; and electron-builder runs it.
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error: a plain .mjs hook (electron-builder loads it with Node), with no types of its own
@@ -37,6 +37,23 @@ test("the helper's identity per profile is the host's fixed one", () => {
   expect(hostHelperIdentity("com.waifucave.moss.code.dev")).toEqual({ name: "MOSS Host Dev", identifier: "com.waifucave.moss.host.dev" });
   expect(helperRenames(["MOSS Code Helper (GPU).app", "Electron Framework.framework"], "MOSS Code", "MOSS Host")).toEqual([{ from: "MOSS Code Helper (GPU).app", to: "MOSS Host Helper (GPU).app" }]);
   expect(setPlistString("<dict>\n</dict>", "A", "x&y")).toContain("<key>A</key>\n\t<string>x&amp;y</string>");
+});
+
+test("macOS asks for the microphone in Japanese on a Japanese Mac: the packed app and its helper carry the line, and only that one", () => {
+  const strings = readFileSync(join(import.meta.dir, "../build/ja.lproj/InfoPlist.strings"), "utf8");
+  expect([...strings.matchAll(/^(\w+) = "([^"]+)";$/gm)].map((m) => [m[1], /[ぁ-ん]/.test(m[2]!)])).toEqual([["NSMicrophoneUsageDescription", true]]);
+  const yml = readFileSync(join(import.meta.dir, "../electron-builder.yml"), "utf8");
+  expect(yml).toContain("    - from: build/ja.lproj\n      to: ja.lproj\n");
+  expect(yml).toMatch(/^    NSMicrophoneUsageDescription: \S/m);
+  const app = fakeApp("MOSS Voice"), res = join(app, "Contents/Resources");
+  mkdirSync(join(res, "ja.lproj"), { recursive: true });
+  writeFileSync(join(res, "ja.lproj/locale.pak"), "Electron's own");
+  writeFileSync(join(res, "ja.lproj/InfoPlist.strings"), strings);
+  const inside = join(makeHostHelper({ appPath: app, appName: "MOSS Voice", appId: "com.waifucave.moss.code" }) as string, "Contents/Resources");
+  expect(readdirSync(join(inside, "ja.lproj"))).toEqual(["InfoPlist.strings"]);
+  expect(readFileSync(join(inside, "ja.lproj/InfoPlist.strings"), "utf8")).toBe(strings);
+  // A Mac in another language finds an English folder without that line, and reads Info.plist's.
+  expect(readFileSync(join(inside, "en.lproj/InfoPlist.strings"), "utf8")).not.toContain("NSMicrophone");
 });
 
 test("laid out inside the app: its own frameworks and renamed helpers, the app's code and asar integrity, no Dock icon, none of the app's URL schemes", () => {

@@ -528,7 +528,7 @@ fn portal_rows(rows: &mut Rows, t: &Tools) {
         sp.end();
     }
 
-    // No RemoteDesktop portal (wlroots): watching only, said once at the first input; no Notify* call.
+    // No RemoteDesktop portal (wlroots): watching only, said once as the watch starts; no Notify* call.
     {
         let sp = Standin::start(&t.standin, "nord", prod.node, &t.dir);
         let mut h = Helper::spawn(&t.helper);
@@ -542,7 +542,6 @@ fn portal_rows(rows: &mut Rows, t: &Tools) {
         rows.row("wl_nord_call_sequence", seq.join(","));
         let sources = sp.calls().iter().find(|c| c.starts_with("ScreenCast.SelectSources")).cloned().unwrap_or_default();
         rows.check("wl_nord_screencast_only_persist_on_select_sources", !seq.iter().any(|c| c.starts_with("RemoteDesktop")) && sources.contains("persist_mode=2") && sources.contains("restore_token=held-token"), &sources);
-        h.events.clear();
         h.send(json!({"op": "input", "kind": "move", "x": 10, "y": 10}));
         h.send(json!({"op": "input", "kind": "move", "x": 20, "y": 20}));
         h.pump(Duration::from_millis(800));

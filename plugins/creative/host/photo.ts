@@ -13,7 +13,7 @@
 //
 // MOSS builds the program itself and it comes with it (`moss.build.json`, `editors/photocraft-cli`): nothing is downloaded and
 // nobody is asked. A MOSS without it is damaged, and the call says so.
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Desks, type CopyBase } from "../../office/shared/desks";
@@ -175,7 +175,7 @@ export class Photo extends Desks<Copy> {
   }
 
   /** One run of the program in `dir`; refuses with the program's own words when it fails. */
-  async #exec(prog: string, args: string[], dir: string): Promise<string> {
+  async #exec(prog: string, args: string[], dir: string, makes?: string): Promise<string> {
     let r: RunResult;
     try {
       r = await this.#run(prog, args, dir);
@@ -185,6 +185,8 @@ export class Photo extends Desks<Copy> {
     if (r.timedOut === true) return refuse(`the command-line program timed out after ${Math.round((this.d.timeoutMs ?? 120_000) / 1000)} s and was stopped; nothing was changed.`);
     if (r.overCap === true) return refuse(`the command-line program printed more than ${Math.round(OUTPUT_CAP / 1024 / 1024)} MB and was stopped; nothing was changed.`);
     if (r.code !== 0) return refuse(`the command-line program failed (exit ${r.code}): ${(r.stderr.trim() || r.stdout.trim() || "no message").slice(0, 1500)}`);
+    // A run can end well and leave no file (a full disk, a file it can't write).
+    if (makes !== undefined && !existsSync(join(dir, makes))) return refuse(`the command-line program ended without leaving a file, so nothing was changed${r.stderr.trim() === "" ? "" : `: ${r.stderr.trim().slice(0, 1500)}`}. The disk may be full.`);
     return r.stdout.trim();
   }
 
@@ -255,7 +257,7 @@ export class Photo extends Desks<Copy> {
     let said: string;
     try {
       const first = layer === undefined ? [] : ["--cmd", "layer.select", "--params", JSON.stringify({ layer })];
-      said = await this.#exec(prog, ["run", c.file, ...first, "--cmd", command, ...(p !== undefined ? ["--params", p] : []), "--out", out], c.dir);
+      said = await this.#exec(prog, ["run", c.file, ...first, "--cmd", command, ...(p !== undefined ? ["--params", p] : []), "--out", out], c.dir, out);
       // A line for each command: the selection's own is not what was asked for.
       if (layer !== undefined) said = said.split("\n").slice(1).join("\n").trim();
       renameSync(join(c.dir, out), join(c.dir, file));
@@ -299,7 +301,7 @@ export class Photo extends Desks<Copy> {
   async #converted(c: Copy, format: string): Promise<{ file: string; data: Uint8Array }> {
     const prog = await this.program();
     const file = `copy-${++this.#seq}.${format}`;
-    await this.#exec(prog, ["convert", c.file, file], c.dir);
+    await this.#exec(prog, ["convert", c.file, file], c.dir, file);
     const data = new Uint8Array(readFileSync(join(c.dir, file)));
     if (looksLike(format, data)) return { file, data };
     rmSync(join(c.dir, file), { force: true });

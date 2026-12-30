@@ -37,7 +37,7 @@ test("an app that is ready at once opens with no leaving, and nothing is left", 
   expect(host.isConnected).toBe(false);
 });
 
-test("the page says nothing at first; a long wait raises the card, and closing it keeps it away until the state changes", async () => {
+test("the page says nothing at first; a long wait raises the card, and closing it keeps it away until the state changes; one with a way on can't be closed", async () => {
   const host = place();
   const start = startConnection(host, "MOSS Code", actions);
   expect(card(host).hasAttribute("data-up")).toBe(false);
@@ -46,18 +46,47 @@ test("the page says nothing at first; a long wait raises the card, and closing i
   expect(card(host).hasAttribute("data-up")).toBe(true);
   expect(host.querySelector("h1")?.textContent).toBe("Still starting");
   const same = card(host);
+  expect(host.querySelector<HTMLButtonElement>(".start-close")!.hidden).toBe(false);
   host.querySelector<HTMLButtonElement>(".start-close")!.click();
   expect(card(host).hasAttribute("data-up")).toBe(false);
   start.fail();
   start.fail();
   expect(card(host)).toBe(same);
   expect(card(host).hasAttribute("data-up")).toBe(true);
-  host.querySelector<HTMLButtonElement>(".start-close")!.click();
-  start.fail();
-  expect(card(host).hasAttribute("data-up")).toBe(false);
+  expect(host.querySelector<HTMLButtonElement>(".start-close")!.hidden).toBe(true);
   start.stop();
   expect(host.isConnected).toBe(false);
 }, 10_000);
+
+test("any other message stands on the same card: a title, a sentence, its button and the other choices; told again it changes in place", () => {
+  const host = place(), asked: string[] = [];
+  const start = startConnection(host, "MOSS Code", { retry: noop, settings: (devices) => asked.push(devices ? "devices" : "settings") });
+  const notice = { title: "MOSS Code needs an update", line: "You went back from 1.4.0.", action: { label: "Install", run: () => { asked.push("install"); } }, others: true };
+  start.say(notice);
+  const buttons = () => Array.from(host.querySelectorAll<HTMLButtonElement>(".start-actions button"));
+  expect([host.querySelector("h1")?.textContent, host.querySelector(".start-card p")?.textContent]).toEqual([notice.title, notice.line]);
+  expect(buttons().map((b) => b.textContent)).toEqual(["Install", "Switch environment", "Open Settings"]);
+  expect(buttons()[0]!.className).toBe("start-primary");
+  for (const b of buttons()) b.click();
+  expect(asked).toEqual(["install", "devices", "settings"]);
+  // The same words again, with a button that now does something else.
+  start.say({ ...notice, action: { label: "Install", run: () => { asked.push("later"); } } });
+  buttons()[0]!.click();
+  expect(asked.at(-1)).toBe("later");
+  // What it says still holds: nothing on it puts it, and its button, away.
+  expect(host.querySelector<HTMLButtonElement>(".start-close")!.hidden).toBe(true);
+  start.say({ ...notice, line: "Still 1.4.0." });
+  expect([card(host).hasAttribute("data-up"), host.querySelector(".start-card p")?.textContent]).toEqual([true, "Still 1.4.0."]);
+  start.say({ title: "A newer MOSS Code is ready", line: "It waits.", action: { label: "Switch now", run: noop } });
+  expect([card(host).hasAttribute("data-up"), buttons().map((b) => b.textContent)]).toEqual([true, ["Switch now"]]);
+  // Nothing to say any more: the page waits as at first; and an engine that isn't there is said as ever.
+  start.say(undefined);
+  expect(host.dataset.phase).toBe("starting");
+  start.fail("Not there.");
+  start.fail("Not there, and why.");
+  expect([host.dataset.phase, host.querySelector(".start-card p")?.textContent]).toEqual(["failed", "Not there, and why."]);
+  start.stop();
+});
 
 test("an unreachable engine offers retry, environments and settings, and names the reason", () => {
   const host = place();
@@ -157,4 +186,14 @@ test("the light rests while the window is away, and with reduced motion", () => 
   const host = place();
   startStill(host, "MOSS", "failed", "Studio")();
   expect(host.childElementCount).toBe(0);
+});
+
+test("a reason that changes while the page says why is the one it says", () => {
+  const host = place();
+  const start = startConnection(host, "MOSS", actions);
+  start.fail("MOSS is still starting. Give it a moment.");
+  start.fail("MOSS hasn't started.");
+  expect(card(host).textContent).toContain("MOSS hasn't started.");
+  expect(card(host).textContent).not.toContain("still starting");
+  start.stop();
 });

@@ -17,6 +17,8 @@ import { hashOf } from "../shared/last-saved";
 import { changedSince, readWhole, writeDocument, writeInPlace, SaveGuards, type FileCalls } from "./files";
 import { renameFile } from "../../creative/shared/rename";
 import { Frames } from "./frames";
+import { fileNow, KeptCopies } from "./kept-store";
+import { isKeptMessage } from "../shared/kept-wire";
 import { serveMcp } from "./mcp";
 import { Headless } from "./headless";
 import { runTool, TOOLS } from "./tools";
@@ -26,6 +28,8 @@ let accepting: ChannelAcceptHandle | undefined;
 let frames: Frames | undefined;
 /** What each open document held when it was opened: a write back to its file is checked against it. */
 const guards = new SaveGuards();
+/** The panels' copies of unsaved work, in the plugin's data folder. */
+let kept = new KeptCopies(undefined);
 
 const filesOf = (a: HostPluginApi | undefined): FileCalls => {
   const f = a?.files;
@@ -37,8 +41,10 @@ const filesOf = (a: HostPluginApi | undefined): FileCalls => {
  *  person picked with Save as…). Made as the plugin, from the person's own Save. A write back to the file the document
  *  was opened from is refused, with the file left as it was, when the editor's package lacks content the opened one had
  *  (the answer says what: save-guard.ts); a file the person picked is the person's choice and is written as it is. */
-export function servePanel(channel: Channel, files: () => FileCalls, held: SaveGuards = guards): void {
+export function servePanel(channel: Channel, files: () => FileCalls, held: SaveGuards = guards, copies: KeptCopies = kept): void {
+  const now = fileNow(files);
   channel.on(async (msg, bytes, reply) => {
+    if (isKeptMessage(msg)) return void (reply && await copies.serve(channel, msg, bytes, reply, now));
     const m = msg as ToHost;
     if (m?.op === "checked" && typeof m.path === "string") {
       held.settle(m.path, m.id, m.result);
@@ -70,6 +76,8 @@ export function servePanel(channel: Channel, files: () => FileCalls, held: SaveG
 
 export function start(a: HostPluginApi): void {
   api = a;
+  kept = new KeptCopies(a.storage?.dataFolder);
+  kept.tend();
   frames = new Frames({ send: (event, data) => a.ui.send(event, data) });
   const held = frames;
   accepting = acceptChannels(a, CHANNEL, (channel, meta) => {
@@ -79,6 +87,7 @@ export function start(a: HostPluginApi): void {
 }
 
 export function stop(): void {
+  kept.end();
   accepting?.();
   accepting = undefined;
   frames = undefined;

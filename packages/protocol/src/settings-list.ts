@@ -40,6 +40,8 @@ export const LINK_FEATURE_BROWSER_CHOICE = "browser-choice-1";
 export const LINK_FEATURE_SCREEN_LOCK = "screen-lock-1";
 /** The link feature an engine names when the card that asks to unlock another environment's screen shows where the conversation is (`access.unlock*`). */
 export const LINK_FEATURE_SCREEN_UNLOCK = "screen-unlock-1";
+/** The link feature an engine names when it hears from another environment which bots and sessions use that one (`screen.work.told`). */
+export const LINK_FEATURE_SCREEN_WORK = "screen-work-1";
 /** The section and the ids' prefix of the apps the person answered a card about (`opensky:<app id>`). */
 export const APP_ACCESS_SECTION = "opensky";
 export const APP_ACCESS_ID_PREFIX = "opensky:";
@@ -84,6 +86,16 @@ export const SettingChoice = z.object({
   now: z.literal(true).optional(),
 });
 export type SettingChoice = z.infer<typeof SettingChoice>;
+
+/** A plugin's list of choices. `more`: it isn't all there is, so a value that isn't on it may be typed. */
+export interface SettingChoiceList { choices: SettingChoice[]; more?: true }
+/** What a plugin's handler named, each read as a choice; one that isn't is left out. An entry `{ more: true }` says the list isn't complete. A MOSS from before
+ *  that entry leaves it out with the others and shows the list alone. */
+export function settingChoiceList(said: unknown): SettingChoiceList {
+  const all = Array.isArray(said) ? (said as unknown[]).slice(0, 257) : [];
+  const says = (c: unknown): boolean => typeof c === "object" && c !== null && (c as { more?: unknown }).more === true && (c as { value?: unknown }).value === undefined;
+  return { choices: all.filter((c) => !says(c)).slice(0, 256).flatMap((c) => { const r = SettingChoice.safeParse(c); return r.success ? [r.data] : []; }), ...(all.some(says) ? { more: true as const } : {}) };
+}
 
 /** Whose a setting is: this environment's own, the person's (the same on every environment), or one bot's. */
 export const SettingBelongs = z.union([z.enum(["computer", "person"]), z.object({ bot: BotId })]);
@@ -273,8 +285,9 @@ export const SETTINGS_LIST_METHODS = {
     name: "settings.choices", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
     chat: "reads",
     params: z.object({ computer: ComputerName, list: utf16(64, 1) }),
-    result: z.object({ choices: z.array(SettingChoice).max(10_000) }),
-    doc: "A long choice list an entry names (`choicesFrom`), from the environment that owns the entry: refused at once when it is off.",
+    /** `more`: the list isn't complete, and `settings.set` takes a value that isn't on it too. */
+    result: z.object({ choices: z.array(SettingChoice).max(10_000), more: z.literal(true).optional() }),
+    doc: "A long choice list an entry names (`choicesFrom`), from the environment that owns the entry: refused at once when it is off. `more` says that it isn't all there is: a value of one's own may be set too.",
   }),
   settingsIcon: defineMethod({
     name: "settings.icon", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,

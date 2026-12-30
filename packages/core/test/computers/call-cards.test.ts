@@ -109,6 +109,15 @@ describe("the call cards", () => {
     for (const [target, code] of [["home/א/1", "home/\\u{05D0}/1"], ["docs\u2215notes", "docs\\u{2215}notes"], ["docs\u2044notes", "docs\\u{2044}notes"], ["\u2025/x", "\\u{2025}/x"], ["home/Studio/сору", "home/Studio/\\u{0441}\\u{043E}\\u{0440}\\u{0443}"], ["日本", "\\u{65E5}\\u{672C}"]] as const) expect(points(target).command).toEqual({ type: "code", code });
   });
 
+  test("a person's yes for one link target is refused for another, and for a link of another name", async () => {
+    const phone = await makePhone(), link = { path: "home/Studio/link", target: "docs/notes" };
+    const signed = await sign(phone.device, "Studio", render({ computer: "Studio", method: "tree.symlink", params: link })!);
+    const ledger = new MemoryAnswerLedger();
+    const judged = (params: object) => verifySignedAnswer(signed, { self: "Studio", method: "tree.symlink", params, now: Date.now(), sha256, devices: phone.devices, ledger, render });
+    for (const other of [{ ...link, target: "docs/other" }, { ...link, target: "docs\u2215notes" }, { ...link, path: "home/Studio/link2" }]) expect(await judged(other)).toBe("unbound");
+    expect(await judged(link)).toBe("ok");
+  });
+
   test("a long path goes whole into code; a long name shows its beginning and its end; a command shows what hides", () => {
     const deep = `home/Studio/${"a/".repeat(2100)}secret.key`;
     const write = render({ computer: "Studio", method: "tree.remove", params: { path: deep } })!;
@@ -175,6 +184,30 @@ describe("the call cards", () => {
     expect((made.fields.what as { text: string }).text).toContain(", and make the folders on the way");
     const other = render({ computer: "Studio", method: "tree.grant", params: { file: "home/Studio/Decks/other.pptx" } })!;
     expect(cardContentInput(other)).not.toBe(cardContentInput(card));
+  });
+
+  test("a patch: one card names every file and what happens to it, with its changed lines; a change too long for the card says so, and the ones after it still show", () => {
+    const at = (name: string) => `home/Studio/${name}`;
+    const card = render({ computer: "Studio", method: "tree.patch", params: { changes: [
+      { path: at("a.txt"), was: "one\ntwo\n", now: "one\nTWO\n" }, { path: at("new.txt"), was: null, now: "n\n" }, { path: at("big.txt"), was: null, now: "x".repeat(CALL_CARD_CODE_MAX) },
+      { path: at("to.txt"), was: null, now: "m\n", from: { path: at("from.txt"), was: "m\n" } }, { path: at("over.txt"), was: "o\n", now: "m\n", from: { path: at("from2.txt"), was: "m\n" } }, { path: at("old.txt"), was: "gone", now: null },
+    ] } })!;
+    expect((card.fields.what as { text: string }).text).toBe("Change files from another environment. Make these 6 changes? All of them are made, or none.");
+    expect(card.fields.paths).toEqual({ type: "list", items: ["1. Change home/Studio/a.txt", "2. Add home/Studio/new.txt", "3. Add home/Studio/big.txt", "4. Move home/Studio/from.txt to home/Studio/to.txt", "5. Move home/Studio/from2.txt to home/Studio/over.txt, replacing the file there", "6. Remove home/Studio/old.txt"] });
+    expect((card.fields.command as { code: string }).code).toBe([
+      "1.", "@@ -1,2 +1,2 @@", " one", "-two", "+TWO", "", "2.", "@@ -0,0 +1,1 @@", "+n", "", "3.", `(${CALL_CARD_CODE_MAX} characters, too long to show on this card)`, "",
+      "4.", "(its text stays as it is)", "", "5.", "(its text stays as it is)", "", "6.", "(the whole file goes, 4 characters)",
+    ].join("\n"));
+    const one = render({ computer: "Studio", method: "tree.patch", params: { changes: [{ path: at("a.txt"), was: "a\n", now: "b\n" }] } })!;
+    expect([(one.fields.what as { text: string }).text, one.fields.paths]).toEqual(["Change files from another environment. Make this change?", { type: "list", items: ["Change home/Studio/a.txt"] }]);
+    expect(one.fields.detail).toBeUndefined();
+    // Its lines read as a written file's do: Japanese as it is, what can't be seen as its code, which the card says.
+    const lines = (was: string, now: string) => { const f = render({ computer: "Studio", method: "tree.patch", params: { changes: [{ path: at("a.txt"), was, now }] } })!.fields; return [(f.command as { code: string }).code, (f.detail as { rows: { label: string }[] } | undefined)?.rows.map((r) => r.label)]; };
+    expect(lines("予定を確認\n", "予定を変更する。\n")).toEqual(["@@ -1,1 +1,1 @@\n-予定を確認\n+予定を変更する。", undefined]);
+    expect(lines("a\n", "a\u202E\n")).toEqual(["@@ -1,1 +1,1 @@\n-a\n+a\\u{202E}", ["Written as codes"]]);
+    const deep = " ".repeat(12), wide = " ".repeat(40);
+    expect(lines(`${deep}a\n`, `${deep}b\n${wide}c\n`)).toEqual([`@@ -1,1 +1,2 @@\n-${deep}a\n+${deep}b\n+ ⟦40 spaces⟧ c`, undefined]);
+    expect(lines("a\n", "a\r\n")).toEqual(["@@ -1,1 +1,1 @@\n-a\n+a", ["Line ends"]]);
   });
 
   test("the same call renders the same card on any environment with these tables; another call never matches it", () => {

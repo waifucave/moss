@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -88,6 +90,13 @@ internal object PhotoRows {
 
 private val PHOTO_HIGH = 214.dp
 
+@Composable
+internal fun BoxScope.DownloadSign() {
+    val c = MossTheme.colors
+    Icon(MossIcon.DownCircle.vector, phoneText("Download"),
+        Modifier.align(Alignment.TopEnd).padding(8.dp).background(c.card, CircleShape).padding(5.dp).size(24.dp), tint = c.text)
+}
+
 /** Photos side by side to swipe through, each a card on a bubble's ground: the photo in its own shape, and its words, where it has any, right under it. */
 @Composable
 internal fun PhotoRow(files: List<ChatReplyFile>, message: ChatMessage, onOpen: ((ChatReplyFile) -> Unit)?) {
@@ -128,6 +137,7 @@ internal fun PhotoRow(files: List<ChatReplyFile>, message: ChatMessage, onOpen: 
                         if (picture != null || (there && isGif(f.name) && !library.shut(f))) ReplyPicture(picture?.asImageBitmap(), null, Modifier.fillMaxSize(), f, message, ContentScale.Crop, small)
                         else if (!waits) Text(phoneText("Photo unavailable"), style = MossType.line, color = c.quiet)
                         if (coming != null) FetchRing(coming)
+                        else if (there && onOpen != null && !library.shut(f) && key !in library.here) DownloadSign()
                     }
                     if (worded) Column(Modifier.padding(start = BubbleSize.horizontal, end = BubbleSize.horizontal, top = 10.dp, bottom = BubbleSize.vertical), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         f.title?.let { Text(it, style = MossType.chat, color = c.text) }

@@ -1,4 +1,5 @@
 import { DIM, RESET } from "./task-block";
+import { t } from "./words";
 
 /** Task 3 (ask_user CC parity): formats one numbered option line plus, when the option carries a
  *  `preview` (the "visual scheme on the right" alongside the option), one additional indented
@@ -81,7 +82,7 @@ export function isFreeTextQuestion(q: CliQuestion): boolean {
 /** The menu's last line, "Other": the question's own `placeholder` as its hint when it has one. */
 export function otherMenuLine(q: CliQuestion): string {
   const n = questionOptions(q).length + 1;
-  return `  ${n}) Other (${q.placeholder ?? "type your answer"})\n`;
+  return `  ${n}) ${t("cli.card.other", { hint: q.placeholder ?? t("cli.card.typeAnswer") })}\n`;
 }
 
 /** The line under a free-text question: its `placeholder`, dim, or nothing. */
@@ -91,6 +92,6 @@ export function freeTextHintLine(q: CliQuestion): string | null {
 
 /** The answer prompt: a free-text question asks for the answer straight away. */
 export function answerPrompt(q: CliQuestion): string {
-  if (isFreeTextQuestion(q)) return "your answer: ";
-  return q.multiSelect ? "choose (comma-separated numbers or text): " : "choose (number or text): ";
+  if (isFreeTextQuestion(q)) return t("cli.card.yourAnswer");
+  return q.multiSelect ? t("cli.card.chooseMany") : t("cli.card.choose");
 }

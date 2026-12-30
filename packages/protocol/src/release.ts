@@ -7,7 +7,7 @@
 //   - `same`: the connection is served as today;
 //   - `behind`: refused (`MOSS_ERR.RELEASE_REFUSED`, data `ReleaseRefusal`): the app updates itself before it connects;
 //   - `ahead`: served for the release door only (`RELEASE_DOOR_METHODS`): the newer app brings its engine
-//     (`release.bring`), which waits until nothing is mid-work, stops the host, swaps the engine, the tree and the host,
+//     (`release.bring`), which waits until nothing is mid-work, swaps the engine and the tree, stops the host and itself,
 //     and starts them again; the older app already open hears `release_changed` and updates itself.
 //   A hello without `release` (today's app, the CLI, a test client) is not judged: the first build enforces it for the
 //   two apps and the host only.
@@ -116,6 +116,8 @@ export const ReleaseChangedEvent = coreEvent("release_changed", {
   incoming: Release.optional(),
   /** What it waits for: turns running, agents running. */
   waitingFor: z.object({ turns: z.number().int().nonnegative(), agents: z.number().int().nonnegative() }).optional(),
+  /** `current` after a switch that failed: nothing had been stopped for it, so the app may ask again by itself. */
+  nothingStopped: z.literal(true).optional(),
 });
 
 export const RELEASE_METHODS = {
@@ -132,8 +134,8 @@ export const RELEASE_METHODS = {
     doc: "The engine's release, the apps recorded under the home and whether a newer engine waits to come in (§3.1).",
   }),
   releaseBring: defineMethod({
-    /** From a newer app (its hello `ahead`): the engine waits until nothing is mid-work, then stops the host and swaps in
-     *  the engine, the tree and the host from `bundlePath`; `now` is the person's "switch now" while it waits. */
+    /** From a newer app (its hello `ahead`): the engine waits until nothing is mid-work, then swaps in the engine
+     *  and the tree from `bundlePath`, and stops the host and itself for the new ones; `now` is the person's "switch now" while it waits. */
     name: "release.bring", owner: "RL", roles: ["app"], userOnly: true,
     chat: NOT_A_SETTING.programs,
     params: z.object({ release: Release, bundlePath: utf16(4096, 1), now: z.boolean().optional() }),
