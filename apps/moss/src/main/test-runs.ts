@@ -121,7 +121,8 @@ const PROBE = `(() => {
     cardFrames: q("iframe[data-card-frame]").length,
     composer: (q("[data-composer] textarea")[0] || {}).placeholder || null,
     panel: q(".side [data-routine]").length,
-    picture: q("[data-picture] img").length,
+    picture: q("[data-picture] .screen__view > img").length,
+    pictureLogo: q("[data-picture] .cl-use-screen__foot > img").length,
     scripts: q("script").length,
   };
 })()`;
