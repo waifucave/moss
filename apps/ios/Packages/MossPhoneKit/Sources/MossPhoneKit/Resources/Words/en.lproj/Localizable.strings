@@ -718,6 +718,7 @@
 "Couldn’t load the options" = "Couldn’t load the options";
 "Couldn’t load the recorded changes." = "Couldn’t load the recorded changes.";
 "Couldn’t load the request. Try again." = "Couldn’t load the request. Try again.";
+"Couldn’t load the rest of the files." = "Couldn’t load the rest of the files.";
 "Couldn’t load the simulators on {0}." = "Couldn’t load the simulators on {0}.";
 "Couldn’t load the simulators on %@." = "Couldn’t load the simulators on %1$@.";
 "Couldn’t load the simulators on %lld." = "Couldn’t load the simulators on %1$lld.";

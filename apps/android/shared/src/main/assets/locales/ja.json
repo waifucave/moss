@@ -596,6 +596,7 @@
   "Couldn’t load the options": "選択肢を読み込めませんでした",
   "Couldn’t load the recorded changes.": "記録された変更を読み込めませんでした。",
   "Couldn’t load the request. Try again.": "リクエストを読み込めませんでした。もう一度お試しください。",
+  "Couldn’t load the rest of the files.": "残りのファイルを読み込めませんでした。",
   "Couldn’t load the simulators on {0}.": "{0}のシミュレータを読み込めませんでした。",
   "Couldn’t load this list. Check the linked environment.": "一覧を読み込めませんでした。連携中の環境を確認してください。",
   "Couldn’t load this routine.": "このルーチンを読み込めませんでした。",
