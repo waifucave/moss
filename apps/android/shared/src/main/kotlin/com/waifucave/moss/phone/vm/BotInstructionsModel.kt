@@ -13,7 +13,7 @@ import kotlinx.coroutines.CancellationException
  * What a bot should do, on the Instructions tab of its settings: read from the environment, changed here and saved whole.
  * Nothing is written before the text there now has been read, so no words are replaced unseen.
  */
-class BotInstructionsModel(private val bot: String, private val client: EngineClient) {
+class BotInstructionsModel(val bot: String, private val client: EngineClient, /** The environment the bot is on. */ val computer: String? = null) {
     var draft by mutableStateOf("")
     /** The text the environment holds; null until it is read. */
     var saved by mutableStateOf<String?>(null)

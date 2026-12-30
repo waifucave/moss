@@ -518,7 +518,7 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       if (w) return show(windowRow(w));
       if (!e) return { text: "No matching setting. Use SettingsSearch.", isError: true };
       const list = e.choicesFrom && e.section !== "telemetry" ? await d.list.choiceList({ computer: c.computer, list: e.choicesFrom }) : undefined;
-      return show({ ...e, ...(list ? page(list.choices.filter(x => matches(x.title + " " + x.value, p.query)), p.offset) : {}), ...(list?.more ? { others: "It takes a value that isn't listed too." } : {}) });
+      return show({ ...e, ...(list ? page(list.choices.filter(x => matches(x.title + " " + x.value, p.query)), p.offset) : {}), ...(list?.reset ? { reset: "Set value to null to use the default." } : {}), ...(list?.more ? { others: "It takes a value that isn't listed too." } : {}) });
     }, true),
     tool("SettingsSet", "Set an ID to a listed value. Use Secrets for secret values. Null removes a key. Tell the person what changed.", set, async (p, signal) => {
       const c = await here(p.environment_id);

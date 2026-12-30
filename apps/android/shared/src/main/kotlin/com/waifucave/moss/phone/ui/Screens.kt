@@ -161,7 +161,8 @@ private fun Words(p: PairingProposal) {
         }
     }
     Spacer(Modifier.height(14.dp))
-    Text(phoneText("Check these words and confirm on your environment."), style = MossType.footnote, color = c.secondary)
+    Text(phoneText("Check these words and confirm on your environment."), style = MossType.footnote, color = c.secondary,
+        textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
 }
 
 @Composable
@@ -170,7 +171,8 @@ private fun Done(icon: androidx.compose.ui.graphics.vector.ImageVector, title: S
     Spacer(Modifier.height(48.dp))
     Icon(icon, null, tint = c.text, modifier = Modifier.size(64.dp))
     Spacer(Modifier.height(16.dp))
-    if (title != null) Text(title, style = MossType.title.copy(fontSize = 22.sp, lineHeight = 28.sp), color = c.text, modifier = Modifier.semantics { heading() })
+    if (title != null) Text(title, style = MossType.title.copy(fontSize = 22.sp, lineHeight = 28.sp), color = c.text,
+        textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp).semantics { heading() })
     Spacer(Modifier.height(8.dp))
     Text(text, style = MossType.body, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
 }
@@ -295,6 +297,10 @@ fun NewBotSheet(model: NewBotModel, computer: String?, onCreated: (Bot) -> Unit,
     val focus = remember { FocusRequester() }
     var menu by remember { mutableStateOf(false) }
     LaunchedEffect(model) { model.load(); runCatching { focus.requestFocus() } }
+    // (The first says the sheet is open: it comes back with the words.)
+    KeptField("new-bot/open", "open", {})
+    KeptField("new-bot/name", model.name, { model.name = it })
+    KeptField("new-bot/task", model.task, { model.task = it })
     ModalBottomSheet(onDismissRequest = onCancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
             Text(phoneText("New bot"), style = MossType.title.copy(fontSize = 20.sp, lineHeight = 26.sp), color = c.text, modifier = Modifier.semantics { heading() })

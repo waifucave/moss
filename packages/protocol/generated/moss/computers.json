@@ -1007,7 +1007,7 @@
       }
     },
     "settings.choices": {
-      "doc": "A long choice list an entry names (`choicesFrom`), from the environment that owns the entry: refused at once when it is off. `more` says that it isn't all there is: a value of one's own may be set too.",
+      "doc": "A long choice list an entry names (`choicesFrom`), from the environment that owns the entry: refused at once when it is off. `more` says that it isn't all there is: a value of one's own may be set too. `reset` offers the default through a null write.",
       "owner": "J",
       "direction": "to-daemon",
       "roles": [
@@ -1104,6 +1104,10 @@
             }
           },
           "more": {
+            "type": "boolean",
+            "const": true
+          },
+          "reset": {
             "type": "boolean",
             "const": true
           }

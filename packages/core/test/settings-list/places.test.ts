@@ -39,7 +39,7 @@ const full: SettingsSources = {
       case "screen.permissions": return { available: true, screenRecording: true, accessibility: true };
       case "sandbox.state": return { supported: true, kind: "ready", say: "Set up" };
       case "models.list": return { models: [
-        { id: "anthropic/claude-x", signedIn: true, efforts: ["low", "high"] },
+        { id: "anthropic/claude-x", signedIn: true, efforts: ["none", "minimal", "low", "medium", "high", "xhigh", "max"] },
         { id: "anthropic/claude-x-fast", signedIn: true, efforts: ["low"], variantOf: { model: "anthropic/claude-x", label: "fast" } },
       ] };
       case "ui.settings": return { picks: [], lists: [] };
@@ -163,6 +163,8 @@ describe("the settings list in a Japanese window", () => {
     expect(sentence("Do this on Kitchen Mac")).toBe("Kitchen Macで操作してください");
     expect(sentence("Phone alerts for Delete")).toBe("Deleteのスマートフォン通知");
     expect(listedWords({ id: "bot:pip.name", title: "Pip: Settings: name" } as never).title).toBe("Pip: Settings：名前");
+    expect(listedWords({ id: "bot:pip.speed", title: "Fast: speed" } as never).title).toBe("Fast：速度");
+    expect(listedWords({ id: "bot:pip.effort", title: "Low: effort" } as never).title).toBe("Low：思考の深さ");
     expect(listedWords({ id: "plugin:other.voice", title: "Voice" } as never).title).toBe("Voice");
     expect(listedWords({ id: "opensky:com.example.voice", title: "Voice", choices: [{ value: "ask", title: "Ask" }] } as never)).toMatchObject({ title: "Voice", choices: [{ value: "ask", title: expect.stringMatching(/確認/) }] });
   }));

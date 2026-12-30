@@ -77,6 +77,7 @@
     "cli.settings.takesOne": "{title} takes one of: {values}",
     "cli.settings.notSetUp": "This environment isn't set up yet.",
     "cli.settings.noEnvironment": "There is no environment named {name}",
+    "cli.settings.useDefault": "Use default",
     "cli.settings.noChoices": "No choices.",
     "cli.settings.unknown": "There is no setting {id} on {name}",
     "cli.settings.typeKey": "Type the key when asked: {command}",
