@@ -605,6 +605,8 @@ private struct WorkPanel: View {
                          close: { id in if let tab = open.first(where: { $0.id == id }) { board.closeTab(tab) } })
                     .padding(.horizontal, 12).padding(.top, beside ? 4 : 10)
                     .accessibilityIdentifier("panel-tabs")
+                    // (In a column the page's own soft edge reaches up to the window's top.)
+                    .background(Color(uiColor: .systemBackground)).zIndex(1)
             }
             ZStack {
                 ForEach(open.filter { visited.contains($0.id) || $0 == place }) { tab in
