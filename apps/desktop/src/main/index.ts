@@ -80,7 +80,7 @@ import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { LostWork } from "./lost-work";
 import { automaticQuestion, joinWords, nativeText, pageQuestionWords, pageSaveWords } from "./native-words";
 import { AtDesk } from "./at-desk";
-import { CardNotices, clickPlace, Notifications, type AboutSession } from "./notify";
+import { cardNotice, CardNotices, cardOver, clickPlace, Notifications, systemId, takeLeft, type AboutSession } from "./notify";
 import { gateAnswer, RegistryReadOrder } from "./registry-gate";
 import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
@@ -1966,7 +1966,7 @@ const ownChangeNotifier = new OwnChangeNotifier({
   },
   showNotification: (payload, onClick, card) => {
     if (!sealed.isPending(card)) return;
-    const n = new Notification(payload);
+    const n = new Notification({ ...(process.platform === "darwin" ? { id: systemId(cardNotice(card)) } : {}), ...payload });
     ownChangeNotices.show(card, n);
     n.on("click", onClick);
     n.show();
@@ -2398,6 +2398,7 @@ function makePair(): Pair {
       void listCardsUntilRead(client, cardWaitingAtConnect, () => pair.client === client).then((listed) => {
         if (listed === undefined) return;
         const gone = sealed.dropUnlisted(knownBefore, listed);
+        if (process.platform === "darwin" && !quiet && Notification.isSupported()) void takeLeft(Notification, cardOver((id) => sealed.isPending(id)));
         if (gone.length === 0) return;
         for (const id of gone) { enginePlaces.delete(id); pagesAsked.delete(id); replacer.forget(id); disarmFallback(id); heldOffFallbacks.delete(id); cardArrived.delete(id); cardPlaces.delete(id); windowDraws.delete(id); }
         ownChangeNotices.settle((id) => sealed.isPending(id));
@@ -3032,10 +3033,10 @@ function hostStatusHeard(params: unknown): void {
   try { new Notification({ title, body, silent: true }).show(); } catch { /* the desktop has no notifications */ }
 }
 
-/** The dev copy, as the installed MOSS's host comes and goes: whose island and pill it is, and which of its programs shows the cards. */
+/** The dev copy, as the installed MOSS's host comes and goes: whose pill it is. */
 function followInstalled(): void {
   followInstalledHost((up) => {
-    if (program === "host") log(up ? "host: the installed MOSS runs: this one keeps its island and pill away" : "host: the installed MOSS doesn't run: this one shows its island and pill");
+    if (program === "host") log(up ? "host: the installed MOSS runs: this one keeps its pill away" : "host: the installed MOSS doesn't run: this one shows its pill");
     if (installedUp === (installedUp = up)) return;
     applyMount();
     if (tray !== undefined) syncFourFingerTap();
@@ -5292,11 +5293,13 @@ const notifications = new Notifications((req, onClick) => {
     log(`notify: ${quiet ? "a headless run shows no notification" : "this desktop has no notifications"} (${req.id})`);
     return undefined;
   }
-  const n = new Notification({ title: req.title, ...(req.body !== undefined ? { body: req.body } : {}), ...(req.silent === true ? { silent: true } : {}), ...(process.platform === "linux" && req.urgent === true ? { urgency: "critical" as const } : {}) });
+  const n = new Notification({ ...(process.platform === "darwin" ? { id: systemId(req.id) } : {}), title: req.title, ...(req.body !== undefined ? { body: req.body } : {}), ...(req.silent === true ? { silent: true } : {}), ...(process.platform === "linux" && req.urgent === true ? { urgency: "critical" as const } : {}) });
   n.on("click", onClick);
   n.show();
   return n;
-}, (session, id) => { void notificationPressed(session, aboutThen.get(id)).catch((err: unknown) => log(`notify: a click opened nothing: ${why(err)}`)); });
+}, (session, id) => { void notificationPressed(session, aboutThen.get(id)).catch((err: unknown) => log(`notify: a click opened nothing: ${why(err)}`)); },
+  // (One an earlier run of the app showed: the system still knows it by its id.)
+  (id) => { if (process.platform === "darwin" && !quiet && Notification.isSupported()) void takeLeft(Notification, (about) => about === id); });
 /** What each notification was about when it was shown, by its id: the last 200. */
 const aboutThen = new Map<string, Promise<AboutSession | undefined>>();
 const sessionNow = async (id: string): Promise<AboutSession | undefined> => {

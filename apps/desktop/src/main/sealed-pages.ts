@@ -411,6 +411,9 @@ export function buttonPage(input: { language?: string; cardId: string; token: st
   return page({ ...input, tokens: input.tokens }, body, input.kind === "approve" ? "seal-approve" : "seal-deny", true, script);
 }
 
+/** Whether a card's words name `who`, as a word of its own. */
+const saysName = (words: string, who: string): boolean => new RegExp(`(?<![\\p{L}\\p{N}._/-])${who.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_/-]|\\.[\\p{L}\\p{N}])`, "iu").test(words);
+
 /** The app's own fallback card (§5.5): the whole card in one page of the app's own, so a card the parts never placed
  *  stands before the user in 2 seconds or none. A tool call says in one line who wants to do what to what, a short
  *  preview of the change, and its buttons; the whole of what the card holds (every sealed field, verbatim) is one
@@ -486,15 +489,11 @@ export function ownCardPage(input: {
     ...offered.filter((o) => o.kind === "approve" && o.remember !== "always"),
   ];
   const buttons = ordered.map((o) => `<button type="button" class="seal-button"${several && isSecondaryApprove(offered, o.id) ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}"${o.remember === "always" ? ` data-remember="always"${input.always !== undefined ? ` title="${esc(sealedEscape(input.always))}"` : ""}` : ""}><span class="label">${esc(sealedEscape(cardWord(labelOf(o.label), input.language)))}</span></button>`).join("\n");
-  // The card's own who: a plugin's own asking with its name, a bot's with its name, else the core's (the words are
-  // said by the core's own strings — the page's own type carries what its table holds). The page's own footer holds
-  // what a plugin's own strip would: the asking's own source (§5.5's `source` field rides the card's own table),
-  // and the expiry the card says (a turn the user didn't start: denied after, the app's own text).
-  // The asking's own who: the card's `source` field says so (a plugin with its id and source; a bot's own). A page's
-  // own footer carries it, in the core's own table's words.
+  // Whose asking it is (a plugin's id, a bot's name), where the card says neither in any other place: a row of its details. What it says already isn't said again.
   const source = input.fields.source as { type: "text"; text: string } | undefined;
   const who = typeof source?.text === "string" ? input.who?.bot ?? input.who?.pluginId : undefined;
-  const footnote = who === undefined ? "" : `<p class="who" data-who="${esc(input.who?.bot !== undefined ? "bot" : "plugin")}">${esc(sealedEscape(who))}</p>`;
+  const asker = who === undefined || saysName(JSON.stringify([input.fields, input.say ?? null]).replace(/\\[nrt]/g, " "), who) ? ""
+    : `<section class="field" data-name="who"><h3 class="fname">${esc(cardWord(input.who?.bot !== undefined ? "Bot" : "Id", input.language))}</h3><p>${esc(sealedEscape(who))}</p></section>\n`;
   const titleField = input.fields.title === undefined ? undefined : at("title");
   const title = titleField?.type === "text" ? titleField.text : undefined;
   const said = input.sentence === true ? textOfField(input.fields.what) : undefined;
@@ -519,8 +518,8 @@ export function ownCardPage(input: {
   const shortenedNote = anyCut ? `<p class="more shortened">${esc(cardWord("Shortened here. Show everything to see all of it before you decide.", input.language))}</p>` : "";
   const main = mains.length === 0 ? "" : `${shortenedNote}<div class="mainitem">${mains.map((name) => bit(name, views.get(name)!.value, " main")).join("\n")}</div>`;
   const all = input.summary !== undefined
-    ? `<details class="all"><summary>${esc(cardWord("Show everything this approves", input.language))}</summary>\n${bits}\n</details>`
-    : !worthOpening ? "" : `<details class="all"><summary>${esc(cardWord("Show everything this approves", input.language))}</summary>\n${behind.map((name) => bit(name, at(name))).join("\n")}\n</details>`;
+    ? `<details class="all"><summary>${esc(cardWord("Show everything this approves", input.language))}</summary>\n${bits}\n${asker}</details>`
+    : !worthOpening && asker === "" ? "" : `<details class="all"><summary>${esc(cardWord("Show everything this approves", input.language))}</summary>\n${behind.map((name) => bit(name, at(name))).join("\n")}\n${asker}</details>`;
   const preview = input.summary !== undefined ? previewHtml(input.summary, input.language) : main;
   // A device's add card (the engine's own sentence and rows, `pairCardOf`): the four words large and numbered, one to a line, with the other
   // device's name and kind in view; nothing behind a control. Any other card keeps the page above.
@@ -708,8 +707,8 @@ ${entry === "" ? "" : "<form>"}<div class="own-foot">${entry}<div class="access-
 ${pairHtml ?? `${preview}\n${all}`}
 ${kidsHtml(kids, input.language)}
 ${review}
-<div class="own-foot">${input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always, input.language) : ""}<div class="buttons">${buttons}</div>
-<p class="state" data-state="waiting" role="status"></p>${footnote}</div>
+<div class="own-foot"${pair === undefined ? ' data-row="yes"' : ""}>${input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always, input.language) : ""}<div class="buttons">${buttons}</div>
+<p class="state" data-state="waiting" role="status"></p></div>
 </main>`, "seal-own", true, script + (input.summary?.preview?.kind === "command" ? COMMAND_FIT : ""));
 }
 

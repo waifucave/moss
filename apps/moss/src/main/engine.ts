@@ -730,10 +730,17 @@ export class MossEngine {
   /** The bot whose session asks, for a card that isn't about what the person started: its conversation shows the card. */
   botAsking(card: string): string | undefined { const c = this.cards.get(card); return c?.mine !== true && c?.bot !== undefined && this.hasBot(c.bot) ? c.bot : undefined; }
 
+  /** Hears each time the cards that wait are known anew (a connection's first list). */
+  onCardsListed(fn: () => void): () => void {
+    this.cardsListedListeners.add(fn);
+    return () => this.cardsListedListeners.delete(fn);
+  }
+  private cardsListedListeners = new Set<() => void>();
+
   /** Whether a card still waits for its answer. */
   cardWaits(id: string): boolean { return this.sealed.isPending(id); }
 
-  /** A card waits, and MOSS is the one to say it (`tellsOwn`; the engine's own notices don't, `notifierTells`): when MOSS's window is not in
+  /** A card waits, and MOSS is the one to say it (`tellsOwn`; the engine's own notices don't, `notifierTells`, or nobody there shows them): when MOSS's window is not in
    *  front, MOSS leaves the window as it is and shows a silent notification instead. */
   onOwnChange(fn: (id: string, notice?: { title: string; body: string }, botName?: string) => void): () => void {
     this.ownChangeListeners.add(fn);
@@ -764,7 +771,9 @@ export class MossEngine {
   private tellOwnChange(id: string): void {
     const bot = this.cards.get(id)?.bot, record = bot === undefined ? undefined : this.records.get(bot);
     const card = this.sealed.get(id), notice = pairJoinNotice(card?.fields ?? {}, joinWords);
-    if (notice === undefined && card !== undefined && notifierTells(card)) return;
+    const place = this.placements.get(id);
+    // (With neither the background host nor MOSS Code there, nobody shows the engine's own notice: it names MOSS then.)
+    if (notice === undefined && card !== undefined && notifierTells(card) && !(place !== undefined && "tells" in place && place.tells === "moss")) return;
     for (const l of this.ownChangeListeners) l(id, notice, record === undefined ? undefined : textOf(record.name));
   }
 
@@ -1186,7 +1195,7 @@ export class MossEngine {
     for (const c of listed?.cards ?? []) { const id = (c as { id?: unknown } | null)?.id; if (typeof id === "string" && this.resolvedCards.has(id)) continue; this.cardArrived(c); }
     const placed = await this.loadPlacements();
     const ok = listed !== undefined && placed;
-    if (ok) this.listed.cards = true;
+    if (ok) { this.listed.cards = true; for (const l of this.cardsListedListeners) l(); }
     return ok;
   }
 

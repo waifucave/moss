@@ -33,6 +33,10 @@ const SIDE_THREAD = "t_";
  *  their press opens it. An app says it for the others: what the person started outside a bot's conversation, a routine's run in a side thread, and what no
  *  session asks. A card has one notification. */
 export function notifierTells(c: CardStart): boolean {
+  return noticesTell({ ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}), own: personsCard(c) });
+}
+/** The same, of what the router knows of a card (`RoutedCard`). */
+export function noticesTell(c: { session?: string; bot?: string; own?: boolean }): boolean {
   if (c.session === undefined || c.session.startsWith(SIDE_THREAD)) return false;
-  return c.bot !== undefined || !personsCard(c);
+  return c.bot !== undefined || c.own !== true;
 }

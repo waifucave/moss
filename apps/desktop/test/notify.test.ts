@@ -3,8 +3,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CardNotices, clickPlace, Notifications, shouldShow, type NotifyRequest } from "../src/main/notify";
-import { appThere, behindDialog, bringWindowForward, leftToTheWindow, isOwnChangeCard, isPairingCard, dimsUnderOwnCard, needsYouSwitch, ownCardPlace, ownCardsIn, ownCardsOf, tellsOwnChange, ownChangeMayDock, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
+import { cardNotice, CardNotices, cardOver, clickPlace, Notifications, shouldShow, systemId, takeLeft, type NotifyRequest } from "../src/main/notify";
+import { appThere, behindDialog, bringWindowForward, leftToTheWindow, isOwnChangeCard, isPairingCard, dimsUnderOwnCard, needsYouSwitch, newestWaiting, whereCardShows, ownCardPlace, ownCardsIn, ownCardsOf, tellsOwnChange, ownChangeMayDock, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
 
 function setup() {
   const shown: { req: NotifyRequest; closed: boolean; click: () => void }[] = [];
@@ -309,6 +309,27 @@ test("the host's notification names and opens an app that is there: MOSS, or MOS
   expect([shown[0]!.title, opened]).toEqual(["MOSS Code needs you", ["MOSS Code"]]);
 });
 
+describe("a four-finger tap while a card waits", () => {
+  test("it leads to the card asked last", () => {
+    expect(newestWaiting([{ id: "a", issuedAt: 1 }, undefined, { id: "b", issuedAt: 3 }, { id: "c", issuedAt: 2 }])?.id).toBe("b");
+    expect(newestWaiting([undefined])).toBeUndefined();
+  });
+
+  test("the window the card is in comes to the front, at what asks; with none open the app that shows it opens", () => {
+    const strip = (program: string) => ({ kind: "strip", program });
+    expect(whereCardShows({ session: "s_1" }, strip("code"))).toEqual({ app: "code", session: "s_1" });
+    expect(whereCardShows({ session: "b_luna", bot: "luna" }, { kind: "conversation", program: "moss" })).toEqual({ app: "moss", session: "b_luna", bot: "luna" });
+    // In the other app's strip, or a card that no session asks: that window as it is.
+    expect(whereCardShows({ session: "s_1" }, strip("moss"))).toEqual({ app: "moss" });
+    expect(whereCardShows({ session: "b_luna", bot: "luna" }, strip("code"))).toEqual({ app: "code" });
+    expect(whereCardShows({}, strip("code"))).toEqual({ app: "code" });
+    for (const none of [{ kind: "elsewhere" }, { kind: "island" }, undefined]) {
+      expect(whereCardShows({ session: "s_1" }, none)).toEqual({ app: "code", session: "s_1" });
+      expect(whereCardShows({}, none)).toEqual({ app: "moss" });
+    }
+  });
+});
+
 describe("the person's own card in the window it is docked in", () => {
   test("it stands in the middle, as over Settings; a second one a little lower; in a window lower than the card its top stays in view", () => {
     expect(ownCardPlace({ x: 100, y: 50, width: 1240, height: 820 }, { width: 440, height: 420 })).toEqual({ x: 500, y: 250 });
@@ -375,4 +396,30 @@ describe("the person's own card in the window it is docked in", () => {
     expect(dimsUnderOwnCard(true, ["window"])).toBe(false);
     expect(dimsUnderOwnCard(false, [])).toBe(false);
   });
+});
+
+test("a notification an earlier run of the app left is taken away once its card waits for nothing; this run's and the others stay", async () => {
+  const listed = ["card:one#earlier.1", "card:two#earlier.2", "code:s_a#earlier.3", "somebody else's", systemId(cardNotice("one"))].map((id) => ({ id })), removed: string[] = [];
+  const system = { getHistory: async () => listed, remove: (ids: string[]) => void removed.push(...ids) };
+  await takeLeft(system, cardOver((card) => card === "two"));
+  expect(removed.splice(0)).toEqual(["card:one#earlier.1"]);
+  await takeLeft(system, (about) => about === "code:s_a");
+  expect(removed.splice(0)).toEqual(["code:s_a#earlier.3"]);
+  // Two about the same are two to the system: one that goes never takes the other with it.
+  expect(systemId("code:s_a")).not.toBe(systemId("code:s_a"));
+  // A system that lists nothing (every one but macOS) has nothing taken away.
+  await takeLeft({ ...system, getHistory: () => Promise.reject(new Error("no such list")) }, () => true);
+  expect(removed).toEqual([]);
+});
+
+test("the engine takes away one this run never showed: it goes by its id; one that is shown closes as ever", () => {
+  const left: string[] = [], closed: string[] = [];
+  const n = new Notifications((req) => ({ close: () => void closed.push(req.id) }), () => {}, (id) => void left.push(id));
+  n.close("code:s_a");
+  n.notify({ id: "code:s_b", title: "B" }, { focused: false });
+  left.splice(0);
+  n.close("code:s_b");
+  expect([left, closed]).toEqual([[], ["code:s_b"]]);
+  n.close("code:s_a");
+  expect(left).toEqual(["code:s_a"]);
 });

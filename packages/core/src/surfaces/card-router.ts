@@ -18,9 +18,13 @@
 // in it. Its `from` is the server's, from the connection (`ipc/moss.ts`), never
 // from what a call says.
 import { PRESENCE_TTL_MS, pressMatchesPlacement, type CardPlacement, type PresenceReport, type PressPlace, type RoutedCard, type WindowPresence, type WindowProgram } from "@waifucave/moss-protocol";
+import { noticesTell } from "@waifucave/moss-protocol/card-starter";
 import type { Clock, TimerHandle } from "../contracts/clock";
 import { Listeners, type Unsubscribe } from "../contracts/common";
 import type { CardRouter, PlacementChange } from "../contracts/card-router";
+
+/** Who was there to show the engine's own notice about a card as it came. */
+type Told = "host" | "code" | "nobody";
 
 interface HeldReport {
   program: WindowProgram;
@@ -32,7 +36,7 @@ interface HeldReport {
 
 const samePlace = (a: CardPlacement | undefined, b: CardPlacement): boolean => {
   if (a === undefined || a.kind !== b.kind) return false;
-  if ((a.kind === "conversation" || a.kind === "strip") && (b.kind === "conversation" || b.kind === "strip")) return a.program === b.program && a.window === b.window;
+  if ((a.kind === "conversation" || a.kind === "strip") && (b.kind === "conversation" || b.kind === "strip")) return a.program === b.program && a.window === b.window && a.tells === b.tells;
   if (a.kind === "elsewhere" && b.kind === "elsewhere") return a.tells === b.tells;
   return true;
 };
@@ -47,7 +51,7 @@ export class EngineCardRouter implements CardRouter {
   readonly #clock: Clock;
   readonly #ttlMs: number;
   readonly #reports = new Map<number, HeldReport>();
-  readonly #cards = new Map<string, { card: RoutedCard; place: CardPlacement }>();
+  readonly #cards = new Map<string, { card: RoutedCard; place: CardPlacement; told: Told }>();
   readonly #listeners = new Listeners<PlacementChange>();
   #host: boolean;
   #seq = 0;
@@ -108,22 +112,31 @@ export class EngineCardRouter implements CardRouter {
     return found;
   }
 
-  #placeOf(card: RoutedCard, was?: CardPlacement): CardPlacement {
+  #placeOf(card: RoutedCard, was: CardPlacement | undefined, told: Told): CardPlacement {
     // Device confirmations belong to an embedded window. Both programs refresh
     // presence every three seconds. Recency here would unmount the sealed frame
     // on every heartbeat and restart its pointer-entry and settling checks.
     if (card.pairing === true) {
       const open = this.#pairingWindow();
-      return open === undefined ? this.#waits() : { kind: "strip", program: open.program, window: open.w.window };
+      return open === undefined ? this.#waits(card, told) : { kind: "strip", program: open.program, window: open.w.window };
     }
     const f = this.#focused() ?? this.#openWindow(card, was);
-    return f === undefined ? this.#waits() : { kind: shows(f.w, card) ? "conversation" : "strip", program: f.program, window: f.w.window };
+    if (f === undefined) return this.#waits(card, told);
+    // (Nobody there showed the engine's own notice about it: MOSS, whose window it is in, says it.)
+    const mossTells = f.program === "moss" && !this.#host && noticesTell(card) && !(told === "code" && this.#runs("code"));
+    return { kind: shows(f.w, card) ? "conversation" : "strip", program: f.program, window: f.w.window, ...(mossTells ? { tells: "moss" as const } : {}) };
   }
 
-  /** With no window open it waits, and one program says so, where the engine's own notices don't (a program reports while it runs, with its windows closed too). */
-  #waits(): CardPlacement {
-    const runs = new Set([...this.#reports.values()].map((r) => r.program));
-    const tells = this.#host ? "host" as const : runs.has("moss") ? "moss" as const : runs.has("code") ? "code" as const : undefined;
+  #runs(program: WindowProgram): boolean { return [...this.#reports.values()].some((r) => r.program === program); }
+
+  /** Who shows the engine's own notice about a card that comes now: the background host, without one MOSS Code while it runs (with its windows closed too). */
+  #tells(): Told { return this.#host ? "host" : this.#runs("code") ? "code" : "nobody"; }
+
+  /** With no window open it waits, and one program says so: the background host; without one MOSS Code for a card whose notice it got as the card came; else
+   *  MOSS, or MOSS Code where MOSS doesn't run. */
+  #waits(card: RoutedCard, told: Told): CardPlacement {
+    const code = this.#runs("code");
+    const tells = this.#host ? "host" as const : code && told === "code" && noticesTell(card) ? "code" as const : this.#runs("moss") ? "moss" as const : code ? "code" as const : undefined;
     return { kind: "elsewhere", ...(tells === undefined ? {} : { tells }) };
   }
 
@@ -150,7 +163,7 @@ export class EngineCardRouter implements CardRouter {
   #place(): void {
     this.#lastFront = this.#focused()?.program ?? this.#lastFront;
     for (const [id, held] of this.#cards) {
-      const place = this.#placeOf(held.card, held.place);
+      const place = this.#placeOf(held.card, held.place, held.told);
       if (samePlace(held.place, place)) continue;
       const before = held.place;
       held.place = place;
@@ -197,8 +210,8 @@ export class EngineCardRouter implements CardRouter {
   pending(card: RoutedCard): CardPlacement {
     const known = this.#cards.get(card.id);
     if (known !== undefined) return { ...known.place };
-    const place = this.#placeOf(card);
-    this.#cards.set(card.id, { card: { ...card }, place });
+    const told = this.#tells(), place = this.#placeOf(card, undefined, told);
+    this.#cards.set(card.id, { card: { ...card }, place, told });
     this.#listeners.emit({ card: card.id, place: { ...place } });
     return { ...place };
   }

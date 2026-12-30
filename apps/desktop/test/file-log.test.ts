@@ -130,8 +130,8 @@ const KEPT: string[] = [
   "window: the test seam reads the main window: shown no, minimized no, focused no, offscreen yes, painting yes, frame rate 60, throttled no, bounds 236,77 1032x775, display 1512x982 at 0,0 scale 2",
   "window: the test seam reads the main window: shown yes, minimized no, focused yes, offscreen no, painting n/a, frame rate n/a, throttled yes, bounds -1440,-120 800x600, display 2560x1440 at -2560,0 scale 1.5",
   "window: the test seam reads the main window: none",
-  "host: the installed MOSS runs: this one keeps its island and pill away",
-  "host: the installed MOSS doesn't run: this one shows its island and pill",
+  "host: the installed MOSS runs: this one keeps its pill away",
+  "host: the installed MOSS doesn't run: this one shows its pill",
   "surface: the test seam reads a window: shown yes, held back no, can take the keyboard no, has it no, a window of this program has it no",
   "window: moved by its title area, from (10, 20) to (-4, 8)",
   "window: a session window was not opened (12 are open)",
@@ -258,6 +258,7 @@ const KEPT: string[] = [
   "touches: the trackpad is heard",
   "touches: a tap of four fingers: 1 surface(s) put away or shown",
   "touches: a tap of four fingers: nothing here answers it",
+  "touches: a tap of four fingers: the window of the card that waits comes to the front (MOSS Code)",
   "touches: four fingers, no tap: 240 ms, moved 0.012",
   "menu: 3 item(s) at 10,20 (not shown: headless)",
   "open: settings network for moss/shell",
@@ -353,6 +354,7 @@ const REDUCED: [string, string][] = [
   [`card: a note for ${CARD} wasn't kept (the card asks no more, or no session asks it)`, "card: a note wasn't kept (the card asks no more, or no session asks it)"],
   [`card: ${CARD} is over and its note didn't go`, "card: a card is over and its note didn't go"],
   [`card: the session of ${CARD} is at accept-edits`, "card: an answer raised its session's level"],
+  [`card: the window of ${CARD} couldn't be brought forward: ${SECRET}`, "card: the window of a card that waits couldn't be brought forward"],
   [`card: the session of ${CARD} keeps its level (refused)`, "card: an answer didn't raise its session's level"],
   [`sealed: review opened for ${CARD}`, "sealed: a part's approve on a card with boxes opened MOSS Code's own card"],
   [`sealed: ${CARD} own visible in the main window`, "sealed: a card's button is visible in the main window"],
@@ -551,7 +553,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 235, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 237, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 8, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 18, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });

@@ -182,7 +182,7 @@ export class DeskNotices {
       id: notice, session: first.id, ...(silent ? { silent: true } : {}),
       ...(tell.length === 1 ? { title: first.title, body: WORDS[first.what] }
         : { title: `${tell.length} coding sessions`, body: [...tell.slice(0, NAMED).map((t) => `${t.title}: ${WORDS[t.what].toLowerCase().replace(/\bok\b/, "OK")}`), ...(tell.length > NAMED ? [`and ${tell.length - NAMED} more`] : [])].join("\n") }),
-    });
+    }, tell.filter((t) => NEEDS.has(t.what)).map((t) => t.id));
     if (shown) this.#shown.set(notice, new Set(tell.map((t) => t.id)));
   }
 

@@ -1505,6 +1505,13 @@ export async function run(ctx: Ctx): Promise<void> {
     const frames = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
     say(`05: the OK card's sealed frames: ${frames.length}; in: ${(await Promise.all(frames.map(async (f) => (await cdp.ancestry(f.session)).slice(-1)[0] ?? "?"))).join(" | ")}`);
     await shoot(cdp, "05", "own-card-settings", undefined, ...LOOK);
+    // A second one while that waits, in a small window: the newest is asked, its answers in sight, and the first again once it is answered.
+    const second = await add("diagram-tidy", "Diagram tidy");
+    await sleep(2_500);
+    await shoot(cdp, "05", "two-cards-settings", undefined, 900, 600);
+    await answerCard(rpc, cdp, second, "deny").catch((e: unknown) => say(`05: the second OK card was not answered: ${why(e)}`));
+    await sleep(1_500);
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session);
     if (FRONT !== undefined) writeFileSync(FRONT, "back");
     await sleep(4_000);
     if ((await docWith(cdp, ".cl-settings__cards")) === undefined) throw new Error("the plugin's card left the window when it went behind");

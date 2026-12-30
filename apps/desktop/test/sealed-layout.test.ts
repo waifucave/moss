@@ -60,6 +60,7 @@ function cases(app: "MOSS Code" | "MOSS", { buttonPage, ownCardPage, summaryFiel
   const options = [{ id: "allow_once", kind: "approve" as const, label: "Allow once" }, { id: "always", kind: "approve" as const, label: "Always allow", remember: "always" as const }, { id: "deny", kind: "deny" as const, label: "Deny" }];
   out.push({ name: "own card, short", kind: "own", html: ownCardPage({ cardId: "card_x", token: TOKEN, origin: "user", issuedAt: 0, expiresAt: null, fields: { title: { type: "text", text: "Run a command?" } }, options }) });
   out.push({ name: "own card, long labels", kind: "own", html: ownCardPage({ cardId: "card_x", token: TOKEN, origin: "user", issuedAt: 0, expiresAt: null, fields: { title: { type: "text", text: "Run a command?" } }, options: options.map((o) => ({ ...o, label: LABELS.long! })) }) });
+  out.push({ name: "own card, a plugin's", kind: "own", html: ownCardPage({ cardId: "card_x", token: TOKEN, origin: "user", issuedAt: 0, expiresAt: null, who: { pluginId: "deck" }, fields: { title: { type: "text", text: "Add this plugin?" }, what: { type: "list", items: ["Its name: Deck", "It runs no code."] }, source: { type: "text", text: "It was found on disk." } }, options: [{ id: "approve", kind: "approve", label: "Turn on" }, { id: "deny", kind: "deny", label: "Don't" }] }) });
   // A very long unbroken word (a path, a hash, a URL with no break) in the title, a field and a label: it wraps, never widens the card.
   const word = "x".repeat(600);
   out.push({ name: "own card, a very long unbroken word", kind: "own", html: ownCardPage({ cardId: "card_x", token: TOKEN, origin: "user", issuedAt: 0, expiresAt: null, fields: { title: { type: "text", text: `Open ${word}?` }, command: { type: "code", code: `cat /${word}/${word}`, language: "sh" }, detail: { type: "text", text: `https://example.com/${word}` } }, options: options.map((o, i) => (i === 0 ? { ...o, label: word.slice(0, 200) } : o)) }) });
@@ -73,7 +74,7 @@ function cases(app: "MOSS Code" | "MOSS", { buttonPage, ownCardPage, summaryFiel
   return out.map((c) => ({ ...c, name: `${app}: ${c.name}` }));
 }
 
-interface Measured { name: string; classic: boolean; error?: string; frame: { width: number; height: number }; scrollWidth: number; clientWidth: number; reports?: number; scrollHeight: number; clientHeight: number; innerWidth: number; innerHeight: number; buttons: { left: number; top: number; right: number; bottom: number }[] }
+interface Measured { name: string; classic: boolean; error?: string; frame: { width: number; height: number }; scrollWidth: number; clientWidth: number; moved?: boolean; reports?: number; scrollHeight: number; clientHeight: number; innerWidth: number; innerHeight: number; buttons: { left: number; top: number; right: number; bottom: number }[] }
 
 describe.if(enabled)("a sealed page never overflows its frame and never shows a scroll bar (real Electron, offscreen)", () => {
   test("every button kind, label, language and font size; the own card; with and without classic scroll bars", () => {
@@ -107,6 +108,9 @@ describe.if(enabled)("a sealed page never overflows its frame and never shows a 
         if (m.clientWidth !== m.innerWidth || m.clientHeight !== m.innerHeight) faults.push(`${at}: a scroll bar takes room (client ${m.clientWidth}x${m.clientHeight} of ${m.innerWidth}x${m.innerHeight})`);
         // A field's height stands still: a page that says another one again and again makes its card jump, and no button on it can be pressed.
         if ((m.reports ?? 0) > 0) faults.push(`${at}: its size doesn't settle (${m.reports} more in 0.4 s)`);
+        // A card's answers stand still when a press is told something, and a card with two or three short ones ends at them.
+        if (m.moved === true) faults.push(`${at}: its answers move when a press is told something`);
+        if ((m.name.includes("a plugin's") || m.name.endsWith("own card, short")) && m.innerHeight - Math.max(...m.buttons.map((b) => b.bottom)) > 16) faults.push(`${at}: it doesn't end at its answers (${JSON.stringify(m.buttons)} of ${m.innerHeight})`);
         // Nothing overflows sideways.
         if (m.scrollWidth > m.clientWidth) faults.push(`${at}: overflows sideways (${m.scrollWidth} > ${m.clientWidth})`);
         // A button page fits its frame whole; an own card may run taller than its window (the window's own cap), never wider.

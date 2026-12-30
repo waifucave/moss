@@ -36,7 +36,7 @@ import { answerAside, SmallWindow, useShown } from "@waifucave/moss-app-release/
 import { reviewAnswer } from "../../../../packages/app-release/src/card-review";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
 import { watchAway, WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WINDOW_RESTING_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
-import { bringWindowForward, CardNotices, needsYouShown, OwnChangeNotifier } from "./needs-you";
+import { bringWindowForward, cardNotice, CardNotices, cardOver, needsYouShown, OwnChangeNotifier, systemId, takeLeft } from "./needs-you";
 import { MESSAGE_MAX, NOTIFICATION_KEYS, type NotificationKey } from "../shared/view";
 import { fileLine } from "./file-log";
 import { REPLY_FAILURE } from "../../../../packages/app-release/src/reply-log";
@@ -1837,6 +1837,7 @@ function wireBridge(): void {
   // forward, and the card is there.
   const notices = new CardNotices<Notification>();
   engine.onView(() => notices.settle((card) => engine.cardWaits(card)));
+  if (process.platform === "darwin" && !headless && Notification.isSupported()) engine.onCardsListed(() => void takeLeft(Notification, cardOver((card) => engine.cardWaits(card))));
   const ownChange = new OwnChangeNotifier({
     headless,
     notificationsSupported: () => Notification.isSupported(),
@@ -1855,7 +1856,7 @@ function wireBridge(): void {
     },
     showNotification: (payload, onClick, card) => {
       if (!engine.cardWaits(card)) return;
-      const n = new Notification(payload);
+      const n = new Notification({ ...(process.platform === "darwin" ? { id: systemId(cardNotice(card)) } : {}), ...payload });
       notices.show(card, n);
       n.on("click", onClick);
       n.show();

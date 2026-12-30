@@ -139,19 +139,21 @@ export const PRESENCE_REFRESH_MS = 3_000;
 // Placement
 // -------------------------------------------------------------------------------------------------
 
+/** In MOSS's window, a card that the engine's own notice tells (`noticesTell`) and nobody there showed: MOSS says it. */
+const MossTells = z.literal("moss").optional();
 /** Where the router places a pending card on this computer (ruling A, R1). One place at a time per computer. */
 export const CardPlacement = z.discriminatedUnion("kind", [
   /** In the conversation of the window that shows the card's session or bot: the focused one, or with none focused one that is open. */
-  z.object({ kind: z.literal("conversation"), program: WindowProgram, window: WindowId }),
+  z.object({ kind: z.literal("conversation"), program: WindowProgram, window: WindowId, tells: MossTells }),
   /** In that window's own strip, drawn by the core: it shows another session, or the card has none. */
-  z.object({ kind: z.literal("strip"), program: WindowProgram, window: WindowId }),
+  z.object({ kind: z.literal("strip"), program: WindowProgram, window: WindowId, tells: MossTells }),
   /** Never given any more: on the island, the bar at the top of the screen that older versions had. An older engine beside a newer app may still say it, and
    *  the app takes it for `elsewhere`. */
   z.object({ kind: z.literal("island") }),
   /** No window is open on this computer: the card waits for one, a device or the CLI. */
   z.object({ kind: z.literal("elsewhere"),
-    /** The one program that says with a notification that it waits, where the engine's own notices don't (`notifierTells`): the background host, without one
-     *  MOSS, without that MOSS Code. None runs, and nobody does. */
+    /** The one program that says with a notification that it waits: the background host; without one MOSS Code for a card whose engine's notice it showed as the
+     *  card came (`noticesTell`), else MOSS, and MOSS Code where MOSS doesn't run. None runs, and nobody does. */
     tells: z.enum(MOSS_PROGRAMS).optional() }),
 ]);
 export type CardPlacement = z.infer<typeof CardPlacement>;

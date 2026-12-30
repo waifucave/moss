@@ -561,7 +561,7 @@ describe("MOSS with the background host (lane HS)", () => {
     const { sealedCard } = await import("./fake-engine/fixtures");
     const raise = (id: string, session: string) => {
       engine.notification("core.event", { type: "card_requested", card: sealedCard({ id, kind: "tool", computer: "Studio", bot: "juniper", session, origin: "routine", issuedAt: Date.now(), expiresAt: null, fields: { title: { type: "text", text: "Run a command?" } }, options: [{ id: "deny", kind: "deny", label: "Deny" }, { id: "approve", kind: "approve", label: "Allow" }] } as never) });
-      engine.notification("core.event", { type: "card_placed", card: id, place: { kind: "elsewhere", tells: "moss" } });
+      engine.notification("core.event", { type: "card_placed", card: id, place: { kind: "elsewhere", tells: session.startsWith("t_") ? "moss" : "code" } });
     };
     raise("card_side", "t_run1");
     raise("card_own_chat", "b_juniper");
@@ -572,6 +572,11 @@ describe("MOSS with the background host (lane HS)", () => {
     engine.onOwnChangeElsewhere((id) => gone.push(id));
     engine.notification("core.event", { type: "card_placed", card: "card_side", place: { kind: "elsewhere", tells: "host" } });
     expect(gone).toEqual(["card_side"]);
+    // What the engine's own notice tells (a bot's card in its conversation) MOSS says only where the engine names it: nobody else there shows that notice.
+    engine.notification("core.event", { type: "card_placed", card: "card_own_chat", place: { kind: "strip", program: "moss", window: "main" } });
+    expect(told).toHaveLength(1);
+    engine.notification("core.event", { type: "card_placed", card: "card_own_chat", place: { kind: "strip", program: "moss", window: "main", tells: "moss" } });
+    expect(told.splice(1)).toEqual([{ id: "card_own_chat", botName: "Juniper" }]);
     // An unknown or answered card is never told; one waits until its answer, wherever that is given.
     engine.notification("core.event", { type: "card_placed", card: "card_nobody", place: { kind: "elsewhere", tells: "moss" } });
     expect(told).toHaveLength(1);
