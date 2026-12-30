@@ -793,6 +793,8 @@ public struct MossRoot: View {
     public static let session = "session"
     /// How many of the app's own there are: a notification leads to one of them, and to a session's window only where there is none.
     static var own = 0
+    /// What is written and not sent is the same in every window.
+    static let drafts = HostDraftStore()
     /// Another window is still in front: the link stays.
     static var inFront: Bool { UIApplication.shared.connectedScenes.contains { [.foregroundActive, .foregroundInactive].contains($0.activationState) } }
 }
@@ -870,7 +872,7 @@ public struct MossCodeRoot: View {
         _checked = State(initialValue: !real && !(launch.unpaired && launch.screen == .home))
         let c: any EngineClient = real ? (engine ?? NoEngineClient()) : Fake.client(launch)
         _client = State(initialValue: c)
-        let draftStore = HostDraftStore()
+        let draftStore = real ? CodeWindows.drafts : HostDraftStore()
         _drafts = State(initialValue: draftStore)
         let list = SessionsListModel(client: c)
         _sessions = State(initialValue: list)
