@@ -89,7 +89,7 @@ public final class ConversationModel {
     @ObservationIgnored private var thinkingTask: Task<Void, Never>?
     /// The words of the bot's thinking bubble now; `nil`: there is none (it answered, or its last message only just came). A coding
     /// session has none.
-    public var stepLine: String? { kind != .bot ? nil : heardAny ? thinking.shown : "Thinking" }
+    public var stepLine: String? { kind != .bot ? nil : heardAny ? thinking.shown : phoneText("Thinking") }
     /// Nothing of a turn was heard yet since the conversation opened: a bot at work says "Thinking".
     private var heardAny = false
     /// When something last moved here (seconds, the system's uptime): the bubbles make room for it.
@@ -557,7 +557,7 @@ public final class ConversationModel {
             turnLine = line
             if line == nil { retries(nil) }
             if line == nil { think { $0.step(nil, at: $1) }; heard = false; comingEnded = true }
-            else if !heard { heard = true; think { $0.step("Thinking", at: $1) } }
+            else if !heard { heard = true; think { $0.step(phoneText("Thinking"), at: $1) } }
             // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
             if (line != nil) != turnRunning {
                 turnRunning = line != nil

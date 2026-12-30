@@ -108,7 +108,7 @@ class ConversationModel(
     /** Nothing of a turn was heard yet since the conversation opened: a bot at work says "Thinking". */
     private var heardAny by mutableStateOf(false)
     /** The words of the bot's thinking bubble now; `null`: there is none (it answered, or its last message only just came). A coding session has none. */
-    val stepLine: String? get() = if (source !is Source.OfBot) null else if (heardAny) thinkingWords else "Thinking"
+    val stepLine: String? get() = if (source !is Source.OfBot) null else if (heardAny) thinkingWords else phoneText("Thinking")
     /** Counts what comes and goes here while the person is in the conversation: the bubbles make room for it. */
     var movedRevision by mutableStateOf(0L)
         private set
@@ -634,7 +634,7 @@ class ConversationModel(
                 }
                 if (event.line == null || turnLine == null) runningActions = emptySet()
                 if (event.line == null) { think { step(null, it) }; heard = false; comingEnded = true }
-                else if (!heard) { heard = true; think { step("Thinking", it) } }
+                else if (!heard) { heard = true; think { step(phoneText("Thinking"), it) } }
                 turnLine = event.line
                 if (event.line == null) retry = null
                 // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.

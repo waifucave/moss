@@ -277,6 +277,20 @@ final class MessageMotionTests: XCTestCase {
         return true
     }
 
+    /// MOSS's own words are said in the app's language by their key; what the model calls its own work stays.
+    @MainActor func testWhatTheBotDoesIsSaidInTheAppsLanguage() async throws {
+        let before = PhoneWords.current.choice
+        PhoneWords.current.choose("ja")
+        defer { PhoneWords.current.choose(before) }
+        for (told, text, words) in [(Told(key: "step.readingNamed", names: ["a": "notes.md"]), "Reading notes.md", "notes.mdを読んでいます"), (nil, "Comparing two recipes", "Comparing two recipes")] as [(Told?, String, String)] {
+            let (model, s) = alpha()
+            XCTAssertEqual(model.stepLine, "思考中")
+            model.apply(.turnStep(subject: s, text: text, told: told))
+            let said = await comes { model.stepLine == words }
+            XCTAssertTrue(said, model.stepLine ?? "no step")
+        }
+    }
+
     /// The answer takes the bubble at once, in whatever part of a step it comes; work after it has its bubble again, a moment later.
     @MainActor func testTheAnswerTakesTheBubblesPlaceAtOnce() async throws {
         let (model, s) = alpha()
