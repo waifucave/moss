@@ -927,6 +927,7 @@ export interface ApprovalsApi {
 }
 
 export type FolderSaveOperation =
+  | { action: "inspect"; members: string[] }
   | { action: "status" | "begin"; name: string }
   | { action: "release"; handle: string }
   | { action: "remove"; handle: string; member: string; journalHash: string }
@@ -941,8 +942,9 @@ export interface FilesApi {
    * owns .<name>-save.lock. A removal must be named, with its old SHA-256,
    * for removal in .<name>-save.json. Finish drops that exact journal.
    * Older engines have no such call. Use writeBegin with the returned save
-   * handle for atomic replacements and release the lock in a finally. */
-  folderSave?(folder: string, operation: FolderSaveOperation): Promise<{ handle?: string; busy?: boolean }>;
+   * handle and expectedHash (previous SHA-256 or null for a new file) for
+   * atomic replacements and release the lock in a finally. */
+  folderSave?(folder: string, operation: FolderSaveOperation): Promise<{ handle?: string; busy?: boolean; linked?: string }>;
   stat(path: string, opts?: { noFollow?: boolean }): Promise<FileStat | null>;
   /** The file as text: UTF-8 with no NUL byte, or the call fails `invalid` with reason `not_text` (never a string with
    *  bytes it couldn't decode turned into U+FFFD). The same rule for a tree path and a picked file (`grant:`). A part
@@ -957,7 +959,7 @@ export interface FilesApi {
    *  `writeEnd` with `commit: true` puts the temp in the file's place in one rename (a reader sees the old file or the
    *  whole new one); `commit: false` removes it. A handle with no piece for ten minutes is ended and its temp removed.
    *  The old file's executable bit is kept unless `executable` says. Optional in the type so a stand-in needn't carry them. */
-  writeBegin?(path: string, opts?: { createDirs?: boolean; executable?: boolean; saveHandle?: string }): Promise<{ handle: string }>;
+  writeBegin?(path: string, opts?: { createDirs?: boolean; executable?: boolean; saveHandle?: string; expectedHash?: string | null }): Promise<{ handle: string }>;
   writePiece?(handle: string, data: Uint8Array, offset: number): Promise<{ written: number }>;
   writeEnd?(handle: string, opts: { commit: boolean }): Promise<void>;
   list(path: string): Promise<FileStat[]>;

@@ -5,11 +5,12 @@
 // or a folder holding one. Kept until the user removes it or the plugin goes.
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { linkSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { hostname, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { filesApiRoutes } from "../../src/computers/api";
+import { saveIO } from "../../src/fence/folder-saves";
 import { MossFence } from "../../src/fence/fence";
 import { grantFiles, grantRefusal, pluginGrantMethods, PluginGrants } from "../../src/fence/plugin-grants";
 import { pluginFenceProfile } from "../../src/registry/plugin-fence";
@@ -181,7 +182,7 @@ describe("a plugin's host half on what it was given", () => {
     const name = T3 + "/drawing", disk = join(home, "Movies/export/drawing");
     writeFileSync(disk, "original");
     const { handle } = await files.saves.run("cutter", T3, { action: "begin", name: "drawing" });
-    const opened = await call("files.writeBegin", [name, { saveHandle: handle }]);
+    const opened = await call("files.writeBegin", [name, { saveHandle: handle, expectedHash: createHash("sha256").update("original").digest("hex") }]);
     if (!("ok" in opened)) throw new Error("could not begin");
     const part = (opened.ok as { handle: string }).handle;
     expect(await call("files.writePiece", [part, "new", 0])).toEqual({ ok: { written: 3 } });
@@ -189,6 +190,73 @@ describe("a plugin's host half on what it was given", () => {
     expect(await call("files.folderSave", [T3, { action: "release", handle }])).toEqual({ ok: {} });
     expect(await call("files.writeEnd", [part, { commit: true }])).toHaveProperty("err");
     expect(readFileSync(disk, "utf8")).toBe("original");
+  });
+
+  test("each published name is flushed before the next stage and a stale replacement stops at begin", async () => {
+    const { call, home, files } = given();
+    const folder = join(home, "Movies/export");
+    const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+    const seen: string[] = [];
+    const flush = saveIO.flushMember;
+    saveIO.flushMember = async (...args) => { await flush(...args); seen.push(basename(args[1])); };
+    try {
+      const { handle } = await files.saves.run("cutter", T3, { action: "begin", name: "drawing" });
+      const publish = async (name: string, text: string, expectedHash: string | null) => {
+        const start = await call("files.writeBegin", [T3 + "/" + name, { saveHandle: handle, expectedHash, createDirs: true }]);
+        if (!("ok" in start)) return start;
+        const part = (start.ok as { handle: string }).handle;
+        await call("files.writePiece", [part, text, 0]);
+        return call("files.writeEnd", [part, { commit: true }]);
+      };
+      writeFileSync(join(folder, "member"), "changed");
+      expect(await publish("member", "mine", sha("old"))).toEqual({ err: "conflict" });
+      expect(await publish("member", "mine", null)).toEqual({ err: "conflict" });
+      expect(readFileSync(join(folder, "member"), "utf8")).toBe("changed");
+      const record = JSON.stringify({ version: 1, files: [{ path: "member", oldHash: sha("changed"), newHash: sha("mine"), text: "mine" }] });
+      expect(await publish("assets/image", "art", null)).toHaveProperty("ok");
+      expect(await publish(".drawing-save.json", record, null)).toHaveProperty("ok");
+      expect(await publish("member", "mine", sha("changed"))).toHaveProperty("ok");
+      await files.saves.run("cutter", T3, { action: "finish", handle, journalHash: sha(record) });
+      expect(seen).toEqual([".drawing-save.lock", "image", ".drawing-save.json", "member", ".drawing-save.json"]);
+      expect(existsSync(join(folder, ".drawing-save.json"))).toBe(false);
+      expect(readFileSync(join(folder, "member"), "utf8")).toBe("mine");
+    } finally { saveIO.flushMember = flush; await files.saves.stop("cutter"); }
+  });
+
+  test("a prior boot can be reclaimed, and a different lock moved in its place is restored", async () => {
+    const { home, files } = given();
+    const lock = join(home, "Movies/export/.drawing-save.lock");
+    const begin = () => files.saves.run("cutter", T3, { action: "begin", name: "drawing" });
+    await begin();
+    const record = JSON.parse(readFileSync(lock, "utf8"));
+    await files.saves.stop("cutter");
+    const before = { ...record, pid: process.ppid, boot: record.boot - 120000, started: record.boot - 60000 };
+    writeFileSync(lock, JSON.stringify(before));
+    expect((await begin()).handle).toBeString();
+    await files.saves.stop("cutter");
+    writeFileSync(lock, JSON.stringify(before));
+    const move = saveIO.rename;
+    saveIO.rename = async (from, to) => {
+      await move(from, lock + ".previous");
+      writeFileSync(lock, JSON.stringify(record));
+      await move(from, to);
+    };
+    try {
+      expect(await begin()).toEqual({ busy: true });
+      expect(JSON.parse(readFileSync(lock, "utf8"))).toEqual(record);
+    } finally { saveIO.rename = move; await files.saves.stop("cutter"); }
+  });
+
+  test("a case-only spelling in a folded folder and a hard link are identified before publication", async () => {
+    const { home, files, call } = given(), dir = join(home, "Movies/export");
+    mkdirSync(join(dir, "Images"));
+    writeFileSync(join(dir, "Images/One.json"), "content");
+    linkSync(join(dir, "Images/One.json"), join(dir, "copy"));
+    expect(await call("files.folderSave", [T3, { action: "inspect", members: ["Images/One.json"] }])).toEqual({ ok: { linked: "Images/One.json" } });
+    if (existsSync(join(dir, "images/one.json"))) {
+      expect(await call("files.folderSave", [T3, { action: "inspect", members: ["images/one.json"] }])).toEqual({ ok: { linked: "images/one.json" } });
+    }
+    await files.saves.stop("cutter");
   });
 
   test("reads the file it was given to open, writes the one it was given to save, and fills the export folder", async () => {

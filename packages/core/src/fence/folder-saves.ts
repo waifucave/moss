@@ -2,15 +2,44 @@
 // Project content still travels through the ordinary pieced writer.
 import { createHash, randomUUID } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
-import { copyFile, link, lstat, open, readFile, readlink, unlink } from "node:fs/promises";
+import { copyFile, link, lstat, open, readFile, readlink, rename, unlink } from "node:fs/promises";
 import { uptime } from "node:os";
-import { join } from "node:path";
+import { join, dirname, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 import { ContractError } from "../contracts/common";
 import { machineName } from "../platform/machine-name";
 import { replaceUnchanged, revision } from "../files-pieced/revision";
 interface Grants {
   resolve(plugin: string, ref: string, access: "read" | "write"): { path: string; grant: { path: string; kind: string } };
+}
+
+// Flush the directory entry after the file data. On Windows a directory
+// handle cannot be flushed: flush the published file, or the remaining
+// transaction file after an unlink, using a writable handle.
+async function flushName(path: string, remaining?: string) {
+  const windows = process.platform === "win32";
+  const file = await open(windows ? remaining ?? path : dirname(path), windows ? "r+" : "r");
+  try {
+    await file.sync();
+  } catch (e) {
+    if (windows || !["EINVAL", "ENOTSUP", "EOPNOTSUPP"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
+  } finally { await file.close(); }
+}
+
+async function flushMember(root: string, path: string, remaining?: string) {
+  await flushName(path, remaining);
+  if (process.platform !== "win32") {
+    for (let dir = dirname(path); dir !== root && dir.startsWith(root + sep); dir = dirname(dir))
+      await flushName(dir);
+  }
+}
+
+// One ordering point per committed name, with the same barriers for recovery.
+export const saveIO = { flushMember, rename };
+export async function verifyMember(path: string, expected: unknown) {
+  if (expected !== null && !digest(expected)) throw refused();
+  const actual = await heldId(path) === undefined ? null : await fileHash(path);
+  if (actual !== expected) throw conflict();
 }
 
 const refused = () => new ContractError("refused", "This file is not part of the active folder save.");
@@ -21,7 +50,7 @@ type Save = Held & { plugin: string; root: string; journal: string; record?: Rec
 
 const code = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code;
 const identity = async () => ({
-  hostname: machineName(), pid: process.pid, started: performance.timeOrigin,
+  hostname: machineName(), pid: process.pid, started: performance.timeOrigin, boot: Date.now() - uptime() * 1000,
   pidNamespace: process.platform === "linux" ? await readlink("/proc/self/ns/pid").catch(() => undefined) : undefined,
 });
 
@@ -39,6 +68,9 @@ async function abandoned(read: () => Promise<string>, local: Awaited<ReturnType<
     if (owner?.hostname !== local.hostname || !Number.isSafeInteger(owner.pid) || owner.pid <= 0 ||
         !Number.isFinite(owner.started) || !Number.isFinite(owner.boot)) return false;
     if (owner.pidNamespace !== local.pidNamespace || (process.platform === "linux" && !local.pidNamespace)) return false;
+    // A previous boot and a process start before this boot must agree.
+    // A lagging disk clock alone never invalidates a living writer.
+    if (owner.boot + 3000 < local.boot && owner.started + 3000 < Date.now() - uptime() * 1000) return true;
     if (owner.pid === local.pid) return owner.started !== local.started;
     try { process.kill(owner.pid, 0); } catch (e) { return code(e) === "ESRCH"; }
   } catch { /* Leave an unreadable lock in place. */ }
@@ -51,14 +83,14 @@ async function claim(token: string, root: string, name: string, path: string): P
   const file = await open(tmp, "wx");
   try {
     try {
-      const boot = (await file.stat()).mtimeMs - uptime() * 1000;
-      await file.writeFile(JSON.stringify({ ...local, boot }));
+      local.boot = (await file.stat()).mtimeMs - uptime() * 1000;
+      await file.writeFile(JSON.stringify(local));
       await file.sync();
     } finally { await file.close(); }
-    const take = async () => {
-      try { await link(tmp, path); } catch (e) {
+    const take = async (source = tmp) => {
+      try { await link(source, path); } catch (e) {
         if (!["EPERM", "ENOTSUP", "EXDEV", "EMLINK", "ENOSYS", "EOPNOTSUPP"].includes(code(e) ?? "")) throw e;
-        await copyFile(tmp, path, constants.COPYFILE_EXCL);
+        await copyFile(source, path, constants.COPYFILE_EXCL);
       }
     };
     try { await take(); } catch (e) {
@@ -67,11 +99,20 @@ async function claim(token: string, root: string, name: string, path: string): P
       const stat = await lstat(path);
       if (!previous || !stat.isFile() || stat.size > 1024 ||
           !await abandoned(() => readFile(path, "utf8"), local) || await heldId(path) !== previous) return undefined;
-      await unlink(path);
+      const aside = join(root, `.${name}-${randomUUID()}.tmp`);
+      try { await saveIO.rename(path, aside); } catch (move) { if (code(move) === "ENOENT") return undefined; throw move; }
+      if (await heldId(aside) !== previous) {
+        // A different writer got here first. Never unlink its live name or replace a later claim.
+        await take(aside).then(() => unlink(aside)).catch(() => {});
+        return undefined;
+      }
+      await unlink(aside);
       try { await take(); } catch (again) { if (code(again) === "EEXIST") return undefined; throw again; }
     }
     const id = await heldId(path);
     if (!id) throw new Error("The project lock disappeared.");
+    try { await saveIO.flushMember(root, path); }
+    catch (error) { if (await heldId(path) === id) await unlink(path); throw error; }
     return { token, path, id };
   } finally { await unlink(tmp).catch(() => {}); }
 }
@@ -155,7 +196,8 @@ export class FolderSaves {
   private target(plugin: string, token: string, root: string, member: string, read = false): string {
     if (!member || /[\\:\0]/.test(member) || member.split("/").some(n => !n || n === "." || n === "..")) throw refused();
     const { path } = this.grants.resolve(plugin, token + "/" + member, read ? "read" : "write");
-    if (path !== join(root, member)) throw refused();
+    const wanted = join(root, member);
+    if (path !== wanted && (process.platform === "linux" || path.normalize("NFC").toLowerCase() !== wanted.normalize("NFC").toLowerCase())) throw refused();
     return path;
   }
 
@@ -168,7 +210,10 @@ export class FolderSaves {
   private release(handle: string, s: Save) {
     this.held.delete(handle);
     return this.serial(s, async () => {
-      if (await heldId(s.path) === s.id) await unlink(s.path);
+      if (await heldId(s.path) === s.id) {
+        await unlink(s.path);
+        if (process.platform !== "win32") await saveIO.flushMember(s.root, s.path);
+      }
     });
   }
 
@@ -190,7 +235,18 @@ export class FolderSaves {
     });
   }
 
-  async run(plugin: string, token: string, op: Record<string, unknown>): Promise<{ handle?: string; busy?: boolean }> {
+  async run(plugin: string, token: string, op: Record<string, unknown>): Promise<{ handle?: string; busy?: boolean; linked?: string }> {
+    if (op.action === "inspect") {
+      const root = this.folder(plugin, token, true);
+      if (!Array.isArray(op.members) || op.members.length > 256) throw refused();
+      for (const name of op.members) {
+        if (typeof name !== "string") throw refused();
+        const file = this.target(plugin, token, root, name, true);
+        const info = await lstat(file);
+        if (info.isSymbolicLink() || (info.isFile() && info.nlink > 1)) return { linked: name };
+      }
+      return {};
+    }
     if (op.action === "begin" || op.action === "status") {
       const read = op.action === "status", root = this.folder(plugin, token, read);
       if (typeof op.name !== "string" || !/^[a-z][a-z0-9-]{0,62}$/.test(op.name)) throw refused();
@@ -235,6 +291,7 @@ export class FolderSaves {
         if (await revision(journal) !== id || await heldId(s.path) !== s.id) throw conflict();
         if (this.target(plugin, token, s.root, name) !== file) throw refused();
         await unlink(file);
+        await saveIO.flushMember(s.root, file, finish ? s.path : journal);
       });
       return {};
     });

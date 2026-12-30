@@ -160,7 +160,8 @@ export function filesApiRoutes(tree: CoreTree, picked?: () => ReturnType<typeof 
         if (q.saveHandle !== undefined) {
           const g = grant(), save = s(q.saveHandle, "saveHandle");
           return g.saves.use(ctx.pluginId, p, save, async () => {
-            const backend = await g.pieced(ctx.pluginId, p, w);
+            const expectedHash = q.expectedHash === null ? null : s(q.expectedHash, "expectedHash");
+            const backend = await g.pieced(ctx.pluginId, p, { ...w, expectedHash });
             return { ...backend, commit: (length: number) => g.saves.use(ctx.pluginId, p, save, () => backend.commit(length)) };
           });
         }

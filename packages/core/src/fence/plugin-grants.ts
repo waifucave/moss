@@ -30,7 +30,7 @@ import { opaqueWindowsPath } from "../agents/memory";
 import { replaceUnchanged, revision, writing } from "../files-pieced/revision";
 import { piecedTempName, type PiecedBackend } from "../files-pieced/pieced";
 import { blocking } from "../loop-watch";
-import { FolderSaves } from "./folder-saves";
+import { FolderSaves, saveIO, verifyMember } from "./folder-saves";
 
 /** A token as main mints it: `grant:` and a UUID. */
 export const GRANT_TOKEN = /^grant:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -315,7 +315,7 @@ export function grantFiles(grants: PluginGrants) {
     /** A pieced write (`files-pieced/pieced.ts`) to a file the plugin may write: its temp beside the file, in the file's
      *  folder (a save grant gives only the file, so the engine makes the temp; the plugin never names it). At the commit
      *  the grant is resolved again and must still lead to the same file. */
-    async pieced(pluginId: string, ref: string, o: { createDirs?: boolean; executable?: boolean } = {}): Promise<PiecedBackend> {
+    async pieced(pluginId: string, ref: string, o: { createDirs?: boolean; executable?: boolean; expectedHash?: string | null } = {}): Promise<PiecedBackend> {
       const { path, grant } = grants.resolve(pluginId, ref, "write");
       if (o.createDirs === true && grant.kind === "folder") mkdirSync(dirname(path), { recursive: true });
       let old: Stats | undefined;
@@ -328,6 +328,7 @@ export function grantFiles(grants: PluginGrants) {
       const base = old?.isFile() ? old.mode & 0o777 : 0o644;
       const mode = o.executable === undefined ? base : o.executable ? base | ((base & 0o444) >> 2) | 0o100 : base & ~0o111;
       const was = await revision(path);
+      if (o.expectedHash !== undefined) await verifyMember(path, o.expectedHash);
       if (grants.resolve(pluginId, ref, "write").path !== path) throw new ContractError("refused", "the picked file moved while it was written");
       const temp = join(dirname(path), piecedTempName(basename(path)));
       const fd = openSync(temp, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL | (FS.O_NOFOLLOW ?? 0), 0o600);
@@ -360,9 +361,11 @@ export function grantFiles(grants: PluginGrants) {
             blocking("picked file flush", () => fsyncSync(t));
             if (process.platform !== "win32") fchmodSync(t, mode);
           } finally { closeSync(t); }
+          if (o.expectedHash !== undefined) await verifyMember(path, o.expectedHash);
           await replaceUnchanged(path, was, async () => {
             if (grants.resolve(pluginId, ref, "write").path !== path) throw new ContractError("refused", "the picked file moved while it was written");
             renameSync(temp, path);
+            if (o.expectedHash !== undefined) await saveIO.flushMember(grant.path, path);
           });
         },
         async abort() {

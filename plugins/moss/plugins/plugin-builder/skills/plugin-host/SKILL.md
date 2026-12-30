@@ -227,7 +227,8 @@ capability the host half uses a token as the path:
   this engine cannot save the project here. If it returns `{ busy: true }`, leave the folder alone. Otherwise keep
   the returned `handle` in the host half. The engine holds `.drawing-save.lock` until you call
   `folderSave(token, { action: "release", handle })` in a `finally` block.
-- Use `writeLarge(api, path, bytes, { saveHandle: handle })` for the journal and each replacement. Publish
+- Use `writeLarge(api, path, bytes, { saveHandle: handle, expectedHash })` for the journal and each replacement.
+  Pass the SHA-256 of the file when opened or last saved, or null when creating a file. Publish
   `.drawing-save.json` before replacing or removing members. A version 1 journal lists the exact relative paths
   in `files`, with `oldHash`, `newHash` (SHA-256 in lowercase hex, or null for absence) and the new `text`.
   To remove a member, set both `newHash` and `text` to null and call
