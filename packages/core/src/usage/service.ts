@@ -130,7 +130,7 @@ export interface MossTurnRow {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   costUsd?: number;
-  costBasis?: "list";
+  costBasis?: "list" | "reported";
 }
 
 export interface UsageTotals {
@@ -329,7 +329,7 @@ export class UsageService {
 
   // ── MOSS's own turns ─────────────────────────────────────────────────────────────────────────
 
-  /** A projected turn's per-model rows (`onTurnUsage`). A runtime-priced row keeps its price (`list`); an unpriced
+  /** A projected turn's per-model rows (`onTurnUsage`). A runtime-priced row keeps its price (`list`, or `reported` where the provider said it); an unpriced
    *  one (a subscription row) gets MOSS's list-price estimate at its API twin, or none. */
   recordMossTurn(sessionId: string, mode: string | undefined, sourceId: string, rows: readonly MossTurnRow[]): void {
     const at = this.now();
@@ -342,8 +342,8 @@ export class UsageService {
         ...(mode === undefined ? {} : { mode }), ...(provider === undefined ? {} : { provider }), model: r.model,
         input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite,
       };
-      if (r.costBasis === "list" && r.costUsd !== undefined) {
-        return { ...base, costUsd: r.costUsd, costBasis: "list" as const, cacheSavingsUsd: this.deps.pricer.savingsFor(provider, r.canonicalModel ?? r.model, usage.cacheRead) };
+      if (r.costBasis !== undefined && r.costUsd !== undefined) {
+        return { ...base, costUsd: r.costUsd, costBasis: r.costBasis, cacheSavingsUsd: this.deps.pricer.savingsFor(provider, r.canonicalModel ?? r.model, usage.cacheRead) };
       }
       const est = this.deps.pricer.price(provider, r.canonicalModel ?? r.model, usage);
       return est === undefined ? { ...base, costBasis: "unknown" as const } : { ...base, costUsd: est.costUsd, costBasis: "estimate" as const, cacheSavingsUsd: est.cacheSavingsUsd };

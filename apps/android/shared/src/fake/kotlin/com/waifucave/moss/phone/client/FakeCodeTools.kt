@@ -71,18 +71,20 @@ class FakeCodeTools : CodeTools {
     override suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String?, session: String?): List<TokenAmount> {
         // A longer period has more of it.
         val part = if (from == 0L) 6.0 else (to - from) / 604_800_000.0
-        fun of(key: String, input: Int, output: Int, usd: Double?) = TokenAmount(key, (input * part).toLong(), (output * part).toLong(), usd?.times(part))
+        // Of all time some of it is a provider's own word; of a week all of it is reckoned.
+        fun of(key: String, input: Int, output: Int, usd: Double?, reported: Double? = null) =
+            TokenAmount(key, (input * part).toLong(), (output * part).toLong(), usd?.times(part), reported = reported?.takeIf { from == 0L }?.times(part))
         return when (by) {
-            "source" -> listOf(of("claude-code", 758_000, 74_000, null), of("codex", 535_000, 41_000, null), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04))
-            "model" -> listOf(of("anthropic/claude-opus", 2_275_000, 232_000, 5.45).copy(speed = AnswerSpeed(62.3, 1430, 120)), of("moss-cloud/haiku", 640_000, 57_000, 0.0), of("unknown", 535_000, 41_000, null))
-            "bot" -> listOf(of("-", 1_375_000, 129_000, 2.35), of("alpha", 1_200_000, 120_000, 3.1), of("luna", 90_000, 8000, 0.0))
+            "source" -> listOf(of("claude-code", 758_000, 74_000, null), of("codex", 535_000, 41_000, null), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04, 0.04))
+            "model" -> listOf(of("anthropic/claude-opus", 2_275_000, 232_000, 5.45, 3.35).copy(speed = AnswerSpeed(62.3, 1430, 120)), of("moss-cloud/haiku", 640_000, 57_000, 0.0), of("unknown", 535_000, 41_000, null))
+            "bot" -> listOf(of("-", 1_375_000, 129_000, 2.35, 2.35), of("alpha", 1_200_000, 120_000, 3.1, 1.0), of("luna", 90_000, 8000, 0.0))
             "computer" -> listOf(of("Laptop", 275_000, 28_000, 0.4), of("Studio", 2_300_000, 221_000, 5.05))
             "day" -> {
                 // Each week alike: a day without use, one with nothing priced, one free.
                 val week = listOf(0.22 to 1.2, 0.1 to null, null, 0.31 to 2.4, 0.05 to 0.0, 0.18 to 0.9, 0.14 to 0.95)
                 fun day(at: Long) = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
                 generateSequence(day(to)) { it.minusDays(1) }.takeWhile { it >= day(from) }.take(42).toList().mapIndexedNotNull { i, d ->
-                    week[i % 7]?.let { (share, usd) -> TokenAmount(d.toString(), (3_450_000 * share).toLong(), (330_000 * share).toLong(), usd) }
+                    week[i % 7]?.let { (share, usd) -> TokenAmount(d.toString(), (3_450_000 * share).toLong(), (330_000 * share).toLong(), usd, reported = usd?.takeIf { from == 0L && i % 7 == 3 }) }
                 }
             }
             "session" -> listOf(of("-", 40_000, 3000, null), of("c1", 1_200_000, 120_000, 3.1))

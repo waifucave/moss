@@ -1039,6 +1039,11 @@
 "Error. {0}" = "Error. {0}";
 "Error. %@" = "Error. %1$@";
 "Error. %lld" = "Error. %1$lld";
+"Estimated cost" = "Estimated cost";
+"Estimated cost per day" = "Estimated cost per day";
+"Estimated cost {0}" = "Estimated cost {0}";
+"Estimated cost %@" = "Estimated cost %1$@";
+"Estimated cost %lld" = "Estimated cost %1$lld";
 "Every" = "Every";
 "Every choice except Anywhere costs 10% more. Ohio, Belgium and Singapore run only Opus 4.6, Sonnet 4.6 and Haiku 4.5 (Singapore without Haiku 4.5)." = "Every choice except Anywhere costs 10% more. Ohio, Belgium and Singapore run only Opus 4.6, Sonnet 4.6 and Haiku 4.5 (Singapore without Haiku 4.5).";
 "Every day" = "Every day";
@@ -2258,6 +2263,7 @@
 "Part {0}" = "Part {0}";
 "Part %@" = "Part %1$@";
 "Part %lld" = "Part %1$lld";
+"Partly estimated" = "Partly estimated";
 "Password for {0}" = "Password for {0}";
 "Password for %@" = "Password for %1$@";
 "Password for %lld" = "Password for %1$lld";
@@ -4514,6 +4520,9 @@
 "%@, on %lld only" = "%1$@, on %2$lld only";
 "%lld, on %@ only" = "%1$lld, on %2$@ only";
 "%lld, on %lld only" = "%1$lld, on %2$lld only";
+"{0}, partly estimated" = "{0}, partly estimated";
+"%@, partly estimated" = "%1$@, partly estimated";
+"%lld, partly estimated" = "%1$lld, partly estimated";
 "{0}, remove" = "{0}, remove";
 "%@, remove" = "%1$@, remove";
 "%lld, remove" = "%1$lld, remove";
