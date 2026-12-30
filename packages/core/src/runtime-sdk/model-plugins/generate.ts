@@ -112,12 +112,14 @@ export function modelPluginFiles(catalog: WinterCatalog, providerId: string): Ge
     };
   } else {
     if (code === undefined) throw new Error(`${providerId} runs on ${provider.adapterId}, a code plugin's adapter, and bundled.ts has no template for it`);
+    const azure = { ...tenantSettings["azure-openai"], websocket: { ...websocketSettings.websocket, description: azureWebsocketHelp } };
     manifest = {
       manifest: 1,
       name,
       description: own.description ?? `${name}'s models, through its own adapter. Generated from the SDK's catalog; its host module is hand-written.`,
       engines: { moss: "^1.0.0" },
-      ...(providerId === "azure-openai" ? { settings: { ...tenantSettings["azure-openai"], websocket: { ...websocketSettings.websocket, description: azureWebsocketHelp } } } : takesWebSocket(provider) ? { settings: websocketSettings } : {}),
+      ...(providerId === "azure-openai" ? { settings: azure } : takesWebSocket(provider) ? { settings: websocketSettings } : {}),
+      ...(own.settings !== undefined ? { settings: { ...(providerId === "azure-openai" ? azure : {}), ...own.settings } } : {}),
       ...(providerId === "bedrock" ? { settings: bedrockSettings } : {}),
       ...(providerId === CLAUDE_ON_GOOGLE ? claudeOnGoogleManifest : {}),
       host: { entry: "host/index.ts", runtime: "bun", ...(code.process !== undefined ? { process: code.process } : {}) },

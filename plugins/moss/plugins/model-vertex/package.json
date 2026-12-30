@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "moss/model-vertex: Vertex AI's models, through its own adapter (spec \u00a73.3).",
+  "description": "moss/model-vertex: Vertex AI's models, through its own adapter (spec §3.3).",
   "type": "module",
   "exports": {
     ".": "./host/index.ts"
@@ -14,7 +14,8 @@
   },
   "dependencies": {
     "@waifucave/clover-provider-catalog": "0.0.168",
-    "@waifucave/clover-provider-runtime": "0.0.168"
+    "@waifucave/clover-provider-runtime": "0.0.168",
+    "@waifucave/moss-plugin-sdk": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "1.4.4",

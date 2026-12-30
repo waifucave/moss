@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "moss/model-alibaba: Alibaba Cloud's models, and Qwen Omni as a voice to talk with (spec §6.6).",
+  "description": "moss/model-alibaba: Alibaba Cloud's models, and Qwen Omni and Qwen Audio as a voice to talk with (spec §6.6).",
   "type": "module",
   "exports": {
     ".": "./host/index.ts"

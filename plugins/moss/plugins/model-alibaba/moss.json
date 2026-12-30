@@ -70,6 +70,20 @@
             "onlyAsked": true,
             "detail": "$4.50 per million tokens heard, $17.70 spoken",
             "help": "It talks by itself and hands work to the agent. It speaks only when it is spoken to: what the agent says without being asked is written in the conversation, not spoken. It doesn't know what was said there before the talk. Billed by tokens on your own Alibaba Cloud account (as of 30 December 2026), beside what the agent costs."
+          },
+          {
+            "id": "qwen-audio-3.1-realtime-plus",
+            "title": "Qwen Audio 3.1 Plus",
+            "words": "itself",
+            "detail": "$6.40 per million tokens heard, $24 spoken",
+            "help": "It talks by itself and hands work to the agent. It doesn't know what was said there before the talk, and it doesn't speak Malay. Billed by tokens on your own Alibaba Cloud account (as of 30 December 2026), beside what the agent costs."
+          },
+          {
+            "id": "qwen-audio-3.1-realtime-flash",
+            "title": "Qwen Audio 3.1 Flash",
+            "words": "itself",
+            "detail": "$0.93 per million tokens heard, $1.87 spoken",
+            "help": "It talks by itself and hands work to the agent. It doesn't know what was said there before the talk, and it doesn't speak Malay. Billed by tokens on your own Alibaba Cloud account (as of 30 December 2026), beside what the agent costs."
           }
         ]
       }

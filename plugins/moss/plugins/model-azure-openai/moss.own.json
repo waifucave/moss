@@ -1,0 +1,37 @@
+{
+  "description": "Azure OpenAI's models, through its own adapter, and a voice to talk with for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
+  "settings": {
+    "wordsDeployment": {
+      "type": "string",
+      "title": "Deployment that writes down what you say",
+      "description": "Only to talk with GPT Realtime: the name of a transcription deployment in the same resource. Leave it empty to talk without your words being written down.",
+      "required": false
+    }
+  },
+  "contributes": {
+    "moss.voice.conversations": [
+      {
+        "id": "azure-openai",
+        "name": "Azure OpenAI",
+        "talk": "talk",
+        "ready": "ready",
+        "models": [
+          {
+            "id": "gpt-realtime-2.1",
+            "title": "GPT Realtime 2.1",
+            "words": "itself",
+            "detail": "$32 per million tokens heard, $64 spoken",
+            "help": "It talks by itself and hands work to the agent. What you say is written down only if you enter a deployment for it in this provider's settings. Billed by tokens on your own Azure account, at the price of a global deployment (as of 30 December 2026), beside what the agent costs. What writes your words down is billed beside it and not counted here."
+          },
+          {
+            "id": "gpt-realtime-2.1-mini",
+            "title": "GPT Realtime 2.1 mini",
+            "words": "itself",
+            "detail": "$10 per million tokens heard, $20 spoken",
+            "help": "It talks by itself and hands work to the agent. What you say is written down only if you enter a deployment for it in this provider's settings. Billed by tokens on your own Azure account, at the price of a global deployment (as of 30 December 2026), beside what the agent costs. What writes your words down is billed beside it and not counted here."
+          }
+        ]
+      }
+    ]
+  }
+}

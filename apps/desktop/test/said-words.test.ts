@@ -69,7 +69,7 @@ interface Refusal { text: string; code: string; at: string }
 /** Every sentence of the sources, and every refusal among them with its place. */
 function read(): { all: Set<string>; refusals: Refusal[]; cards: Refusal[] } {
   const all = new Set<string>(), refusals: Refusal[] = [], onCards: Refusal[] = [];
-  const globs = ["packages/core/src/**/*.ts", "packages/protocol/src/**/*.ts", "packages/plugin-sdk/src/api/*.ts", "services/shared/telemetry.ts", "apps/moss/src/main/*.ts", "apps/desktop/src/main/*.ts", "plugins/moss/plugins/{model-alibaba,voice,system-voice,usage,fish-audio,elevenlabs}/{host,src}/**/*.ts"];
+  const globs = ["packages/core/src/**/*.ts", "packages/protocol/src/**/*.ts", "packages/plugin-sdk/src/api/*.ts", "services/shared/telemetry.ts", "apps/moss/src/main/*.ts", "apps/desktop/src/main/*.ts", "plugins/moss/plugins/{model-alibaba,model-azure-openai,model-vertex,voice,system-voice,usage,fish-audio,elevenlabs}/{host,src}/**/*.ts"];
   for (const g of globs) for (const found of new Glob(g).scanSync(root)) {
     // Use the same source folders and card checks on Windows and POSIX.
     const path = found.replaceAll("\\", "/");
