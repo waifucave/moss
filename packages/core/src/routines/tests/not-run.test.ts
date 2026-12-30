@@ -22,7 +22,7 @@ async function world(o: { home?: string; clock?: FakeClock; online?: boolean; us
     routines: { watchFiles: false, userTimeZone: () => "UTC", watchSleep: (on: () => void) => { woke = on; return () => {}; },
       triggers: { entries: (point: string) => (point === "triggers" ? [{ pluginId: "moss/trigger-page", entryId: "page", state: "active", value: { type: "page" } }] : []) } },
     offline: { mayStart: () => true, routines: { local: () => false, none: async () => !now.online } },
-    ownWork: { random: () => 0.5, lightOf: () => undefined, usedUp: () => now.usedUp, plans: async () => [] },
+    ownWork: { usedUp: () => now.usedUp, plans: async () => [] },
   } as never);
   const settle = async (): Promise<void> => { for (let i = 0; i < 6; i++) { await flush(); await new Promise((r) => setImmediate(r)); } };
   const id = o.restoring ?? b.bots.records!.list()[0]?.id ?? (await b.bots.createBot({ name: "Nova", instructions: "You are Nova.", model: "fireworks/kimi-k3" }, { kind: "user" })).id;
@@ -213,7 +213,7 @@ describe("runs that didn't happen", () => {
     await w.b.shutdown();
   });
 
-  test("nothing is told of one that is paused, was taken away, or whose bot starts nothing by itself", async () => {
+  test("nothing is told of one that is paused, was taken away, or whose bot sets none by itself any more", async () => {
     const w = await world();
     await w.three();
     const call = (tool: string, input: Record<string, unknown>) => w.b.side.tools(w.main).find((t) => t.name === tool)!.run(input), id = (name: string) => w.engine.list(w.id).find((r) => r.name === name)!.id;

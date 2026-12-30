@@ -17,6 +17,12 @@ export function bridge(): MossBridge {
   return b;
 }
 
+/** A bridge without screen work may answer unknown names with a fallback function. */
+export function workPort(): MossBridge["work"] {
+  const port = bridge().work;
+  return port && typeof port.works === "function" && typeof port.changed === "function" ? port : undefined;
+}
+
 export async function receiveFiles(files: readonly File[]): Promise<{ items: Attached[]; why?: string }> {
   try {
     const got = await bridge().dropAttachments(files);

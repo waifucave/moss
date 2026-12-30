@@ -98,7 +98,9 @@ export async function runSettings(argv: readonly string[], call: Call, io: Setti
     const { c } = await target();
     const r = answered(M.settingsChoices.result, await call("settings.choices", { computer: c.computer, list: rest[0] }));
     if (rest[0] === "telemetry.preview") return r.choices.map(x => x.title).join("");
-    return r.choices.map((x) => `${String(x.value)}  ${x.title}`).join("\n") || t("cli.settings.noChoices");
+    const rows = r.choices.map((x) => `${String(x.value)}  ${x.title}`);
+    if (r.reset) rows.unshift(`none  ${t("cli.settings.useDefault")}`);
+    return rows.join("\n") || t("cli.settings.noChoices");
   }
   if (verb === "get") {
     if (rest.length !== 1) throw new Error(SETTINGS_USAGE);

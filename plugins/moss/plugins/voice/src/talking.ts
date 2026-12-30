@@ -148,8 +148,11 @@ export class Talking {
       }, this.d.renewMs ?? RENEW_MS);
       const { end, frames: had } = await this.#read(stream);
       clearTimeout(this.#renew);
-      if (this.#over) {
+      if (this.#over || end !== undefined || (!had && empty + 1 >= EMPTY_MAX)) {
         void (next as ReturnType<TalkingDeps["provider"]["open"]> | undefined)?.then((s) => s.getReader().cancel()).catch(() => undefined);
+        next = undefined;
+      }
+      if (this.#over) {
         // What the last conversation cost is known once its provider let go of it.
         if (typeof end?.costUsd === "number" && end.costUsd > 0) { this.#spent += end.costUsd; this.#show({}); }
         return;

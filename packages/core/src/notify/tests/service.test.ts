@@ -266,3 +266,34 @@ test("a failing desktop choice hands its notice to the bundled notifier, which a
   expect(calls[4]!.args).toMatchObject({ kind: "question", seq: 3 });
   service.close();
 });
+
+test("a notice answered after its notifier stopped is never handed on", async () => {
+  const home = mkdtempSync(join(tmpdir(), "moss-notifier-answered-"));
+  temps.push(home);
+  const calls: string[] = [];
+  let active = true, finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const registry = {
+    get: (id: string) => ({ id, name: id, enabled: id === NOTIFIER || active, state: "running", source: id === NOTIFIER ? "bundled" : "local" }) as never,
+    entries: (point: string) => (point === "notifiers" ? (active ? [NOTIFIER, "banner"] : [NOTIFIER]).map(pluginId => ({
+      point, pluginId, ref: "notifiers/0", entryId: "desktop", value: { id: "desktop", handler: "show" }, state: "active",
+    })) : []) as never,
+    chosen: () => ({ pluginId: "banner", entryId: "desktop" }),
+  };
+  const service = new NotifyService({
+    home, computer: "Studio", clock: { now: () => 1 }, registry,
+    host: () => ({ invoke: async <R,>(req: InvokeRequest) => {
+      calls.push(req.pluginId + "." + req.method);
+      if (req.pluginId === "banner") { await pending; throw new Error("stopped"); }
+      return undefined as R;
+    } }),
+  });
+  try {
+    service.core({ kind: "card", bot: "fern" });
+    active = false;
+    service.answered("fern");
+    finish();
+    await Bun.sleep(0);
+    expect(calls).toEqual(["banner.notify", NOTIFIER + ".clear"]);
+  } finally { finish(); service.close(); }
+});

@@ -1,7 +1,7 @@
 // A notice's `approval` (a bot's command that waited for the person) goes to another computer only when its hello names
 // `LINK_FEATURE_APPROVAL_NOTE`: an older MOSS gets the notice without the field, and takes it. A failure's sentence for the person (`said`) likewise.
 import { describe, expect, test } from "bun:test";
-import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID, LINK_FEATURE_SUMMARY } from "@waifucave/moss-protocol";
+import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID, LINK_FEATURE_SUMMARY, LINK_FEATURE_UNASKED } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import type { DeliveredInput } from "../../contracts/session-host";
 import { inputForPeer, linkDeliverySender, mountSessionDelivery } from "../bot-relay";
@@ -53,22 +53,34 @@ describe("a notice's approval field and an older environment", () => {
     expect(sent[0]!.params["input"]).toEqual({ from: "task-notification", agent: "a_1", backend: "x", stopReason: "end_turn", text: "Done.", transcript: "t" });
   });
 
+  test("who began the turn a message comes from goes where it is taken; an older environment gets the message without it", async () => {
+    const report = { from: "task-notification", agent: "a_1", backend: "x", stopReason: "end_turn", text: "Done.", transcript: "t" } as const;
+    for (const plain of [{ from: "session", session: "c_1", text: "Hi." }, { from: "bot", bot: "luna", session: "b_luna", text: "Hi." }, { from: "agent", agent: "s_1", text: "Hi." }, report] as DeliveredInput[]) {
+      const input = { ...plain, unasked: true } as DeliveredInput, newer = peer([LINK_FEATURE_UNASKED]), older = peer([LINK_FEATURE_SUMMARY]);
+      await newer.sender.deliver("Laptop", "b_alpha", input, { deliveryId: "delivery-6" });
+      await older.sender.deliver("Laptop", "b_alpha", input, { deliveryId: "delivery-7" });
+      expect([newer.sent[0]!.params["input"], older.sent[0]!.params["input"]]).toMatchObject([{ unasked: true }, plain]);
+      expect(older.sent[0]!.params["input"]).not.toHaveProperty("unasked");
+      expect(DEVICES_METHODS.linkSessionDeliver.params.safeParse(newer.sent[0]!.params).error).toBeUndefined();
+    }
+  });
+
   test("a message's one line for the person goes where it is taken; an older environment gets the message as it always did", async () => {
     const older = z.discriminatedUnion("from", [
       z.strictObject({ from: z.literal("session"), session: z.string(), text: z.string(), depth: z.number().optional() }),
       z.strictObject({ from: z.literal("bot"), bot: z.string(), session: z.string(), text: z.string(), depth: z.number().optional() }),
       z.strictObject({ from: z.literal("agent"), agent: z.string(), text: z.string(), depth: z.number().optional() }),
     ]);
-    const plain: DeliveredInput[] = [{ from: "session", session: "c_1", text: "Hi.", depth: 1 }, { from: "bot", bot: "luna", session: "b_luna", text: "Hi.", depth: 1 }, { from: "agent", agent: "s_1", text: "Hi.", depth: 1 }];
+    const plain: DeliveredInput[] = [{ from: "session", session: "c_1", text: "Hi." }, { from: "bot", bot: "luna", session: "b_luna", text: "Hi." }, { from: "agent", agent: "s_1", text: "Hi." }];
     for (const input of plain) {
       const withLine = { ...input, summary: "A greeting" } as DeliveredInput;
       const newer = peer([LINK_FEATURE_SUMMARY]);
       await newer.sender.deliver("Laptop", "b_alpha", withLine, { deliveryId: "delivery-4" });
-      expect(newer.sent[0]!.params["input"]).toEqual(withLine);
+      expect(newer.sent[0]!.params["input"]).toEqual({ ...withLine, depth: 0 });
       expect(DEVICES_METHODS.linkSessionDeliver.params.safeParse(newer.sent[0]!.params).error).toBeUndefined();
       const before = peer([LINK_FEATURE_SAID]);
       await before.sender.deliver("Laptop", "b_alpha", withLine, { deliveryId: "delivery-5" });
-      expect(before.sent[0]!.params["input"]).toEqual(input);
+      expect(before.sent[0]!.params["input"]).toEqual({ ...input, depth: 0 });
       expect(older.safeParse(before.sent[0]!.params["input"]).success).toBe(true);
     }
   });
@@ -117,8 +129,9 @@ describe("a notice's approval field and an older environment", () => {
   test("anything but a notice with the field goes as it is", () => {
     const plain: DeliveredInput = { from: "notice", label: "Not delivered", text: "x" };
     expect(inputForPeer(plain, [])).toBe(plain);
-    const bot: DeliveredInput = { from: "bot", bot: "alpha", session: "b_alpha", text: "hi" } as DeliveredInput;
-    expect(inputForPeer(bot, undefined)).toBe(bot);
+    // (A MOSS from before 2026-12-29 takes a message between sessions that says no count as the last one it lets through.)
+    const bot: DeliveredInput = { from: "bot", bot: "alpha", session: "b_alpha", text: "hi" };
+    expect(inputForPeer(bot, undefined)).toEqual({ ...bot, depth: 0 } as unknown as DeliveredInput);
     expect(inputForPeer(notice, [LINK_FEATURE_APPROVAL_NOTE])).toBe(notice);
   });
 });

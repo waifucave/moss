@@ -1,13 +1,11 @@
-// FakeSessionMessenger: the door over a world the test gives, with the protocol's rule and the per-session limit.
+// FakeSessionMessenger: the door over a world the test gives, with the protocol's rule.
 import {
-  LIST_SESSIONS_MAX, ReachableSession, SESSION_SEND_LIMIT, SESSION_SEND_WINDOW_MS, SendMessageToolInput, mayReach, reachRefusal,
+  LIST_SESSIONS_MAX, ReachableSession, SendMessageToolInput, mayReach, reachRefusal,
   resolveSessionTo, type SessionView,
 } from "@waifucave/moss-protocol";
 import type { SessionMessenger, SessionMessengerWorld } from "../session-reach";
 
 export class FakeSessionMessenger implements SessionMessenger {
-  readonly #sent = new Map<string, number[]>();
-
   constructor(private readonly world: SessionMessengerWorld) {}
 
   #view(id: string): SessionView | undefined {
@@ -43,14 +41,6 @@ export class FakeSessionMessenger implements SessionMessenger {
     const why = reachRefusal(me, target, (b) => wrote.has(b));
     if (why !== undefined) return { refused: why };
     if (target.status === "stopped" || target.status === "failed") return { refused: `${to} has ended; it takes no messages.` };
-    const now = this.world.now();
-    const recent = (this.#sent.get(from) ?? []).filter((t) => now - t < SESSION_SEND_WINDOW_MS);
-    if (recent.length >= SESSION_SEND_LIMIT) {
-      this.#sent.set(from, recent);
-      return { refused: `Too many messages: at most ${SESSION_SEND_LIMIT} a minute.` };
-    }
-    recent.push(now);
-    this.#sent.set(from, recent);
     const text = message;
     // A bot's own session to anything of a bot's: the bots' own form; a bot's agent to its own bot's conversation or side thread:
     // `agent`; every other (a session to a session, to another bot's conversation): that session's own message, never the person's.

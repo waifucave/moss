@@ -1956,6 +1956,82 @@
         "additionalProperties": false
       }
     },
+    "browser.picture": {
+      "doc": "The newest picture of a tab of this environment, or of another one (`computer`), for another of the person's devices. It starts no stream.",
+      "owner": "L",
+      "direction": "to-daemon",
+      "roles": [
+        "remote",
+        "peer"
+      ],
+      "capability": "browser",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "after": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "image": {
+            "type": "object",
+            "properties": {
+              "number": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "width": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "height": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "data": {
+                "type": "string",
+                "maxLength": 655360
+              }
+            },
+            "required": [
+              "number",
+              "width",
+              "height",
+              "data"
+            ],
+            "additionalProperties": false
+          },
+          "loading": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "browser.stream": {
       "doc": "Streams a tab to another device as video on a link stream of its own (S7 edit 3).",
       "owner": "L",

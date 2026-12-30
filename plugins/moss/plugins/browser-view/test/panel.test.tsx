@@ -805,7 +805,7 @@ describe("a session's empty page and a page's menu", () => {
     expect([...new Set(pages)]).toEqual([`${AWAY}1`]);
     view.rerender(at(`${AWAY}1`));
     await flush();
-    expect(screen.getByText("This page runs on Notebook. Press in it to take over.")).toBeDefined();
+    expect(screen.getByText("This page runs on Notebook. You see pictures of it until you take over.")).toBeDefined();
     expect(["Back", "Forward", "Device"].map((name) => (screen.getByRole("button", { name }) as HTMLButtonElement).disabled)).toEqual([true, true, true]);
     expect(api.of("cdp")).toEqual([]);
     await act(async () => { api.emit({ ...api.all.find((t) => t.id === `${AWAY}1`)!, heldByUser: true }); });

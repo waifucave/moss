@@ -34,7 +34,6 @@ struct BotLookEditor: View {
     @State private var draft = ""
     @State private var pending: (key: String, value: String)?
     @State private var failure: String?
-    @State private var looks: OwnWorkListing?
     @FocusState private var naming: Bool
 
     private var tabs: [SettingsSectionGroup] { model.botTabs(bot.id).filter { $0.id != "look" } }
@@ -108,7 +107,6 @@ struct BotLookEditor: View {
                         SettingEntryRow(model: model, entry: entry, onHelp: { onHelp(entry) })
                     }
                     if group.id == "conversation" {
-                        OwnWorkLooks(bot: bot, model: model, listing: looks)
                         Section {
                             Button(phoneText("Archive")) { archiving = true }
                                 .accessibilityIdentifier("archive-bot")
@@ -123,7 +121,6 @@ struct BotLookEditor: View {
                         }
                     }
                 }
-                .task(id: bot.id + group.id) { if group.id == "conversation" { await OwnWorkLooks.follow(bot, model) { looks = $0 } } }
             }
         }
         .background(Color.cardsPage)

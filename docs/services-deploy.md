@@ -119,8 +119,9 @@ After it you can: sign in once and see one account on two computers; pair a comp
 
 ## A removed computer is off at every service at once
 
-`DELETE /v1/devices/:id` on the accounts Worker marks a device of the account's list (the computers that signed in) revoked, stops minting it tokens and tells the forwarder, push, the handshake
-and MOSS Cloud, each where it runs, so nothing waits for the device's last token (5 minutes) to end. A call that fails is made again until the service
+`DELETE /v1/devices/:id` on the accounts Worker marks a device of the account's list (the computers that signed in) revoked, or writes down the id of one that never
+was on it (a phone, a computer paired without the account), stops minting it tokens and tells the forwarder, push, the handshake and MOSS Cloud, each where it runs, so nothing waits for the device's last token (5 minutes) to end. A call that fails is made again until the service
 confirms it, for 30 days at most (`accounts: <service> never confirmed a removed device` in the log says that one didn't).
 It takes nothing more to deploy: the calls go the way an account's deletion does (`DELETION_SERVICES`, and each service by its public address), so no Worker
-is bound to one that isn't there yet and the order above stays. A phone isn't on that list: the computer it is removed on tells push itself. The details are in `services/accounts/PROTOCOL.md`, "Revocation".
+is bound to one that isn't there yet and the order above stays. The answer of `GET /v1/devices` names the removed ids (`removed`), which the person's other
+computers read at their next sync; an engine and an accounts Worker of different ages work together, and the removed ids are read once both are new. The details are in `services/accounts/PROTOCOL.md`, "Revocation".

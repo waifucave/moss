@@ -131,7 +131,7 @@ describe("a bot's plugin stopped by the crash rules", () => {
       // What a bot reads of the field it offers choices for.
       const service = new SettingsList({ sources: { pluginChoices: (pluginId: string) => w.ph.host.invoke({ pluginId, handler: "ping", args: null, caller: USER }) } } as never);
       const entry = { id: "plugin:voice.listener", section: "plugins", title: "Listener", value: "a", kind: "choice", change: "yes", choicesFrom: "plugin:voice.listener" };
-      const tools = settingsTools({ bot: "alpha", session: "b_alpha", home: w.home, origin: () => "user", granted: () => true, list: { list: async () => [{ computer: "Studio", self: true, online: true, entries: [entry] }], choices: (p: { list: string }) => service.choicesHere(p.list) } } as never);
+      const tools = settingsTools({ bot: "alpha", session: "b_alpha", home: w.home, origin: () => "user", granted: () => true, list: { list: async () => [{ computer: "Studio", self: true, online: true, entries: [entry] }], choiceList: (p: { list: string }) => service.listHere(p.list) } } as never);
       expect(await tools.find((tool) => tool.name === "SettingsGet")!.run({ id: entry.id })).toMatchObject({ isError: true, text: `Not done: ${said}` });
       expect(await w.onPage("voice")).toEqual(["stopped", reason(threw)]);
     } finally {

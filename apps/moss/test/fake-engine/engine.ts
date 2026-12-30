@@ -7,6 +7,7 @@
 //
 // It never touches a real home: the tests give it a temp folder. Everything it is asked goes to `<home>/fake/calls.jsonl`.
 import type { ToolsAnswer } from "../../../../plugins/moss/plugins/settings/client/door";
+import { PAIRING_REMOVED_THERE } from "@waifucave/moss-protocol";
 import { stepOfTool } from "@waifucave/moss-protocol/status-line";
 import { createHmac, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -655,16 +656,6 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         if (text === undefined) throw new RpcError(-32004, "No file.");
         return { text };
       }
-      case "bot.looks": {
-        // The last one didn't finish; two that did something, with quiet ones between and after.
-        const look = (hours: number, outcome: string, more: object = {}) => ({ at: now - hours * 3_600_000, endedAt: now - hours * 3_600_000 + 120_000, outcome, ...more });
-        return { next: now + 4 * 3_600_000, looks: params.id !== "bot:juniper" ? [] : [
-          look(1, "failed"),
-          look(5, "did", { found: "Three routes to Lisbon for March, because you said you want to go and the cheap trains go first", said: "I looked at March: three ways to Lisbon. The night train on the 14th is the cheapest." }),
-          look(10, "nothing"), look(27, "did", { found: "Sort the notes from Tuesday's call into the project folder" }), look(33, "stopped"), look(51, "nothing"), look(58, "failed"),
-          ...Array.from({ length: 6 }, (_, i) => look(75 + i * 24, "nothing")),
-        ] };
-      }
       case "memory.list": {
         const files = MEMORY[String(params.bot)];
         if (files === undefined) return { entries: [] };
@@ -1124,6 +1115,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { pairingId: "pair_host", qr: "clover-pair:1:AAAA", code: "KQ7-M2P", expiresAt: now + 600_000 };
       case "device.pair.join":
         if (o.pairCard === true && params.code === "PAIRED") pairSteps("pair_join", "Pixel", true);
+        // The other device says that this one was removed: the longest of what a pairing ends with.
+        if (o.pairCard === true && params.code === "REMOVED") setTimeout(() => event("devices", { type: "pairing_changed", pairingId: "pair_join", step: "failed", reason: PAIRING_REMOVED_THERE }), 150);
         return { pairingId: "pair_join", peerName: "Studio", words: ["amber", "river", "lantern", "moss"], expiresAt: now + 600_000 };
       case "device.pair.confirm":
         return { applied: false, card: "card_pair" };

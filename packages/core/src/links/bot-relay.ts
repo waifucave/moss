@@ -35,7 +35,7 @@
 // * Computers are named by their tree name (`DeviceRecord.computer`), as lane D's main computer names them.
 import { missing, type TellsMissing } from "../sessions/missing";
 import { windowWords } from "../mcp-apps/window-words";
-import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID, LINK_FEATURE_SUMMARY, reachRefusal, SESSIONS_METHODS, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
+import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID, LINK_FEATURE_SUMMARY, LINK_FEATURE_UNASKED, reachRefusal, SESSIONS_METHODS, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
 import { mainSessionIdFor, SESSION_ID_PREFIX } from "../sessions/ids";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { Link, LinkTransport } from "../contracts/link-transport";
@@ -46,7 +46,6 @@ import { type CallFence, fenceOf } from "./peer-call";
 import { failureOf, mayHaveLanded, notDeliveredOff, OUTBOX_USER_ANSWER_MS, senderOfInput, type DeliverySender, type LinkOutbox, type UserRelayParams } from "./outbox";
 import type { RelayParams } from "./relay";
 import { reportWords } from "../projector/failure-words";
-import { fromPeer } from "../sessions/exchange-depth";
 
 /** The link's own request for another session's message to a session on the receiving computer. */
 export const SESSION_DELIVER = "link.session.deliver";
@@ -196,8 +195,10 @@ function wireInput(input: DeliveredInput): DeliveredInput {
 /** `input` as the receiving computer takes it: a field an older MOSS doesn't know, and so refuses, only for one whose hello
  *  names it. A notice's `approval` (`LINK_FEATURE_APPROVAL_NOTE`): without it the notice stands alone. A failure's `said`
  *  (`LINK_FEATURE_SAID`): without it the receiver words the text (`worded`), or, older still, shows it. A session's message's `summary`
- *  (`LINK_FEATURE_SUMMARY`): without it the message arrives as it always did. */
-export function inputForPeer(input: DeliveredInput, peerFeatures: readonly string[] | undefined): DeliveredInput {
+ *  (`LINK_FEATURE_SUMMARY`): without it the message arrives as it always did. A message between sessions goes with `depth: 0`: a MOSS from before
+ *  2026-12-29 counts how many went without the person, and takes one that says nothing of it as the last it lets through. */
+export function inputForPeer(whole: DeliveredInput, peerFeatures: readonly string[] | undefined): DeliveredInput {
+  const input = whole.from === "routine" || peerFeatures?.includes(LINK_FEATURE_UNASKED) === true ? whole : asked(whole);
   if (input.from === "notice" && input.approval !== undefined && peerFeatures?.includes(LINK_FEATURE_APPROVAL_NOTE) !== true) {
     const { approval: _a, ...rest } = input;
     return rest;
@@ -213,9 +214,21 @@ export function inputForPeer(input: DeliveredInput, peerFeatures: readonly strin
   }
   if ((input.from === "bot" || input.from === "agent" || input.from === "session") && input.summary !== undefined && peerFeatures?.includes(LINK_FEATURE_SUMMARY) !== true) {
     const { summary: _s, ...rest } = input;
-    return rest;
+    return counted(rest);
   }
-  return input;
+  return counted(input);
+}
+/** Without who began it (`LINK_FEATURE_UNASKED`): an older MOSS takes it as it always did. (A routine's own word for it is older.) */
+function asked(input: DeliveredInput): DeliveredInput {
+  if (!("unasked" in input)) return input;
+  const { unasked: _u, ...rest } = input as DeliveredInput & { unasked?: true };
+  return rest as DeliveredInput;
+}
+const counted = (input: DeliveredInput): DeliveredInput => (input.from === "bot" || input.from === "agent" || input.from === "session" ? { ...input, depth: 0 } as unknown as DeliveredInput : input);
+/** And the count such a MOSS sends goes nowhere here. */
+function uncounted(input: DeliveredInput): DeliveredInput {
+  const { depth: _d, ...rest } = input as DeliveredInput & { depth?: unknown };
+  return rest as DeliveredInput;
 }
 
 /** A failure that came without the person's sentence (from an older MOSS) gets it here; `text` stays what the model reads. */
@@ -456,7 +469,7 @@ export function mountSessionDelivery(
     // input is exactly one of the protocol's kinds (strict: no field it doesn't name).
     const p = DEVICES_METHODS.linkSessionDeliver.params.safeParse(raw);
     if (!p.success || !DELIVERED_FROM.has(p.data.input.from)) throw new ContractError("invalid", "not a session's message");
-    const input = worded(fromPeer(p.data.input as DeliveredInput));
+    const input = worded(uncounted(p.data.input as DeliveredInput));
     const computer = peerComputer(registry, from, p.data.computer, raw, opts.leased?.(p.data.id, input) === false ? undefined : opts.isStale);
     opts.check?.(p.data.id, input, { device: from, computer });
     return deliver(p.data.id, input, from, p.data.deliveryId === undefined ? {} : { deliveryId: p.data.deliveryId });

@@ -418,7 +418,6 @@ fun SettingsScreen(
                 }
             }
             if (bot != null && page == "conversation") {
-                OwnWorkLooks(bot, model)
                 var archiving by remember(bot.id) { mutableStateOf(false) }
                 val row = "archive:" + bot.id
                 Spacer(Modifier.height(16.dp))
@@ -1199,7 +1198,7 @@ private fun SettingsChoicePickerScreen(
     val allChoices = model.choices(currentEntry)
     val filtered = remember(allChoices, query) {
         val q = query.trim()
-        if (q.isEmpty()) allChoices else allChoices.filter { it.title.contains(q, ignoreCase = true) }
+        if (q.isEmpty()) allChoices else allChoices.filter { (if (it.value == SettingValue.Null) phoneText(it.title) else it.title).contains(q, ignoreCase = true) }
     }
 
     Scaffold(
@@ -1256,7 +1255,7 @@ private fun SettingsChoicePickerScreen(
                     SettingsGroup {
                         filtered.forEachIndexed { idx, choice ->
                             if (idx > 0) RowLine(16.dp)
-                            val isSelected = choice.value == currentEntry.value
+                            val isSelected = model.isCurrent(choice, currentEntry)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1276,7 +1275,7 @@ private fun SettingsChoicePickerScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    FadingText(if (entry.choicesFrom == null) phoneText(choice.title) else choice.title, MossType.body, if (choice.off == null) c.text else c.secondary, maxLines = 2)
+                                    FadingText(if (entry.choicesFrom == null || choice.value == SettingValue.Null) phoneText(choice.title) else choice.title, MossType.body, if (choice.off == null) c.text else c.secondary, maxLines = 2)
                                     (choice.off ?: choice.detail)?.let { Text(modelWords(it), style = MossType.footnote, color = c.secondary) }
                                 }
                                 if (isSelected) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(20.dp))

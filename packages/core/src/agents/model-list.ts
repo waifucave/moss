@@ -24,7 +24,8 @@ import { z } from "zod";
 import { BackendModelOption, type ModelListing } from "@waifucave/moss-protocol";
 import { noteSpawned } from "../auth/moss-caller";
 import { resolveProgram, runCapture } from "./backend";
-import { programPlan } from "./program-path";
+import { spawnPlan } from "./process/launch";
+import { programStart } from "./program-path";
 
 /** A path inside a folder: relative, no `..`, no drive or root. */
 const RelPath = z.string().min(1).max(256).refine((p) => !isAbsolute(p) && !/^[A-Za-z]:/.test(p) && !p.split(/[\\/]/).includes(".."), "a relative path with no `..`");
@@ -188,13 +189,14 @@ export function readListFile(f: NonNullable<ModelListDecl["file"]>, ctx: { userH
  *  (found by the pid started here, never by a pattern) is ended when the command exits, at either limit: a child it forked
  *  that keeps the pipe open can't hold the read. It settles on the command's exit (a moment is allowed for the last of its
  *  output) or the timer, never on the pipe closing. Undefined unless it exits 0. */
-export function runBounded(program: string, args: readonly string[], env: Record<string, string>, timeoutMs: number, maxBytes: number): Promise<string | undefined> {
+export async function runBounded(program: string, args: readonly string[], env: Record<string, string>, timeoutMs: number, maxBytes: number): Promise<string | undefined> {
+  const [start, ...before] = await programStart(program, env);
   return new Promise((resolve) => {
     let dir: string;
-    let plan: ReturnType<typeof programPlan>;
+    let plan: ReturnType<typeof spawnPlan>;
     try {
       dir = mkdtempSync(join(tmpdir(), "moss-list-"));
-      plan = programPlan(program, args, env);
+      plan = spawnPlan(start, [...before, ...args]);
     } catch {
       resolve(undefined);
       return;
@@ -243,7 +245,7 @@ export function runBounded(program: string, args: readonly string[], env: Record
 export async function runListCommand(c: NonNullable<ModelListDecl["command"]>, env: Record<string, string>, identity: NonNullable<NonNullable<ModelListDecl["command"]>["identity"]>): Promise<string | undefined> {
   const started = Date.now();
   const left = (): number => c.timeoutMs - (Date.now() - started);
-  const path = resolveProgram(c.program, env["PATH"] ?? env["Path"]);
+  const path = await resolveProgram(c.program, env["PATH"] ?? env["Path"]);
   if (path === undefined) return undefined;
   const said = await runCapture(path, [...identity.versionArgs], env, Math.max(1, left())).catch(() => undefined);
   let ok = false;

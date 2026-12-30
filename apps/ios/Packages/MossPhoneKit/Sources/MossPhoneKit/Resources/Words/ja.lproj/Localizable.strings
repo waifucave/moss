@@ -464,6 +464,7 @@
 "Change %lld to %@?" = "%1$lldを%2$@に変更しますか？";
 "Change %lld to %lld?" = "%1$lldを%2$lldに変更しますか？";
 "Changed" = "変更済み";
+"Changed on your environment" = "環境側で変更されています";
 "Changes" = "変更内容";
 "Changes apply from the next message." = "次のメッセージから反映されます。";
 "Changes in this turn" = "このターンの変更";
@@ -856,8 +857,6 @@
 "Diamond" = "ひし形";
 "Dictate" = "音声入力";
 "Dictation isn't ready" = "音声入力の準備ができていません";
-"Didn't finish" = "未完了";
-"Didn’t finish" = "未完了";
 "Diff" = "差分";
 "Direct" = "直接接続";
 "Direct touch" = "直接タッチ";
@@ -880,7 +879,6 @@
 "Dome" = "ドーム";
 "Don't quote this" = "引用しない";
 "Done" = "完了";
-"Done, without a message to you" = "完了。メッセージはありません";
 "Done." = "完了しました。";
 "Don’t save" = "保存しない";
 "Don’t unlock" = "ロックを解除しない";
@@ -1330,6 +1328,7 @@
 "It needs 3 GB of free space, and there is %@." = "3 GBの空き容量が必要ですが、残りは%1$@です。";
 "It needs 3 GB of free space, and there is %lld." = "3 GBの空き容量が必要ですが、残りは%1$lldです。";
 "It reached its spending limit and stopped. Send a message to go on." = "利用額が上限に達したため停止しました。続けるにはメッセージを送信してください。";
+"It sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made with no message from you wait." = "見守る価値があることや繰り返す価値があることを、頼まれなくてもルーチンに設定します。オフにすると、頼まれたときだけ設定し、会話中以外に自分で作ったルーチンは一時停止します。";
 "It stopped after too many steps. Send a message to go on." = "手順が多くなりすぎたため停止しました。続けるにはメッセージを送信してください。";
 "It waits for a connection that isn't paid by the amount." = "従量制ではない接続になるまで待っています。";
 "It was allowed there." = "その環境で許可されました。";
@@ -1368,6 +1367,7 @@
 "Keep it on {0} for next time" = "次回のために{0}に保存";
 "Keep it on %@ for next time" = "次回のために%1$@に保存";
 "Keep it on %lld for next time" = "次回のために%1$lldに保存";
+"Keep mine" = "自分の内容を残す";
 "Keep open" = "開いたままにする";
 "Keep planning" = "計画を続ける";
 "Keep searching" = "検索を続ける";
@@ -1489,7 +1489,6 @@
 "Looking at how large the chat is" = "チャットのサイズを確認中";
 "Looking for simulators" = "シミュレータを検索中";
 "Looking for suggestions" = "提案を探しています";
-"Looking now" = "確認中";
 "Looking…" = "検索中…";
 "Looks around and writes a plan; nothing changes until you start it" = "調査して計画を立てます。開始するまで変更はしません";
 "Looks around, never changes anything" = "確認のみで、変更はしません";
@@ -1524,6 +1523,13 @@
 "MOSS still can't reach the provider. Check the connection before sending another message." = "まだプロバイダーに接続できません。次のメッセージを送信する前に接続を確認してください。";
 "MOSS still can't send this chat in a format the provider accepts. Nothing was lost. Share the details you need in a new chat." = "このチャットをプロバイダーが受け付ける形式で送信できません。内容はすべて残っています。新しいチャットで必要な情報を共有してください。";
 "MOSS's agent notes what is worth knowing of a project and reads it in the next session there. A session takes the change when it starts." = "MOSSのエージェントがプロジェクトの重要な情報を記録し、次のセッションで読みます。変更はセッション開始時に反映されます。";
+"Made on its own" = "ボットが自分で作成";
+"Made on its own, {0}" = "ボットが自分で作成（{0}）";
+"Made on its own, %@" = "ボットが自分で作成（%1$@）";
+"Made on its own, %lld" = "ボットが自分で作成（%1$lld）";
+"Made while you talked, {0}" = "会話中に作成（{0}）";
+"Made while you talked, %@" = "会話中に作成（%1$@）";
+"Made while you talked, %lld" = "会話中に作成（%1$lld）";
 "Main" = "メイン";
 "Main agent" = "メインエージェント";
 "Main conversation" = "メインの会話";
@@ -1863,7 +1869,6 @@
 "Nothing is replaced." = "置き換える内容はありません。";
 "Nothing needs you" = "確認待ちはありません";
 "Nothing on the bar." = "バーに項目がありません。";
-"Nothing to do" = "対応する作業はありません";
 "Nothing to set here." = "設定できる項目はありません。";
 "Notices" = "お知らせ";
 "Notifications" = "通知";
@@ -2574,6 +2579,7 @@
 "Set up access" = "アクセスを設定";
 "Set up plugins" = "プラグインを設定";
 "Set up this provider in MOSS on your environment." = "環境側のMOSSでこのプロバイダーを設定してください。";
+"Sets routines by itself" = "自分でルーチンを設定する";
 "Settings" = "設定";
 "Settings and tools" = "設定とツール";
 "Settings as JSON" = "設定をJSONで表示";
@@ -2751,7 +2757,6 @@
 "Starts as a copy of your conversation. %@ tells you only what matters." = "会話のコピーから始めます。大事なことだけ%1$@が伝えます。";
 "Starts as a copy of your conversation. %lld tells you only what matters." = "会話のコピーから始めます。大事なことだけ%1$lldが伝えます。";
 "Starts by itself in a few minutes" = "数分後に自動で始まります";
-"Starts things by itself" = "自分で作業を始める";
 "Starts with the words above alone. {0} tells you only what matters." = "上の内容だけで始めます。大事なことだけ{0}が伝えます。";
 "Starts with the words above alone. %@ tells you only what matters." = "上の内容だけで始めます。大事なことだけ%1$@が伝えます。";
 "Starts with the words above alone. %lld tells you only what matters." = "上の内容だけで始めます。大事なことだけ%1$lldが伝えます。";
@@ -2784,7 +2789,6 @@
 "Stop %lld" = "%1$lldを停止";
 "Stopped" = "停止済み";
 "Stopped after an error" = "エラーで停止";
-"Stopped at its limit" = "上限に達したため停止";
 "Stopped by you" = "停止しました";
 "Stopping" = "停止中";
 "Stopping…" = "停止中…";
@@ -2974,6 +2978,8 @@
 "The other environment did not confirm deletion." = "もう一方の環境から削除の確認が届きませんでした。";
 "The page can’t be shown now." = "このページは現在表示できません。";
 "The page couldn't be read. Try again." = "ページを読み取れませんでした。もう一度お試しください。";
+"The page has changed. Point at it again." = "ページが変わりました。もう一度選んでください。";
+"The page is loading." = "ページを読み込んでいます。";
 "The page isn't taking input right now." = "現在、このページに入力できません。";
 "The page isn't taking your input right now." = "現在、このページに入力できません。";
 "The part that matters" = "注目する部分";
@@ -3308,6 +3314,7 @@
 "Use this folder" = "このフォルダを使う";
 "Use this model" = "このモデルを使う";
 "Use up to 120 characters." = "120文字以内で入力してください。";
+"Use what is there" = "今の内容を使う";
 "Use “{0}”" = "「{0}」を使う";
 "Use “%@”" = "「%1$@」を使う";
 "Use “%lld”" = "「%1$lld」を使う";
@@ -3397,7 +3404,6 @@
 "What arrived isn't the right file, so it was thrown away." = "届いたファイルが正しくなかったため、削除しました。";
 "What bots and agents on this environment may do without asking you." = "この環境のボットとエージェントが確認なしでできる操作です。";
 "What each tool may do" = "ツールごとの権限";
-"What it did" = "実行履歴";
 "What it does" = "作業内容";
 "What it is for" = "用途";
 "What it may do" = "許可されている操作";
@@ -3472,7 +3478,6 @@
 "Writing" = "書き込み中";
 "Written" = "直接入力";
 "Wrote" = "書き込み";
-"Wrote: " = "書き込み：";
 "Yellow" = "黄";
 "Yes" = "はい";
 "Yesterday" = "昨日";
@@ -3822,12 +3827,6 @@
 "{0} h" = "{0}時間";
 "%@ h" = "%1$@時間";
 "%lld h" = "%1$lld時間";
-"{0} hasn't done anything by itself yet." = "{0}はまだ自分で作業を始めていません。";
-"%@ hasn't done anything by itself yet." = "%1$@はまだ自分で作業を始めていません。";
-"%lld hasn't done anything by itself yet." = "%1$lldはまだ自分で作業を始めていません。";
-"{0} hasn’t done anything by itself yet." = "{0}はまだ自分で作業を始めていません。";
-"%@ hasn’t done anything by itself yet." = "%1$@はまだ自分で作業を始めていません。";
-"%lld hasn’t done anything by itself yet." = "%1$lldはまだ自分で作業を始めていません。";
 "{0} hours ago" = "{0}時間前";
 "%@ hours ago" = "%1$@時間前";
 "%lld hours ago" = "%1$lld時間前";
@@ -4054,6 +4053,9 @@
 "{0} unseen" = "未読{0}件";
 "%@ unseen" = "未読%1$@件";
 "%lld unseen" = "未読%1$lld件";
+"{0} was changed on your environment in the meantime. Keep what you wrote, or use what is there now?" = "その間に、環境側で「{0}」が変更されました。自分で書いた内容を残しますか、今の内容を使いますか？";
+"%@ was changed on your environment in the meantime. Keep what you wrote, or use what is there now?" = "その間に、環境側で「%1$@」が変更されました。自分で書いた内容を残しますか、今の内容を使いますか？";
+"%lld was changed on your environment in the meantime. Keep what you wrote, or use what is there now?" = "その間に、環境側で「%1$lld」が変更されました。自分で書いた内容を残しますか、今の内容を使いますか？";
 "{0} wasn't changed. Try again." = "{0}を変更できませんでした。もう一度お試しください。";
 "%@ wasn't changed. Try again." = "%1$@を変更できませんでした。もう一度お試しください。";
 "%lld wasn't changed. Try again." = "%1$lldを変更できませんでした。もう一度お試しください。";

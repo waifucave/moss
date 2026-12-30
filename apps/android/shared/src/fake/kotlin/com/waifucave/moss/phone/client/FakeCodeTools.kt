@@ -123,6 +123,8 @@ class FakeCodeTools : CodeTools {
     /** The page is told its size: a test's own, over its watch. */
     var onShowAs: (PageDevice?) -> Unit = {}
     var pageAway = false
+    /** The page went on since it was read. */
+    var pageChanged = false
     /** The picture the person points in; a test without the platform's graphics gives its own. */
     var pagePicture: () -> ByteArray = { SampleData.tabJPEG(217, "Quarterly report") }
     override suspend fun pointAt(tab: String, on: String?): PageReading {
@@ -131,7 +133,7 @@ class FakeCodeTools : CodeTools {
             PagePart(PageArea(16.0, 24.0, 420.0, 72.0), "heading", "Quarterly report"), PagePart(PageArea(16.0, 120.0, 600.0, 200.0), "section", ""),
             PagePart(PageArea(40.0, 240.0, 160.0, 48.0), "button", "Download")), pagePicture())
     }
-    override suspend fun pointed(tab: String, of: PageChoice, on: String?): PartWords { if (pageAway) error("away"); pointedAt += of; return PartWords("Download\nas a table", "main > section") }
+    override suspend fun pointed(tab: String, of: PageChoice, on: String?): PartWords { if (pageAway) error("away"); if (pageChanged) throw PageChanged(); pointedAt += of; return PartWords("Download\nas a table", "main > section") }
     override suspend fun showAs(tab: String, stream: String, device: PageDevice?, on: String?) { if (pageAway) error("away"); shownAs += device; onShowAs(device) }
     override val controls = kotlinx.coroutines.flow.MutableStateFlow(PhoneControls(setOf("private", "worktree", "terminals", "archive", "plugins", "outside", "toolPreview", "fileSearch", "libraryCreate", "indexApproval", "deleteSession", "saveFile", "browserPoint", "browserDevice")))
     var privateStart: suspend (String, String?, String?) -> String = { _, _, _ -> error("No linked environment") }

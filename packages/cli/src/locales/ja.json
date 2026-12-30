@@ -77,6 +77,7 @@
     "cli.settings.takesOne": "{title}には次のいずれかを指定してください：{values}",
     "cli.settings.notSetUp": "この環境はまだ設定されていません。",
     "cli.settings.noEnvironment": "{name}という環境はありません",
+    "cli.settings.useDefault": "デフォルトに戻す",
     "cli.settings.noChoices": "選択肢がありません。",
     "cli.settings.unknown": "{name}に{id}という設定はありません",
     "cli.settings.typeKey": "キーは入力を求められてから入力してください：{command}",

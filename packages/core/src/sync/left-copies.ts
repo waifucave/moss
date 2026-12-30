@@ -52,6 +52,9 @@ export class LeftCopies {
     return c !== undefined && (c.mac === undefined || c.found !== undefined || c.mac === mac);
   }
 
+  /** Whether `id` is on the list. */
+  lists(id: string): boolean { return this.#items.has(id); }
+
   /** `peer` removed this computer: these are to go. On the drive before it returns. */
   keep(peer: string, items: readonly LeftCopy[]): void {
     this.#by = { peer, pairing: this.#o.pairingOf(peer) ?? -1 };

@@ -88,6 +88,11 @@ class SettingsTest {
         assertNull(moss.typedChoice("  ", modelEntry))
         assertNull(moss.typedChoice("openai/gpt-5", modelEntry))
 
+        val reset = SettingChoice(SettingValue.Null, "Default")
+        assertFalse(moss.isCurrent(reset, modelEntry.copy(value = SettingValue.Text("default"))))
+        assertTrue(moss.isCurrent(reset, modelEntry.copy(value = SettingValue.Null)))
+        assertTrue(moss.isCurrent(reset, modelEntry.copy(value = null)))
+
         // Number
         val maxAgents = code.entry("tools.maxConcurrent")!!
         code.setNumber(maxAgents, "not a number")

@@ -214,11 +214,6 @@ const PANEL_BOX = `
   const open = p.querySelector("[role=tab][aria-selected=true]");
 `;
 
-const OWN_WORK_CHECK = `(async () => {
-  for (let i = 0; i < 40 && document.querySelectorAll("[data-look]").length === 0; i++) await new Promise((r) => setTimeout(r, 100));
-  const kinds = [...document.querySelectorAll("[data-looks] > li")].map((l) => l.getAttribute("data-look") ?? l.getAttribute("data-quiet-looks"));
-  if (kinds.join() !== "failed,did,1,did,9") throw new Error("the page holds " + kinds.join());
-})()`;
 /** A plain open of a bot's panel: on its Model tab, the first one (never the tab last used), its controls inside the panel. The bot's face and its
  *  name are no tab of it: they are a page of their own (LOOK_CHECK). */
 const PANEL_CHECK = `(async () => {
@@ -958,6 +953,7 @@ export const SCENES: readonly Scene[] = [
   { name: "pair-chat-start", go: { bot: "fern", panel: false } },
   { name: "pair-chat-words", go: { bot: "fern", panel: false } },
   { name: "pair-paired", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices", strip: false }, run: PAIR_CODE("PAIRED"), press: "[data-pair-join]", after: PAIR_DONE },
+  { name: "pair-removed", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices", strip: false }, run: PAIR_CODE("REMOVED"), press: "[data-pair-join]", after: PAIR_DONE },
   // The Relay card in view (its radios, the native controls the no-blue sweep draws in the neutral accent).
   { name: "settings-relay", go: { page: "settings", section: "devices", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector('[data-item="links.relay"]'); if (!c) throw new Error("no Relay card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
   // Settings as MOSS Code's dialog, one scene per tab, and a bot's own panel and menu (MOSS_RENDER_SCENES=settings-tab-).
@@ -997,9 +993,8 @@ export const SCENES: readonly Scene[] = [
   // The Model tab with a model title of about 140 characters (the fake engine's long model list): Runs on, Speed and Effort all lie
   // inside the panel's box, and "Runs on" stays on one line. The old grid's column grew to the long menu and pushed them past its edge.
   { name: "settings-tab-bot-panel-long-model", models: "long", go: { bot: "juniper", botPanel: "juniper", botTab: "model", panel: false, strip: false }, run: LONG_MODEL_CHECK },
-  // What it does on its own: the switch and its what it did, then with the quiet looks opened.
-  { name: "settings-tab-bot-panel-own", go: { bot: "juniper", botPanel: "juniper", botTab: "own-work", panel: false, strip: false }, run: OWN_WORK_CHECK },
-  { name: "settings-tab-bot-panel-own-open", go: { bot: "juniper", botPanel: "juniper", botTab: "own-work", panel: false, strip: false }, run: `(async () => { await ${OWN_WORK_CHECK}; document.querySelector('[data-quiet-looks="9"] button').click(); })()` },
+  // The switch for the routines it sets by itself, with what its question mark says.
+  { name: "settings-tab-bot-panel-routines", go: { bot: "juniper", botPanel: "juniper", botTab: "routines", panel: false, strip: false }, run: `(async () => { for (let i = 0; i < 40 && !document.querySelector("[data-own-routines]"); i++) await new Promise((r) => setTimeout(r, 100)); if (!document.querySelector("[data-own-routines]")) throw new Error("no switch"); document.querySelector("[data-bot-panel] [data-help-mark] button").click(); await new Promise((r) => setTimeout(r, 300)); })()` },
   { name: "settings-tab-bot-menu", go: { bot: "juniper", botPanel: false, panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 400)); const row = document.querySelector('[data-bot-row="juniper"]'); if (!row) throw new Error("no Juniper in the strip"); const r = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 50, clientY: r.top + 30 })); await new Promise((r2) => setTimeout(r2, 200)); if (!document.querySelector("[data-bot-menu]")) throw new Error("no menu on a secondary click"); })()` },
   // What was built since: a long conversation scrolled up, a routine being edited, a bot's memory, the + flow, a refusal.
   // The bot's living face in the header and at the end of the conversation.
@@ -1210,9 +1205,10 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       { name: `browser-settings${ja}`, go, run: row() },
       { name: `browser-settings${ja}-refused`, go, run: row(`Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "http://name:password@proxy.example:3128");
         field.dispatchEvent(new Event("input", { bubbles: true }));`), press: "[data-item='browser.proxyAddress'] form button", after: `new Promise((r) => setTimeout(r, 800))` },
-      { name: `browser-settings${ja}-bot`, go: { bot: "juniper", botPanel: "juniper", botTab: "own-work", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 800))` },
+      { name: `browser-settings${ja}-bot-routines`, go: { bot: "juniper", botPanel: "juniper", botTab: "routines", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); document.querySelector("[data-bot-panel] [data-help-mark] button").click(); await new Promise((r) => setTimeout(r, 400)); if (!document.querySelector("[data-help-text]")) throw new Error("the question mark says nothing"); })()` },
+      { name: `browser-settings${ja}-bot`, go: { bot: "juniper", botPanel: "juniper", botTab: "local-network", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 800))` },
       // What the switch says, opened; and the cards an agent's change of either waits for.
-      { name: `browser-settings${ja}-bot-help`, go: { bot: "juniper", botPanel: "juniper", botTab: "own-work", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); document.querySelector("[data-bot-lan]").closest(".ma2-row").querySelector("[data-help-mark] button").click(); await new Promise((r) => setTimeout(r, 400)); if (!document.querySelector("[data-help-text]")) throw new Error("the question mark says nothing"); })()` },
+      { name: `browser-settings${ja}-bot-help`, go: { bot: "juniper", botPanel: "juniper", botTab: "local-network", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); document.querySelector("[data-bot-panel] [data-help-mark] button").click(); await new Promise((r) => setTimeout(r, 400)); if (!document.querySelector("[data-help-text]")) throw new Error("the question mark says nothing"); })()` },
       { name: `browser-settings${ja}-card`, cards: "proxy", go: { bot: "juniper", panel: false, strip: false } },
       { name: `browser-settings${ja}-card-bot`, cards: "bot-lan", go: { bot: "juniper", panel: false, strip: false } },
       { name: `browser-settings${ja}-card-bot-edit`, cards: "bot-lan-edit", go: { bot: "juniper", panel: false, strip: false } },

@@ -464,6 +464,7 @@
 "Change %lld to %@?" = "Change %1$lld to %2$@?";
 "Change %lld to %lld?" = "Change %1$lld to %2$lld?";
 "Changed" = "Changed";
+"Changed on your environment" = "Changed on your environment";
 "Changes" = "Changes";
 "Changes apply from the next message." = "Changes apply from the next message.";
 "Changes in this turn" = "Changes in this turn";
@@ -856,8 +857,6 @@
 "Diamond" = "Diamond";
 "Dictate" = "Dictate";
 "Dictation isn't ready" = "Dictation isn't ready";
-"Didn't finish" = "Didn't finish";
-"Didn’t finish" = "Didn’t finish";
 "Diff" = "Diff";
 "Direct" = "Direct";
 "Direct touch" = "Direct touch";
@@ -880,7 +879,6 @@
 "Dome" = "Dome";
 "Don't quote this" = "Don't quote this";
 "Done" = "Done";
-"Done, without a message to you" = "Done, without a message to you";
 "Done." = "Done.";
 "Don’t save" = "Don’t save";
 "Don’t unlock" = "Don’t unlock";
@@ -1330,6 +1328,7 @@
 "It needs 3 GB of free space, and there is %@." = "It needs 3 GB of free space, and there is %1$@.";
 "It needs 3 GB of free space, and there is %lld." = "It needs 3 GB of free space, and there is %1$lld.";
 "It reached its spending limit and stopped. Send a message to go on." = "It reached its spending limit and stopped. Send a message to go on.";
+"It sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made with no message from you wait." = "It sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made with no message from you wait.";
 "It stopped after too many steps. Send a message to go on." = "It stopped after too many steps. Send a message to go on.";
 "It waits for a connection that isn't paid by the amount." = "It waits for a connection that isn't paid by the amount.";
 "It was allowed there." = "It was allowed there.";
@@ -1368,6 +1367,7 @@
 "Keep it on {0} for next time" = "Keep it on {0} for next time";
 "Keep it on %@ for next time" = "Keep it on %1$@ for next time";
 "Keep it on %lld for next time" = "Keep it on %1$lld for next time";
+"Keep mine" = "Keep mine";
 "Keep open" = "Keep open";
 "Keep planning" = "Keep planning";
 "Keep searching" = "Keep searching";
@@ -1489,7 +1489,6 @@
 "Looking at how large the chat is" = "Looking at how large the chat is";
 "Looking for simulators" = "Looking for simulators";
 "Looking for suggestions" = "Looking for suggestions";
-"Looking now" = "Looking now";
 "Looking…" = "Looking…";
 "Looks around and writes a plan; nothing changes until you start it" = "Looks around and writes a plan; nothing changes until you start it";
 "Looks around, never changes anything" = "Looks around, never changes anything";
@@ -1524,6 +1523,13 @@
 "MOSS still can't reach the provider. Check the connection before sending another message." = "MOSS still can't reach the provider. Check the connection before sending another message.";
 "MOSS still can't send this chat in a format the provider accepts. Nothing was lost. Share the details you need in a new chat." = "MOSS still can't send this chat in a format the provider accepts. Nothing was lost. Share the details you need in a new chat.";
 "MOSS's agent notes what is worth knowing of a project and reads it in the next session there. A session takes the change when it starts." = "MOSS's agent notes what is worth knowing of a project and reads it in the next session there. A session takes the change when it starts.";
+"Made on its own" = "Made on its own";
+"Made on its own, {0}" = "Made on its own, {0}";
+"Made on its own, %@" = "Made on its own, %1$@";
+"Made on its own, %lld" = "Made on its own, %1$lld";
+"Made while you talked, {0}" = "Made while you talked, {0}";
+"Made while you talked, %@" = "Made while you talked, %1$@";
+"Made while you talked, %lld" = "Made while you talked, %1$lld";
 "Main" = "Main";
 "Main agent" = "Main agent";
 "Main conversation" = "Main conversation";
@@ -1863,7 +1869,6 @@
 "Nothing is replaced." = "Nothing is replaced.";
 "Nothing needs you" = "Nothing needs you";
 "Nothing on the bar." = "Nothing on the bar.";
-"Nothing to do" = "Nothing to do";
 "Nothing to set here." = "Nothing to set here.";
 "Notices" = "Notices";
 "Notifications" = "Notifications";
@@ -2574,6 +2579,7 @@
 "Set up access" = "Set up access";
 "Set up plugins" = "Set up plugins";
 "Set up this provider in MOSS on your environment." = "Set up this provider in MOSS on your environment.";
+"Sets routines by itself" = "Sets routines by itself";
 "Settings" = "Settings";
 "Settings and tools" = "Settings and tools";
 "Settings as JSON" = "Settings as JSON";
@@ -2751,7 +2757,6 @@
 "Starts as a copy of your conversation. %@ tells you only what matters." = "Starts as a copy of your conversation. %1$@ tells you only what matters.";
 "Starts as a copy of your conversation. %lld tells you only what matters." = "Starts as a copy of your conversation. %1$lld tells you only what matters.";
 "Starts by itself in a few minutes" = "Starts by itself in a few minutes";
-"Starts things by itself" = "Starts things by itself";
 "Starts with the words above alone. {0} tells you only what matters." = "Starts with the words above alone. {0} tells you only what matters.";
 "Starts with the words above alone. %@ tells you only what matters." = "Starts with the words above alone. %1$@ tells you only what matters.";
 "Starts with the words above alone. %lld tells you only what matters." = "Starts with the words above alone. %1$lld tells you only what matters.";
@@ -2784,7 +2789,6 @@
 "Stop %lld" = "Stop %1$lld";
 "Stopped" = "Stopped";
 "Stopped after an error" = "Stopped after an error";
-"Stopped at its limit" = "Stopped at its limit";
 "Stopped by you" = "Stopped by you";
 "Stopping" = "Stopping";
 "Stopping…" = "Stopping…";
@@ -2974,6 +2978,8 @@
 "The other environment did not confirm deletion." = "The other environment did not confirm deletion.";
 "The page can’t be shown now." = "The page can’t be shown now.";
 "The page couldn't be read. Try again." = "The page couldn't be read. Try again.";
+"The page has changed. Point at it again." = "The page has changed. Point at it again.";
+"The page is loading." = "The page is loading.";
 "The page isn't taking input right now." = "The page isn't taking input right now.";
 "The page isn't taking your input right now." = "The page isn't taking your input right now.";
 "The part that matters" = "The part that matters";
@@ -3308,6 +3314,7 @@
 "Use this folder" = "Use this folder";
 "Use this model" = "Use this model";
 "Use up to 120 characters." = "Use up to 120 characters.";
+"Use what is there" = "Use what is there";
 "Use “{0}”" = "Use “{0}”";
 "Use “%@”" = "Use “%1$@”";
 "Use “%lld”" = "Use “%1$lld”";
@@ -3397,7 +3404,6 @@
 "What arrived isn't the right file, so it was thrown away." = "What arrived isn't the right file, so it was thrown away.";
 "What bots and agents on this environment may do without asking you." = "What bots and agents on this environment may do without asking you.";
 "What each tool may do" = "What each tool may do";
-"What it did" = "What it did";
 "What it does" = "What it does";
 "What it is for" = "What it is for";
 "What it may do" = "What it may do";
@@ -3472,7 +3478,6 @@
 "Writing" = "Writing";
 "Written" = "Written";
 "Wrote" = "Wrote";
-"Wrote: " = "Wrote: ";
 "Yellow" = "Yellow";
 "Yes" = "Yes";
 "Yesterday" = "Yesterday";
@@ -3822,12 +3827,6 @@
 "{0} h" = "{0} h";
 "%@ h" = "%1$@ h";
 "%lld h" = "%1$lld h";
-"{0} hasn't done anything by itself yet." = "{0} hasn't done anything by itself yet.";
-"%@ hasn't done anything by itself yet." = "%1$@ hasn't done anything by itself yet.";
-"%lld hasn't done anything by itself yet." = "%1$lld hasn't done anything by itself yet.";
-"{0} hasn’t done anything by itself yet." = "{0} hasn’t done anything by itself yet.";
-"%@ hasn’t done anything by itself yet." = "%1$@ hasn’t done anything by itself yet.";
-"%lld hasn’t done anything by itself yet." = "%1$lld hasn’t done anything by itself yet.";
 "{0} hours ago" = "{0} hours ago";
 "%@ hours ago" = "%1$@ hours ago";
 "%lld hours ago" = "%1$lld hours ago";
@@ -4054,6 +4053,9 @@
 "{0} unseen" = "{0} unseen";
 "%@ unseen" = "%1$@ unseen";
 "%lld unseen" = "%1$lld unseen";
+"{0} was changed on your environment in the meantime. Keep what you wrote, or use what is there now?" = "{0} was changed on your environment in the meantime. Keep what you wrote, or use what is there now?";
+"%@ was changed on your environment in the meantime. Keep what you wrote, or use what is there now?" = "%1$@ was changed on your environment in the meantime. Keep what you wrote, or use what is there now?";
+"%lld was changed on your environment in the meantime. Keep what you wrote, or use what is there now?" = "%1$lld was changed on your environment in the meantime. Keep what you wrote, or use what is there now?";
 "{0} wasn't changed. Try again." = "{0} wasn't changed. Try again.";
 "%@ wasn't changed. Try again." = "%1$@ wasn't changed. Try again.";
 "%lld wasn't changed. Try again." = "%1$lld wasn't changed. Try again.";

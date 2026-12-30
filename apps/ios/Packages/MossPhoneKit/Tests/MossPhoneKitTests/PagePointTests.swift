@@ -53,7 +53,7 @@ final class PagePointTests: XCTestCase {
         let tab = try await c.openPage("c3", url: "https://example.com/reports/q3")
         let model = conversation.watchModel(of: tab, on: nil)
         model.start()
-        await until("the page can be pointed at") { model.canPoint && model.framesShown == 3 }
+        await until("the page can be pointed at") { model.canPoint && model.state == .pictures && model.seen }
         return (conversation, model)
     }
 
@@ -97,6 +97,24 @@ final class PagePointTests: XCTestCase {
         model.stop()
     }
 
+    func testAPageThatWentOnSinceItWasReadIsSaidAndIsPointedAtAnew() async throws {
+        let c = FakeEngineClient(scenario: .work)
+        let (conversation, model) = try await watched(c)
+        await model.startPointing()
+        model.choose(.part(2))
+        await c.setPageChanged(true)
+        let added = await model.addPointed()
+        XCTAssertFalse(added)
+        XCTAssertNil(model.pointing)
+        XCTAssertEqual(model.pointNote, "The page has changed. Point at it again.")
+        XCTAssertTrue(conversation.staged.isEmpty && conversation.stagedFiles.isEmpty)
+        await c.setPageChanged(false)
+        await model.startPointing()
+        XCTAssertNotNil(model.pointing)
+        XCTAssertNil(model.pointNote)
+        model.stop()
+    }
+
     func testAnAgentThatTakesNoPicturesIsSaidAsThatAndTheChoiceStays() async throws {
         let c = FakeEngineClient(scenario: .work)
         await c.setTakesFiles(false)
@@ -125,12 +143,16 @@ final class PagePointTests: XCTestCase {
     func testThePageIsShownAsAPhonesAndAgainAfterAnotherWatch() async throws {
         let c = FakeEngineClient(scenario: .work)
         let (_, model) = try await watched(c)
-        XCTAssertTrue(model.canResize)
+        XCTAssertFalse(model.canResize, "in pictures it is as its environment has it")
+        await model.takeOver()
+        await until("live") { model.canResize && model.framesShown == 3 }
         await model.show(.usual(.phone))
         await until("the page has the phone's shape") { model.size == CGSize(width: 390, height: 844) }
         await model.show(PageDevice.usual(.phone).turned)
         await until("turned") { model.size == CGSize(width: 844, height: 390) }
         model.retry()
+        await until("pictures again") { model.state == .pictures }
+        await model.takeOver()
         await until("another watch shows it so too") { await c.shownAs.count == 3 && model.size == CGSize(width: 844, height: 390) }
         await model.show(nil)
         await until("as its environment has it") { model.size == CGSize(width: 640, height: 400) }
@@ -148,7 +170,10 @@ final class PagePointTests: XCTestCase {
         let tab = try await c.openPage("c3", url: "https://example.com/reports/q3")
         let model = TabWatchModel(tab: tab, client: c)
         model.start()
-        await until("shown") { model.framesShown == 3 && model.canResize }
+        await until("shown") { model.state == .pictures && model.seen }
+        XCTAssertFalse(model.canPoint)
+        await model.takeOver()
+        await until("live") { model.framesShown == 3 && model.canResize }
         XCTAssertFalse(model.canPoint)
         model.stop()
     }
