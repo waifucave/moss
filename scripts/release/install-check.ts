@@ -5,7 +5,8 @@
 // or registered: a disposable runner is its only target, and a Mac or a Windows PC of a person is never one.
 //
 //   bun scripts/release/install-check.ts mac|win [--dir <the build's folder>]
-import { existsSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -145,6 +146,101 @@ function whereIs(local: string, product: string): string {
   return roots.map((r) => `${r}: ${existsSync(r) ? readdirSync(r).filter((n) => /moss/i.test(n) || r === join(local, "Programs")).join(", ") || "(none)" : "(missing)"}`).join("; ") + ` [${product}]`;
 }
 
+/** What an app's folder holds: one digest over every file's path and bytes, and how many of its files have a second name. */
+function holds(dir: string): { digest: string; second: number } {
+  const all = createHash("sha256");
+  let second = 0;
+  for (const rel of (readdirSync(dir, { recursive: true }) as string[]).sort()) {
+    const st = lstatSync(join(dir, rel));
+    if (!st.isFile()) continue;
+    if (st.nlink > 1) second++;
+    all.update(`${rel}\0${createHash("sha256").update(readFileSync(join(dir, rel))).digest("hex")}\0`);
+  }
+  return { digest: all.digest("hex"), second };
+}
+
+/** Fewer second names than this is not "kept once": the shared files of 16 KiB and more are over a thousand. */
+const ONE_COPY_MOST = 1000;
+
+/**
+ * What both apps carry is kept once (`engine one-copy`, at the end of an install). Called with both installed, MOSS after
+ * MOSS Code, and leaves them so. A setup run over an installed app is what a repair and an update both do.
+ */
+function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, string>): void {
+  const setup = (key: AppKey) => join(dist, installersOf(version, "win", key)[0]!);
+  const engine = (key: AppKey) => join(dirs[key], "resources", "daemon", engineFile("win"));
+  const install = (key: AppKey, to?: string) => {
+    const r = run([setup(key), "/S", ...(to === undefined ? [] : [`/D=${to}`])]);
+    must(`${APPS[key].product}'s installer runs silently`, r.status === 0, r.out);
+    const exe = join(to ?? dirs[key], `${APPS[key].product}.exe`);
+    for (let i = 0; i < 60 && !existsSync(exe); i++) Bun.sleepSync(1000);
+    must(`${APPS[key].product} is installed in ${to ?? dirs[key]}`, existsSync(exe));
+  };
+  const remove = (key: AppKey, at = dirs[key]) => {
+    const r = run([join(at, `Uninstall ${APPS[key].product}.exe`), "/S", `_?=${at}`]);
+    must(`${APPS[key].product} uninstalls silently`, r.status === 0, r.out);
+    rmSync(at, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  };
+  const once = (what: string, key: AppKey) => {
+    const second = holds(dirs[key]).second;
+    console.log(`install-check: one copy, ${what}: ${second} files of ${APPS[key].product} have a second name`);
+    must(`${what}: what both apps carry is kept once`, second > ONE_COPY_MOST, `${second} files with a second name`);
+  };
+  /** Runs `step` while `key`'s engine runs from its app folder; the engine is still there after it. */
+  const beside = (key: AppKey, step: () => void) => {
+    const home = mkdtempSync(join(tmpdir(), "moss-one-copy-"));
+    const running = Bun.spawn([engine(key), "daemon", "run"], { env: { ...process.env, MOSS_HOME: home, MOSS_KEYCHAIN_SERVICE: "com.waifucave.moss.install-check" }, stdout: "ignore", stderr: "ignore" });
+    try {
+      Bun.sleepSync(20_000);
+      must(`${APPS[key].product}'s engine runs`, running.exitCode === null, `exit ${running.exitCode}`);
+      step();
+      must(`${APPS[key].product}'s engine still runs after the other's install`, running.exitCode === null, `exit ${running.exitCode}`);
+    } finally {
+      running.kill();
+      Bun.sleepSync(3_000);
+      rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    }
+  };
+
+  once("MOSS installed after MOSS Code", "moss");
+  const code = holds(dirs.code).digest;
+  beside("code", () => install("moss"));
+  once("MOSS installed again over itself", "moss");
+  must("MOSS Code's files are as they were", holds(dirs.code).digest === code);
+  const moss = holds(dirs.moss).digest;
+  beside("moss", () => install("code"));
+  once("MOSS Code installed again over itself", "code");
+  must("MOSS's files are as they were", holds(dirs.moss).digest === moss);
+  const kept = holds(dirs.code).digest;
+  remove("moss");
+  must("MOSS removed: MOSS Code's files are as they were", holds(dirs.code).digest === kept);
+  remove("code");
+  install("moss");
+  must("MOSS alone has no file with a second name", holds(dirs.moss).second === 0, `${holds(dirs.moss).second}`);
+  const alone = holds(dirs.moss).digest;
+  install("code");
+  once("MOSS Code installed after MOSS", "code");
+  must("MOSS's files are as they were", holds(dirs.moss).digest === alone);
+  remove("code");
+  must("MOSS Code removed: MOSS's files are as they were", holds(dirs.moss).digest === alone);
+  remove("moss");
+  install("code");
+  must("MOSS Code alone has no file with a second name", holds(dirs.code).second === 0, `${holds(dirs.code).second}`);
+  // Another drive: links can't be made there, so MOSS stays whole, and its install says nothing of it.
+  if (existsSync("D:\\")) {
+    const elsewhere = "D:\\moss-one-copy";
+    const before = holds(dirs.code).digest;
+    install("moss", elsewhere);
+    const there = holds(elsewhere).second;
+    must("on another drive MOSS installs with every file its own", there === 0 && holds(dirs.code).second === 0, `${there} with a second name`);
+    must("and MOSS Code is as it was", holds(dirs.code).digest === before);
+    engineSays(join(elsewhere, "resources", "daemon", engineFile("win")), version);
+    remove("moss", elsewhere);
+  } else console.log("install-check: one copy: this computer has no drive D:, so the other-drive row did not run");
+  install("moss");
+  once("MOSS installed after MOSS Code once more", "moss");
+}
+
 export function checkWin(dist: string, version: string): void {
   const local = process.env.LOCALAPPDATA;
   if (local === undefined || local === "") throw new Error("no LOCALAPPDATA: a per-user install needs a user profile");
@@ -190,6 +286,7 @@ export function checkWin(dist: string, version: string): void {
   const hostRun = run([process.execPath, join(import.meta.dir, "host-identity-check.ts"), "win-host", join(dirs.code, `${APPS.code.product}.exe`), host]);
   console.log(hostRun.out.trim());
   must("the installed hosts' processes have the installed files' identity", hostRun.status === 0, hostRun.out);
+  checkOneCopy(dist, version, dirs);
   // Removing one app leaves the other working: MOSS first (MOSS Code stays), then MOSS Code. `_?=<dir>` makes the uninstaller
   // synchronous (it otherwise copies itself aside and returns at once); it leaves its own exe and folder behind.
   for (const key of ["moss", "code"] as const) {
