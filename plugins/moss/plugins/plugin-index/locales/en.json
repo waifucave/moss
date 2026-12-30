@@ -636,6 +636,13 @@
     "moss.plugin-index.known.theSidebarsWidth": "The sidebar's width",
     "moss.plugin-index.known.keptByTheWindowWhenYou2": "Kept by the window when you drag the sidebar's edge, so it stays that wide (one width for the whole app). Double-click the edge to put the default back.",
     "moss.plugin-index.known.namesModelsOnItsApiEndpoint2": "{name}'s models, on its {api} endpoint, and a listener for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
+    "moss.plugin-index.known.namesModelsThroughItsOwnAdapter3": "{name}'s models, through its own adapter, and a voice to talk with for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
+    "moss.plugin-index.known.wordsDeployment": "Deployment that writes down what you say",
+    "moss.plugin-index.known.wordsDeploymentHelp": "Only to talk with GPT Realtime: the name of a transcription deployment in the same resource. Leave it empty to talk without your words being written down.",
+    "moss.plugin-index.known.talkProjectHelp": "Only to talk with Gemini: the project your key belongs to.",
+    "moss.plugin-index.known.talkLocation": "Where a talk runs",
+    "moss.plugin-index.known.talkLocationHelp": "Only to talk with Gemini. The other models don't use it.",
+    "moss.plugin-index.known.onlyToTalkWithQwen": "Only to talk with Qwen: the ID of your workspace in Singapore. The other models don't need it.",
     "moss.plugin-index.known.namesModelsOnItsApiEndpoint4": "{name}'s models, on its {api} endpoint, and a voice to talk with for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
     "moss.plugin-index.known.namesModelsOnItsApiEndpoint3": "{name}'s models, on its {api} endpoint, and a voice and a listener for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
     "moss.plugin-index.known.namesModelsThroughItsOwnAdapter2": "{name}'s models, through its own adapter, and a voice and a listener for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written."
