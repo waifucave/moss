@@ -38,7 +38,7 @@ data class Sending(val id: String, val mark: String, val waits: Boolean, val rep
 
     companion object {
         internal fun of(words: String): Sending? = words.split("\u0001", limit = 6).takeIf { it.size == 6 }
-            ?.let { (id, mark, waits, reply, piece, text) -> Sending(id, mark, waits.toBoolean(), reply.ifEmpty { null }, piece.ifEmpty { null }, text.ifEmpty { null }) }
+            ?.let { Sending(it[0], it[1], it[2].toBoolean(), it[3].ifEmpty { null }, it[4].ifEmpty { null }, it[5].ifEmpty { null }) }
     }
 }
 
