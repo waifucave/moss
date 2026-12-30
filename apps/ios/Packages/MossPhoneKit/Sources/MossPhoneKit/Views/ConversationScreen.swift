@@ -96,7 +96,6 @@ public struct ConversationScreen: View {
         }
         for i in messages.indices.reversed() where below < sight {
             let m = messages[i]
-            if let given = givenSecret, given.after == m.rowID { below += (room.heights["secret"] ?? 0) + ChatRhythm.sameSpeaker + ChatRhythm.extra(after: m.stands, before: .bot) }
             place.below = below
             let end = place, bubbles = MessageRow.bubbles(of: m)
             for n in 0..<bubbles { below += (room.heights[ChatRoom.piece(m.rowID, n)] ?? 0) + ChatRhythm.sameSpeaker }
@@ -135,14 +134,6 @@ public struct ConversationScreen: View {
                              onSkip: { drawn in await model.skipQuestion(drawn) })
             // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
             .id(q.callId)
-    }
-
-    private var givenSecret: PrivateEntries.Saved? { topBot.flatMap { cards.privateEntries.saved[$0.id] } }
-    private func savedCard(_ given: PrivateEntries.Saved) -> some View {
-        SavedSecretBlock(name: given.prompt.name)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured("secret", $0) }
-            .padding(.top, ChatRhythm.extra(after: model.messages.first { $0.rowID == given.after }?.stands, before: .bot))
-            .transition(.opacity)
     }
 
     private var privateRequests: [PrivatePrompt] {
@@ -197,7 +188,7 @@ public struct ConversationScreen: View {
         let lastAnswer = model.kind == .codingSession ? messages.last { $0.role == .agent || $0.role == .bot }?.id : nil
         let seenID = model.seenMessageID
         let places = bubblePlaces()
-        let blocks = rows.of(messages, whole: topBot == nil, parted: givenSecret?.after), day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
+        let blocks = rows.of(messages, whole: topBot == nil), day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
         // The blocks that hold the mark and the last answer: both are near the end.
         let seenIn = seenID.flatMap { id in Set(blocks.reversed().first { $0.rows.contains { $0.id == id } }.map { b in [b.id] + blocks.drop { $0.id != b.id }.dropFirst().prefix(1).map(\.id) } ?? []) } ?? []
         let answerIn = lastAnswer.flatMap { id in blocks.last { $0.rows.contains { $0.id == id } }?.id }
@@ -248,12 +239,10 @@ public struct ConversationScreen: View {
                             if docked, let show = botControls?.showFile { show(f, m); return }
                             Task { if let url = await model.fetchReplyFile(f, in: m) { openFile = url } }
                         }).equatable()
-                        if let given = givenSecret, given.after.map({ after in block.rows.contains { $0.rowID == after } }) == true { savedCard(given) }
                     }
-                    if let given = givenSecret, !model.messages.contains(where: { $0.rowID == given.after }) { savedCard(given) }
                     if let topBot {
                         ForEach(privateRequests) { prompt in
-                            PrivateEntryCard(prompt: prompt, entries: cards.privateEntries, accent: CardPalette.botAccent(name: topBot.name, face: topBot.face), after: model.messages.last?.rowID)
+                            PrivateEntryCard(prompt: prompt, entries: cards.privateEntries, accent: CardPalette.botAccent(name: topBot.name, face: topBot.face))
                                 .padding(.top, ChatRhythm.extra(after: model.messages.last?.stands, before: .bot))
                                 .transition(.opacity)
                         }
@@ -404,7 +393,7 @@ public struct ConversationScreen: View {
                 leftInitialPosition = false
                 atEnd = false
                 let row = model.messages.first { $0.id == target }?.rowID ?? target
-                sight.want(rows.of(model.messages, whole: topBot == nil, parted: givenSecret?.after).first { $0.rows.contains { $0.rowID == row } }?.id)
+                sight.want(rows.of(model.messages, whole: topBot == nil).first { $0.rows.contains { $0.rowID == row } }?.id)
                 await FrameClock.presented()
                 proxy.scrollTo(row, anchor: .top)
                 await FrameClock.presented()

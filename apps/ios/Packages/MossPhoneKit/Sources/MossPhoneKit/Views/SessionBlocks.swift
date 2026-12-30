@@ -128,7 +128,7 @@ struct SavedSecretBlock: View {
             .bubbleRim()
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name), saved")
+        .accessibilityLabel(phoneText("{0}, saved", name))
         .accessibilityIdentifier("private-entry-saved")
     }
 }

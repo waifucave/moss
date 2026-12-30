@@ -28,13 +28,12 @@ final class RowBlocks {
     private var made = 0
     private var starts: Set<String> = []
     private var seen: [ChatMessage] = []
-    private var parted: String?
     private var blocks: [Block] = []
 
     /// `whole`: one block (a coding session, whose rows are drawn as they always were).
-    func of(_ all: [ChatMessage], whole: Bool, parted: String? = nil) -> [Block] {
-        if same(all, seen), parted == self.parted { return blocks }
-        seen = all; self.parted = parted
+    func of(_ all: [ChatMessage], whole: Bool) -> [Block] {
+        if same(all, seen) { return blocks }
+        seen = all
         let read = whole ? (messages: all, given: [:], links: [:], ups: [:]) : Self.read(all)
         let messages = read.messages, given = read.given
         let lines = read.links.isEmpty ? [:] : Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
@@ -44,7 +43,7 @@ final class RowBlocks {
             return (held ?? lines[to]?.inALine ?? lines[id]?.replied?.inALine).map { (id, $0) }
         })
         var cuts: [Int] = []
-        for i in messages.indices where starts.contains(messages[i].rowID) || (parted != nil && i > 0 && messages[i - 1].rowID == parted) { cuts.append(i) }
+        for i in messages.indices where starts.contains(messages[i].rowID) { cuts.append(i) }
         if whole || messages.isEmpty { cuts = messages.isEmpty ? [] : [0] } else {
             // Before the first known block (earlier messages were loaded), and after the last one.
             let first = cuts.first ?? messages.count
@@ -323,6 +322,9 @@ struct ConversationRows: View, Equatable {
                         TurnFailure(message: m, model: model, card: chat)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if chat { room?.measured(ChatRoom.piece(m.rowID, 0), $0) } }
                             .modifier(MakesRoom(place: places[m.rowID]?.end ?? BubblePlace(), room: chat ? room : nil))
+                    } else if let name = m.savedSecret {
+                        SavedSecretBlock(name: name)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.measured(ChatRoom.piece(m.rowID, 0), $0) }
                     } else if let warning = m.warning {
                         WarningCard(words: m.text, red: warning == .modelEnded)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.measured(ChatRoom.piece(m.rowID, 0), $0) }

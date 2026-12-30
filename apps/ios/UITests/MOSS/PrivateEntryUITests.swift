@@ -28,7 +28,7 @@ final class PrivateEntryUITests: XCTestCase {
             field.tap()
             field.typeText("sample-value-\(round)")
             app.buttons["Save"].tap()
-            // The "Saved" note stays five seconds, so a slow look can miss it: the card going is what counts.
+            XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "private-entry-saved").element(boundBy: 1).waitForExistence(timeout: 30))
             XCTAssertTrue(card.waitForNonExistence(timeout: 30), "round \(round)")
             XCTAssertEqual(app.state, .runningForeground, "round \(round)")
             XCTAssertFalse(field.exists)

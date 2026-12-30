@@ -1529,6 +1529,13 @@ public actor CoreEngineClient: EngineClient {
         return rows
     }
 
+    public func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool {
+        guard app == .moss, let c = conn, c.state() == .up, issuedPrompts.remove(prompt) != nil else { throw PrivateEntryUnavailable() }
+        promptRevision += 1
+        do { return try await c.secretRefuse(request: prompt.id) }
+        catch { throw PrivateEntryUnavailable() }
+    }
+
     public func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool {
         // Never dial, replay, or re-resolve the active environment for a save.
         guard app == .moss, let c = conn, c.state() == .up, !value.isEmpty, value.utf16.count <= 8192,

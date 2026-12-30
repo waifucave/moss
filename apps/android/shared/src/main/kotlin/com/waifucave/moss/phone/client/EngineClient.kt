@@ -94,6 +94,7 @@ interface EngineClient {
 
     /** `session.list`. */
     suspend fun pendingSecrets(): List<SecretPrompt> = emptyList()
+    suspend fun refuseSecret(prompt: SecretPrompt): Boolean = throw UnsupportedOperationException()
     suspend fun submitSecret(prompt: SecretPrompt, value: String): Boolean = throw UnsupportedOperationException()
 
     suspend fun organizeSession(id: String, edit: SessionEdit) { throw UnsupportedOperationException() }

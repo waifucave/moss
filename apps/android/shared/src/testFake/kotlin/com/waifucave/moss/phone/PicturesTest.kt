@@ -238,6 +238,8 @@ val PICTURES = listOf(
     code("project-lead", FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5")),
     code("project-approval", FakeLaunch.of(Screen.session, Scenario.projects, openID = "c2")),
     Picture("code-project-canvas", true, FakeLaunch.of(scenario = Scenario.projects).still(), press = "Canvas"),
+    moss("77-private-entry-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), fontScale = 2f),
+    moss("77-private-entry-ja", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
     moss("77-private-entry", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
     Picture("code-64-changes", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-changes"),
     Picture("code-65-files", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-files"),
@@ -766,9 +768,9 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                                     ChatMessage("$session#2", if (picture.code) MessageRole.agent else MessageRole.bot,
                                         "```openui-lang\n${replyPrograms.getValue(page)}\n```", now - 60000)))
                             }
-                            if (picture.name == "moss-77-private-entry") {
-                                fake.setConversation("s_alpha", listOf(ChatMessage("sample", MessageRole.user, "Connect the sample calendar", 1000)))
-                                fake.showPrompts(listOf(SecretPrompt("sample-request", "alpha", "Calendar access key", "Read upcoming events for the morning brief.", false)))
+                            if (picture.name.startsWith("moss-77-private-entry")) {
+                                fake.setConversation("s_alpha", listOf(ChatMessage("previous", MessageRole.note, "WEATHER_KEY", 900, savedSecret = "WEATHER_KEY"), ChatMessage("sample", MessageRole.user, "Connect the sample calendar", 1000)))
+                                fake.showPrompts(listOf(SecretPrompt("sample-request", "alpha", "CALENDAR_KEY", "Alpha needs your calendar key to read upcoming events for the morning brief.", false)))
                             }
                             if (picture.name == "moss-68-quoted") {
                                 fake.setConversation("s_alpha", listOf(
@@ -1102,7 +1104,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
             compose.waitForIdle()
         }
-        if (picture.name in setOf("moss-host-opensky-ja", "moss-bot-looks-ja", "moss-bot-looks-help-ja")) { compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }; compose.waitForIdle() }
+        if (picture.name in setOf("moss-77-private-entry-ja", "moss-host-opensky-ja", "moss-bot-looks-ja", "moss-bot-looks-help-ja")) { compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }; compose.waitForIdle() }
         // The small pictures are read off the page's own thread, which idle doesn't wait for: five of them stand on the first screen.
         if (picture.name.startsWith("moss-library") && "swiped" !in picture.name) compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().size >= if (picture.name == "moss-library") 5 else 2 }
         if (picture.name == "moss-place-screen-live") compose.waitUntil(10_000) { compose.onAllNodesWithText("Live").fetchSemanticsNodes().isNotEmpty() }

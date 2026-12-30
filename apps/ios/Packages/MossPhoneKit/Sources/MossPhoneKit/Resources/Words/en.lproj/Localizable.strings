@@ -685,6 +685,7 @@
 "Couldn’t confirm creation" = "Couldn’t confirm creation";
 "Couldn’t confirm the chat was closed" = "Couldn’t confirm the chat was closed";
 "Couldn’t confirm the save. Check the environment before trying again." = "Couldn’t confirm the save. Check the environment before trying again.";
+"Couldn’t confirm your answer. Try again." = "Couldn’t confirm your answer. Try again.";
 "Couldn’t delete the session" = "Couldn’t delete the session";
 "Couldn’t dismiss that reminder." = "Couldn’t dismiss that reminder.";
 "Couldn’t export the session." = "Couldn’t export the session.";
@@ -1378,6 +1379,7 @@
 "Keeping sessions current" = "Keeping sessions current";
 "Keeps working longer on difficult tasks. This can cost more." = "Keeps working longer on difficult tasks. This can cost more.";
 "Kept" = "Kept";
+"Kept in your keychain, not in the chat." = "Kept in your keychain, not in the chat.";
 "Kept planning" = "Kept planning";
 "Kept {0} days" = "Kept {0} days";
 "Kept %@ days" = "Kept %1$@ days";
@@ -2118,6 +2120,7 @@
 "Paste a key" = "Paste a key";
 "Paste it first, up to 8,192 characters." = "Paste it first, up to 8,192 characters.";
 "Paste it here" = "Paste it here";
+"Paste or type it here" = "Paste or type it here";
 "Paste the new one" = "Paste the new one";
 "Paste {0} lines?" = "Paste {0} lines?";
 "Paste %@ lines?" = "Paste %1$@ lines?";
@@ -2342,6 +2345,9 @@
 "Replace {0}" = "Replace {0}";
 "Replace %@" = "Replace %1$@";
 "Replace %lld" = "Replace %1$lld";
+"Replace {0}?" = "Replace {0}?";
+"Replace %@?" = "Replace %1$@?";
+"Replace %lld?" = "Replace %1$lld?";
 "Reply" = "Reply";
 "Reply to {0}. " = "Reply to {0}. ";
 "Reply to %@. " = "Reply to %1$@. ";
@@ -2470,6 +2476,9 @@
 "Save {0}" = "Save {0}";
 "Save %@" = "Save %1$@";
 "Save %lld" = "Save %1$lld";
+"Save {0}?" = "Save {0}?";
+"Save %@?" = "Save %1$@?";
+"Save %lld?" = "Save %1$lld?";
 "Saved" = "Saved";
 "Saved secrets" = "Saved secrets";
 "Saved to your environment’s keychain. The value stays out of chat and isn’t sent to the model." = "Saved to your environment’s keychain. The value stays out of chat and isn’t sent to the model.";
@@ -3441,6 +3450,7 @@
 "When %@ uses a tool that shows its work, like the browser, you can watch it here." = "When %1$@ uses a tool that shows its work, like the browser, you can watch it here.";
 "When %lld uses a tool that shows its work, like the browser, you can watch it here." = "When %1$lld uses a tool that shows its work, like the browser, you can watch it here.";
 "Where Claude runs" = "Where Claude runs";
+"Where it is kept" = "Where it is kept";
 "Where it runs" = "Where it runs";
 "Which environment becomes the main one?" = "Which environment becomes the main one?";
 "White" = "White";
@@ -4118,6 +4128,9 @@
 "{0}, remove" = "{0}, remove";
 "%@, remove" = "%1$@, remove";
 "%lld, remove" = "%1$lld, remove";
+"{0}, saved" = "{0}, saved";
+"%@, saved" = "%1$@, saved";
+"%lld, saved" = "%1$lld, saved";
 "{0}, {1} added, {2} removed" = "{0}, {1} added, {2} removed";
 "%@, %@ added, %@ removed" = "%1$@, %2$@ added, %3$@ removed";
 "%@, %@ added, %lld removed" = "%1$@, %2$@ added, %3$lld removed";

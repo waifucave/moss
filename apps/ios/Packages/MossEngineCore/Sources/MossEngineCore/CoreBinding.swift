@@ -248,6 +248,7 @@ enum Records {
             return .message(note)
         case .warning(let warning, let text): return .message(.warning(Self.warning(warning), id: i.id, text: text, at: i.at))
         // A command that waited for the person carries its outcome: the conversation says it in the person's words; the words stay for a note it can't read.
+        case .savedSecret(let name): return .message(ChatMessage.receipt(id: i.id, name: name, at: i.at))
         case .note(let label, let text, let approval):
             guard let a = approval else {
                 guard !text.isEmpty else { return .other }
@@ -632,6 +633,10 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
                 PrivatePrompt(request: $0.request, bot: $0.bot, name: $0.name, purpose: $0.purpose, replacing: $0.replacing)
             }
         }
+    }
+    func secretRefuse(request: String) async throws -> Bool {
+        do { return try await own { try await c.secretRefuse(request: request) } }
+        catch { throw PrivateEntryUnavailable() }
     }
     func secretSubmit(request: String, value: String) async throws -> Bool {
         do { return try await own { try await c.secretSubmit(request: request, value: value) } }

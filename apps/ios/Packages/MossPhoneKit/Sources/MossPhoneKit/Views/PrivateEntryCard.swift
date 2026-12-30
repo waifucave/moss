@@ -82,8 +82,9 @@ struct PrivateEntryField: UIViewRepresentable {
         return field
     }
 
-    func updateUIView(_ field: UITextField, context: Context) {}
+    func updateUIView(_ field: UITextField, context: Context) { (field as? EntryField)?.onReturn = onReturn }
     static func dismantleUIView(_ field: UITextField, coordinator: ()) {
+        (field as? EntryField)?.onReturn = nil
         PrivateInput.empty(field)
     }
 }
@@ -94,8 +95,6 @@ struct PrivateEntryCard: View {
     let entries: PrivateEntries
     /// The bot's own colour, which Save wears as every approval does.
     var accent: String?
-    /// The chat's last message when it is given: the card that says it is saved stands after it.
-    var after: String?
     @Environment(\.scenePhase) private var phase
     @Environment(\.cardsCovered) private var covered
     @Environment(\.drawerCoversPage) private var drawer
@@ -107,30 +106,30 @@ struct PrivateEntryCard: View {
 
     private var saving: Bool { entries.sending.contains(prompt.id) }
     private var note: String? {
-        if input.tooLong { return "That is too long: up to 8,192 characters." }
-        return entries.failed.contains(prompt.id) ? "Couldn’t confirm the save. Look in Settings before you try again." : nil
+        if input.tooLong { return phoneText("Enter a value up to 8,192 characters.") }
+        return entries.failed.contains(prompt.id) ? phoneText("Couldn’t confirm your answer. Try again.") : nil
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .top, spacing: 8) {
-                    Text(verbatim: (prompt.replacing ? "Replace " : "Save ") + prompt.name + "?")
+                    Text(verbatim: prompt.replacing ? phoneText("Replace {0}?", prompt.name) : phoneText("Save {0}?", prompt.name))
                         .font(.headline).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
                     Button { tellsWhere = true } label: {
                         MossGlyph(.help, size: 20).foregroundStyle(Theme.subtle).contentShape(Rectangle().inset(by: -12))
                     }
                     .buttonStyle(.plain).hoverEffect(.highlight)
-                    .accessibilityLabel("Where it is kept")
+                    .accessibilityLabel(phoneText("Where it is kept"))
                     .popover(isPresented: $tellsWhere, arrowEdge: .bottom) {
-                        Text("Kept in your keychain, not in the chat.").font(.subheadline).padding(.horizontal, 16).padding(.vertical, 12)
+                        Text(verbatim: phoneText("Kept in your keychain, not in the chat.")).font(.subheadline).padding(.horizontal, 16).padding(.vertical, 12)
                             .presentationCompactAdaptation(.popover)
                     }
                 }
                 Text(verbatim: prompt.purpose).font(.body).fixedSize(horizontal: false, vertical: true)
             }
-            PrivateEntryField(input: input, placeholder: "Paste or type it here", onReturn: save)
+            PrivateEntryField(input: input, placeholder: phoneText("Paste or type it here"), onReturn: save)
                 .privacySensitive()
                 .padding(.horizontal, 15).frame(minHeight: 38)
                 // A question's row (`OptionStyle`): its height, its corners, its ground.
@@ -141,11 +140,11 @@ struct PrivateEntryCard: View {
             (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
                 let waits = saving || !input.filled
                 Button(action: save) {
-                    Text(saving ? "Saving" : "Save").frame(maxWidth: .infinity).foregroundStyle(waits ? Theme.subtle : CardPalette.reply(accent, .ink))
+                    Text(verbatim: saving ? phoneText("Saving") : phoneText("Save")).frame(maxWidth: .infinity).foregroundStyle(waits ? Theme.subtle : CardPalette.answer(accent, .ink))
                 }
-                .modifier(CardButtonLook(filled: true)).tint(CardPalette.reply(accent)).disabled(waits)
+                .modifier(CardButtonLook(filled: !waits)).tint(waits ? Theme.subtle : CardPalette.answer(accent)).disabled(waits)
                 Button { input.clear(); Task { await entries.refuse(prompt) } } label: {
-                    Text("Not now").frame(maxWidth: .infinity).foregroundStyle(Theme.subtle)
+                    Text(verbatim: phoneText("Not now")).frame(maxWidth: .infinity).foregroundStyle(Theme.subtle)
                 }
                 .modifier(CardButtonLook(filled: false)).tint(Theme.subtle).disabled(saving)
             }
@@ -164,6 +163,6 @@ struct PrivateEntryCard: View {
     private func save() {
         guard phase == .active, !covered, !drawer else { input.clear(); return }
         guard !saving, let value = input.take() else { return }
-        Task { await entries.submit(prompt, value: value, after: after) }
+        Task { await entries.submit(prompt, value: value) }
     }
 }
