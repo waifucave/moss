@@ -150,6 +150,7 @@ struct ModelPluginsPage: View {
 /// One plugin: its switch, its own fields, its notifications, and removing it, which the engine asks about on its card.
 struct PluginPage: View {
     @Bindable var model: SettingsModel
+    @State private var features: [String] = []
     let id: String
     let onHelp: (SettingsEntry) -> Void
     private var host: HostSettingsModel { model.host }
@@ -189,8 +190,19 @@ struct PluginPage: View {
                     }
                     if up.signIn { signIns(plugin) }
                 }
-                if model.app == .code, model.there == nil {
-                    PluginLinks(client: model.client, plugin: plugin)
+                if model.app == .code, model.there == nil, !features.isEmpty {
+                    Section {
+                        if features.contains("plugins") {
+                            NavigationLink("Version and access") {
+                                AnyView(InstalledPlugin(client: model.client, initial: plugin, fromSettings: true))
+                            }
+                            .accessibilityIdentifier("plugin-access")
+                        }
+                        if features.contains("pluginLog") {
+                            NavigationLink("Plugin log") { PluginLog(client: model.client, plugin: plugin) }
+                                .accessibilityIdentifier("plugin-log")
+                        }
+                    }
                 }
                 ToolsOfPlugin(model: model, plugin: id)
                 if plugin.removable, model.there == nil {
@@ -207,6 +219,12 @@ struct PluginPage: View {
             } else {
                 Text("This plugin was removed.").foregroundStyle(Theme.subtle)
             }
+        }
+        // CardList has no rows to mount in the log section until we know what the linked environment offers.
+        .task(id: model.hostRevision) {
+            guard model.app == .code, model.there == nil else { return }
+            let controls = try? await model.client.phoneControls()
+            if !Task.isCancelled { features = controls?.features ?? [] }
         }
         .task { if model.there == nil { await host.loadMuted(); await host.loadTools() } }
         // A sign-in is made on the environment: this page sees it there.

@@ -16,10 +16,11 @@ final class CodePluginUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Ready"].firstMatch.waitForExistence(timeout: 10))
         AuditRunner.printScreen("plugin-log", header: nil)
         app.navigationBars["Plugin log"].buttons.firstMatch.tap()
-        let details = app.buttons["Version and access"].firstMatch
+        let details = SettingsTabsChecks.element(app, "plugin-access")
         XCTAssertTrue(details.waitForExistence(timeout: 10))
         details.tap()
         XCTAssertTrue(SettingsTabsChecks.element(app, "plugin-version").waitForExistence(timeout: 10))
+        AuditRunner.printScreen("plugin-access", header: nil)
     }
 
     func testAnOlderEnvironmentDoesNotOfferItsLog() {

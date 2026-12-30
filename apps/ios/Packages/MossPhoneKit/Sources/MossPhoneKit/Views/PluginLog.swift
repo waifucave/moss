@@ -1,30 +1,6 @@
 import SwiftUI
 
-struct PluginLinks: View {
-    let client: EngineClient
-    let plugin: HostPlugin
-    @State private var features: [String] = []
-
-    var body: some View {
-        Section {
-            if features.contains("plugins") {
-                NavigationLink("Version and access") {
-                    AnyView(InstalledPlugin(client: client, initial: plugin, fromSettings: true))
-                }
-            }
-            if features.contains("pluginLog") {
-                NavigationLink("Plugin log") { PluginLog(client: client, plugin: plugin) }
-                    .accessibilityIdentifier("plugin-log")
-            }
-        }
-        .task {
-            let controls = try? await client.phoneControls()
-            if !Task.isCancelled { features = controls?.features ?? [] }
-        }
-    }
-}
-
-private struct PluginLog: View {
+struct PluginLog: View {
     let client: EngineClient
     let plugin: HostPlugin
     @Environment(\.scenePhase) private var phase
