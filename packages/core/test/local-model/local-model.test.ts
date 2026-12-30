@@ -670,7 +670,11 @@ describeWithEmbeddedRuntime("a bot on the local model, through the real runtime"
       await res?.text().catch(() => "");
       return res?.status;
     };
-    const askOn = async (chat: string): Promise<number | undefined> => { for (let i = 0; i < 40; i++) if ((await ask(chat)) === 422) return 422; return undefined; };
+    // It waits between its tries, as the runtime does: a process that has just died may be seen a moment later.
+    const askOn = async (chat: string): Promise<number | undefined> => {
+      for (const end = Date.now() + 20_000; Date.now() < end; await Bun.sleep(25)) if ((await ask(chat)) === 422) return 422;
+      return undefined;
+    };
     expect(await Promise.all([askOn("one"), askOn("two")])).toEqual([422, 422]);
     expect(f.starts()).toBe(3);
     expect(await ask("one")).not.toBe(422);
