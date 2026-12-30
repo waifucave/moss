@@ -200,6 +200,8 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
       ...(detail ? { failureDetail: detail } : {}), ...(shorten ? { recovery: "shorten" } : retry ? {} : { recovery: "none" }) };
   }
   // No internet: the model MOSS runs itself answered, or the message waits.
+  // The runtime's own warning: that the conversation can't be saved any more, for one.
+  if (e.type === "continuity_warning" && e.warning === "runtime_notice" && typeof e.text === "string" && e.text.trim() !== "") return { id, from: "note", text: saidWords(e.text.trim()).slice(0, 2_000), at };
   if (e.type === "continuity_warning" && e.warning === "project_rules_unfinished" && typeof e.text === "string") return { id, from: "note", text: e.text, at };
   if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: saidWords(e.text.slice(0, 500)), at, warning: e.warning };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.

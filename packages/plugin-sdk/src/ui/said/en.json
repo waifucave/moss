@@ -1116,6 +1116,8 @@
     "moss.kit.said.theFileChangedWhileTheSave": "The file changed while the save waited for its answer",
     "moss.kit.said.theLocalModelIsOff": "The local model is off. Turn it on first.",
     "moss.kit.said.sessionCantBeReadOnThis": "Session {id} can't be read on this environment now. Try again in a moment.",
-    "moss.kit.said.providerFieldFirst": "Enter “{field}” in this provider's settings first: it is empty, or can't stand in an address."
+    "moss.kit.said.providerFieldFirst": "Enter “{field}” in this provider's settings first: it is empty, or can't stand in an address.",
+    "moss.kit.said.noPriceKnown": "No price is known.",
+    "moss.kit.said.conversationNotSaved": "This conversation is no longer being saved: {why}. The session goes on, but what is said until a write succeeds again will be missing when it is resumed."
   }
 }

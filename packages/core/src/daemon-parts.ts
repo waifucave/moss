@@ -1095,6 +1095,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                   d.host.compacted(s, preTokens);
                 },
                 retrying: (s, retry) => d.host.retrying(s, retry),
+                warned: (s, text) => d.host.warned(s, text),
                 gone: (s) => d.host.tasksGone(s),
                 takeCut: (s) => d.host.takeCut(s),
               },

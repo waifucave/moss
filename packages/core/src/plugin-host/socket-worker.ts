@@ -7,7 +7,7 @@ import type { KeyedSocket, KeyedSocketInit, KeyedSocketOptions } from "@waifucav
 import { ContractError } from "../contracts/common";
 import { fetchErrorFrom, headOverLimit, headerPairs } from "./fetch-wire";
 import type { RpcPeer } from "./link";
-import { fits, messageCost, messageField, SOCKET_LIMITS } from "./socket-wire";
+import { fits, messageCost, sentField, SOCKET_LIMITS } from "./socket-wire";
 
 type Message = string | Uint8Array;
 type Closed = Parameters<NonNullable<KeyedSocket["onclose"]>>[0];
@@ -24,6 +24,8 @@ interface State {
 export class WorkerSockets {
   readonly #peer: RpcPeer;
   readonly #open = new Map<string, State>();
+  /** What every socket here holds that isn't with the server yet. */
+  #held = 0;
 
   constructor(peer: RpcPeer) {
     this.#peer = peer;
@@ -65,6 +67,9 @@ export class WorkerSockets {
     /** Bytes in `toSend`, and window taken by what went. */
     let queued = 0;
     let onTheWay = 0;
+    /** What the core lets this plugin's sockets carry (`MODEL_SOCKET_LIMITS` for a model's). */
+    let messageBytes: number = SOCKET_LIMITS.messageBytes;
+    let heldBytes: number = SOCKET_LIMITS.heldBytes;
     let closing: { code?: number; reason?: string } | undefined;
     let closeSaid = false;
     let end: Closed | undefined;
@@ -93,7 +98,7 @@ export class WorkerSockets {
         const cost = messageCost(m);
         queued -= cost;
         onTheWay += cost;
-        say("socketSend", messageField(m));
+        say("socketSend", sentField(m, cost));
       }
       if (closing !== undefined && !closeSaid && end === undefined && toSend.length === 0) {
         closeSaid = true;
@@ -102,10 +107,11 @@ export class WorkerSockets {
     };
     const send = (m: Message): boolean => {
       const cost = messageCost(m);
-      if (end !== undefined || closing !== undefined || cost > SOCKET_LIMITS.messageBytes || queued + cost > MAX_WAITING_BYTES) return false;
+      if (end !== undefined || closing !== undefined || cost > messageBytes || queued + cost > MAX_WAITING_BYTES || (cost > SOCKET_LIMITS.window && this.#held + cost > heldBytes)) return false;
       // Bytes are copied: the plugin may fill its buffer again at once.
       toSend.push(typeof m === "string" ? m : m.slice());
       queued += cost;
+      this.#held += cost;
       flush();
       return true;
     };
@@ -115,12 +121,15 @@ export class WorkerSockets {
         arrived.push(m);
         drain();
       },
-      sent(bytes) {
-        onTheWay = Math.max(0, onTheWay - bytes);
+      sent: (bytes) => {
+        const gone = Math.min(onTheWay, bytes);
+        onTheWay -= gone;
+        this.#held -= gone;
         flush();
       },
-      closed(info) {
+      closed: (info) => {
         end = info;
+        this.#held -= queued + onTheWay;
         toSend.length = 0;
         queued = onTheWay = 0;
         tellEnd();
@@ -130,7 +139,7 @@ export class WorkerSockets {
     signal?.addEventListener("abort", onAbort, { once: true });
     let protocol: string;
     try {
-      ({ protocol } = (await peer.request("pluginHost.socketOpen", {
+      const opened = (await peer.request("pluginHost.socketOpen", {
         pluginId, socketId, url, headers, protocols: [...(init.protocols ?? [])],
         options: {
           ...(options.auth !== undefined ? { auth: options.auth } : {}),
@@ -138,7 +147,10 @@ export class WorkerSockets {
           ...(options.bytes === true ? { bytes: true } : {}),
         },
         ...(invocation !== undefined ? { invocation } : {}),
-      })) as { protocol: string });
+      })) as { protocol: string; messageBytes?: number; heldBytes?: number };
+      protocol = opened.protocol;
+      messageBytes = opened.messageBytes ?? messageBytes;
+      heldBytes = opened.heldBytes ?? heldBytes;
     } catch (err) {
       this.#open.delete(socketId);
       // The abort may have come while it was opening.
