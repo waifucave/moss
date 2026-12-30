@@ -91,6 +91,10 @@ test("every fixed word of the engine's cards has its Japanese", () => {
   expect([...missing].map(([word, at]) => `${word}  (${at})`).sort()).toEqual([]);
 });
 
+test("the approval card names Fully automatic in Japanese", () => {
+  expect(cardSentence("Switch to Fully automatic?", "ja")).toBe("全自動に切り替えますか？");
+});
+
 test("a change from another environment says how many changes must go together", () => {
   expect(cardSentence("Make this change?", "ja")).toBe("この変更を適用しますか？");
   expect(cardSentence("Make these 12 changes? All of them are made, or none.", "ja")).toBe("この12件の変更を適用しますか？すべての変更をまとめて適用できなければ、どれも適用しません。");

@@ -252,6 +252,10 @@ test("the settings list's own Japanese and the Plugins page's stand for sentence
 const filled = (text: string): string => text.replace(/\{\}/g, "Fern");
 
 test("a refusal the engine writes as a whole sentence has its Japanese, or is listed as never shown", () => {
+  expect(saidWords("This change needs an approval card.")).toBe("この変更には承認カードが必要です。");
+  expect(saidWords("The level was not changed.")).toBe("承認レベルは変更されませんでした。");
+  expect(saidWords("Raising the starting level needs your confirmation.")).toBe("開始時の承認レベルを引き上げるには確認が必要です。");
+  expect(saidWords("Choose Ask if risky or Fully automatic.")).toBe("「リスクがある場合に確認」または「全自動」を選んでください。");
   expect(saidWords("This session is archived. Restore it first.")).toBe("このセッションはアーカイブ済みです。先に「復元」を選んでください。");
   expect(saidWords("Studio isn't a file this environment can reach.")).toBe("この環境からStudioを開けません。");
   const missing = source.refusals.filter((r) => /^[A-Z]/.test(r.text) && !NOT_FOR_A_PERSON.has(plain(r.text)) && !JAPANESE.test(saidWords(filled(r.text))));
