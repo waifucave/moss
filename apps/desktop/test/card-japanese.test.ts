@@ -24,6 +24,9 @@ const NAMES = new Set(["MOSS", "OK", "ID", "Id"]);
 /** The headings of a saved rule's rows, which no card draws: `alwaysLine` says the rule as one sentence. */
 const RULE_ROWS = new Set(["kind", "target", "bot", "computers"]);
 
+/** Whether a file can have any of them: what `fixedWords` looks for has one of these in its text. The rest of the engine isn't parsed. */
+const MAY_ASK = /\bverbs\b|\btext\s*\(|\b(?:title|labels?|rows)["']?\s*:/;
+
 /** Every fixed word of a card in one file, with its place. */
 function fixedWords(path: string, raw: string): [word: string, at: string][] {
   const source = ts.createSourceFile(path, raw, ts.ScriptTarget.Latest, true);
@@ -66,7 +69,8 @@ test("every fixed word of the engine's cards has its Japanese", () => {
   const cwd = join(root, "packages/core/src");
   for (const path of new Bun.Glob("**/*.ts").scanSync({ cwd })) {
     if (/\.test\.ts$|(?:^|[\\/])(?:tests?|fakes|conformance|testing|cowork)[\\/]/.test(path)) continue;
-    found.push(...fixedWords(path, readFileSync(join(cwd, path), "utf8")));
+    const raw = readFileSync(join(cwd, path), "utf8");
+    if (MAY_ASK.test(raw)) found.push(...fixedWords(path, raw));
   }
   expect(found.length).toBeGreaterThan(150);
   // The cards of a change MOSS makes itself, by their question: what is asked, the short form of it and the yes.

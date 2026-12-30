@@ -204,6 +204,12 @@ export function addedPluginCard(now: number): Card {
   return sealedCard({ ...card, id: "card_added_plugin", issuedAt: now - 5_000 } as Omit<Card, "hash">);
 }
 
+/** Two of the person's own at once: a service they connect, and then the plugin. */
+export function addedTwoCards(now: number): Card[] {
+  const { hash: _, ...card } = madeByEngine().engine.map((e) => e.card).find((c) => c.fields.title?.type === "text" && c.fields.title.text === "Connect Linear?")!;
+  return [sealedCard({ ...card, id: "card_added_first", origin: "user", bot: undefined, session: undefined, issuedAt: now - 60_000 } as Omit<Card, "hash">), addedPluginCard(now)];
+}
+
 /** Another bot changed in one call, its look and its instructions, as the engine's own card asks it in Juniper's conversation. */
 export function editBotCard(now: number): Card {
   const { hash: _, ...card } = madeByEngine().engine.map((e) => e.card).find((c) => c.fields.title?.type === "text" && c.fields.title.text === "Change another bot?")!;
