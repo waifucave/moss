@@ -356,10 +356,12 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
     try {
       const mine = join(dir, "moss"), other = join(dir, "moss-code"), bin = join(dir, "bin");
       mkdirSync(bin, { recursive: true });
-      // macOS has no GNU `stat -c`: the same five fields from its own.
+      // macOS has no GNU `stat -c` and may have no `sha256sum`: the same answers from its own.
       if (process.platform === "darwin") {
         writeFileSync(join(bin, "stat"), "#!/bin/sh\nexec /usr/bin/stat -f '%z %Lp %u %g %m' \"$3\"\n");
         chmodSync(join(bin, "stat"), 0o755);
+        writeFileSync(join(bin, "sha256sum"), "#!/bin/sh\nexec /usr/bin/shasum -a 256\n");
+        chmodSync(join(bin, "sha256sum"), 0o755);
       }
       const then = new Date("2026-01-02T03:04:05Z");
       const put = (root: string, rel: string, text: string, size = 20_000, at = then) => {
