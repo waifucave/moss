@@ -152,8 +152,8 @@
     {"name": "export", "steps": [{"press": "[data-quiet-file]"}, {"press": "[data-office-page='page:export']"}]},
     {"name": "sorter", "steps": [{"run": ["view.sorter", {}]}]},
     {"name": "present", "steps": [{"press": "[data-quiet-main]"}], "sizes": ["wide"]},
-    {"name": "emoji", "sizes": ["wide"], "themes": ["light"], "steps": [{"run": ["slide.new", {"layout": "titleOnly", "title": "見積書　春の予定　カタカナ　😀🎉🚀"}]}]},
-    {"name": "emoji-no-face", "sizes": ["wide"], "themes": ["light"], "steps": [{"run": ["slide.new", {"layout": "titleOnly", "title": "あ\ud83e\udeffい"}]}]}
+    {"name": "emoji", "sizes": ["wide"], "themes": ["light"], "steps": [{"run": ["insert.textBox", {"text": "見積書　春の予定　カタカナ　😀🎉🚀", "rect": [420, 130, 500, 50]}]}]},
+    {"name": "emoji-no-face", "sizes": ["wide"], "themes": ["light"], "steps": [{"run": ["insert.textBox", {"text": "あ\ud83e\udeffい", "rect": [420, 130, 500, 50]}]}]}
   ],
   "effectcraft": [
     {"name": "chosen", "sizes": ["wide"], "steps": [{"from": "middle", "x": 153, "y": 114}, {"from": "middle", "x": 157, "y": -240}]},
