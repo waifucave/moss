@@ -176,5 +176,7 @@ struct PageSizeSheet: View {
             .onAppear { typed = true }
         }
         .tint(.primary).presentationDetents([.medium, .large])
+        // Half the screen high it stands over the page: a white page doesn't shine through its words.
+        .presentationBackground(Color(uiColor: .systemGroupedBackground))
     }
 }
