@@ -18,6 +18,7 @@
 // engine's task `\MOSS\moss-host` and user unit `moss-host.service`, which `moss-core autostart enable` writes, pointing at it), since neither OS
 // signs a running image (spec §3.1: the hello's `surface` and the caller check stand in there).
 import { verifyAppleIcon } from "../../../scripts/verify-apple-icon.mjs";
+import { oneTime } from "../../../packaging/linux/one-time.mjs";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -169,6 +170,8 @@ export function stashHostHelper(host, stash) {
 
 /** electron-builder's `afterPack`. */
 export default async function afterPack(context) {
+  // Linux: one time on every file, so what both packages carry can be kept once (packaging/linux/one-time.mjs).
+  if (context.electronPlatformName === "linux") oneTime(context.appOutDir);
   if (context.electronPlatformName !== "darwin" && context.electronPlatformName !== "mas") return;
   const packager = context.packager;
   const appName = packager.appInfo.productFilename;

@@ -9,6 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import { giveBackCommand, UNINSTALL_EXIT } from "../packages/core/src/fence/win-uninstall";
 import { AUTOSTART_SUBCOMMAND, INSTALLER_HOOKS, LAUNCHD_LABEL, autostartArgs } from "../packaging/installer-hooks";
 import { BWRAP_ATTACH } from "../packages/core/src/fence/linux-userns-hint";
+import { oneTime, packageTime } from "../packaging/linux/one-time.mjs";
 import { linkBinaryName } from "../packages/core/src/links/sidecar-binary";
 import { AFTER_INSTALL_MARK, checkPackage, checkRecommended, COMPUTER_USE_PACKAGES, electronBuilderArgs, executablesOf, goProblem, LINK_BUILD, LINK_OUTPUT, MOUNT_BUILD, MOUNT_MAC_BUILD, MOUNT_OUTPUT, mountMacEnv, packageArchNames, packagedCoreProblems, parseBuildPackagesArgs, parseListing, REQUIRED_FILES, requiredFiles } from "./build-packages";
 import * as buildPackages from "./build-packages";
@@ -328,6 +329,22 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
       const cfg = Bun.YAML.parse(readFileSync(join(ROOT, file), "utf8")) as { deb: { fpm?: string[] }; rpm: { fpm?: string[] } };
       expect(cfg.deb.fpm, file).toContain("--deb-compression=zst");
       expect(cfg.rpm.fpm, file).toContain(`--rpm-tag=%define _binary_payload w${level}T0.zstdio`);
+    }
+  });
+
+  test("every file of a Linux app is packed with one time, the commit's, so both packages' equal files are equal in that too", () => {
+    const dir = mkdtempSync(join(tmpdir(), "one-time-"));
+    try {
+      mkdirSync(join(dir, "resources", "plugins"), { recursive: true });
+      writeFileSync(join(dir, "moss"), "a");
+      writeFileSync(join(dir, "resources", "plugins", "b"), "b");
+      expect(oneTime(dir, 1_700_000_000)).toBe(2);
+      expect([statSync(join(dir, "moss")).mtimeMs, statSync(join(dir, "resources", "plugins", "b")).mtimeMs]).toEqual([1_700_000_000_000, 1_700_000_000_000]);
+      expect(packageTime({ SOURCE_DATE_EPOCH: "1700000001" })).toBe(1_700_000_001);
+      expect(packageTime({})).toBeGreaterThan(1_700_000_000);
+      for (const app of ["apps/desktop", "apps/moss"]) expect(readFileSync(join(ROOT, app, "scripts", "host-helper.mjs"), "utf8"), app).toContain("oneTime(context.appOutDir)");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
