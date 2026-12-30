@@ -32,6 +32,12 @@ internal sealed class HostPage {
     data class Provider(val id: String, val name: String) : HostPage()
     data class Secret(val name: String?) : HostPage()
     data class Device(val id: String) : HostPage()
+    /** The Account tab's own pages: the guide's steps, the environment's settings file, and the plan and what was used. */
+    data object Setup : HostPage()
+    data object SettingsFile : HostPage()
+    data object Usage : HostPage()
+    /** What other coding agents have set up on the environment. */
+    data object OtherAgents : HostPage()
 
     fun title(model: SettingsModel): String = when (this) {
         is Plugin -> model.host.plugins.firstOrNull { it.id == id }?.name ?: phoneText("Plugin")
@@ -42,6 +48,10 @@ internal sealed class HostPage {
         is Provider -> name
         is Secret -> name ?: phoneText("Add a secret")
         is Device -> model.host.devices.firstOrNull { it.id == id }?.name ?: phoneText("Device")
+        Setup -> phoneText("Setup guide")
+        SettingsFile -> phoneText("Settings file")
+        Usage -> phoneText("Usage")
+        OtherAgents -> phoneText("From other agents")
     }
 }
 
@@ -50,7 +60,7 @@ private const val OFFERED_HELP = "Off hides a tool and refuses calls to it. On d
 
 /** A quiet line under a row: what became of its last change. */
 @Composable
-private fun HostNote(text: String?, modifier: Modifier = Modifier) {
+internal fun HostNote(text: String?, modifier: Modifier = Modifier) {
     if (text != null) Text(phoneText(text), style = MossType.footnote, color = MossTheme.colors.secondary, modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 }
 
@@ -71,7 +81,7 @@ private fun HelpHeader(title: String, help: String) {
 
 /** A row that opens a page: its name, one quiet line and the value at its end. */
 @Composable
-private fun PageRow(title: String, line: String = "", value: String = "", tag: String, whole: Boolean = false, open: () -> Unit) {
+internal fun PageRow(title: String, line: String = "", value: String = "", tag: String, whole: Boolean = false, open: () -> Unit) {
     val c = MossTheme.colors
     // Beside large text there is no room: a line that is read whole has the value under it.
     val under = whole && largeText()
@@ -89,7 +99,7 @@ private fun PageRow(title: String, line: String = "", value: String = "", tag: S
 }
 
 @Composable
-private fun PressRow(title: String, tag: String, destructive: Boolean = false, enabled: Boolean = true, press: () -> Unit) {
+internal fun PressRow(title: String, tag: String, destructive: Boolean = false, enabled: Boolean = true, press: () -> Unit) {
     val c = MossTheme.colors
     Text(title, style = MossType.body, color = if (!enabled) c.secondary else if (destructive) c.destructive else c.text,
         modifier = Modifier.fillMaxWidth().testTag(tag).clickable(enabled = enabled, role = Role.Button, onClick = press).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 15.dp))
@@ -102,7 +112,7 @@ private fun SwitchRow(title: String, on: Boolean, enabled: Boolean, tag: String,
 
 /** A row's value with the system's menu of what it may be. */
 @Composable
-private fun <T> MenuRow(label: String, current: String, options: List<Pair<T, String>>, selected: T?, tag: String, help: String? = null, pick: (T) -> Unit) {
+internal fun <T> MenuRow(label: String, current: String, options: List<Pair<T, String>>, selected: T?, tag: String, help: String? = null, pick: (T) -> Unit) {
     val c = MossTheme.colors
     var open by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
@@ -174,6 +184,7 @@ private fun PluginsTab(model: SettingsModel, open: (HostPage) -> Unit) {
         rest.forEach { PluginRow(it, open) }
         if (many.isNotEmpty()) PageRow(phoneText("Model providers"), value = "${many.size}", tag = "settings-model-plugins") { open(HostPage.ModelPlugins) }
     }
+    OnePicksSection(model)
 }
 
 @Composable
@@ -203,7 +214,7 @@ private fun ToolsTab(model: SettingsModel, open: (HostPage) -> Unit) {
 }
 
 @Composable
-private fun QuietRow(text: String) = Text(text, style = MossType.body, color = MossTheme.colors.secondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
+internal fun QuietRow(text: String) = Text(text, style = MossType.body, color = MossTheme.colors.secondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
 
 @Composable
 private fun PrivateFilesTab(model: SettingsModel) {
@@ -286,6 +297,9 @@ internal fun HostPageBody(page: HostPage, model: SettingsModel, now: Long, open:
         is HostPage.Provider -> ProviderKeyPage(page.id, model) { back(2) }
         is HostPage.Secret -> SecretPage(page.name, model) { back(1) }
         is HostPage.Device -> DevicePage(page.id, model, now)
+        HostPage.OtherAgents -> OtherAgentsPage(model)
+        // (The settings screen draws these with what only it has.)
+        HostPage.Setup, HostPage.SettingsFile, HostPage.Usage -> {}
     }
 }
 

@@ -72,13 +72,13 @@ class SettingsTest {
         assertEquals(SettingValue.Text("direct"), moss.entry("devices.relay")?.value)
 
         // Remote choicesFrom fetched on demand
-        val modelEntry = moss.entry("keys.defaultModel")!!
+        val modelEntry = moss.entry("model.default")!!
         assertTrue(c.settingsChoicesCalls.isEmpty())
         moss.loadChoices(modelEntry)
         assertEquals(listOf("Studio" to "models"), c.settingsChoicesCalls)
         assertEquals(3, moss.choices(modelEntry).size)
         moss.choose(modelEntry, SettingValue.Text("openai/gpt-5"))
-        assertEquals(SettingValue.Text("openai/gpt-5"), moss.entry("keys.defaultModel")?.value)
+        assertEquals(SettingValue.Text("openai/gpt-5"), moss.entry("model.default")?.value)
 
         // Only beside a list that isn't all there is can another value be typed.
         assertNull(moss.typedChoice("my own", modelEntry))
@@ -340,7 +340,7 @@ class SettingsTypedChoiceUiTest {
         val model = SettingsModel(client, "1", PhoneApp.moss)
         compose.setContent { Themed(dark, font) { MossTheme(dark = dark) { SettingsScreen(model, "MOSS", onUnpaired = {}, onBack = {}) } } }
         compose.waitForIdle()
-        val entry = model.entry("keys.defaultModel")!!
+        val entry = model.entry("model.default")!!
         compose.onNodeWithTag("settings-tab-${model.tabs.first { t -> t.entries.any { it.id == entry.id } }.id}").performScrollTo().performClick()
         compose.onNodeWithTag("settings-choices-${entry.id}").performScrollTo().performClick()
         // The picker comes with the next composition, which the press alone doesn't bring in a test.

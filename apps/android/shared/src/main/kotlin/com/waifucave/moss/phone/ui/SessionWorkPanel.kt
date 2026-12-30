@@ -27,6 +27,9 @@ internal suspend fun <T> workReply(read: suspend () -> T): T? =
 /** Shared only by the open session's conversation and its sheet. Output never goes in the index. */
 internal class WorkBoard(val id: String, val client: EngineClient, private val scope: CoroutineScope) {
     var list by mutableStateOf<SessionWork?>(null)
+    /** The tasks were asked for once, whatever came of it. */
+    var asked by mutableStateOf(false)
+        private set
     var jump by mutableStateOf<Long?>(null)
     var pins by mutableStateOf<List<AnswerPin>?>(null)
     var pages by mutableStateOf(emptyList<WorkPage>())
@@ -44,7 +47,8 @@ internal class WorkBoard(val id: String, val client: EngineClient, private val s
     suspend fun refresh() {
         val n = ++reading
         val got = workReply { client.work(id) }
-        if (reading == n) list = got
+        // A reading that fails keeps what was read before: a moment without the link says nothing about the tasks.
+        if (reading == n) { asked = true; if (got != null) list = got }
     }
     fun change(action: suspend () -> Unit) {
         if (busy) return
@@ -283,7 +287,7 @@ internal fun WorkHeading(text: String) {
 @Composable
 private fun WorkList(root: WorkBoard, board: WorkBoard) {
     val list = board.list
-    if (list == null) { Text(phoneText("Couldn’t load tasks")); return }
+    if (list == null) { if (board.asked) Text(phoneText("Couldn’t load tasks")) else LinearProgressIndicator(Modifier.fillMaxWidth()); return }
     val (active, ended) = list.top.partition { it.running }
     LazyColumn {
         if (list.tasks.isEmpty()) item { WorkHeading(phoneText("No background tasks")) }

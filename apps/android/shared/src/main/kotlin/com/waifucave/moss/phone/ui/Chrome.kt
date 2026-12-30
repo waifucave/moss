@@ -175,7 +175,8 @@ fun UnreachableNotice(computer: String?, since: Long?, onRetry: () -> Unit, modi
 
 /** A plain empty or loading state in the middle of a screen. */
 @Composable
-fun EmptyState(icon: ImageVector?, title: String, text: String? = null, action: Pair<String, () -> Unit>? = null, modifier: Modifier = Modifier) {
+fun EmptyState(icon: ImageVector?, title: String, text: String? = null, action: Pair<String, () -> Unit>? = null, modifier: Modifier = Modifier,
+               /** A second way on, under the first. */ more: Pair<String, () -> Unit>? = null) {
     val c = MossTheme.colors
     Column(modifier.fillMaxWidth().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (icon != null) Icon(icon, null, tint = c.secondary, modifier = Modifier.size(48.dp))
@@ -190,6 +191,7 @@ fun EmptyState(icon: ImageVector?, title: String, text: String? = null, action: 
             Spacer(Modifier.height(14.dp))
             FilledTonalButton(onClick = action.second) { Text(action.first) }
         }
+        if (more != null) TextButton(onClick = more.second) { Text(more.first, color = c.text) }
     }
 }
 

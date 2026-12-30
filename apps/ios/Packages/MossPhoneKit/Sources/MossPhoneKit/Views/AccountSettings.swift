@@ -45,7 +45,7 @@ struct AccountTab: View {
                 if model.hostHere {
                     PageRow(page: .tab("devices", focus: nil), title: phoneText("Devices"), value: host.devices.isEmpty ? "" : "\(host.devices.count)", id: "settings-account-devices")
                     if model.app == .code { PageRow(page: .usage, title: phoneText("Plan and usage"), id: "settings-account-usage") }
-                    if host.offers("account") { PageRow(page: .setup, title: phoneText("Setup guide"), id: "settings-setup") }
+                    if host.offers("account"), model.app == .code { PageRow(page: .setup, title: phoneText("Setup guide"), id: "settings-setup") }
                 }
                 if host.offers("settingsFile") { PageRow(page: .settingsFile, title: phoneText("Settings file"), id: "settings-file") }
             }

@@ -49,6 +49,11 @@ internal fun UnchangedLines(gap: LongRange, code: CodeTools, id: String, path: S
     }) { Text(phoneText("Show unchanged lines ({0})", gap.last - from + 1)) }
 }
 
+/** A pull request's address, where it is a page to open: a web address with no sign-in in it. */
+internal fun pullLink(address: String): String? = address.takeIf {
+    runCatching { java.net.URI(it) }.getOrNull()?.let { url -> url.scheme.equals("https", true) && !url.host.isNullOrEmpty() && url.userInfo == null } == true
+}
+
 @Composable
 internal fun PullRequests(id: String, code: CodeTools) {
     val context = LocalContext.current
@@ -61,10 +66,11 @@ internal fun PullRequests(id: String, code: CodeTools) {
         if (heading.isNotBlank()) CodeNote(heading)
         overview.prs.forEach { pr ->
             SheetRow("#${pr.number}  ${pr.title}", pr.status, false, "pr-open") {
-                val url = Uri.parse(pr.url)
-                if (url.scheme != "https" || runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url)) }.isFailure)
+                val url = pullLink(pr.url)?.let(Uri::parse)
+                if (url == null || runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url)) }.isFailure)
                     op.notice = phoneText("Couldn’t open the pull request.")
             }
+            pullLink(pr.url)?.let { url -> TextButton({ copyMessage(context, url, false) }, Modifier.testTag("pr-copy")) { Text(phoneText("Copy link")) } }
             if (pr.linked) TextButton(enabled = !op.busy, onClick = { op.run { code.unlinkPr(id, pr.url); revision++ } }) { Text(phoneText("Unlink #{0}", pr.number)) }
         }
         if (overview.canCreate) TextButton(enabled = !op.busy, onClick = { writing = true }) { Text(phoneText("Create pull request")) }

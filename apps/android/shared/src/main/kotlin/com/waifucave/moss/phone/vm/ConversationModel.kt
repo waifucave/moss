@@ -780,7 +780,8 @@ class ConversationModel(
         val body = draft.trim()
         anew?.let { return sendAnew(body, it) }
         var waits = queue && isRunning && box != null
-        if (quote == null) SlashCommands.meant(body, commands)?.let { (command, rest) ->
+        // (A first question such as "/compact" was sent as words, though it reads as a command.)
+        if (quote == null && failed?.message?.text != body) SlashCommands.meant(body, commands)?.let { (command, rest) ->
             // A command of the agent's own is only ever a message of its own.
             val does = command.does as? SlashCommand.Does.Agent ?: return run(command, rest)
             waits = waits || (does.own && isRunning)
@@ -934,6 +935,13 @@ class ConversationModel(
         anew = null
         draft = was.kept
         errorText = null
+    }
+    /** The side panel can be left while something is sent, or before it is: its composer keeps the words, what is attached and the result. */
+    val hasSideDraft: Boolean get() = sending || failed != null || draft.isNotEmpty() || quote != null || answering != null || staged.isNotEmpty() || stagedFiles.isNotEmpty()
+    /** The first question was sent before this conversation had a composer: another try is the same message. */
+    fun restoreQuestion(question: SideAskModel.Pending) {
+        failed = Failed(Outgoing(sessionID, question.words, emptyList(), emptyList(), null, null), question.id, false)
+        putBack(question.words)
     }
     /** Words that didn't go when this version was begun: they are in its box. */
     fun putBack(words: String) { draft = words; errorText = "Your message wasn't sent. It is still here." }

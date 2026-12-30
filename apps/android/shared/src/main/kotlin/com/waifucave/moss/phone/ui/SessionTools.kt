@@ -106,7 +106,12 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
             }
             CodePage.Label -> {
                 var label by remember { mutableStateOf(model.turnInfo.label.orEmpty()) }
+                // Those that are in use already, to be used again.
+                var used by remember { mutableStateOf(emptyList<String>()) }
+                LaunchedEffect(id) { used = workReply { usedLabels(model.engine.codeDirectory().details.values.mapNotNull { it.turn?.label }) }.orEmpty() }
                 CodeField(phoneText("Label"), label, "session-label") { label = it }
+                val offered = used.filter { it != label.trim() }
+                if (offered.isNotEmpty()) SheetSection(phoneText("Labels")) { offered.forEach { name -> SheetRow(name, null, false, "label-use", enabled = !action.busy) { label = name } } }
                 TextButton(enabled = label.trim().length <= 40 && !action.busy, onClick = {
                     val value = label.trim().ifEmpty { null }
                     action.run { sessions.organize(id, SessionEdit.Label(value)); model.turnInfo = model.turnInfo.copy(label = value); close() }
@@ -189,6 +194,9 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
         }
     }
 }
+
+/** The labels in use, each once, in their order. */
+internal fun usedLabels(all: List<String>): List<String> = all.filter { it.isNotBlank() }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
 
 @Composable
 private fun ContextPanel(model: ConversationModel, id: String, action: SheetOperation) {

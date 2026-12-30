@@ -67,6 +67,12 @@ fun SettingsScreen(
     nav: (@Composable () -> Unit)? = null,
     /** The plugin whose page it opens at: a yes to "Set up GitHub?" leads there. */
     plugin: String? = null,
+    /** It opens at the setup guide. */
+    guide: Boolean = false,
+    /** The guide is through: a new session, where the app starts one. */
+    onStart: (() -> Unit)? = null,
+    /** The plan and what was used, where the app has it. */
+    usage: (@Composable () -> Unit)? = null,
 ) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
@@ -91,11 +97,13 @@ fun SettingsScreen(
     }
 
     // Above the screens that stand in for this one, so coming back finds the page that was open.
-    var page by remember(model) { mutableStateOf<String?>(when { plugin != null -> "plugins"; only != null -> only; bot != null -> "conversation"; model.confirmingUnpair -> ""; else -> null }) }
+    var page by remember(model) { mutableStateOf<String?>(when { plugin != null -> "plugins"; guide -> "account"; only != null -> only; bot != null -> "conversation"; model.confirmingUnpair -> ""; else -> null }) }
     var focus by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     /** The environment's own pages opened from a tab, the newest last. */
-    var opened by remember(model) { mutableStateOf<List<HostPage>>(listOfNotNull(plugin?.let(HostPage::Plugin))) }
+    var opened by remember(model) { mutableStateOf<List<HostPage>>(listOfNotNull(plugin?.let(HostPage::Plugin), HostPage.Setup.takeIf { guide })) }
+    /** The tab another one led to: Back goes there again. */
+    var from by remember(model) { mutableStateOf<String?>(null) }
     if (bot == null) LaunchedEffect(model, model.hostRevision) { if (model.hostRevision > 0 && !model.olderMoss) model.host.refresh() }
 
     // The engine's card for a press here is shown over Settings, as on the desktop, until it is answered or put away.
@@ -161,11 +169,12 @@ fun SettingsScreen(
     // A page of the environment goes when the environment changes or its pages aren't offered any more.
     val top = opened.lastOrNull()?.takeIf { model.hostHere || model.there != null }
     val openPage: (HostPage) -> Unit = { opened = opened + it }
-    val back: () -> Unit = { if (model.instructions?.changed == true) asking = true else if (plugin != null && opened.size <= 1) onBack() else if (top != null) opened = opened.dropLast(1) else if (bot != null || page == null || page == only) onBack() else { page = null; focus = null; opened = emptyList() } }
+    val back: () -> Unit = { if (model.instructions?.changed == true) asking = true else if (plugin != null && opened.size <= 1) onBack() else if (top != null) opened = opened.dropLast(1) else if (bot != null || page == null || page == only) onBack() else { page = from; from = null; focus = null; opened = emptyList() } }
     BackHandler(enabled = page != null && (page != only || top != null), onBack = back)
     val scroll = key(page, query, top) { rememberScrollState() }
 
     if (page == "licences") return LicencesScreen(model.app, appName) { page = "about" }
+    if (top == HostPage.SettingsFile) model.selectedList?.let { list -> return SettingsFileScreen(model.client, list.computer) { opened = opened.dropLast(1) } }
     model.instructions?.let { words ->
         if (asking) AskToSave(bot?.name ?: "it", save = { asking = false; scope.launch { if (words.save()) onBack() else page = "instructions" } },
             leave = { asking = false; onBack() }) { asking = false }
@@ -204,6 +213,15 @@ fun SettingsScreen(
                 val host = model.environments.firstOrNull { it.isSelf && !it.older && it.online }
                 if (host == null) CodeNote(phoneText("Couldn’t open or save these settings."))
                 else CodeConfiguration(host.entries)
+                return@Column
+            }
+            if (top == HostPage.Setup) {
+                Spacer(Modifier.height(16.dp))
+                SetupPage(model, openPage, choose = { choicePickerEntry = it }, shard = { previewShard = true }) { onBack(); onStart?.invoke() }
+                return@Column
+            }
+            if (top == HostPage.Usage) {
+                Column(Modifier.padding(horizontal = 16.dp)) { usage?.invoke() }
                 return@Column
             }
             if (top != null) {
@@ -390,6 +408,7 @@ fun SettingsScreen(
             } else if (current != null) {
                 val host = model.hostHere && bot == null
                 val entries = when { host && current.id == "plugins" -> emptyList(); host && current.id == "tools" -> current.entries.filterNot { it.id.startsWith("tools:") }; else -> current.entries }
+                if (bot == null && current.id == "account" && model.offersAccount) AccountTab(model, openPage, usage != null) { from = page; page = it; focus = null }
                 if (host) HostTab(current.id, model, now, openPage)
                 if (host && current.id == "devices" && entries.isNotEmpty()) SettingsSectionHeader(phoneText("Connections")) else if (entries.isNotEmpty()) Spacer(Modifier.height(16.dp))
                 if (entries.isNotEmpty()) SettingsGroup {
@@ -416,6 +435,10 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
+            if (page == "coding" && model.hostHere && bot == null && model.host.offers("otherAgents")) {
+                Spacer(Modifier.height(16.dp))
+                SettingsGroup { PageRow(phoneText("From other agents"), tag = "settings-others") { openPage(HostPage.OtherAgents) } }
             }
             if (bot != null && page == "conversation") {
                 var archiving by remember(bot.id) { mutableStateOf(false) }
@@ -578,7 +601,7 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
-                        val res = model.confirmRemoveHost() ?: return@launch
+                        val res = model.confirmRemoveHost(target.id) ?: return@launch
                         if (res.switched) {
                             if (res.nextActive != null) {
                                 onHostChanged?.invoke(res.nextActive, res.removedID)
@@ -1422,6 +1445,10 @@ private fun hostRows(model: SettingsModel, tab: String): List<Pair<String, List<
     "plugins" -> model.host.plugins.filter { !it.notYet }.map { it.name to listOf(HostPage.Plugin(it.id)) }
     "tools" -> listOf(phoneText("What each tool may do") to emptyList())
     "privacy" -> listOf(phoneText("Private files") to emptyList())
+    "account" -> (if (model.host.offers("account")) listOf(phoneText("Sign out") to emptyList()) else emptyList()) +
+        (if (model.host.offers("account") && model.app == PhoneApp.code) listOf(phoneText("Setup guide") to listOf(HostPage.Setup)) else emptyList()) +
+        if (model.host.offers("settingsFile")) listOf(phoneText("Settings file") to listOf(HostPage.SettingsFile)) else emptyList()
+    "coding" -> if (model.host.offers("otherAgents")) listOf(phoneText("From other agents") to listOf(HostPage.OtherAgents)) else emptyList()
     else -> emptyList()
 }
 
@@ -1435,7 +1462,7 @@ internal fun SettingsSearch(query: String, words: String, tag: String, change: (
 }
 
 @Composable
-internal fun SettingsSwitch(on: Boolean, enabled: Boolean, modifier: Modifier, change: (Boolean) -> Unit) {
+internal fun SettingsSwitch(on: Boolean, enabled: Boolean, modifier: Modifier, /** None where the whole row is the switch. */ change: ((Boolean) -> Unit)?) {
     val c = MossTheme.colors
     Switch(checked = on, onCheckedChange = change, enabled = enabled, modifier = modifier, colors = SwitchDefaults.colors(
         checkedThumbColor = c.onInverse, checkedTrackColor = c.inverse, checkedBorderColor = Color.Transparent,

@@ -592,7 +592,7 @@ fun ConversationScreen(
         (model.opens as? BoxPanel.Ask)?.let { model.opens = null; sideChats = SideChatsAt(null, it.about); return@LaunchedEffect }
         val panel = model.opens as? BoxPanel.SideChat ?: return@LaunchedEffect
         model.opens = null
-        panel.unsent?.let { sessions?.unsent?.put(panel.id, it) }
+        sessions?.keepQuestion(panel.unsent, panel.id)
         sessions?.openingSideChat = panel.id
     }
     // LazyColumn also composes rows behind the floating header and composer.
@@ -1193,6 +1193,9 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                             onClick = { menu = false; action = CodeAction.NestUnder })
                     }
                     copyId()
+                    session.branch?.takeIf { it.isNotEmpty() }?.let { branch ->
+                        DropdownMenuItem({ Text(phoneText("Copy branch")) }, leadingIcon = { Icon(MossIcon.Copy.vector, null) }, onClick = { menu = false; copyMessage(context, branch, false) })
+                    }
                     if (sessions != null && session.isProjectLead) DropdownMenuItem({ Text(phoneText("Finish project")) }, leadingIcon = { Icon(MossIcon.CheckCircle.vector, null) }, onClick = {
                         menu = false
                         action = CodeAction.FinishProject

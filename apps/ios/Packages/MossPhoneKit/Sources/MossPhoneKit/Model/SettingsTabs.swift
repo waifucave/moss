@@ -220,7 +220,7 @@ extension SettingsModel {
         guard hostHere else { return [] }
         let rows: [(String, SettingsPage)]
         switch section.id {
-        case "account": rows = (host.offers("account") ? [("Sign out", .tab("account", focus: nil)), ("Setup guide", .setup)] : []) + (host.offers("settingsFile") ? [("Settings file", .settingsFile)] : []) + (app == .code ? [("Plan and usage", .usage)] : [])
+        case "account": rows = (host.offers("account") ? [("Sign out", .tab("account", focus: nil))] : []) + (host.offers("account") && app == .code ? [("Setup guide", .setup)] : []) + (host.offers("settingsFile") ? [("Settings file", .settingsFile)] : []) + (app == .code ? [("Plan and usage", .usage)] : [])
         case "coding": rows = host.offers("otherAgents") ? [("From other agents", .otherAgents)] : []
         case "keys": rows = [("Add a provider", .provider(nil))] + (app == .moss ? [("Saved secrets", .tab("keys", focus: "secrets"))] : [])
         case "devices": rows = host.devices.map { ($0.name, .device($0.id)) } + [("Main environment", .tab("devices", focus: nil)), ("Rename", .tab("devices", focus: nil))]

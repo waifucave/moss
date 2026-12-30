@@ -318,9 +318,26 @@ class SessionsListModel(internal val client: EngineClient) {
     /** The side chat to show once its session is on the screen: a notification or a card led to it. */
     var openingSideChat by mutableStateOf<String?>(null)
     /** A side chat's conversation, read and answered as any session's. */
-    fun conversation(chat: SessionRow) = ConversationModel(ConversationModel.Source.OfSession(chat), client).also { m -> unsent.remove(chat.id)?.let { m.draft = it } }
-    /** Words for a side chat that didn't go when it was begun: they wait in its box. */
-    val unsent = mutableMapOf<String, String>()
+    fun conversation(chat: SessionRow): ConversationModel {
+        // A send may have ended with the panel away: nothing from before its answer comes back.
+        sideDrafts.values.removeAll { !it.hasSideDraft }
+        sideDrafts.remove(chat.id)?.let { return it }
+        return ConversationModel(ConversationModel.Source.OfSession(chat), client).also { m -> firstQuestions.remove(chat.id)?.let(m::restoreQuestion) }
+    }
+    private val firstQuestions = mutableMapOf<String, SideAskModel.Pending>()
+    /** A side chat's first question that wasn't answered for when the chat was begun: it waits in its box, under its own id. */
+    fun keepQuestion(question: SideAskModel.Pending?, chat: String) { if (question != null && chat !in removedIDs) firstQuestions[chat] = question }
+    private val sideDrafts = mutableMapOf<String, ConversationModel>()
+    /** What is written or attached in a side chat waits for it: its panel may be left. */
+    fun keepSideDraft(model: ConversationModel) {
+        if (model.sessionID in removedIDs) return
+        if (model.hasSideDraft) sideDrafts[model.sessionID] = model else sideDrafts.remove(model.sessionID)
+    }
+    /** The question being written before a side chat exists, and the answer it quotes, by session. */
+    internal val askKept = mutableMapOf<String, Pair<String, String?>>()
+    private val broadcasts = mutableMapOf<String, ProjectMessage>()
+    /** The message to every session of a project: one for each project, wherever its page is. */
+    fun projectMessage(id: String) = broadcasts.getOrPut(id) { ProjectMessage() }
 
     /** The private chats the environment holds for this phone, the newest last. No list has them: the start page offers them again. */
     var privates by mutableStateOf<List<SessionRow>>(emptyList())
@@ -460,7 +477,10 @@ class SessionsListModel(internal val client: EngineClient) {
         catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT }
         loaded = true
     }
-    suspend fun run() = listener.run(client, ::load) { apply(it) }
+    private var home: kotlinx.coroutines.CoroutineScope? = null
+    suspend fun run() = coroutineScope { home = this; try { listener.run(client, ::load) { apply(it) } } finally { home = null } }
+    /** Something that is to end by itself where the page it was begun on is left: on [here] only while the list isn't followed. */
+    internal fun beyond(here: kotlinx.coroutines.CoroutineScope, work: suspend () -> Unit) { (home ?: here).launch { work() } }
 
     fun apply(event: EngineEvent) {
         when (event) {
@@ -470,7 +490,10 @@ class SessionsListModel(internal val client: EngineClient) {
                 removedIDs = removedIDs + event.id
                 listed = listed.filter { it.id != event.id }
                 if (shown == event.id) shown = null
-                unsent.remove(event.id)
+                firstQuestions.remove(event.id)
+                sideDrafts.remove(event.id)
+                askKept.remove(event.id)
+                broadcasts.remove(event.id)
             }
             is EngineEvent.Connection -> connection = event.state
             else -> {}

@@ -756,6 +756,8 @@ fun MossCodeApp(
                     }
                 }
                 /** The page a new one begins on. */
+                /** Settings was opened for the setup guide. */
+                var guide by remember { mutableStateOf(false) }
                 fun goHome() {
                     openedSessions.remove(PhoneTab.Home)
                     page = PhoneTab.Home
@@ -971,6 +973,7 @@ fun MossCodeApp(
                                         val active = dest as? CodeDest.Session
                                         SessionsScreen(sessions, cards, computerName,
                                             onSettings = { reopenSettings = true; stack.add(CodeDest.Settings) },
+                                            onSetup = { guide = true; reopenSettings = true; stack.add(CodeDest.Settings) },
                                             onBell = { stack.add(CodeDest.NeedsYou) },
                                             onNew = ::goHome,
                                             onProject = ::startBeside, onNewProject = ::createProject, client = client,
@@ -1020,7 +1023,8 @@ fun MossCodeApp(
                                             bar.forgetAll()
                                             applyHostChange(null, hostID, keepSettings = false)
                                         },
-                                        onBack = { reopenSettings = false; stack.leave(dest) },
+                                        onBack = { guide = false; reopenSettings = false; stack.leave(dest) },
+                                        guide = guide, onStart = ::goHome, usage = { UsagePanel(sessions) },
                                         onScreen = { stack.add(CodeDest.Screen) },
                                         onHostChanged = { next, removedID -> applyHostChange(next, removedID, keepSettings = true) },
                                         sampleCode = sample?.pairCode,
