@@ -138,6 +138,15 @@ public final class TabWatchModel {
             device = had; controlNote = "Couldn't change the page's size."
         }
     }
+    /// A size the person typed; one that can't be is said, and the page stays as it is.
+    func show(_ width: String, _ height: String) async {
+        guard let device else { return }
+        guard let size = device.sized(width, height) else {
+            controlNote = phoneText("Each side is between {0} and {1}.", PageDevice.side.lowerBound, PageDevice.side.upperBound)
+            return
+        }
+        await show(size)
+    }
     /// Another watch of the same page shows it as the person chose before.
     private func showAgain(_ w: TabWatching) {
         guard let device else { return }

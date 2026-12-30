@@ -143,6 +143,19 @@ final class PagePointTests: XCTestCase {
         model.stop()
     }
 
+    func testATypedSizeIsShownAndOneThatCantBeIsSaid() async throws {
+        let c = FakeEngineClient(scenario: .work)
+        let (_, model) = try await watched(c)
+        await model.show(.usual(.phone))
+        await model.show("412", "915")
+        XCTAssertEqual(model.device, PageDevice(kind: .phone, width: 412, height: 915))
+        XCTAssertNil(model.controlNote)
+        await model.show("41", "915")
+        XCTAssertEqual(model.device, PageDevice(kind: .phone, width: 412, height: 915), "the page stays as it is")
+        XCTAssertEqual(model.controlNote, phoneText("Each side is between {0} and {1}.", 200, 2000))
+        model.stop()
+    }
+
     func testAPageWithNoMessageBoxIsNotPointedAt() async throws {
         let c = FakeEngineClient(scenario: .work)
         let tab = try await c.openPage("c3", url: "https://example.com/reports/q3")
