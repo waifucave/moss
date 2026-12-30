@@ -132,6 +132,32 @@ final class CodePadPictures: XCTestCase {
             XCTAssertTrue(tab.waitForNonExistence(timeout: 10))
         }
     }
+    /// The person speaks into the box beside a panel: an answer that ends and a question that comes don't end it, and the panel stays.
+    func testSpeakingGoesOnBesideThePanel() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launchArguments = ["-screen", "session", "-open", "c3", "-scenario", "work", "-panels", "files,terminal", "-stillMotion", "-dictation", "speak", "-comesWhileSpeaking"]
+        app.launch()
+        let microphone = app.buttons["composer-microphone"].firstMatch, tab = app.buttons["Terminal"].firstMatch
+        let row = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: true, timeout: 40))
+        XCTAssertTrue(microphone.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        microphone.tap()
+        XCTAssertTrue(microphone.wait(for: \.label, toEqual: "Stop dictation", timeout: 10))
+        XCTAssertTrue(row("This answer is done.").waitForExistence(timeout: 30))
+        XCTAssertEqual(microphone.label, "Stop dictation")
+        XCTAssertTrue(row("One more message.").waitForExistence(timeout: 30))
+        XCTAssertEqual(microphone.label, "Stop dictation")
+        let asked = row("Which colour should the new tag have?")
+        XCTAssertFalse(asked.exists)
+        XCTAssertTrue(tab.isHittable)
+        microphone.tap()
+        XCTAssertTrue(asked.waitForExistence(timeout: 20))
+        XCTAssertTrue(tab.isHittable)
+    }
     /// A session goes to a window of its own, and the app's window stays. (The last row here by its name: the system opens both windows again.)
     func testWindowOfASession() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }

@@ -2437,7 +2437,7 @@ public actor FakeEngineClient: EngineClient {
             let q = switched ? SampleData.switchedQuestion : SampleData.fourOptionQuestion
             return answeredQuestions.contains(q.callId) ? nil : q
         }
-        guard let q = SampleData.questions[asksNow && session == "c2" ? "c4" : session], !answeredQuestions.contains(q.callId) else { return nil }
+        guard let q = SampleData.questions[asksNow && Self.spokenIn.contains(session) ? "c4" : session], !answeredQuestions.contains(q.callId) else { return nil }
         return q
     }
     public func answerQuestion(session: String, question: AskQuestion, answers: [String: String]) async throws {
@@ -3110,17 +3110,18 @@ public actor FakeEngineClient: EngineClient {
     private static let wall: @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     private var playing = false
     private var asksNow = false
+    private static let spokenIn = ["c2", "c3"]
     /// Once the microphone is on (a scripted ear): an answer begins and ends, a bot's card and a session's question come, and one more message.
     private func comesWhileSpeaking() async {
         while !ScriptedEar.began { try? await Task.sleep(for: .milliseconds(100)) }
-        let sessions = ["s_alpha", "c2"]
+        let sessions = ["s_alpha"] + Self.spokenIn
         for s in sessions { statusLines[s] = "Thinking"; emit(.statusLine(subject: s, line: "Thinking")) }
         try? await Task.sleep(for: .seconds(2))
         for s in sessions { finishTurn(session: s, reply: "This answer is done.") }
         try? await Task.sleep(for: .seconds(1))
         asksNow = true
         raise(SampleData.cards[0])
-        emit(.questionChanged(subject: "c2"))
+        for s in Self.spokenIn { emit(.questionChanged(subject: s)) }
         try? await Task.sleep(for: .seconds(2))
         for s in sessions { finishTurn(session: s, reply: "One more message.") }
     }
