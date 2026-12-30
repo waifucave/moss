@@ -1039,6 +1039,11 @@
 "Error. {0}" = "エラー。{0}";
 "Error. %@" = "エラー。%1$@";
 "Error. %lld" = "エラー。%1$lld";
+"Estimated cost" = "推定費用";
+"Estimated cost per day" = "日別の推定費用";
+"Estimated cost {0}" = "推定費用 {0}";
+"Estimated cost %@" = "推定費用 %1$@";
+"Estimated cost %lld" = "推定費用 %1$lld";
 "Every" = "一定間隔";
 "Every choice except Anywhere costs 10% more. Ohio, Belgium and Singapore run only Opus 4.6, Sonnet 4.6 and Haiku 4.5 (Singapore without Haiku 4.5)." = "「指定なし」以外は料金が10%高くなります。オハイオ、ベルギー、シンガポールで使えるのは Opus 4.6、Sonnet 4.6、Haiku 4.5 のみです（シンガポールでは Haiku 4.5 は使えません）。";
 "Every day" = "毎日";
@@ -2259,6 +2264,7 @@
 "Part {0}" = "パート{0}";
 "Part %@" = "パート%1$@";
 "Part %lld" = "パート%1$lld";
+"Partly estimated" = "一部推定";
 "Password for {0}" = "{0}のパスワード";
 "Password for %@" = "%1$@のパスワード";
 "Password for %lld" = "%1$lldのパスワード";
@@ -4514,6 +4520,9 @@
 "%@, on %lld only" = "%1$@（%2$lldのみ）";
 "%lld, on %@ only" = "%1$lld（%2$@のみ）";
 "%lld, on %lld only" = "%1$lld（%2$lldのみ）";
+"{0}, partly estimated" = "{0}（一部推定）";
+"%@, partly estimated" = "%1$@（一部推定）";
+"%lld, partly estimated" = "%1$lld（一部推定）";
 "{0}, remove" = "{0}を外す";
 "%@, remove" = "%1$@を外す";
 "%lld, remove" = "%1$lldを外す";

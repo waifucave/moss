@@ -18,6 +18,7 @@
 // * Replays (updates between a `load` or `resume` request and its response) are dropped, never shown again (S5 edit 8).
 // * When a cancel leaves tool calls open, the session closes them itself; refused calls are recorded as refused
 //   whatever the agent reports (S5 edit 5).
+import type { TurnUsageEvent } from "../usage/counter";
 import type { BackendMark, FileEdit, Os, SessionContextFill } from "@waifucave/moss-protocol";
 import type { AgentPermissionOption } from "./approval-broker";
 import type { Unsubscribe } from "./common";
@@ -238,6 +239,8 @@ export type AgentEvent =
   | { type: "usage"; inputTokens: number; outputTokens: number }
   /** The tokens the running turn's model has written so far; shown while it runs, never kept. */
   | { type: "written"; tokens: number }
+  /** What the turn used by model, once the provider says what it costs: for the usage counter, never said to the person. */
+  | { type: "cost"; rows: TurnUsageEvent[] }
   /** The call `id` started a subagent of the agent's own (its `subagents` quirk); said again when its name or model
    *  becomes known. Its end is the call's end. */
   | { type: "subagent"; away?: true; id: string; name: string; model?: string }

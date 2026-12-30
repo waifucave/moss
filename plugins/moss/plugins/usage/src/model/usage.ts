@@ -26,6 +26,8 @@ export interface UsageRow {
   cacheWriteTokens?: number;
   /** Absent for a subscription or an unpriced model. */
   costUsd?: number;
+  /** The part of it the provider or the program itself reported. */
+  reportedUsd?: number;
 }
 
 /** A plan reading from one of the user's own apps, by its own install. */
@@ -62,6 +64,8 @@ export interface UsageGroup {
   inputTokens: number;
   outputTokens: number;
   costUsd?: number;
+  /** The part of it that was reported; the rest, all of it without this, was reckoned from a price list. */
+  reportedUsd?: number;
   /** By model: how fast it usually answers the bots. An engine from before it gives none. */
   speed?: UsualSpeed;
 }
@@ -127,6 +131,24 @@ export function formatCost(usd: number | undefined): string {
 /** What some use cost: a sum, "Free" where there was use and it cost nothing, "not priced" where nobody knows. */
 export function costWords(g: { inputTokens: number; outputTokens: number; costUsd?: number }): string {
   return g.costUsd === 0 && tokensOf(g) > 0 ? t("moss.usage.free") : formatCost(g.costUsd);
+}
+
+/** Whose figure a cost is: ours alone, the provider's own, or some of each. None where nothing was paid, or nobody knows. */
+export type CostBasis = "estimated" | "partly" | "reported";
+export function costBasis(g: { costUsd?: number; reportedUsd?: number }): CostBasis | undefined {
+  if (!g.costUsd) return undefined;
+  const reported = g.reportedUsd ?? 0;
+  return reported >= g.costUsd - 1e-9 ? "reported" : reported > 0 ? "partly" : "estimated";
+}
+
+/** What a cost is called: "Estimated cost", "Partly estimated", or "Cost" for one the provider reported. */
+export const costName = (basis: CostBasis | undefined): string =>
+  t(basis === "estimated" ? "moss.usage.estimatedCost" : basis === "partly" ? "moss.usage.partlyEstimated" : "moss.usage.metric.cost");
+
+/** A sum that stands alone with its name: "Estimated cost $3.40", "$3.40, partly estimated"; a reported one is the sum. */
+export function namedCost(g: { inputTokens: number; outputTokens: number; costUsd?: number; reportedUsd?: number }): string {
+  const cost = costWords(g), basis = costBasis(g);
+  return basis === "estimated" ? t("moss.usage.costEstimated", { cost }) : basis === "partly" ? t("moss.usage.costPartly", { cost }) : cost;
 }
 
 /** "62 tokens a second · first word after 1.4 s · 120 answers"; without a speed, or a wait, what there is. */
@@ -340,6 +362,8 @@ export interface UsageTotals {
   outputTokens: number;
   /** Absent when no group was priced, or only free ones beside others without a price. */
   costUsd?: number;
+  /** The reported part of it. */
+  reportedUsd?: number;
   /** Some groups cost something and some have no price: the cost is a floor. */
   partlyPriced: boolean;
 }
@@ -348,15 +372,17 @@ export function totals(groups: readonly UsageGroup[]): UsageTotals {
   let inputTokens = 0;
   let outputTokens = 0;
   let cost: number | undefined;
+  let reported: number | undefined;
   let unpriced = 0;
   for (const g of groups) {
     inputTokens += g.inputTokens;
     outputTokens += g.outputTokens;
     if (g.costUsd === undefined) unpriced++;
     else cost = (cost ?? 0) + g.costUsd;
+    if (g.reportedUsd !== undefined) reported = (reported ?? 0) + g.reportedUsd;
   }
   if (cost === 0 && unpriced > 0) cost = undefined;
-  return { inputTokens, outputTokens, costUsd: cost, partlyPriced: cost !== undefined && unpriced > 0 };
+  return { inputTokens, outputTokens, costUsd: cost, ...(cost === undefined || reported === undefined ? {} : { reportedUsd: reported }), partlyPriced: cost !== undefined && unpriced > 0 };
 }
 
 export interface DayBar {
@@ -368,6 +394,7 @@ export interface DayBar {
   inputTokens: number;
   outputTokens: number;
   costUsd?: number;
+  reportedUsd?: number;
 }
 
 /** Every day of the person's own (`timeZone`, the one the groups were asked for) from `from` to `to`, a day with no rows at 0: the chart's bars, oldest
@@ -377,7 +404,7 @@ export function dayBars(groups: readonly UsageGroup[], from: number, to: number,
   return ownDays(from, to, timeZone, maxDays).map((key) => {
     const g = byKey.get(key);
     const value = !g ? 0 : metric === "cost" ? (g.costUsd ?? 0) : tokensOf(g);
-    return { key, at: Date.parse(key), value, inputTokens: g?.inputTokens ?? 0, outputTokens: g?.outputTokens ?? 0, costUsd: g?.costUsd };
+    return { key, at: Date.parse(key), value, inputTokens: g?.inputTokens ?? 0, outputTokens: g?.outputTokens ?? 0, costUsd: g?.costUsd, reportedUsd: g?.reportedUsd };
   });
 }
 
@@ -387,6 +414,7 @@ export interface BreakdownRow {
   inputTokens: number;
   outputTokens: number;
   costUsd?: number;
+  reportedUsd?: number;
   partlyPriced?: boolean;
   speed?: UsualSpeed;
   /** Its share of the metric over the period, 0 to 1. */
@@ -411,17 +439,17 @@ export function breakdown(groups: readonly UsageGroup[], by: GroupBy, metric: Me
   const sum = sorted.reduce((s, g) => s + value(g), 0);
   const head = sorted.length > limit ? sorted.slice(0, limit - 1) : sorted;
   const tail = sorted.length > limit ? sorted.slice(limit - 1) : [];
-  const rows = head.map((g): BreakdownRow => ({ key: g.key, title: groupTitle(g.key, by), inputTokens: g.inputTokens, outputTokens: g.outputTokens, costUsd: g.costUsd, ...(by === "model" && g.speed !== undefined ? { speed: g.speed } : {}), share: sum > 0 ? value(g) / sum : 0 }));
+  const rows = head.map((g): BreakdownRow => ({ key: g.key, title: groupTitle(g.key, by), inputTokens: g.inputTokens, outputTokens: g.outputTokens, costUsd: g.costUsd, reportedUsd: g.reportedUsd, ...(by === "model" && g.speed !== undefined ? { speed: g.speed } : {}), share: sum > 0 ? value(g) / sum : 0 }));
   if (tail.length > 0) {
     const rest = totals(tail);
     const v = tail.reduce((s, g) => s + value(g), 0);
-    rows.push({ key: "\u0000other", title: t("moss.usage.other", { count: tail.length }), inputTokens: rest.inputTokens, outputTokens: rest.outputTokens, costUsd: rest.costUsd, share: sum > 0 ? v / sum : 0 });
+    rows.push({ key: "\u0000other", title: t("moss.usage.other", { count: tail.length }), inputTokens: rest.inputTokens, outputTokens: rest.outputTokens, costUsd: rest.costUsd, reportedUsd: rest.reportedUsd, share: sum > 0 ? v / sum : 0 });
   }
   return rows;
 }
 
-/** "1.2M tokens · $3.40", the island's line for a source today. */
-export function amountWords(g: { inputTokens: number; outputTokens: number; costUsd?: number }): string {
+/** "1.2M tokens · Estimated cost $3.40", the island's line for a source today. */
+export function amountWords(g: { inputTokens: number; outputTokens: number; costUsd?: number; reportedUsd?: number }): string {
   const tokens = t("moss.usage.tokens", { count: compactCount(tokensOf(g)) });
-  return g.costUsd === undefined ? tokens : `${tokens} · ${costWords(g)}`;
+  return g.costUsd === undefined ? tokens : `${tokens} · ${namedCost(g)}`;
 }

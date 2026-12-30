@@ -152,6 +152,10 @@
                 "costUsd": {
                   "type": "number",
                   "minimum": 0
+                },
+                "reportedUsd": {
+                  "type": "number",
+                  "minimum": 0
                 }
               },
               "required": [
@@ -419,6 +423,10 @@
                   "maximum": 9007199254740991
                 },
                 "costUsd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "reportedUsd": {
                   "type": "number",
                   "minimum": 0
                 },
