@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { netMove, replacement, windowShowsCard, APP_EVENT_AREAS, previewMainState, subscribeThenListCards, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeCard, placeFromEngine, placeLine, presenceOf, pressMayBeTaken, cardPlaceName, pressSourceName, pressRefusal, showingOf, type WatchedWindow } from "../src/main/card-place";
+import { netMove, replacement, APP_EVENT_AREAS, previewMainState, subscribeThenListCards, mossFront, FrontWatcher, ownChangeMayDraw, placeCard, placeFromEngine, placeLine, presenceOf, pressMayBeTaken, cardPlaceName, pressSourceName, pressRefusal, showingOf, type WatchedWindow } from "../src/main/card-place";
 import { SealedFrames } from "../src/main/sealed";
 
 /** The app's bookkeeping for where a pending card is drawn, as index.ts keeps it, over a fake front state: the three
@@ -25,16 +25,11 @@ function app() {
 }
 
 describe("where a pending card is drawn", () => {
-  test("the window in front: the conversation that draws it, else the window's own card; not in front: the island", () => {
+  test("the window in front: the conversation that draws it, else the window's own card; not in front: it waits", () => {
     expect(placeCard({ front: true, drawnInWindow: true })).toBe("conversation");
     expect(placeCard({ front: true, drawnInWindow: false })).toBe("window");
-    expect(placeCard({ front: false, drawnInWindow: true })).toBe("island");
-    expect(placeCard({ front: false, drawnInWindow: false })).toBe("island");
-  });
-
-  test("the island may draw only while the window is not in front", () => {
-    expect(islandMayDraw(undefined, false)).toBe(true);
-    expect(islandMayDraw(undefined, true)).toBe(false);
+    expect(placeCard({ front: false, drawnInWindow: true })).toBe("waits");
+    expect(placeCard({ front: false, drawnInWindow: false })).toBe("waits");
   });
 
   test("three placements, one line each: where it went and why", () => {
@@ -43,32 +38,32 @@ describe("where a pending card is drawn", () => {
     a.asked("c-conv");
     a.arrive("c-plugin");
     a.set(false, []);
-    a.arrive("c-island");
+    a.arrive("c-waits");
     expect(a.places.get("c-conv")).toBe("conversation");
     expect(a.places.get("c-plugin")).toBe("window");
-    expect(a.places.get("c-island")).toBe("island");
+    expect(a.places.get("c-waits")).toBe("waits");
     expect(a.log).toEqual([
       "card: c-conv shown in the conversation (window foreground)",
       "card: c-plugin shown in the window's own card (window foreground, no conversation draws it)",
-      "card: c-island shown on the island (window not foreground)",
+      "card: c-waits waits for a window (none is open)",
     ]);
   });
 
-  test("the move: the window comes forward and the island lets go, the window goes back and the island takes it; never both, never neither", () => {
+  test("the move: the window comes forward and has them, it goes and they wait", () => {
     const a = app();
     a.arrive("c1");
     a.arrive("c2");
-    a.asked("c2"); // its conversation draws it in place (not in front: still the island's)
-    expect([a.places.get("c1"), a.places.get("c2")]).toEqual(["island", "island"]);
+    a.asked("c2"); // its conversation draws it in place (no window there yet: it waits)
+    expect([a.places.get("c1"), a.places.get("c2")]).toEqual(["waits", "waits"]);
     a.set(true, ["c1", "c2"]);
     expect([a.places.get("c1"), a.places.get("c2")]).toEqual(["window", "conversation"]);
     a.set(false, ["c1", "c2"]);
-    expect([a.places.get("c1"), a.places.get("c2")]).toEqual(["island", "island"]);
+    expect([a.places.get("c1"), a.places.get("c2")]).toEqual(["waits", "waits"]);
     expect(a.log.slice(-4)).toEqual([
-      "card: c1 moved to the window's own card (window foreground) from the island",
-      "card: c2 moved to the conversation (window foreground) from the island",
-      "card: c1 moved to the island (window not foreground) from the window's own card",
-      "card: c2 moved to the island (window not foreground) from the conversation",
+      "card: c1 moved to the window's own card from waiting for a window",
+      "card: c2 moved to the conversation from waiting for a window",
+      "card: c1 moved to waiting for a window from the window's own card",
+      "card: c2 moved to waiting for a window from the conversation",
     ]);
     // A conversation that comes to draw a card the window's own card was showing takes it over.
     a.set(true, ["c1"]);
@@ -115,7 +110,7 @@ function windows() {
 }
 
 describe("the app's own card is MOSS's own window: answering it is not leaving the window", () => {
-  test("main in front, an unowned card shown as the app's own card: the card takes focus and main blurs, the card stays and its press is taken; focus to another app, it moves to the island", () => {
+  test("main in front, an unowned card shown as the app's own card: the card takes focus and main blurs, the card stays and its press is taken; focus to another app, the window is no longer in front", () => {
     const w = windows();
     w.watcher.event();
     expect(w.moves).toEqual([true]);
@@ -132,22 +127,19 @@ describe("the app's own card is MOSS's own window: answering it is not leaving t
     w.advance(500);
     expect(w.moves).toEqual([true]);
     expect(placeCard({ front: w.front(), drawnInWindow: false })).toBe("window");
-    expect(pressMayBeTaken({ from: "window", placed: undefined, front: w.front() })).toBe(true);
+    expect(pressMayBeTaken({ from: "window", placed: undefined })).toBe(true);
     // Back to the main window and onto the card again: still MOSS.
     w.card.focused = false; w.main.focused = true;
     w.watcher.event();
     w.advance(500);
     expect(w.moves).toEqual([true]);
-    // Another app comes in front: nothing of MOSS has the focus; after the beat the card moves to the island.
+    // Another app comes in front: nothing of MOSS has the focus; after the beat the window counts as left.
     w.main.focused = false;
     w.watcher.event();
     expect(w.moves).toEqual([true]);
     w.advance(200);
     expect(w.moves).toEqual([true, false]);
-    expect(placeCard({ front: w.front(), drawnInWindow: false })).toBe("island");
-    // The island's frame is refused while MOSS is in front, and not otherwise.
-    expect(pressMayBeTaken({ from: "island", placed: undefined, front: true })).toBe(false);
-    expect(pressMayBeTaken({ from: "island", placed: undefined, front: false })).toBe(true);
+    expect(placeCard({ front: w.front(), drawnInWindow: false })).toBe("waits");
   });
 
   test("reading only the main window (the first version) moved the card on the click that was meant to answer it", () => {
@@ -162,31 +154,22 @@ describe("the app's own card is MOSS's own window: answering it is not leaving t
 describe("lane RT: the engine's router places the card, and the press gate follows the placement", () => {
   const strip = { kind: "strip", program: "code", window: "main" } as const;
   const conversation = { kind: "conversation", program: "code", window: "main" } as const;
-  const island = { kind: "island" } as const;
+  const waits = { kind: "elsewhere" } as const, island = { kind: "island" } as const;
 
-  test("the engine's place: the conversation; the strip (unless the conversation on screen draws it); the island", () => {
+  test("the engine's place: the conversation; the strip (unless the conversation on screen draws it); else it waits, also where an older engine says the island", () => {
     expect(placeFromEngine(conversation, { front: true, drawnInWindow: false })).toBe("conversation");
     expect(placeFromEngine(strip, { front: true, drawnInWindow: false })).toBe("window");
     expect(placeFromEngine(strip, { front: true, drawnInWindow: true })).toBe("conversation");
-    expect(placeFromEngine(island, { front: true, drawnInWindow: true })).toBe("island");
-    expect(placeFromEngine({ kind: "elsewhere" }, { front: false, drawnInWindow: false })).toBe("island");
+    expect(placeFromEngine(island, { front: true, drawnInWindow: true })).toBe("waits");
+    expect(placeFromEngine(waits, { front: false, drawnInWindow: false })).toBe("waits");
     // Before the engine has placed it: the old rule.
-    expect(placeFromEngine(undefined, { front: false, drawnInWindow: true })).toBe("island");
-  });
-
-  test("the island draws only a card placed on it, whatever the window's focus", () => {
-    expect(islandMayDraw(island, true)).toBe(true);
-    expect(islandMayDraw(strip, false)).toBe(false);
-    expect(islandMayDraw(conversation, false)).toBe(false);
+    expect(placeFromEngine(undefined, { front: false, drawnInWindow: true })).toBe("waits");
   });
 
   test("the press gate follows the placement, never focus; the fallback card answers wherever the card is", () => {
-    expect(pressMayBeTaken({ from: "island", placed: island, front: true })).toBe(true);
-    expect(pressMayBeTaken({ from: "island", placed: strip, front: false })).toBe(false);
-    expect(pressMayBeTaken({ from: "window", placed: strip, front: false })).toBe(true);
-    expect(pressMayBeTaken({ from: "window", placed: island, front: true })).toBe(false);
-    expect(pressMayBeTaken({ from: "window", placed: { kind: "strip", program: "moss", window: "moss" }, front: true })).toBe(false);
-    expect(pressMayBeTaken({ from: "fallback", placed: island, front: true })).toBe(true);
+    expect(pressMayBeTaken({ from: "window", placed: strip })).toBe(true);
+    for (const placed of [waits, island, { kind: "strip", program: "moss", window: "moss" }] as const) expect([placed, pressMayBeTaken({ from: "window", placed })]).toEqual([placed, false]);
+    expect(pressMayBeTaken({ from: "fallback", placed: waits })).toBe(true);
   });
 
   test("presence: the one window, focused when in front, what its tab shows; Settings over it shows nothing", () => {
@@ -216,7 +199,7 @@ describe("lane RT: a press right after a focus change is taken at once (one pres
     let front = false;
     const sent: PresenceReport[] = [];
     const reporter = new PresenceReporter({
-      read: () => ({ exists: true, visible: true, minimized: false, front }),
+      read: () => ({ exists: true, visible: front, minimized: false, front }),
       showing: () => ({ kind: "bot", id: "alpha" }),
       send: async (report): Promise<PresenceSent> => {
         sent.push(report);
@@ -228,16 +211,16 @@ describe("lane RT: a press right after a focus change is taken at once (one pres
     return { router, placed, reporter, sent, focus: () => { front = true; } };
   }
 
-  test("the card is on the island; the window comes to the front and the watcher hasn't settled yet: one press in the conversation answers", async () => {
+  test("the card waits, no window open; the window comes to the front and the watcher hasn't settled yet: one press in the conversation answers", async () => {
     const w = world();
     await w.reporter.report();
     w.router.pending({ id: "card_aaaaaa", bot: "alpha" });
-    expect(w.placed.get("card_aaaaaa")).toEqual({ kind: "island" });
+    expect(w.placed.get("card_aaaaaa")).toEqual({ kind: "elsewhere", tells: "host" });
     // The person clicks the window: it comes to the front, and the press lands before the front watcher has said so.
     w.focus();
     await w.reporter.beforePress();
     expect(w.placed.get("card_aaaaaa")).toEqual({ kind: "conversation", program: "code", window: "main" });
-    expect(pressMayBeTaken({ from: "window", placed: w.placed.get("card_aaaaaa"), front: true })).toBe(true);
+    expect(pressMayBeTaken({ from: "window", placed: w.placed.get("card_aaaaaa") })).toBe(true);
   });
 
   test("the watcher settled first and its report is still on its way: the press waits for it, then is taken", async () => {
@@ -247,10 +230,10 @@ describe("lane RT: a press right after a focus change is taken at once (one pres
     w.focus();
     w.reporter.settled(true);
     void w.reporter.report();
-    // Before the report's answer the app still has the island's place; the press waits for the report on its way.
-    expect(w.placed.get("card_aaaaaa")).toEqual({ kind: "island" });
+    // Before the report's answer the app still has the place before; the press waits for the report on its way.
+    expect(w.placed.get("card_aaaaaa")).toEqual({ kind: "elsewhere", tells: "host" });
     await w.reporter.beforePress();
-    expect(pressMayBeTaken({ from: "window", placed: w.placed.get("card_aaaaaa"), front: true })).toBe(true);
+    expect(pressMayBeTaken({ from: "window", placed: w.placed.get("card_aaaaaa") })).toBe(true);
     // One report for the focus change, not a second one for the press.
     expect(w.sent.filter((r) => r.windows[0]?.focused === true)).toHaveLength(1);
   });
@@ -321,56 +304,52 @@ describe("a card raised the moment the core's parts come up reaches an app that 
 import { PlacementBook } from "../src/main/card-place";
 
 describe("lane RT: the last placement wins (the CI lane's plugin-app step 65)", () => {
-  const island = { kind: "island" } as const;
+  const waits = { kind: "elsewhere" } as const;
   const strip = { kind: "strip", program: "code", window: "main" } as const;
 
-  test("the replayed order: on the island; to the window's strip (window in front); a snapshot asked before comes back 56 ms later with the island: the card stays in the window", () => {
+  test("the replayed order: waiting; to the window's strip (window in front); a snapshot asked before comes back 56 ms later with the place before: the card stays in the window", () => {
     const book = new PlacementBook();
     book.follow("conn-1");
-    expect(book.placed("card_aaaaaa", island)).toBe(true);
+    expect(book.placed("card_aaaaaa", waits)).toBe(true);
     expect(book.placed("card_aaaaaa", strip)).toBe(true);
     // 56 ms later, the `card.placement` answer computed before the move arrives.
-    expect(book.snapshot([{ card: "card_aaaaaa", place: island }])).toEqual([]);
+    expect(book.snapshot([{ card: "card_aaaaaa", place: waits }])).toEqual([]);
     expect(book.get("card_aaaaaa")).toEqual(strip);
-    // The window still in front: the window's own card holds it, and the island neither draws it nor takes its press.
+    // The window still in front: the window's own card holds it and takes its press.
     expect(placeFromEngine(book.get("card_aaaaaa"), { front: true, drawnInWindow: false })).toBe("window");
-    expect(islandMayDraw(book.get("card_aaaaaa"), true)).toBe(false);
-    expect(pressMayBeTaken({ from: "window", placed: book.get("card_aaaaaa"), front: true })).toBe(true);
-    expect(pressMayBeTaken({ from: "island", placed: book.get("card_aaaaaa"), front: true })).toBe(false);
+    expect(pressMayBeTaken({ from: "window", placed: book.get("card_aaaaaa") })).toBe(true);
   });
 
-  test("a real move back to the island 56 ms later (an event) wins, and the island is the place that draws it, the window still in front", () => {
+  test("a real move back 56 ms later (an event) wins: the card waits, and the window takes no press for it", () => {
     const book = new PlacementBook();
     book.follow("conn-1");
-    book.placed("card_aaaaaa", island);
+    book.placed("card_aaaaaa", waits);
     book.placed("card_aaaaaa", strip);
-    expect(book.placed("card_aaaaaa", island)).toBe(true);
-    expect(placeFromEngine(book.get("card_aaaaaa"), { front: true, drawnInWindow: false })).toBe("island");
-    expect(islandMayDraw(book.get("card_aaaaaa"), true)).toBe(true);
-    expect(pressMayBeTaken({ from: "island", placed: book.get("card_aaaaaa"), front: true })).toBe(true);
-    expect(pressMayBeTaken({ from: "window", placed: book.get("card_aaaaaa"), front: true })).toBe(false);
+    expect(book.placed("card_aaaaaa", waits)).toBe(true);
+    expect(placeFromEngine(book.get("card_aaaaaa"), { front: true, drawnInWindow: false })).toBe("waits");
+    expect(pressMayBeTaken({ from: "window", placed: book.get("card_aaaaaa") })).toBe(false);
   });
 
   test("a reconnect in the middle of a flip: the new connection's own telling (its subscription, then its snapshot) is the place, the old one's word is gone", () => {
     const book = new PlacementBook();
     book.follow("conn-1");
-    book.placed("card_aaaaaa", island);
+    book.placed("card_aaaaaa", waits);
     book.placed("card_aaaaaa", strip);
-    // The connection drops before the move back reached the app; the router moved the card to the island meanwhile.
+    // The connection drops before the move back reached the app; the window closed meanwhile and the router let the card wait.
     book.follow("conn-2");
     expect(book.get("card_aaaaaa")).toBeUndefined();
     // The engine tells the new connection each card's place as it subscribes (before its answer), then the snapshot comes.
-    expect(book.placed("card_aaaaaa", island)).toBe(true);
+    expect(book.placed("card_aaaaaa", waits)).toBe(true);
     expect(book.snapshot([{ card: "card_aaaaaa", place: strip }])).toEqual([]);
-    expect(book.get("card_aaaaaa")).toEqual(island);
+    expect(book.get("card_aaaaaa")).toEqual(waits);
   });
 
   test("a snapshot asked before a card was resolved and answered after it doesn't bring the card back", () => {
     const book = new PlacementBook();
     book.follow("conn-1");
-    book.placed("card_cccccc", island);
+    book.placed("card_cccccc", waits);
     book.delete("card_cccccc");
-    expect(book.snapshot([{ card: "card_cccccc", place: island }])).toEqual([]);
+    expect(book.snapshot([{ card: "card_cccccc", place: waits }])).toEqual([]);
     expect(book.get("card_cccccc")).toBeUndefined();
     // Nor one that arrives first in the snapshot after its resolution was heard.
     book.delete("card_dddddd");
@@ -380,10 +359,10 @@ describe("lane RT: the last placement wins (the CI lane's plugin-app step 65)", 
   test("a snapshot fills in a card no event placed; a new connection starts afresh; the same event again is no change", () => {
     const book = new PlacementBook();
     book.follow("conn-1");
-    expect(book.snapshot([{ card: "card_bbbbbb", place: island }])).toEqual(["card_bbbbbb"]);
-    expect(book.placed("card_bbbbbb", island)).toBe(false);
+    expect(book.snapshot([{ card: "card_bbbbbb", place: waits }])).toEqual(["card_bbbbbb"]);
+    expect(book.placed("card_bbbbbb", waits)).toBe(false);
     book.follow("conn-1");
-    expect(book.get("card_bbbbbb")).toEqual(island);
+    expect(book.get("card_bbbbbb")).toEqual(waits);
     book.follow("conn-2");
     expect(book.get("card_bbbbbb")).toBeUndefined();
     expect(book.snapshot([{ card: "card_bbbbbb", place: strip }])).toEqual(["card_bbbbbb"]);
@@ -391,7 +370,7 @@ describe("lane RT: the last placement wins (the CI lane's plugin-app step 65)", 
 });
 
 describe("the preview keeps every card in its own window", () => {
-  test("the window counts as in front whenever it exists, so no card is placed on an island the preview does not have", () => {
+  test("the window counts as in front whenever it exists, so no card of its own waits", () => {
     const win = { isDestroyed: () => false, isFocused: () => false, isVisible: () => false, isMinimized: () => false };
     // the ordinary rule: an unfocused window is not in front
     expect(mossFront(win, []).focused).toBe(false);
@@ -408,43 +387,25 @@ describe("the preview keeps every card in its own window", () => {
 
 describe("a pending card's place goes away: placed again by the same rule, the net armed when nothing shows its buttons", () => {
   const base = { front: false, drawnInWindow: false, buttonsShown: false, fallbackHere: true, fallbackWindowOpen: false };
-  test("a card on the island stays on the island (window not in front) and the net runs; a card in the window goes where its first place went", () => {
-    expect(replacement({ ...base, placed: { kind: "island" } })).toEqual({ place: "island", armFallback: true });
-    expect(replacement({ ...base, placed: undefined })).toEqual({ place: "island", armFallback: true });
+  test("a card that waits goes on waiting (no window) and the net runs; a card in the window goes where its first place went", () => {
+    expect(replacement({ ...base, placed: { kind: "elsewhere" } })).toEqual({ place: "waits", armFallback: true });
+    expect(replacement({ ...base, placed: undefined })).toEqual({ place: "waits", armFallback: true });
     expect(replacement({ ...base, front: true, placed: { kind: "strip", program: "code", window: "main" } })).toEqual({ place: "window", armFallback: true });
     expect(replacement({ ...base, front: true, drawnInWindow: true, placed: { kind: "conversation", program: "code", window: "main", session: "s" } as never })).toMatchObject({ place: "conversation" });
   });
   test("the net is not armed when another place shows the buttons, when this program does not draw it, or when its card window is open", () => {
-    expect(replacement({ ...base, buttonsShown: true, placed: { kind: "island" } }).armFallback).toBe(false);
-    expect(replacement({ ...base, fallbackHere: false, placed: { kind: "island" } }).armFallback).toBe(false);
-    expect(replacement({ ...base, fallbackWindowOpen: true, placed: { kind: "island" } }).armFallback).toBe(false);
-  });
-  test("a button counts only in the place the router chose: the window's frames do not hold the net back for a card on the island (row 88), nor an island surface for a card in the window", () => {
-    expect(windowShowsCard({ kind: "island" }, false)).toBe(false);
-    expect(windowShowsCard({ kind: "island" }, true)).toBe(true);
-    expect(windowShowsCard({ kind: "elsewhere" }, true)).toBe(true);
-    expect(windowShowsCard({ kind: "strip", program: "code", window: "main" }, true)).toBe(false);
-    expect(windowShowsCard({ kind: "strip", program: "code", window: "main" }, false)).toBe(true);
-    expect(windowShowsCard(undefined, true)).toBe(true);
-  });
-  test("the folded island (its button not visible) with the window's frames showing: no place shows the card, the net runs", () => {
-    const store = new SealedFrames();
-    const CARD = { id: "card_fold", kind: "tool", computer: "Studio", origin: "user", issuedAt: 0, expiresAt: null, hash: "a".repeat(64), fields: {}, options: [{ id: "a", kind: "approve", label: "A" }, { id: "d", kind: "deny", label: "D" }] } as never;
-    store.fromCore(CARD);
-    const f = { parent: { processId: 1, routingId: 1 } };
-    for (const [win, on] of [[1, true], [10, false]] as const) for (const e of ["button:a", "button:d"]) { const t = store.mint("card_fold", e, f, win)!.token; store.markVisible(t, on); }
-    const shown = store.buttonsVisible("card_fold", (w) => windowShowsCard({ kind: "island" }, w === 10));
-    expect(shown).toBe(false);
-    expect(replacement({ ...base, buttonsShown: shown, placed: { kind: "island" } }).armFallback).toBe(true);
+    expect(replacement({ ...base, buttonsShown: true, placed: { kind: "strip", program: "code", window: "main" } }).armFallback).toBe(false);
+    expect(replacement({ ...base, fallbackHere: false, placed: { kind: "strip", program: "code", window: "main" } }).armFallback).toBe(false);
+    expect(replacement({ ...base, fallbackWindowOpen: true, placed: { kind: "strip", program: "code", window: "main" } }).armFallback).toBe(false);
   });
 });
 
 describe("what a card's move does to the app's own card", () => {
-  test("an unchanged place does nothing; the window's place shows its card unless open; the island's or the conversation's stands an open one down", () => {
-    for (const open of [true, false]) for (const p of ["island", "window", "conversation"] as const) expect(netMove(p, p, open)).toBe("none");
-    expect(netMove("island", "window", false)).toBe("show-strip");
+  test("an unchanged place does nothing; the window's place shows its card unless open; waiting or the conversation stands an open one down", () => {
+    for (const open of [true, false]) for (const p of ["waits", "window", "conversation"] as const) expect(netMove(p, p, open)).toBe("none");
+    expect(netMove("waits", "window", false)).toBe("show-strip");
     expect(netMove(undefined, "window", true)).toBe("none");
-    expect(netMove("window", "island", true)).toBe("stand-down");
+    expect(netMove("window", "waits", true)).toBe("stand-down");
     expect(netMove("window", "conversation", false)).toBe("none");
   });
 });
@@ -453,8 +414,7 @@ describe("the words for where a card is and where a press came from", () => {
   const code = { program: "code", window: "main" } as const;
   const moss = { program: "moss", window: "main" } as const;
   test("each place of the router has its own name", () => {
-    expect(cardPlaceName({ kind: "island" })).toBe("on the island");
-    expect(cardPlaceName({ kind: "elsewhere" })).toBe("nowhere on this environment (no window of MOSS's is in front)");
+    expect(cardPlaceName({ kind: "elsewhere" })).toBe("nowhere on this environment (no window of MOSS's is open)");
     expect(cardPlaceName({ kind: "conversation", ...code })).toBe("in MOSS Code's window, its conversation");
     expect(cardPlaceName({ kind: "strip", ...code })).toBe("in MOSS Code's window, its own card");
     expect(cardPlaceName({ kind: "conversation", ...moss })).toBe("in MOSS's window, its conversation");
@@ -467,16 +427,14 @@ describe("the words for where a card is and where a press came from", () => {
     expect(cardPlaceName({ kind: "strip", ...moss })).not.toContain("MOSS Code");
   });
   test("each press source has its own name", () => {
-    expect(pressSourceName("island")).toBe("the island");
     expect(pressSourceName("window")).toBe("MOSS Code's window");
     expect(pressSourceName("fallback")).toBe("MOSS Code's own card");
   });
   test("the refusal's log line and the reason say where the card really is", () => {
-    expect(pressRefusal("window", { kind: "island" })).toEqual({ log: "sealed: answer refused (a press from MOSS Code's window for a card the router placed on the island)", reason: "this card is on the island now" });
-    expect(pressRefusal("island", { kind: "strip", ...code })).toEqual({ log: "sealed: answer refused (a press from the island for a card the router placed in MOSS Code's window, its own card)", reason: "this card is in MOSS Code's window now" });
-    expect(pressRefusal("island", { kind: "conversation", ...moss }).reason).toBe("this card is in MOSS's window now");
-    expect(pressRefusal("window", { kind: "elsewhere" }).reason).toBe("this card is waiting: no window of MOSS's was in front to take it; bring MOSS Code forward and press it again");
-    expect(pressRefusal("window", { kind: "elsewhere" }).log).toBe("sealed: answer refused (a press from MOSS Code's window for a card the router placed nowhere on this environment (no window of MOSS's is in front))");
+    expect(pressRefusal("window", { kind: "strip", ...code })).toEqual({ log: "sealed: answer refused (a press from MOSS Code's window for a card the router placed in MOSS Code's window, its own card)", reason: "this card is in MOSS Code's window now" });
+    expect(pressRefusal("window", { kind: "conversation", ...moss }).reason).toBe("this card is in MOSS's window now");
+    expect(pressRefusal("window", { kind: "elsewhere" }).reason).toBe("this card is waiting: no window of MOSS's was open to take it; bring MOSS Code forward and press it again");
+    expect(pressRefusal("window", { kind: "elsewhere" }).log).toBe("sealed: answer refused (a press from MOSS Code's window for a card the router placed nowhere on this environment (no window of MOSS's is open))");
     expect(pressRefusal("fallback", { kind: "strip", ...moss }).log).toBe("sealed: answer refused (a press from MOSS Code's own card for a card the router placed in MOSS's window, its own card)");
     expect(pressRefusal("fallback", undefined)).toEqual({ log: "sealed: answer refused (a press from MOSS Code's own card for a card the router has not placed yet)", reason: "this card has no place yet; try again in a moment" });
   });
@@ -486,7 +444,7 @@ describe("a change the person made themselves (a device added)", () => {
   test("only a placement inside Code belongs to its Devices page", () => {
     expect(ownChangeMayDraw({ kind: "strip", program: "moss", window: "main" })).toBe(false);
     expect(ownChangeMayDraw(undefined)).toBe(false);
-    expect(ownChangeMayDraw({ kind: "island" })).toBe(false);
+    expect(ownChangeMayDraw({ kind: "elsewhere", tells: "host" })).toBe(false);
     expect(ownChangeMayDraw({ kind: "elsewhere" })).toBe(false);
     expect(ownChangeMayDraw({ kind: "strip", program: "code", window: "main" })).toBe(true);
     expect(ownChangeMayDraw({ kind: "conversation", program: "code", window: "main" })).toBe(true);

@@ -318,7 +318,7 @@ describe("the app's shortcuts", () => {
 });
 
 describe("surface windows", () => {
-  test("the background host's headless surfaces draw offscreen (a never-shown island stopped drawing), as a capture run's do; MOSS Code's other headless runs, a measuring run and a real build keep real windows", () => {
+  test("the background host's headless surfaces draw offscreen (a never-shown one stopped drawing), as a capture run's do; MOSS Code's other headless runs, a measuring run and a real build keep real windows", () => {
     const o = (x: Partial<{ headless: boolean; measuring: boolean; capture: boolean; host: boolean }>) => surfaceDrawsOffscreen({ headless: true, measuring: false, capture: false, host: false, ...x });
     expect(o({ host: true })).toBe(true);
     expect(o({ capture: true })).toBe(true);
@@ -333,18 +333,18 @@ describe("surface windows", () => {
   });
   const prefs = webPreferences({ preload: "/p.cjs", partition: "persist:ui", headless: true, offscreen: false });
   test("an overlay is frameless and out of the task switcher; on Wayland every surface is a normal window", () => {
-    const overlay = surfaceWindowPlan({ surface: { type: "overlay", alwaysOnTop: true, transparent: true }, title: "MOSS island", webPreferences: prefs, platform: "win32" });
+    const overlay = surfaceWindowPlan({ surface: { type: "overlay", alwaysOnTop: true, transparent: true }, title: "MOSS pill", webPreferences: prefs, platform: "win32" });
     expect(overlay).toMatchObject({ show: false, frame: false, focusable: true, skipTaskbar: true, transparent: true, alwaysOnTop: true });
     // Nothing the OS draws behind it: fully clear, no shadow (computed from the opaque pixels, it reads as a dark halo),
     // no material of any kind.
     expect(overlay.backgroundColor).toBe("#00000000");
     expect(overlay.hasShadow).toBe(false);
     for (const key of ["vibrancy", "visualEffectState", "backgroundMaterial", "titleBarStyle", "thickFrame"] as const) expect((overlay as Record<string, unknown>)[key]).toBeUndefined();
-    const wayland = surfaceWindowPlan({ surface: { type: "overlay", alwaysOnTop: true, transparent: true }, title: "MOSS island", webPreferences: prefs, wayland: true });
+    const wayland = surfaceWindowPlan({ surface: { type: "overlay", alwaysOnTop: true, transparent: true }, title: "MOSS pill", webPreferences: prefs, wayland: true });
     expect(wayland).toMatchObject({ show: false, frame: true, focusable: true, skipTaskbar: false, transparent: false, alwaysOnTop: false });
   });
 
-  test("a floating overlay on macOS turns the menu-bar frame constraint off (the island hangs from the screen's top edge); nothing else does", () => {
+  test("a floating overlay on macOS turns the menu-bar frame constraint off (one may hang from the screen's top edge); nothing else does", () => {
     const float = { type: "overlay" as const, alwaysOnTop: true, transparent: true };
     expect(surfaceWindowPlan({ surface: float, title: "t", webPreferences: prefs, platform: "darwin" }).enableLargerThanScreen).toBe(true);
     expect(surfaceWindowPlan({ surface: float, title: "t", webPreferences: prefs, platform: "linux" }).enableLargerThanScreen).toBeUndefined();
@@ -353,7 +353,7 @@ describe("surface windows", () => {
     expect(surfaceWindowPlan({ surface: { type: "window" }, title: "t", webPreferences: prefs, platform: "darwin" }).enableLargerThanScreen).toBeUndefined();
   });
 
-  test("on Windows and Linux an always-on-top overlay (the island, the pill) takes the keyboard when clicked; on a Mac it is the non-activating panel as before", () => {
+  test("on Windows and Linux an always-on-top overlay (the pill) takes the keyboard when clicked; on a Mac it is the non-activating panel as before", () => {
     const float = { type: "overlay" as const, alwaysOnTop: true, transparent: true };
     for (const platform of ["win32", "linux"] as const) {
       const plan = surfaceWindowPlan({ surface: float, title: "t", webPreferences: prefs, platform });
@@ -370,7 +370,7 @@ describe("surface windows", () => {
     expect(surfaceWindowPlan({ surface: { type: "overlay", transparent: true }, title: "t", webPreferences: prefs, platform: "darwin" }).focusable).toBe(false);
   });
 
-  test("a floating overlay on macOS is a non-activating panel, so a press on the island or the pill never activates MOSS; the main window and every other kind is not", () => {
+  test("a floating overlay on macOS is a non-activating panel, so a press on the pill never activates MOSS; the main window and every other kind is not", () => {
     const float = { type: "overlay" as const, alwaysOnTop: true, transparent: true };
     const plan = surfaceWindowPlan({ surface: float, title: "t", webPreferences: prefs, platform: "darwin" });
     expect(plan.type).toBe("panel");
@@ -409,12 +409,12 @@ describe("the fallback card window", () => {
     // A frame that shows: both buttons visible somewhere disarms; one button alone keeps the timer as it is.
     expect(fallbackOnVisibility({ visible: true, bothVisible: true, fallbackOpen: false })).toBe("disarm");
     expect(fallbackOnVisibility({ visible: true, bothVisible: false, fallbackOpen: false })).toBe("keep");
-    // A frame that stops showing (her conversation scrolled, a window resized) while the island still shows both: no timer.
+    // A frame that stops showing (her conversation scrolled, a window resized) while another part still shows both: no timer.
     expect(fallbackOnVisibility({ visible: false, bothVisible: true, fallbackOpen: false })).toBe("keep");
     // No surface shows both any more: the 2 s start again, unless the fallback card is already up.
     expect(fallbackOnVisibility({ visible: false, bothVisible: false, fallbackOpen: false })).toBe("arm");
     expect(fallbackOnVisibility({ visible: false, bothVisible: false, fallbackOpen: true })).toBe("keep");
-    // The person's answer is on its way to the core (the island folds the card as the press goes): the buttons stopping is the
+    // The person's answer is on its way to the core (the part folds the card as the press goes): the buttons stopping is the
     // answer, never a card no part drew, so no timer starts (a plugin's approve took 3 s on a runner, the timer 2 s).
     expect(fallbackOnVisibility({ visible: false, bothVisible: false, fallbackOpen: false, answering: true })).toBe("keep");
     expect(fallbackOnVisibility({ visible: false, bothVisible: false, fallbackOpen: false, answering: false })).toBe("arm");

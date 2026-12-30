@@ -13,7 +13,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as codePages from "../src/main/sealed-pages";
 import { redrawRun } from "./sealed-redraw";
-import { settlingRun } from "./card-settling";
 import { closingRun } from "./card-closing";
 import * as mossPages from "../../moss/src/main/sealed-pages";
 
@@ -203,14 +202,4 @@ describe.if(ci)("a card window put away as it comes (real Electron)", () => {
     expect(got.rounds.filter((r) => r.when !== "stays" && (r.shown === true || r.known !== ""))).toEqual([]);
     expect(got.rounds.filter((r) => r.when === "stays" && (r.shown !== true || r.visible !== true || r.height !== 330))).toEqual([]);
   }, 260_000);
-});
-
-// The island's card comes in on a spring that swings past its size and back. Its content is whole well before the shape rests: from then on its buttons show.
-describe.if(ci)("a card's button while the island's card settles (real Electron, offscreen)", () => {
-  test("once it shows it never goes again, moment by moment and played forty times", async () => {
-    const got = await settlingRun(electron(), 40);
-    const seen = `${got.printed}\nwent: ${got.cards.filter((c) => c.went).length} of ${got.cards.length}, the steps ${JSON.stringify(got.cards[0])}`;
-    expect([got.signal, got.status, got.cards.length], seen).toEqual([null, 0, 41]);
-    expect(got.cards.filter((c) => !c.came || c.went || !c.ends), seen).toEqual([]);
-  }, 200_000);
 });

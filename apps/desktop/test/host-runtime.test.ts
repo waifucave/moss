@@ -91,7 +91,7 @@ test("the person's input as Electron's: mouse, wheel, keys with known modifiers 
   expect(electronInput({ kind: "ime", text: "日本" })).toEqual({ type: "insertText", text: "日本" });
 });
 
-test("host.front: the engine's word that a window is in front reaches the host's island", () => {
+test("host.front: the engine's word that a window is in front reaches the host", () => {
   const heard: boolean[] = [];
   const t = deps({ front: (f) => { heard.push(f); } });
   const handlers = new Map<string, (p: unknown) => unknown>();

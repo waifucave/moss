@@ -1362,9 +1362,9 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
   test("the surfaces to open: app.surface entries with a window; their roots show only their own entry", () => {
     const surface = readUiPlugins([folderView(join(FIXTURES, "fixture-surface"))] as never);
     const s = setup(surface);
-    expect(s.rt.surfaceEntries().map((e) => e.id).sort()).toEqual(["fixture", "island", "on-screen", "pill"]);
+    expect(s.rt.surfaceEntries().map((e) => e.id).sort()).toEqual(["fixture", "on-screen", "pill"]);
     // What the tray calls one that keeps stopping.
-    expect(s.rt.surfaceEntries().find((e) => e.id === "island")?.title).toBe("Island");
+    expect(s.rt.surfaceEntries().find((e) => e.id === "pill")?.title).toBe("Dispatch pill");
     s.rt.openWindow(7, { material: "none", surface: { id: "fixture", ref: "fixture-surface#fixture" } });
     const rootFrame = frame("moss-core://app/?surface=fixture");
     const root = s.rt.describe(rootFrame, 7, undefined);
@@ -1380,7 +1380,7 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(s.rt.surfaceOf(doc)).toBe(7);
     expect(s.rt.surfaceOf(mountShell(s).shellFrame)).toBeUndefined();
     // In safe mode only moss's surfaces open.
-    expect(setup(surface, { safeMode: true }).rt.surfaceEntries().map((e) => e.id).sort()).toEqual(["island", "on-screen", "pill"]);
+    expect(setup(surface, { safeMode: true }).rt.surfaceEntries().map((e) => e.id).sort()).toEqual(["on-screen", "pill"]);
   });
 
   test("background parts: app.background components that may run, each in a window of its own whose root shows only it; audio only for a plugin holding it", () => {
@@ -1417,23 +1417,23 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     const view = (id: string, capabilities: string[], extra: Record<string, unknown> = {}) => readUiPlugins([{
       pluginId: id, name: `Name of ${id}`, treeHash: `sha256:${"7".repeat(64)}`, layer: id, assetBase: tmpdir(), clientEntry: "c.js", capabilities, themes: [], locales: [], bots: "all",
       ui: [
-        { spot: "app.surface", id: "island", component: "Island", window: { type: "overlay", alwaysOnTop: true, front: "steps-aside", cards: true, summon: ["tap"] } },
-        { spot: "app.tray", id: "put-away", title: "Hide me", toggles: "island" },
+        { spot: "app.surface", id: "bar", component: "Bar", window: { type: "overlay", alwaysOnTop: true, front: "steps-aside", cards: true, summon: ["tap"] } },
+        { spot: "app.tray", id: "put-away", title: "Hide me", toggles: "bar" },
         { spot: "app.tray", id: "run", title: "Run it", command: "mine.run" },
         { spot: "app.tray", id: "stray", title: "Hide another", toggles: "not-mine" },
         ...(extra.more as object[] | undefined ?? []),
       ],
     }] as never, { [id]: { enabledAt: 5, source: "installed" } })[0]!;
-    const full = view("copy-island", ["approvals", "approvals.all", "overlay", "tray"]);
-    const bare = view("plain-island", ["approvals"]);
+    const full = view("full-bar", ["approvals", "approvals.all", "overlay", "tray"]);
+    const bare = view("plain-bar", ["approvals"]);
     const s = setup([full, bare]);
     const mine = (id: string) => s.rt.surfaceEntries().find((e) => e.pluginId === id)!;
-    // The same manifest fields; what each may do is its capabilities (the copy under another id has what the bundled island has).
-    expect(mine("copy-island")).toMatchObject({ floats: true, cards: true, stepsAside: true, tap: true });
-    expect(mine("plain-island")).toMatchObject({ floats: false, cards: false, stepsAside: true, tap: true });
+    // The same manifest fields; what each may do is its capabilities (any id has what the bundled pill has).
+    expect(mine("full-bar")).toMatchObject({ floats: true, stepsAside: true, tap: true });
+    expect(mine("plain-bar")).toMatchObject({ floats: false, stepsAside: true, tap: true });
     // Tray lines need `tray`; a toggle names the plugin's own surface that is there; each plugin has a few lines.
     expect(s.rt.trayEntries().filter((t) => t.pluginId !== "moss/pill").map((t) => [t.pluginId, t.title, t.surface ?? t.command])).toEqual([
-      ["copy-island", "Hide me", "copy-island#island"], ["copy-island", "Run it", "mine.run"],
+      ["full-bar", "Hide me", "full-bar#bar"], ["full-bar", "Run it", "mine.run"],
     ]);
     // The bundled pill's own line is read the same way (its manifest says so: a toggle of its own surface).
     expect(s.rt.trayEntries().find((t) => t.pluginId === "moss/pill")).toMatchObject({ title: "Dispatch Pill", surface: "moss/pill#pill" });

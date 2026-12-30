@@ -237,7 +237,7 @@ test("what stands for a name or a value in a sentence is never changed, and a se
     ["Start Codex without a sandbox?", "サンドボックスなしでCodexを開始しますか？"], ["Start Codex, a version MOSS hasn't tested?", "MOSSで動作を確認していないバージョンのCodexを開始しますか？"], ["Start an untested Codex?", "動作を確認していないCodexを開始しますか？"],
     ["Connect Safari to MOSS?", "SafariをMOSSに接続しますか？"], ["Fern wants to use add note from notes on Studio.", "Fernが確認を求めています：Studioでnotesのadd noteを使う。"],
     ["Fern wants to add this device to your devices again.", "Fernが確認を求めています：このデバイスをもう一度デバイスに追加する。"], ["Fern wants to start Codex with Claude Opus, with your Anthropic key.", "Fernが確認を求めています：Claude OpusとあなたのAnthropicのキーでCodexを開始する。"],
-    ["Fern wants to turn on Weather, which adds tools, skills and a line in the island.", "Fernが確認を求めています：Weatherをオンにする（追加されるもの：ツール、スキル、アイランドの行）"],
+    ["Fern wants to turn on Weather, which adds tools, skills and floating windows.", "Fernが確認を求めています：Weatherをオンにする（追加されるもの：ツール、スキル、フローティングウィンドウ）"],
     ["Fern wants to change Fern: name to this device.", "Fernが確認を求めています：「Fern: name」を「this device」に変更する。"],
   ] as const) expect(cardSentence(english, "ja")).toBe(japanese);
   expect(cardSentence("Fern wants it to tidy the notes. It runs with Claude Opus, with your Anthropic key.", "ja", true)).toBe("Fernがエージェントに頼もうとしています：tidy the notes。Claude OpusとあなたのAnthropicのキーで実行します。");

@@ -183,7 +183,7 @@ describe("a press on a card MOSS draws", () => {
     r.front.focused = false;
     expect(await go(r, r.press("card_juniper_book"))).toMatchObject({ accepted: false });
     r.front.focused = true;
-    expect(stackingRule({ kind: "island" }, { window: "main", visible: true, focused: true, minimized: false })).toBe("the card is placed on the island");
+    for (const kind of ["elsewhere", "island"] as const) expect(stackingRule({ kind }, { window: "main", visible: true, focused: true, minimized: false })).toBe("the card is placed elsewhere");
     expect(stackingRule({ kind: "strip", program: "code", window: "main" }, { window: "main", visible: true, focused: true, minimized: false })).toBe("the card is placed in another window");
     expect(stackingRule({ kind: "conversation", program: "moss", window: "main" }, { window: "main", visible: true, focused: true, minimized: false })).toBeUndefined();
   });
@@ -244,7 +244,7 @@ describe("a press on a card MOSS draws", () => {
     expect(await answerPress(a.deps, { token: a.token, option: "allow_once", senderKey: SENDER, frame: FRAME, windowId: WIN, press: P1 })).toMatchObject({ accepted: false, covered: true });
     // The point was still known 2.5 s on: the cover check ran at it, it was not taken for a keyboard press.
     expect(seen).toEqual([{ x: 40, y: 60 }]);
-    const b = lateRig({ placementOf: () => ({ kind: "island" }) });
+    const b = lateRig({ placementOf: () => ({ kind: "elsewhere" }) });
     expect(await answerPress(b.deps, { token: b.token, option: "allow_once", senderKey: SENDER, frame: FRAME, windowId: WIN, press: P1 })).toMatchObject({ accepted: false });
     expect(r.e.answered()).toEqual([]);
     const c = lateRig({});

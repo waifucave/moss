@@ -1,4 +1,4 @@
-// Where macOS puts the island's window (the owner's try 12b: its top edge sat at the bottom of the menu bar). A background-only
+// Where macOS puts a floating surface's window that asks for the top edge (it sat at the bottom of the menu bar once). A background-only
 // Electron makes the window the way the app does (the plan from `surfaceWindowPlan`, opacity 0 and deaf to the mouse so nothing
 // is seen), asks for the top edge of the display, and reads the bounds back: macOS must not have pushed it down.
 import { afterAll, describe, expect, test } from "bun:test";
@@ -21,9 +21,9 @@ function refuseForegroundElectron(): void {
 
 function readBack(withOption: boolean): { focusable: boolean; canBeKey: boolean; display: { bounds: { y: number; height: number }; workArea: { y: number } }; y: number; height: number } {
   refuseForegroundElectron();
-  const dir = mkdtempSync(join(tmpdir(), "clv-island-place-"));
+  const dir = mkdtempSync(join(tmpdir(), "clv-overlay-place-"));
   dirs.push(dir);
-  const plan = surfaceWindowPlan({ surface: { type: "overlay", alwaysOnTop: true, transparent: true }, title: "island", webPreferences: webPreferences({ preload: "/none.cjs", partition: "persist:ui", headless: true, offscreen: false }), platform: "darwin" });
+  const plan = surfaceWindowPlan({ surface: { type: "overlay", alwaysOnTop: true, transparent: true }, title: "overlay", webPreferences: webPreferences({ preload: "/none.cjs", partition: "persist:ui", headless: true, offscreen: false }), platform: "darwin" });
   const { webPreferences: _prefs, ...options } = plan;
   void _prefs;
   if (!withOption) delete (options as Record<string, unknown>).enableLargerThanScreen;
@@ -56,10 +56,10 @@ app.whenReady().then(async () => {
   return JSON.parse(line.slice("READBACK ".length));
 }
 
-describe.if(enabled)("the island's window on macOS", () => {
-  test("hangs from the very top edge of the display, not below the menu bar", () => {
+describe.if(enabled)("a floating surface's window on macOS", () => {
+  test("may hang from the very top edge of the display, not below the menu bar", () => {
     const r = readBack(true);
-    console.log(`island window read back: ${JSON.stringify(r)}`);
+    console.log(`window read back: ${JSON.stringify(r)}`);
     expect(r.y, JSON.stringify(r)).toBe(r.display.bounds.y);
   }, 90_000);
   // A background-only Electron (the only one a local run may use: no window, no Dock icon, no focus taken) is never the active

@@ -1,6 +1,6 @@
 // A real press on a sealed button is never lost in silence (the first-card race of try 11's packaged run): before the
 // page is ready to take it, the card says to press again; the page says when it is ready (body[data-ready]); and the
-// press then answers. Both card pages: the island's button frame and the app's own fallback card. The page's script runs
+// press then answers. Both card pages: a part's button frame and the app's own fallback card. The page's script runs
 // here in happy-dom with an IntersectionObserver stub that reports the button whole and visible.
 import { afterAll, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -40,7 +40,7 @@ const press = (_win: unknown, type: "pointerdown" | "click", el: Element) => {
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe("a press before the page is ready", () => {
-  test("the island's button frame: says to press again, then answers once ready", async () => {
+  test("a part's button frame: says to press again, then answers once ready", async () => {
     const answers: string[] = [];
     const html = buttonPage({ cardId: "c1", token: "t", option: "approve", label: "Approve", kind: "approve" });
     const { win, doc } = load(html, answers);
@@ -92,7 +92,7 @@ describe("a press before the page is ready", () => {
 });
 
 describe("a press at any moment of a fresh page", () => {
-  test("20 fresh island button pages, each pressed every 60 ms from load: every press before ready says so, the first after answers, never twice", async () => {
+  test("20 fresh button pages, each pressed every 60 ms from load: every press before ready says so, the first after answers, never twice", async () => {
     for (let i = 0; i < 20; i++) {
       const answers: string[] = [];
       const { win, doc } = load(buttonPage({ cardId: `c${i}`, token: "t", option: "approve", label: "Approve", kind: "approve" }), answers);
@@ -118,7 +118,7 @@ describe("a page whose window hid and showed again starts its waits over", () =>
     Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
     document.dispatchEvent(new Event("visibilitychange"));
   };
-  test("the island's button frame: shown again, a press within 300 ms is refused with the hint; after 600 ms it answers", async () => {
+  test("a part's button frame: shown again, a press within 300 ms is refused with the hint; after 600 ms it answers", async () => {
     const answers: string[] = [];
     const { win, doc } = load(buttonPage({ cardId: "c1", token: "t", option: "approve", label: "Approve", kind: "approve" }), answers);
     const btn = doc.querySelector(".seal-button")!;

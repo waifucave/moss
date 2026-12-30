@@ -139,7 +139,7 @@ function expectShell(r: ReturnType<typeof smoke>, opts: { safeMode?: boolean } =
   expect(r.facts, r.output).toBeDefined();
   const f = r.facts!;
   expect(f, r.output).toMatchObject({ ok: true, profile: "dist", appId: "com.waifucave.moss.code", name: "MOSS Code", visibleWindows: 0, pair: "connected", safeMode: opts.safeMode ?? false });
-  // The main window, one per surface (the island and the pill are moss's; they stay hidden), and one per background
+  // The main window, one per surface (the pill is moss's; it stays hidden), and one per background
   // part that runs (MOSS Voice's player; hidden too).
   expect(f.windows).toBe(1 + (f.surfaces as unknown[]).length + (f.backgrounds as unknown[]).length);
   const rootFrame = f.frames.find((x) => x.origin === "moss-core://app");
@@ -403,8 +403,8 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     const surfaceFrame = fixture!.frames.find((x) => x.origin === "moss-plugin://fixture-surface");
     expect(surfaceFrame, r.output).toMatchObject({ text: "Menu: second", node: false, bridge: "object" });
     // The avatar plugin's on-screen figure (`when.setting: { onScreen: true }`) has no window: its setting is off.
-    expect(surfaces.map((x) => x.id).sort()).toEqual(["fixture", "island", "pill"]);
-    expect(r.facts!.mounts).toMatchObject({ root: 5, frame: 6 });
+    expect(surfaces.map((x) => x.id).sort()).toEqual(["fixture", "pill"]);
+    expect(r.facts!.mounts).toMatchObject({ root: 4, frame: 5 });
     for (const x of surfaces) expect(x.visible).toBe(false);
     // Menus wait for the user's input in their window: refused before the test's key press, shown after it. The log
     // lines are asserted on the run's whole output: the refused ones begin early, and a fast run's tail can cut them.
@@ -518,8 +518,8 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     }, 120_000);
   }
 
-  // The pill has a line of its own there; the island gets one while it is away.
-  for (const id of ["pill", "island"]) test(`the ${id}, whose page ended four times, is there again when its line in the tray's menu is pressed`, () => {
+  // The pill has a line of its own there.
+  for (const id of ["pill"]) test(`the ${id}, whose page ended four times, is there again when its line in the tray's menu is pressed`, () => {
     const r = smoke(electron(), [root], "default", { MOSS_SMOKE_STOP: `surface-${id}` });
     expect(r.facts?.surfaceBack, partLines(r)).toBe(true);
     expect(r.all).toContain(`surface: moss/${id}#${id} keeps stopping; it is opened again in 10 minutes, or when it is asked for`);

@@ -160,7 +160,7 @@ describe("MOSS Code never raises, restores, focuses or opens a window when a car
     expect(isOwnChangeCard({ kind: "plugin-ok", origin: "user" })).toBe(true);
     expect(isOwnChangeCard({ kind: "plugin-ok", origin: "bot", bot: "luna" })).toBe(false);
     expect(isOwnChangeCard(undefined)).toBe(false);
-    // Docked in this app's own window where the engine placed it there; on the island's account or with no window open, nowhere. A device's never.
+    // Docked in this app's own window where the engine placed it there; with no window open, nowhere. A device's never.
     const plugin = { kind: "plugin-ok", origin: "user" }, device = { kind: "change", origin: "user", change: "device-add" };
     expect([isPairingCard(plugin), isPairingCard(device)]).toEqual([false, true]);
     expect([{ kind: "strip", program: "code" }, { kind: "strip", program: "moss" }, { kind: "elsewhere" }, { kind: "island" }, undefined].map((p) => ownChangeMayDock("code", plugin, p))).toEqual([true, false, false, false, false]);
@@ -370,7 +370,7 @@ describe("the person's own card in the window it is docked in", () => {
 
   test("the window is dimmed under it, but not while a session's card stands in a window too: its buttons stay in view", () => {
     expect(dimsUnderOwnCard(true, [])).toBe(true);
-    expect(dimsUnderOwnCard(true, ["island", undefined])).toBe(true);
+    expect(dimsUnderOwnCard(true, ["session.1", undefined])).toBe(true);
     expect(dimsUnderOwnCard(true, ["conversation"])).toBe(false);
     expect(dimsUnderOwnCard(true, ["window"])).toBe(false);
     expect(dimsUnderOwnCard(false, [])).toBe(false);

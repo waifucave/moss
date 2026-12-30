@@ -85,7 +85,7 @@ const KEPT: string[] = [
   "sealed: answer refused (no such sealed button)",
   "sealed: answer refused (no visibility reading came with the press (already used))",
   "sealed: answer refused (no visibility reading came with the press)",
-  "sealed: answer refused (the card is placed on the island)",
+  "sealed: answer refused (the card is placed elsewhere)",
   "sealed: answer refused (MOSS saw no press of its own land in this button (the answer came 200 ms past the bound of 1500))",
   "sealed: answer refused (MOSS's answer key isn't registered (waiting))",
 ];
