@@ -278,7 +278,7 @@ describe("plugin.layer.call, as a class", () => {
     expect([...calls, ...watches].sort()).toEqual([...COMPONENT_CALLS].sort());
     // The table's own-plugin calls are among them; host-only, own-process and moss-process members never are.
     for (const call of Object.keys(OWN_CALLS)) expect([call, layerCallRefusal(call)]).toEqual([call, undefined]);
-    for (const call of ["secrets.get", "keys.open", "desktop.show", "ui.send", "storage.synced.set", "routines.fire", "computers.takeHold", "files.path"]) expect(layerCallRefusal(call)).toMatch(/host code/);
+    for (const call of ["secrets.get", "keys.open", "desktop.show", "ui.send", "storage.synced.set", "routines.fire", "computers.takeHold", "files.path", "files.folderSave"]) expect(layerCallRefusal(call)).toMatch(/host code/);
     expect(layerCallRefusal("browser.onCdpEvent", true)).toBeUndefined();
     expect(layerCallRefusal("nope.nothing")).toMatch(/isn't a call of the plugin API/);
     for (const method of ["plugin.layer.call", "plugin.layer.watch"]) {

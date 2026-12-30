@@ -69,7 +69,7 @@ describe("a component's calls of the catalog", () => {
   test("never a host-only, own-process or moss-process member, a listener member, the account token from a third party, or args past the cap", async () => {
     const w = world({ records: { luna: {}, "moss/notifier": { source: "bundled" } } });
     const refused = async (pluginId: string, c: string, args: unknown[]) => ((await w.ui.methods[M.pluginLayerCall.name]!({ call: c, args }, w.conn(pluginId).ctx).catch((e: unknown) => e)) as Error).message;
-    for (const c of ["secrets.get", "keys.open", "desktop.show", "ui.send", "storage.synced.set", "routines.fire", "computers.takeHold", "files.path"]) expect(await refused("luna", c, [])).toContain("exists only in a plugin's host code");
+    for (const c of ["secrets.get", "keys.open", "desktop.show", "ui.send", "storage.synced.set", "routines.fire", "computers.takeHold", "files.path", "files.folderSave"]) expect(await refused("luna", c, [])).toContain("exists only in a plugin's host code");
     expect(await refused("luna", "files.watch", ["home/Studio/x", null])).toContain("plugin.layer.watch");
     expect(await refused("luna", "nope", [])).toContain("isn't a call of the plugin API");
     expect(await refused("luna", "net.fetch", ["https://api.example.com/x", {}, { auth: "waifucave" }])).toContain("only from the bundled moss tree");

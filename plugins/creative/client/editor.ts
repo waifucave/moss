@@ -3,6 +3,7 @@
 // its canvas). A module starts once per document, so each editor and its canvas are kept for the document's life and moved
 // into whichever element shows them. Opens, saves and copies run one at a time; an open is known from the editor's own
 // report of its documents (identity.ts), never from the call that handed the file over.
+import { editorLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { PointerNudge } from "../../../vendor/craft/nudge";
 import { commandKey, sendTheme, type EditorTheme } from "../../../vendor/craft/host-theme";
 import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
@@ -446,6 +447,7 @@ export class VectorEditor extends BaseEditor {
 
   start(base: string, load?: GlueLoader, files = { glue: this.app.glue, wasm: this.app.wasm }): Promise<void> {
     if (this.starting !== undefined) return this.starting;
+    this.canvas.lang = editorLanguage();
     this.set("loading");
     this.starting = (async () => {
       try {
@@ -657,6 +659,7 @@ export class PdfEditor extends BaseEditor {
 
   start(base: string, load?: GlueLoader, files = { glue: this.app.glue, wasm: this.app.wasm }): Promise<void> {
     if (this.starting !== undefined) return this.starting;
+    this.canvas.lang = editorLanguage();
     this.set("loading");
     this.starting = (async () => {
       try {
@@ -996,6 +999,7 @@ export class FigEditor extends BaseEditor {
 
   start(base: string, load?: GlueLoader, files = { glue: this.app.glue, wasm: this.app.wasm }): Promise<void> {
     if (this.starting !== undefined) return this.starting;
+    this.canvas.lang = editorLanguage();
     this.set("loading");
     this.starting = (async () => {
       try {
@@ -1241,6 +1245,7 @@ export class PhotoEditor extends BaseEditor {
 
   start(base: string, load?: GlueLoader, files = { glue: this.app.glue, wasm: this.app.wasm }): Promise<void> {
     if (this.starting !== undefined) return this.starting;
+    this.canvas.lang = editorLanguage();
     this.set("loading");
     this.starting = (async () => {
       try {
