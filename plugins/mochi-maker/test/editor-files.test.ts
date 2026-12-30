@@ -9,6 +9,7 @@ import { hostname } from "node:os";
 import { performance } from "node:perf_hooks";
 import { stop } from "../host/index";
 import { memberName } from "../shared/project-files";
+import { PIECE } from "../shared/blobs";
 import { linkSync, readFileSync, chmodSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { MossDesktop, READ_PART, WHOLE_READ, WRITE_ONE } from "../client/editor-files";
@@ -161,9 +162,16 @@ describe("saving a project", () => {
 
   test("a project with a 40 MB picture is saved: no write is past what one call carries", async () => {
     const big = new Uint8Array(40 * 1024 * 1024).fill(9);
+    const picture = `grant:g1/${assetName("d")}`;
+    // The picture stays in the fake's memory: nothing reads it from the disk, and writing 40 MB there is the test's work, not the save's.
+    const onDisk = files.tree.set.bind(files.tree);
+    files.tree.set = (name, value) => (name === picture ? Map.prototype.set.call(files.tree, name, value) : onDisk(name, value)) as typeof files.tree;
     await desktop.openProject();
     await desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")], [assetName("d"), big]], "k");
-    expect(files.tree.get(`grant:g1/${assetName("d")}`)!.length).toBe(big.length);
+    expect(Buffer.from(files.tree.get(picture)!).equals(big)).toBe(true);
+    // In pieces one call carries, and in no more of them than it takes: each one waits for the disk.
+    expect(files.pieces.slice(0, 5)).toEqual([PIECE, PIECE, PIECE, PIECE, PIECE]);
+    expect(Math.max(...files.pieces)).toBe(PIECE);
   });
 
   test("a file the host half is asked to write must be inside a folder the person picked", async () => {
