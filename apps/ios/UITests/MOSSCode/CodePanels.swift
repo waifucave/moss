@@ -118,7 +118,7 @@ final class CodePanelsAudits: XCTestCase {
             device.tap()
             let phone = panels.app.buttons["Phone"].firstMatch
             XCTAssertTrue(phone.wait(for: \.isHittable, toEqual: true, timeout: 10)); phone.tap()
-            XCTAssertTrue(device.wait(for: \.stringValue, toEqual: "390 × 844", timeout: 10))
+            XCTAssertTrue(device.wait(for: \.spokenValue, toEqual: "390 × 844", timeout: 10))
         }
     }
 

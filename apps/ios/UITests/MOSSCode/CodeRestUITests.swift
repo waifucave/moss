@@ -247,10 +247,10 @@ final class CodeRestUITests: XCTestCase {
             try finger(app.keys.matching(NSPredicate(format: "label ==[c] 'delete'")).firstMatch, "Delete")
             let left = String("844".prefix(2 - digit))
             // An empty field says its placeholder.
-            XCTAssertTrue(width.wait(for: \.stringValue, toEqual: left.isEmpty ? "Width" : left, timeout: 5), "\(width.value ?? "")")
+            XCTAssertTrue(width.wait(for: \.spokenValue, toEqual: left.isEmpty ? "Width" : left, timeout: 5), "\(width.value ?? "")")
         }
         for digit in ["4", "1", "2"] { try finger(app.keys[digit].firstMatch, digit) }
-        XCTAssertTrue(width.wait(for: \.stringValue, toEqual: "412", timeout: 5), "the new width stands there: \(width.value ?? "")")
+        XCTAssertTrue(width.wait(for: \.spokenValue, toEqual: "412", timeout: 5), "the new width stands there: \(width.value ?? "")")
         try shot("page-typed-\(look)")
         try finger(app.buttons["Apply"].firstMatch, "Apply")
         try shot("page-pressed-\(look)")
@@ -340,5 +340,5 @@ final class CodeRestUITests: XCTestCase {
 }
 
 extension XCUIElement {
-    var stringValue: String { value as? String ?? "" }
+    var spokenValue: String { value as? String ?? "" }
 }
