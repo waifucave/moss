@@ -161,6 +161,7 @@ export function servePanel(channel: ChannelHandlerLike): void {
       catch (e) { return { ok: false, code: (e as { code?: string })?.code ?? "failed" }; }
     };
     handlers.projectPart = (a, bytes) => published(project.part(str(rec(a).path, 4096), Number(rec(a).offset), rec(a).last === true, expected(a), bytes));
+    handlers.preserveJournal = (a) => published(project.preserve(str(rec(a).path, 4096), str(rec(a).journalHash, 64)));
     handlers.removeProjectFile = (a) => published(project.remove(str(rec(a).path, 4096), str(rec(a).journalHash, 64)));
     handlers.writeFile = (a, bytes) => rec(a).project === true
       ? published(project.whole(str(rec(a).path, 4096), expected(a), bytes)) : ui.writeFile(a, bytes);

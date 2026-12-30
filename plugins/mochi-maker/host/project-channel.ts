@@ -16,7 +16,7 @@ const grant = (value: unknown) => {
 // open paths directly. Hash the text itself: two saves can fall within the
 // same millisecond. Pictures and sound already have content-derived names.
 const errorCode = (error: unknown) => (error as { code?: string })?.code;
-const unavailable = (error: unknown) => ["refused", "unsupported", "not_found", "not_implemented", "method_not_found"].includes(errorCode(error) ?? "");
+const unavailable = (error: unknown) => ["unsupported", "not_implemented", "method_not_found"].includes(errorCode(error) ?? "");
 
 async function stamp(token: string, files: PickedFiles, own: boolean): Promise<Observation | null> {
   const fold = process.platform === "win32" || process.platform === "darwin";
@@ -26,7 +26,10 @@ async function stamp(token: string, files: PickedFiles, own: boolean): Promise<O
     if (own) return false;
     if (!unsupported) {
       try { return (await files.folderSave!(token, { action: "status", name: "mochi" })).busy !== false; }
-      catch (e) { if (!unavailable(e)) throw e; unsupported = true; }
+      catch (e) {
+        if (unavailable(e)) unsupported = true;
+        else if (errorCode(e) !== "refused") throw e;
+      }
     }
     return !!await files.stat(token + "/" + LOCK);
   };
@@ -65,7 +68,11 @@ async function stamp(token: string, files: PickedFiles, own: boolean): Promise<O
   }
   for (let i = 0; !unsupported && !linked && i < members.length; i += 128) {
     try { linked = (await files.folderSave!(token, { action: "inspect", members: members.slice(i, i + 128) })).linked; }
-    catch (e) { if (!unavailable(e)) throw e; unsupported = true; }
+    catch (e) {
+      // The first engines with folder saves have no optional link inspection.
+      if (unavailable(e) || errorCode(e) === "refused") break;
+      throw e;
+    }
   }
   if (await busy()) return unsupported ? { stamp: "", fold, unsupported } : null;
   return { stamp: h.digest("hex"), fold, ...(linked ? { linked } : {}), unsupported };
@@ -117,7 +124,7 @@ export class ProjectChannel {
         this.held = { token: key, handle: answer.handle };
       } catch (e) {
         if (unavailable(e)) return "unsupported";
-        if (["EACCES", "EROFS", "EPERM"].includes(errorCode(e) ?? "")) return "readOnly";
+        if (["refused", "EACCES", "EROFS", "EPERM"].includes(errorCode(e) ?? "")) return "readOnly";
         throw e;
       }
       if (this.closed) await this.release();
@@ -165,6 +172,13 @@ export class ProjectChannel {
         this.staged = undefined;
         await this.files.writeEnd!(part.handle, { commit: true });
       }
+    });
+  }
+
+  preserve(path: string, journalHash: string): Promise<void> {
+    return this.write(path, async ({ token, handle }) => {
+      if (path !== token + "/" + JOURNAL) throw new Error("Missing journal.");
+      await this.files.folderSave!(token, { action: "preserve", handle, journalHash });
     });
   }
 

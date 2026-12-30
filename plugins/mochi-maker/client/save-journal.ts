@@ -81,23 +81,43 @@ export async function readJournal(bytes: Uint8Array): Promise<Change[] | undefin
 }
 
 /** The folder's files with an interrupted save finished and the ones that save removes, or the file (`changed`) or the record (`damaged`) for which it can't be. */
-export async function finished(files: readonly (readonly [string, Uint8Array])[], journal: Uint8Array): Promise<{ files: [string, Uint8Array][]; removed: string[]; kept: string[] } | { changed: string } | { damaged: true } | { missing: string }> {
+export async function finished(files: readonly (readonly [string, Uint8Array])[], journal: Uint8Array): Promise<{ files: [string, Uint8Array][]; removed: string[]; kept: string[] } | { changed: string } | { damaged: true } | { missing: string; previous: boolean }> {
   const record = await parseJournal(journal), out = new Map(files.map(([p, b]) => [p, b] as const));
   if (!record) return { damaged: true };
   const { changes, unchanged } = record;
   const kept: string[] = [];
+  let missing: string | undefined, previous = out.has(MANIFEST);
   if (unchanged) {
     const listed = new Set(changes.map((c) => c.path));
     for (const name of new Set([...Object.keys(unchanged), ...out.keys()])) {
       if (!isOwnFile(name) || listed.has(name)) continue;
       const data = out.get(name);
-      if (!data && name.startsWith("assets/")) return { missing: name };
-      if (!data || unchanged[name] !== await hashOf(data)) kept.push(name);
+      if (!data && name.startsWith("assets/")) { missing ??= name; continue; }
+      if (!data || unchanged[name] !== await hashOf(data)) { kept.push(name); previous = false; }
     }
   }
   for (const c of changes) {
     const now = out.get(c.path), actual = now === undefined ? null : await hashOf(now);
-    if (actual !== c.oldHash && actual !== c.newHash) return { changed: c.path };
+    if (actual !== c.oldHash) previous = false;
+    if (actual !== c.oldHash && actual !== c.newHash) return missing ? { missing, previous: false } : { changed: c.path };
+  }
+  if (missing) {
+    // The old JSON can still need one of the missing files, even if none
+    // of the journaled replacements has landed yet.
+    for (const [file, collection, ext] of [["layers.json", "layers", "png"], ["sounds.json", "sounds", "wav"]] as const) {
+      const bytes = out.get(file);
+      if (!bytes) continue;
+      try {
+        const objects = JSON.parse(textOf(bytes))[collection];
+        if (!Array.isArray(objects)) previous = false;
+        else for (const item of objects) {
+          const path = "assets/sha256-" + item.asset + "." + ext;
+          const asset = out.get(path);
+          if (!asset || await hashOf(asset) !== item.asset) previous = false;
+        }
+      } catch { previous = false; }
+    }
+    return { missing, previous };
   }
   for (const c of changes) if (c.text === null) out.delete(c.path); else out.set(c.path, new TextEncoder().encode(c.text));
   return { files: [...out], kept, removed: changes.filter((c) => c.text === null).map((c) => c.path) };

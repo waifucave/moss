@@ -48,7 +48,7 @@ export function AskCard({ asking, tokens }: { asking: Asking; tokens: Readonly<R
         style={{ width: "min(320px, 100%)", boxSizing: "border-box", padding: 16, borderRadius: 14, background: ink("card"), color: ink("text"), fontSize: 13, boxShadow: "0 1px 2px #00000022, 0 8px 24px #00000022" }}
       >
         <p style={{ margin: "0 0 14px" }}>{asking.text}</p>
-        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "flex-end" }}>
           <button ref={no} type="button" onClick={asking.no} style={{ ...button, background: ink("field"), color: ink("text") }}>{viewText("moss.kit.editor.cancel")}</button>
           <button ref={yes} type="button" onClick={asking.yes} style={{ ...button, background: ink("main"), color: ink("main-ink"), fontWeight: 600 }}>{asking.button}</button>
         </div>

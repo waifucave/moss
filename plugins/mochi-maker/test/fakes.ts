@@ -200,7 +200,7 @@ export interface Hub {
 }
 
 /** Starts the real host half on a fake API and returns a hub to open fake panels on. */
-export function startHost(o?: FakeFiles | { editorFolder: string }, files2?: FakeFiles, older: boolean | 'refused' = false): Hub {
+export function startHost(o?: FakeFiles | { editorFolder: string }, files2?: FakeFiles, older: boolean | "unsupported" | "readOnly" | "noInspect" = false): Hub {
   const files = o !== undefined && "tree" in o ? o : files2;
   const editorFolder = o !== undefined && "editorFolder" in o ? o.editorFolder : undefined;
   const hub: Hub = { ...(files ? { files } : {}), callSession: "s1", panels: [], sent: [], dataFolder: tmp() };
@@ -240,7 +240,12 @@ export function startHost(o?: FakeFiles | { editorFolder: string }, files2?: Fak
         }
         return pieced.writeBegin(path);
       },
-      ...(older === "refused" ? { folderSave: async () => { throw Object.assign(new Error("old"), { code: "refused" }); } } : older ? {} : { folderSave: (token: string, op: FolderSaveOperation) => saves.run("editor", token, op) }),
+      ...(older === true ? {} : { folderSave: async (token: string, op: FolderSaveOperation) => {
+        if (older === "unsupported") throw Object.assign(new Error("old"), { code: "unsupported" });
+        if ((older === "readOnly" && op.action === "begin") || (older === "noInspect" && op.action === "inspect"))
+          throw Object.assign(new Error("old"), { code: "refused" });
+        return saves.run("editor", token, op);
+      } }),
     } }),
   });
   return hub;

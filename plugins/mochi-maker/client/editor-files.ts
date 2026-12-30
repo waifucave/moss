@@ -310,7 +310,24 @@ export class MossDesktop implements DesktopApi {
       if (whole.kept.length) this.o.onNote?.(kitText("moss.kit.mochi.keptChanges", { names: whole.kept.join(", ") }));
       return { dir: label, name, files: whole.files };
     }
-    if ("missing" in whole) throw new ProjectIssue(kitText("moss.kit.mochi.missingAsset", { name: whole.missing }));
+    if ("missing" in whole) {
+      const error = new ProjectIssue(kitText("moss.kit.mochi.missingAsset", { name: whole.missing }));
+      if (!whole.previous || !this.o.press || this.observed.get(token)?.linked) throw error;
+      const before = this.opened.get(token), journalHash = await hashOf(cut);
+      const accepted = await this.o.press({
+        text: kitText("moss.kit.mochi.lastSavedQuestion", { name: whole.missing }),
+        button: kitText("moss.kit.mochi.openLastSaved"), careful: true,
+      }, async () => true);
+      if (accepted !== true) throw error;
+      await this.locked(token, label, async () => {
+        const disk = await this.current(token), marker = await this.journalAt(token);
+        if (!marker || await hashOf(marker) !== journalHash) throw changed(JOURNAL);
+        disk.set(JOURNAL, marker);
+        if (await revision(await memberHashes(disk)) !== before) throw changed(label);
+        await this.sendMember("preserveJournal", join(token, JOURNAL), { journalHash });
+      });
+      return this.load(token, label, name, CAPS.project);
+    }
     const why = "changed" in whole ? kitText("moss.kit.mochi.cutChanged", { name: whole.changed }) : kitText("moss.kit.mochi.cutDamaged");
     this.cut.set(token, { id: await hashOf(cut), why });
     this.o.onNote?.(why);
@@ -415,6 +432,14 @@ export class MossDesktop implements DesktopApi {
     if (files.length > caps.maxEntries || files.some(([, b]) => b.length > caps.maxEntryBytes) ||
         files.reduce((total, [, b]) => total + b.length, 0) > caps.maxTotalBytes)
       throw new ProjectIssue(kitText("moss.kit.mochi.largeRecord"));
+    await this.locked(token, label, () => this.publish(token, files));
+    this.project = label;
+    await this.remember(label, token);
+    await this.clearAutosave(key).catch(() => {});
+    return { dir: label, name: label };
+  }
+
+  private async locked(token: string, label: string, action: () => Promise<void>): Promise<void> {
     const previous = this.observed.get(token);
     if (previous?.linked) throw linked(previous.linked);
     if (previous?.unsupported) throw new ProjectIssue(kitText("moss.kit.mochi.unsupportedSave"));
@@ -422,20 +447,16 @@ export class MossDesktop implements DesktopApi {
     const held = await this.o.channel.request<boolean | "readOnly" | "unsupported">("beginSave", { token }, { timeoutMs: WRITE_MS }).catch(() => { throw cannotWrite(label); });
     if (held === "unsupported") throw new ProjectIssue(kitText("moss.kit.mochi.unsupportedSave"));
     if (held === "readOnly") throw new ProjectIssue(kitText("moss.kit.mochi.readOnly", { name: label }));
-    if (held !== true) throw new Error(busy);
+    if (held !== true) throw new ProjectIssue(busy);
     try {
       await this.observation(token, label, true);
-      await this.publish(token, files);
+      await action();
     } catch (e) {
       if (e instanceof ProjectIssue) throw e;
       throw cannotWrite(label);
     } finally {
       await this.o.channel.request("endSave", { token }, { timeoutMs: WRITE_MS }).catch(() => { throw new ProjectIssue(kitText("moss.kit.mochi.notReleased", { name: label })); });
     }
-    this.project = label;
-    await this.remember(label, token);
-    await this.clearAutosave(key).catch(() => {});
-    return { dir: label, name: label };
   }
 
   private async publish(token: string, files: Files): Promise<void> {

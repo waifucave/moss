@@ -667,6 +667,20 @@ describe("two editors in one picked folder", () => {
     expect(files.removes).toEqual([]);
   });
 
+  test("a picture the previous version also needs never offers an incomplete recovery", async () => {
+    const sha = (s: string) => new Bun.CryptoHasher("sha256").update(s).digest("hex");
+    const old = '{"v":1}', next = '{"v":2}', layers = JSON.stringify({ layers: [{ asset: "d".repeat(64) }] });
+    files.tree.set("grant:g1/layers.json", bytes(layers));
+    files.tree.set(marker, bytes(JSON.stringify({ version: 1, files: [
+      { path: "mochi-project.json", text: next, oldHash: sha(old), newHash: sha(next) },
+    ], unchanged: { "meshes/a.json": sha(oldMesh), "layers.json": sha(layers), [assetName("a")]: sha("png-a"), [assetName("d")]: "d".repeat(64) } })));
+    const offered: string[] = [];
+    desktop = new MossDesktop({ files, channel, press: async (ask, go) => { if (ask.careful) offered.push(ask.button); return go(); } });
+    await expect(desktop.openProject()).rejects.toThrow(assetName("d"));
+    expect(offered).toEqual([]);
+    expect(files.tree.has(marker)).toBe(true);
+  });
+
   test("a hard-linked member is reported before saving and a fresh copy is possible", async () => {
     const notes: string[] = [];
     desktop = new MossDesktop({ files, channel, onNote: t => notes.push(t) });
@@ -687,8 +701,27 @@ describe("two editors in one picked folder", () => {
     expect(files.tree.has(marker)).toBe(false);
   });
 
+  test("a refused writable pick says read-only, without asking for an update", async () => {
+    hub = startHost(files, undefined, "readOnly");
+    make();
+    await desktop.openProject();
+    await expect(save()).rejects.toThrow("read-only");
+    expect(files.tree.has(marker)).toBe(false);
+    expect(existsSync(files.diskPath(lock))).toBe(false);
+  });
+
+  test("a host with folder saves but no link inspection can open and save", async () => {
+    hub = startHost(files, undefined, "noInspect");
+    make();
+    await desktop.openProject();
+    await save();
+    expect(text(files.tree.get("grant:g1/mochi-project.json"))).toBe("mine");
+    expect(files.tree.has(marker)).toBe(false);
+    expect(existsSync(files.diskPath(lock))).toBe(false);
+  });
+
   test("an old engine's refusal is recognized by code regardless of its words", async () => {
-    hub = startHost(files, undefined, "refused");
+    hub = startHost(files, undefined, "unsupported");
     make();
     await desktop.openProject();
     await expect(save()).rejects.toThrow("Update MOSS");
