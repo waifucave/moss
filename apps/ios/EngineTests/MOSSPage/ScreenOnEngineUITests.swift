@@ -209,7 +209,7 @@ final class ScreenOnEngineUITests: XCTestCase {
         print("IW screen: paired")
         let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Don’t Allow"]
         // Once on this phone, before anything can be sent; another row of this run may have agreed.
-        let agree = app.buttons["Agree and continue"], name = element("bot-top-name")
+        let agree = app.buttons["Agree and continue"]
         let until = Date().addingTimeInterval(90)
         while !agree.exists, !name.exists, Date() < until { usleep(300_000) }
         if ask.exists { ask.tap() }
