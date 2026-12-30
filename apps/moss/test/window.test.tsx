@@ -49,6 +49,7 @@ let handTo: ((bot: string, items: import("../src/shared/view").Attached[], why?:
 let saidTo: ((cardId: string, words: string) => void)[] = [];
 let frameOf: ((id: string) => string) | undefined;
 let heightTo: ((cardId: string, height: number) => void)[] = [];
+const { LIVE_AFTER_MS } = await import("../src/window/faces/live");
 function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBridge {
   const none = () => () => {};
   return {
@@ -126,6 +127,95 @@ test("removing a bot while its look is open closes the editor even after Bring b
   expect(r.container.querySelectorAll("[data-bot-look]")).toHaveLength(0);
   r.unmount();
 });
+
+test("a bot with a portrait is shown by it wherever it is small, and one without keeps its face", async () => {
+  const portrait = "data:image/webp;base64,UklGRg==", v = view();
+  const r = await draw({ ...v, bots: [{ ...v.bots[0]!, portrait }, v.bots[1]!] }, { bot: "juniper", messages: [], hasMore: false });
+  const row = (id: string) => r.container.querySelector(`[data-bot-row=${id}]`)!;
+  expect([row("juniper").querySelector("img.bot-portrait")?.getAttribute("src"), row("juniper").querySelector(".face"), row("juniper").querySelector("[data-unread]") !== null]).toEqual([portrait, null, true]);
+  expect([row("kite").querySelector(".bot-portrait"), row("kite").querySelector(".face") !== null]).toEqual([null, true]);
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-find-open]")!); });
+  expect(document.querySelectorAll("[role=dialog] img.bot-portrait").length).toBe(1);
+  r.unmount();
+});
+
+test("a bot whose character has no portrait yet gets one drawn out of sight, one bot at a time, and never the one whose chat makes its own", async () => {
+  const { PortraitMaker } = await import("../src/window/faces/PortraitMaker");
+  const { render } = await import("@testing-library/react");
+  const asked: unknown[][] = [], closed: string[] = [], had = (window as unknown as { moss: unknown }).moss;
+  (window as unknown as { moss: unknown }).moss = { figureOpen: async (...a: unknown[]) => { asked.push(a); return a[0] === "kite" ? undefined : { src: `about:blank#${String(a[0])}`, size: "small" }; }, figureClose: (s: string) => { closed.push(s); } };
+  const bot = (id: string, portrait?: string) => ({ id, name: id, mood: "idle" as const, ...(portrait !== undefined ? { portrait } : {}) });
+  const rows = [bot("juniper"), bot("kite"), bot("luna"), bot("nova")] as never[];
+  const settle = () => act(async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 2)); });
+  const r = render(<PortraitMaker bots={rows} open="juniper" rev={1} after={0} />);
+  await settle();
+  const frames = () => [...document.querySelectorAll("iframe.portrait-maker")].map((f) => f.getAttribute("src"));
+  expect([asked, frames()]).toEqual([[["kite", undefined, true], ["luna", undefined, true]], ["about:blank#luna"]]);
+  r.rerender(<PortraitMaker bots={[rows[0]!, rows[1]!, bot("luna", "data:image/webp;base64,UklGRg==") as never, rows[3]!]} open="juniper" rev={1} after={0} />);
+  await settle();
+  expect([closed, frames(), asked.length]).toEqual([["about:blank#luna"], ["about:blank#nova"], 3]);
+  r.unmount();
+  (window as unknown as { moss: unknown }).moss = had;
+});
+
+test("a bot's character stands in the place of its face once it can be drawn, and the face comes back when it can't; a bot without one keeps its face", async () => {
+  const asked: string[] = [], closed: string[] = [];
+  const src = "moss-figure://one/";
+  const v = view(), api = stub(v, { bot: "juniper", messages: [], hasMore: false });
+  let has = true;
+  Object.assign(api, { figureOpen: async (bot: string) => { asked.push(bot); return has && bot === "juniper" ? { src, size: "medium" as const } : undefined; }, figureClose: (s: string) => { closed.push(s); } });
+  window.moss = api;
+  const r = render(h(App));
+  await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=juniper]")!); await new Promise((res) => setTimeout(res, 10)); });
+  const head = () => r.container.querySelector(".conversation__who")!;
+  const frame = head().querySelector("iframe") as HTMLIFrameElement;
+  expect([frame.getAttribute("src"), frame.getAttribute("aria-hidden"), head().querySelector(".face") !== null]).toEqual([src, "true", true]);
+  const say = (stands: boolean, origin = "moss-figure://one") => act(async () => { window.dispatchEvent(Object.assign(new Event("message"), { data: { stands }, origin, source: frame.contentWindow })); });
+  await say(true, "https://example.com");
+  expect(head().querySelector(".face")).not.toBeNull();
+  await say(true);
+  expect([head().querySelector(".face"), head().querySelector("[data-character]")?.getAttribute("data-size")]).toEqual([null, "medium"]);
+  await say(false);
+  expect(head().querySelector(".face")).not.toBeNull();
+  await say(true);
+  // Taken away in its look page: the settings changed, and it is asked again.
+  has = false;
+  await act(async () => { viewTo.at(-1)!({ ...v, settingsRev: 1 }); await new Promise((res) => setTimeout(res, 10)); });
+  expect([head().querySelector("iframe"), head().querySelector(".face") !== null, closed]).toEqual([null, true, [src]]);
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=kite]")!); await new Promise((res) => setTimeout(res, 10)); });
+  expect([asked.at(-1), head().querySelector("iframe"), head().querySelector(".face") !== null]).toEqual(["kite", null, true]);
+  r.unmount();
+});
+
+test("a character in the sidebar: the open bot's is the drawing at the top of its chat, another's is drawn there small, and the still portrait stands until then", async () => {
+  const g = globalThis as unknown as Record<string, unknown>, had = g.IntersectionObserver;
+  g.IntersectionObserver = class { constructor(private readonly heard: (e: unknown[]) => void) {} observe(target: unknown) { this.heard([{ target, isIntersecting: true }]); } unobserve() {} disconnect() {} };
+  const portrait = "data:image/webp;base64,UklGRg==", v = view(), asked: unknown[][] = [], closed: string[] = [];
+  const all = { ...v, bots: v.bots.map((b) => ({ ...b, portrait })) };
+  const api = stub(all, { bot: "juniper", messages: [], hasMore: false });
+  Object.assign(api, { figureOpen: async (...a: unknown[]) => { asked.push(a); return { src: `moss-figure://${String(a[0])}${a[3] === true ? "-small" : ""}/`, size: "small" as const }; }, figureClose: (s: string) => { closed.push(s); } });
+  window.moss = api;
+  const r = render(h(App));
+  const wait = (ms: number) => act(async () => { await new Promise((res) => setTimeout(res, ms)); });
+  await wait(30);
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=juniper]")!); });
+  await wait(LIVE_AFTER_MS + 100);
+  const row = (id: string) => r.container.querySelector(`[data-bot-row=${id}] .live-portrait`)!;
+  const own = () => row("kite").querySelector("iframe") as HTMLIFrameElement | null;
+  expect([row("juniper").querySelector("iframe"), row("juniper").querySelector("canvas") !== null, own()?.getAttribute("src")]).toEqual([null, true, "moss-figure://kite-small/"]);
+  expect([row("juniper").hasAttribute("data-alive"), row("kite").hasAttribute("data-alive"), row("kite").querySelector("img")?.getAttribute("src")]).toEqual([false, false, portrait]);
+  const from = own()!;
+  await act(async () => { window.dispatchEvent(Object.assign(new Event("message"), { data: { stands: true }, origin: "moss-figure://kite-small", source: from.contentWindow })); });
+  expect(row("kite").hasAttribute("data-alive")).toBe(true);
+  // Its chat opened: it is drawn at the top of it, and no longer by itself here.
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=kite]")!); });
+  await wait(30);
+  expect([own(), closed.includes("moss-figure://kite-small/"), r.container.querySelector(".bot-head iframe")?.getAttribute("src")]).toEqual([null, true, "moss-figure://kite/"]);
+  expect(row("juniper").querySelector("iframe")?.getAttribute("src")).toBe("moss-figure://juniper-small/");
+  r.unmount();
+  g.IntersectionObserver = had;
+}, 15_000);
 
 test("an update they went back from stands as a line with its button: Install asks for it, Not now puts the line away; behind the engine the connection's line has the button", async () => {
   const update = { text: "MOSS 1.2.0 is ready. You went back from 1.2.0, so it isn't installed by itself.", button: "Install" };

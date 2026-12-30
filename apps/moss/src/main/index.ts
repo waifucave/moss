@@ -1,5 +1,6 @@
 import { saidWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { windowText } from "../shared/window-words";
+import { PicturesSent } from "../shared/view-pictures";
 import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import japanese from "../window/locales/ja.json" with { type: "json" };
 import { parseBasicReply, sessionKey } from "../shared/basic-reply";
@@ -34,7 +35,7 @@ import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { answerAside, SmallWindow, useShown } from "@waifucave/moss-app-release/small-window";
 import { reviewAnswer } from "../../../../packages/app-release/src/card-review";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
-import { WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
+import { watchAway, WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WINDOW_RESTING_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
 import { bringWindowForward, CardNotices, needsYouShown, OwnChangeNotifier } from "./needs-you";
 import { MESSAGE_MAX, NOTIFICATION_KEYS, type NotificationKey } from "../shared/view";
 import { fileLine } from "./file-log";
@@ -52,6 +53,7 @@ import { PAGE_SCHEME, PageFrames } from "./page-frames";
 import { fitPictures, PickedAttachments, STORE_FILES_MAX, type Taken, smallerCopy } from "./attachments";
 import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { Editors, EDITOR_SCHEME } from "./editors";
+import { Figures, FIGURE_SCHEME } from "./figures";
 import { canShow, DragsOut, fileNameOf, FilePreviews } from "./shown-files";
 import { appMenuTemplate, closesMenuPanel, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
@@ -206,7 +208,7 @@ const SEALED_SCHEME = "moss-sealed";
 /** The connectors' pages open in the window (MCP Apps). */
 const pageFrames = new PageFrames();
 let filePreviews = new FilePreviews();
-protocol.registerSchemesAsPrivileged([APP_SCHEME, SEALED_SCHEME, PAGE_SCHEME, EDITOR_SCHEME].map((scheme) => ({ scheme, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: scheme === APP_SCHEME || scheme === EDITOR_SCHEME } })));
+protocol.registerSchemesAsPrivileged([APP_SCHEME, SEALED_SCHEME, PAGE_SCHEME, EDITOR_SCHEME, FIGURE_SCHEME].map((scheme) => ({ scheme, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: scheme === APP_SCHEME || scheme === EDITOR_SCHEME } })));
 
 const logLines: string[] = [];
 // MOSS's own file under the home's logs (`<home>/logs/moss-app.log`, the shared writer MOSS Code's `app.log` uses): a refused
@@ -250,10 +252,10 @@ function senderWindow(event: IpcMainEvent | IpcMainInvokeEvent) {
 }
 /** Tracks whether MOSS's window is hidden, minimised, or covered by OS lock/sleep so living faces draw 0 frames when unseen. */
 const windowPause = new WindowPauseTracker();
-function pushWindowPaused(win: BrowserWindow, paused: boolean): void {
+function pushWindowPaused(win: BrowserWindow, paused: boolean, channel = WINDOW_PAUSED_CHANNEL): void {
   if (win.isDestroyed()) return;
   for (const f of win.webContents.mainFrame.framesInSubtree) {
-    if (!f.detached) f.send(WINDOW_PAUSED_CHANNEL, paused);
+    if (!f.detached) f.send(channel, paused);
   }
 }
 /** Taking a bot's browser tab over from the side panel (take-over.ts): a take needs the person's own press in the window. */
@@ -384,7 +386,8 @@ const editors = new Editors({
   client: () => connection.client, token: appToken, home, assets: join(here, "..", "renderer", "editor"),
   version: app.getVersion(), window: () => mainWindow, pressed: pressedInPage, place: (bot, file) => engine.placeOf(bot, file),
 });
-engine.onConnectionLost(() => editors.disconnect());
+const figures = new Figures({ client: () => connection.client, token: appToken, home, assets: join(here, "..", "renderer", "figure"), version: app.getVersion(), window: () => mainWindow, log });
+engine.onConnectionLost(() => { editors.disconnect(); figures.disconnect(); });
 const connection = new EngineConnection({
   endpoint: daemonEndpoint(home),
   token: appToken,
@@ -631,7 +634,7 @@ const COMMON_HEADERS = {
 /** Media from the Library's object URLs or a file tab's temporary grant. */
 const WINDOW_CSP = [
   "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self'", "media-src 'self' blob:",
-  `frame-src ${SEALED_SCHEME}: ${PAGE_SCHEME}: ${EDITOR_SCHEME}:`, "connect-src 'none'", "form-action 'none'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
+  `frame-src ${SEALED_SCHEME}: ${PAGE_SCHEME}: ${EDITOR_SCHEME}: ${FIGURE_SCHEME}:`, "connect-src 'none'", "form-action 'none'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
 ].join("; ");
 const SEALED_CSP = [
   "default-src 'none'", "script-src 'unsafe-inline'", "style-src 'unsafe-inline'", "img-src 'self' data:", "connect-src 'none'",
@@ -659,7 +662,8 @@ async function hardenSession(ses: Session): Promise<void> {
   ses.webRequest.onBeforeRequest((details, callback) => {
     const ok = details.url.startsWith(`${APP_SCHEME}://`) || details.url.startsWith(`${SEALED_SCHEME}://`) || details.url.startsWith("data:") || details.url.startsWith("devtools:")
       || (details.resourceType === "media" && details.url.startsWith(`blob:${APP_SCHEME}://app/`))
-      || details.url.startsWith(EDITOR_SCHEME + "://")
+      || details.url.startsWith(EDITOR_SCHEME + "://") || details.url.startsWith(FIGURE_SCHEME + "://")
+      || (details.url.startsWith("blob:moss-figure://") && figures.has(details.frame?.url ?? ""))
       || (details.url.startsWith("blob:moss-editor://") && editors.has(details.frame?.url ?? ""))
       || pageFrames.has(details.url) || pageFrames.allows(details.url, details.frame)
       || filePreviews.pages.has(details.url) || filePreviews.pages.allows(details.url, details.frame);
@@ -678,6 +682,7 @@ async function hardenSession(ses: Session): Promise<void> {
     const type = TYPES[extname(file)] ?? "application/octet-stream";
     return new Response(readFileSync(file), { headers: { ...COMMON_HEADERS, "Content-Type": type, ...(type.startsWith("text/html") ? { "Content-Security-Policy": WINDOW_CSP, "Cross-Origin-Opener-Policy": "same-origin" } : {}) } });
   });
+  ses.protocol.handle(FIGURE_SCHEME, request => figures.serve(request, COMMON_HEADERS));
   ses.protocol.handle(EDITOR_SCHEME, request => editors.serve(request, COMMON_HEADERS));
   ses.protocol.handle(PAGE_SCHEME, (request) => (filePreviews.pages.has(request.url) ? filePreviews.pages : pageFrames).serve(request.url));
   ses.protocol.handle(SEALED_SCHEME, async (request) => {
@@ -813,6 +818,8 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
   const id = win.id;
   win.webContents.on("console-message", (event) => {
     if (event.frame === win.webContents.mainFrame && REPLY_FAILURE.test(event.message)) log(event.message);
+    // Why a bot's character isn't drawn: the page shows its face then and says nothing.
+    if (event.level === "error" && event.frame !== null && event.frame !== undefined) figures.trouble(event.frame.url, event.message);
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
@@ -821,7 +828,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
       if (e.url !== e.frame.url) e.preventDefault();
       return;
     }
-    if (!e.url.startsWith(`${APP_SCHEME}://app/`) && !e.url.startsWith(`${SEALED_SCHEME}://card/`) && !editors.has(e.url) && !pageFrames.has(e.url) && !filePreviews.pages.has(e.url)) e.preventDefault();
+    if (!e.url.startsWith(`${APP_SCHEME}://app/`) && !e.url.startsWith(`${SEALED_SCHEME}://card/`) && !editors.has(e.url) && !figures.has(e.url) && !pageFrames.has(e.url) && !filePreviews.pages.has(e.url)) e.preventDefault();
   });
   // The press record: what MOSS's main process saw come to its window (§5.5), never a page's word.
   win.webContents.on("before-mouse-event", (_event, mouse) => {
@@ -850,7 +857,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
     if (input.type === "keyDown" && !input.isAutoRepeat) record.keyDown(id, frameKey(win.webContents.focusedFrame));
   });
   for (const e of ["focus", "blur", "show", "hide", "minimize", "restore"] as const) win.on(e as "focus", () => { if (e === "blur" || e === "hide" || e === "minimize") talk.cancel(); pushPresence(); });
-  windowPause.register(id, { shown: headless || win.isVisible(), minimized: win.isMinimized(), push: (paused) => pushWindowPaused(win, paused) });
+  windowPause.register(id, { shown: headless || win.isVisible(), minimized: win.isMinimized(), push: (paused) => pushWindowPaused(win, paused), rest: (resting) => pushWindowPaused(win, resting, WINDOW_RESTING_CHANNEL) });
   win.on("show", () => windowPause.setShown(id, true));
   if (panel) win.on("focus", () => { if (menuBot) engine.markRead(menuBot, Date.now()); });
   win.on("hide", () => windowPause.setShown(id, false));
@@ -858,13 +865,13 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
   win.on("restore", () => windowPause.setMinimized(id, false));
   win.webContents.on("did-frame-finish-load", (_ev, _isMain, pid, rid) => {
     const f = webFrameMain.fromId(pid, rid);
-    if (f !== undefined && !f.detached) f.send(WINDOW_PAUSED_CHANNEL, windowPause.isPaused(id));
+    if (f !== undefined && !f.detached) { f.send(WINDOW_PAUSED_CHANNEL, windowPause.isPaused(id)); if (windowPause.isResting(id)) f.send(WINDOW_RESTING_CHANNEL, true); }
   });
   if (!panel) win.on("close", event => {
     if (!leaveEditors(win, () => { if (!win.isDestroyed()) win.close(); })) event.preventDefault();
   });
   win.on("closed", () => {
-    if (!panel) editors.clear();
+    if (!panel) { editors.clear(); figures.clear(); }
     windowPause.unregister(id);
     sealed.forgetWindow(id);
     if (panel) {
@@ -1302,6 +1309,9 @@ function wireBridge(): void {
     return page === undefined ? undefined : pages.add(page);
   });
   editors.wire();
+  figures.wire(ipcMain);
+  handle("moss:figure-open", (_w, a) => figures.open(a.bot, a.have, lastLanguage ?? "en", a.still === true, a.small === true));
+  on("moss:figure-close", (_w, a) => { if (typeof a.src === "string") figures.drop(a.src); });
   handle("moss:editor-catalogue", () => editors.catalogue(lastLanguage ?? "en"));
   handle("moss:editor-open", (_w, a) => editors.open(a.file, a.mode, lastLanguage ?? "en"));
   on("moss:editor-close", (_w, a) => { if (typeof a.src === "string") editors.drop(a.src); });
@@ -1803,15 +1813,21 @@ function wireBridge(): void {
     log(`picture: input refused (watch only): a ${kind} on the bot's screen reaches nothing`);
   });
 
+  const picturesSent = new WeakMap<Electron.WebContents, PicturesSent>();
   engine.onView((v) => {
     menuLanguage(v.language);
     followScreenUse();
     menuPanel?.update(v);
     const rows = headless ? undefined : botIconRows(v);
     if (rows !== undefined) iconMenu.show(rows);
-    menuPanel?.window?.webContents.send("moss:view", v);
+    const send = (to: Electron.WebContents, view: Parameters<Parameters<typeof engine.onView>[0]>[0]): void => {
+      if (!picturesSent.has(to)) picturesSent.set(to, new PicturesSent());
+      to.send("moss:view", picturesSent.get(to)!.slim(view));
+    };
+    const panel = menuPanel?.window?.webContents;
+    if (panel !== undefined) send(panel, v);
     const w = mainWindow;
-    if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:view", { ...v, localEnvironment, firstRun: guideProgress.current !== "finished", sharedSetup: guideProgress.shared, checkpoint: guideProgress.current });
+    if (w !== undefined && !w.isDestroyed()) send(w.webContents, { ...v, localEnvironment, firstRun: guideProgress.current !== "finished", sharedSetup: guideProgress.shared, checkpoint: guideProgress.current });
     pushPresence();
   });
   engine.onMessage((bot, m) => { mainWindow?.webContents.send("moss:message", bot, m); menuPanel?.window?.webContents.send("moss:message", bot, m); });
@@ -2092,7 +2108,7 @@ if (!app.requestSingleInstanceLock()) {
   if (app.isPackaged && !headless) openedPaths.add(pathsIn(process.argv));
   // Closing the window only closes it; on macOS the app stays until quit, elsewhere it leaves. Neither stops any work.
   app.on("window-all-closed", () => {
-    if (!ways.ending && windowsClosedQuits(process.platform, headless)) app.quit();
+    if (!ways.ending && windowsClosedQuits(process.platform, headless)) { windowsClosed = true; app.quit(); }
   });
   app.on("activate", () => { if (!headless) void openWindow(); });
   app.on("web-contents-created", (_e, contents) => {
@@ -2106,6 +2122,7 @@ if (!app.requestSingleInstanceLock()) {
   // The system ending the app (a logout, a restart, a shutdown) is no person's Quit: MOSS goes at once, holds nothing up and doesn't tell the engine to quit. The
   // engine gets the system's own signal where it ends with the session, and runs on where it is meant to.
   let quitTold = false;
+  let windowsClosed = false;
   let systemEnds = false;
   const leaveNow = (): void => { log("quit: the system ends MOSS (the engine is not told to quit)"); gpuGuard.leaves(); presence.stop(); connection.stop(); installs.stop(); };
   gpuGuard.beforeSystemEnd(leaveNow);
@@ -2119,7 +2136,7 @@ if (!app.requestSingleInstanceLock()) {
       quitTold = true;
       // A bot's tab the person holds is given back first (the bot is told), for at most two seconds.
       const gaveBack = connection.engineStopped ? Promise.resolve() : Promise.race([takeOver.releaseAll(), new Promise<void>((done) => setTimeout(done, 2_000))]).catch(() => undefined);
-      void gaveBack.then(() => tellQuit({ client: connection.client, engineAsked: connection.engineStopped, log })).finally(() => {
+      void gaveBack.then(() => tellQuit({ client: connection.client, engineAsked: connection.engineStopped, closed: windowsClosed, log })).finally(() => {
         presence.stop();
         connection.stop();
         installs.stop();
@@ -2147,6 +2164,8 @@ if (!app.requestSingleInstanceLock()) {
         app.quit();
       }, 100);
     }
+    // A bot's character moves for somebody: with nobody at the computer for some minutes it rests, but in a window in front (window-pause.ts).
+    if (!headless) watchAway({ idle: () => powerMonitor.getSystemIdleTime(), away: (on) => windowPause.setAway(on) });
     powerMonitor.on("suspend", () => windowPause.setSuspended(true));
     powerMonitor.on("resume", () => windowPause.setSuspended(false));
     powerMonitor.on("lock-screen", () => windowPause.setScreenLocked(true));

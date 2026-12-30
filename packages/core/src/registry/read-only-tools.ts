@@ -105,7 +105,7 @@ export function pluginToolReadOnly(registry: Pick<PluginRegistry, "get" | "list"
 /**
  * Whether a call to `tool` on `server` of `pluginId` is a contained call: a display-only tool (`McpServerSchema.contained`)
  * on the tree the user OK'd, where its tree can't reach the network and holds no capability beyond reading MOSS's
- * state (`containedToolsHold`). The call's arguments are data the bot hands the plugin, which may keep them in its own
+ * state (`containedToolsHold`); or a tool the build's own copy lists so (`built`), as for `readOnly`. The call's arguments are data the bot hands the plugin, which may keep them in its own
  * data: that is why no network anywhere in the tree is a hard condition, and why the capabilities are bounded.
  *
  * The caller holds to what `pluginToolReadOnly` asks (the routed plugin, server and tool, never parsed names; decided
@@ -126,7 +126,8 @@ export function pluginToolReadOnly(registry: Pick<PluginRegistry, "get" | "list"
  * note; `turn.end`, `compact.before` and `compact.after` only observe. A `command` hook (Claude Code's protocol) has
  * the same reach, an `allow` ignored.
  */
-export function pluginToolContained(registry: Pick<PluginRegistry, "get" | "list">, pluginId: string, server: string, tool: string, o: { fenced?: boolean } = {}): boolean {
+export function pluginToolContained(registry: Pick<PluginRegistry, "get" | "list">, pluginId: string, server: string, tool: string, o: { fenced?: boolean; built?: BuiltCopy } = {}): boolean {
+  if (builtTool(registry, pluginId, server, tool, "contained", o.built)) return true;
   const d = declaredTool(registry, pluginId, server, tool, "contained");
   return d !== undefined && containedToolsHold(d.server, { capabilities: d.capabilities, wrappedNetwork: d.wrappedNetwork, fenced: o.fenced ?? pluginFenceAvailable() });
 }

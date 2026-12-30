@@ -12,6 +12,7 @@
 //   input on: MOSS Code's, a code session's tab or the person's own; MOSS's (the bots app), a bot's tab. Taking a bot's
 //   tab over from MOSS's window is the owner's ruling of 2026-12-10 (the spec's browser section); MOSS Code's sees no
 //   bot's tab once the bots are MOSS's.
+import { screenFilled } from "./full-screen";
 import { ERR, MOSS_ERR, HOST_METHODS, type HostExitReason, type MidWork, type MossWindow, type Program, type TabInputEvent, type TabView } from "@waifucave/moss-protocol";
 import { randomUUID } from "node:crypto";
 import { MossRpcError, type MossConn, type MossHandler } from "../ipc/moss";
@@ -84,6 +85,10 @@ export interface HostDoorDeps {
   botsShownIn?(): BotsShownIn;
   /** Whether a window of the product is focused and visible now (the router's `front()`); the host hears it on ready. */
   windowFront?(): boolean;
+  /** Whether MOSS or MOSS Code runs (apps-run.ts). */
+  appsRun?(): boolean;
+  /** Whether another program fills the screen (full-screen.ts). */
+  screenFilled?(): boolean;
   /** A tab the browser knows, by id (the MOSS Browser's `BrowserService`). */
   tab(id: string): TabView | undefined;
   /** Gives a tab the person holds back to its bot (`BrowserService.hold(id, false)`): called when the window whose view of it
@@ -123,6 +128,8 @@ export interface HostDoor {
   closed(conn: MossConn): void;
   /** The router's `front()` changed: the live host hears it (`host.front`). */
   frontChanged(front: boolean): void;
+  /** MOSS or MOSS Code connected or went: the live host hears whether either runs, when that changed. */
+  appsChanged(): void;
   dispose(): void;
 }
 
@@ -171,8 +178,10 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
     deps.supervisor.exited();
   };
 
+  let appsTold: boolean | undefined;
   const tellFront = (conn: MossConn, front: boolean): void => {
-    deps.ask(conn, HOST_METHODS.hostFront.name, { front }, HOST_STOP_TIMEOUT_MS).catch((e: unknown) => log(`[host] host.front went unanswered: ${(e as Error).message}`));
+    appsTold = deps.appsRun?.();
+    deps.ask(conn, HOST_METHODS.hostFront.name, { front, ...(appsTold !== undefined ? { apps: appsTold } : {}) }, HOST_STOP_TIMEOUT_MS).catch((e: unknown) => log(`[host] host.front went unanswered: ${(e as Error).message}`));
   };
 
   const stopHost = (reason: HostExitReason): boolean => {
@@ -243,12 +252,16 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
       setTimeout(() => deps.quitEverything(), 0);
       return { done: true };
     },
+    [HOST_METHODS.hostScreenFilled.name]: (conn) => {
+      fromHost(conn, "host.screenFilled");
+      return { filled: (deps.screenFilled ?? screenFilled)() };
+    },
     [HOST_METHODS.hostSurfaces.name]: (conn, raw) => {
       fromHost(conn, "host.surfaces");
       const p = HOST_METHODS.hostSurfaces.params.parse(raw);
       if (host?.connId !== conn.connId) throw new MossRpcError(ERR.RETRY, "the host says it is ready first");
       deps.surfacesAt?.(p.windows);
-      log(`[host] surfaces: ${p.windows.length} on the screen (${p.windows.map((w) => w.id).join(", ").slice(0, 200)})`);
+      log(`[host] surfaces: ${p.windows.length} on the screen (${p.windows.map((w) => w.id).join(", ").slice(0, 200)})${p.outOfPictures !== undefined && p.outOfPictures.length > 0 ? `; and out of every picture of the screen: ${p.outOfPictures.join(", ").slice(0, 200)}` : ""}`);
       return { ok: true };
     },
     [HOST_METHODS.hostStatus.name]: (_conn, raw) => {
@@ -336,6 +349,9 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
     },
     frontChanged(front) {
       if (host !== undefined) tellFront(host, front);
+    },
+    appsChanged() {
+      if (host !== undefined && deps.appsRun !== undefined && deps.appsRun() !== appsTold) tellFront(host, deps.windowFront?.() ?? false);
     },
     dispose() {
       unwatch();

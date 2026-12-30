@@ -47,7 +47,9 @@ import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
 import { answersWith, BotQuestionCard, optionsIn } from "./BotQuestionCard";
 import { useCardHold } from "../../../../../plugins/moss/plugins/conversation/client/card-hold";
-import { Face, faceMotion, STEADY_FPS } from "../faces/Face";
+import { faceMotion, STEADY_FPS } from "../faces/Face";
+import { BotIcon } from "../faces/BotIcon";
+import { BotHead } from "./BotHead";
 import { bridge, dividerTime, receiveFiles, workPort } from "../bridge";
 import { MAC } from "../keys";
 import { PairDevice } from "../settings/PairDevice";
@@ -111,7 +113,7 @@ function updateGlass(el: HTMLDivElement) {
   el.toggleAttribute("data-at-end", el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
 }
 
-export function Conversation(props: { /** Opens the bot's screen beside the chat: a press on the card that shows it. */ onScreen?: () => void; /** While the window is small: where the message box puts its Stop, for the button at the window's top. */ smallStop?: { current: (() => void) | undefined }; /** Opens the page with the bot's look and its name. */ onCustomize?: () => void; /** What stands at the top right: the bell. */ corner?: ReactNode; /** A file is in front of it (its tab): only its message box shows, small. */ away?: boolean; /** That file. */ about?: ShownFile; /** Files dropped for this bot, on their way into the message box. */ brought?: { items: readonly Attached[]; why?: string }; onBrought?: () => void; pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; /** Why it doesn't answer yet: its files are still to come. */ localNotHere?: string; onNeedModel?: () => void; /** A message to stand at, found by the search; a new object asks again. */ seek?: { message: string }; compact?: boolean; bot: BotRow; cards: CardRow[]; secret?: SecretPrompt; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
+export function Conversation(props: { /** Counts the changes of settings: what stands at the top reads the bot's character again. */ settingsRev?: number; /** Opens the bot's screen beside the chat: a press on the card that shows it. */ onScreen?: () => void; /** While the window is small: where the message box puts its Stop, for the button at the window's top. */ secret?: SecretPrompt; smallStop?: { current: (() => void) | undefined }; /** Opens the page with the bot's look and its name. */ onCustomize?: () => void; /** What stands at the top right: the bell. */ corner?: ReactNode; /** A file is in front of it (its tab): only its message box shows, small. */ away?: boolean; /** That file. */ about?: ShownFile; /** Files dropped for this bot, on their way into the message box. */ brought?: { items: readonly Attached[]; why?: string }; onBrought?: () => void; pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; /** Why it doesn't answer yet: its files are still to come. */ localNotHere?: string; onNeedModel?: () => void; /** A message to stand at, found by the search; a new object asks again. */ seek?: { message: string }; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
   const beside = useContext(BesideEditor);
   const away = props.away && !beside;
   const [pageBot, setPageBot] = useState(props.bot.id);
@@ -588,7 +590,7 @@ export function Conversation(props: { /** Opens the bot's screen beside the chat
       <OwnReactions.Provider value={own}>
       {!props.compact && <UltraThinMaterial as="header" surface="bar" className="conversation__head">
         <div className="conversation__who">
-          <Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={64} surface="header" />
+          <BotHead bot={bot} rev={props.settingsRev ?? 0} />
           <button type="button" className="conversation__capsule" aria-label={windowText("moss.bots.named.customizeBot", { name: bot.name })} title={windowText("moss.bots.named.customizeBot", { name: bot.name })} onClick={props.onCustomize}>
             <h1>{bot.name}</h1><MossIcon name="chevron-right" size={14} />
           </button>
@@ -1012,7 +1014,7 @@ function StatusLine(props: { bot: BotRow; phrase: string }) {
   return (
     <div className="status-line" data-status-line>
       {props.bot.mood === "asking"
-        ? <Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood="asking" size={32} surface="page" />
+        ? <BotIcon bot={props.bot} mood="asking" size={32} surface="page" />
         : <WrittenStep words={props.phrase} />}
       <span className="visually-hidden" role="status" aria-live="polite" data-status-text data-status-told>{told}</span>
     </div>

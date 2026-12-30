@@ -100,7 +100,7 @@ import { readFile as readSettingsFile } from "node:fs/promises";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { launchApp } from "./host/world";
 import { DIST_BUILD, isCompiledBinary, missingProcessHolder } from "./build-kind";
-import { devCopyNoIsland, engineAbout } from "./dev-copy";
+import { devCopyHostBundle, devCopyNoIsland, engineAbout, followInstalledHost } from "./dev-copy";
 import { randomBytes, randomUUID } from "node:crypto";
 import { bootstrapMossDirLater, resolveMossHome, isDefaultMossHome } from "./moss-dir";
 import { assertNotOtherInstallHome, realPathOf } from "./other-installs";
@@ -4208,6 +4208,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let mossServer: MossServer | undefined;
   // lane HS: start. The background host's supervision (below, once the socket listens); read by the server's door.
   let hostSupervision: HostSupervision | undefined;
+  // The dev copy's own background host (dev-copy.ts), and whether the installed MOSS's runs beside it.
+  const devCopyHost = devCopyHostBundle(process.env, resolveMossProfile(), DIST_BUILD);
+  // (Until the first look answers it counts as running: no island is drawn for a moment beside the other's.)
+  let installedHere = devCopyHost !== undefined, installedLook: (() => void) | undefined;
   // lane HS: end
   const pairSide: DaemonPairSide | undefined = opts.pair === false ? undefined : await startDaemonPairSide({
     runDir: dirs.runDir,
@@ -5233,7 +5237,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     // lane HS: a code window mounts the screen too only while no background host owns it.
     hostOwnsScreen: () => hostOwnsScreen(hostSupervision?.supervisor.status().state),
-    // The dev copy (dev-copy.ts) draws no island: its window shows the cards, as for a host the engine gave up on.
+    // The dev copy (dev-copy.ts): its windows draw no island, and its host none beside the installed MOSS's.
+    hostIsland: () => devCopyHost === undefined || !installedHere,
     hostGaveUp: () => devCopyNoIsland(process.env, resolveMossProfile(), DIST_BUILD) || hostSupervision?.supervisor.status().gaveUp === true,
     windowConnected: () => { windowSeen = true; daemonParts?.node?.appConnected(); },
     pagesProgramChanged: () => daemonParts?.browser?.service.pagesProgramChanged(),
@@ -5274,6 +5279,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     log: (line) => console.error(line),
     acceptUpdateExit: () => acceptUpdateExit(updateGate),
+    appQuits: (conn, closed) => hostSupervision?.appQuits(conn, closed),
     codeQuitting: async () => { await pluginHost?.preview?.quit(); },
     // B: a plugin's granted capabilities, for the core events that need one (its OK's, from the registry).
     // What the plugin may use now, as its host half would (none while it is off, stopped, blocked or waiting for its OK).
@@ -5287,6 +5293,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const send = mossServer.coreEvent.bind(mossServer);
     mossServer.coreEvent = (event, eventOpts) => {
       try { settingsListWire.heard(event.type, event.type === "plugin_settings_changed" ? event.pluginId : event.id); } catch { /* the list's look is never the event's business */ }
+      if (event.type === "plugin_settings_changed" || event.type === "plugin_changed" || event.type === "plugin_removed") {
+        try { daemonParts?.bots?.bots.records?.portraitsMayHaveChanged?.(); } catch { /* the bots keep the pictures they had */ }
+      }
       // Told to every window, plugin and phone that listens; named by its type, a fixed set.
       return blocking(`core event: ${event.type} told`, () => send(event, eventOpts));
     };
@@ -5506,7 +5515,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   hostSupervision = opts.pair === false ? undefined : startHostSupervision({
     home: mossHome, os: process.platform === "win32" ? "win32" : process.platform === "darwin" ? "darwin" : "linux",
     profile: resolveMossProfile(), release: CORE_VERSION, run: bunRunner, dist: DIST_BUILD,
-    testBuild: typeof __MOSS_TEST_BUILD__ === "string", env: process.env,
+    testBuild: typeof __MOSS_TEST_BUILD__ === "string", env: process.env, ...(devCopyHost !== undefined ? { devCopyBundle: devCopyHost } : {}),
     connections: () => mossServer?.connections() ?? [],
     ...(pairSide?.appKept === true ? { appKept: true } : {}),
     ask: (conn, method, params, ms) => mossServer === undefined ? Promise.reject(new Error("the daemon's endpoint isn't open")) : mossServer.ask(conn, method, params, ms),
@@ -5534,10 +5543,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const hs = hostSupervision;
     Object.assign(mossLaneHandlers, hs.handlers);
     // Every close goes to the host's door (the host's own is its exit); a window that connects makes it look for an app again.
-    mossServer.onClosed((conn) => hs.door.closed(conn));
+    mossServer.onClosed((conn) => { hs.door.closed(conn); hs.appsChanged(); });
     mossServer.surfaces.router.watchFront((front) => hs.door.frontChanged(front));
-    mossServer.surfaces.door.watch((live) => { if (live.some((l) => l.program === "moss" || l.program === "code")) hs.supervisor.poke(); });
+    mossServer.surfaces.door.watch((live) => { if (live.some((l) => l.program === "moss" || l.program === "code")) hs.supervisor.poke(); queueMicrotask(() => hs.appsChanged()); });
   }
+  if (devCopyHost !== undefined) installedLook = followInstalledHost((up) => {
+    console.error(up ? "[host] the installed MOSS runs: the dev copy's island is left out, and its cards show in its window" : "[host] the installed MOSS doesn't run: the dev copy draws its own island");
+    if (installedHere === (installedHere = up)) return;
+    mossServer?.hostIslandChanged();
+  });
   void hostSupervision?.boot().catch((err: unknown) => console.error(`[host] boot failed: ${(err as Error).message}`));
   // lane HS: end
   // C-M2 and the daemon integration: H's links, then J's computer node and D's bot side over them (daemon-parts.ts),
@@ -5897,6 +5911,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     point("plugins: the plugin host starting");
     pluginHost = await (opts.pluginHost ?? ((registry) => startPluginHost({
       home: mossHome, computer: hostComputer, registry, secrets: contractSecrets, starts,
+      bots: () => daemonParts?.bots?.bots.records?.list().map((b) => b.id),
       // The engine's notice as the island's line, answered by the engine itself for the bundled island alone (engine-notices/island.ts).
       coreEntries: [noticeLineEntry({ list: () => engineNotices.list().notices, watch: (l) => engineNotices.watch(l) })],
       // A point entry's `path` fields reach its declarer as the app's asset route (`/_t/<plugin>/<path>`), served to every layer.
@@ -5992,7 +6007,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     maybeStartSettingsSync();
     const hostSettings = pluginHost.settings;
     pluginUiParts = pluginUi({
-      registry: opened.registry, router: pluginHost.gate, settings: { layerView: (id, key, bot) => hostSettings.layerView(id, key, bot), layerSet: (id, key, value, bot) => hostSettings.layerSet(id, key, value, bot) }, emit: (event) => void mossServer?.coreEvent(event), builds: clientBuilds, downloads: pluginHost.downloads,
+      registry: opened.registry, router: pluginHost.gate, settings: { layerView: (id, key, bot) => hostSettings.layerView(id, key, bot), layerSet: (id, key, value, bot, byHand) => hostSettings.layerSet(id, key, value, bot, byHand) }, emit: (event) => void mossServer?.coreEvent(event), builds: clientBuilds, downloads: pluginHost.downloads,
       shown: ({ open, listed, opened }) => {
         starts.expect({ ...(open === undefined ? {} : { open }), ...(listed === undefined ? {} : { listed }) });
         if (opened !== undefined) void openedLast.opened(opened);
@@ -6359,6 +6374,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     pluginMcp = new PluginMcp({
       // The user's tool setting: the one input to what a model is offered and to whether a call to a tool runs.
       availability: (server, tool) => toolSettings.availabilityOf(server, tool),
+      picked: (id, key, bot) => {
+        try { const v = hostSettings.get(id, key, bot); return v !== undefined && v !== hostSettings.field(id, key).default; } catch { return false; }
+      },
       // A listing that no longer names a tool drops the user's value and "seen" mark for it, so the tool, listed again, is new and starts by
       // the rule; and what a connector lists the first time is kept, so what it adds later is new.
       onListed: pruneListed,
@@ -7075,7 +7093,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // computer, and judged at each call.
           containedTool: (ctx, tool) => {
             const routed = mcp.routedTool(ctx.kind, tool, agentBackendOf(ctx), ctx.botId);
-            return routed !== undefined && pluginToolContained(registry, routed.plugin, routed.server, routed.tool);
+            return routed !== undefined && pluginToolContained(registry, routed.plugin, routed.server, routed.tool, { built });
           },
           // A plugin's read-only tool (lane B's `pluginToolReadOnly`: `readOnly` on the tree the user OK'd, never a dev
           // folder, a networked server or one with no plugin fence here; or the build's copy's, such as the builder's
@@ -8208,6 +8226,20 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
               const offBots = botsSide.bots.onEvent((e) => { if (e.type === "bot_changed" || e.type === "bots_paused") fn(); });
               return () => { offGate(); offBots(); };
             },
+            watchBots: (fn) => {
+              const gone = new Set<string>();
+              return botsSide.bots.records?.watch((c) => {
+                const left = "removed" in c, id = left ? c.removed : c.bot.id;
+                if (left === gone.has(id)) return;
+                if (left) gone.add(id); else gone.delete(id);
+                fn(id, left);
+                // What opens by the bots' own switches (`when.anySetting`) is read again without that bot, or with it.
+                for (const r of partsRegistry?.registry.list() ?? []) {
+                  const key = r.manifest?.contributes?.ui?.flatMap((u) => u.when?.anySetting ?? [])[0];
+                  if (key !== undefined) void mossServer?.coreEvent({ type: "plugin_settings_changed", pluginId: r.id, key });
+                }
+              }) ?? (() => {});
+            },
             onSessionEnded: (id) => { browserDrives.sessionEnded(id); livePictures.sessionEnded(id); void endWindowsBackgroundOf(id, "its conversation ended"); },
           });
           activityTracker.start();
@@ -8371,6 +8403,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       else pairSide?.keepApp();
       pairSide?.dispose();
       hostSupervision?.dispose();
+      installedLook?.();
       mossServer?.dispose();
       telemetry.stop();
       settingsListWire.stop();

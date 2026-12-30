@@ -1364,6 +1364,29 @@ describe("Settings", () => {
     all.unmount();
   });
 
+  test("what a plugin adds to how a bot looks stands on its look page, and not among its settings", async () => {
+    const rows: BotSetting[] = [
+      { pluginId: "acme/pets", pluginName: "Acme Pets", key: "pet", type: "enum", title: "Pet", options: [{ value: "none", title: "None" }, { value: "fox", title: "Fox" }], value: "none", set: false, about: "look" },
+      { pluginId: "acme/pets", pluginName: "Acme Pets", key: "out", type: "boolean", title: "Outside", value: true, set: false, about: "look" },
+      { pluginId: "acme/tides", pluginName: "Acme Tides", key: "night", type: "boolean", title: "Night tides", value: false, set: false },
+    ];
+    const set: unknown[] = [];
+    const { engine, bridge } = await setup();
+    const over: Partial<MossBridge> = { botSettings: async () => rows, setBotSetting: async (...a) => { set.push(a); return true; } };
+    (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
+    const look = lookAt(engine);
+    await until(() => look.container.querySelector("[data-bot-setting=pet] select") !== null);
+    expect([...look.container.querySelectorAll("[data-bot-setting]")].map((r) => r.getAttribute("data-bot-setting"))).toEqual(["pet", "out"]);
+    const pick = look.container.querySelector("[data-bot-setting=pet] select") as HTMLSelectElement;
+    fireEvent.change(pick, { target: { value: "fox" } });
+    await act(async () => { fireEvent.click(pick.parentElement!.querySelector("button")!); });
+    expect(set).toEqual([["juniper", "acme/pets", "pet", "fox"]]);
+    look.unmount();
+    const r = render(h(BotPanel, { bot: engine.view().bots.find((b) => b.id === "juniper")!, onClose: () => {} }));
+    await until(() => r.container.querySelector("[data-section='plugin:acme/tides']") !== null);
+    expect(r.container.querySelector("[data-section='plugin:acme/pets']")).toBeNull();
+  });
+
   test("a plugin's list that isn't complete: what the bot has stands there though it isn't on it, and another can be typed", async () => {
     const row: BotSetting = { pluginId: "moss/voice", pluginName: "MOSS Voice", key: "voice", type: "enum", title: "Voice", options: [{ value: "clara", title: "Clara" }], more: true, reset: true, value: "7f-own-voice", set: true };
     const set: unknown[] = [];

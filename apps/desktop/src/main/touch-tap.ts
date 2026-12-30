@@ -36,10 +36,14 @@ export class TapRecognizer {
   private anchorCentroid = { x: 0, y: 0 };
   private anchors = new Map<number, { x: number; y: number }>();
 
+  /** The four fingers that just lifted; undefined after any other frame. */
+  last: FourFingers | undefined;
+
   constructor(private readonly config: TapConfig = TAP_V1) {}
 
   /** One frame of the fingers touching now (empty when none is). True exactly when the tap fires, on the lift. */
   ingest(active: readonly TouchSample[], time: number): boolean {
+    this.last = undefined;
     if (active.length === 0) {
       let fired = false;
       if (this.armed && !this.invalidated) {
@@ -48,6 +52,7 @@ export class TapRecognizer {
         const still = this.maxFinger <= this.config.maxFingerTravel && this.maxCentroid <= this.config.maxCentroidTravel;
         fired = tapDuration && still && this.samples >= this.config.minFourFingerSamples;
       }
+      if (this.armed) this.last = { tap: fired, ms: Math.round((time - this.touchingSince) * 1_000), travel: Math.max(this.maxFinger, this.maxCentroid) };
       this.reset(); // always on all-lift, so a latched state can never carry into the next touch
       return fired;
     }
@@ -110,20 +115,29 @@ export function samplesOf(flat: readonly number[]): TouchSample[] {
   return out;
 }
 
-/** The gesture, running: frames from the add-on into a recognizer, one call of `onTap` per tap. */
+/** Four fingers that touched and lifted: how long, how far one of them went, and whether it was a tap. */
+export interface FourFingers { tap: boolean; ms: number; travel: number }
+/** Told besides the taps: a touch short enough that a tap may have been meant (a swipe of four fingers is longer and goes farther). */
+const NEAR_MS = 700, NEAR_TRAVEL = 0.1;
+
+/** The gesture, running: frames from the add-on into a recognizer, one call of `onTap` per tap, which says what it did. */
 export class FourFingerTap {
   private readonly recognizer = new TapRecognizer();
   private running = false;
-  constructor(private readonly addon: TouchAddon, private readonly onTap: () => void, private readonly log: (line: string) => void) {}
+  private heard = false;
+  constructor(private readonly addon: TouchAddon, private readonly onTap: () => string, private readonly log: (line: string) => void) {}
 
   start(): boolean {
     if (this.running) return true;
     this.running = true;
+    this.heard = false;
     // A failing add-on is one log line and no gesture; it never stops the app from opening.
     try {
       const ok = this.addon.start((time, flat) => {
         try {
-          if (this.recognizer.ingest(samplesOf(flat), time)) this.onTap();
+          if (!this.heard) { this.heard = true; this.log("touches: the trackpad is heard"); }
+          if (this.recognizer.ingest(samplesOf(flat), time)) this.log(`touches: a tap of four fingers: ${this.onTap()}`);
+          else if (this.recognizer.last !== undefined && this.recognizer.last.ms < NEAR_MS && this.recognizer.last.travel < NEAR_TRAVEL) this.log(`touches: four fingers, no tap: ${this.recognizer.last.ms} ms, moved ${this.recognizer.last.travel.toFixed(3)}`);
         } catch (err) {
           this.log(`touches: a frame failed (${err instanceof Error ? err.message : String(err)})`);
         }

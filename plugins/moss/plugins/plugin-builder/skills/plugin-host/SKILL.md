@@ -91,7 +91,7 @@ and after each change `api.ui.send("changed", …)` so an open page redraws. Eve
   plugin is removed. Put an app's documents, caches and anything large here (a video editor's project and renders).
 - `api.storage.synced`: a small store (1 MB) synced across the user's environments: `get`, `set`, `delete`, `keys`,
   `watch`. Components read it; only the host half writes it.
-- `api.settings.get(key)`, `watch`, `set`: the manifest's `settings`.
+- `api.settings.get(key)`, `watch`, `set`: the manifest's `settings`. `get(null)` gives them all in one call (with `{ bot }` a bot's too).
 - `api.ui.send(event, data)`: to the plugin's components (`api.host.on` there).
 - `api.points.entries(name)` / `watch` / `call`: entries of a point the plugin declared, and their handlers
   (plugin-ui, "Points": which entries show, and how `call` runs a contributor's export).

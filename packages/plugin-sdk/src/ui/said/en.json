@@ -420,6 +420,7 @@
     "moss.kit.said.theCredentialStoreIsntOpenOn": "the credential store isn't open on this environment",
     "moss.kit.said.aSecretIsAStringOf": "{a}: a secret is a string of 1 to 16,384 characters",
     "moss.kit.said.isAKeyItIsEntered2": "{a} is a key: it is entered only in MOSS's own key dialog",
+    "moss.kit.said.onlyThePersonSwitchesThisOn": "Only the person switches this on, in MOSS on this environment.",
     "moss.kit.said.theValueIsTooLarge": "{a}: the value is too large",
     "moss.kit.said.theSyncedStoreCouldntBeSaved": "the synced store couldn't be saved on this environment ({a}); MOSS keeps the change and tries again",
     "moss.kit.said.theCallWasCancelled": "the call was cancelled",

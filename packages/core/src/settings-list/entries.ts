@@ -31,6 +31,8 @@ export interface SetHow {
   terminal: boolean;
   localApp?: boolean;
   confirmed: boolean;
+  /** The person's own press in a window here: not a tool's, nor another device's. */
+  hand: boolean;
 }
 
 /** Why a proxy's address isn't taken, where the person types it. The address itself is never said back. */
@@ -650,8 +652,8 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
         // A value that feeds what the plugin runs or reaches asks on a card first: changed on the plugin's own page.
         rule: v.asks === true ? "no" : "open",
       };
-      const setter: OwnSetting["set"] = v.asks === true ? undefined : async (val) => {
-        const r = (await s.call("plugin.settings.set", { id: pluginId, key: v.key, value: val })) as { applied?: boolean };
+      const setter: OwnSetting["set"] = v.asks === true ? undefined : async (val, how) => {
+        const r = (await s.call("plugin.settings.set", { id: pluginId, key: v.key, value: val, ...(how.hand ? { byHand: true } : {}) })) as { applied?: boolean };
         if (r?.applied === false) throw new ContractError("refused", `${entry.title} asks on a card on ${self.name} first`);
       };
       (place.section.startsWith("plugin:") ? later : out).push({ entry, ...(setter ? { set: setter } : {}) });
@@ -858,15 +860,15 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     });
     for (const { pluginId, bots: per } of parts.botFields) {
       for (const v of per[bot.id] ?? []) {
-        if (v.scope !== "bot" || v.hidden === true || v.asks === true) continue;
+        if (v.scope !== "bot" || v.hidden === true || v.asks === true || v.idle === true) continue;
         const field = pluginField(pluginId, v, bot.id);
         const value = v.type === "secret" ? undefined : shownValue(v);
         if (field === undefined || (v.type !== "secret" && v.value !== undefined && value === undefined)) continue;
         put({
           id: `bot:${bot.id}.plugin:${pluginId}.${v.key}`, section, title: cut(`${name}: ${plainText(v.title) || v.key}`, 200), apps: MOSS, ...field,
           ...(v.type === "secret" ? { set: v.set } : { value: value ?? null }), belongs, rule: "open",
-        }, async (val) => {
-          const r = (await s.call("plugin.settings.set", { id: pluginId, key: v.key, value: val, bot: bot.id })) as { applied?: boolean };
+        }, async (val, how) => {
+          const r = (await s.call("plugin.settings.set", { id: pluginId, key: v.key, value: val, bot: bot.id, ...(how.hand ? { byHand: true } : {}) })) as { applied?: boolean };
           if (r?.applied === false) throw new ContractError("refused", `${name}'s setting asks on a card on ${self.name} first`);
         });
       }

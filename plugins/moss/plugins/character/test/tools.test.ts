@@ -1,14 +1,15 @@
 // The avatar plugin's own tools (server/): each call goes to the figures with ui.send and the first answer is the
 // result; a refused name says what the model has; no figure taking it says so plainly; a late answer is nothing.
 import { expect, test } from "bun:test";
-import { ANSWER_MS, ask, TOOL_EVENT, ui } from "../server/index";
+import { ANSWER_MS, ask, body, TOOL_EVENT, ui } from "../server/index";
 import { FIGURE_TOOLS, NO_FIGURE, runFigureTool } from "../server/tools";
+import { abilities } from "../shared/none";
 import manifest from "../moss.json";
 
-test("the manifest's figure server: the host half, on demand; it serves exactly these tools, none on a list that skips the card", () => {
+test("the manifest's figure server: the host half, on demand but for a bot that has a character; it serves exactly these tools, whose only effect is its own display", () => {
   const m = manifest as unknown as { host: { entry: string }; contributes: { mcpServers: { figure: Record<string, unknown> } } };
   expect(m.host.entry).toBe("server/index.ts");
-  expect(m.contributes.mcpServers.figure).toEqual({ type: "host", tools: { "*": "on-demand" }, instructions: "server/instructions.md" });
+  expect(m.contributes.mcpServers.figure).toEqual({ type: "host", tools: { "*": "on-demand" }, preloadWith: "botFigure", readOnly: ["figure_status"], contained: ["set_expression", "play_motion", "toggle_outfit"], instructions: "server/instructions.md" });
   expect(FIGURE_TOOLS.map((t) => t.name)).toEqual(["set_expression", "play_motion", "toggle_outfit", "figure_status"]);
 });
 
@@ -47,4 +48,30 @@ test("status includes later names and a missing switch never turns an outfit off
     const bad = await runFigureTool("toggle_outfit", { part: "hat", on }, async () => { throw new Error("unexpected cue"); });
     expect(bad.isError).toBe(true);
   }
+});
+
+test("a bot that has a character is told of its body and what it can do, once in a conversation, again when that changes or the conversation was shortened; no other session is", async () => {
+  const own: Record<string, unknown> = { botFigure: "none", botFigureHas: "" };
+  const ctx = { api: { settings: { get: async (key: string) => own[key] } } } as never;
+  const turn = (over: object = {}) => body({ event: "turn.start", session: { id: "s1", kind: "bot" }, bot: "juniper", ...over } as never, ctx);
+  expect(await turn()).toBeUndefined();
+  own.botFigure = "pack:acme#fox";
+  const early = (await turn())!.note.text;
+  expect([early.includes("figure_status"), early.includes("Expressions:")]).toEqual([true, false]);
+  expect(await turn()).toBeUndefined();
+  // Its names come once its model was drawn; what is kept of another character is not this one's.
+  own.botFigureHas = abilities("pack:acme#owl", { expressions: ["owl-eyes"], motions: [], outfits: [] });
+  expect(await turn()).toBeUndefined();
+  own.botFigureHas = abilities("pack:acme#fox", { expressions: ["warm-smile", "sad"], motions: ["nod"], outfits: [{ name: "hat" }] });
+  const said = (await turn())!.note;
+  expect(said.label).toBe("Your character");
+  for (const words of ["set_expression", "Expressions: warm-smile, sad.", "Motions: nod.", "toggle_outfit: hat."]) expect(said.text).toContain(words);
+  expect(said.text).not.toContain("sparingly");
+  expect(await turn()).toBeUndefined();
+  await turn({ event: "compact.after" });
+  expect(await turn()).toEqual({ note: said });
+  expect([await turn({ session: { id: "c1", kind: "coding" }, bot: undefined }), await turn({ session: { id: "a1", kind: "agent" } })]).toEqual([undefined, undefined]);
+  // Names at their longest are cut to what a setting holds.
+  const long = Array.from({ length: 60 }, (_, i) => `${i}`.padEnd(64, "x"));
+  expect(abilities("f", { expressions: long, motions: long, outfits: long.map((name) => ({ name })) }).length).toBeLessThanOrEqual(8_000);
 });

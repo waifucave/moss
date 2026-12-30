@@ -3,8 +3,8 @@
 //
 // * A plugin reads and changes only its own values, from its host half or its components alike. The keys are the
 //   manifest's `settings`; any other key is `not_found`. A value not set reads as the manifest's `default`.
-// * `scope`: `account` (synced with the account; lane H syncs the file), `device` (this computer only) and `bot` (one
-//   value per bot, so a call names `bot`).
+// * `scope`: `account` (synced with the account; lane H syncs the file), `device` (this computer only), `bot` (one
+//   value per bot, so a call names `bot`) and `bot-device` (one per bot, this computer only).
 // * Values are checked against the field: `string` (up to 8,192 characters), `number` (finite, within `min`/`max`),
 //   `boolean`, `enum` (one of `options`), `color` (`#rrggbb` or `#rrggbbaa`). `null` goes back to the default.
 // * A `secret` field never passes through here as a value: the plugin API refuses it (a plugin gets a secret only
@@ -13,7 +13,7 @@
 //   whether one is stored.
 // * The values sit in the fenced settings folder (`<home>/settings/plugins/<id>.json`), which no bot writes (§9.1).
 import { BEDROCK_PLUGIN, bedrockFields } from "../../runtime-sdk/model-plugins/bedrock";
-import { BotId, PLUGINS_METHODS, type ChangeResult, type PluginSettingView } from "@waifucave/moss-protocol";
+import { BOT_PORTRAIT, BOT_PORTRAIT_MAX, BotId, PLUGINS_METHODS, type ChangeResult, type PluginSettingView } from "@waifucave/moss-protocol";
 import { verbs } from "../../approvals/verbs";
 import { join } from "node:path";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
@@ -33,6 +33,18 @@ import { nameInLine, titleWithName } from "../../approvals/title-name";
 /** The most a setting's value may hold, as JSON, for a plugin's own layer to read it (a `string` field holds at most
  *  8,192 characters; a default is the manifest's). */
 export const LAYER_SETTING_MAX = 8_300;
+
+/** Whether a field has one value per bot: kept for every environment (`bot`), or for this one alone (`bot-device`). */
+export const perBot = (f: { scope?: string } | undefined): boolean => f?.scope === "bot" || f?.scope === "bot-device";
+
+/** The most a bot's picture takes as its setting's value: whose picture it is (another setting's value), a line break, and the picture. */
+export const PORTRAIT_SETTING_MAX = BOT_PORTRAIT_MAX + 1_024;
+/** What such a value holds, or undefined where it isn't one. */
+export function portraitOf(value: unknown): { of: string; picture: string } | undefined {
+  if (typeof value !== "string" || value.length > PORTRAIT_SETTING_MAX) return undefined;
+  const at = value.indexOf("\n"), picture = value.slice(at + 1);
+  return at < 1 || picture.length > BOT_PORTRAIT_MAX || !BOT_PORTRAIT.test(picture) ? undefined : { of: value.slice(0, at), picture };
+}
 
 /** What one plugin's file holds. */
 export interface PluginSettingValues {
@@ -90,6 +102,10 @@ export function checkSettingValue(key: string, field: Setting, value: unknown): 
   const bad = (why: string) => new ContractError("invalid", `${key}: ${why}`);
   switch (field.type) {
     case "string":
+      if (field.about === "portrait") {
+        if (value !== "" && portraitOf(value) === undefined) throw bad(`the setting's value it is a picture of, a line break, and a WebP or PNG as a data: URL of up to ${BOT_PORTRAIT_MAX.toLocaleString("en-US")} characters, or ""`);
+        return value;
+      }
       if (typeof value !== "string" || value.length > 8192) throw bad("a string of up to 8,192 characters");
       return value;
     case "number":
@@ -118,6 +134,8 @@ export function checkSettingValue(key: string, field: Setting, value: unknown): 
 export interface PluginSettingsOptions extends CardYesOutput {
   registry: Pick<PluginRegistry, "get"> & Partial<Pick<PluginRegistry, "watch">>;
   backend: PluginSettingsBackend;
+  /** The bots that are there, once they are known: a value kept for another counts for nothing. */
+  bots?: () => readonly string[] | undefined;
   /** For `secret` fields: the credential store (C's). Absent: a secret can't be set here. */
   secrets?: Pick<SecretStore, "set" | "delete" | "list">;
   /** The sealed card for a change to a setting that feeds a host (`settingHostTemplates`): the old host and the new.
@@ -167,7 +185,7 @@ export class PluginSettings {
 
   #slot(values: PluginSettingValues, field: Setting, key: string, bot: string | undefined, make: boolean): Record<string, unknown> | undefined {
     const scope = field.scope ?? "account";
-    if (scope === "bot") {
+    if (perBot(field)) {
       if (bot === undefined || !BotId.safeParse(bot).success) throw new ContractError("invalid", `${key} has one value per bot: name the bot`);
       if (values.bot[bot] === undefined && make) values.bot[bot] = {};
       return values.bot[bot];
@@ -183,6 +201,19 @@ export class PluginSettings {
     return slot !== undefined && Object.hasOwn(slot, key) ? effective(field, slot[key]) : field.default;
   }
 
+  /** Whether what a bot's field depends on (`dependsOn`, and what that one depends on) holds something else than its default. */
+  #useful(slot: Record<string, unknown> | undefined, fields: Record<string, Setting>, key: string, hops = 0): boolean {
+    const need = fields[key]?.dependsOn, f = need === undefined || !Object.hasOwn(fields, need) ? undefined : fields[need]!;
+    if (need === undefined || f === undefined || hops > 8) return true;
+    return (slot !== undefined && Object.hasOwn(slot, need) ? effective(f, slot[need]) : f.default) !== f.default && this.#useful(slot, fields, need, hops + 1);
+  }
+
+  /** Whether a bot's switch is on for a bot that is there. */
+  #someBot(values: PluginSettingValues, fields: Record<string, Setting>, key: string): boolean {
+    const there = this.#o.bots?.(), f = fields[key]!;
+    return Object.entries(values.bot).some(([bot, slot]) => (there === undefined || there.includes(bot)) && (Object.hasOwn(slot, key) ? slot[key] : f.default) === true && this.#useful(slot, fields, key));
+  }
+
   /** All its values as they are kept, no secret among them: what a plugin may do its work by. */
   valuesOf(pluginId: string): PluginSettingValues { return this.#o.backend.read(pluginId); }
 
@@ -195,24 +226,37 @@ export class PluginSettings {
     const slot = this.#slot(values, field, key, bot, true)!;
     if (stored === undefined) delete slot[key];
     else slot[key] = stored;
+    // Without what it depends on, a switch only the person turns on is off again: a value given later by a tool or another device finds it off.
+    const off: string[] = [];
+    if (perBot(field) && (stored ?? field.default) === field.default) {
+      for (const [k, f] of this.fields(pluginId)) if (f.userOnly === true && f.dependsOn === key && perBot(f) && slot[k] === true) { delete slot[k]; off.push(k); }
+    }
     this.#o.backend.write(pluginId, values);
-    this.#changes.emit({ pluginId, key, ...(field.scope === "bot" && bot !== undefined ? { bot } : {}) });
+    for (const k of [key, ...off]) this.#changes.emit({ pluginId, key: k, ...(perBot(field) && bot !== undefined ? { bot } : {}) });
   }
 
   /** The plugin's own change, through the plugin API: a setting that feeds a host its keys or requests go to is
    *  refused (the controller's ruling: only the user moves a host, on the card; a template may be the whole host). */
-  setByPlugin(pluginId: string, key: string, value: unknown, bot?: string): void {
+  setByPlugin(pluginId: string, key: string, value: unknown, bot?: string, byHand = false): void {
     if (settingTemplated(this.#o.registry.get(pluginId)?.manifest, key)) {
       throw new ContractError("refused", `${key} is written into what the plugin runs or reaches: only the user changes it, on a sealed card`);
     }
+    if (!byHand) this.#handOnly(pluginId, key, value);
     this.set(pluginId, key, value, bot);
+  }
+
+  /** A setting only the person switches on, by hand. */
+  #handOnly(pluginId: string, key: string, value: unknown): void {
+    const f = this.field(pluginId, key);
+    if (f.userOnly === true && value === true) throw new ContractError("refused", `Only the person switches this on, in MOSS on this environment.`);
   }
 
   /** The user's change (`plugin.settings.set`), from any client: a `secret` goes into the credential store and never
    *  comes back; a setting that feeds a host the plugin's keys or requests go to (`settingHostTemplates`) changes only
    *  after the user's yes on a sealed card naming the old host and the new. */
-  async setByUser(pluginId: string, key: string, value: unknown, bot?: string, o: { noSecret?: boolean } = {}): Promise<ChangeResult> {
+  async setByUser(pluginId: string, key: string, value: unknown, bot?: string, o: { noSecret?: boolean; byHand?: boolean } = {}): Promise<ChangeResult> {
     const field = this.field(pluginId, key);
+    if (o.byHand !== true) this.#handOnly(pluginId, key, value);
     // From the Plugins page (main sets `noSecret`): a secret is never set, replaced or cleared by a page call; the
     // app's own key dialog does it (the controller's ruling, 2026-11-11). The kind is the manifest's, never the page's.
     if (o.noSecret === true && field.type === "secret") throw new ContractError("refused", `${key} is a key: it is entered, replaced or removed only in MOSS's own key dialog`);
@@ -220,6 +264,10 @@ export class PluginSettings {
       const moves = this.#hostsMoved(pluginId, key, value, bot);
       if (moves.length === 0) {
         this.set(pluginId, key, value, bot);
+        // The person's own first pick here of what such a switch depends on switches it on.
+        if (o.byHand === true && bot !== undefined && perBot(field) && value !== null && value !== undefined && value !== field.default) {
+          for (const [k, f] of this.fields(pluginId)) if (f.userOnly === true && f.dependsOn === key && perBot(f) && !Object.hasOwn(this.#o.backend.read(pluginId).bot[bot] ?? {}, k)) this.set(pluginId, k, true, bot);
+        }
         return { applied: true };
       }
       // Checked before the card is raised: a value the field refuses never reaches it.
@@ -321,14 +369,14 @@ export class PluginSettings {
   async views(pluginId: string, bot?: string): Promise<PluginSettingView[]> {
     await this.scrubSecrets(pluginId);
     const values = this.#o.backend.read(pluginId);
-    const fields = this.fields(pluginId);
+    const fields = this.fields(pluginId), byKey = Object.fromEntries(fields);
     const stored = new Set((this.#o.secrets && fields.some(([, f]) => f.type === "secret")
       ? await this.#o.secrets.list({ kind: "plugin", pluginId }) : []).map((m) => m.ref.name));
     // The same scan as settingTemplated, once for this view. A later view may have a different manifest.
     let templated: Set<string> | undefined;
     const asks = (key: string) => (templated ??= new Set(settingFeeds(this.#o.registry.get(pluginId)?.manifest).map((feed) => feed.key))).has(key);
     const result = blocking("plugin settings: views", () => fields.map(([key, f]) => {
-      const scope = f.scope ?? "account";
+      const scope: PluginSettingView["scope"] = perBot(f) ? "bot" : (f.scope as "account" | "device" | undefined) ?? "account";
       // Its title and description as the manifest has them (a language map included); an enum's choices and a number's
       // bounds, for a control; `asks` when the value feeds what the plugin runs or reaches (`settingTemplated`), so the
       // user's change to it may ask on a sealed card first.
@@ -336,6 +384,9 @@ export class PluginSettings {
         key, type: f.type, title: f.title ?? key, ...(f.description !== undefined ? { description: f.description } : {}), scope, required: f.required === true, ...(f.hidden === true && f.type !== "secret" ? { hidden: true as const } : {}),
         ...(f.type === "enum" && f.options !== undefined ? { options: f.options } : {}),
         ...(f.type === "string" && f.choices !== undefined ? { choices: true as const } : {}),
+        ...(scope === "bot" && f.about === "look" ? { about: f.about } : {}),
+        ...(scope === "bot" && bot !== undefined && !this.#useful(values.bot[bot], byKey, key) ? { idle: true as const } : {}),
+        ...(scope === "bot" && bot === undefined && f.type === "boolean" && this.#someBot(values, byKey, key) ? { someBot: true as const } : {}),
         ...(f.type === "number" && f.min !== undefined ? { min: f.min } : {}),
         ...(f.type === "number" && f.max !== undefined ? { max: f.max } : {}),
         ...(f.type !== "secret" && asks(key) ? { asks: true as const } : {}),
@@ -357,13 +408,13 @@ export class PluginSettings {
   async layerView(pluginId: string, key?: string, bot?: string): Promise<unknown> {
     if (key !== undefined) this.field(pluginId, key);
     if (bot !== undefined && !BotId.safeParse(bot).success) throw new ContractError("invalid", "which bot?");
-    const views = await this.views(pluginId, bot);
+    const views = await this.views(pluginId, bot), byKey = Object.fromEntries(this.fields(pluginId));
     const seen = (v: PluginSettingView): unknown => {
       if (v.type === "secret") return { set: v.set === true };
       if ((v.scope === "bot" && bot === undefined) || v.value === undefined) return undefined;
       let size = Infinity;
       try { size = JSON.stringify(v.value).length; } catch { /* not JSON: nothing */ }
-      return size <= LAYER_SETTING_MAX ? v.value : undefined;
+      return size <= (byKey[v.key]?.about === "portrait" ? PORTRAIT_SETTING_MAX + 16 : LAYER_SETTING_MAX) ? v.value : undefined;
     };
     if (key !== undefined) return seen(views.find((v) => v.key === key)!);
     const out: Record<string, unknown> = {};
@@ -378,14 +429,15 @@ export class PluginSettings {
    *  plugin API's own rule (`setByPlugin`: a setting written into what the plugin runs or reaches is refused; a `bot`
    *  field names its bot, any bot, as the host half's does), and besides never a `secret` field (only the app's key
    *  dialog sets one) and nothing over LAYER_SETTING_MAX characters of JSON. The value is checked against the field's
-   *  kind; `null` goes back to the default. Its change is the plugin's own `plugin_settings_changed`. */
-  layerSet(pluginId: string, key: string, value: unknown, bot?: string): void {
+   *  kind; `null` goes back to the default. Its change is the plugin's own `plugin_settings_changed`. `byHand`: the app says that it is
+   *  the person's own press in that page, which a setting only they switch on takes. */
+  layerSet(pluginId: string, key: string, value: unknown, bot?: string, byHand = false): void {
     const field = this.field(pluginId, key);
     if (field.type === "secret") throw new ContractError("refused", `${key} is a key: it is entered only in MOSS's own key dialog`);
     let size = Infinity;
     try { size = JSON.stringify(value ?? null).length; } catch { /* not JSON */ }
-    if (size > LAYER_SETTING_MAX) throw new ContractError("invalid", `${key}: the value is too large`);
-    this.setByPlugin(pluginId, key, value, field.scope === "bot" ? bot : undefined);
+    if (size > (this.field(pluginId, key).about === "portrait" ? PORTRAIT_SETTING_MAX + 16 : LAYER_SETTING_MAX)) throw new ContractError("invalid", `${key}: the value is too large`);
+    this.setByPlugin(pluginId, key, value, perBot(field) ? bot : undefined, byHand);
   }
 
   watch(fn: (change: SettingChange) => void): Unsubscribe {
@@ -397,7 +449,7 @@ const botOpt = (v: unknown): string | undefined => (typeof v === "object" && v !
 
 export function settingsApi(settings: PluginSettings): ApiHandlers {
   return {
-    "settings.get": (ctx, args) => settings.get(ctx.pluginId, stringArg(args, 0, "a setting key", 128), botOpt(args[1])),
+    "settings.get": (ctx, args) => args[0] === null ? settings.layerView(ctx.pluginId, undefined, botOpt(args[1])) : settings.get(ctx.pluginId, stringArg(args, 0, "a setting key", 128), botOpt(args[1])),
     "settings.set": (ctx, args) => void settings.setByPlugin(ctx.pluginId, stringArg(args, 0, "a setting key", 128), args[1], botOpt(args[2])),
     "settings.watch": (ctx, args): Unsubscribe => {
       const key = args[0] === null ? null : stringArg(args, 0, "a setting key", 128);
@@ -425,7 +477,7 @@ export function pluginSettingsMethods(settings: PluginSettings): Record<string, 
     }),
     [M.pluginSettingsSet.name]: handler(M.pluginSettingsSet, async (p, ctx) => {
       requireUser(ctx, "change a plugin's settings");
-      return settings.setByUser(p.id, p.key, p.value, p.bot, { noSecret: p.noSecret === true });
+      return settings.setByUser(p.id, p.key, p.value, p.bot, { noSecret: p.noSecret === true, byHand: p.byHand === true && ctx.caller.kind === "user" && ctx.caller.client === "app" });
     }),
   };
 }

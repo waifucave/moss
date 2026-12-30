@@ -79,6 +79,8 @@ export interface BotRecords {
   move(bots: readonly PluginBotForMove[]): Promise<BotMoveJournal>;
   journal(): BotMoveJournal | undefined;
   watch(fn: (change: { bot: BotRecordView } | { removed: string }) => void): Unsubscribe;
+  /** A plugin's setting changed, or a plugin went on or off: a bot whose picture (`BotRecordView.portrait`) is another now is told. */
+  portraitsMayHaveChanged?(): void;
 }
 
 /** A bot's id from its name (above); `taken` says which ids are in use. */

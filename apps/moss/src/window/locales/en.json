@@ -327,6 +327,7 @@
     "moss.bots.1FileIs": "1 file is",
     "moss.bots.stillBeingCopiedThere": "still being copied there.",
     "moss.bots.none": "None.",
+    "moss.bots.noneChosen": "None",
     "moss.bots.theEngineDidnTBringTheBot": "MOSS couldn’t restore this bot. Check the bot list and try again.",
     "moss.bots.bringBack": "Bring back",
     "moss.bots.loadingThe": "Loading the",

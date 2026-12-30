@@ -2,6 +2,9 @@ import { showLanguage, windowText } from "./window-text";
 // MOSS's window (spec §6.10, the owner's picture of 2026-11-16): the bots on the left, the selected bot's one
 // conversation in the middle, its screen and routines on the right when asked for. Built in and fixed: no plugin part is
 // mounted in the chat document. Editors are separate frames on their own origins.
+import { followView } from "../shared/view-pictures";
+import { followBattery, live } from "./faces/live";
+import { PortraitMaker } from "./faces/PortraitMaker";
 import { MenuPreview } from "./MenuPreview";
 import { MenuPanel } from "./MenuPanel";
 import { startConnection, startStill, type StartState } from "@waifucave/moss-plugin-sdk/start";
@@ -183,11 +186,7 @@ export function App() {
   const edges = useEdges();
   const [, setTick] = useState(0);
   useEffect(() => {
-    let updated = false;
-    const show = (v: MossView) => { showLanguage(v.language); setView(v); };
-    const off = bridge().onView(v => { updated = true; show(v); });
-    void bridge().view().then(v => { if (!updated) show(v); });
-    return () => { updated = true; off(); };
+    return followView(bridge(), (v) => { showLanguage(v.language); setView(v); });
   }, []);
   // A bot's conversation the engine asked this window to show ("Open in MOSS" from MOSS Code): the one waiting at load, then each.
   useEffect(() => {
@@ -312,6 +311,8 @@ export function App() {
   const panelShown = screenAlone;
   const botId = bot?.id;
   const catalogue = useCatalogue(view.settingsRev ?? 0, view.connection.kind);
+  useEffect(() => live.changed(view.settingsRev ?? 0), [view.settingsRev]);
+  useEffect(() => followBattery(), []);
   const openEditor = useEditorOpen(tabs.open, botId, setSide);
   const editorWidth = useEditorWidth();
   /** The strip's own cards, asked for by a key: which, and how often. */
@@ -381,7 +382,7 @@ export function App() {
         {front !== undefined ? <FilePage key={front.key} open={front} {...(MAC && bot !== undefined ? { corner } : {})} strip={strip} /> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? front !== undefined ? null : <PluginsPage strip={strip} rev={view.settingsRev ?? 0} />
           : bot !== undefined ? <>
-            <FilePreview.Provider value={openFile}><FilesOf.Provider value={bot.id}><Conversation {...(small ? { smallStop } : {})} onScreen={() => setSide((s) => ({ ...s, open: true, at: "screen" }))} onCustomize={() => { fromMenu.current = false; setLook(bot.id); }} away={front !== undefined} {...(front?.bot === bot.id ? { about: shownFile(front) } : {})} {...(brought?.bot === bot.id ? { brought } : {})} onBrought={() => setBrought(undefined)} corner={MAC && front === undefined ? corner : undefined}
+            <FilePreview.Provider value={openFile}><FilesOf.Provider value={bot.id}><Conversation settingsRev={view.settingsRev ?? 0} {...(small ? { smallStop } : {})} onScreen={() => setSide((s) => ({ ...s, open: true, at: "screen" }))} onCustomize={() => { fromMenu.current = false; setLook(bot.id); }} away={front !== undefined} {...(front?.bot === bot.id ? { about: shownFile(front) } : {})} {...(brought?.bot === bot.id ? { brought } : {})} onBrought={() => setBrought(undefined)} corner={MAC && front === undefined ? corner : undefined}
             pairing={pairing}
             {...(seek?.bot === bot.id ? { seek } : {})} onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
             () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} {...(shownView.setup?.localNotHere !== undefined ? { localNotHere: shownView.setup.localNotHere } : {})} cards={inConversation} {...(secret !== undefined && (!dialogOpen || dialogAside) ? { secret } : {})} strip={strip} onVoiceSettings={() => setSettings({ section: "voice" })} panelOpen={side.open} onPanel={() => setSide((s) => ({ open: !s.open }))} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} /></FilesOf.Provider></FilePreview.Provider>
@@ -428,6 +429,7 @@ export function App() {
         environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }}
         onAt={(at) => { setSide((s) => ({ open: true, ...(at !== undefined ? { at, wide: s.wide } : {}) })); setEnvironment((e) => at === "environment" ? { ...e, open: true, front: true } : { open: false, front: false, asked: e.asked }); }} /> : null}
       </OpenEditor.Provider></Catalogue.Provider>
+      {view.connection.kind === "connected" ? <PortraitMaker bots={view.bots} {...(bot !== undefined ? { open: bot.id } : {})} rev={view.settingsRev ?? 0} /> : null}
       {/* Settings and a bot's panel are dialogs over the window, as in MOSS Code. A card waiting in the window comes first: they step
           aside (kept as they are) and are back once no card waits. */}
       {settings !== undefined ? (

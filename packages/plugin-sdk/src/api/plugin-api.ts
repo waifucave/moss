@@ -342,6 +342,8 @@ export interface PointEntry<T = Record<string, unknown>> {
   /** Its `id`, or its index in the contributing list. */
   readonly entryId: string;
   readonly key?: string;
+  /** What its plugin's files are now: another one once any of them changed. */
+  readonly version?: string;
   readonly value: T;
 }
 
@@ -680,7 +682,9 @@ export const KEYS_PER_PLUGIN_MAX = 16;
 export type SettingChoiceAnswer = readonly ({ value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true } | { more: true } | { reset: true })[];
 
 export interface SettingsApi {
-  get<T = unknown>(key: string, opts?: { bot?: string }): Promise<T | undefined>;
+  /** `null` for the key gives every setting that has a value, by key (`get<Record<string, unknown>>(null)`), a bot's own with `{ bot }`; a
+   *  secret only as `{ set }`. One call for a part that needs several. */
+  get<T = unknown>(key: string | null, opts?: { bot?: string }): Promise<T | undefined>;
   watch(key: string | null, listener: (key: string) => void): Unsubscribe;
   set(key: string, value: unknown, opts?: { bot?: string }): Promise<void>;
 }

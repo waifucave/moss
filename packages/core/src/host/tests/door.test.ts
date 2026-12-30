@@ -613,8 +613,8 @@ test("a window may give a tab back (browser.hold held:false) only while it has a
 });
 
 test("R12: host.surfaces is the ready host's alone, kept as this environment's MOSS windows, and cleared when it goes", async () => {
-  const kept: unknown[][] = [];
-  const t = setup({ surfacesAt: (w) => { kept.push([...w]); } });
+  const kept: unknown[][] = [], lines: string[] = [];
+  const t = setup({ surfacesAt: (w) => { kept.push([...w]); }, log: (l) => { lines.push(l); } });
   const island = { id: "moss#island", x: 600, y: 0, width: 400, height: 340 };
   const w = conn("code");
   await expect(t.call(w.c, "host.surfaces", { windows: [island] })).rejects.toThrow(/background host's alone/);
@@ -624,6 +624,10 @@ test("R12: host.surfaces is the ready host's alone, kept as this environment's M
   await t.call(h.c, "host.ready", ready);
   await t.call(h.c, "host.surfaces", { windows: [island] });
   expect(kept).toEqual([[island]]);
+  // One that stands in no picture of the screen is none of what an agent avoids; the log has it.
+  await t.call(h.c, "host.surfaces", { windows: [island], outOfPictures: ["moss/character#on-screen"] });
+  expect(kept.at(-1)).toEqual([island]);
+  expect(lines.at(-1)).toContain("1 on the screen (moss#island); and out of every picture of the screen: moss/character#on-screen");
   t.door.closed(h.c);
   expect(kept.at(-1)).toEqual([]);
 });
@@ -675,6 +679,24 @@ describe("the host's island hears whether a window is in front (the strip line's
     clock.advance(1_001);
     expect(router.front()).toBe(false);
     expect(heard).toEqual([true, false, true, false]);
+  });
+
+  test("the host hears whether MOSS or MOSS Code runs: on ready, and once when that changes", async () => {
+    let apps = true;
+    const t = setup({ windowFront: () => false, appsRun: () => apps });
+    const heard = () => t.asked.filter((a) => a.method === "host.front").map((a) => (a.params as { apps?: boolean }).apps);
+    t.door.appsChanged();
+    expect(heard()).toEqual([]);
+    const h = conn("host");
+    await t.supervisor.boot();
+    await t.call(h.c, "host.ready", ready);
+    await Promise.resolve();
+    expect(heard()).toEqual([true]);
+    t.door.appsChanged();
+    expect(heard()).toEqual([true]);
+    apps = false;
+    t.door.appsChanged();
+    expect(heard()).toEqual([true, false]);
   });
 
   test("the ready host hears it on ready (true or false) and on each change; no host, nothing is sent", async () => {

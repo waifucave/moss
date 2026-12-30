@@ -327,6 +327,7 @@
     "moss.bots.1FileIs": "ファイル1件を",
     "moss.bots.stillBeingCopiedThere": "コピー中です。",
     "moss.bots.none": "なし。",
+    "moss.bots.noneChosen": "なし",
     "moss.bots.theEngineDidnTBringTheBot": "ボットを復元できませんでした。ボット一覧を確認して再試行してください。",
     "moss.bots.bringBack": "復元",
     "moss.bots.loadingThe": "読み込み中：",

@@ -95,19 +95,25 @@ the usual rules pick one and Settings shows the choice.
 ## Where a figure shows
 
 MOSS has no avatar of its own, and a bot's manifest names none (`bot.avatar` is retired: ignored with a warning). The
-bundled avatar plugin (`moss/character`) shows one figure at a time, in a panel of MOSS Code's window beside a session
-and, when the person turns it on, on the screen. A figure is an entry in its point `moss.character.packs`, which any
+bundled avatar plugin (`moss/character`) shows one figure in a panel of MOSS Code's window beside a session, and one at a
+time on the screen: a bot's own character, which the person gives it on the bot's look page in MOSS, or else the plugin's
+figure, when he turned that on. A figure is an entry in its point `moss.character.packs`, which any
 plugin may fill:
 
 ```json
 "contributes": {
-  "moss.character.packs": [{ "id": "luna", "name": "Luna", "file": "assets/luna.model3.json", "format": "live2d" }]
+  "moss.character.packs": [{ "id": "luna", "name": "Luna", "file": "assets/luna.model3.json", "format": "live2d", "states": { "done": { "expression": "warm-smile", "motions": ["nod"] } } }]
 }
 ```
 
+On the screen a figure stands on the lower edge, where a drawing that ends at the waist or the legs ends as it should. One
+that is whole, down to the feet, says `"stands": "anywhere"` and may be put anywhere. In a circle (a bot's list, the top of its chat) its face and a little
+more is shown, found by the model's eyes; a pack may say where the face is instead: `"face": { "x": 0.5, "y": 0.3, "width": 0.14 }`,
+its middle from the drawing's left and top, and its width, as shares of the drawing.
+
 The model's files beside `file` come along, by the kinds the point declares. MOSS draws `vrm` and `live2d`; a renderer
 plugin adds a format (an entry in `moss.character.formats`, and a `ui` entry in the avatar plugin's spot
-`moss.character.renderer` keyed by it; see `examples/example-pngtuber`). The person picks the figure in the avatar
+`moss.character.renderer` keyed by it; see `examples/example-pngtuber`). The person picks MOSS Code's figure in the avatar
 plugin's own Settings section.
 
 ## What is retired
