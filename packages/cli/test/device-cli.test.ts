@@ -1,7 +1,7 @@
 // `moss device` (device-cli.ts) over a fake daemon connection: the words are typed where the code is shown, or nothing is confirmed.
 import { describe, expect, test } from "bun:test";
 import { PAIRING_NEW_KEY, PAIRING_OTHER_REMOVED, PAIRING_REMOVED_THERE } from "@waifucave/moss-protocol";
-import { runDevice, typedWords, type DeviceConn } from "./device-cli";
+import { runDevice, typedWords, type DeviceConn } from "../src/device-cli";
 
 const WORDS = ["amber", "river", "stone", "cloud"];
 
