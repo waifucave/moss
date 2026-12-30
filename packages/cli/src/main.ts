@@ -59,7 +59,7 @@ import {
   type PluginDoor,
 } from "./plugin-cli";
 import { PRINT_USAGE, checkPrintModelOffline, createPrintSession, parsePrintArgs, type PrintModel } from "./print-model";
-import { readStatus, runAuth, runModel } from "./settings-cli";
+import { readStatus, runAuthCommand, runModel } from "./settings-cli";
 import { runSettings } from "./settings-list-cli";
 import {
   runMcpAddRoute, runMcpAddJsonRoute, runMcpRemoveRoute, runMcpRenameRoute, runMcpGetRoute,
@@ -313,6 +313,16 @@ function v1CliCall(clientName: string) {
     socketPath, endpointAnswers, mossCall: (e, h, m, p, t) => mossCall(e, h, m, p, t, heardHello),
     token: () => new KeychainSecretStore().get(TOKEN_NAMES.harness).then((t) => t ?? undefined, () => undefined),
   });
+}
+
+/** The same, held open for a command that asks many times. The running engine only, as `v1CliCall`. */
+async function v1CliHeld(clientName: string) {
+  const path = socketPath();
+  if (!(await endpointAnswers(path))) throw new Error(NOT_RUNNING);
+  const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
+  if (!token) throw new Error(TOKEN_UNREADABLE);
+  const { openCliConnection } = await import("./v1-connection");
+  return openCliConnection(path, token, clientName);
 }
 
 async function reachEngine(): Promise<"already-up" | "launched" | "no-app"> {
@@ -4612,7 +4622,7 @@ if (import.meta.main) {
     const call = v1CliCall(`cli-${cmdKey}`);
     try {
       console.log(cmdKey === "model" ? await runModel(argv.slice(1), call) :
-        await runAuth(argv, call, () => process.stdin.isTTY ? readSecret(t("cli.login.askKey")) : Bun.stdin.text()));
+        await runAuthCommand(argv, call, () => v1CliHeld("cli-credentials"), () => process.stdin.isTTY ? readSecret(t("cli.login.askKey")) : Bun.stdin.text()));
     } catch (error) {
       console.error(error instanceof Error ? error.message : t("cli.failure.other"));
       process.exitCode = 1;

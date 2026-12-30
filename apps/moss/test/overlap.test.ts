@@ -45,7 +45,7 @@ describe("what lies over a sealed button", () => {
     expect(coverAt({ x: 50, y: 50 }, [win({ alpha: 0 }), win({ id: 9, alpha: 0.4 })], { ours })?.id).toBe(9);
   });
 
-  test("our own island and pill (transparent, click-through) cover only the regions they draw", () => {
+  test("our own pill (transparent, click-through) cover only the regions they draw", () => {
     const own = new Map([[7, { origin: { x: 0, y: 0 }, regions: [{ x: 0, y: 0, width: 40, height: 20 }] }]]);
     expect(coverAt({ x: 80, y: 80 }, [win({})], { ours, own })).toBeUndefined();
     expect(coverAt({ x: 30, y: 25 }, [win({})], { ours, own })?.id).toBe(7);

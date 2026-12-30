@@ -147,6 +147,12 @@ for (const story of stories) {
       errors.push(`sealed parts: the story records ${JSON.stringify(expected)}, the page drew ${JSON.stringify(found)}`);
     }
     const file = `${story.id.replaceAll("/", "__")}.png`;
+    const fade = story.id.includes("/fade-");
+    if (fade) {
+      const measured = await page.locator(".clv-question-text, .clp-preview-prompt, .cl-usage__table td:first-child > span").evaluateAll((nodes) =>
+        nodes.map((node) => ({ cut: node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight, mask: getComputedStyle(node).maskImage })));
+      if (!measured.some((row) => row.cut && row.mask.includes("gradient"))) errors.push("No overflowing text with an active fade");
+    }
     await page.locator("[data-frame]").first().screenshot({ path: join(out, "png", file), animations: "disabled", omitBackground: false });
     report.stories.push({ ...story, file, ms: Date.now() - started, errors, sealed: found });
     console.log(`${errors.length ? "!" : "✓"} ${story.id} (${Date.now() - started} ms${sealed.visible ? `, ${sealed.visible} sealed parts visible` : ""})${errors.length ? " " + errors.join(" | ") : ""}`);

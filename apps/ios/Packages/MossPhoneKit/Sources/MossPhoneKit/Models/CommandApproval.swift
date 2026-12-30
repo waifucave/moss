@@ -61,7 +61,7 @@ public struct CommandApproval: Hashable, Sendable {
         }
     }
 
-    /// The command's first line with control characters turned into spaces, trimmed, shortened to 120 characters with "…";
+    /// The command's first line with control characters turned into spaces, trimmed;
     /// `nil` when nothing is left.
     public var commandLine: String? {
         let first = command.split(separator: "\n", omittingEmptySubsequences: false).first.map(String.init) ?? ""
@@ -79,7 +79,6 @@ public struct CommandApproval: Hashable, Sendable {
         }
         let flat = String(scalars).trimmingCharacters(in: .whitespacesAndNewlines)
         if flat.isEmpty { return nil }
-        let units = Array(flat.utf16)
-        return units.count > 120 ? String(decoding: units.prefix(119), as: UTF16.self) + "…" : flat
+        return flat
     }
 }

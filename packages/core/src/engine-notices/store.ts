@@ -65,7 +65,7 @@ function clean(s: unknown, max: number): string {
   if (typeof s !== "string") return "";
   const words = s.replace(UNSHOWN, " ").replace(/\s+/g, " ").trim();
   const chars = [...words];
-  return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : words;
+  return chars.length > max ? chars.slice(0, max).join("").trimEnd() : words;
 }
 
 /** A folder as a notice shows it. The confirmation card uses the full path from the unchecked list. */
@@ -157,14 +157,6 @@ export class EngineNoticeStore {
     }
   }
 
-  readonly #watchers = new Set<() => void>();
-
-  /** Hears every change (an add, a seen, a dismiss): the island's line wakes on it. Returns the way to stop. */
-  watch(listener: () => void): () => void {
-    this.#watchers.add(listener);
-    return () => { this.#watchers.delete(listener); };
-  }
-
   /** What changed since the last flush: notices now as they are, and ones removed as they were. */
   #pendingChanged = new Map<string, EngineNotice>();
   #pendingGone = new Map<string, EngineNotice>();
@@ -177,7 +169,6 @@ export class EngineNoticeStore {
   /** Queues a change: the file and the apps hear it now, or, under a burst, once a short interval has passed. */
   #changed(changed: readonly EngineNotice[], gone: readonly EngineNotice[]): void {
     if (changed.length === 0 && gone.length === 0) return;
-    for (const w of this.#watchers) { try { w(); } catch { /* a listener never fails a source */ } }
     for (const n of changed) { this.#pendingChanged.set(n.id, n); this.#pendingGone.delete(n.id); }
     for (const n of gone) { this.#pendingChanged.delete(n.id); this.#pendingGone.set(n.id, this.#pendingGone.get(n.id) ?? n); }
     this.#dirty = true;

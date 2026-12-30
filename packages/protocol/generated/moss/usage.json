@@ -330,7 +330,7 @@
       }
     },
     "usage.summary": {
-      "doc": "Totals over a period, grouped, for the island's Usage tab and the usage views.",
+      "doc": "Totals over a period, grouped, for the usage views.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -421,6 +421,29 @@
                 "costUsd": {
                   "type": "number",
                   "minimum": 0
+                },
+                "speed": {
+                  "type": "object",
+                  "properties": {
+                    "tokensPerSecond": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "firstWordMs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "answers": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "answers"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [

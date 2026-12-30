@@ -1,7 +1,7 @@
 // What a log gained between two readings, when the log a step reads (`ctx.appLog()`) is TWO files joined: the app's own output,
 // then the home's app.log. A step that took the joined text's LENGTH as its mark and later sliced from it read the wrong lines
 // once the first file had grown in between: the cut then fell inside the second file, before the mark (try 17, row 70: the
-// 214-byte ipc line the app printed during the hold moved the cut back over the island's "island bounds 400x240" line from
+// 214-byte ipc line the app printed during the hold moved the cut back over the pill's "pill bounds 400x240" line from
 // before the pointer came, and the row counted it as a resize under the pointer). Both files only ever grow at their ends, so
 // what is new is what the later reading holds more of, line by line.
 

@@ -22,11 +22,14 @@ internal fun ProjectStartScreen(model: NewSessionModel, sessions: SessionsListMo
     var refresh by remember { mutableIntStateOf(0) }
     var waiting by remember { mutableStateOf(true) }
     val id = created
+    val kept = LocalKeptForms.current
+    fun forget() { kept?.set("new-project/name", null) }
     BackHandler(enabled = model.starting) {}
     if (id == null) {
-        NewProjectScreen(model, onStarted = { created = it }, onCancel = { if (!model.starting) close(null) })
+        NewProjectScreen(model, onStarted = { created = it }, onCancel = { if (!model.starting) { forget(); close(null) } })
         return
     }
+    LaunchedEffect(id) { forget() }
     LaunchedEffect(id, refresh) {
         waiting = true
         sessions.load()

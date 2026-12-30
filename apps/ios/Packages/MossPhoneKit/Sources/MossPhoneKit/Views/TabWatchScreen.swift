@@ -16,12 +16,17 @@ public struct TabWatchScreen: View {
     var barred = false
     /// What the person pointed at is in their message: back to it.
     var added: (() -> Void)?
+    /// Its page has a bar of its own.
+    var bar = true
+    /// Asks its environment for it again; the watch alone starts anew without it.
+    var again: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
     public init(model: TabWatchModel) { self.model = model }
     init(model: TabWatchModel, within: Bool, filled: Bool = false, barred: Bool = false) { self.model = model; self.within = within; self.filled = filled; self.barred = barred }
     init(model: TabWatchModel, added: @escaping () -> Void) { self.model = model; self.added = added }
+    init(model: TabWatchModel, bar: Bool, again: @escaping () -> Void) { self.model = model; self.bar = bar; self.again = again }
 
     /// The sheet's own height, and what stands over and under the picture: a tall page is no taller than what is left, and with large letters or
     /// the keyboard up the sheet scrolls to the rest, as the bot's page does.
@@ -37,7 +42,7 @@ public struct TabWatchScreen: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
             }
         }
-        .modifier(SheetBar(shown: !within) { dismiss() })
+        .modifier(SheetBar(shown: !within && bar) { dismiss() })
         .task { model.start() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { model.resume() } else if phase == .background { model.rest() } }
         .onDisappear { model.stop() }
@@ -54,7 +59,7 @@ public struct TabWatchScreen: View {
 
     private var head: some View {
         VStack(spacing: 12) {
-            if !filled {
+            if !filled, bar {
                 HStack {
                     if URL(string: model.tab.url)?.isFileURL == true {
                         MossGlyph(AttachmentSymbol.forName(model.tab.name)).accessibilityHidden(true)
@@ -202,7 +207,7 @@ public struct TabWatchScreen: View {
         case .ended(let words), .failed(let words):
             VStack(spacing: 8) {
                 if model.seen { Text(phoneText(words)).font(.footnote).foregroundStyle(Theme.subtle) }
-                Button("Watch again") { model.retry() }
+                Button("Watch again") { if let again { again() } else { model.retry() } }
                     .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary)
                     .frame(minHeight: 44)
             }

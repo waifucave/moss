@@ -119,7 +119,8 @@ private fun NoPicture(why: String, close: () -> Unit) {
 @Composable
 fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit, closeRequest: Int = 0, /** The bot's colour, which Send wears; a coding session has none. */ accent: String? = null, onControls: (String) -> Unit = {},
     /** The text with its cursor, held by the screen where something may stand in the box's place. */
-    box: BoxText = rememberBoxText(model, { model.draft }, { model.draft = it }), /** Counts the times the keyboard is to come back. */ again: Int = 0, voicePanel: Boolean = false) {
+    box: BoxText = rememberBoxText(model, { model.draft }, { model.draft = it }), /** Counts the times the keyboard is to come back. */ again: Int = 0, voicePanel: Boolean = false,
+    /** The microphone is on, from the tap that starts it to the last words: the box stays that long. */ onSpeaking: (Boolean) -> Unit = {}) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -148,6 +149,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     val attached = model.attached || model.coming.isNotEmpty()
     val primary = ComposerRules.primary(model.isRunning, model.draft, takes = model.box != null, attached = attached, bot = !twoRow)
     val dictation = rememberDictation(model, covered = pickerOpen || voicePanel)
+    LaunchedEffect(dictation.isOn) { onSpeaking(dictation.isOn) }
+    DisposableEffect(Unit) { onDispose { onSpeaking(false) } }
     // Spoken words in the box: the microphone stays beside Send until it is empty again.
     var spoken by remember(model) { mutableStateOf(false) }
     if (dictation.isOn) spoken = true else if (model.draft.isEmpty()) spoken = false
@@ -244,7 +247,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
         if (model.commandRows.isNotEmpty()) CommandList(model.commandRows) { model.draft = "/${it.name} " }
         ComposerFrame(tall, field, { if (hasRows || twoRow) plus() else Spacer(Modifier.width(44.dp)) }, trailing, above = if (attached && !twoRow) ({ AttachedSquares(model) }) else null, ground = if (twoRow) c.softButton else c.messageBox) {
             val group = ModelGroup.groupOf(offers.model, ModelGroup.groups(offers.models))
-            ModelEffortChip(group?.base?.shortName ?: group?.title ?: phoneText("Model and effort"), offers.effort,
+            if (LocalDemoExamples.current != null) Spacer(Modifier.weight(1f))
+            else ModelEffortChip(group?.base?.shortName ?: group?.title ?: phoneText("Model and effort"), offers.effort,
                 onClick = { dictation.end(); onControls(if (offers.efforts.size > 1) Controls.SLIDER else Controls.MODEL) }, modifier = Modifier.weight(1f))
             model.box?.used?.takeIf { model.opensSessions && it.isFinite() }?.let { fill ->
                 TextButton(onClick = { dictation.end(); model.page = CodePage.Context }, modifier = Modifier.testTag("context-meter")) {
@@ -416,8 +420,7 @@ private fun FileChip(file: com.waifucave.moss.phone.model.StagedFile, modifier: 
             Icon(MossIcon.File.vector, null, tint = c.secondary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Column(Modifier.widthIn(max = 200.dp).semantics(mergeDescendants = true) {}) {
-                Text(file.name, style = MossType.line, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                FadingText(file.name, style = MossType.line.copy(fontWeight = FontWeight.SemiBold), color = c.text, maxLines = 1)
                 Text(com.waifucave.moss.phone.model.byteCount(file.size), style = MossType.caption, color = c.secondary)
             }
         }
@@ -478,7 +481,7 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
 
     if (!open) return
     val sessionRows: @Composable ColumnScope.() -> Unit = {
-        if (model.opensSessions && model.currentSession?.sideOf == null) {
+        if (LocalDemoExamples.current == null && model.opensSessions && model.currentSession?.sideOf == null) {
             DropdownMenuItem({ Text(phoneText("Session tools")) }, { onClose(); model.page = CodePage.Tools }, leadingIcon = { Icon(MossIcon.Panel.vector, null) })
             DropdownMenuItem({ Text(phoneText("Commands")) }, { onClose(); model.page = CodePage.Help }, leadingIcon = { Icon(MossIcon.Terminal.vector, null) })
         }

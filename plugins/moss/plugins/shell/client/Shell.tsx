@@ -146,6 +146,8 @@ export interface ShellProps {
   /** A session window (`app.root`'s `session`): the one session this window is given to. Its route stays on it (Settings may open
    *  over it); its bar holds that session's tab alone; going anywhere else is the main window's. None: the main window. */
   session?: string;
+  /** With `session`: that window shows one panel of it (`<plugin id>#<key>`) and nothing else, for another of the person's devices to watch. */
+  onlyPanel?: string;
   /** The sessions in windows of their own now (one place at a time): the main window has no tab for them, and going to one brings
    *  its window forward. */
   elsewhere?: readonly string[];
@@ -259,6 +261,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const [keptRoute, setRoute] = useKept<ShellRoute | null>("shell.route", () => props.start?.route ?? (props.session !== undefined ? { route: "agent", params: { session: props.session } } : props.kept?.route ?? null));
   // A session window shows its one session, or Settings over it; nothing else.
   const pinned = props.session;
+  const alone = pinned !== undefined && props.onlyPanel !== undefined;
   const pinnedRoute: ShellRoute | undefined = pinned !== undefined ? { route: "agent", params: { session: pinned } } : undefined;
   const route = pinnedRoute !== undefined ? (keptRouteOf(keptRoute)?.route === "settings" ? keptRouteOf(keptRoute) : pinnedRoute) : keptRouteOf(keptRoute);
   const elsewhere = useMemo(() => new Set(pinned === undefined ? (props.elsewhere ?? []) : []), [pinned, (props.elsewhere ?? []).join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -268,7 +271,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const startTab = props.start?.route?.route === "settings" ? props.start.under : props.start?.route;
   // Each session tab's side column (beside the conversation; `session` in its list) and its panel's tabs (`panel-tabs.ts`).
   const [panels, setPanels] = useKept<Record<string, string[]>>("shell.panels", () => (startTab && props.start?.panels?.includes("session") ? { [tabKey(startTab)]: ["session"] } : props.kept?.panels ?? {}));
-  const [tabStates, setTabStates] = useKept<Record<string, PanelTabs>>("shell.panelTabs", () => (startTab && props.start?.chat ? { [tabKey(startTab)]: T.openChat(T.fromKinds(props.start.panels ?? []), props.start.chat) } : startTab && props.start?.options ? { [tabKey(startTab)]: { ...T.fromKinds(props.start.panels ?? []), front: null, shown: true } } : startTab && props.start?.panels ? { [tabKey(startTab)]: T.setFull(T.fromKinds(props.start.panels), props.start.full === true) } : props.kept?.panelTabs ?? {}));
+  const [tabStates, setTabStates] = useKept<Record<string, PanelTabs>>("shell.panelTabs", () => (pinnedRoute !== undefined && props.onlyPanel !== undefined ? { [tabKey(pinnedRoute)]: T.fromKinds([props.onlyPanel]) } : startTab && props.start?.chat ? { [tabKey(startTab)]: T.openChat(T.fromKinds(props.start.panels ?? []), props.start.chat) } : startTab && props.start?.options ? { [tabKey(startTab)]: { ...T.fromKinds(props.start.panels ?? []), front: null, shown: true } } : startTab && props.start?.panels ? { [tabKey(startTab)]: T.setFull(T.fromKinds(props.start.panels), props.start.full === true) } : props.kept?.panelTabs ?? {}));
   // The open session tabs in the top bar's strip, in the order they were opened: a session the window shows has one (added below), and closing
   // a tab only drops it from here. Kept with the route, so a reload of this document shows the same strip.
   const [keptTabs, setTabs] = useKept<string[]>("shell.tabs", () => props.start?.tabs ?? props.kept?.tabs ?? []);
@@ -1553,7 +1556,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     <OverStateContext.Provider value={overState}>
     <KnownSessions.Provider value={sessions}>
     <ShardProvider value={design} paused={dialog !== undefined || searching !== undefined}>
-    <Window
+    {alone ? (
+      <div className="cl-window" data-panel-only="">
+        <aside className="cl-window__panel">{kind && <PanelHost kind={kind} views={views} front={model.front} row={null} options={null} />}</aside>
+      </div>
+    ) : <Window
       translucent={props.translucent}
       opaque={props.opaque}
       textFactor={props.textFactor}
@@ -1617,7 +1624,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       status={status}
     >
       {main}
-    </Window>
+    </Window>}
     {guard.dialog}
     {endsPrivate !== undefined && (
       <CloseConfirm title="" words={{ text: S.privateNotClosed, close: S.closeAgain }} onKeep={() => setEndsPrivate(undefined)} onClose={() => endPrivate(endsPrivate.id, endsPrivate.then)} />

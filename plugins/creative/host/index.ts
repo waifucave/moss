@@ -105,6 +105,7 @@ export function servePanel(channel: Channel, files: () => FileCalls, library: ()
     }
     if (m?.op === "wrote") {
       lastSaved.savedAs(placeOf(m.to), m.was, IN_A_PANEL);
+      await kept.saved(channel, m.kept);
       return void (await reply({ ok: true }));
     }
     if (m?.op !== "write") return;
@@ -114,6 +115,7 @@ export function servePanel(channel: Channel, files: () => FileCalls, library: ()
     const changed = m.replace === true ? undefined : await changedSince(files(), to, m.was);
     if (changed !== undefined) return void (await reply({ ok: false, changed } satisfies WriteAnswer));
     await writeDocument(files(), to, bytes, undefined, m.replace ? undefined : m.was);
+    await kept.saved(channel, m.kept);
     await reply({ ok: true, bytes: bytes.length, was: hashOf(bytes) } satisfies WriteAnswer);
   });
 }
@@ -222,8 +224,7 @@ let photo: Photo | undefined;
 const photoOf = (a: HostPluginApi): Photo =>
   (photo ??= new Photo({
     files: filesOf(a),
-    downloads: a.downloads,
-    confirm: (text) => a.confirm(text),
+    program: (folder, name) => a.downloads.program(folder, name),
     // The files any panel holds (and files waiting for one): the program never works on those.
     held: () => (frames === undefined ? [] : heldBy(frames)),
     tmpRoot: join(tmpdir(), "creative-photo"),

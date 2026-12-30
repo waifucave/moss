@@ -102,6 +102,6 @@ export async function runStageTool(name: string, args: unknown, store: StageStor
   }
   const r = await store.change(change);
   // The model unpins by the handle, so it is told it; what the person sees of the call is `shown`.
-  const said = r.ok && r.shown?.kind === "pin" && r.shown.handle !== undefined ? `Pinned as ${r.shown.handle}: ${r.shown.value}` : r.said;
+  const said = r.ok && r.shown?.kind === "pin" && r.shown.handle !== undefined ? r.said.replace(/^Pinned:/, `Pinned as ${r.shown.handle}:`) : r.said;
   return r.ok ? { content: [{ type: "text", text: said }], ...(r.shown === undefined ? {} : { structuredContent: r.shown }) } : text(r.said, true);
 }

@@ -50,6 +50,14 @@ describe("the line", () => {
   const one = (id = "line-1", more: Partial<CardMeta> = {}): WaitingSession => ({ id: "s1", title: "Rate limiter", cards: [ask(id, "s1", more)], questions: 0 });
   const sealed = () => [...document.querySelectorAll("[data-moss-sealed]")].map((e) => e.getAttribute("data-moss-sealed"));
 
+  test("a long waiting name keeps its own direction and its full title beside the action", async () => {
+    const title = "مراجعة التغييرات ".repeat(20).trim();
+    await mount([{ id: "s4", title, cards: [], questions: 1 }]);
+    const name = document.querySelector(".cl-waiting__title")!;
+    expect([name.getAttribute("dir"), name.getAttribute("title"), name.textContent]).toEqual(["auto", title, title]);
+    expect(screen.getByRole("button", { name: `Asks a question: ${title}` })).toBeTruthy();
+  });
+
   test("opens the request under it with a no and the one-time yes, and a way to the session", async () => {
     const { went } = await mount([one()]);
     expect(sealed()).toEqual([]);

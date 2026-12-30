@@ -85,7 +85,7 @@ function Labels({ labels, plain }: { labels: readonly string[] | undefined; /** 
 }
 
 export const PART_WORDS: Readonly<Record<string, string>> = {
-  "island.tab": "Island tab", "island.line": "Island tab", "sidebar.app": "App page", main: "App page", "settings.section": "Settings section",
+  "sidebar.app": "App page", main: "App page", "settings.section": "Settings section",
   status: "Status line", "pill.target": "Pill target", "bot.editor.section": "Editor section", mcpServers: "Tools", skills: "Skills",
   agents: "Agent", hooks: "Hooks", commands: "Commands", locales: "Translation", "app.surface": "App page", "app.background": "Background", panel: "Panel",
 };
@@ -367,11 +367,15 @@ export function Detail(props: DetailProps) {
               </button>
             )
           }
-          {(on || p.state === "stopped") && (
-            <button type="button" className="cl-plugin-index__button" onClick={props.onRestart}>
-              {S.restart}
-            </button>
-          )}
+          {
+            // Off, it keeps its place and does nothing: the page is drawn again a moment after Turn off, and what stands beside it would move from
+            // under a press on its way (one on Remove then reached neither button, or the one that deletes the plugin's data too).
+            (on || p.state === "stopped" || (p.state === "off" && !p.notYet)) && (
+              <button type="button" className="cl-plugin-index__button" disabled={p.state === "off"} onClick={props.onRestart}>
+                {S.restart}
+              </button>
+            )
+          }
           {p.updates && props.onPin && !p.notYet && (
             <button type="button" className="cl-plugin-index__button" onClick={() => props.onPin!(!p.pinned)}>
               {p.pinned ? S.letThrough : S.holdBack}

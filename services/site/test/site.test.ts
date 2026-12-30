@@ -14,6 +14,7 @@ import { serveSite } from "../src/serve";
 import { connectorList, partList, setUpList } from "../../../packages/core/src/registry/connector-list";
 import { MOSS_TEAM_ID } from "../../../packages/core/src/bundled-identities";
 import { allInstallerNames, downloads, releaseUrl } from "../src/downloads";
+import { androidApkName } from "../../../scripts/release/artifacts";
 import { pngSize } from "../src/pictures";
 import { pendingMarks, PENDING_KINDS, renderDoc } from "../src/markdown";
 import { templateFiles } from "../../../packages/plugin-sdk/src/templates/index";
@@ -35,6 +36,7 @@ import { ThemeSchema } from "../../../packages/plugin-sdk/src/formats/theme";
 const root = mkdtempSync(join(tmpdir(), "moss-site-test-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const base = readConfig();
+const RELEASED_PHONES = { state: "released", apple: { moss: "https://testflight.apple.com/join/sample1", code: "" }, play: { moss: "", code: "" } } as const;
 const built = new Map<string, BuildResult>();
 async function build(key: string, change: Parameters<typeof withSwitches>[1]): Promise<BuildResult> {
   const have = built.get(key);
@@ -109,13 +111,53 @@ describe("the built site", () => {
     expect(bots).toContain("data-tryname");
   }, 60_000);
 
-  test("Privacy and Terms: in every page's foot, each a placeholder until the first release", async () => {
+  test("Privacy and Terms are in every page's foot; the terms are a placeholder until the first release", async () => {
     const r = await build("unreleased", { state: "unreleased" });
     for (const path of ["/", "/docs/", "/docs/install/"]) {
       expect(read(r, path)).toContain('href="/privacy/"');
       expect(read(r, path)).toContain('href="/terms/"');
     }
-    for (const path of ["/privacy/", "/terms/"]) expect(read(r, path)).toContain("coming with the first release");
+    expect(read(r, "/terms/")).toContain("coming with the first release");
+  }, 60_000);
+
+  test("the privacy policy is a draft until a release, and then says who answers for it and from when", async () => {
+    const draft = await build("unreleased", { state: "unreleased" });
+    expect(read(draft, "/privacy/")).toContain("A draft.");
+    expect(read(draft, "/privacy/")).toContain("will stand here before the first release");
+    const contact = { name: "Example Maker", address: "1 Sample Street, Sampletown", email: "privacy@example.com", since: "2 January 2030" };
+    const out = await build("phones", { phones: RELEASED_PHONES, contact });
+    for (const path of ["/privacy/", "/delete-account/"]) {
+      expect(read(out, path)).toContain('href="mailto:privacy@example.com"');
+      expect(read(out, path)).not.toContain("will stand here");
+    }
+    expect(read(out, "/privacy/")).toContain("In force from 2 January 2030.");
+    expect(read(out, "/privacy/")).not.toContain("A draft.");
+    // The site itself is refused as released while nobody answers for the policy.
+    expect(configProblem(withSwitches(base, { state: "released", contact: { name: "", address: "", email: "", since: "" } }))).toContain("contact.name");
+    expect(configProblem(withSwitches(base, { phones: RELEASED_PHONES, contact: { name: "", address: "", email: "", since: "" } }))).toContain("contact.name");
+    expect(configProblem(withSwitches(base, { phones: RELEASED_PHONES, contact }))).toBeUndefined();
+  }, 60_000);
+
+  test("the phone apps: not out yet, or a button for each place they are got", async () => {
+    const soon = read(await build("unreleased", { state: "unreleased" }), "/");
+    expect(soon).toContain('id="phones"');
+    expect(soon).not.toContain("-android.apk");
+    expect(soon).toContain("aren't released yet");
+    const contact = { name: "Example Maker", address: "", email: "privacy@example.com", since: "2 January 2030" };
+    const r = await build("phones", { phones: RELEASED_PHONES, contact });
+    const page = read(r, "/");
+    expect(checkSite(r.out).problems).toEqual([]);
+    for (const app of ["moss", "code"] as const) expect(page).toContain(`href="${releaseUrl(base.repository, base.release.version, androidApkName(app, base.release.version))}"`);
+    expect(page).toContain(`href="${releaseUrl(base.repository, base.release.version, "SHA256SUMS-android.txt")}"`);
+    expect(page).toContain('href="https://testflight.apple.com/join/sample1"');
+    // MOSS Code has no address yet, and says so.
+    expect(page).toContain("Not out yet");
+    expect(page).toContain("Join on TestFlight");
+    expect(page).not.toContain("Google Play");
+    // The names are the ones the signing script writes.
+    const sign = readFileSync(join(REPO_ROOT, "apps", "android", "scripts", "sign-release.sh"), "utf8");
+    expect(sign).toContain("SHA256SUMS-android.txt");
+    expect(sign).toContain("-android.apk");
   }, 60_000);
 
   test("today's facts are said plainly: searches go to Exa, updates can't be turned off, a small model is downloaded once, 13 and older", async () => {
@@ -400,7 +442,7 @@ describe("the macOS floor", () => {
 
 describe("pairing links: the files a phone's Camera needs", () => {
   const REAL = "AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89";
-  const filled = { ...base, phones: { appleTeamId: MOSS_TEAM_ID, androidSha256: [REAL] } };
+  const filled = { ...base, phones: { ...base.phones, appleTeamId: MOSS_TEAM_ID, androidSha256: [REAL] } };
 
   test("the Apple file is JSON that gives each iPhone app its own path and no other", async () => {
     const r = await build("unreleased", { state: "unreleased" });
@@ -511,7 +553,7 @@ describe("pairing links: the files a phone's Camera needs", () => {
   }, 60_000);
 
   test("a value that isn't real never ships: a placeholder is left out of the files, and the check fails if one is in a file", async () => {
-    const stand = { ...base, phones: { appleTeamId: "REPLACE_WITH_APPLE_TEAM_ID", androidSha256: ["REPLACE_WITH_ANDROID_SIGNING_SHA256"] } };
+    const stand = { ...base, phones: { ...base.phones, appleTeamId: "REPLACE_WITH_APPLE_TEAM_ID", androidSha256: ["REPLACE_WITH_ANDROID_SIGNING_SHA256"] } };
     expect(configProblem(stand)).toBeUndefined();
     expect(placeholdersIn(stand).length).toBe(2);
     // Both files name no app; a released build passes, and the Camera opens the /pair/ page on each phone.
@@ -544,7 +586,10 @@ describe("pairing links: the files a phone's Camera needs", () => {
 
 describe("site.json", () => {
   test("the committed switches are valid, and a wrong one is named", () => {
-    expect(configProblem(JSON.parse(readFileSync(join(SITE_DIR, "site.json"), "utf8")))).toBeUndefined();
+    expect(configProblem(base)).toBeUndefined();
+    // The version is the repository's own; site.json holds none.
+    expect(base.release.version).toBe(readFileSync(join(REPO_ROOT, "VERSION"), "utf8").trim());
+    expect(readFileSync(join(SITE_DIR, "site.json"), "utf8")).not.toContain('"version"');
     expect(configProblem({ ...base, release: { ...base.release, state: "soon" } })).toContain("release.state");
     expect(configProblem({ ...base, repository: "https://example.com/x" })).toContain("repository");
   });

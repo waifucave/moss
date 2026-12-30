@@ -8,7 +8,6 @@ import * as browserView from "@waifucave/moss-plugin-browser-view/client";
 import * as canvas from "@waifucave/moss-plugin-canvas/client";
 import * as composer from "@waifucave/moss-plugin-composer/client";
 import * as conversation from "@waifucave/moss-plugin-conversation/client";
-import * as island from "@waifucave/moss-plugin-island/client";
 import * as live2d from "@waifucave/moss-plugin-live2d/client";
 import * as panel from "@waifucave/moss-plugin-panel/client";
 import * as panelDiff from "@waifucave/moss-plugin-panel-diff/client";
@@ -22,7 +21,6 @@ import * as shell from "@waifucave/moss-plugin-shell/client";
 import * as sidebar from "@waifucave/moss-plugin-sidebar/client";
 import * as usage from "@waifucave/moss-plugin-usage/client";
 import * as voice from "@waifucave/moss-plugin-voice/client";
-import * as devices from "@waifucave/moss-plugin-devices/client";
 import * as delegation from "@waifucave/moss-plugin-delegation/client";
 import * as vrm from "@waifucave/moss-plugin-vrm/client";
 import type { MossChildId } from "./ids";
@@ -44,12 +42,10 @@ export const modules: Record<MossChildId, Record<string, unknown>> = {
   "moss/screen-view": screenView,
   "moss/archive": archive,
   "moss/plugin-index": pluginIndex,
-  "moss/island": island,
   "moss/pill": pill,
   "moss/usage": usage,
   // MOSS Voice's parts: its player (a background part), Settings › Voice, a bot's editor section and the stage's chip.
   "moss/voice": voice,
-  "moss/devices": devices,
   "moss/delegation": delegation,
   "moss/vrm": vrm,
   "moss/live2d": live2d,

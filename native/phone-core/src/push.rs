@@ -10,6 +10,14 @@ pub struct PushKey {
     pub key: Vec<u8>,
 }
 
+/// What waits for the person in this phone's app: how many things, for the app's icon, and what they are about (a bot's
+/// id, else a session's). `waits` is none where there are too many to name, and from an engine that doesn't say.
+#[derive(uniffi::Record, Debug, Clone, PartialEq, Eq)]
+pub struct PushWaiting {
+    pub badge: u32,
+    pub waits: Option<Vec<String>>,
+}
+
 fn unavailable() -> CoreError {
     CoreError::refused("Notifications need a set-up step")
 }
@@ -22,9 +30,13 @@ async fn exchange(c: &impl Caller, params: Value) -> Result<Value, CoreError> {
     Ok(v)
 }
 
-pub(crate) async fn presence(c: &impl Caller, front: bool, off: bool) -> Result<(), CoreError> {
-    exchange(c, json!({"v":1, "front":front, "off":off})).await?;
-    Ok(())
+/// None from an engine that doesn't say what waits.
+pub(crate) async fn presence(c: &impl Caller, front: bool, off: bool) -> Result<Option<PushWaiting>, CoreError> {
+    let v = exchange(c, json!({"v":1, "front":front, "off":off})).await?;
+    Ok(v["badge"].as_u64().map(|n| PushWaiting {
+        badge: n.min(99_999) as u32,
+        waits: v["waits"].as_array().map(|w| w.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()),
+    }))
 }
 
 pub(crate) async fn register(
@@ -75,6 +87,24 @@ mod tests {
             assert!(crate::keys::verify_ed25519(&raw("publicKey"), signed.as_bytes(), &raw("signature")));
             Ok(json!({"v":1,"status":"registered","kid":bytes::b64url(&bytes::random::<16>()),"key":bytes::b64url(&bytes::random::<32>())}))
         }
+    }
+
+    struct Says(Value);
+    impl Caller for Says {
+        async fn call_json(&self, _method: &'static str, params: Value) -> Result<Value, CoreError> {
+            assert_eq!(params, json!({"v":1,"front":true,"off":false}));
+            Ok(self.0.clone())
+        }
+    }
+
+    #[tokio::test]
+    async fn the_answer_to_presence_says_what_waits() {
+        let ask = |v: Value| async move { presence(&Says(v), true, false).await.unwrap() };
+        let waits = |badge, w: &[&str]| Some(PushWaiting { badge, waits: Some(w.iter().map(|x| x.to_string()).collect()) });
+        assert_eq!(ask(json!({"v":1,"status":"ready","badge":2,"waits":["luna","s_1"]})).await, waits(2, &["luna", "s_1"]));
+        assert_eq!(ask(json!({"v":1,"status":"ready","badge":0,"waits":[]})).await, waits(0, &[]));
+        assert_eq!(ask(json!({"v":1,"status":"ready","badge":90})).await, Some(PushWaiting { badge: 90, waits: None }));
+        assert_eq!(ask(json!({"v":1,"status":"ready"})).await, None);
     }
 
     #[tokio::test]

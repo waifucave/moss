@@ -4,7 +4,6 @@
 import { useEffect, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { TestLayer, runtimeWith } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { ISLAND_STORIES } from "../../../island/src/gallery";
 import { PILL_STORIES } from "../../../pill/src/gallery";
 import { VRM_STORIES } from "../../../vrm/src/gallery";
 import { USAGE_STORIES } from "../../../usage/src/gallery";
@@ -17,7 +16,6 @@ import { ConversationView } from "../../../conversation/client/ConversationView"
 import talkCss from "../../../conversation/client/styles.css" with { type: "text" };
 import talkJa from "../../../conversation/locales/ja.json" with { type: "json" };
 import { at, bot, BOT, DEVICE, FORMAT, NOW, user } from "../../../conversation/gallery/fixtures";
-import { ISLAND_TAB_STORIES } from "./island-tabs";
 import { Specimen } from "./specimen";
 import { BASE_LAYER, scopedCss, themeStyle, type ThemeLayer } from "./themes";
 import type { Appearance } from "../../src/theme";
@@ -64,7 +62,7 @@ const SessionChat: Chat = {
   ),
 };
 
-export const STORIES: GalleryStory[] = [...THEME_STORIES, ...ISLAND_STORIES, ...ISLAND_TAB_STORIES, ...USAGE_STORIES, ...DELEGATION_STORIES, ...PILL_STORIES, ...NOTIFICATION_STORIES, ...VRM_STORIES, ...LIVE2D_STORIES, ...SCREEN_STORIES, ...workStories(SessionChat)];
+export const STORIES: GalleryStory[] = [...THEME_STORIES, ...USAGE_STORIES, ...DELEGATION_STORIES, ...PILL_STORIES, ...NOTIFICATION_STORIES, ...VRM_STORIES, ...LIVE2D_STORIES, ...SCREEN_STORIES, ...workStories(SessionChat)];
 
 declare global {
   interface Window {

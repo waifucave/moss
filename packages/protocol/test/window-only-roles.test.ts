@@ -8,7 +8,7 @@ describe("windowOnly methods and the roles beside app", () => {
   const SETTINGS = ["coding.get", "coding.list", "coding.set", "reads.deny", "reads.list", "reads.remove", "secret.remove", "secret.save", "secret.saved"];
   const ROUTINES = ["routine.create", "routine.edit", "routine.get", "routine.remove"];
   const PAGES = ["mcpApp.open", "mcpApp.request"];
-  const CODE = ["agent.listOutside", "agent.adoptOutside", "session.closePrivate"];
+  const CODE = ["agent.listOutside", "agent.adoptOutside", "session.closePrivate", "others.look", "others.take"];
   test("only the named window actions also list the paired phone", () => {
     const wider = [...MOSS_METHODS.values()].filter((m) => m.windowOnly === true && m.roles.some((r) => r !== "app"));
     expect(wider.map((m) => m.name).sort()).toEqual(["notices.dismiss", "notices.list", "notices.seen", "secret.pending", "secret.submit", "unlock.about", "unlock.enter", ...SETTINGS, ...ROUTINES, ...PAGES, ...CODE].sort());

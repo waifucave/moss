@@ -208,7 +208,7 @@ export function shareProgramKeys(
 }
 
 /** A program's name as the person knows it. */
-const PROGRAM_NAMES: Record<Program, string> = { moss: "MOSS", code: "MOSS Code", host: "MOSS's island" };
+const PROGRAM_NAMES: Record<Program, string> = { moss: "MOSS", code: "MOSS Code", host: "MOSS's background part" };
 
 /** The card on THIS computer for a paired computer's new program key that came with no hand-over (lane XC, xc-6):
  *  one card per device and program; a newer key withdraws the open card and raises one for itself. The card is about

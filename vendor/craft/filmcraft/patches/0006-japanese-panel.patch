@@ -1,0 +1,132 @@
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+--- a/crates/ui-egui/src/quiet.rs
++++ b/crates/ui-egui/src/quiet.rs
+@@ -496,2 +496,3 @@
+ fn mark(app: &mut FilmcraftApp, ui: &Ui, r: Rect, id: &str, icon: Icon, name: &str, on: bool, t: &Tokens) -> egui::Response {
++    let name = parts::caption(name);
+     let resp = parts::cell(ui, r, egui::Id::unique(("quiet", id)), on, &parts::palette().look());
+@@ -544,3 +545,3 @@
+         Item::Transition => {
+-            let resp = mark(app, ui, r, "transition", Icon::Overwrite, "Transition", false, t);
++            let resp = mark(app, ui, r, "transition", Icon::Overwrite, parts::caption("Transition"), false, t);
+             Popup::menu(&resp).show(|ui| transitions(app, ui));
+@@ -553,3 +554,3 @@
+         Item::Voice => {
+-            let resp = mark(app, ui, r, "voice", Icon::Mic, "Record voice", false, t);
++            let resp = mark(app, ui, r, "voice", Icon::Mic, parts::caption("Record voice"), false, t);
+             Popup::menu(&resp).show(|ui| voice(app, ui));
+@@ -557,3 +558,3 @@
+         Item::Keyframe => {
+-            let resp = mark(app, ui, r, "keyframe", Icon::Keyframe, "Keyframe", false, t);
++            let resp = mark(app, ui, r, "keyframe", Icon::Keyframe, parts::caption("Keyframe"), false, t);
+             Popup::menu(&resp).show(|ui| keyframes(app, ui));
+@@ -590,3 +591,3 @@
+ fn row(app: &mut FilmcraftApp, ui: &mut Ui, label: &str, id: &str) {
+-    if ui.button(label).clicked() {
++    if ui.button(parts::caption(label)).clicked() {
+         invoke(app, ui, id, json!({}));
+@@ -599,3 +600,3 @@
+     row(app, ui, "Audio transition here", "sequence.applyAudioTransition");
+-    if ui.button("All transitions and effects").clicked() {
++    if ui.button(parts::caption("All transitions and effects")).clicked() {
+         open_panel(app, PanelKind::Effects);
+@@ -608,3 +609,3 @@
+     row(app, ui, "Recording settings…", "voiceover.settingsDialog");
+-    if ui.button("Text to speech").clicked() {
++    if ui.button(parts::caption("Text to speech")).clicked() {
+         open_panel(app, PanelKind::TextToSpeech);
+@@ -618,3 +619,3 @@
+     if clips.is_empty() {
+-        ui.add_enabled(false, egui::Button::new("Select a clip first"));
++        ui.add_enabled(false, egui::Button::new(parts::caption("Select a clip first")));
+     }
+@@ -631,3 +632,3 @@
+         let Some(value) = it.effect(effect).and_then(|e| e.param(param)).map(|p| p.value_at(mt)) else { continue };
+-        if ui.button(label).clicked() {
++        if ui.button(parts::caption(label)).clicked() {
+             let value = match value {
+@@ -641,3 +642,3 @@
+     ui.separator();
+-    if ui.button("All keyframes").clicked() {
++    if ui.button(parts::caption("All keyframes")).clicked() {
+         open_panel(app, PanelKind::EffectControls);
+@@ -658,6 +659,6 @@
+             Item::Transition => {
+-                ui.menu_button("Transition", |ui| transitions(app, ui));
++                ui.menu_button(parts::caption("Transition"), |ui| transitions(app, ui));
+             }
+             Item::Sound => {
+-                if ui.button("Add sound…").clicked() {
++                if ui.button(parts::caption("Add sound…")).clicked() {
+                     parts::want("import");
+@@ -667,6 +668,6 @@
+             Item::Voice => {
+-                ui.menu_button("Record voice", |ui| voice(app, ui));
++                ui.menu_button(parts::caption("Record voice"), |ui| voice(app, ui));
+             }
+             Item::Keyframe => {
+-                ui.menu_button("Keyframe", |ui| keyframes(app, ui));
++                ui.menu_button(parts::caption("Keyframe"), |ui| keyframes(app, ui));
+             }
+@@ -678,5 +679,5 @@
+     }
+-    ui.menu_button("Tools", |ui| tools(app, ui, &Tool::ALL));
+-    ui.menu_button("Panels", |ui| panel_rows(app, ui));
+-    if ui.button("Playback and view").clicked() {
++    ui.menu_button(parts::caption("Tools"), |ui| tools(app, ui, &Tool::ALL));
++    ui.menu_button(parts::caption("Panels"), |ui| panel_rows(app, ui));
++    if ui.button(parts::caption("Playback and view")).clicked() {
+         CONTROLS.set(!CONTROLS.get());
+@@ -704,3 +705,3 @@
+     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
+-    ui.painter().text(r.left_center(), Align2::LEFT_CENTER, "Media", Tokens::semibold(13.0), t.text);
++    ui.painter().text(r.left_center(), Align2::LEFT_CENTER, parts::caption("Media"), Tokens::semibold(13.0), t.text);
+     let add = Rect::from_center_size(pos2(r.max.x - 13.0, r.center().y), vec2(26.0, 26.0));
+@@ -719,3 +720,3 @@
+     let w = ui.available_width();
+-    let (resp, end) = parts::field(ui, w, "", label, &Tokens::ui(13.0), &p);
++    let (resp, end) = parts::field(ui, w, "", parts::caption(label), &Tokens::ui(13.0), &p);
+     icons::paint(ui.painter(), end, Icon::ChevronRight, t.text_dim);
+@@ -735,3 +736,3 @@
+     let id = egui::Id::unique(("quiet-number", clip, effect, param));
+-    let (to, resp) = parts::slider(ui, id, word, v, range, &format!("{v:.0}"), &Tokens::ui(13.0), &parts::palette());
++    let (to, resp) = parts::slider(ui, id, parts::caption(word), v, range, &format!("{v:.0}"), &Tokens::ui(13.0), &parts::palette());
+     app.auto.add_response(&format!("quiet.{effect}.{param}"), &resp, word);
+@@ -752,3 +753,3 @@
+     let clips = panels::effect_controls::selected_clips(app);
+-    let heading = |ui: &mut Ui, text: &str| parts::heading(ui, text, Tokens::semibold(13.0), t.text);
++    let heading = |ui: &mut Ui, text: &str| parts::heading(ui, parts::caption(text), Tokens::semibold(13.0), t.text);
+     if let Some((clip, it, _)) = clips.iter().find(|c| c.2 == TrackKind::Video) {
+@@ -784,5 +785,5 @@
+     let w = ui.available_width();
+-    let (resp, end) = parts::field(ui, w, "", "All panels", &Tokens::ui(13.0), &p);
++    let (resp, end) = parts::field(ui, w, "", parts::caption("All panels"), &Tokens::ui(13.0), &p);
+     icons::paint(ui.painter(), end, Icon::ChevronDown, t.text_dim);
+-    app.auto.add_response("quiet.panels", &resp, "All panels");
++    app.auto.add_response("quiet.panels", &resp, parts::caption("All panels"));
+     Popup::menu(&resp).show(|ui| egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| panel_rows(app, ui)));
+@@ -795,4 +796,4 @@
+     let shown: f64 = ui.data(|d| d.get_temp(id)).unwrap_or(now);
+-    let (to, resp) = parts::slider(ui, id.with("track"), "Speed", shown, (10.0, 400.0), &format!("{shown:.0}"), &Tokens::ui(13.0), &parts::palette());
+-    app.auto.add_response("quiet.speed", &resp, "Speed");
++    let (to, resp) = parts::slider(ui, id.with("track"), parts::caption("Speed"), shown, (10.0, 400.0), &format!("{shown:.0}"), &Tokens::ui(13.0), &parts::palette());
++    app.auto.add_response("quiet.speed", &resp, parts::caption("Speed"));
+     if let Some(to) = to {
+@@ -827,3 +828,3 @@
+     icons::paint(ui.painter(), Rect::from_center_size(pos2(end + 12.0, head.center().y), vec2(12.0, 12.0)), Icon::ChevronDown, t.text_dim);
+-    app.auto.add_response("quiet.panel.name", &resp, "Panels");
++    app.auto.add_response("quiet.panel.name", &resp, parts::caption("Panels"));
+     Popup::menu(&resp).show(|ui| egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| panel_rows(app, ui)));
+@@ -855,3 +856,3 @@
+     let close = Rect::from_center_size(pos2(rect.max.x - 19.0, rect.min.y + 18.0), vec2(26.0, 26.0));
+-    ui.painter().text(pos2(rect.min.x + parts::CARD_PAD, close.center().y), Align2::LEFT_CENTER, "Playback and view", Tokens::semibold(13.0), t.text);
++    ui.painter().text(pos2(rect.min.x + parts::CARD_PAD, close.center().y), Align2::LEFT_CENTER, parts::caption("Playback and view"), Tokens::semibold(13.0), t.text);
+     let body = Rect::from_min_max(pos2(rect.min.x, rect.min.y + 34.0), rect.max - vec2(0.0, 6.0));
+@@ -908,5 +909,5 @@
+     }
+-    let resp = mark(app, ui, at(2), "bubble.transition", Icon::Overwrite, "Transition", false, t);
++    let resp = mark(app, ui, at(2), "bubble.transition", Icon::Overwrite, parts::caption("Transition"), false, t);
+     Popup::menu(&resp).show(|ui| transitions(app, ui));
+-    let resp = mark(app, ui, at(3), "bubble.keyframe", Icon::Keyframe, "Keyframe", false, t);
++    let resp = mark(app, ui, at(3), "bubble.keyframe", Icon::Keyframe, parts::caption("Keyframe"), false, t);
+     Popup::menu(&resp).show(|ui| keyframes(app, ui));

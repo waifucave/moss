@@ -9,14 +9,15 @@ import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { listedWords, sentence } from "../../../../plugins/moss/plugins/settings/client/listed-words";
 import japanese from "../../../../plugins/moss/plugins/settings/locales/ja.json" with { type: "json" };
 import { FIRST_RUN_SAY } from "../../src/fence/win-first-run";
-import { ACTION_PLACES, PLACES, placeKey, placeOf, type Place } from "../../../../plugins/moss/plugins/settings/client/places";
+import { SETTING_PAGES } from "@waifucave/moss-plugin-sdk";
+import { ACTION_PLACES, NAMED_PAGES, PLACES, placeKey, placeOf, type Place } from "../../../../plugins/moss/plugins/settings/client/places";
 import { SETTINGS_ACTIONS, settingsTools } from "../../src/settings-list/bot-tools";
 import { buildOwnSettings, readSettingsState, type SettingsSources } from "../../src/settings-list/entries";
 
 const ROOT = join(import.meta.dir, "../../../..");
 const PLUGINS = join(ROOT, "plugins/moss/plugins");
 const manifests = readdirSync(PLUGINS, { withFileTypes: true }).filter((d) => d.isDirectory()).flatMap((d) => {
-  try { return [{ id: `moss/${d.name}`, manifest: JSON.parse(readFileSync(join(PLUGINS, d.name, "moss.json"), "utf8")) as { settings?: Record<string, { type: string; title?: unknown; scope?: string; hidden?: boolean; options?: unknown[] }> } }]; } catch { return []; }
+  try { return [{ id: `moss/${d.name}`, manifest: JSON.parse(readFileSync(join(PLUGINS, d.name, "moss.json"), "utf8")) as { settings?: Record<string, { type: string; title?: unknown; scope?: string; hidden?: boolean; page?: string; options?: unknown[] }> } }]; } catch { return []; }
 }).filter((p) => p.manifest.settings !== undefined);
 
 /** A source that gives every part of the list: a PC with its sandbox, a session, a bot, and every bundled plugin's fields. */
@@ -63,7 +64,7 @@ const listed = async (): Promise<string[]> => (await entries()).map((e) => e.id)
 
 /** MOSS's own tools over that whole list: what they set, and what they say. */
 const other = (e: { id: string; kind: string; value?: unknown; choices?: { value: string | number | boolean }[]; min?: number }): string | number | boolean =>
-  e.choices !== undefined ? e.choices.find((c) => c.value !== e.value)?.value ?? e.choices[0]!.value : e.kind === "toggle" ? e.value !== true : e.kind === "number" ? (e.min ?? 0) + 1 : e.id === "browser.proxyAddress" ? "http://proxy.test:1" : "another";
+  e.choices !== undefined ? e.choices.find((c) => c.value !== e.value)?.value ?? e.choices[0]!.value : e.kind === "toggle" ? e.value !== true : e.kind === "number" ? (e.min ?? 0) + 1 : e.id === "browser.proxyAddress" ? "http://proxy.test:1" : e.id === "links.relayAddress" ? "https://relay.test" : "another";
 
 describe("everything the settings list holds can be changed from a chat", () => {
   test("SettingsSet reaches every setting of the list; for one it can't set it says where the person does it, or which tool does", async () => {
@@ -83,7 +84,7 @@ describe("everything the settings list holds can be changed from a chat", () => 
     expect(set.filter((id) => own.find((o) => o.entry.id === id)!.set === undefined)).toEqual([]);
     expect(own.map((o) => o.entry.id).filter((id) => !set.includes(id) && said[id] === undefined)).toEqual([]);
     for (const [id, words] of Object.entries(said)) expect([id, words]).toEqual([id, expect.stringMatching(/by hand|main\.set|plugin\.field|only shows a state|The person changes this/)]);
-    for (const id of ["telemetry.tools", "telemetry.failures", "telemetry.startup"]) {
+    for (const id of ["telemetry.tools", "telemetry.failures", "telemetry.startup", "telemetry.speed"]) {
       expect(set).not.toContain(id);
       expect(said[id]).toContain("by hand");
     }
@@ -93,16 +94,27 @@ describe("everything the settings list holds can be changed from a chat", () => 
 
 describe("a place in Settings for everything MOSS can change", () => {
   test("every setting the list gives is on a page of each app, or left out for a reason", async () => {
-    const ids = await listed();
+    const all = await entries(), ids = all.map((e) => e.id);
     expect(ids).toContain("bot:pip.speed");
     expect(ids).toContain("bot:pip.effort");
-    expect(ids.filter((id) => placeOf(id, "moss") === undefined || placeOf(id, "code") === undefined)).toEqual([]);
+    expect(all.filter((e) => placeOf(e.id, "moss", e.section) === undefined || placeOf(e.id, "code", e.section) === undefined).map((e) => e.id)).toEqual([]);
+  });
+
+  test("a setting stands on the page its plugin's manifest names, the same on the phones and in both apps; no id is written down for it", async () => {
+    expect([...NAMED_PAGES]).toEqual([...SETTING_PAGES]);
+    const named = manifests.flatMap((m) => Object.entries(m.manifest.settings!).flatMap(([key, f]) => (f.page === undefined ? [] : [{ id: `plugin:${m.id}.${key}`, page: f.page }])));
+    expect(named.length).toBeGreaterThan(0);
+    const all = await entries();
+    for (const { id, page } of named) {
+      const e = all.find((x) => x.id === id)!;
+      expect([e.section, placeOf(id, "moss", e.section), placeOf(id, "code", e.section), Object.hasOwn(PLACES, id)]).toEqual([page, { page }, { page }, false]);
+    }
   });
 
   test("the phones are given each setting for the same apps as the desktop's pages", async () => {
     // A phone draws an entry for the apps the entry names (`apps`); the desktops draw by the map.
-    const shown = (id: string, app: "moss" | "code"): boolean => { const p = placeOf(id, app); return p !== undefined && "page" in p; };
-    const apart = (await entries()).filter((e) => e.apps.includes("moss") !== shown(e.id, "moss") || e.apps.includes("moss-code") !== shown(e.id, "code"));
+    const shown = (e: { id: string; section: string }, app: "moss" | "code"): boolean => { const p = placeOf(e.id, app, e.section); return p !== undefined && "page" in p; };
+    const apart = (await entries()).filter((e) => e.apps.includes("moss") !== shown(e, "moss") || e.apps.includes("moss-code") !== shown(e, "code"));
     expect(apart.map((e) => e.id)).toEqual([]);
   });
 
@@ -117,7 +129,7 @@ describe("a place in Settings for everything MOSS can change", () => {
     const known = new Set([...Object.keys(PLACES), ...(await listed()).map(placeKey)]);
     // The switches share a template. Each concrete id must be in the list and both desktop maps.
     const choices = (await listed()).filter(id => id.startsWith("telemetry.") && id !== "telemetry.preview");
-    expect(choices.sort()).toEqual(["telemetry.failures", "telemetry.startup", "telemetry.tools"]);
+    expect(choices.sort()).toEqual(["telemetry.failures", "telemetry.speed", "telemetry.startup", "telemetry.tools"]);
     if (choices.every(id => Object.hasOwn(PLACES, id))) known.add("telemetry.*");
     // A bot's face traits share one template (`bot:*.*`): the list's own answer above names each.
     expect(spelled.filter((id) => id !== "bot:*.*" && !known.has(placeKey(id)))).toEqual([]);

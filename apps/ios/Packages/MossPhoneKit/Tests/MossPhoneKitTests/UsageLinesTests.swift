@@ -43,6 +43,15 @@ final class UsageLinesTests: XCTestCase {
         XCTAssertEqual(lines.last?.share, 11)
     }
 
+    func testHowFastAModelAnswers() throws {
+        XCTAssertEqual(UsageTotals.Speed(tokensPerSecond: 62.3, firstWordMs: 1430, answers: 120).words, "62 tokens a second · first word after 1.4 s · 120 answers")
+        XCTAssertEqual(UsageTotals.Speed(tokensPerSecond: 9.42, answers: 1000).words, "9.4 tokens a second · 1,000 answers")
+        XCTAssertEqual(UsageTotals.Speed(firstWordMs: 12_300, answers: 1).words, "first word after 12 s · 1 answer")
+        let read = try JSONDecoder().decode(UsageTotals.self, from: Data(#"{"groups":[{"key":"a/b","inputTokens":5,"outputTokens":2,"speed":{"tokensPerSecond":62.3,"firstWordMs":1430,"answers":120}},{"key":"a/d","inputTokens":1,"outputTokens":1}]}"#.utf8))
+        XCTAssertEqual(read.lines(by: .model).map(\.speed), ["62 tokens a second · first word after 1.4 s · 120 answers", nil])
+        XCTAssertEqual(read.lines(by: .source).map(\.speed), [nil, nil])
+    }
+
     func testAllTogetherSaysWhatIsNotPriced() {
         let some = UsageTotals(groups: [of("a", 10, 1, 1234.4), of("b", 5, 0, nil)]).sum
         XCTAssertEqual(some.total.costWords, "$1,234")

@@ -17,6 +17,7 @@
 // not start (a routine's, a plugin's, another session's, a relayed one) is denied when nobody answers it in 10 minutes,
 // so the model gets a typed deny and the turn goes on; one from the user's own turn waits for them. The origin is read
 // when the question is asked, as the dispatch child's `dispatchCardTimeoutMs` reads its own.
+import { toolPreview } from "../tool-preview";
 import type { CanUseTool, PermissionResult } from "@waifucave/clover-agent-sdk";
 import { codingRoutineRun } from "../contracts/approval-broker";
 import { PLAN_KEEP, PLAN_QUESTION, PLAN_START, UNATTENDED_CARD_TIMEOUT_MS, type NewSessionEvent, type TurnOrigin } from "@waifucave/moss-protocol";
@@ -65,7 +66,7 @@ export const OPEN_CARDS_MAX = 4;
 export const tooManyOpenReply = (open: number): string => `Not asked: you already have ${open} questions open that the person has not answered or skipped yet. Wait for one of them, and do not ask the same thing twice.`;
 
 /** The bot's words as one JSON-quoted line: control characters and line breaks become spaces, then cut. */
-const quote = (text: string, max: number): string => JSON.stringify(clip(text.replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+/g, " "), max));
+const quote = (text: string, max: number): string => JSON.stringify(toolPreview(text.replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+/g, " "), max));
 
 /** The person's answer to (or skip of) a bot's open question, as the message the bot gets. Everything the BOT wrote (the question, the option labels) is
  *  JSON-quoted on one line and cut; the fixed words are ours; what the person chose is named by the stored label (quoted), and their own typed words and
@@ -81,14 +82,14 @@ export function answerText(card: Pick<HeldQuestion, "questions">, answers: Reado
   const givenOf = (q: { options: string[]; multiSelect: boolean }, given: string): string => {
     const parts = given.split(", ");
     const chosen = q.options.includes(given) ? [given] : q.multiSelect && parts.length > 1 && parts.every((p) => q.options.includes(p)) ? parts : undefined;
-    return chosen !== undefined ? `chose ${chosen.map((c) => quote(c, 80)).join(", ")}` : `their own words: ${clip(given, 2000)}`;
+    return chosen !== undefined ? `chose ${chosen.map((c) => quote(c, 80)).join(", ")}` : `their own words: ${toolPreview(given, 2000)}`;
   };
   const lines = asked.map((q) => {
     const opts = q.options.length === 0 ? "" : ` (options: ${q.options.map((o) => quote(o, 80)).join(" / ")})`;
     if (skipped) return `${quote(q.text, 300)}${opts}`;
     const given = answers[q.text];
     const note = notes?.[q.text];
-    return `${quote(q.text, 300)}${opts}: ${given === undefined ? "(no answer)" : givenOf(q, given)}${note === undefined || note === "" ? "" : ` (their note: ${clip(note, 1000)})`}`;
+    return `${quote(q.text, 300)}${opts}: ${given === undefined ? "(no answer)" : givenOf(q, given)}${note === undefined || note === "" ? "" : ` (their note: ${toolPreview(note, 1000)})`}`;
   });
   if (skipped) return lines.length === 1 ? `I skipped your question ${lines[0]}. Carry on without an answer.` : `I skipped your questions. Carry on without an answer:\n${lines.map((l) => `- ${l}`).join("\n")}`;
   return lines.length === 1 ? `My answer to your question ${lines[0]}` : `My answers to your questions:\n${lines.map((l) => `- ${l}`).join("\n")}`;

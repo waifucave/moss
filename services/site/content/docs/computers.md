@@ -61,7 +61,7 @@ WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos. Its source
 
 Your environments connect to each other directly whenever they can. Some can't, for example behind strict routers or on some mobile networks. Then MOSS links them through n0's public relays, unless you chose another [relay](/docs/relays/). Everything stays end-to-end encrypted. The relay sees which of your devices are online, their IP addresses and how much they send, never what they say.
 
-A link through those relays is slow. It carries only about 90 KB a second, so a 1 MiB file takes about 11 seconds; a direct link moved 75 MB a second or more in MOSS's own tests (measured on 2026-12-10). On a relayed link, live folders, large files and screenshots are slow. The **Devices** tab of the [island](/docs/where-cards-show/) says *Through a relay (slow)*, or the relay's name in its place, beside an environment linked that way.
+A link through those relays is slow. It carries only about 90 KB a second, so a 1 MiB file takes about 11 seconds; a direct link moved 75 MB a second or more in MOSS's own tests (measured on 2026-12-10). On a relayed link, live folders, large files and screenshots are slow. **Settings › Devices** says *Through a relay (slow)*, or the relay's name in its place, beside an environment linked that way.
 
 ## Whose rules apply
 
@@ -80,7 +80,7 @@ Your bots run on one environment at a time. When you transfer main while a bot i
 MOSS's engine can run on its own, on an environment where you don't use either app, such as a server. Each release has the engine for each system, `moss-core-<version>-<system>`. Download it to that environment, then run it once:
 
 ```sh
-./moss-core-1.111.1-linux-x64 server install
+./moss-core-<version>-linux-x64 server install
 ```
 
 It copies itself to `~/.moss/bin/daemon/moss-core`, with the plugins it ships, starts at login (on Linux, with lingering on, so it runs with no one logged in), and from then on updates itself. To take it away again:

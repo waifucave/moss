@@ -4,7 +4,6 @@
 
 /** A `ui` spot's label, or none for spots a person wouldn't name (a composer button is not a thing to list). */
 const UI_SPOT_LABELS: Readonly<Record<string, string>> = {
-  "island.tab": "Island tab",
   "settings.section": "Settings section",
   "sidebar.app": "App page",
   "pill.target": "Pill target",
@@ -26,7 +25,7 @@ const STOCK_PANELS: readonly string[] = ["session", "terminal", "diff", "browser
 
 /** The order the labels appear in, so a row reads the same everywhere. */
 export const CONTRIBUTION_LABEL_ORDER = [
-  "Bot", "Tools", "Skills", "Agent", "Agent backend", "Model", "Theme", "Panel", "Island tab", "App page", "Background", "Pill target", "Settings section",
+  "Bot", "Tools", "Skills", "Agent", "Agent backend", "Model", "Theme", "Panel", "App page", "Background", "Pill target", "Settings section",
   "Editor section", "Status line", "File preview", "Message look", "Message action", "Tool result look", "Commands", "Hooks",
   "Trigger", "Notifier", "Relay", "Companion", "Computer", "Open files", "Show files", "Edit files", "Translation",
 ] as const;

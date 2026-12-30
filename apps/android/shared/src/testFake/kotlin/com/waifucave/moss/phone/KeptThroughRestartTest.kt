@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performSemanticsAction
@@ -22,6 +23,7 @@ import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.MossApp
 import com.waifucave.moss.phone.ui.MossCodeApp
+import com.waifucave.moss.phone.ui.OpenScreens
 import com.waifucave.moss.phone.vm.HostDraftStore
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -67,11 +69,76 @@ class KeptThroughRestartTest {
         compose.onNodeWithTag("session-top").assertExists()
     }
 
+    private fun waitFor(tag: String) = compose.waitUntil(15_000) { compose.waitForIdle(); compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+
+    /** Android starts the window again for some changes of the phone: the screen that is watched is there again, not the page under it. */
+    private fun theScreenThatIsWatchedIsThereAgain(code: Boolean) {
+        val restart = StateRestorationTester(compose)
+        // (Its cross, which the page has from the start.)
+        fun watched() = compose.onAllNodesWithContentDescription("Done").fetchSemanticsNodes().size
+        fun waitForPage() = compose.waitUntil(15_000) { compose.waitForIdle(); watched() == 1 }
+        val start = FakeLaunch.of(Screen.settings, Scenario.screenShare).still()
+        val client = start.client()
+        restart.setContent { if (code) MossCodeApp(client, start.launch) else MossApp(client, start.launch) }
+        // (This phone's own page has no name in its tag.)
+        waitFor("settings-tab-")
+        compose.onNodeWithTag("settings-tab-").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("settings-screen-watch")
+        compose.onNodeWithTag("settings-screen-watch").performSemanticsAction(SemanticsActions.OnClick)
+        waitForPage()
+        restart.emulateSavedInstanceStateRestore()
+        waitForPage()
+        // Left, it stays left.
+        compose.onNodeWithContentDescription("Done").performClick()
+        compose.waitUntil(15_000) { compose.waitForIdle(); watched() == 0 }
+        restart.emulateSavedInstanceStateRestore()
+        waitFor("settings-tab-")
+        assertEquals(0, watched())
+    }
+
+    @Test fun theScreenThatIsWatchedInMossIsThereAgain() = theScreenThatIsWatchedIsThereAgain(code = false)
+    @Test fun theScreenThatIsWatchedInMossCodeIsThereAgain() = theScreenThatIsWatchedIsThereAgain(code = true)
+
+    @Test fun aScreenTakenOverFromABotIsStillInThePersonsHands() {
+        val restart = StateRestorationTester(compose)
+        val start = FakeLaunch.of(Screen.conversation, Scenario.computer, openID = "ember").still()
+        val client = start.client()
+        restart.setContent { MossApp(client, start.launch) }
+        waitFor("computer-card")
+        compose.onNodeWithTag("computer-card").performClick()
+        waitFor("screen-take-over")
+        restart.emulateSavedInstanceStateRestore()
+        waitFor("screen-take-over")
+        compose.onNodeWithTag("screen-take-over").performClick()
+        waitFor("screen-done")
+        restart.emulateSavedInstanceStateRestore()
+        waitFor("screen-done")
+        compose.onNodeWithTag("screen-done").performClick()
+        waitFor("screen-take-over")
+    }
+
+    @Test fun aScreenThatWasHeldLongAgoIsTheirsToTakeAgain() {
+        var now = 1_000_000L
+        val saver = OpenScreens.saver { now }
+        val store = OpenScreens().apply { own = "h"; page = OpenScreens.Page("ember", "Studio", null); held = OpenScreens.Held("ember", null); display = 2 }
+        val kept = with(saver) { object : SaverScope { override fun canBeSaved(value: Any) = true }.save(store) }!!
+        now += OpenScreens.AGAIN_MS
+        assertEquals(OpenScreens.Held("ember", null), saver.restore(kept)!!.held)
+        now += 1
+        val back = saver.restore(kept)!!
+        assertNull(back.held)
+        assertEquals("h", back.own)
+        assertEquals(OpenScreens.Page("ember", "Studio", null), back.page)
+        assertEquals(2L, back.display)
+    }
+
     @Test fun aNewBotHalfFilledInIsThereAgain() {
         val restart = StateRestorationTester(compose)
         val start = FakeLaunch.of(Screen.home, Scenario.quiet).still()
         val client = start.client()
         restart.setContent { MossApp(client, start.launch) }
+        // (The panel has its button once the bots are read.)
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("New bot").fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithContentDescription("New bot").onFirst().performClick()
         compose.onNodeWithTag("new-bot-task").performTextInput("Plan our meals")
         restart.emulateSavedInstanceStateRestore()

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComposerTalkNow } from "./types";
 
 /** What the voice plugin's button says (its `TalkTold`). */
-export interface TalkTold extends Partial<Pick<ComposerTalkNow, "phase" | "words" | "muted" | "why" | "costUsd" | "onMicrophone" | "onHush" | "onSettings" | "onAway">> {
+export interface TalkTold extends Partial<Pick<ComposerTalkNow, "phase" | "words" | "muted" | "why" | "costUsd" | "unpriced" | "onMicrophone" | "onHush" | "onSettings" | "onAway">> {
   talk?: string;
   session?: string;
   refused?: string;
@@ -25,8 +25,8 @@ export function talkLine(o: { session: string; open?: OpenTalk; /** Why one ende
   if (open === undefined) {
     if (told?.refused !== undefined) return { since: 0, phase: "over", why: told.refused, ...away };
     if (o.ended !== undefined) return { since: 0, phase: "over", why: o.ended.why, ...(told?.talk === o.ended.id && told.costUsd !== undefined ? { costUsd: told.costUsd } : {}), onAway: o.ended.onAway };
-    if (told?.phase !== "over" || told.session !== o.session || (told.why === undefined && told.costUsd === undefined)) return undefined;
-    return { since: 0, phase: "over", ...(told.why !== undefined ? { why: told.why } : {}), ...(told.costUsd !== undefined ? { costUsd: told.costUsd } : {}), ...(told.onSettings !== undefined ? { onSettings: told.onSettings } : {}), ...away };
+    if (told?.phase !== "over" || told.session !== o.session || (told.why === undefined && told.costUsd === undefined && told.unpriced !== true)) return undefined;
+    return { since: 0, phase: "over", ...(told.why !== undefined ? { why: told.why } : {}), ...(told.costUsd !== undefined ? { costUsd: told.costUsd } : {}), ...(told.unpriced === true ? { unpriced: true } : {}), ...(told.onSettings !== undefined ? { onSettings: told.onSettings } : {}), ...away };
   }
   // What is told of another talk, or of this one's end, isn't this one now.
   const mine = told?.talk === open.id && told.phase !== "over" ? told : undefined;

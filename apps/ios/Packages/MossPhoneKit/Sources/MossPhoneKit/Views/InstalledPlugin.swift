@@ -27,6 +27,7 @@ struct InstalledPlugin: View {
     @State private var plugin: PluginInfo?
     @State private var services: [ServiceSignIn] = []
     @State private var environments: [String] = []
+    @State private var files: [PickedFile] = []
     @State private var busy = false
     @State private var notice: String?
     @State private var failed = false
@@ -64,6 +65,18 @@ struct InstalledPlugin: View {
                 if !permissions.isEmpty {
                     Section("Access") {
                         ForEach(permissions.indices, id: \.self) { i in Text(Sealed.visible(permissions[i])).textSelection(.enabled) }
+                    }
+                }
+                if !files.isEmpty {
+                    Section(phoneText("Files it may open")) {
+                        ForEach(files) { file in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: file.path).textSelection(.enabled)
+                                Text(file.writes ? phoneText("To read and change") : phoneText("To read")).font(.subheadline).foregroundStyle(Theme.subtle)
+                                Button(phoneText("Take back"), role: .destructive) { change(.takeBack(file, from: plugin.id)) }.frame(minHeight: 44)
+                                    .accessibilityLabel(phoneText("Take back {0}", file.path))
+                            }
+                        }
                     }
                 }
                 if initial.removable {
@@ -156,6 +169,7 @@ struct InstalledPlugin: View {
             plugin = item
             services = (try? await client.host(.serviceSignIns(initial.id))) ?? []
             environments = (try? await client.environmentStates())?.map(\.name) ?? []
+            files = (try? await client.host(.pickedFiles(initial.id))) ?? []
             failed = false
         } catch { if !Task.isCancelled { failed = true; plugin = nil } }
     }

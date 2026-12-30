@@ -75,6 +75,8 @@ struct ComposerView: View {
     var cards: CardsModel? = nil
     /// A finger came down on that card, or the last one lifted.
     var onCardTouch: (Bool) -> Void = { _ in }
+    /// The microphone is on, from the tap that starts it to the last words: the box stays that long.
+    var onSpeaking: (Bool) -> Void = { _ in }
     /// The keys were up when the card came: they come back with the field.
     @State private var backToKeys = false
 
@@ -278,6 +280,8 @@ struct ComposerView: View {
         .quickLookPreview($shown)
         .preference(key: ComposerCoveringKey.self, value: showPhotos || showFiles || showCamera || shown != nil || zoom?.shown != nil)
         .modifier(Dictates(dictation: $dictation, text: model.draft, covered: hasOpenPanel || showPhotos || showFiles || showCamera || shown != nil || zoom?.shown != nil))
+        .onChange(of: listens) { _, on in onSpeaking(on) }
+        .onDisappear { onSpeaking(false) }
         .onChange(of: model.draft.isEmpty && !listens) { _, empty in if empty { spoken = false } }
     }
 

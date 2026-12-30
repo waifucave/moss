@@ -338,3 +338,21 @@ describe("over time", () => {
     expect(() => m.watch.arm("r_more", { url: "https://more.example/" })).toThrow("which is the most");
   });
 });
+
+test("an older long part and changes beyond it stay quiet across restarts", async () => {
+  const prefix = "## Tickets\n" + "a".repeat(1988);
+  const w = world(page("a".repeat(3000)), { kept: { one: { ...FIELDS, text: prefix + "…", at: 1 } } });
+  w.watch.arm("one", FIELDS);
+  await w.pass(16 * MIN);
+  expect(w.fired).toEqual([]);
+  w.again();
+  w.says(page("a".repeat(4200)));
+  w.watch.arm("one", FIELDS);
+  await w.pass(16 * MIN);
+  expect(w.fired).toEqual([]);
+  w.says(page("b".repeat(3200)));
+  await w.pass(16 * MIN);
+  expect(w.fired).toHaveLength(1);
+  expect(w.fired[0]!.text).toMatch(/Before: Tickets · a+ \[\d+ characters omitted\]\nNow: Tickets · b+ \[\d+ characters omitted\]/);
+  expect(w.store().one!.text).not.toContain("characters omitted");
+});

@@ -13,7 +13,6 @@ user decides by what the sealed frames say, and only a press the app saw itself,
 | Know which cards wait (ids, places, options, never text) | `useApprovals()`, or `api.approvals.pending()` / `api.approvals.watch(fn)` in a component | `approvals` |
 | Know about, and place, every card (a plugin's OK, a change from Settings, any bot's), not only your own tools' | the same calls | `approvals` and `approvals.all` (its OK card says it shows all the user's cards) |
 | Send text it chooses as the user (to any bot, session or `pill.target`) on any real click or key press in its window, or once within 30 s after a press it held and released there (hold-to-talk) | `useUserSend()` | `user.send` (its OK card says so; a warning) |
-| Draw the pending cards in a surface of your own while MOSS's window is not in front | `window.cards: true` on your `app.surface` entry | `approvals` and `approvals.all` |
 
 ### 1. Styling: the `card.*` tokens
 
@@ -25,7 +24,7 @@ defaults for both appearances):
 
 Sealed frames take only these names: any other token is ignored, so a theme cannot restyle the words into something unreadable by another route.
 
-The island and the pill (the app's own surfaces) wear the app's `island.*` and `pill.*` tokens. A card shown there looks like the app's.
+The pill (the app's own surface) wears the app's `pill.*` tokens. A card shown there looks like the app's.
 
 ### 2. Placing: the card kit
 
@@ -85,7 +84,7 @@ per card. It is the app's, and a plugin cannot style or suppress it.
 | A call to one of your own tools | a part of yours, with `approvals` |
 | Any other: another tool's call, an agent's permission, a plugin's OK, a change from Settings, a confirm | a part of yours, with `approvals` and `approvals.all` |
 
-MOSS Code's own conversation, the island, the pill and the fallback show cards too.
+MOSS Code's own conversation, the pill and the fallback show cards too.
 
 ## Questions are not cards
 

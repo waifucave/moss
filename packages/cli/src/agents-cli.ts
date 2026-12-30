@@ -228,7 +228,7 @@ export function formatCwdColumn(cwd: string | undefined, home: string): string {
   if (!cwd) return "—";
   // `cwd === home` OR strictly under it — a bare `startsWith` would turn /Users/xavier into ~avier.
   const collapsed = cwd === home ? "~" : cwd.startsWith(`${home}/`) ? `~${cwd.slice(home.length)}` : cwd;
-  return collapsed.length > CWD_WIDTH ? `…${collapsed.slice(collapsed.length - (CWD_WIDTH - 1))}` : collapsed;
+  return collapsed.length > CWD_WIDTH ? collapsed.slice(-CWD_WIDTH).replace(/^[\uDC00-\uDFFF]/, "") : collapsed;
 }
 
 /** The EXACT resume invocation, verified against main.ts's own `case "resume"` route (`moss resume

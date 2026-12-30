@@ -1,9 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ancestry, descendsFrom, parentPid, probePeer, socketFd, spawnedByDaemon, WindowsPipePeers, type PeerFacts } from "../../src/platform/caller-probe";
-import { claimDaemonChildren, spawnDisclaimed } from "../../src/platform/daemon-children";
+import { claimDaemonChildren, DISCLAIMED_GUARD_MS, spawnDisclaimed } from "../../src/platform/daemon-children";
 import { resolveEndpoint } from "../../src/platform/transport";
 import { onDarwin, darwinTest } from "../helpers/darwin-only";
 
@@ -261,11 +261,19 @@ describe("the caller check's OS probe", () => {
   test.skipIf(process.platform !== "darwin")("spawnDisclaimed is told of the exit (no polling), with the exit code or the signal", async () => {
     const quick = spawnDisclaimed([process.execPath, "-e", "process.exit(3)"])!;
     expect(await quick.exited).toBe(3);
-    const slow = spawnDisclaimed([process.execPath, "-e", "setTimeout(() => {}, 20000)"])!;
+    // Told means that nothing asks in between: the one timer beside the child is the guard, and the end is known long before it fires.
+    const timers = spyOn(globalThis, "setInterval");
+    let slow: NonNullable<ReturnType<typeof spawnDisclaimed>>;
+    let every: unknown[];
+    try {
+      slow = spawnDisclaimed([process.execPath, "-e", "setTimeout(() => {}, 60000)"])!;
+      every = timers.mock.calls.map((c) => c[1]);
+    } finally { timers.mockRestore(); }
+    expect(every).toEqual([DISCLAIMED_GUARD_MS]);
     await Bun.sleep(300);
     const killedAt = Date.now();
     process.kill(slow.pid, "SIGKILL");
     expect(await slow.exited).toBe(128 + 9);
-    expect(Date.now() - killedAt).toBeLessThan(80); // not the old 100 ms poll
+    expect(Date.now() - killedAt).toBeLessThan(DISCLAIMED_GUARD_MS - 1_000);
   }, 20_000);
 });

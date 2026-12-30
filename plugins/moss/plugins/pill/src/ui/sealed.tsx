@@ -1,9 +1,8 @@
 // Sealed approval parts (spec §5.5), as the pill places them: the same `<Card id>`, `<Card.Field name>`,
-// `<Card.Approve>` and `<Card.Deny>` the island uses, from the plugin SDK once lane E's runtime provides it
+// `<Card.Approve>` and `<Card.Deny>`, from the plugin SDK once lane E's runtime provides it
 // to a plugin with the `approvals` capability. The pill takes the kit from context; the gallery and the
 // tests hand it a stand-in (`../mock-kit.tsx`, never part of the client entry), which draws fixture text
-// where the core would draw the card's own. (A copy of the island's: each part plugin stays
-// self-contained, and both copies go when the SDK's kit lands.)
+// where the core would draw the card's own. (It goes when the SDK's kit lands.)
 //
 // What the pill promises the real kit (`sealed.test.tsx`): at rest, no ancestor of a sealed part has a
 // filter, an opacity below 1 or a transform other than a move or an enlargement; nothing is drawn over a

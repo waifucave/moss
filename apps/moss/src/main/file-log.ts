@@ -25,7 +25,7 @@ const KEEP: RegExp[] = [
   /^send: (?:refused by the engine connection \(MOSS isn't connected to its engine\)|the engine took nothing \((?:no answer in time|the connection closed|the engine refused \(code -?\d{1,6}\)|failed), \d{1,9} ms after the call\))$/,
   /^press: [a-z ]{1,20} taken; the process itself was not running for \d+ ms of the press's age$/,
   /^[a-z ]{1,20}: refused by the press check \([a-z' ]{1,80}(?:, \d+ ms past its bound)?(?:; the process itself was not running for \d+ ms)?\)(?: \(\d+ like it left out\))?$/,
-  /^voice: (?:talk held \(\w{1,12}\)|the talk command didn't run \(no voice plugin's talk command, or the engine didn't take it\))$/,
+  /^voice: (?:talk held \(\w{1,12}\)(?: while the last words are written: it begins after)?|the talk command didn't run \(no voice plugin's talk command, or the engine didn't take it\))$/,
   /^updater: the engine was still (?:answering|closing) after 15 s; update deferred$/,
   // CI's acceptance only (xvfb-visible.ts, folded out of a release build): which display the window is shown on, or why it isn't.
   /^window: visible-on-xvfb(?:: :\d{1,9} is served by Xvfb; the windows are real visible ones| asked for but not taken \((?:not Linux|CI is not true|no DISPLAY|the server on \S+ is (?:not known|\S+), not Xvfb)\); the windows stay as a headless run has them)$/,
@@ -38,11 +38,12 @@ const KEEP: RegExp[] = [
   // MOSS's end waited for answers to its own pages (leaving.ts).
   /^leaving: \d{1,6} answer\(s\) to the app's pages were still going out; (?:stopped|\d{1,6} still are) after \d{1,9} ms$/,
   /^quit: (?:the system ends MOSS \(the engine is not told to quit\)|the engine asked for it; nothing to tell|not connected; nothing to tell|told the engine \(pair\.quit, no hand-over\))$/,
+  /^release: the new engine has no room: \d{1,6}(?:\.\d)? [MG]B more is needed$/,
   new RegExp(`^release: (?:this copy of MOSS is recorded|the engine wasn't put under the home; MOSS starts its own copy|the engine starts from the home's copy \\(release ${V}(?:, the login item re-registered from it)?\\)|the update downloaded but did not start installing; checking again later|${V} was installed and isn't here: the person is told, and it is tried again later|the update downloaded but the app still runs; checking again later|the try can't be noted; nothing is installed until it can|the person went back from ${V}; ${V} waits for their press|no engine answers after the switch; starting it through the OS|no notice|notice [a-z-]{1,30}(?: \\([a-z-]{1,30}\\))?|a test build's stand-in update installs here \\(nothing is installed\\)|the login item was not re-registered from the home's engine \\(exit \\S{1,8}\\)|asked the OS to start the new engine \\((?:ok|failed, \\S{1,8}(?:, (?:the OS refused|no answer in time|no login unit|other))?)\\)|the engine has no login item; registered it so the new engine starts under supervise \\((?:ok|failed, \\S{1,8}(?:, (?:the OS refused|no answer in time|no login unit|other))?)\\))$`),
   new RegExp(`^updater: (?:installing ${V}(?: now the daemon is idle| at the user's Quit)?|the daemon can't be asked whether it is idle; the update waits|the daemon refused the update's exit; ${V} waits for the next idle moment|no GitHub publish settings in app-update\\.yml; this build doesn't update itself)$`),
   // An update that didn't work (updater.ts, install-attempts.ts).
   new RegExp(`^updater: (?:an install of ${V} came to nothing; it isn't tried again by itself yet|no engine runs, so nothing can be cut off|the try can't be noted; nothing installs by itself until it can|the person went back from ${V}; it waits for their press|${V} takes the place of ${V}|${V} is installed|${V} can't be taken: (?:this copy runs from a disk image|the disk is full)|the download stopped moving; the next check starts it anew|the update server can't be reached)$`),
-  /^sealed: answer refused \((?:no such sealed button|the password wasn't taken|MOSS didn't learn where the press landed|the button was covered or not shown at the press|no visibility reading came with the press(?: \((?:no press|another press|another page load|already used|over the bound|no report)\))?|the router hasn't placed this card|the card is placed (?:on the island|elsewhere|in another window)|MOSS's window isn't showing|MOSS's window isn't in front|not MOSS's window|no device|no option named|MOSS saw no press of its own land in this button \([^()]{1,200}\))\)$/,
+  /^sealed: answer refused \((?:no such sealed button|the password wasn't taken|MOSS didn't learn where the press landed|the button was covered or not shown at the press|no visibility reading came with the press(?: \((?:no press|another press|another page load|already used|over the bound|no report)\))?|the router hasn't placed this card|the card is placed (?:elsewhere|in another window)|MOSS's window isn't showing|MOSS's window isn't in front|not MOSS's window|no device|no option named|MOSS saw no press of its own land in this button \([^()]{1,200}\))\)$/,
   /^sealed: answer refused \(MOSS's answer key isn't registered \((?:refused|waiting|[a-z-]{1,24})\)\)$/,
 ];
 
@@ -75,8 +76,7 @@ const REDUCE: [RegExp, string][] = [
   [/^updater: pair\.exiting\{update\} refused or not answered\b.*/, "updater: pair.exiting{update} refused or not answered"],
   [/^updater: the install threw\b.*/, "updater: the install threw"],
   [/^updater: install\.json not written\b.*/, "updater: install.json not written"],
-  [/^card: \S+ is drawn nowhere now; the notification ".*" (shown|\(not shown: (?:off|headless|no notifications)\))$/, "card: a card is drawn nowhere now; the notification $1"],
-  [/^card: \S+ \(a change the person made\) left the window as it was; notification (shown|not shown \((?:switched off|headless|no notifications)\))$/, "card: a card (a change the person made) left the window as it was; notification $1"],
+  [/^card: \S+ left the window as it was; notification (shown|not shown \((?:switched off|headless|no notifications)\))$/, "card: a card left the window as it was; notification $1"],
   [/^sealed: a press over .* reached no sealed page; it says press again$/, "sealed: a press reached no sealed page; it says press again"],
   [/^sealed: press on \S+: fresh report (uncovered|none in time|covered) after (\d+) ms$/, "sealed: a press: fresh report $1 after $2 ms"],
   [/^sealed: press on \S+: .*/, "sealed: a press: (the page's word not kept)"],

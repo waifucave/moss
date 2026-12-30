@@ -1,6 +1,6 @@
 // MOSS Code's text size (Settings, Appearance), in a real window of the app: the choice reaches the window's page and every frame in it at once (the
 // shell, its parts, a card's sealed frame), a card's button is pressed and counts at each size, nothing scrolls sideways in a window 1024 wide, the
-// island keeps its size, a choice made elsewhere (a phone, the `moss` command) arrives the same way, and the app opened again is drawn at it.
+// pill keeps its size, a choice made elsewhere (a phone, the `moss` command) arrives the same way, and the app opened again is drawn at it.
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -47,12 +47,12 @@ export async function textSizeStep(ctx: ExampleCtx): Promise<string> {
   const page = own.find((d) => d.url === ROOT_URL) ?? fail("the window's page says nothing of itself");
   if (own.length < 2) fail(`the window has no frame but its own page: ${said(own)}`);
   if (own.some((d) => !near(d.ratio, page.ratio, 0.001))) fail(`at Default the frames aren't all drawn alike: ${said(own)}`);
-  const islands = async (): Promise<string> => {
-    const from = ctx.islandCdp ?? ctx.cdp;
+  const pills = async (): Promise<string> => {
+    const from = ctx.screenCdp ?? ctx.cdp;
     const seen = await Promise.all((await from.documents()).filter((d) => d.url.startsWith(`${ROOT_URL}?surface=`)).map(async (d) => `${d.url} ${String(await from.evaluate(d.session, "devicePixelRatio.toFixed(3)").catch(() => "?"))}`));
     return seen.sort().join(" | ");
   };
-  const islandWas = await islands();
+  const pillWas = await pills();
 
   /** How far a choice came: what Settings shows as chosen, what the engine holds, and what the app says it took. */
   const whereItIs = async (): Promise<string> => {
@@ -74,7 +74,7 @@ export async function textSizeStep(ctx: ExampleCtx): Promise<string> {
   /** Where a press lands: DevTools' points may be the window's or the page's own pixels, which a larger text tells apart. Measured, not guessed. */
   let press = 1;
   const measurePress = async (): Promise<void> => {
-    // The window's own part: the pill and the island are parts too, and lower than the point.
+    // The window's own part: the pill is a part too, and lower than the point.
     let doc: string | undefined;
     for (const d of await treeDocs(ctx.cdp)) if ((await ctx.cdp.evaluate(d.session, "document.querySelector('.cl-window') !== null").catch(() => false)) === true) doc = d.session;
     if (doc === undefined) return fail("the window has no part to press in");
@@ -191,7 +191,7 @@ export async function textSizeStep(ctx: ExampleCtx): Promise<string> {
     session = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/text-size`, model, prompt: "Say hello." }, 30_000)).session;
     await until("the session at rest", 90_000, async () => ((await rpc.request<{ session: { status?: string } }>("session.get", { id: session })).session.status === "idle" ? true : undefined));
     await rpc.request("session.setLevel", { id: session, level: "ask" });
-    // A card is answered in the window that is in front: with the window behind, the app shows it on the island and takes no press here.
+    // A card is answered in the window that is in front: with the window behind, it waits here and takes no press.
     if (ctx.setMainFront === undefined) fail("this run has no seam to say the window is in front");
     ctx.setMainFront!(true);
     await toSessionTab(ctx);
@@ -212,7 +212,7 @@ export async function textSizeStep(ctx: ExampleCtx): Promise<string> {
       await drawnAt(size, "in the window's own width again");
       await cardPressed(size);
       done.push(`a card at ${size} was drawn at it too, and a press on its button counted`);
-      if ((await islands()) !== islandWas) fail(`the island changed with the window's text: ${islandWas} then ${await islands()}`);
+      if ((await pills()) !== pillWas) fail(`the pill changed with the window's text: ${pillWas} then ${await pills()}`);
       await openSettingsSection(ctx, "Appearance").catch(() => undefined);
       await choose("default");
       const back = await drawnAt("default", "once Default was chosen again");

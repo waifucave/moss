@@ -23,7 +23,11 @@ public enum SettingsPage: Hashable, Sendable {
     case provider(String?)
     case secret(String?)
     case device(String)
-    /// A choice's own page, opened at once (for pictures).
+    /// The Account tab's own pages: the guide's steps, the environment's settings file, and the plan and what was used.
+    case setup, settingsFile, usage
+    /// What other coding agents have set up on the environment.
+    case otherAgents
+    /// A choice's own page, opened at once (for pictures and from the guide).
     case choices(String)
 }
 
@@ -95,14 +99,21 @@ extension SettingsModel {
     /// or with an older MOSS, the settings list's.
     public var tabs: [SettingsSectionGroup] {
         let listed = appSections
-        guard hostHere else { return listed }
+        guard hostHere else {
+            // Another environment's list, with who is signed in there and its settings file.
+            guard offersAccount, !listed.contains(where: { $0.id == "account" }) else { return listed }
+            return [SettingsSectionGroup(id: "account", title: Self.sectionTitle(for: "account"), entries: [])] + listed
+        }
         let own = Self.hostOrder.compactMap { id -> SettingsSectionGroup? in
             if id == "plugins" { return SettingsSectionGroup(id: id, title: Self.sectionTitle(for: id), entries: listed.filter { $0.id.hasPrefix("plugin:") && !Self.ownPages.contains($0.id) }.flatMap(\.entries)) }
             if let section = listed.first(where: { $0.id == id }) { return section }
-            return ["keys", "devices", "tools", "opensky", "privacy"].contains(id) ? SettingsSectionGroup(id: id, title: Self.sectionTitle(for: id), entries: []) : nil
+            return ["keys", "devices", "tools", "opensky", "privacy"].contains(id) || (id == "account" && offersAccount) ? SettingsSectionGroup(id: id, title: Self.sectionTitle(for: id), entries: []) : nil
         }
         return own + listed.filter { !Self.hostOrder.contains($0.id) && (!$0.id.hasPrefix("plugin:") || Self.ownPages.contains($0.id)) }
     }
+
+    /// Whether who is signed in on this environment, or its settings file, is looked at from here.
+    var offersAccount: Bool { there == nil && (host.offers("account") || host.offers("settingsFile")) && selectedList.map { $0.online && !$0.older } == true }
 
     /// The fields on one plugin's page.
     public func fields(ofPlugin id: String) -> [SettingsEntry] { there != nil ? sections.first { $0.id == "plugin:" + id }?.entries ?? [] : tabs.first { $0.id == "plugins" }?.entries.filter { $0.section == "plugin:" + id } ?? [] }
@@ -112,6 +123,7 @@ extension SettingsModel {
     private func hostLine(_ id: String) -> String? {
         guard hostHere else { return nil }
         switch id {
+        case "account" where offersAccount: return host.accounts[""].map { $0.signedIn ? $0.who ?? "Signed in" : "Not signed in" } ?? "Who is signed in here"
         case "plugins": return host.plugins.filter { !$0.provider && !$0.notYet }.map(\.name).joined(separator: ", ")
         case "privacy": return host.rules.isEmpty ? "No private files yet" : host.rules.map(\.place).joined(separator: ", ")
         case "devices": return host.devices.map(\.name).joined(separator: ", ")
@@ -208,6 +220,8 @@ extension SettingsModel {
         guard hostHere else { return [] }
         let rows: [(String, SettingsPage)]
         switch section.id {
+        case "account": rows = (host.offers("account") ? [("Sign out", .tab("account", focus: nil))] : []) + (host.offers("account") && app == .code ? [("Setup guide", .setup)] : []) + (host.offers("settingsFile") ? [("Settings file", .settingsFile)] : []) + (app == .code ? [("Plan and usage", .usage)] : [])
+        case "coding": rows = host.offers("otherAgents") ? [("From other agents", .otherAgents)] : []
         case "keys": rows = [("Add a provider", .provider(nil))] + (app == .moss ? [("Saved secrets", .tab("keys", focus: "secrets"))] : [])
         case "devices": rows = host.devices.map { ($0.name, .device($0.id)) } + [("Main environment", .tab("devices", focus: nil)), ("Rename", .tab("devices", focus: nil))]
         case "plugins": rows = host.plugins.filter { !$0.notYet }.map { ($0.name, .plugin($0.id, focus: nil)) }

@@ -16,13 +16,11 @@ export const modules = [
   "moss/screen-view",
   "moss/archive",
   "moss/plugin-index",
-  "moss/island",
   "moss/live2d",
   "moss/pill",
   "moss/vrm",
   "moss/usage",
   "moss/voice",
-  "moss/devices",
   "moss/delegation",
 ] as const;
 

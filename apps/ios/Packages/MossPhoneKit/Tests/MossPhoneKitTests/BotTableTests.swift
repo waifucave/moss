@@ -242,4 +242,13 @@ final class BotTableTests: XCTestCase {
             XCTAssertTrue(abs(rim - bubble) > 0.08 && abs(rim - page) > 0.08, "dark \(dark)")
         }
     }
+
+    /// The first column is drawn heavier, with figures of one width: a time in it stays in one line.
+    @MainActor func testTheFirstColumnIsAsWideAsItsFigures() throws {
+        let table = try XCTUnwrap(drawn("| Train | Price |\n|:--|--:|\n| 11:11 | 24 |").tables.first)
+        let widths = TableMeasure.of(table, size: .large, room: 340, view: 340, pad: 12).widths
+        let size = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize
+        let figures = ("11:11" as NSString).size(withAttributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)]).width
+        XCTAssertGreaterThanOrEqual(widths[0], figures)
+    }
 }

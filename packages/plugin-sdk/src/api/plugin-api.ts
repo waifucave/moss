@@ -158,22 +158,6 @@ export interface NotifierUpdate {
   sender: { pluginId: string; name: string; bundled: boolean };
 }
 
-/** What an `island.line` entry's handler returns (`points.call` of the entry's `handler`, no args): the line it wants on the
- *  island now, or nothing (`undefined` or `null`) for none. The island draws it in its own style, so every field is only
- *  data the island checks again: `text` is plain text (no markup; control characters become spaces; cut at 80 characters
- *  with an ellipsis), `icon` one of the island's named icons (`bolt`, `check`, `clock`, `info`, `sync`, `link`; any other
- *  name draws no icon), `progress` a number from 0 to 1 (clamped; anything else draws no bar), and `bot` the id of the bot
- *  the line is about (an id that doesn't look like one is dropped). The line's id is its entry's. A handler that takes more
- *  than 1.5 seconds, or throws, shows no line that time. */
-export interface IslandLine {
-  text: string;
-  icon?: string;
-  progress?: number;
-  bot?: string;
-}
-/** An `island.line` entry's handler: called with no arguments, as the plugin. */
-export type IslandLineHandler = (args: undefined, ctx: HandlerContext) => Promise<IslandLine | null | undefined> | IslandLine | null | undefined;
-
 /** A `webhook.ingress` entry's handler (§7): an object of handlers the webhook trigger calls through `points.call`
  *  with `method`. Provisional for lanes D (the trigger) and I (the forwarder). Webhooks reach the trigger by pull:
  *  `next` waits up to `waitMs` (at most `WEBHOOK_NEXT_WAIT_MAX_MS`), and the trigger sets that call's `timeoutMs` to
@@ -907,7 +891,7 @@ export interface ComputersApi {
   mossWindows(computer: string): Promise<MossWindow[]>;
 }
 
-/** `devices.read`: the user's devices, for the island's Devices tab and the like: names, kinds, links, online state
+/** `devices.read`: the user's devices: names, kinds, links, online state
  *  and which one is the main (review S16). */
 export interface DevicesApi {
   list(): Promise<DeviceView[]>;
@@ -1158,7 +1142,7 @@ export interface UsageApi {
   rows(query: { since: number; until?: number; computer?: string; source?: UsageRow["source"]; bot?: string; session?: string; cursor?: string; limit?: number }): Promise<{ rows: UsageRow[]; next?: string }>;
   plans(): Promise<PlanReading[]>;
   /** `day` is the date in `timeZone` (an IANA name; without it, the environment's own zone); a row with no bot or session groups under `-`. */
-  summary(query: { from: number; to: number; groupBy: "source" | "model" | "bot" | "computer" | "day" | "session"; bot?: string; session?: string; timeZone?: string }): Promise<{ key: string; inputTokens: number; outputTokens: number; costUsd?: number }[]>;
+  summary(query: { from: number; to: number; groupBy: "source" | "model" | "bot" | "computer" | "day" | "session"; bot?: string; session?: string; timeZone?: string }): Promise<{ key: string; inputTokens: number; outputTokens: number; costUsd?: number; /** By model: how fast it usually answers the bots here (medians of the last four weeks). */ speed?: { tokensPerSecond?: number; firstWordMs?: number; answers: number } }[]>;
   watch(listener: (since: number) => void): Unsubscribe;
 }
 
@@ -1210,7 +1194,11 @@ export interface DownloadsApi {
    *  path inside the files `base` serves: the file the download placed, still of the size and time it had then, reached
    *  through no link; it is made executable (0755). Answers its real `path` and `dir`, the download's files folder (a
    *  program's own folder to run in). Refused with why otherwise: not ready, changed, another platform's, or a host half
-   *  that doesn't run programs. A host half in a process of its own only. */
+   *  that doesn't run programs. A host half in a process of its own only.
+   *
+   *  A plugin that ships with MOSS may name a folder MOSS's build staged for it instead of a download: `staged:<folder>`, from the
+   *  tree's top folder, and `path` in it without `.exe` (`program("staged:editors/draw-cli", "draw-cli")`). The folder is checked
+   *  against what the build measured before the program is answered. */
   program(name: string, path: string): Promise<{ path: string; dir: string }>;
   /** A component's import of an ES module (`.js` or `.mjs`) of its own download, once it is ready (waiting as `fetch`
    *  does): a web build's glue code, which a built client can't `import()` by a computed name. `path` is relative to the

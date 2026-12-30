@@ -13,13 +13,12 @@ import { callTurn, pluginsListing, sleep, toSessionTab, treeDocs, until, waitToo
 import { dumpFrames, ensureCodingSession, toCodingSession } from "./ui-steps";
 import { F5_IDS, f5Wrong, SURF_TOOL, writeF5, type F5Seen } from "./f5-step";
 import { linesSince } from "./log-since";
-import { holdCard, type Hold } from "./hold-card";
 import { holdSplit, holdSplitNote } from "./hold-split";
 import { diagnosing, stallsSince } from "./stall-watch";
-import { islandCardHolds, islandDrawsCard, islandShooter, islandStripLine, islandStripLineShown, islandUsageText, lookAtToday, settingsDrawnProblem, settingsUsageText, usageDrawnProblem } from "./usage-drawn";
+import { cardHolds, settingsDrawnProblem, settingsUsageText } from "./usage-drawn";
 import { scaled } from "./time-scale";
 
-export const BROWSER_STEP = "a bot uses the built-in browser through OpenSky's js tool: it opens a fixture page in its own tab (drawn offscreen), reads its text and elements, takes a picture, navigates it, never reaches a loopback address, and its first click on a site is answered with Always allow and kept for that site; the bundled panel's layer lists that tab, shows it, hears the change as an event and hides it; the diff panel's layer reads a coding session's changed and new file and the column's layer its outputs, context and connectors; and the usage plugin's layer reads the session's counted tokens, which its Settings section and island tab draw; F5: a folder plugin's own Browser tool drives the session's tab, a folder live view lists, shows and hides it with no press and navigates only on a real press, a folder background part is refused the browser, and a folder terminal opens and speaks, its own write refused";
+export const BROWSER_STEP = "a bot uses the built-in browser through OpenSky's js tool: it opens a fixture page in its own tab (drawn offscreen), reads its text and elements, takes a picture, navigates it, never reaches a loopback address, and its first click on a site is answered with Always allow and kept for that site; the bundled panel's layer lists that tab, shows it, hears the change as an event and hides it; the diff panel's layer reads a coding session's changed and new file and the column's layer its outputs, context and connectors; and the usage plugin's layer reads the session's counted tokens, which its Settings section draws; F5: a folder plugin's own Browser tool drives the session's tab, a folder live view lists, shows and hides it with no press and navigates only on a real press, a folder background part is refused the browser, and a folder terminal opens and speaks, its own write refused";
 
 export const OPENsky_BROWSER_STEP = "a bot uses MOSS's built-in browser through OpenSky's js tool: it opens the fixture page in its own tab, chooses a country in its drop-down, clicks its button, and reads both changes back";
 export const FIXTURE_NAME = "browser-fixture.test";
@@ -225,7 +224,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
   lines.push("a button keeps its number, and a text for it is refused in words");
   const otherRef = await buttonRef(fixture.otherUrl);
   // Answered once, not Always allow: another site asks again, and its kept answer is not saved here
-  // (the island clause below clicks this site again and expects its card).
+  // (the window clause below clicks this site again and expects its card).
   const other = await jsCall(`await fixtureTab.click({ element_index: ${otherRef} }); nodeRepl.write(await fixtureTab.snapshot());`);
   if (other.cards.length !== 1) fail(`a click on another site raised ${other.cards.length} card(s) (${other.cards.join("; ") || "none"}), not one`);
   if (other.isError || !/hello was clicked/.test(other.text)) fail(`a click on another site: ${other.text.slice(0, 300)}`);
@@ -266,7 +265,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     }
   }
   // 9. The turns above were counted: the usage plugin's own layer (capability `usage.read`) reads the day's usage grouped by
-  // bot and finds Alpha's tokens, as its island tab and its Settings section do (row 4.19; the tab and section's drawing is held
+  // bot and finds Alpha's tokens, as its Settings section does (row 4.19; the section's drawing is held
   // by the plugin's component tests).
   if (openLayer === undefined) lines.push("usage: not run here (this target has no layer token door)");
   else {
@@ -414,115 +413,67 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
       column.close();
     }
   }
-  // 10. The same usage, as drawn: the Settings window's Usage section, and the island's Usage tab while a card keeps the island
-  // open (the click on the other site raises one; it is pressed after the tab is read). Offscreen, in the app's own frames.
+  // 10. The same usage, as drawn: the Settings window's Usage section; a plugin that fills the island's points, which nothing shows any more;
+  // and a session's card in the window while a person reads it (the click on the other site raises one). Offscreen, in the app's own frames.
   if (ctx.inspectTurn === undefined) lines.push("usage drawn: not run here (this run has no inspected turn)");
   else {
-    // lane HS: the island is the host's while one runs (the window then draws only its own cards and Settings).
-    const islandCdp = ctx.islandCdp ?? ctx.cdp;
-    // A third-party plugin's tab, installed from its folder and OK'd on its card: it sits on the island's dots beside Usage and
-    // Devices, labelled with its plugin's name, and is drawn by its own frame.
+    // A third-party plugin with a tab and a line for the island, installed from its folder and OK'd on its card: it runs, its command
+    // answers, and nothing draws its tab.
     const tabId = "acceptance-tab";
     const tabFolder = join(import.meta.dir, "fixtures", tabId);
     if (!existsSync(join(tabFolder, "client", "index.tsx"))) fail("the third-party tab fixture is missing");
     await ctx.rpc.request("plugin.install", { source: { from: "folder", path: tabFolder } }, 60_000);
     const okCard = await until("the third-party tab's OK card", 60_000, async () => (await ctx.rpc.request<{ cards: { id: string; kind: string; pluginId?: string }[] }>("card.list")).cards.find((c) => c.kind === "plugin-ok" && c.pluginId === tabId));
-    const okText = JSON.stringify((await ctx.rpc.request<{ card: unknown }>("card.get", { id: okCard.id })).card);
     await ctx.pressCard("the third-party tab's OK card", (c) => c.id === okCard.id);
     await until("the third-party tab's plugin running", 60_000, async () => ((await ctx.rpc.request<{ plugin: { state: string } }>("plugin.get", { id: tabId }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
     // The app's own card is gone with the answer. The window that took the card while MOSS was in front was once kept in no
-    // list (the island had shown the card's buttons first), so nothing closed it: it stayed open beside the island's card.
+    // list (another place had shown the card's buttons first), so nothing closed it: it stayed open.
     await until("the app's own card for the answered OK card closed", 15_000, async () => ((await ctx.cdp.absent((u) => u.startsWith(`moss-sealed://card/${encodeURIComponent(okCard.id)}/own`))) ? true : undefined));
     lines.push("the app's own card closed with the answer");
-    if (process.env.MOSS_ACCEPT_RENDERS) writeFileSync(join(process.env.MOSS_ACCEPT_RENDERS, "third-party-tab-ok-card.json"), okText);
-    lines.push(`third-party tab OK card says: ${okText.replace(/\s+/g, " ").slice(0, 600)}`);
-    const islandLook = { done: false };
-    /** What the island does with a session's card while a person reads it: its window's size, its buttons, and one place at a time. */
-    const cardOnIsland = async (): Promise<void> => {
-    const toolCard = (await ctx.rpc.request<{ cards: { id: string; kind: string; session?: string }[] }>("card.list")).cards.find((c) => c.kind === "tool" && c.session === session);
-    if (toolCard === undefined) return;
-    islandLook.done = true;
-    let okHold: Hold | undefined;
-    try {
-    // The card on the island's top, the pointer on it: the window it sits in keeps the size it was given (a hovered card is drawn
-    // a little grown, and was once read as a bigger room: the window followed, the pointer left, and the card flipped between
-    // two heights, its buttons not showing at each turn), and its buttons show.
-    let logBefore = "";
-    let holdAt = Date.now();
-    const held = await islandCardHolds(islandCdp, 5_000, () => { logBefore = ctx.appLog(); holdAt = Date.now(); });
-    // What the log gained since the pointer came (ctx.appLog() is two files joined: a length is no mark in it, log-since.ts).
-    const after = linesSince(logBefore, ctx.appLog());
-    const resized = after.filter((l) => /surface: island bounds/.test(l));
-    const hidden = after.filter((l) => /sealed: .* button:(approve|deny) not visible/.test(l));
-    if (resized.length > 0) fail(`the island card's window was resized ${resized.length} time(s) while the pointer rested on the card (${resized.slice(0, 3).map((l) => l.replace(/^\S+\s+/, "")).join("; ")}); readings: ${held.states.map((x) => `[${x.at}ms ${x.sig}]`).join(" ")}`);
-    // Split by what came with them (hold-split.ts): the island's frame hidden and shown again (a loaded runner), or neither (the buttons
-    // under the resting pointer), with the STALLs said in the hold and the load.
-    if (hidden.length > 0) fail(`the island card's buttons stopped showing ${hidden.length} time(s) while the pointer rested on it (${holdSplitNote(holdSplit(after), diagnosing() ? stallsSince(holdAt) : undefined, `${loadavg()[0]!.toFixed(2)} on ${cpus().length} CPUs`)})`);
-    lines.push(`island tool card: its window held its size for 5 s under the pointer, its buttons kept showing, ${held.states.length} reading(s) of the card`);
-    // From here the card is held as a person holds a card they read (the pointer over it), so the island does not fold it into the strip while the window's moves and the reads below go on.
-    okHold = holdCard(islandCdp, toolCard.id);
-    // One place at a time (the owner's ruling): the window in front, the island lets go of the card and the window takes it
-    // (its conversation, or its own card); the window back, the island takes it again. The seam says which, a headless window
-    // never being the focused one.
-    if (ctx.setMainFront === undefined) fail("this run has no seam to say the window is in front");
-    {
-      const seen = (re: RegExp) => ctx.appLog().split("\n").some((l) => re.test(l) && l.includes(toolCard.id));
-      ctx.setMainFront!(true);
-      await until("the card moved to the window", 20_000, async () => (seen(/moved to the (?:window's own card|conversation) \(window foreground\)/) ? true : undefined));
-      await until("the island let go of the card", 20_000, async () => (((await islandDrawsCard(islandCdp, toolCard.id)) || islandCdp.silent.length > 0) ? undefined : true));
-      ctx.setMainFront!(false);
-      await until("the card moved back to the island", 20_000, async () => (seen(/moved to the island \(window not foreground\)/) ? true : undefined));
-      await until("the island drew the card again", 30_000, async () => ((await islandDrawsCard(islandCdp, toolCard.id)) ? true : undefined));
-      lines.push("one place at a time: with the window in front the card left the island for the window, and with it back the island drew it again");
-    }
-    } finally {
-      ctx.setMainFront?.(false);
-      await okHold?.stop();
-    }
-    };
+    await ctx.rpc.request("command.run", { name: "acceptance-tab.say", args: { text: "Rendering 1 of 3", progress: 0.33 } }, 30_000);
+    await sleep(3_000);
+    for (const cdp of new Set([ctx.cdp, ctx.screenCdp ?? ctx.cdp])) if ([...cdp.frames.values()].some((f) => f.url.startsWith(`moss-plugin://${tabId}/`))) fail("the plugin's island tab is drawn somewhere");
+    lines.push("a third-party plugin with an island tab and line runs, its command answers, and nothing shows the two");
+    const gone = await ctx.rpc.request<{ card?: string }>("plugin.remove", { id: tabId }).catch(() => undefined);
+    if (gone?.card !== undefined) await ctx.pressCard("the third-party tab's removal card", (c) => c.id === gone.card);
     const settings = await settingsUsageText(ctx.cdp).catch((e: unknown) => fail(`the Settings Usage section: ${(e as Error).message}`));
     const settingsProblem = settingsDrawnProblem(settings);
     if (settingsProblem !== undefined) fail(`the Settings Usage section drew, but ${settingsProblem}`);
-    // (The page opened again and read is the look's own small use: its turns are what Today counts.)
-    const { seen: { island, islandError }, again } = await lookAtToday(async () => {
-      const otherButton = await buttonRef(fixture.otherUrl);
-      let island: string | undefined;
-      let islandError: string | undefined;
-      await ctx.inspectTurn!(session, `ACCEPTANCE-CALL js ${JSON.stringify({ code: `await fixtureTab.click({ element_index: ${otherButton} }); nodeRepl.write(await fixtureTab.snapshot());` })}`, 150_000, async () => {
-        if (!islandLook.done) await cardOnIsland();
-        const renders = process.env.MOSS_ACCEPT_RENDERS;
-        const shooter = renders ? islandShooter(islandCdp, renders, ctx.setAppearance) : undefined;
-        try { island = await islandUsageText(islandCdp, shooter?.shoot, { label: "Weather · Acceptance tab", words: "21 degrees and clear", say: (line) => ctx.rpc.request("command.run", { name: "acceptance-tab.say", args: line }, 30_000) }); } catch (e) { islandError = (e as Error).message; }
-        await shooter?.done();
-      });
-      return { island, islandError };
-    }, (r) => r.islandError !== undefined || r.island === undefined || usageDrawnProblem(r.island) !== undefined);
-    if (again) lines.push("the day changed while the island's Usage tab was looked at: one more small use was made and the tab was looked at again");
-    if (!islandLook.done) fail("the click raised no card of the session to look at on the island");
-    if (islandError !== undefined || island === undefined) fail(`the island's Usage tab: ${islandError ?? "the click raised no card to hold the island open"}`);
-    const islandProblem = usageDrawnProblem(island!);
-    if (islandProblem !== undefined) fail(`the island's Usage tab drew, but ${islandProblem}`);
-    if (!/\[devices\] Environments \d+ of \d+ online/.test(island!)) fail(`the island's Devices tab drew no rows (${island!.slice(-200)})`);
-    const lineRead = /\[line\] (.*)/.exec(island!)?.[1];
-    if (lineRead === undefined) fail(`the island drew no line from the third-party plugin (${island!.slice(-200)})`);
-    lines.push(`island line: the third-party plugin's line is drawn in the island's rows with its name and the bot's: ${lineRead}`);
-    lines.push(`devices tab read: ${/\[devices\] (.*)/.exec(island!)?.[1]?.slice(0, 120) ?? ""}`);
-    lines.push("usage drawn: the Settings Usage section and the island's Usage tab show MOSS's counted tokens; a third-party plugin's tab sits on the dots and draws its own words");
-    // The closed strip's line (the owner's ruling: when MOSS isn't in front): shown under the closed strip, gone while the window
-    // is in front, back after; then a card waiting (the plugin's own removal card) takes the strip, and the line does not come back
-    // over it.
-    if (ctx.setMainFront === undefined) fail("this run has no seam to say the window is in front");
-    const stripRead = await islandStripLine(islandCdp, { say: (line) => ctx.rpc.request("command.run", { name: "acceptance-tab.say", args: line }, 30_000), front: ctx.setMainFront! }).catch((e: unknown) => fail(`the island's closed strip line: ${(e as Error).message}`));
-    lines.push(`closed strip line: ${stripRead}`);
-    // Removed again, so no later step meets its tab.
-    const gone = await ctx.rpc.request<{ card?: string }>("plugin.remove", { id: tabId }).catch(() => undefined);
-    if (gone?.card !== undefined) {
-      await until("the strip's line gone while a card waits", 30_000, async () => (((await islandStripLineShown(islandCdp)) || islandCdp.silent.length > 0) ? undefined : true));
-      await sleep(2_500);
-      if (await islandStripLineShown(islandCdp)) fail("the strip's line came back over a waiting card");
-      lines.push("closed strip line: a waiting card took the strip (the line went, and stayed gone while the card waited)");
-      await ctx.pressCard("the third-party tab's removal card", (c) => c.id === gone.card);
-    }
+    lines.push("usage drawn: the Settings Usage section shows MOSS's counted tokens");
+    let looked = false;
+    /** A session's card in the window while a person reads it: its size, its buttons, and one place whether the window is in front or not. */
+    const cardInWindow = async (): Promise<void> => {
+      const toolCard = (await ctx.rpc.request<{ cards: { id: string; kind: string; session?: string }[] }>("card.list")).cards.find((c) => c.kind === "tool" && c.session === session);
+      if (toolCard === undefined || looked) return;
+      looked = true;
+      if (ctx.setMainFront === undefined) fail("this run has no seam to say the window is in front");
+      ctx.setMainFront!(true);
+      try {
+        let logBefore = "";
+        let holdAt = Date.now();
+        const states = await cardHolds(ctx.cdp, toolCard.id, 5_000, () => { logBefore = ctx.appLog(); holdAt = Date.now(); });
+        // What the log gained since the pointer came (ctx.appLog() is two files joined: a length is no mark in it, log-since.ts).
+        const after = linesSince(logBefore, ctx.appLog());
+        const hidden = after.filter((l) => /sealed: .* button:(approve|deny) not visible/.test(l));
+        if (new Set(states.map((x) => x.sig)).size !== 1) fail(`the card changed its size while the pointer rested on it: ${states.map((x) => `[${x.at}ms ${x.sig}]`).join(" ")}`);
+        // Split by what came with them (hold-split.ts): the card's frame hidden and shown again (a loaded runner), or not (the buttons
+        // under the resting pointer), with the STALLs said in the hold and the load.
+        if (hidden.length > 0) fail(`the card's buttons stopped showing ${hidden.length} time(s) while the pointer rested on it (${holdSplitNote(holdSplit(after), diagnosing() ? stallsSince(holdAt) : undefined, `${loadavg()[0]!.toFixed(2)} on ${cpus().length} CPUs`)})`);
+        lines.push(`a card in the window: it held its size for 5 s under the pointer (${states[0]?.sig ?? ""}) and its buttons kept showing`);
+        // The window behind: the card stays in it, and nothing of it comes up on the screen.
+        ctx.setMainFront!(false);
+        await sleep(4_000);
+        const placed = [...ctx.appLog().matchAll(new RegExp(`router: ${toolCard.id} placed (\\w+)`, "g"))].map((m) => m[1]);
+        if (placed.some((p) => p !== "conversation" && p !== "strip")) fail(`the card left the window when it went behind: ${placed.join(", ")}`);
+        if (ctx.screenCdp !== undefined && [...ctx.screenCdp.frames.values()].some((f) => f.url.startsWith(`moss-sealed://card/${encodeURIComponent(toolCard.id)}/`))) fail("the background host drew the card with the window behind");
+        lines.push("with the window behind the card stayed in it, and nothing of it came up on the screen");
+      } finally {
+        ctx.setMainFront?.(false);
+      }
+    };
+    const otherButton = await buttonRef(fixture.otherUrl);
+    await ctx.inspectTurn(session, `ACCEPTANCE-CALL js ${JSON.stringify({ code: `await fixtureTab.click({ element_index: ${otherButton} }); nodeRepl.write(await fixtureTab.snapshot());` })}`, 150_000, cardInWindow);
+    if (!looked) fail("the click raised no card of the session to look at in the window");
   }
   // 11. F5: `browser.*` and the terminal by capability, never by a plugin's id (f5-step.ts). Three folder plugins: a Browser
   // tool of its own (`browserTools`), a live view and a terminal.
@@ -602,7 +553,7 @@ async function f5Clause(ctx: ExampleCtx, session: string, fixture: BrowserFixtur
     await install(F5_IDS.bg, folders.bg);
     const bg = await until("acc-bg's background part answered", 45_000, async () => {
       // lane HS: a background part runs in the host while one runs.
-      for (const cdp of ctx.islandCdp !== undefined ? [ctx.islandCdp, ctx.cdp] : [ctx.cdp]) for (const d of (await cdp.documents()).filter((x) => x.url.startsWith(`moss-plugin://${F5_IDS.bg}/`))) {
+      for (const cdp of ctx.screenCdp !== undefined ? [ctx.screenCdp, ctx.cdp] : [ctx.cdp]) for (const d of (await cdp.documents()).filter((x) => x.url.startsWith(`moss-plugin://${F5_IDS.bg}/`))) {
         const v = await cdp.evaluate(d.session, "(() => { const e = document.querySelector('[data-acc-bg]'); return e ? e.getAttribute('data-acc-bg') : ''; })()").catch(() => "");
         if (typeof v === "string" && v !== "" && v !== "waiting") return v;
       }

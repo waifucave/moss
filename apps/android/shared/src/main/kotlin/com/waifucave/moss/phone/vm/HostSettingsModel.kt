@@ -35,6 +35,14 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
     var providers by mutableStateOf<List<KeylessProvider>?>(null); private set
     var archivedBots by mutableStateOf(emptyList<ArchivedBot>()); private set
     private var bots by mutableStateOf(emptyMap<String, String>())
+    /** What this environment's MOSS lets a phone do beyond the lists above (`session.phoneFeatures`). */
+    private var features by mutableStateOf(emptySet<String>())
+    fun offers(feature: String) = feature in features
+    /** Who is signed in, by the environment's name; "" for the one this phone is with. */
+    var accounts by mutableStateOf(emptyMap<String, HostAccount>()); private set
+    /** The environments a sign-in waits for in their browsers. */
+    var signingIn by mutableStateOf(emptySet<String>()); private set
+    var onePicks by mutableStateOf<List<OnePick>?>(null); private set
     var busy by mutableStateOf(emptySet<String>()); private set
     var notes by mutableStateOf(emptyMap<String, String>()); private set
     /** The engine's card for the last change, until it is answered. */
@@ -46,6 +54,7 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
     fun reset() {
         turn++
         checked = false; offered = false
+        features = emptySet(); accounts = emptyMap(); signingIn = emptySet(); onePicks = null
         plugins = emptyList(); devices = emptyList(); rules = emptyList(); bots = emptyMap(); archivedBots = emptyList()
         muted = null; tools = null; waitingTools = emptyList(); secrets = null; providers = null; signIns = emptyMap()
         busy = emptySet(); notes = emptyMap(); raisedCard = null
@@ -79,6 +88,9 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
         checked = true
         if (!offered) return
         if (app == PhoneApp.moss) read(HostCalls.archivedBots) { archivedBots = it }
+        read(AccountCalls.features) { features = it }
+        if (offers("account")) (accounts.keys + "").forEach { loadAccount(it) }
+        if (onePicks != null) loadOnePicks()
         if (muted != null) loadMuted()
         if (tools != null) loadTools()
         if (secrets != null) loadSecrets()
@@ -90,6 +102,28 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
         val answer = try { client.host(request) } catch (e: CancellationException) { throw e } catch (_: Exception) { return }
         if (mine == turn) keep(answer)
     }
+    suspend fun loadAccount(environment: String) = read(AccountCalls.account(environment.ifEmpty { null })) {
+        accounts = accounts + (environment to it)
+        if (it.signedIn) signingIn = signingIn - environment
+    }
+    /** The page to sign in opens in that environment's browser, and its MOSS hears when it is done. */
+    suspend fun signIn(service: HostAccount.Service, environment: String) {
+        if (change("account:$environment", "Account") { client.host(AccountCalls.signIn(service, environment.ifEmpty { null })); HostOutcome.Applied }) signingIn = signingIn + environment
+        else unsure("account:$environment", "Account", "MOSS couldn’t sign you in. Try signing in again.")
+    }
+    suspend fun signOut(environment: String) {
+        if (!change("account:$environment", "Account") { client.host(AccountCalls.signOut(environment.ifEmpty { null })); HostOutcome.Applied })
+            unsure("account:$environment", "Account", "MOSS couldn’t confirm sign-out. Check your account in Settings.")
+        loadAccount(environment)
+    }
+    suspend fun loadOnePicks() = read(AccountCalls.onePicks) { onePicks = it }
+    suspend fun choose(filler: OnePick.Filler, pick: OnePick) {
+        if (filler.id == pick.active) return
+        change("pick:" + pick.id, pick.title) { client.host(AccountCalls.setOnePick(pick.id, filler)); HostOutcome.Applied }
+        loadOnePicks()
+    }
+    /** A card that a page of its own raised. */
+    fun raise(card: String) { raisedCard = card }
     suspend fun loadMuted() = read(HostCalls.muted) { muted = it }
     suspend fun loadTools() {
         read(HostCalls.tools) { all -> tools = all.filter { !it.waits }; waitingTools = all.filter { it.waits } }
@@ -132,7 +166,7 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
             return true
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
-            if (mine == turn) notes = notes + (row to ((e as? SettingsRefused)?.words ?: phoneText("{0} wasn't changed. Try again.", phoneText(what))))
+            if (mine == turn) notes = notes + (row to ((e as? SettingsRefused)?.words ?: notChanged(what)))
             return false
         } finally { if (mine == turn) busy = busy - row }
     }
@@ -208,7 +242,7 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
     /** Sends a typed secret once. Neither this model nor its line ever holds it. */
     suspend fun saveSecret(name: String, purpose: String, value: String): Boolean {
         val done = change("secret", "Saved secrets") { client.saveSecret(name, purpose, value); HostOutcome.Applied }
-        if (done) loadSecrets() else notes = notes + ("secret" to "The secret wasn't saved. Try again.")
+        if (done) loadSecrets() else unsure("secret", "Saved secrets", "The secret may not have been saved. Look before you try again.")
         return done
     }
     suspend fun removeSecret(name: String) = change("secret", "Saved secrets") { secrets = client.host(HostCalls.removeSecret(name)); HostOutcome.Applied }
@@ -216,7 +250,8 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
     suspend fun saveKey(provider: KeylessProvider, key: String): Boolean {
         var taken = false
         val done = change("key", provider.name) { taken = client.saveProviderKey(provider.plugin, provider.index, key); HostOutcome.Applied }
-        if (!done || !taken) { notes = notes + ("key" to "The key wasn't taken."); return false }
+        if (!done) { unsure("key", provider.name, "The key may not have been saved. Look before you try again."); return false }
+        if (!taken) { notes = notes + ("key" to "The key wasn't taken."); return false }
         providers = providers?.filter { it.id != provider.id }
         return true
     }
@@ -224,10 +259,14 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
     suspend fun useSavedKey(provider: KeylessProvider): Boolean {
         val saved = provider.saved ?: return false
         val done = change("key", provider.name) { client.useSavedKey(provider.plugin, saved); HostOutcome.Applied }
-        if (!done) { notes = notes + ("key" to "The key wasn't taken."); return false }
+        if (!done) { unsure("key", provider.name, "The key may not have been saved. Look before you try again."); return false }
         providers = providers?.filter { it.id != provider.id }
         return true
     }
+    /** (A time-out, or a link lost after sending: it may have been kept.) */
+    private fun notChanged(what: String) = phoneText("{0} may not have been changed. Look before you try again.", phoneText(what))
+    /** A save that went unanswered is named for what was typed. A reason the environment gave, and a line that stands already, stay. */
+    private fun unsure(row: String, what: String, line: String) { if (notes[row] == notChanged(what)) notes = notes + (row to phoneText(line)) }
     fun clearNote(row: String) { notes = notes - row }
     fun cardSettled() { raisedCard = null; notes = notes.filterValues { it != CARD_NOTE } }
 

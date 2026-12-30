@@ -17,6 +17,7 @@ export function richDocx(): Uint8Array {
     para("Quarterly report", "Heading1"),
     para("Revenue grew in every region this quarter, led by the new subscription plans. Costs stayed flat while the team doubled its release cadence."),
     para("The next quarter focuses on reliability: fewer incidents, faster recovery and a calmer on-call rotation for everyone on the team."),
+    para("見積書　春の予定　カタカナ　😀🎉🚀"),
     para("Highlights", "Heading2"),
     para("Subscriptions up 18 percent on the quarter."),
     para("Median support reply time under two hours."),

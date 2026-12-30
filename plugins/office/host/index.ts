@@ -7,7 +7,6 @@
 //   ui.hello              what a panel calls before it opens its channel: it starts this half and waits until it accepts
 //   ui.open               the Files panel's preview press: reads the file and hands it to its editor's panel
 //   mcp.office            the bot's tools (tools.ts); their instructions are the manifest's (instructions.md)
-import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { acceptChannels, type Channel, type ChannelAcceptHandle, type HostPluginApi } from "@waifucave/moss-plugin-sdk";
@@ -21,7 +20,7 @@ import { Frames } from "./frames";
 import { fileNow, KeptCopies } from "./kept-store";
 import { isKeptMessage } from "../shared/kept-wire";
 import { serveMcp } from "./mcp";
-import { bundledProgramPath, Headless } from "./headless";
+import { Headless } from "./headless";
 import { runTool, TOOLS } from "./tools";
 
 let api: HostPluginApi | undefined;
@@ -67,10 +66,12 @@ export function servePanel(channel: Channel, files: () => FileCalls, held: SaveG
     if (by !== undefined) return void (await reply({ ok: false, refused: { kinds: "", how: "changed", by } } satisfies WriteAnswer));
     if (m.to.kind === "path") {
       const w = await writeInPlace(files(), held, m.to.path, bytes, m.to.path, undefined, m.replace ? undefined : m.was);
+      if (w.written) await copies.saved(channel, m.kept);
       const answer: WriteAnswer = w.written ? { ok: true, bytes: bytes.length, was: hashOf(bytes) } : { ok: false, refused: w.refused };
       return void (await reply(answer));
     }
     await writeDocument(files(), m.to.token, bytes, undefined, m.replace ? undefined : m.was);
+    await copies.saved(channel, m.kept);
     await reply({ ok: true, bytes: bytes.length, was: hashOf(bytes) } satisfies WriteAnswer);
   });
 }
@@ -132,15 +133,8 @@ const headlessOf = (a: HostPluginApi): Headless =>
   (headless ??= new Headless({
     files: filesOf(a),
     guards,
-    downloads: a.downloads,
-    confirm: (text) => a.confirm(text),
+    program: (folder, name) => a.downloads.program(folder, name),
     tmpRoot: join(tmpdir(), "office-headless"),
-    // MOSS's own build of an app's program ships in this plugin's folder (the release stages it): used as it is.
-    bundled: (app) => {
-      const rel = bundledProgramPath(app.id, process.platform);
-      const path = rel === undefined ? undefined : join(import.meta.dir, "..", rel);
-      return path !== undefined && existsSync(path) ? path : undefined;
-    },
   }));
 
 /** Whose call this is, from the core's own record: a session's copies are its own, so a call without one works on nothing. */
@@ -155,6 +149,6 @@ export const mcp = {
       name: "office",
       version: "1.0.0",
       tools: TOOLS,
-      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), guards, downloads: a.downloads, headless: headlessOf(a), caller: () => callerOf(a) }, name, args),
+      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), guards, headless: headlessOf(a), caller: () => callerOf(a) }, name, args),
     }),
 };

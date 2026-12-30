@@ -116,7 +116,7 @@
 }
 
 /* The buttons at the end stand 36 apart, middle to middle. */
-.cl-composer__row > :is(.cl-composer__stop, .cl-composer__send) {
+.cl-composer__row > :is(.cl-composer__stop, .cl-composer__stop-room, .cl-composer__send) {
   margin-left: 4px;
 }
 
@@ -243,8 +243,9 @@
   background: transparent;
 }
 
-/* Stop: a plain square, no ground. Never mistaken for Send. */
-.cl-composer__stop {
+/* Stop: a plain square, no ground. Never mistaken for Send. (`-room`: its place kept, empty, under a touched microphone.) */
+.cl-composer__stop,
+.cl-composer__stop-room {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -1363,9 +1364,16 @@
   cursor: pointer;
 }
 
-.cl-composer__waits-do:hover {
+.cl-composer__waits-do:not([aria-disabled]):hover {
   background: var(--moss-color-hover);
   color: var(--moss-color-text);
+}
+
+/* Sent, edited or taken back: its line keeps its place for a moment, and nothing in it can be pressed. */
+.cl-composer__waits[data-done],
+.cl-composer__waits[data-done] > * {
+  color: var(--moss-color-text-placeholder);
+  cursor: default;
 }
 
 /* What going back to earlier files does, asked over the box. */
@@ -1663,8 +1671,8 @@ span.cl-composer__plugin-mark {
 @keyframes cl-fade-end {
   from,
   to {
-    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
-    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    -webkit-mask-image: linear-gradient(var(--cl-fade-to, to right), var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(var(--cl-fade-to, to right), var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
   }
 }
 
@@ -1700,4 +1708,9 @@ span.cl-composer__plugin-mark {
   white-space: nowrap;
   animation: cl-fade-end linear both;
   animation-timeline: scroll(self inline);
+}
+
+:is(.cl-composer__pill-label, .cl-composer__slash-result-text):dir(rtl) { --cl-fade-to: to left; }
+.cl-composer__slash-result-text[data-cut] {
+  mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - 1lh), transparent);
 }

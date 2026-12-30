@@ -1,4 +1,4 @@
-// What an idle MOSS costs, measured as the owner's app is drawn: the main window, the island and the pill really shown and
+// What an idle MOSS costs, measured as the owner's app is drawn: the main window and the pill really shown and
 // composited, throttled as a hidden or covered window is, yet invisible (opacity 0, deaf to the mouse: `showInvisible`,
 // apps/desktop/src/main/index.ts) so nothing shows on the screen and nothing takes a click. Not part of the acceptance run.
 //
@@ -7,7 +7,7 @@
 //   IDLE_CASES=alpha,plain IDLE_SECONDS=60 IDLE_HISTORY=88 \
 //   scripts/heavy scripts/pinned-bun scripts/acceptance/ui-probe.ts scripts/acceptance/idle-cost-probe.ts
 //
-// and again with the main window away (the pill and the island still shown):
+// and again with the main window away (the pill still shown):
 //
 //   PROBE_NO_CAPTURE=1 PROBE_APP_ENV='{"MOSS_TEST_INVISIBLE":"hidden","MOSS_IPC_STATS":"1"}' IDLE_CASES=none scripts/heavy …
 //

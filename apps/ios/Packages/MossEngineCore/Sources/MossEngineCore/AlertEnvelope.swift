@@ -14,11 +14,25 @@ struct AlertText: Decodable {
     let session: String?
 }
 
+/// What still waits for the person, by what it is about (a bot's id, else a session's): all a quiet push says. Without it there is too much to name.
+struct AlertWaits: Decodable {
+    let waits: [String]?
+}
+
 enum AlertEnvelope {
     static let service = "moss.phone.push.v1"
     static var group: String? { Bundle.main.object(forInfoDictionaryKey: "MossPushGroup") as? String }
 
-    static func decode(_ info: [AnyHashable: Any]) -> (String, AlertText)? {
+    static func decode(_ info: [AnyHashable: Any]) -> (String, AlertText)? { opened(info) }
+
+    static func waits(_ info: [AnyHashable: Any]) -> (String, AlertWaits)? { opened(info) }
+
+    /// The notifications shown that are over: this environment's, about nothing that still waits.
+    static func over(_ shown: [(id: String, host: String, text: AlertText)], host: String, waits: [String]) -> [String] {
+        shown.filter { one in one.host == host && !waits.contains { $0 == one.text.bot ?? one.text.session } }.map(\.id)
+    }
+
+    private static func opened<Said: Decodable>(_ info: [AnyHashable: Any]) -> (String, Said)? {
         guard let group, let blob = info["sealed"] as? [String: String], let kid = blob["kid"], kid.count == 22,
               let nonce = bytes(blob["nonce"]), nonce.count == 12,
               let sealed = bytes(blob["ciphertext"]), sealed.count > 16 else { return nil }
@@ -32,11 +46,11 @@ enum AlertEnvelope {
         return open(item, nonce: nonce, sealed: sealed)
     }
 
-    static func open(_ item: AlertKey, nonce: Data, sealed: Data) -> (String, AlertText)? {
+    static func open<Said: Decodable>(_ item: AlertKey, nonce: Data, sealed: Data) -> (String, Said)? {
         guard item.key.count == 32, nonce.count == 12,
               let box = try? AES.GCM.SealedBox(combined: nonce + sealed),
               let plain = try? AES.GCM.open(box, using: SymmetricKey(data: item.key)),
-              let value = try? JSONDecoder().decode(AlertText.self, from: plain) else { return nil }
+              let value = try? JSONDecoder().decode(Said.self, from: plain) else { return nil }
         return (item.host, value)
     }
 

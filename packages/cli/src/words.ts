@@ -101,13 +101,13 @@ export function padColumns(text: string, columns: number): string {
   return text + " ".repeat(Math.max(0, columns - stringWidth(text)));
 }
 
-/** Exactly `columns` wide: padded, or cut with a "…" where it is longer. */
+/** Exactly `columns` wide: padded or cut at a grapheme boundary. The view dims the end. */
 export function fitColumns(text: string, columns: number): string {
   if (stringWidth(text) <= columns) return padColumns(text, columns);
   let cut = "";
   for (const { segment } of new Intl.Segmenter().segment(text)) {
-    if (stringWidth(cut + segment) > columns - 1) break;
+    if (stringWidth(cut + segment) > columns) break;
     cut += segment;
   }
-  return padColumns(`${cut}…`, columns);
+  return padColumns(cut, columns);
 }

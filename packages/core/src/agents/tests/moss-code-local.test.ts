@@ -12,6 +12,7 @@ import { runtimeModelId } from "../../runtime-sdk/model-tag";
 import { providerFor, testProviderNameFor } from "../../runtime-sdk/provider-selection";
 import { acpRecordEvent } from "../../sessions/wire";
 import { localModel, setLocalModel } from "../../local-model/address";
+import { setLoadingHeard } from "../../local-model/loading";
 import { keptMeanwhile } from "../../local-model/meanwhile";
 import { keptConversation } from "../heard";
 import { readAgentRecord } from "../records";
@@ -68,12 +69,18 @@ describeWithEmbeddedRuntime("MOSS's coding agent and the local model", (spawn) =
     const f = fakeLocalModel({ idleMs: 100 });
     await f.service.apply();
     const w = make(spawn, { defaultModel: () => localModel()!.model });
+    const loading: boolean[] = [];
+    setLoadingHeard((_is, on) => { loading.push(on); });
     const id = await start(w, "my project is called Harbour");
     await waitFor(() => ends(w, id).length === 1 && f.ended() === 1, "the first turn, and the engine let go");
     say(w, id, "what is it called?");
     await waitFor(() => ends(w, id).length === 2, "the second turn");
     expect(f.orders().slice(0, 4)).toEqual(["start", `save ${id}.new`, "start", `restore ${id}.kv`]);
     expect(f.asked().at(-1)!.messages.filter((m) => m.role !== "system")).toHaveLength(3);
+    // Loaded twice, and told each time for as long as it lasted; nothing of it is in the conversation.
+    expect(loading).toEqual([true, false, true, false]);
+    expect(said(w, id)).toEqual([]);
+    setLoadingHeard(undefined);
   }, 60_000);
 
   test("a message too long for its window is said in plain words, and the session's next message is answered", async () => {

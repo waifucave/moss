@@ -100,11 +100,11 @@ describe("single spots and keyed defaults", () => {
 
   test("`when.os` and `when.surface`", () => {
     const winOnly = plugin("x-win", [{ spot: "status", component: "S", when: { os: ["windows"] } }]);
-    const island = plugin("x-island", [{ spot: "island.tab", component: "T", title: "T", when: { surface: "island" } }]);
+    const tab = plugin("x-tab", [{ spot: "island.tab", component: "T", title: "T", when: { surface: "dock" } }]);
     expect(resolveCell({ plugins: [winOnly], ctx }, "status").shown).toEqual([]);
     expect(resolveCell({ plugins: [winOnly], ctx: { os: "windows" } }, "status").shown).toHaveLength(1);
-    expect(resolveCell({ plugins: [island], ctx: { os: "macos", surface: "island" } }, "island.tab").shown).toHaveLength(1);
-    expect(resolveCell({ plugins: [island], ctx: { os: "macos", surface: "pill" } }, "island.tab").shown).toHaveLength(0);
+    expect(resolveCell({ plugins: [tab], ctx: { os: "macos", surface: "dock" } }, "island.tab").shown).toHaveLength(1);
+    expect(resolveCell({ plugins: [tab], ctx: { os: "macos", surface: "pill" } }, "island.tab").shown).toHaveLength(0);
   });
 });
 

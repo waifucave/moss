@@ -35,7 +35,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -90,7 +89,7 @@ fun SearchField(text: String, onText: (String) -> Unit, prompt: String, onCancel
             Icon(MossIcon.Search.vector, null, tint = c.secondary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f)) {
-                if (text.isEmpty()) Text(prompt, style = MossType.body, color = c.secondary, maxLines = 1)
+                if (text.isEmpty()) FadingText(prompt, style = MossType.body, color = c.secondary, maxLines = 1)
                 BasicTextField(
                     text, onText, singleLine = true, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -123,7 +122,7 @@ fun NeedsYouTag() {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(7.dp).background(c.waiting, CircleShape))
         Spacer(Modifier.width(4.dp))
-        Text(phoneText("Needs you"), style = MossType.line, fontWeight = FontWeight.Medium, color = c.waitingText, maxLines = 1)
+        FadingText(phoneText("Needs you"), style = MossType.line.copy(fontWeight = FontWeight.Medium), color = c.waitingText, maxLines = 1)
     }
 }
 
@@ -175,7 +174,8 @@ fun UnreachableNotice(computer: String?, since: Long?, onRetry: () -> Unit, modi
 
 /** A plain empty or loading state in the middle of a screen. */
 @Composable
-fun EmptyState(icon: ImageVector?, title: String, text: String? = null, action: Pair<String, () -> Unit>? = null, modifier: Modifier = Modifier) {
+fun EmptyState(icon: ImageVector?, title: String, text: String? = null, action: Pair<String, () -> Unit>? = null, modifier: Modifier = Modifier,
+               /** A second way on, under the first. */ more: Pair<String, () -> Unit>? = null) {
     val c = MossTheme.colors
     Column(modifier.fillMaxWidth().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (icon != null) Icon(icon, null, tint = c.secondary, modifier = Modifier.size(48.dp))
@@ -190,6 +190,7 @@ fun EmptyState(icon: ImageVector?, title: String, text: String? = null, action: 
             Spacer(Modifier.height(14.dp))
             FilledTonalButton(onClick = action.second) { Text(action.first) }
         }
+        if (more != null) TextButton(onClick = more.second) { Text(more.first, color = c.text) }
     }
 }
 
@@ -201,7 +202,7 @@ fun Loading(modifier: Modifier = Modifier, retry: suspend () -> Unit = {}) {
 /** A small grey heading over a group of rows. */
 @Composable
 fun GroupHeading(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = MossType.footnote, color = MossTheme.colors.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    FadingText(text, style = MossType.footnote, color = MossTheme.colors.secondary, maxLines = 1,
         modifier = modifier.semantics { heading() })
 }
 

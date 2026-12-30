@@ -19,7 +19,7 @@ import { OPENSKY_ROWS } from "../approvals/opensky-rows";
 import { ContractError } from "../contracts/common";
 import { MAX_HELPERS } from "../agents/moss-code/helper-limit";
 import { scriptWorkerAvailable } from "../runtime-sdk/script-worker";
-import { REASONING_EFFORTS, AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE, type InternalJobRole } from "../settings";
+import { REASONING_EFFORTS, AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE, validRelayUrl, type InternalJobRole } from "../settings";
 import { bytesText } from "../computers/copy-room";
 import type { ModelFilesState } from "../local-model/files";
 import { botLevel, BOT_LEVELS } from "../bots/level";
@@ -39,6 +39,9 @@ export interface SetHow {
 /** Why a proxy's address isn't taken, where the person types it. The address itself is never said back. */
 export const PROXY_SIGN_IN = "MOSS can't use a proxy with a name and password. Type an address without them.";
 export const PROXY_ADDRESS = "Type a proxy's address, like http://192.168.1.5:3128 or socks5://proxy.example:1080.";
+
+/** Why a relay server's address isn't taken, where the person types it. */
+export const RELAY_ADDRESS = "A relay server's address is an https:// address.";
 
 /** One entry of this environment's list, with the setter that calls the owning handler (none: it is shown only). */
 export interface OwnSetting {
@@ -234,13 +237,14 @@ export function plainText(t: unknown): string {
   return "";
 }
 
-const cut = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0, n - 1)}…`);
+const cut = (s: string, n: number): string => (s.length <= n ? s : s.slice(0, n).replace(/[\uD800-\uDBFF]$/, ""));
 const hereLine = (name: string) => `Do this on ${name}`;
 
-/** Where a plugin's settings sit on the pages: MOSS Code's own settings part puts its text size under Appearance; the
- *  notifier's four switches are the Notifications section, the composer's suggested messages stand with the models that make them. Every other plugin has a section of its own, in both apps (the
+/** Where a plugin's settings sit on the pages: on the one its manifest names (`page`), else MOSS Code's own settings part puts its text size under Appearance; the
+ *  notifier's switches are the Notifications section, the composer's suggested messages stand with the models that make them. Every other plugin has a section of its own, in both apps (the
  *  avatar's is MOSS Code's, which draws it). */
-function pluginPlace(pluginId: string, key: string): { section: string; apps: SettingsApp[] } | "skip" {
+function pluginPlace(pluginId: string, key: string, page: string | undefined): { section: string; apps: SettingsApp[] } | "skip" {
+  if (page !== undefined) return { section: page, apps: BOTH };
   if (pluginId === "moss/shell" && key === "appearance.shard") return { section: "appearance", apps: CODE };
   if (pluginId === "moss/settings") return key === "appearance.textSize" ? { section: "appearance", apps: CODE } : "skip";
   if (pluginId === "moss/composer") return { section: "models", apps: CODE };
@@ -540,6 +544,17 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
         await s.call("device.relay.set", { mode: value });
       }
     });
+    put({
+      id: "links.relayAddress", section: "devices", title: "Relay server's address", apps: BOTH, kind: "text", value: relay.mode === "custom" ? relay.url ?? "" : "", belongs: "computer", rule: "open",
+      help: "Like https://relay.example.com. Saving an address uses it. Empty: n0's public relays.",
+    }, async (value) => {
+      const typed = (value as string).trim();
+      // (Emptied while another choice stands: that choice stays.)
+      if (typed === "") { if (relay.mode === "custom") await s.call("device.relay.set", { mode: "n0" }); return; }
+      const url = validRelayUrl(typed);
+      if (url === undefined) throw new ContractError("invalid", RELAY_ADDRESS);
+      await s.call("device.relay.set", { mode: "custom", url });
+    });
   }
   if (screen !== undefined) {
     const state = !screen.available ? "Not available on this environment yet"
@@ -653,7 +668,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   for (const { pluginId, views } of parts.fields) {
     for (const v of views) {
       if (v.hidden === true) continue;
-      const place = pluginPlace(pluginId, v.key);
+      const place = pluginPlace(pluginId, v.key, v.page);
       const field = pluginField(pluginId, v);
       if (place === "skip" || field === undefined) continue;
       const value = v.type === "secret" ? undefined : shownValue(v);

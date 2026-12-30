@@ -1,9 +1,9 @@
 // The run's own reading of a sealed press (sealed-press.ts): the ready mark waited for, and the page's "press again" words.
 import { describe, expect, test } from "bun:test";
 import { Cdp } from "./cdp";
-import { islandAnswerAccepted, pressTurnedDownAsEarly, readFallback, waitSealedReady, type ReadyRead } from "./sealed-press";
+import { cardAnswerAccepted, pressTurnedDownAsEarly, readFallback, waitSealedReady, type ReadyRead } from "./sealed-press";
 
-test("the island takes over while the fallback is being read: discard the page without sending input", async () => {
+test("the window takes over while the app's own card is being read: discard the page without sending input", async () => {
   let receive!: (m: { data: unknown }) => void;
   const commands: string[] = [];
   const cdp = Cdp.over({
@@ -66,23 +66,23 @@ describe("the sealed page's ready mark, waited for", () => {
 
 describe("a press the page turned down as too early", () => {
   const line = (where: string, word: string) => `2026-11-20T21:02:26.181Z sealed: press on card_022e94a784466cc8c09cc58a button:approve in ${where}: ${word}\n`;
-  test("not-visible, opening, settling, no-pointer and late are 'press again', on the island or in the window", () => {
+  test("not-visible, opening, settling, no-pointer and late are 'press again', in the window", () => {
     for (const word of ["not-visible", "opening", "settling", "no-pointer", "late"]) {
-      expect(pressTurnedDownAsEarly(line("moss/island#island", word))).toBe(true);
+      expect(pressTurnedDownAsEarly(line("the main window", word))).toBe(true);
       expect(pressTurnedDownAsEarly(line("the main window", word))).toBe(true);
     }
   });
   test("received, answering and covered are not: a covered press is never pressed again", () => {
-    for (const word of ["received", "answering", "covered", "untrusted"]) expect(pressTurnedDownAsEarly(line("moss/island#island", word))).toBe(false);
-    expect(pressTurnedDownAsEarly("2026-11-20T21:02:26.181Z sealed: press on card_x button:approve in moss/island#island: fresh report covered after 120 ms\n")).toBe(false);
+    for (const word of ["received", "answering", "covered", "untrusted"]) expect(pressTurnedDownAsEarly(line("the main window", word))).toBe(false);
+    expect(pressTurnedDownAsEarly("2026-11-20T21:02:26.181Z sealed: press on card_x button:approve in the main window: fresh report covered after 120 ms\n")).toBe(false);
     expect(pressTurnedDownAsEarly("")).toBe(false);
   });
 });
 
-test("a disappearing island frame counts only with the exact card's answer", () => {
-  const press = "[moss-app] sealed: press on card_x button:approve in moss/island#island: fresh report uncovered after 101 ms\n";
-  expect(islandAnswerAccepted(press, "card_x")).toBe(false);
-  const closed = press + "[moss-app] sealed: answer accepted for card_xy\r\n[moss-app] surface: island bounds 40x24";
-  expect(islandAnswerAccepted(closed, "card_x")).toBe(false);
-  expect(islandAnswerAccepted(closed, "card_xy")).toBe(true);
+test("a disappearing frame counts only with the exact card's answer", () => {
+  const press = "[moss-app] sealed: press on card_x button:approve in the main window: fresh report uncovered after 101 ms\n";
+  expect(cardAnswerAccepted(press, "card_x")).toBe(false);
+  const closed = press + "[moss-app] sealed: answer accepted for card_xy\r\n[moss-app] surface: pill bounds 40x24";
+  expect(cardAnswerAccepted(closed, "card_x")).toBe(false);
+  expect(cardAnswerAccepted(closed, "card_xy")).toBe(true);
 });

@@ -158,14 +158,41 @@ describe("the core's own updates reach the notifier plugins", () => {
       sink: { core: (u) => void got.push(u.kind), answered: (key) => void got.push(`answered:${key}`) },
     });
     const emit = (v: SessionView) => watchers.forEach((w) => w(v));
-    notices.read("luna");
-    notices.read("alpha");
+    notices.summary("luna", false);
+    notices.summary("alpha", false);
     expect(got).toEqual(["answered:luna"]);
     emit(view(1));
-    notices.read("luna");
+    notices.summary("luna", false);
     expect(got).toEqual(["answered:luna", "card"]);
     notices.gone("b_luna");
     expect([got.at(-1), let_go]).toEqual(["answered:luna", 1]);
+    notices.close();
+  });
+
+  test("what waits for the person is each card and question, and a conversation with something new to read where neither waits; read or answered, it is over", () => {
+    const watchers: ((v: SessionView) => void)[] = [];
+    let over = 0;
+    const view = (id: string, kind: SessionView["kind"], more: Partial<SessionView> = {}): SessionView => ({ id, kind, computer: "Studio", status: "idle", startedAt: 1, updatedAt: 1, ...(kind === "bot" ? { bot: id.slice(2) } : {}), ...more } as SessionView);
+    const notices = new CoreNotices({
+      host: { watch: (fn) => (watchers.push(fn), () => {}), list: (f) => [view("b_luna", "bot"), view("b_alpha", "bot"), view("s_1", "coding"), view("s_2", "coding", { startedBy: { kind: "bot", bot: "luna" } } as never)].filter((v) => v.kind === f?.kind), subscribe: () => () => {} },
+      sink: { core: () => {}, answered: () => {} }, unread: (bot) => bot === "luna", over: () => { over++; },
+    });
+    const emit = (v: SessionView) => watchers.forEach((w) => w(v));
+    const waits = () => notices.waiting().map((n) => `${n.kind}:${n.bot ?? n.session}`).sort();
+    expect(waits()).toEqual(["message:luna"]);
+    emit(view("b_alpha", "bot", { needsYou: { cards: 2, questions: 1 } }));
+    notices.summary("alpha", true);
+    emit(view("s_1", "coding", { unread: true }));
+    // One a bot started is the bot's to read.
+    emit(view("s_2", "coding", { unread: true, startedBy: { kind: "bot", bot: "luna" } } as never));
+    expect(waits()).toEqual(["agent-finished:s_1", "card:alpha", "card:alpha", "message:luna", "question:alpha"]);
+    expect(over).toBe(0);
+    notices.summary("luna", false);
+    emit(view("s_1", "coding"));
+    emit(view("b_alpha", "bot", { needsYou: { cards: 1, questions: 0 } }));
+    expect([over, waits()]).toEqual([3, ["card:alpha"]]);
+    notices.gone("b_alpha");
+    expect([over, waits()]).toEqual([4, []]);
     notices.close();
   });
 });

@@ -105,9 +105,9 @@ export function mossDependencies(pluginDir: string): string[] {
 const PENDING_RULING: Record<string, readonly RegExp[]> = {
   // A whole-app gallery, dev-only: the whole window, every bundled part together (moves to apps/gallery after try 15).
   shell: [/^shell\/(gallery\/[^:]+|test\/gallery\.test\.ts):/],
-  // A whole-app gallery, dev-only: the look, the island with other plugins' tabs, the pill, the avatars, usage and
+  // A whole-app gallery, dev-only: the look, the pill, the avatars, usage and
   // notifications together (lane G's package; moves to apps/gallery after try 15).
-  "base-theme": [/^base-theme\/gallery\/src\/(main|alpha|island-tabs)\.tsx: \.\.\/\.\.\/\.\.\//],
+  "base-theme": [/^base-theme\/gallery\/src\/(main|alpha)\.tsx: \.\.\/\.\.\/\.\.\//],
 };
 
 /** The same, for package.json dependencies (pending the same rulings). */

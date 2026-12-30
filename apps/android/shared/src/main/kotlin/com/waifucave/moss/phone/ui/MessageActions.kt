@@ -94,9 +94,10 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
     val plain = remember(message.text, message.role) { if (message.role == MessageRole.user) MessageQuote.split(message.text).second else message.text }
     val context = androidx.compose.ui.platform.LocalContext.current
     fun copy() = copyMessage(context, plain, message.role == MessageRole.user)
+    val report = LocalReportAnswer.current?.takeIf { message.role != MessageRole.user && plain.isNotBlank() }?.let { { it(plain) } }
     Box(Modifier.semantics {
             customActions = listOfNotNull(edit?.let { e -> CustomAccessibilityAction(phoneText("Edit")) { e(); true } }, CustomAccessibilityAction(phoneText("Reply")) { startReply(message); true },
-                CustomAccessibilityAction(phoneText("Copy")) { copy(); true }, ask?.let { a -> CustomAccessibilityAction(phoneText(SideAsk.ABOUT)) { a(); true } }, branch?.let { b -> CustomAccessibilityAction(phoneText(Branches.TITLE)) { b(); true } })
+                CustomAccessibilityAction(phoneText("Copy")) { copy(); true }, ask?.let { a -> CustomAccessibilityAction(phoneText(SideAsk.ABOUT)) { a(); true } }, branch?.let { b -> CustomAccessibilityAction(phoneText(Branches.TITLE)) { b(); true } }, report?.let { r -> CustomAccessibilityAction(phoneText(AnswerReport.TITLE)) { r(); true } })
         }
         .then(if (holds) Modifier else Modifier.pointerInput(message.id, message.text, "menu") {
             awaitEachGesture {
@@ -141,6 +142,7 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
             DropdownMenuItem(text = { Text(phoneText("Copy")) }, onClick = { menu = false; copy() })
             if (ask != null) DropdownMenuItem(text = { Text(phoneText(SideAsk.ABOUT)) }, onClick = { menu = false; ask() })
             if (branch != null) DropdownMenuItem(text = { Text(phoneText(Branches.TITLE)) }, onClick = { menu = false; branch() })
+            if (report != null) DropdownMenuItem(text = { Text(phoneText(AnswerReport.TITLE)) }, onClick = { menu = false; report() })
         }
     }
 }

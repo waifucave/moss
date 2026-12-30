@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -123,6 +124,7 @@ internal fun BotPlacesPage(bot: Bot, bar: BotPlacesBar, openPanel: () -> Unit, o
     val haptic = LocalHapticFeedback.current
     var ordering by remember { mutableStateOf(false) }
     var dragged by remember { mutableStateOf<PhoneTab?>(null) }
+    val demo = LocalDemoExamples.current != null
     val grid = rememberLazyGridState()
     val accent = remember(bot.name, bot.face) { CardPalette.botAccent(bot.name, bot.face) }
     androidx.activity.compose.BackHandler(ordering) { ordering = false }
@@ -160,7 +162,7 @@ internal fun BotPlacesPage(bot: Bot, bar: BotPlacesBar, openPanel: () -> Unit, o
                     }
                 }
             }
-            item(span = { GridItemSpan(2) }) { MossCodeBlock(enabled = !ordering) }
+            if (!demo) item(span = { GridItemSpan(2) }) { MossCodeBlock(enabled = !ordering) }
             item(span = { GridItemSpan(2) }) {
                 Text(if (ordering) phoneText("Drag a block to move it") else phoneText("Tap and hold a block to pin it to the tab bar"), style = MossType.footnote, color = c.quiet, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(top = 9.dp, start = 10.dp, end = 10.dp))
@@ -273,8 +275,14 @@ internal fun ComputersPage(model: SettingsModel, nav: @Composable () -> Unit) {
  */
 @Composable
 internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineClient, screen: BotScreenModel = remember(bot.id, client) { BotScreenModel(bot, client) }, /** The card that opened it, as it was pressed: its environment and its tab alone are shown. */ card: ScreenWork? = null, nav: @Composable () -> Unit) {
+    if (LocalDemoExamples.current != null) {
+        PlacePage(phoneText("{0}’s screen", bot.name), nav) { EmptyPage(phoneText("With a paired environment, you can watch your bot use the browser here.")) }
+        return
+    }
     if (inFront()) LaunchedEffect(screen) { screen.follow() }
-    var taken by remember(screen) { mutableStateOf<ScreenDisplaysModel?>(null) }
+    val kept = LocalOpenScreens.current
+    // In the person's hands as Android started the window again: it still is.
+    var taken by remember(screen) { mutableStateOf(kept?.held?.takeIf { it.of == bot.id }?.let { screen.takeOver(it.on) }) }
     // Looked at again while the page is open: the bot may begin or end with a tab.
     var cards by remember(model, card) { mutableStateOf<TabWatchModel?>(null) }
     if (inFront()) LaunchedEffect(model, card) {
@@ -306,7 +314,10 @@ internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineCli
     // The bot goes on however the page is left; the environment gives it back by itself if this phone is gone.
     taken?.let { displays ->
         Dialog(onDismissRequest = { taken = null }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-            DisposableEffect(displays) { onDispose { CoroutineScope(Dispatchers.Main).launch { displays.giveBack(); screen.look() } } }
+            val context = LocalContext.current
+            Stands(kept, displays, put = { held = OpenScreens.Held(bot.id, displays.on) }, gone = { held = null })
+            // (Not while the window starts again: the page that comes then takes it once more, and nobody is told to go on in between.)
+            DisposableEffect(displays) { onDispose { if (!context.startsAgain()) CoroutineScope(Dispatchers.Main).launch { displays.giveBack(); screen.look() } } }
             ScreenFlow(displays, bot.name, leave = phoneText("Give back")) { taken = null }
         }
     }
@@ -329,7 +340,9 @@ internal fun BotAtWork(screen: BotScreenModel) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 12.dp, start = 4.dp, end = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            FadingText(screen.title, MossType.body, c.text, Modifier.weight(1f).testTag("bot-screen-line"), maxLines = if (LocalDensity.current.fontScale > 1.3f) 2 else 1)
+            FadingText(screen.title, MossType.body, c.text, Modifier.weight(1f).testTag("bot-screen-line"),
+                // (Whole with large letters, and always where it names the device that has the screen.)
+                maxLines = if (LocalDensity.current.fontScale > 1.3f || screen.now?.work?.taken != null) Int.MAX_VALUE else 1)
             // What it works the screen with.
             Image(painterResource(R.drawable.opensky), phoneText("OpenSky"), Modifier.size(28.dp))
         }
@@ -367,7 +380,7 @@ internal fun BotPointer(bot: Bot, at: Pt) {
             drawPath(arrow, Color.White, style = Stroke(1.4f * u, join = StrokeJoin.Round))
         }
         val room = constraints
-        Text(bot.name, maxLines = 1, color = Color.White, fontSize = with(d) { (9.5f * scale).dp.toSp() }, lineHeight = with(d) { (12f * scale).dp.toSp() }, fontWeight = FontWeight.SemiBold,
+        FadingText(bot.name, color = Color.White, style = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = with(d) { (9.5f * scale).dp.toSp() }, lineHeight = with(d) { (12f * scale).dp.toSp() }, fontWeight = FontWeight.SemiBold),
             modifier = Modifier.layout { m, _ ->
                 val p = m.measure(Constraints(maxWidth = room.maxWidth))
                 val edge = 4.dp.roundToPx()
@@ -404,6 +417,7 @@ internal fun AgentsPage(client: EngineClient, cards: CardsModel, hostID: String,
         while (true) {
             try { groups = agentsByBot(client.bots(), client.sessions()); failed = false }
             catch (e: CancellationException) { throw e } catch (_: Exception) { failed = groups == null }
+            if (client is com.waifucave.moss.phone.demo.DemoEngineClient) break
             delay(5_000)
         }
     }

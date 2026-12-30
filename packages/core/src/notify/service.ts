@@ -52,7 +52,8 @@ export const NOTIFY_BODY_MAX = 400;
 
 /** This computer's app, as the door reaches it: fire-and-forget, `false` when no app is connected here. */
 export interface DesktopPort {
-  notify(params: { id: string; title: string; body?: string; session?: string; urgent?: boolean; silent?: boolean }): boolean;
+  /** `about`: the sessions that wait for the person, for one that says so (`left-notices.ts`). */
+  notify(params: { id: string; title: string; body?: string; session?: string; urgent?: boolean; silent?: boolean }, about?: readonly string[]): boolean;
   close(id?: string): void;
 }
 
@@ -163,10 +164,10 @@ export function forNotifier(update: NotifierUpdate, grants: readonly string[] | 
   return withoutPhones;
 }
 
-/** One line, no control or direction marks, cut to `max` with an ellipsis. */
+/** One line, no control or direction marks, bounded to `max`. */
 export function notifyLine(text: string, max: number): string {
   const clean = text.replace(/[\u0000-\u001f\u007f-\u009f؜​-‏‪-‮⁦-⁩﻿]/g, " ").replace(/\s+/g, " ").trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1).trimEnd()}…`;
+  return clean.length <= max ? clean : clean.slice(0, max).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
 }
 
 /** Whom the user caught up with (`NotifierHandler.clear`). */
@@ -430,7 +431,7 @@ export class NotifyService {
           // A plugin's notification never says where a click goes; the core's own updates may.
           ...(!forPlugin && typeof b.session === "string" && b.session !== "" ? { session: b.session } : {}),
           ...(b.urgent === true ? { urgent: true } : {}), ...(b.silent === true ? { silent: true } : {}),
-        }) ?? false;
+        }, !forPlugin && b.urgent === true && typeof b.session === "string" && b.session !== "" ? [b.session] : []) ?? false;
         if (shown) {
           const mine = this.#shownBy.get(ctx.pluginId) ?? new Set<string>();
           mine.add(id);

@@ -81,6 +81,8 @@ export function peerSessionId(device: string, session: string): string {
 /** The app's side of the browser, as lane E's transport hands it to the core. */
 export interface AppTabPort {
   open(args: { id: string; owner: TabOwner; url?: string; place: TabPlace; publicPage?: string[] }): Promise<TabView>;
+  /** `app.panel.open`: a plugin's panel of a session, drawn out of sight as a tab. */
+  openPanel?(args: { id: string; session: string; panel: string; title: string; viewport: Viewport }): Promise<TabView>;
   command(id: string, command: AppTabCommand): Promise<unknown>;
   list(): Promise<TabView[]>;
   /** `app.browser.configure`: the proxy setting and the bots allowed their LAN (R13, R14). */
@@ -100,6 +102,8 @@ interface Entry {
   view: TabView;
   /** A tab on the person's phone: the phone's port, and the phone's device (only it may report on the tab). */
   phone?: { port: AppTabPort; device: string };
+  /** A plugin's panel drawn for another device (`openPanel`): `<session> <panel>`. It has no address, so it isn't opened again after a restart. */
+  panel?: string;
   /** When the app said the tab stopped drawing; cleared by its next change. */
   stalledSince?: number;
   /** What the app last said of it. */
@@ -542,6 +546,26 @@ export class BrowserService {
     return tab;
   }
 
+  /** A plugin's panel of a session here, for the person's phone to watch and use as a tab (`session.openPluginPanel`): the one drawn already, in the new
+   *  size, or a new one. It is the plugin's own tab, so no session and no bot sees it. */
+  async openPanel(session: string, panel: { id: string; plugin: string; title: string }, viewport: Viewport): Promise<TabView> {
+    checkViewport(viewport);
+    const app = this.app(), key = `${session} ${panel.id}`;
+    if (app.openPanel === undefined) throw new BrowserError("no_app", NO_APP);
+    const had = [...this.entries.values()].find((e) => e.panel === key);
+    // (Drawn already: the same one, with what is in it, in the new size.)
+    const id = had?.view.id ?? this.newId(), owner: TabOwner = { kind: "plugin", plugin: panel.plugin }, partition = partitionFor(owner);
+    this.opening.add(id);
+    const view = await app.openPanel({ id, session, panel: panel.id, title: panel.title, viewport })
+      .catch((e) => { this.closedWhileOpening.delete(id); throw appFailed(e); })
+      .finally(() => this.opening.delete(id));
+    if (this.closedWhileOpening.delete(id) || (had !== undefined && !this.entries.has(id))) throw new BrowserError("tab_closed", "the panel closed before it finished opening");
+    const entry: Entry = { view: { ...view, id, owner, partition, computer: this.opts.computer, heldByUser: had?.view.heldByUser ?? false }, listeners: had?.listeners ?? new Set(), panel: key };
+    this.entries.set(id, entry);
+    this.emit({ type: "tab_changed", tab: { ...entry.view } });
+    return { ...entry.view };
+  }
+
   #follow: ((device: string, tab: string) => void) | undefined;
   readonly #personOpened = new Set<(tab: TabView, page: { url: string; was?: string }) => void>();
   /** Lets a computer that opened a tab here hear its changes (`peers.ts`, which tells the devices that use a tab). */
@@ -785,6 +809,7 @@ export class BrowserService {
     const reopened: string[] = [];
     for (const entry of [...this.entries.values()]) {
       if (entry.phone !== undefined || liveIds.has(entry.view.id)) continue;
+      if (entry.panel !== undefined) { this.forget(entry.view.id); continue; }
       const url = isBrowserUrlAllowed(entry.view.url) ? entry.view.url : undefined;
       try {
         const view = await app.open({ id: entry.view.id, owner: entry.view.owner, url, place: "headless" });

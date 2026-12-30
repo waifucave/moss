@@ -107,7 +107,7 @@ export function sayLeaving(d: Pick<HostRuntimeDeps, "client">, reason: HostExitR
 
 /** How long the host stays without its engine before it leaves by itself (lane HV). The engine owns the host: one that is
  *  gone for good (it crashed and nothing starts it again, it was force-quit, its home was deleted) leaves a host that would
- *  redial forever, its island and pages with it, answering nothing. The legitimate gaps are far shorter: launchd starts a
+ *  redial forever, its pages with it, answering nothing. The legitimate gaps are far shorter: launchd starts a
  *  crashed engine again after 1 s (`ThrottleInterval`), a release switch replaces it as soon as nothing is mid-work, and a
  *  booted engine adopts the host that holds the lock if it says ready within `HOST_START_TIMEOUT_MS` (45 s); the host
  *  redials at least every 5 s. Two minutes is past all of them (`HOST_SOURCE_GRACE_MS`, the engine's own wait for an app

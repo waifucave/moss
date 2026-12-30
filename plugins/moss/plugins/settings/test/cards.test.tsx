@@ -1,5 +1,5 @@
 // What the person started (a device, a plugin, a setting) is placed over the page's body, and only that: a change says its subject.
-// An agent's request, a bot's, a routine's and a change with no subject are the window's or the island's, never this page's.
+// An agent's request, a bot's, a routine's and a change with no subject are the window's, never this page's.
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { act, cleanup, render } from "@testing-library/react";
@@ -38,7 +38,7 @@ describe("the cards Settings places", () => {
     expect(frames).toEqual(["field:title", "field:what", "button:deny", "button:approve"]);
   });
 
-  test("the question is never cut: its frame is as tall as its page says its words are, however many lines that is", async () => {
+  test("the question and each approval field take the full height their pages report", async () => {
     const approvals = fakeApprovals([card("card-dev", { subject: "dev-folder" })]);
     const runtime = runtimeWith({
       spot: () => undefined, entries: [], component: () => undefined, api: () => fakeApi({}), core: () => fakeCore({}), approvals,
@@ -46,11 +46,12 @@ describe("the cards Settings places", () => {
     } as never);
     const view = render(<TestLayer runtime={runtime}><SettingsCards /></TestLayer>);
     await act(() => settle(10));
-    const title = view.container.querySelector<HTMLIFrameElement>('iframe[data-moss-sealed="field:title"]')!;
-    // Two lines and five, as the page of the title counts them (16 px letters, 1.38 lines).
-    for (const height of [45, 111]) {
-      act(() => { window.dispatchEvent(new MessageEvent("message", { data: { mossSealedSize: { height } }, source: title.contentWindow })); });
-      expect(title.style.height).toBe(`${height}px`);
+    for (const field of ["title", "source", "what", "detail", "reason"]) {
+      const frame = view.container.querySelector<HTMLIFrameElement>(`iframe[data-moss-sealed="field:${field}"]`)!;
+      for (const height of [45, 111, 320]) {
+        act(() => { window.dispatchEvent(new MessageEvent("message", { data: { mossSealedSize: { height } }, source: frame.contentWindow })); });
+        expect(frame.style.height).toBe(`${height}px`);
+      }
     }
   });
 

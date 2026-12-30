@@ -19,13 +19,16 @@ describe("the sealed pages' look", () => {
     // A whole card page placed in MOSS Code's window is the inside of the card that holds it: three lines, for a page that says so of itself.
     const framed = PAGE_CSS.slice(PAGE_CSS.indexOf("/* Placed in MOSS Code's window"), PAGE_CSS.indexOf(".own-head { display: flex"));
     expect(framed.trimEnd().split("\n").slice(1).every((l) => l.startsWith(".seal-own[data-framed] "))).toBe(true);
-    const before = PAGE_CSS.replace(framed, "").replace(flow, "").replace(scheme, ':root[data-scheme="dark"] { color-scheme: dark }\n:root[data-scheme="light"] { color-scheme: light }\n').replace("\n  color-scheme: light;\n", "\n  color-scheme: light dark;\n");
-    expect(before.length).toBe(14773);
-    expect(digest(before)).toBe("816ad5070778749f43a3261b45e11669565f04dc0affddaaeb4abc87d288d56a");
+    // A card ends at its answers: what a press is told stands in their row, and the line with a plugin's id that stood under them is gone.
+    const foot = PAGE_CSS.slice(PAGE_CSS.indexOf("/* What a press is told stands beside the answers"), PAGE_CSS.indexOf(".own .review { margin"));
+    expect(foot.trimEnd().split("\n").slice(1).every((l) => l.startsWith(".own-foot[data-row]"))).toBe(true);
+    const before = PAGE_CSS.replace(foot, ".own .who { margin: 6px 0 0; font-size: 0.85em; color: var(--seal-muted) }\n").replace(framed, "").replace(flow, "").replace(scheme, ':root[data-scheme="dark"] { color-scheme: dark }\n:root[data-scheme="light"] { color-scheme: light }\n').replace("\n  color-scheme: light;\n", "\n  color-scheme: light dark;\n");
+    expect(before.length).toBe(14748);
+    expect(digest(before)).toBe("e49ab463c2d1aefe92fb9ea5d6b1632fc6c876eb63fe72cf451361c5f35b0ee9");
     // One rule came with the text size, for a screen where a point isn't whole pixels; everywhere else the text is what it was before it.
     const own = PAGE_CSS.slice(PAGE_CSS.indexOf("/* Where a point isn't a whole number"), PAGE_CSS.indexOf('[data-code="keyword"]'));
     expect(own.trimEnd().endsWith("@media not ((resolution: 1dppx) or (resolution: 2dppx) or (resolution: 3dppx)) { .codeblock { margin-inline-end: 1px } }")).toBe(true);
-    expect(digest(before.replace(own, ""))).toBe("72587f70d3b4ca3f50382e3d6875a49d4289635561767e9b763afc36c21668b2");
+    expect(digest(before.replace(own, ""))).toBe("ef9d038f39ffb9f55f7d5cfc1f430e0aa82a92f03b34efef674322b39ca931c6");
     expect(SIZE_SCRIPT.length).toBe(389);
     expect(digest(SIZE_SCRIPT)).toBe("2bc73c78f491c1bd3c4760735aa2518421e4c9963109b772fd7401bf73589d36");
   });

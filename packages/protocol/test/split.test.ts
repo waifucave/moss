@@ -60,9 +60,7 @@ describe("where a card is drawn and answered (§3.5, ruling C)", () => {
     const strip = { kind: "strip", program: "code", window: "main" } as const;
     expect(pressMatchesPlacement(strip, { kind: "window", program: "code", window: "main" })).toBe(true);
     expect(pressMatchesPlacement(strip, { kind: "window", program: "moss", window: "main" })).toBe(false);
-    expect(pressMatchesPlacement(strip, { kind: "island" })).toBe(false);
-    expect(pressMatchesPlacement({ kind: "island" }, { kind: "island" })).toBe(true);
-    expect(pressMatchesPlacement({ kind: "elsewhere" }, { kind: "island" })).toBe(false);
+    expect(pressMatchesPlacement({ kind: "elsewhere" }, { kind: "window", program: "code", window: "main" })).toBe(false);
   });
 
   test("a program's statements name the program, and differ from the single key's", () => {

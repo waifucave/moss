@@ -67,8 +67,8 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
   const { rpc, home } = ctx;
   const done: string[] = [];
 
-  // The app up and told of cards before the first one comes (its island's layer connected).
-  await until("the app's island connected to the core", 30_000, () => (ctx.appLog().includes("layers: moss/island's layer connected to the core") ? true : undefined));
+  // The app up and told of cards before the first one comes (its pill's layer connected).
+  await until("the app's pill connected to the core", 30_000, () => (ctx.appLog().includes("layers: moss/pill's layer connected to the core") ? true : undefined));
   await new Promise((r) => setTimeout(r, 2_000));
   // 1. Installed; its OK card's add-ons line; pressed; Glossary names its add-ons.
   const installed = await rpc.request<{ id: string; card?: string }>("plugin.install", { source: { from: "folder", path: FIXTURE } }, 60_000);

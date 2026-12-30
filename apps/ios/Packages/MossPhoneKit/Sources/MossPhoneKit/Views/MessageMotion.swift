@@ -235,7 +235,7 @@ struct GivesWay: View {
     @State private var gone = false
     var body: some View {
         RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous).fill(Theme.botBubble)
-            .overlay(alignment: .leading) { Text(from.words).font(.body).foregroundStyle(Theme.subtle).lineLimit(1).padding(.horizontal, ChatRhythm.horizontal) }
+            .overlay(alignment: .leading) { Text(from.words).font(.body).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true).padding(.horizontal, ChatRhythm.horizontal) }
             .frame(width: from.size.width, height: from.size.height)
             .animation(.linear(duration: MessageMotion.oldWords)) { $0.opacity(gone ? 0 : 1) }
             .accessibilityHidden(true).allowsHitTesting(false)

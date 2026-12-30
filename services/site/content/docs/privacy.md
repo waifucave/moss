@@ -9,11 +9,11 @@ MOSS runs on your environment without an account. It sends no telemetry unless y
 
 ## Optional telemetry
 
-Reporting is unavailable in this build. When available, **Settings → Telemetry** lets you choose tool counts, failure reports and startup times separately for each environment. All start off. Only you can turn them on. Your phone changes the selected environment's settings. MOSS works the same with reporting off.
+Reporting is unavailable in this build. When available, **Settings → Telemetry** lets you choose tool counts, failure reports, startup times and how fast models answer separately for each environment. All start off. Only you can turn them on. Your phone changes the selected environment's settings. MOSS works the same with reporting off.
 
 **Show what would be sent** reads the exact pending data. The engine can send a small batch to waifucave every 12 hours. It skips known metered and relay connections and never retries a lost batch. Turning a switch off immediately discards the waiting batch. The service combines counts by UTC day for 30 days. Recovery copies of totals may last another 30 days. There is no individual record to delete.
 
-The service uses the network address briefly for rate limiting and keeps no address or sender ID. Reports contain no conversations, prompts, names of people or environments, sessions, projects, paths, commands, credentials, tool inputs or outputs, error messages or crash dumps. Only built-in tools can be named. Plugins, connectors, unnamed tools and unlisted error codes count as `other`. Private chats are excluded. The separate local call and invalid-input totals in `moss doctor` are never uploaded.
+The service uses the network address briefly for rate limiting and keeps no address or sender ID. Reports contain no conversations, prompts, names of people or environments, sessions, projects, paths, commands, credentials, tool inputs or outputs, error messages or crash dumps. Only built-in tools can be named. Plugins, connectors, unnamed tools and unlisted error codes count as `other`. A provider or model is named only if it is in the catalog MOSS comes with. A model on your own server, a local model, a provider you added and one you gave an address of your own count as `other`. Private chats are excluded. The separate local call and invalid-input totals in `moss doctor` are never uploaded.
 
 ### Report fields
 
@@ -21,8 +21,11 @@ Each batch is a JSON array of up to 32 totals. Each has a `count` from 1 to 6553
 - **Tools** — `kind` = `tools`, `tool` = `Read`, `Write`, `Edit`, `Bash`, `Glob`, `Grep`, `Agent`, `Task`, `WebFetch`, `WebSearch`, `exec`, `exec_command`, `write_stdin`, `apply_patch`, `Sessions`, `Glossary`, `SendMessage`, `ListSessions`, `SettingsGet`, `SettingsSearch`, `SettingsSet`, `other`. `result` = `ok`, `failed`.
 - **Failure reports** — `kind` = `failures`, `code` = `ENOENT`, `EACCES`, `EPERM`, `EIO`, `ENOSPC`, `EBUSY`, `ETIMEDOUT`, `ECONNRESET`, `ECONNREFUSED`, `other`. `place` = `engine.parts`, `engine.links`, `sync.signIns`, `sync.keys`, `mount.restore`. `version` = three numeric components of the MOSS release. `system` = `darwin`, `linux`, `win32`, `other`.
 - **Startup time** — `kind` = `startup`, `range` = `under 1s`, `1 to under 3s`, `3 to under 10s`, `10s or more`.
+- **How fast models answer** — `kind` = `speed`, `provider` = a provider's id in MOSS's own catalog, or `other`. `model` = a model's id in that provider's catalog, or `other`. `tokensPerSecond` = `under 10`, `10 to under 30`, `30 to under 60`, `60 to under 100`, `100 to under 200`, `200 or more`. `firstWord` = `under 1s`, `1 to under 3s`, `3 to under 10s`, `10s or more`.
 
 ## What stays on your environment
+
+MOSS counts what your bots and coding sessions use on your environment, for **Settings → Usage** in MOSS Code. That includes how fast each model answers your bots: for each answer it keeps the day, the model, the tokens a second and the wait for the first word, for 4 weeks. It keeps no text, and neither the bot nor the time. Nothing of it is sent unless you turn on **How fast models answer**.
 
 Your bots, their conversations, memory and routines, your coding sessions, your settings and MOSS's logs are files in one folder, `~/.moss`. Most stay until you delete them. MOSS clears old empty terminal sessions as described below. It deletes a [private chat](/docs/moss-code/#private-chats) and its files on close, on engine restart or after a minute without a connection from the phone that opened it. Archiving a bot moves it aside and deletes nothing. Deleting a conversation or a bot removes it from this environment only, not from your other environments ([Deleting](/docs/archiving/#deleting)). **Erase everything** in Settings deletes all of it, as in [Removing MOSS](/docs/uninstall/). The engine's log, `~/.moss/logs/daemon.log`, is rotated at 8 MB with one older copy kept.
 

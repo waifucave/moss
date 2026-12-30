@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { render } from "ink-testing-library";
 import { Text } from "ink";
-import { PendingCards, capReviewerReason, defaultAllowLine, secondsLeft } from "../../src/tui/pending-cards";
+import { PendingCards, reviewerWords, defaultAllowLine, secondsLeft } from "../../src/tui/pending-cards";
 import type { PendingCard } from "../../src/tui/state";
 import { theme } from "../../src/tui/theme";
 
@@ -99,15 +99,19 @@ describe("PendingCards — approval", () => {
     expect(frame.indexOf("⚠ reviewer:")).toBeLessThan(frame.indexOf("approve bash?"));
   });
 
-  test("(d1c) a long reviewerReason is capped for layout", async () => {
-    const longReason = "x".repeat(250);
+  test("(d1c) a long reviewerReason wraps in full", async () => {
+    const longReason = "x".repeat(240) + " final warning";
     const cardWithReason: PendingCard = { kind: "approval", callId: "c9", toolName: "bash", summary: "rm -rf /tmp/y", reviewerReason: longReason };
     const { lastFrame } = render(<PendingCards pending={cardWithReason} onApprove={() => {}} onAnswer={() => {}} onPlan={() => {}} />);
     await wait();
     const frame = lastFrame() ?? "";
     expect(frame).toContain("⚠ reviewer:");
-    expect(frame).not.toContain(longReason); // full 250-char string never appears verbatim
-    expect(frame).toContain("…"); // truncation marker present
+    // Ink closes and reopens its dim span at every physical line break.
+    const visible = frame.replace(/\x1b\[[0-9;]*m/g, "").replace(/\r?\n/g, "");
+    expect(visible).toContain(longReason);
+    expect(visible.indexOf("final warning")).toBeLessThan(visible.indexOf("approve bash?"));
+    expect(frame).not.toContain("…");
+    expect(frame).toContain("x".repeat(40));
   });
 
   test("(d1d) approve/deny keystrokes still work when reviewerReason is present", async () => {
@@ -373,26 +377,23 @@ describe("PendingCards — a rule-less additional option (working-directories T7
   });
 });
 
-// 5e whole-branch hardening: the newline/boundary cases the Swift twin (PendingCardsTests's four
-// capReviewerReason tests) already pins — unit-level on the exported pure helper, because the
-// exact 100/101 boundary can't be asserted through a rendered frame (Ink wraps at terminal width).
-describe("capReviewerReason (pure helper — Swift-twin parity)", () => {
+describe("reviewer warnings", () => {
   test("short reason passes through unchanged", () => {
-    expect(capReviewerReason("looks risky")).toBe("looks risky");
+    expect(reviewerWords("looks risky")).toBe("looks risky");
   });
 
   test("newlines (\\n and \\r\\n) are stripped to single spaces", () => {
-    expect(capReviewerReason("line one\nline two\r\nline three")).toBe("line one line two line three");
+    expect(reviewerWords("line one\nline two\r\nline three")).toBe("line one line two line three");
   });
 
   test("exactly at the 100-char threshold -> unchanged, no ellipsis", () => {
     const exact = "x".repeat(100);
-    expect(capReviewerReason(exact)).toBe(exact);
+    expect(reviewerWords(exact)).toBe(exact);
   });
 
-  test("one past the threshold (101) -> capped at 100 + trailing ellipsis", () => {
+  test("the warning continues past 100 characters", () => {
     const over = "x".repeat(101);
-    expect(capReviewerReason(over)).toBe("x".repeat(100) + "…");
+    expect(reviewerWords(over)).toBe(over);
   });
 });
 

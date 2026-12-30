@@ -33,7 +33,7 @@ import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { IconArrowUp, IconAttach, IconBack, IconBranch, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconModel, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconPlusRow, IconServer, IconShield, IconSlash, IconStop } from "./icons";
 import { ContextCard, Meter, percent } from "./ContextCard";
 import { canSend, keyAction } from "./keys";
-import { slashLine } from "./slash";
+import { RESULT_MAX, slashLine } from "./slash";
 import { GoBack } from "./GoBack";
 import { slashGroups, type SlashEntry, type SlashGroup } from "./slash-rows";
 import { COMMAND_TITLES, COMMAND_WORDS } from "./slash-words";
@@ -111,6 +111,7 @@ export function Composer(props: ComposerProps) {
     running = false,
     whileRunning = "interrupts",
     waiting = [],
+    waitingOf,
     planNote,
     onStop,
     task,
@@ -140,6 +141,7 @@ export function Composer(props: ComposerProps) {
     place,
     context,
     contextLater = false,
+    rowLater = false,
     onContextOpen,
     branches,
     folder,
@@ -465,21 +467,42 @@ export function Composer(props: ComposerProps) {
 
   // Mid-turn with nothing typed, Stop takes Send's place; with a draft, Send takes Stop's in a coding session (Esc still stops), and beside a
   // bot, where a message interrupts, both stand. Stop is a square, Send an arrow on the accent: never alike.
-  const stopButton =
-    running && onStop && task !== true && (empty || whileRunning === "interrupts")
-      ? action(
-          "stop",
-          <button key="stop" type="button" className="cl-composer__stop" aria-label={S.stop} title={S.stop} onClick={onStop}>
-            <IconStop />
-          </button>,
-        )
-      : null;
+  const stopShows = running && onStop !== undefined && task !== true && (empty || whileRunning === "interrupts");
   // The microphone stands beside them, whatever is in the box. Send comes with the first word or picture: at rest there is nothing to send
   // and no button for it (a plugin's own in its place says itself when it shows).
   // While a talk is open its line has the microphone, and the box's own gives way.
   const talks = talk !== undefined && talk.phase !== "over";
-  const micPlace = wave === undefined && (mic === undefined || talks) ? null
-    : <span key="mic" className="cl-composer__mic">{wave !== undefined && <span className="cl-composer__wave" data-alone={talks || mic === undefined || undefined}>{wave}</span>}{!talks && mic}</span>;
+  const micShown = !(wave === undefined && (mic === undefined || talks));
+  // Stop stands after the microphone, so an answer's end would move the microphone from under the pointer, and a press on its way would miss it: while the
+  // pointer is over it, or it is pressed (a key or a finger too), Stop's room stays, empty, until it is left.
+  const [micOver, setMicOver] = useState(false);
+  const [micPressed, setMicPressed] = useState(false);
+  const micTouched = micShown && (micOver || micPressed);
+  const stopStood = useRef(false);
+  if (!micTouched) stopStood.current = false;
+  else if (running) stopStood.current = stopShows;
+  const stopRoom = !running && micTouched && stopStood.current;
+  useEffect(() => { if (!micShown) { setMicOver(false); setMicPressed(false); } }, [micShown]);
+  // The release is heard on the window: a press dragged away from the button ends there.
+  useEffect(() => {
+    if (!micPressed) return;
+    const end = (): void => setMicPressed(false);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    return () => { window.removeEventListener("pointerup", end); window.removeEventListener("pointercancel", end); };
+  }, [micPressed]);
+  const stopButton = stopShows || stopRoom
+    ? action(
+        "stop",
+        <button key="stop" type="button" className={stopRoom ? "cl-composer__stop-room" : "cl-composer__stop"} style={stopRoom ? { visibility: "hidden" } : undefined} aria-label={S.stop} title={S.stop} onClick={onStop}>
+          <IconStop />
+        </button>,
+      )
+    : null;
+  const micPlace = !micShown ? null
+    : <span key="mic" className="cl-composer__mic" onPointerEnter={() => setMicOver(true)} onPointerLeave={() => setMicOver(false)} onPointerDown={() => setMicPressed(true)}
+        onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") setMicPressed(true); }} onKeyUp={() => setMicPressed(false)} onBlur={() => setMicPressed(false)}>
+        {wave !== undefined && <span className="cl-composer__wave" data-alone={talks || mic === undefined || undefined}>{wave}</span>}{!talks && mic}</span>;
   const sendButton = action(
     "send",
     empty && task !== true ? null : (
@@ -689,7 +712,7 @@ export function Composer(props: ComposerProps) {
   const slashResult = slash?.result ? (
     <div className="cl-composer__slash-result" role="status" data-refused={slash.result.refused || undefined} aria-label={slash.result.refused ? S.slashRefused(slash.result.name) : S.slashResult(slash.result.name)}>
       <span className="cl-composer__slash-result-name">/{slash.result.name}</span>
-      <span className="cl-composer__slash-result-text">{slash.result.text}</span>
+      <span className="cl-composer__slash-result-text" dir="auto" data-cut={slash.result.text.length > RESULT_MAX || undefined} title={slash.result.text}>{slash.result.text.slice(0, RESULT_MAX).replace(/[\uD800-\uDBFF]$/, "")}</span>
       <button type="button" className="cl-composer__slash-dismiss" aria-label={S.dismiss} title={S.dismiss} onClick={slash.onDismissResult}>
         <IconCross />
       </button>
@@ -725,7 +748,7 @@ export function Composer(props: ComposerProps) {
       {slashResult}
       {planNote && <PlanNoteLine {...planNote} />}
       {talk && <Talk {...talk} />}
-      {waiting.length > 0 && <Waiting messages={waiting} joins={whileRunning === "joins"} />}
+      <Waiting key={waitingOf} messages={waiting} joins={whileRunning === "joins"} onNone={() => field.current?.focus()} />
       {next && !talks && (
         <div className="cl-composer__next" role="group" aria-label={S.next}>
           {next.messages.map((text) => <button key={text} type="button" className="cl-composer__next-one" title={text} onClick={() => next.onPick(text)}><span className="cl-composer__next-words">{text}</span></button>)}
@@ -809,7 +832,7 @@ export function Composer(props: ComposerProps) {
         )}
         {dragging && <div className="cl-composer__drop">{S.dropHere}</div>}
       </UltraThinMaterial>
-      {!controlsInside && (placeItems || contextButton || levelButton || attachedButton || modelButton || optionButtons.length > 0) && (
+      {!controlsInside && (rowLater || placeItems || contextButton || levelButton || attachedButton || modelButton || optionButtons.length > 0) && (
         <div className="cl-composer__under" ref={footerRow}>
           {placeItems}
           {attachedButton}

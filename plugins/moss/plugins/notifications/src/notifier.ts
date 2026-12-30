@@ -8,7 +8,7 @@
 // One notification per bot and kind, replaced as more arrive, so a busy bot never stacks a column of banners; how many
 // things wait is the core's own count (`unseen`), never one this notifier keeps (the core coalesces updates, so a
 // notifier sees gaps); the user catching up with a bot (`clear`) takes that bot's away and no other's. Nothing shows while the
-// app says the user is already looking (the island and the app show it there). The OS draws the banner and decides
+// app says the user is already looking (the app shows it there). The OS draws the banner and decides
 // its sound; this plugin only asks the local app to show it, through `DesktopNotifications` (lane E's app, a port
 // until its API exists).
 
@@ -118,7 +118,7 @@ function shownName(name: string): string {
 
 function cut(text: string, max: number): string {
   const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1).trimEnd()}…`;
+  return clean.length <= max ? clean : clean.slice(0, max).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
 }
 
 /** The banner's words for an update. Pure. */
@@ -168,7 +168,7 @@ export class DesktopNotifier {
     if (update.seq <= this.lastSeq) return;
     this.lastSeq = update.seq;
     // A coding session's or an agent's update is for the phone (MOSS Code's push): on this computer the app's own marks and the
-    // island say it, and a banner here would have no name to show (it names a bot, and these name none).
+    // engine's own notices (desk-notices.ts) say it, and a banner here would have no name to show (it names a bot, and these name none).
     if (update.sessionKind === "coding" || update.sessionKind === "agent") return;
     const prefs = this.options.prefs?.() ?? DEFAULT_PREFS;
     if (!wanted(update, prefs)) return;

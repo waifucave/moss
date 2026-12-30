@@ -224,8 +224,11 @@ test("pairing refusals and a failed save say what happened in Japanese", () => {
   expect(saidWords("This environment is already paired there. In Settings → Devices there, remove “Studio”, then show a new code and pair again.")).toContain("「Studio」を削除");
 });
 
+/** What the agent runtime says by itself (`runtime-warnings.ts`): its sources aren't here. */
+const RUNTIME_SAYS = new Set(["moss.kit.said.conversationNotSaved"]);
+
 test("every sentence the kit says in Japanese is still written that way in the engine or a plugin", () => {
-  expect(written(said.strings, "moss.kit.said.").filter(([, v]) => !there(v)).map(([, v]) => v)).toEqual([]);
+  expect(written(said.strings, "moss.kit.said.").filter(([k, v]) => !RUNTIME_SAYS.has(k) && !there(v)).map(([, v]) => v)).toEqual([]);
 });
 
 test("a sentence with one word changed is no longer found: a reworded one is reported", () => {

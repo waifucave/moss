@@ -4,10 +4,8 @@
   "strings": {
     "moss.usage.title": "使用量",
     "moss.usage.plans": "プラン",
-    "moss.usage.today": "今日",
     "moss.usage.none": "使用履歴はまだありません",
     "moss.usage.noPlans": "プランをまだ取得していません",
-    "moss.usage.noneToday": "今日はまだ使っていません",
     "moss.usage.source.moss": "MOSS",
     "moss.usage.source.private-chats": "プライベートチャット",
     "moss.usage.source.moss-cloud": "MOSS Cloud",
@@ -51,6 +49,14 @@
     },
     "moss.usage.tokens": "{count}トークン",
     "moss.usage.unpriced": "料金不明",
+    "moss.usage.speed": {
+      "other": "毎秒{amount}トークン"
+    },
+    "moss.usage.firstWord": "最初の言葉まで{seconds}秒",
+    "moss.usage.answers": {
+      "other": "回答{amount}件"
+    },
+    "moss.usage.speedTip": "直近4週間の、ボットへの普段の応答速度です",
     "moss.usage.voice": "音声",
     "moss.usage.free": "無料",
     "moss.usage.partlyPriced": "一部の料金が不明なため、実際の費用はこの金額以上です",
@@ -88,7 +94,6 @@
     "moss.usage.openSettings": "詳細",
     "moss.usage.loading": "使用量を読み込み中…",
     "moss.usage.failed": "使用量を読み込めませんでした",
-    "moss.usage.entry.tab.title": "使用量",
     "moss.usage.entry.settings.title": "使用量"
   }
 }

@@ -50,7 +50,7 @@ export type ToHost =
   /** A media file recorded by a project, asked for by the name it records: the host reads it from beside the project (or refuses). */
   | { op: "media"; project: string; recorded: string }
   | import("../../creative/shared/rename").RenameMsg
-  | { op: "write"; to: { kind: "path"; path: string } | { kind: "grant"; token: string }; was?: string; replace?: boolean };
+  | { op: "write"; to: { kind: "path"; path: string } | { kind: "grant"; token: string }; was?: string; replace?: boolean; /** The copy of the unsaved work, which goes once this is written. */ kept?: string };
 
 /** The host half's answer to a write: what the file holds now, or that it was changed since `was` and nothing was written. */
 export type WriteAnswer = { ok: true; bytes: number; was: string } | { ok: false; changed: Changed };

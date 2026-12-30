@@ -37,11 +37,16 @@ struct MOSSCodeApp: App {
         PhoneDoors.shared.namesChanged = { MOSSCodeShortcuts.updateAppShortcutParameters() }
     }
     var body: some Scene {
-        WindowGroup { MossCodeRoot(engine: engine).phoneBrowserSheet(phoneBrowser).phoneLanguage()
+        WindowGroup { MossCodeRoot(engine: engine).offersDemo(.code).phoneBrowserSheet(phoneBrowser).phoneLanguage()
             #if MOSS_PHONE_PUSH
             .onChange(of: phase, initial: true) { _, value in PhonePushDelegate.active(value == .active) }
             #endif
         }
         .commands { CodeKeyCommands() }
+        // On an iPad a session can have a window of its own; links and files go to the app's.
+        WindowGroup(id: CodeWindows.session, for: String.self) { $session in
+            if let session { MossCodeRoot(engine: engine, window: session).phoneLanguage().id(session) }
+        }
+        .handlesExternalEvents(matching: [])
     }
 }

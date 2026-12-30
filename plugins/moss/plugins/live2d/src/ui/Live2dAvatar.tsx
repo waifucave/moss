@@ -64,6 +64,7 @@ export interface Live2dShownModel {
   setExpression?(name: string, fades?: { fadeIn?: number }): unknown;
   clearExpression?(fades?: { fadeOut?: number }): unknown;
   startMotion?(group: string, index?: number): unknown;
+  stopMotions?(): void;
   /** What drawing it took, as the library times it by itself (`gpuMs`: nothing where the graphics driver gives none). */
   live?: { renderer?: { stats?: { gpuMs?: { totalMs: number } | null } } };
   runtime: { setLiveLipSync(source: { next(dt: number): number } | null, mix?: "add" | "replace" | "max" | ((live: number, current: number, id: string) => number)): boolean };
@@ -395,6 +396,8 @@ export function Live2dAvatar(props: Live2dAvatarProps): ReactElement {
     // She looks only where the stage tells her (the composer while the user types, the conversation while a turn runs),
     // never at the pointer: the view's own follow stays off.
     m.setEffect("look", !calm);
+    // One that is under way ends with it.
+    if (props.reducedMotion === true) m.stopMotions?.();
   }, [status.state, props.reducedMotion, still]);
 
   // The glance: the user typing in the composer in this document, and a turn running (the stage's cue).

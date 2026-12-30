@@ -50,7 +50,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.ModelGroup
@@ -96,7 +95,7 @@ fun ModelEffortChip(model: String, effort: String?, onClick: () -> Unit, modifie
         NameText(model, MossType.line.copy(fontWeight = FontWeight.Medium), c.text, Modifier.weight(1f, fill = false))
         if (shown != null) {
             Spacer(Modifier.width(6.dp))
-            Text(shown, style = MossType.line, color = c.secondary, maxLines = 1, softWrap = false)
+            FadingText(shown, style = MossType.line, color = c.secondary, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -181,7 +180,7 @@ fun EffortSlider(efforts: List<String>, selected: String?, onSelect: (String) ->
 
 /** A bottom sheet over a dimmed screen: a handle, a title and Done, and the content scrolling under them. A tap outside it closes it. */
 @Composable
-internal fun BottomSheet(title: String?, tag: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun BottomSheet(title: String?, tag: String, onDismiss: () -> Unit, /** Between its head and what scrolls. */ under: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     val c = MossTheme.colors
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -192,6 +191,7 @@ internal fun BottomSheet(title: String?, tag: String, onDismiss: () -> Unit, con
                     TextButton(onClick = onDismiss) { Text(phoneText("Done"), style = MossType.body, color = c.text, fontWeight = FontWeight.SemiBold) }
                 }
             }
+            under()
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp), content = content)
         }
     }
@@ -357,7 +357,7 @@ internal fun ConfirmSheet(chat: Boolean, confirm: () -> Unit, back: () -> Unit) 
                     Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(CircleShape).background(c.inverse)
                         .clickable(role = Role.Button) { confirm(); back() }.testTag("confirm-yes"),
                     contentAlignment = Alignment.Center,
-                ) { Text(phoneText("Switch to fully automatic"), style = MossType.body, color = c.onInverse, fontWeight = FontWeight.SemiBold, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
+                ) { FadingText(phoneText("Switch to fully automatic"), style = MossType.body.copy(fontWeight = FontWeight.SemiBold), color = c.onInverse, maxLines = 2, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
                 Box(
                     Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(CircleShape).background(c.softButton).clickable(role = Role.Button, onClick = back).testTag("confirm-no"),
                     contentAlignment = Alignment.Center,

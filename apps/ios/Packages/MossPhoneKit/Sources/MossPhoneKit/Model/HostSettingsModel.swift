@@ -22,6 +22,13 @@ public final class HostSettingsModel {
     public private(set) var providers: [KeylessProvider]?
     public private(set) var bots: [String: String] = [:]
     private(set) var archivedBots: [ArchivedBot] = []
+    /// What this environment's MOSS lets a phone do beyond the lists above (`session.phoneFeatures`).
+    private(set) var features: Set<String> = []
+    /// Who is signed in, by the environment's name; "" for the one this phone is with.
+    private(set) var accounts: [String: HostAccount] = [:]
+    /// The environments a sign-in waits for in their browsers.
+    private(set) var signingIn: Set<String> = []
+    private(set) var onePicks: [OnePick]?
     public private(set) var busy: Set<String> = []
     public private(set) var notes: [String: String] = [:]
     /// The engine's card for the last change, until it is answered or put away.
@@ -49,6 +56,7 @@ public final class HostSettingsModel {
     func reset() {
         turn += 1
         checked = false; offered = false
+        features = []; accounts = [:]; signingIn = []; onePicks = nil
         plugins = []; devices = []; rules = []; bots = [:]; archivedBots = []
         muted = nil; tools = nil; waitingTools = []; secrets = nil; providers = nil; signIns = [:]
         busy = []; notes = [:]; cardRows = []; raisedCard = nil
@@ -83,6 +91,10 @@ public final class HostSettingsModel {
         checked = true
         guard offered else { return }
         if app == .moss { await read(.archivedBots) { archivedBots = $0 } }
+        features = Set((try? await client.phoneControls())?.features ?? [])
+        guard mine == turn else { return }
+        if offers("account") { for environment in Set(accounts.keys).union([""]) { await loadAccount(environment) } }
+        if onePicks != nil { await loadOnePicks() }
         if muted != nil { await loadMuted() }
         if tools != nil { await loadTools() }
         if secrets != nil { await loadSecrets() }
@@ -94,6 +106,33 @@ public final class HostSettingsModel {
         guard let answer = try? await client.host(request), mine == turn else { return }
         keep(answer)
     }
+    func offers(_ feature: String) -> Bool { features.contains(feature) }
+
+    func loadAccount(_ environment: String) async {
+        await read(.account(on: environment.isEmpty ? nil : environment)) {
+            accounts[environment] = $0
+            if $0.signedIn { signingIn.remove(environment) }
+        }
+    }
+    /// The page to sign in opens in that environment's browser, and its MOSS hears when it is done.
+    func signIn(_ service: HostAccount.Service, _ environment: String) async {
+        let done = await change("account:" + environment, "Account") { try await client.host(.signIn(service, on: environment.isEmpty ? nil : environment)); return .applied }
+        if done { signingIn.insert(environment) }
+        else if notes["account:" + environment] == Self.notChanged("Account") { notes["account:" + environment] = phoneText("MOSS couldn’t sign you in. Try signing in again.") }
+    }
+    func signOut(_ environment: String) async {
+        let done = await change("account:" + environment, "Account") { try await client.host(.signOut(on: environment.isEmpty ? nil : environment)); return .applied }
+        if !done, notes["account:" + environment] == Self.notChanged("Account") { notes["account:" + environment] = phoneText("MOSS couldn’t confirm sign-out. Check your account in Settings.") }
+        await loadAccount(environment)
+    }
+
+    func loadOnePicks() async { await read(.onePicks) { onePicks = $0 } }
+    func choose(_ filler: OnePick.Filler, for pick: OnePick) async {
+        guard filler.id != pick.active else { return }
+        await change("pick:" + pick.id, pick.title) { try await client.host(.setOnePick(pick.id, filler)); return .applied }
+        await loadOnePicks()
+    }
+
     public func loadMuted() async { await read(.muted) { muted = $0 } }
     public func loadTools() async {
         await read(.tools) { tools = $0.filter { !$0.waits }; waitingTools = $0.filter(\.waits) }

@@ -46,6 +46,42 @@ final class InjectorTests: XCTestCase {
         XCTAssertTrue(seen[0] == .keyUp || seen[0] == .flagsChanged)
     }
 
+    func testAClickAfterAShortcutIsAPlainClick() {
+        // "All windows" is Control-Up, Paste is Command-V: neither modifier's own key is sent.
+        for (code, name, mask) in [(126, "control", CGEventFlags.maskControl), (9, "command", .maskCommand)] {
+            let inj = InputInjector()
+            var seen: [(type: CGEventType, flags: CGEventFlags)] = []
+            inj.sink = { e in seen.append((e.type, e.flags)) }
+            XCTAssertNil(inj.handle(["kind": "keyDown", "code": code, "flags": [name]]))
+            XCTAssertTrue(seen.last?.flags.contains(mask) == true)
+            XCTAssertNil(inj.handle(["kind": "keyUp", "code": code, "flags": [name]]))
+            XCTAssertEqual(seen.last?.type, .flagsChanged)
+            XCTAssertFalse(seen.last?.flags.contains(mask) == true, "\(name) is let go of with its key")
+            seen.removeAll()
+            XCTAssertNil(inj.handle(["kind": "down", "button": "left", "x": 10.0, "y": 20.0]))
+            XCTAssertNil(inj.handle(["kind": "up", "button": "left", "x": 10.0, "y": 20.0]))
+            XCTAssertEqual(seen.map { $0.type }, [.leftMouseDown, .leftMouseUp])
+            XCTAssertFalse(seen.contains { $0.flags.contains(mask) })
+        }
+    }
+
+    func testAClickWithAHeldModifierKeyHasIt() {
+        let inj = InputInjector()
+        var clicks: [CGEventFlags] = []
+        inj.sink = { e in if e.type == .leftMouseDown { clicks.append(e.flags) } }
+        func click() { for kind in ["down", "up"] { XCTAssertNil(inj.handle(["kind": kind, "button": "left", "x": 10.0, "y": 20.0])) } }
+        XCTAssertNil(inj.handle(["kind": "keyDown", "code": 55, "flags": ["command"]]))
+        click()
+        // A shortcut in between leaves the key that is down alone.
+        XCTAssertNil(inj.handle(["kind": "keyDown", "code": 9, "flags": ["command"]]))
+        XCTAssertNil(inj.handle(["kind": "keyUp", "code": 9, "flags": ["command"]]))
+        click()
+        // Its own key goes up with the flag still in the message.
+        XCTAssertNil(inj.handle(["kind": "keyUp", "code": 55, "flags": ["command"]]))
+        click()
+        XCTAssertEqual(clicks.map { $0.contains(.maskCommand) }, [true, true, false])
+    }
+
     func testARightButtonIsReleasedWhereItWasPressed() {
         let inj = InputInjector()
         var ups: [CGPoint] = []

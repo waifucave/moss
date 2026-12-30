@@ -1,5 +1,6 @@
 // An unsaved video project has its copy (plugins/office/client/kept.ts): the project alone, its media read again from where they are.
 import { afterEach, expect, test } from "bun:test";
+import { KeptCopies } from "../../office/host/kept-store";
 import { motionWorld } from "./motion-world";
 import { clipsIn, live, projectFile, world } from "./world";
 
@@ -92,6 +93,46 @@ test("the project opened in another tab asks, and Keep has the cut back", async 
   expect(x.ctl.view).toMatchObject({ dirty: true, missing: [], name: "Edit.fcproj" });
   expect(x.ctl.view.offer).toBeUndefined();
   expect(x.film.clips).toBe(2);
+});
+
+test("the editor's own Save while a copy is just being made is the panel's too: the file is written, and the copy is gone", async () => {
+  const w = await world({ [EDIT]: original, "home/S/work/clip.png": png }, { tab: "s1/t" });
+  await w.tool("MediaOpen", { path: EDIT });
+  await w.tool("MediaExecute", { command: "sequence.addEdit", params: {} });
+  const run = w.film.execute;
+  let saved = false;
+  w.film.execute = async (command, params) => {
+    // The person's Save lands between the asking for the copy and the copy.
+    if (command === "file.saveCopy" && !saved) { saved = true; await run("file.save", {}); }
+    return run(command, params);
+  };
+  // (The copy that is asked for here is never one: the save comes before it.)
+  void w.rest().catch(() => undefined);
+  await until(() => saved && !w.ctl.view.dirty);
+  expect([clipsIn(w.fs.store.get(EDIT)!), w.ctl.view.kept]).toEqual([2, undefined]);
+  w.ctl.dispose();
+  const x = await world({}, { of: w, tab: "s1/t" });
+  await Bun.sleep(50);
+  expect([x.ctl.view.name, x.ctl.view.offer]).toEqual([undefined, undefined]);
+});
+
+test("saved, and the panel is gone before its last word reaches the engine: nobody is asked about saved work", async () => {
+  const w = await world({ [EDIT]: original, "home/S/work/clip.png": png }, { tab: "s1/t" });
+  await w.tool("MediaOpen", { path: EDIT });
+  await w.tool("MediaExecute", { command: "sequence.addEdit", params: {} });
+  await w.rest();
+  const serve = KeptCopies.prototype.serve;
+  // What the panel says of its copy after the save is lost with it.
+  KeptCopies.prototype.serve = async function (this: KeptCopies, ...a: Parameters<typeof serve>) { if (a[1].op !== "kept-drop") await serve.apply(this, a); };
+  try {
+    expect(await w.ctl.save()).toMatchObject({ saved: true });
+    w.ctl.dispose();
+    const x = await world({}, { of: w, tab: "s1/t" });
+    await Bun.sleep(50);
+    expect([x.ctl.view.name, x.ctl.view.offer]).toEqual([undefined, undefined]);
+  } finally {
+    KeptCopies.prototype.serve = serve;
+  }
 });
 
 test("a motion project: its copy leaves it the project it is and unsaved, the editor's own Save after it is the panel's, and it comes back too", async () => {

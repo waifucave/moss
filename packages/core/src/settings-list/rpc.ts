@@ -7,7 +7,9 @@ import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import { handler, MethodError, requireUser, type MethodContext, type MethodHandler } from "../rpc/handler";
 import { osOpen } from "../sessions/reply-file-door";
+import { namedHere } from "../links/away";
 import type { SettingsList } from "./service";
+import { readSettingsFile, saveSettingsFile } from "./settings-file";
 import { settingsCallerOf, type SettingsCaller } from "./who";
 
 function callerOf(ctx: MethodContext): SettingsCaller {
@@ -17,12 +19,17 @@ function callerOf(ctx: MethodContext): SettingsCaller {
   return ctx.from === undefined ? c : { kind: "peer", device: ctx.from.device };
 }
 
-export function settingsListMethods(list: () => SettingsList | undefined, file?: { path: string; open?(path: string, reveal: boolean): Promise<void> }, keyTaken?: (taken: boolean) => void): Record<string, MethodHandler> {
+export function settingsListMethods(list: () => SettingsList | undefined, file?: { path: string; self?(): string; open?(path: string, reveal: boolean): Promise<void> }, keyTaken?: (taken: boolean) => void): Record<string, MethodHandler> {
   const M = SETTINGS_LIST_METHODS;
   const must = (): SettingsList => {
     const l = list();
     if (l === undefined) throw new ContractError("busy", "Settings aren't ready yet: try again in a moment");
     return l;
+  };
+  const fileHere = (computer: string): string => {
+    namedHere(computer, file?.self);
+    if (file === undefined) throw new ContractError("not_found", "Nothing is set on this environment yet, so there is no file.");
+    return file.path;
   };
   return {
     [M.settingsList.name]: handler(M.settingsList, async (p, ctx) => ({ computers: await must().list(callerOf(ctx), p.computer) })),
@@ -44,6 +51,15 @@ export function settingsListMethods(list: () => SettingsList | undefined, file?:
       if (file === undefined || !(await access(file.path).then(() => true, () => false))) throw new ContractError("not_found", "Nothing is set on this environment yet, so there is no file.");
       try { await (file.open ?? osOpen)(file.path, false); } catch { throw new ContractError("refused", "MOSS couldn't open the settings file here."); }
       return { ok: true as const };
+    }),
+    // (Another environment's is asked for there, by the one door: `Lives`.)
+    [M.settingsFile.name]: handler(M.settingsFile, (p, ctx) => {
+      callerOf(ctx);
+      return readSettingsFile(fileHere(p.computer));
+    }),
+    [M.settingsSaveFile.name]: handler(M.settingsSaveFile, (p, ctx) => {
+      callerOf(ctx);
+      return saveSettingsFile(fileHere(p.computer), p.text, p.was);
     }),
     [M.settingsSet.name]: handler(M.settingsSet, async (p, ctx) => must().set(callerOf(ctx), p)),
   };

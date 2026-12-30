@@ -41,7 +41,7 @@ final class CommandApprovalTests: XCTestCase {
         XCTAssertNil(said(.other("exploded")))
     }
 
-    func testTheCommandIsItsFirstLineShortenedAt120() {
+    func testTheCommandIsItsWholeFirstLine() {
         XCTAssertEqual(CommandApproval(outcome: .allowed, command: "ls -la\nrm -rf x").commandLine, "ls -la")
         XCTAssertEqual(CommandApproval(outcome: .allowed, command: "  echo\u{1}hi\tthere \u{7f}").commandLine, "echo hi there")
         XCTAssertNil(CommandApproval(outcome: .allowed, command: "").commandLine)
@@ -54,8 +54,8 @@ final class CommandApprovalTests: XCTestCase {
         XCTAssertEqual(CommandApproval(outcome: .allowed, command: exactly).commandLine, exactly)
         let long = String(repeating: "b", count: 121)
         let cut = CommandApproval(outcome: .allowed, command: long).commandLine
-        XCTAssertEqual(cut, String(repeating: "b", count: 119) + "…")
-        XCTAssertEqual(cut?.utf16.count, 120)
+        XCTAssertEqual(cut, long)
+        XCTAssertEqual(cut?.utf16.count, 121)
     }
 
     func testANoteWithoutApprovalIsUnchanged() {

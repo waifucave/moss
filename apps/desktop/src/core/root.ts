@@ -85,7 +85,7 @@ function arrive(): void {
   dawn?.stop(true);
   dawn = undefined;
 }
-/** What the window says while no shell fills it: on the start page's card, over an empty stage. A surface window (the island's, an overlay) has no
+/** What the window says while no shell fills it: on the start page's card, over an empty stage. A surface window (an overlay) has no
  *  start page: its line stands alone. */
 function note(n: StartNotice): void {
   stage.replaceChildren();
@@ -263,9 +263,9 @@ async function render(): Promise<void> {
         // app keeps trying, and draws the shell as soon as a daemon answers).
         connecting();
         dawn?.say(undefined);
-        const engine = state as { down?: boolean; unverified?: boolean; environment?: string } | undefined;
+        const engine = state as { down?: boolean; unverified?: boolean; environment?: string; full?: string } | undefined;
         localName = engine?.environment;
-        if (engine?.down) dawn?.fail(engine.unverified ? kitText("moss.kit.part.unverified") : undefined);
+        if (engine?.down) dawn?.fail(engine.unverified ? kitText("moss.kit.part.unverified") : engine.full !== undefined ? t("root.no-room", { missing: engine.full }) : undefined);
         syncDrag();
         return;
       }
@@ -282,9 +282,9 @@ async function render(): Promise<void> {
 
 /** A window in which nothing can take the keyboard's focus never ends a Tab: Chromium's sequential focus walks this document and
  *  each frame in it, finds nothing, hands the focus to the window, and the window (macOS: WebContentsViewMac::TakeFocus) walks the
- *  page again at once, for ever, between the processes and drawing nothing (lane HC: the background host's island spun about 55% of
+ *  page again at once, for ever, between the processes and drawing nothing (lane HC: a surface of the background host spun about 55% of
  *  a core in its main process and 35% in each of two renderers for 37 minutes; one Tab into such a window does it). The root's own
- *  stop, last in its order, ends every walk: in a surface window always (an overlay such as the island's strip often holds nothing
+ *  stop, last in its order, ends every walk: in a surface window always (an overlay often holds nothing
  *  to focus) and in any window while no plugin frame fills it (a note); a window the shell fills has its own stops, so it gains none.
  *  The stop is invisible and takes no pointer; the person's Tab lands on it once per round in a surface window. */
 function syncFocusStop(): void {

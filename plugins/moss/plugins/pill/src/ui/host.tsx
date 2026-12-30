@@ -13,11 +13,13 @@ import { setTranslator, type Translator } from "../strings";
 export type TargetTurn = Omit<DispatchPillProps, "target" | "targets" | "onTarget" | "onSend">;
 
 export interface PillHost {
-  /** The display the pill sits on, and the OS and session (lane E's surface host, as for the island). Absent, the pill
+  /** The display the pill sits on, and the OS and session (lane E's surface host). Absent, the pill
    *  draws without placing a window (the gallery's sketches). */
   environment?: SurfaceEnvironment;
   /** Opens, moves and sizes the pill's window, and passes clicks outside its regions through (lane E). */
   window?: SurfaceHostApi;
+  /** Puts the pill away again, while the person has it called up (`rest.ts`); absent, it stays on the screen. */
+  leave?(): void;
   /** `bots.read`: every bot, in the order the user keeps them. */
   bots: readonly PillBot[];
   /** The `pill.target` entries the spot shows (a question for lane B: how a declaring component lists them). */
@@ -69,6 +71,7 @@ export function PillApp(_: PillEntryProps<{ surface: string }>): ReactElement | 
       setPicked(id);
     },
     onSend: (text: string) => host.send(userSendTarget(target.ref), text),
+    ...(host.leave !== undefined ? { onLeave: host.leave } : {}),
   };
   return host.environment ? <PillSurface {...common} environment={host.environment} host={host.window} /> : <DispatchPill {...common} />;
 }

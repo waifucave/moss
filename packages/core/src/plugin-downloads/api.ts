@@ -1,10 +1,12 @@
 // `downloads.status` and `downloads.fetch` (the plugin API, both halves, no capability: the OK card names each download).
 // `downloads.program`: a program file of its own download, for a host half that runs programs (`host.process: "own"`
-// with `host.programs: true`) to run itself; it is the file `program.ts` checks for `outside.run` too.
+// with `host.programs: true`) to run itself; it is the file `program.ts` checks for `outside.run` too. For a plugin of MOSS's own
+// build, `staged:<folder>` in the name's place is a folder that build staged: its program is checked as `outside.run`'s is.
 // A plugin reaches only the downloads its own manifest names, read from its record as the registry validated it, never
 // from the call: the name is all the call gives.
 import { chmodSync } from "node:fs";
-import { downloadIsFor, hostProgramsDeclared, hostProgramsPicksViaFilesOf, type Download } from "@waifucave/moss-plugin-sdk";
+import { dirname } from "node:path";
+import { downloadIsFor, hostProgramsDeclared, hostProgramsPicksViaFilesOf, STAGED_PROGRAM_PREFIX, type Download } from "@waifucave/moss-plugin-sdk";
 import { thisPlatform } from "../registry/core";
 import { ContractError } from "../contracts/common";
 import { stringArg, type ApiCallContext, type ApiHandlers } from "../plugin-host/api/router";
@@ -42,7 +44,11 @@ export function programDownloadFolders(home: string, pluginId: string, manifest:
   return Object.entries(manifest?.downloads ?? {}).filter(([, d]) => downloadIsFor(d, platform)).map(([name]) => downloadNameFolder(home, pluginId, name));
 }
 
-export function downloadsApi(store: Pick<PluginDownloads, "status" | "fetch" | "read" | "program"> & Partial<Pick<PluginDownloads, "prepare">>, o: { platform?: string } = {}): ApiHandlers {
+export function downloadsApi(store: Pick<PluginDownloads, "status" | "fetch" | "read" | "program"> & Partial<Pick<PluginDownloads, "prepare">>, o: {
+  platform?: string;
+  /** Where the program `staged:<path>` of a plugin of MOSS's build is, once its folder is checked; throws why it doesn't run. */
+  staged?: (program: string, pluginId: string) => Promise<string>;
+} = {}): ApiHandlers {
   const platform = o.platform ?? thisPlatform();
   const ownDownload = (ctx: ApiCallContext, args: readonly unknown[]) => ownDownloadFor(ctx, args, platform);
   return {
@@ -62,9 +68,15 @@ export function downloadsApi(store: Pick<PluginDownloads, "status" | "fetch" | "
       if (encoding !== undefined && encoding !== "utf8") throw new ContractError("invalid", "downloads.read's encoding is \"utf8\", or none for bytes");
       return store.read(ctx.pluginId, name, d, path, encoding);
     },
-    "downloads.program": (ctx, args) => {
+    "downloads.program": async (ctx, args) => {
       if (!hostRunsPrograms(ctx.record.manifest)) {
         throw new ContractError("refused", `${ctx.pluginId}'s host half doesn't run programs: its manifest's host needs "process": "own" and "programs": true (or { "picks": "files" })`);
+      }
+      if (typeof args[0] === "string" && args[0].startsWith(STAGED_PROGRAM_PREFIX)) {
+        const program = `${stringArg(args, 0, "a staged folder's name", 512)}/${stringArg(args, 1, "a file's path", 4096)}`;
+        if (o.staged === undefined) throw new ContractError("refused", `${program} is a file MOSS's build stages, and there is none here, so it doesn't run`);
+        const at = await o.staged(program, ctx.pluginId);
+        return { path: at, dir: dirname(at) };
       }
       const { name, d } = ownDownload(ctx, args);
       const path = stringArg(args, 1, "a file's path", 4096);

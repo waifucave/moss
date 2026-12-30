@@ -130,7 +130,7 @@ describe("Read on another environment", () => {
     expect(big.isError).toBe(true);
     expect(String(big.output)).toContain("-character limit per read -- reduce limit and retry");
     const one = String((await studio.node.tools.run("Read", { file_path: "home/Laptop1/oneline.txt" }, { ...ctx, callId: "c3" })).output);
-    expect(one).toContain("…[line truncated]");
+    expect(one).toContain("y [line truncated]");
     expect(one).toEndWith("\n[500 characters omitted beyond column 2000. Split long lines in a copy before reading it.]");
   });
 

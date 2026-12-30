@@ -4,8 +4,8 @@
   "id": "luna/tarot-panel",
   "state": "waiting",
   "enabled": true,
-  "reason": "waiting for `island.tab`",
+  "reason": "waiting for `pill.target`",
   "waitingFor": [
-    "island.tab"
+    "pill.target"
   ]
 }

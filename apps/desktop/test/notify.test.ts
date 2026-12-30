@@ -3,8 +3,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CardNotices, clickPlace, Notifications, shouldShow, type NotifyRequest } from "../src/main/notify";
-import { appThere, behindDialog, bringWindowForward, leftToTheWindow, isOwnChangeCard, isPairingCard, dimsUnderOwnCard, needsYouSwitch, ownCardPlace, ownCardsIn, ownCardsOf, tellsOwnChange, ownChangeMayDock, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
+import { cardNotice, CardNotices, cardOver, clickPlace, Notifications, shouldShow, systemId, takeLeft, type NotifyRequest } from "../src/main/notify";
+import { appThere, behindDialog, bringWindowForward, leftToTheWindow, SHELL_COMES_MS, waitsForTheWindow, isOwnChangeCard, isPairingCard, dimsUnderOwnCard, needsYouSwitch, newestWaiting, whereCardShows, ownCardPlace, ownCardsIn, ownCardsOf, tellsOwnChange, ownChangeMayDock, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
 
 function setup() {
   const shown: { req: NotifyRequest; closed: boolean; click: () => void }[] = [];
@@ -160,10 +160,10 @@ describe("MOSS Code never raises, restores, focuses or opens a window when a car
     expect(isOwnChangeCard({ kind: "plugin-ok", origin: "user" })).toBe(true);
     expect(isOwnChangeCard({ kind: "plugin-ok", origin: "bot", bot: "luna" })).toBe(false);
     expect(isOwnChangeCard(undefined)).toBe(false);
-    // Docked in this app's own window where the engine placed it there; on the island's account or with no window open, nowhere. A device's never.
+    // Docked in this app's own window where the engine placed it there; with no window open, nowhere. A device's never.
     const plugin = { kind: "plugin-ok", origin: "user" }, device = { kind: "change", origin: "user", change: "device-add" };
     expect([isPairingCard(plugin), isPairingCard(device)]).toEqual([false, true]);
-    expect([{ kind: "strip", program: "code" }, { kind: "strip", program: "moss" }, { kind: "elsewhere" }, { kind: "island" }, undefined].map((p) => ownChangeMayDock("code", plugin, p))).toEqual([true, false, false, false, false]);
+    expect([{ kind: "strip", program: "code" }, { kind: "strip", program: "moss" }, { kind: "elsewhere" }, undefined].map((p) => ownChangeMayDock("code", plugin, p))).toEqual([true, false, false, false]);
     expect(ownChangeMayDock("code", device, { kind: "strip", program: "code" })).toBe(false);
     // The background host hears the same placement and draws nothing: one card in one place.
     expect(ownChangeMayDock("host", plugin, { kind: "strip", program: "code" })).toBe(false);
@@ -177,7 +177,7 @@ describe("MOSS Code never raises, restores, focuses or opens a window when a car
     expect(w.calls).toEqual([]);
     expect(h.openCalls()).toBe(0);
     expect(h.shown.map((s) => s.payload)).toEqual([{ ...JOIN_NOTICE, silent: true }]);
-    expect(h.logs).toEqual(["card: card_h1 (a change the person made) left the window as it was; notification shown"]);
+    expect(h.logs).toEqual(["card: card_h1 left the window as it was; notification shown"]);
   });
 
   test("(2) window minimized + card arrives: no show/restore/focus/open call, one silent notification", async () => {
@@ -255,7 +255,7 @@ describe("MOSS Code never raises, restores, focuses or opens a window when a car
     expect(w.calls).toEqual([]);
     expect(h.openCalls()).toBe(0);
     expect(h.shown).toEqual([]);
-    expect(h.logs).toEqual(["card: card_hl1 (a change the person made) left the window as it was; notification not shown (headless)"]);
+    expect(h.logs).toEqual(["card: card_hl1 left the window as it was; notification not shown (headless)"]);
   });
 
   test("needsYou switched off or notifications unsupported: leaves window as it is and logs truthfully", async () => {
@@ -264,14 +264,14 @@ describe("MOSS Code never raises, restores, focuses or opens a window when a car
     expect(await hOff.notifier.notify({ id: "card_off", notice: JOIN_NOTICE })).toBe(false);
     expect(w1.calls).toEqual([]);
     expect(hOff.shown).toEqual([]);
-    expect(hOff.logs).toEqual(["card: card_off (a change the person made) left the window as it was; notification not shown (switched off)"]);
+    expect(hOff.logs).toEqual(["card: card_off left the window as it was; notification not shown (switched off)"]);
 
     const w2 = fakeWindow({ visible: false, minimized: false, focused: false });
     const hNo = ownChangeHarness({ window: w2, supported: false });
     expect(await hNo.notifier.notify({ id: "card_no", notice: JOIN_NOTICE })).toBe(false);
     expect(w2.calls).toEqual([]);
     expect(hNo.shown).toEqual([]);
-    expect(hNo.logs).toEqual(["card: card_no (a change the person made) left the window as it was; notification not shown (no notifications)"]);
+    expect(hNo.logs).toEqual(["card: card_no left the window as it was; notification not shown (no notifications)"]);
   });
 
   test("main's own-change path routes through OwnChangeNotifier and never raises or opens a window on card arrival", () => {
@@ -309,6 +309,27 @@ test("the host's notification names and opens an app that is there: MOSS, or MOS
   expect([shown[0]!.title, opened]).toEqual(["MOSS Code needs you", ["MOSS Code"]]);
 });
 
+describe("a four-finger tap while a card waits", () => {
+  test("it leads to the card asked last", () => {
+    expect(newestWaiting([{ id: "a", issuedAt: 1 }, undefined, { id: "b", issuedAt: 3 }, { id: "c", issuedAt: 2 }])?.id).toBe("b");
+    expect(newestWaiting([undefined])).toBeUndefined();
+  });
+
+  test("the window the card is in comes to the front, at what asks; with none open the app that shows it opens", () => {
+    const strip = (program: string) => ({ kind: "strip", program });
+    expect(whereCardShows({ session: "s_1" }, strip("code"))).toEqual({ app: "code", session: "s_1" });
+    expect(whereCardShows({ session: "b_luna", bot: "luna" }, { kind: "conversation", program: "moss" })).toEqual({ app: "moss", session: "b_luna", bot: "luna" });
+    // In the other app's strip, or a card that no session asks: that window as it is.
+    expect(whereCardShows({ session: "s_1" }, strip("moss"))).toEqual({ app: "moss" });
+    expect(whereCardShows({ session: "b_luna", bot: "luna" }, strip("code"))).toEqual({ app: "code" });
+    expect(whereCardShows({}, strip("code"))).toEqual({ app: "code" });
+    for (const none of [{ kind: "elsewhere" }, undefined]) {
+      expect(whereCardShows({ session: "s_1" }, none)).toEqual({ app: "code", session: "s_1" });
+      expect(whereCardShows({}, none)).toEqual({ app: "moss" });
+    }
+  });
+});
+
 describe("the person's own card in the window it is docked in", () => {
   test("it stands in the middle, as over Settings; a second one a little lower; in a window lower than the card its top stays in view", () => {
     expect(ownCardPlace({ x: 100, y: 50, width: 1240, height: 820 }, { width: 440, height: 420 })).toEqual({ x: 500, y: 250 });
@@ -338,7 +359,7 @@ describe("the person's own card in the window it is docked in", () => {
     const who = (place: Parameters<typeof tellsOwnChange>[1], hostThere: boolean) => ["host", "code"].filter((p) => tellsOwnChange(p, place, hostThere));
     expect([who({ kind: "strip", program: "code" }, true), who({ kind: "strip", program: "moss" }, false), who({ kind: "elsewhere", tells: "code" }, false), who({ kind: "elsewhere", tells: "moss" }, false), who({ kind: "elsewhere", tells: "host" }, true)])
       .toEqual([["code"], [], ["code"], [], ["host"]]);
-    expect([who({ kind: "elsewhere" }, true), who(undefined, false), who({ kind: "island" }, true)]).toEqual([["host"], [], []]);
+    expect([who({ kind: "elsewhere" }, true), who(undefined, false)]).toEqual([["host"], []]);
     expect(tellsOwnChange("code", { kind: "elsewhere" }, false)).toBe(true);
   });
 
@@ -362,17 +383,49 @@ describe("the person's own card in the window it is docked in", () => {
     for (const o of [{ own: true, shellDraws: true, pressedFor: true }, { own: true, shellDraws: false, pressedFor: false }, { own: false, shellDraws: true, pressedFor: false }]) expect(leftToTheWindow(o)).toBe(false);
   });
 
+  test("while the window is only starting the person's own card waits for it; it gets a page of its own when nothing comes, in safe mode, or when they press for it", () => {
+    const starting = { own: true, shellDraws: false, pressedFor: false, safeMode: false, waited: 2_000 };
+    expect(waitsForTheWindow(starting)).toBe(true);
+    for (const o of [{ own: false }, { shellDraws: true }, { pressedFor: true }, { safeMode: true }, { waited: SHELL_COMES_MS }]) expect(waitsForTheWindow({ ...starting, ...o })).toBe(false);
+  });
+
   test("a session's card behind Settings, or behind the person's own card, gets no window of its own; in a window with nothing over it the safety net stays", () => {
     const here = { kind: "conversation", program: "code", window: "main" };
     expect([behindDialog(here, ["main"]), behindDialog({ ...here, kind: "strip" }, ["main"])]).toEqual([true, true]);
-    expect([behindDialog(here, []), behindDialog(here, ["session.1"]), behindDialog({ kind: "island" }, ["main"]), behindDialog(undefined, ["main"])]).toEqual([false, false, false, false]);
+    expect([behindDialog(here, []), behindDialog(here, ["session.1"]), behindDialog(undefined, ["main"])]).toEqual([false, false, false]);
   });
 
   test("the window is dimmed under it, but not while a session's card stands in a window too: its buttons stay in view", () => {
     expect(dimsUnderOwnCard(true, [])).toBe(true);
-    expect(dimsUnderOwnCard(true, ["island", undefined])).toBe(true);
+    expect(dimsUnderOwnCard(true, ["session.1", undefined])).toBe(true);
     expect(dimsUnderOwnCard(true, ["conversation"])).toBe(false);
     expect(dimsUnderOwnCard(true, ["window"])).toBe(false);
     expect(dimsUnderOwnCard(false, [])).toBe(false);
   });
+});
+
+test("a notification an earlier run of the app left is taken away once its card waits for nothing; this run's and the others stay", async () => {
+  const listed = ["card:one#earlier.1", "card:two#earlier.2", "code:s_a#earlier.3", "somebody else's", systemId(cardNotice("one"))].map((id) => ({ id })), removed: string[] = [];
+  const system = { getHistory: async () => listed, remove: (ids: string[]) => void removed.push(...ids) };
+  await takeLeft(system, cardOver((card) => card === "two"));
+  expect(removed.splice(0)).toEqual(["card:one#earlier.1"]);
+  await takeLeft(system, (about) => about === "code:s_a");
+  expect(removed.splice(0)).toEqual(["code:s_a#earlier.3"]);
+  // Two about the same are two to the system: one that goes never takes the other with it.
+  expect(systemId("code:s_a")).not.toBe(systemId("code:s_a"));
+  // A system that lists nothing (every one but macOS) has nothing taken away.
+  await takeLeft({ ...system, getHistory: () => Promise.reject(new Error("no such list")) }, () => true);
+  expect(removed).toEqual([]);
+});
+
+test("the engine takes away one this run never showed: it goes by its id; one that is shown closes as ever", () => {
+  const left: string[] = [], closed: string[] = [];
+  const n = new Notifications((req) => ({ close: () => void closed.push(req.id) }), () => {}, (id) => void left.push(id));
+  n.close("code:s_a");
+  n.notify({ id: "code:s_b", title: "B" }, { focused: false });
+  left.splice(0);
+  n.close("code:s_b");
+  expect([left, closed]).toEqual([[], ["code:s_b"]]);
+  n.close("code:s_a");
+  expect(left).toEqual(["code:s_a"]);
 });

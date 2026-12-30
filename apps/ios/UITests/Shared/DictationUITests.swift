@@ -146,6 +146,23 @@ final class DictationUITests: XCTestCase {
         XCTAssertFalse(sent)
     }
 
+    /// What comes in while the person speaks doesn't end it: the answer that was being written, a card (MOSS), a question (MOSS Code).
+    func testItGoesOnWhenAnAnswerEndsAndACardComes() {
+        launch("speak", ["-comesWhileSpeaking"])
+        microphone.tap()
+        says(microphone, "Stop dictation", "it listens")
+        let row = { (words: String) in self.app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        XCTAssertTrue(row("This answer is done.").waitForExistence(timeout: 30))
+        says(microphone, "Stop dictation", "the answer ended")
+        XCTAssertTrue(row("One more message.").waitForExistence(timeout: 30))
+        says(microphone, "Stop dictation", "a card or a question waits")
+        holds(words, "every word is there")
+        let asked = code ? row("Which colour should the new tag have?") : app.buttons["Deny"].firstMatch
+        XCTAssertFalse(asked.exists)
+        microphone.tap()
+        XCTAssertTrue(asked.waitForExistence(timeout: 20), "it stands there once they are done")
+    }
+
     func testARefusedMicrophoneIsSaidWithTheWayToSettings() {
         launch("denied")
         microphone.tap()
