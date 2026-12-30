@@ -174,7 +174,7 @@ internal fun UsagePanel(sessions: SessionsListModel) {
                 AmountLine(large, beside, note = note)
             }
             totals.lines(group, totals.drawn(measure, models ?: totals), names, own, parts).forEachIndexed { i, line ->
-                AmountLine(line.title, line.words, line.own || line.service, share = line.share.takeUnless { line.service }, tag = if (i == 0) "usage-line-first" else if (line.service) "usage-service" else null)
+                AmountLine(line.title, line.words, line.own || line.service, note = line.speed, share = line.share.takeUnless { line.service }, tag = if (i == 0) "usage-line-first" else if (line.service) "usage-service" else null)
             }
         }
         var show by remember { mutableStateOf(false) }

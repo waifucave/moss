@@ -159,6 +159,7 @@ import { archiveMethods, oldCodeSessions } from "./sessions/archive-rpc";
 import { planReadings, usagePlansMethods } from "./usage/rpc";
 import { Telemetry } from "./telemetry";
 import { whyNotNow as postponeReporting } from "./local-model/moment";
+import { sessionMeter, unseenThinking } from "./usage/answer-speed";
 import { sessionToolCount } from "./usage/tool-calls";
 import { EngineNoticeStore } from "./engine-notices/store";
 import { noticeAudience, noticeMethods } from "./engine-notices/rpc";
@@ -7344,6 +7345,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const botDeps: BotDriverDeps = {
         home: mossHome,
         countTool: sessionToolCount(id => side()?.host.get(id), () => daemonParts?.usage, telemetry.tool),
+        meter: sessionMeter({
+          view: id => side()?.host.get(id), ledger: () => daemonParts?.usage, unseenThinking: (model) => unseenThinking(activeCatalog(), model),
+          report: (answer) => telemetry.answer(answer, providerBaseUrlFor(settings, answer.model.slice(0, answer.model.indexOf("/"))) !== undefined),
+        }),
         rest: opts.parts?.botRest ?? { clock: partsClock },
         setsRoutines: (bot) => setsOwnRoutines(side()?.bots.records?.get(bot)),
         execTool: (bot) => scriptToolFrom(settings, bot),

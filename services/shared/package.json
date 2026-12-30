@@ -12,6 +12,7 @@
     "./http": "./http.ts",
     "./jwks": "./jwks.ts",
     "./telemetry": "./telemetry.ts",
+    "./telemetry-models": "./telemetry-models.ts",
     "./web": "./web.ts",
     "./testing/step-limiter": "./testing/step-limiter.ts",
     "./testing/worker-child": "./testing/worker-child.ts"

@@ -48,6 +48,24 @@ struct UsageLine: Identifiable, Equatable, Sendable {
     /// What a bot did by itself, under the bot's own line.
     var own = false
     var service = false
+    /// How fast a model answers.
+    var speed: String?
+}
+
+extension UsageTotals.Speed {
+    /// "62 tokens a second · first word after 1.4 s · 120 answers"; without a speed, or a wait, what there is.
+    var words: String {
+        // One digit after the point where the figure is small, none where it is worth nothing.
+        func amount(_ n: Double) -> String { n.formatted(.number.locale(Locale(identifier: "en_US")).precision(.fractionLength(0...(n < 9.95 ? 1 : 0)))) }
+        var parts: [String] = []
+        if let tokensPerSecond {
+            let speed = amount(tokensPerSecond)
+            parts.append(speed == "1" ? phoneText("1 token a second") : phoneText("{0} tokens a second", speed))
+        }
+        if let firstWordMs { parts.append(phoneText("first word after {0} s", amount(Double(max(100, firstWordMs)) / 1000))) }
+        parts.append(answers == 1 ? phoneText("1 answer") : phoneText("{0} answers", amount(Double(answers))))
+        return parts.joined(separator: " · ")
+    }
 }
 
 extension UsageTotals.Total {
@@ -121,7 +139,7 @@ extension UsageTotals {
         func share(_ value: Double) -> Int { all > 0 ? Int((value / all * 100).rounded()) : 0 }
         let shown = sorted.count > limit ? Array(sorted[..<(limit - 1)]) : sorted
         var lines = shown.flatMap { total -> [UsageLine] in
-            let line = UsageLine(id: total.key, title: Self.title(total.key, split, names), words: total.words, share: share(total.value(drawn)))
+            let line = UsageLine(id: total.key, title: Self.title(total.key, split, names), words: total.words, share: share(total.value(drawn)), speed: split == .model ? total.speed?.words : nil)
             var rows = [line]
             if split == .bot, let mine = own[total.key] {
                 rows.append(UsageLine(id: total.key + "\u{0}own", title: phoneText("On its own"), words: mine.words, share: share(mine.value(drawn)), own: true))

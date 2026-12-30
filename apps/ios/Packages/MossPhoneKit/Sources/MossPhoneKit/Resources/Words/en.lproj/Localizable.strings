@@ -51,6 +51,7 @@
 ", %lld" = ", %1$lld";
 ". If it is yours, pair it again on the environment." = ". If it is yours, pair it again on the environment.";
 "1 agent running" = "1 agent running";
+"1 answer" = "1 answer";
 "1 background command" = "1 background command";
 "1 command" = "1 command";
 "1 file" = "1 file";
@@ -67,6 +68,7 @@
 "1 task completed" = "1 task completed";
 "1 task stopped" = "1 task stopped";
 "1 thing needs you" = "1 thing needs you";
+"1 token a second" = "1 token a second";
 "24 hours" = "24 hours";
 "30 days" = "30 days";
 "7 days" = "7 days";
@@ -3714,6 +3716,9 @@
 "environment" = "environment";
 "failed" = "failed";
 "finished" = "finished";
+"first word after {0} s" = "first word after {0} s";
+"first word after %@ s" = "first word after %1$@ s";
+"first word after %lld s" = "first word after %1$lld s";
 "for new line" = "for new line";
 "form" = "form";
 "green" = "green";
@@ -3834,6 +3839,9 @@
 "{0} ago" = "{0} ago";
 "%@ ago" = "%1$@ ago";
 "%lld ago" = "%1$lld ago";
+"{0} answers" = "{0} answers";
+"%@ answers" = "%1$@ answers";
+"%lld answers" = "%1$lld answers";
 "{0} answers from now on." = "{0} answers from now on.";
 "%@ answers from now on." = "%1$@ answers from now on.";
 "%lld answers from now on." = "%1$lld answers from now on.";
@@ -4279,6 +4287,9 @@
 "{0} tokens" = "{0} tokens";
 "%@ tokens" = "%1$@ tokens";
 "%lld tokens" = "%1$lld tokens";
+"{0} tokens a second" = "{0} tokens a second";
+"%@ tokens a second" = "%1$@ tokens a second";
+"%lld tokens a second" = "%1$lld tokens a second";
 "{0} took this message back" = "{0} took this message back";
 "%@ took this message back" = "%1$@ took this message back";
 "%lld took this message back" = "%1$lld took this message back";
