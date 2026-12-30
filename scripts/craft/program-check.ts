@@ -62,7 +62,9 @@ export const DRAWS: Readonly<Record<string, (text: string) => { with?: string; a
 /** The same text in the PDF Documents and Slides make, which they draw on their own way: a picture of its page, on Linux. */
 const PAGES: typeof DRAWS = Object.fromEntries((["wordcraft", "deckcraft"] as const).map((editor) => [editor, (text) => [
   { args: editor === "wordcraft" ? ["run", "--cmd", cmd("edit.pasteText", { text }), "--save", "one.docx"] : ["run", "--cmd", cmd("slide.new", { layout: "titleOnly", title: text }), "--save", "one.pptx"] },
-  { args: ["convert", editor === "wordcraft" ? "one.docx" : "one.pptx", "one.pdf"] }, { with: "pdftoppm", args: ["-png", "-singlefile", "-r", "72", "one.pdf", "out"] }]]));
+  { args: ["convert", editor === "wordcraft" ? "one.docx" : "one.pptx", "one.pdf"] },
+  // A new deck begins with a slide of its own: the text is on the second.
+  { with: "pdftoppm", args: ["-png", "-singlefile", "-r", "72", "-f", editor === "wordcraft" ? "1" : "2", "one.pdf", "out"] }]]));
 
 /** Kanji, hiragana and katakana, and a space for a page with nothing on it. */
 export const JAPANESE = [..."見積春東あのカタ "];
