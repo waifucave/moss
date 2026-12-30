@@ -273,6 +273,23 @@ describe("going on from an answer in a new session", () => {
     expect([began["how"], pointOf(began)]).toEqual(["fork", undefined]);
   });
 
+  // What the window and the phones offer rests on this: a reply the turn went on after is no place to go on from, though
+  // a message written meanwhile stands under it.
+  test("a turn that took a message and went on is gone on from by its last words alone", async () => {
+    const t = make({ script: [[{ say: "Half" }, { wait: true }, { say: " done." }, { tool: { kind: "read", title: "Read a.txt", ask: false } }, { say: "More." }]], says: { steering: true } });
+    const id = await t.start("");
+    await t.say(id, "one");
+    await waitFor(() => t.answers(id)[0], "the first words");
+    await t.say(id, "two");
+    await waitFor(() => t.w.report("steer")[0], "the message taken into the turn");
+    process.kill(Number(t.w.report("started")[0]!["pid"]), "SIGUSR2");
+    await t.idle(id, 1);
+    const [first, last] = t.pressable(id);
+    expect([first?.text, last?.text, t.turns(id)]).toEqual(["Half done.", "More.", 1]);
+    expect(await t.refusal(t.besides.branch(id, { seq: first!.seq, place: "folder" }))).toContain("from the end of an answer");
+    expect(await t.refusal(t.besides.branch(id, { seq: last!.seq, place: "folder" }))).toBe("done");
+  });
+
   test("it is refused where there is no finished answer", async () => {
     const t = make();
     const id = await t.start("");
