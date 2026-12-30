@@ -106,7 +106,7 @@ struct FakeHostSettings {
       {"id":"o_notes","kind":"connector","name":"notes","about":"https://example.com/notes","asksForKey":true},
       {"id":"o_docs","kind":"skill","name":"write-docs","about":"How we write a page of the handbook"},
       {"id":"o_review","kind":"command","name":"review","here":true}],
-      "not":[{"kind":"deny","what":"Bash(git push:*)","why":"Your approval level decides this here."}],"mode":{"was":"acceptEdits","near":"accept-edits"}}]}
+      "not":[{"kind":"deny","what":"Bash(git push:*)","why":"MOSS has no such rule."}],"mode":{"was":"acceptEdits","near":"accept-edits"}}]}
     """
 
     /// The connectors that aren't connected yet.

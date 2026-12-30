@@ -226,7 +226,7 @@ internal fun OtherAgentsPage(model: SettingsModel) {
     }
     Spacer(Modifier.height(22.dp))
     SettingsGroup {
-        if (agents.any { it.items.isNotEmpty() }) PressRow(if (ticked.isEmpty()) phoneText("Take over") else phoneText("Take over {0}", ticked.size), "settings-others-take", enabled = !busy && ticked.isNotEmpty()) {
+        if (agents.any { it.items.isNotEmpty() }) PressRow(if (ticked.isEmpty()) phoneText("Take them over") else phoneText("Take over {0}", ticked.size), "settings-others-take", enabled = !busy && ticked.isNotEmpty()) {
             during {
                 val done = model.client.host(AccountCalls.takeOver(ticked.toList()))
                 taken = taken + done.associateBy { it.id }

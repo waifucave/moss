@@ -209,7 +209,7 @@ struct OtherAgentsPage: View {
                 }
                 Section {
                     if found.contains(where: { !$0.items.isEmpty }) {
-                        PressRow(title: ticked.isEmpty ? phoneText("Take over") : phoneText("Take over {0}", ticked.count), disabled: busy || ticked.isEmpty, id: "settings-others-take") { during { try await take() } }
+                        PressRow(title: ticked.isEmpty ? phoneText("Take them over") : phoneText("Take over {0}", ticked.count), disabled: busy || ticked.isEmpty, id: "settings-others-take") { during { try await take() } }
                     }
                     PressRow(title: phoneText("Look again"), disabled: busy, id: "settings-others-look") { during { try await look() } }
                     if failed { HostNote(text: phoneText("That didn't work. Try again.")) }
