@@ -201,6 +201,8 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     const driver = new BotSessionDriver(ctx, deps(home, spawn, {
       execTool: (bot) => bot === "luna" && script,
       query: (args) => {
+        if (!args.options) throw new Error("Missing session options");
+        expect(args.options.permissionMode).toBe("default");
         expect(Array.isArray(args.options.tools) && args.options.tools.includes("exec")).toBe(script);
         opened.push(args.options.execTool === true);
         return sdkQuery(args);
@@ -613,6 +615,7 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     const driver = new BotSessionDriver(context(home, "winter-test/calls"), deps(home, spawn, {
       execTool: () => script, canUseTool: check,
       query: args => {
+        if (!args.options) throw new Error("Missing session options");
         const server = args.options.mcpServers?.opensky;
         expect(server?.type === "sdk" && server.toolNames).toEqual({ js: "cua_repl__js", js_reset: "cua_repl__js_reset" });
         expect(args.options.systemPrompt).toContain('name="cua_repl"');

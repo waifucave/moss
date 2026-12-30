@@ -767,6 +767,7 @@ describeWithEmbeddedRuntime("a plugin's tool from a coding session on MOSS's cod
     let closing = false;
     const make = agents((n, turn) => (n === 2 && second === "after-prompt") || (cold && n === 1 && turn === 2) ? "crash" : "ok", log)!;
     const query = ((args: Parameters<typeof make>[0]) => {
+      if (!args.options) throw new Error("Missing session options");
       const { sessionId, resume, env } = args.options;
       ids.push((resume ?? sessionId)!);
       if (sessionId) {
