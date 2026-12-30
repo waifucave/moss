@@ -11,8 +11,6 @@
 // * `send` delivers only where `mayReach` says, to a session named by its id or its one matching title
 //   (`resolveSessionTo`); a bot's agent with no `to` reaches its bot's conversation (its `parent`); a session the person
 //   drives must name one. Each refusal is a sentence the agent can act on; nothing is delivered.
-// * At most `SESSION_SEND_LIMIT` sends per sending session in `SESSION_SEND_WINDOW_MS`; a send over it is refused and
-//   delivers nothing.
 // * A delivery records its sender: to any coding or agent session, `{ from: "session", session }` (the wire's
 //   `session_message`); from a bot's agent to its own bot's conversation or side thread, `{ from: "agent" }` as today; from a bot's
 //   own session to a bot's conversation, `{ from: "bot" }` as today; from any other session to a bot's conversation,
@@ -33,7 +31,6 @@ export interface SessionMessengerWorld {
   sessions(): readonly SessionView[];
   deliver(session: string, input: DeliveredInput): void;
   link(from: string, to: string): void;
-  now(): number;
   /** The bots whose conversation or side thread has delivered a message to `session` before (the engine's record, kept for the
    *  session's life). */
   botsThatWrote(session: string): readonly string[];

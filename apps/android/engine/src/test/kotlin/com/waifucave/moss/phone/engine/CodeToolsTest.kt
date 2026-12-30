@@ -114,6 +114,31 @@ class CodeToolsTest {
             """{"id":"t1","stream":"s1","device":{"kind":"phone","width":390,"height":844},"computer":"Laptop"}""", """{"id":"t1","stream":"s1"}"""), asked.map { it.second.toString() })
     }
 
+    @Test fun aTabsPictureIsAskedForByWhatIsHereAndEachRefusalIsToldApart() = runBlocking {
+        val asked = mutableListOf<String>()
+        var answer = """{"image":{"number":4,"width":2,"height":1,"data":"AQID"}}"""
+        var refusal: Exception? = null
+        val calls = EngineCalls({ method, p -> asked += "$method $p"; refusal?.let { throw it }; Decode.parse(answer) }) { it }
+        val first = calls.tabPicture("t1", null, null)!!
+        assertEquals(4L, first.number); assertArrayEquals(byteArrayOf(1, 2, 3), first.jpeg)
+        answer = "{}"
+        assertNull(calls.tabPicture("t1", 4, "Laptop"))
+        assertEquals(listOf("""browser.picture {"id":"t1"}""", """browser.picture {"id":"t1","after":4,"computer":"Laptop"}"""), asked)
+        refusal = EngineRpcError(-32004, "there's no tab t1")
+        try { calls.tabPicture("t1", null, null); fail("the tab is gone") } catch (_: TabGone) {}
+        // (-32600: another environment, whose MOSS is older.)
+        for (code in listOf(-32601L, -32600L)) {
+            refusal = EngineRpcError(code, "no")
+            try { calls.tabPicture("t1", null, "Laptop"); fail("no such call there") } catch (_: TabPicturesNotOffered) {}
+        }
+        refusal = EngineRpcError(-32603, "a slip")
+        try { calls.tabPicture("t1", null, null); fail("a slip") } catch (_: EngineRpcError) {}
+        refusal = null; answer = """{"loading":true}"""
+        try { calls.tabPicture("t1", 4, null); fail("the page has no picture yet") } catch (_: TabPageLoading) {}
+        refusal = EngineRpcError(-32600, "The page has changed.")
+        try { calls.pointed("t1", PageChoice.Part(0), null); fail("the page went on") } catch (_: PageChanged) {}
+    }
+
     @Test fun archiveShowsOnlyTheTwoMessageKindsAndKeepsTheCursor() = runBlocking {
         val calls = EngineCalls({ _, _ ->
             Decode.parse("""{"events":[{"type":"user_message","text":"Hello","seq":1},{"type":"other"},{"type":"assistant_message","text":"Hi","seq":3}],"cursor":"more"}""")

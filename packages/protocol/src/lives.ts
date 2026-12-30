@@ -93,7 +93,7 @@ const LINES: Lines = [
   [{ of: "here" }, "user.send"],
   // (A bot's conversation alone has reactions; the log is written where the bots run.)
   [{ of: "session", key: "id", bot: true }, "session.react"],
-  [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread bot.looks"],
+  [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread"],
   // (A tool's page, shown in the window here: its connector and its approvals are where the session is kept.)
   [{ of: "session", key: "session", chats: true }, "mcpApp.open mcpApp.request"],
   // (The page itself, of a connector that runs on another environment than the session.)
@@ -212,7 +212,7 @@ const LINES: Lines = [
   // (Each environment answers for its own pages and screens. The engine at the person's place asks the other one for its own window, links/as-person.ts,
   // and carries a phone's call there; the picture and the input are link streams, passed on to the phone by links/through-here.ts.)
   [{ of: "environment", key: "computer", older: "live" }, "browser.take browser.giveBack browser.watchable browser.stream screen.displays screen.watch screen.stop"],
-  [{ of: "environment", key: "computer" }, "screen.bot screen.work screen.take screen.giveBack browser.point browser.device"],
+  [{ of: "environment", key: "computer" }, "screen.bot screen.work screen.take screen.giveBack browser.point browser.device browser.picture"],
   // (Each environment tells the others what is at work on it.)
   [{ of: "environment", by: "told" }, "screen.works"],
   // (This app's own view of them, drawn here.)

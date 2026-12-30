@@ -58,7 +58,11 @@ const OLD_INSTRUCTIONS = new Set([
   "5ca7ad28abbc3599", "39892f50c1799862", "718da5ebb6b5bc07", "dd710010569ae5f2", "a4b9409ba7f222ce", "6855e8ea00979d75", "51918ae507e4b90d",
   // Until 2026-12-26: its line about reminders.
   "59ba9d8ab353a133",
+  // Until 2026-12-29: its setup in a fixed order.
+  "1c6d75c73dcf29ee",
 ]);
+/** Whether these are the default bot's words as this build or an earlier one wrote them. */
+export const defaultInstructions = (text: string): boolean => { const h = hash(text); return h === hash(DEFAULT_BOT_INSTRUCTIONS) || OLD_INSTRUCTIONS.has(h); };
 /** Likewise the greetings (the engine's, and the plugin's `bot/greeting.md`). */
 const OLD_GREETINGS = new Set(["17c9dece97ca5f00", "9adeec30946d0684", "eff1932000077e54", "6f261b7d51371a99"]);
 
@@ -122,8 +126,7 @@ export function refreshPatch(record: BotRecord, instructions: string, layer: { n
 export function untouchedDefaultBot(record: BotRecord, instructions: string): boolean {
   if (record.madeBy.kind !== "default") return false;
   if (record.name !== DEFAULT_BOT_NAME && record.name !== OLD_NAME) return false;
-  const h = hash(instructions);
-  if (h !== hash(DEFAULT_BOT_INSTRUCTIONS) && !OLD_INSTRUCTIONS.has(h)) return false;
+  if (!defaultInstructions(instructions)) return false;
   if (record.greeting !== undefined && hash(record.greeting) !== hash(DEFAULT_BOT_GREETING) && !OLD_GREETINGS.has(hash(record.greeting))) return false;
   const face = record.face ?? {};
   // A build's face: the default's pins, those pins with the rest stored from her name (face.ts), or the look her name

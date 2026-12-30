@@ -5,8 +5,8 @@
 //
 //   GET    /.well-known/jwks.json   the public keys account tokens are checked against
 //   POST   /v1/devices              {device, t, sig}: registers this device, signed by its link key
-//   GET    /v1/devices              {devices}: the account's devices, the revoked ones with `revokedAt`
-//   DELETE /v1/devices/<id>         revokes a device of the account, and tells the other services
+//   GET    /v1/devices              {devices, removed}: the account's devices, the revoked ones with `revokedAt`, and the ids of the removed ones without a row
+//   DELETE /v1/devices/<id>         removes a device, on the account's list or not, and tells the other services
 //   POST   /v1/devices/leave        {dev, t, sig}: this device leaves the account at sign-out, signed by its link key
 //   POST   /v1/account/delete       {dev, t, sig} -> {deletion}: deletes the account, signed by a device of it
 //   POST   /v1/tokens               {aud, dev, t, sig} -> {token, expiresAt}: a token for one service, 5 minutes
@@ -72,13 +72,13 @@ async function route(request: Request, env: Env): Promise<Response> {
 
   const [version, area, id, ...rest] = path.split("/").slice(1);
   if (version !== "v1" || rest.length > 0) return errorResponse(404, "not_found");
-  let handler: ((account: string) => Promise<Response>) | undefined;
-  if (area === "devices" && id === undefined && request.method === "GET") handler = (account) => listDevices(env, account);
-  else if (area === "devices" && id === undefined && request.method === "POST") handler = (account) => register(request, env, account);
-  else if (area === "devices" && id !== undefined && DEVICE_ID_RE.test(id) && request.method === "DELETE") handler = (account) => revoke(env, account, id);
-  else if (area === "devices" && id === "leave" && request.method === "POST") handler = (account) => signedByDevice(request, env, account, "leave");
-  else if (area === "account" && id === "delete" && request.method === "POST") handler = (account) => signedByDevice(request, env, account, "delete");
-  else if (area === "tokens" && id === undefined && request.method === "POST") handler = (account) => mint(request, env, account);
+  let handler: ((account: string, session?: string) => Promise<Response>) | undefined;
+  if (area === "devices" && id === undefined && request.method === "GET") handler = (account, session) => listDevices(env, account, session);
+  else if (area === "devices" && id === undefined && request.method === "POST") handler = (account, session) => register(request, env, account, session);
+  else if (area === "devices" && id !== undefined && DEVICE_ID_RE.test(id) && request.method === "DELETE") handler = (account, session) => revoke(env, account, id, session);
+  else if (area === "devices" && id === "leave" && request.method === "POST") handler = (account, session) => signedByDevice(request, env, account, "leave", session);
+  else if (area === "account" && id === "delete" && request.method === "POST") handler = (account, session) => signedByDevice(request, env, account, "delete", session);
+  else if (area === "tokens" && id === undefined && request.method === "POST") handler = (account, session) => mint(request, env, account, session);
   if (!handler) return errorResponse(404, "not_found");
 
   if (!(await env.ADDRESS_RATE.limit({ key: addressKey(request) })).success) return rateLimited();
@@ -88,13 +88,13 @@ async function route(request: Request, env: Env): Promise<Response> {
   if ("unavailable" in session) return errorResponse(503, "auth_unavailable", {}, { "retry-after": "30" });
   if ("refused" in session) return errorResponse(401, "unauthorized");
   if (!(await env.API_RATE.limit({ key: session.account })).success) return rateLimited();
-  return handler(session.account);
+  return handler(session.account, session.session);
 }
 
 const rateLimited = (): Response => errorResponse(429, "rate_limited", {}, { "retry-after": "60" });
 
 function answer<T>(reply: Reply<T>): Response {
-  if (reply.error !== undefined) return errorResponse(reply.status, reply.error);
+  if (reply.error !== undefined) return errorResponse(reply.status, reply.error, reply.device === undefined ? {} : { device: reply.device });
   return reply.body === undefined ? new Response(null, { status: reply.status }) : json(reply.body, reply.status);
 }
 
@@ -150,7 +150,7 @@ async function deviceInput(value: unknown): Promise<{ input: DeviceInput; key: U
   return { input, key, signed };
 }
 
-async function register(request: Request, env: Env, account: string): Promise<Response> {
+async function register(request: Request, env: Env, account: string, session?: string): Promise<Response> {
   const body = await readJsonObject(request, LIMITS.maxBodyBytes);
   if (!body) return errorResponse(400, "bad_request");
   const now = Date.now();
@@ -160,15 +160,15 @@ async function register(request: Request, env: Env, account: string): Promise<Re
   if (typeof sig !== "string" || !SIG_RE.test(sig)) return errorResponse(400, "bad_request");
   if (!withinWindow(t, now)) return errorResponse(400, "bad_time");
   if (!(await verifyEd25519(checked.key, fromB64u(sig), registerStatement(account, checked.signed, t)))) return errorResponse(403, "bad_signature");
-  return answer(await accountObject(env, account).register(checked.input, t, now));
+  return answer(await accountObject(env, account).register(checked.input, t, now, session));
 }
 
-async function listDevices(env: Env, account: string): Promise<Response> {
-  return answer(await accountObject(env, account).list(Date.now()));
+async function listDevices(env: Env, account: string, session?: string): Promise<Response> {
+  return answer(await accountObject(env, account).list(Date.now(), session));
 }
 
 /** A leave or the account's deletion: `{dev, t, sig}`, the signature checked against the device's key in the object. */
-async function signedByDevice(request: Request, env: Env, account: string, what: "leave" | "delete"): Promise<Response> {
+async function signedByDevice(request: Request, env: Env, account: string, what: "leave" | "delete", session?: string): Promise<Response> {
   const body = await readJsonObject(request, LIMITS.maxBodyBytes);
   if (!body) return errorResponse(400, "bad_request");
   const { dev, t, sig } = body;
@@ -178,11 +178,11 @@ async function signedByDevice(request: Request, env: Env, account: string, what:
   // A deletion this Worker could never finish is refused before anything is deleted.
   if (what === "delete" && deletionUnavailable(env) !== undefined) return errorResponse(503, "deletion_unavailable");
   const object = accountObject(env, account);
-  return answer(what === "leave" ? await object.leave(account, dev, t, sig) : await object.deleteAccount(account, dev, t, sig, now));
+  return answer(what === "leave" ? await object.leave(account, dev, t, sig, session) : await object.deleteAccount(account, dev, t, sig, now, session));
 }
 
-async function revoke(env: Env, account: string, id: string): Promise<Response> {
-  return answer(await accountObject(env, account).revoke(account, id, Date.now()));
+async function revoke(env: Env, account: string, id: string, session?: string): Promise<Response> {
+  return answer(await accountObject(env, account).revoke(account, id, Date.now(), session));
 }
 
 function audiencesOf(env: Env): Set<string> {
@@ -194,7 +194,7 @@ function tokenTtl(env: Env): number {
   return Number.isSafeInteger(n) && n >= 1 && n <= LIMITS.maxTokenSeconds ? n : LIMITS.maxTokenSeconds;
 }
 
-async function mint(request: Request, env: Env, account: string): Promise<Response> {
+async function mint(request: Request, env: Env, account: string, session?: string): Promise<Response> {
   const body = await readJsonObject(request, LIMITS.maxBodyBytes);
   if (!body) return errorResponse(400, "bad_request");
   const now = Date.now();
@@ -204,7 +204,7 @@ async function mint(request: Request, env: Env, account: string): Promise<Respon
   if (!withinWindow(t, now)) return errorResponse(400, "bad_time");
   // The signer first: a service without its keys refuses before a device's `t` is spent.
   const signer = signerFor(env);
-  const allowed = await accountObject(env, account).allowMint(account, dev, aud, t, sig);
+  const allowed = await accountObject(env, account).allowMint(account, dev, aud, t, sig, session);
   if (allowed.status !== 200) return answer(allowed);
   const iat = Math.floor(now / 1000);
   const exp = iat + tokenTtl(env);

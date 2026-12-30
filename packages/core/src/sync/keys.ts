@@ -38,6 +38,7 @@ import type { NoticeInput } from "../engine-notices/store";
 import { ConflictNotifier } from "./conflict-notices";
 import type { KeyFrom, KeyItemId, KeyOrigins, KeyRenewsOn } from "./key-origin";
 import { isConversationKey, heldNames, isApiKeyMaterial, isProviderKeySlot, keyItemDisplayName, keyItemKind, keyItemOf, keyRecordId, namedKeyNames, rotationItemOf, sentenceWithNames, signInRecordIdOf, type KeyItemDeps } from "./key-items";
+import { copiesListed, copiesOwed } from "../devices/new-key";
 import { LeftCopies } from "./left-copies";
 import { RecordStream, type RecordFrom, type RecordLimits, type RecordMeta, type RecordSource } from "./record-stream";
 
@@ -341,6 +342,13 @@ export class KeySync {
         if (self) self.#conflict(id, kept, dropped);
       },
       leftBehind: (id, mac) => left.has(id, mac),
+      // This computer was removed, and nobody wrote down yet which keys are the others': before any is offered.
+      loaded: async (records) => {
+        const owed = copiesOwed(o.home, "keys");
+        if (owed === undefined) return;
+        await records.letGo((id) => records.meta(id)?.by !== o.self, (items) => left.keep(owed.by ?? "", items));
+        copiesListed(o.home, "keys");
+      },
       ...(o.limits ? { limits: o.limits } : {}), ...(o.log ? { log: o.log } : {}),
       // The stream's own timer scans and pulls (one folded pull per computer); the timer below only checks for revocation.
       scanEveryMs: o.scanEveryMs ?? KEY_SCAN_MS,
@@ -489,7 +497,7 @@ export class KeySync {
           `This environment ${this.#o.leftItself?.() === true ? "left your devices" : "was removed from your devices on another of your environments"}, so the ${nSignIns > 0 ? "keys and sign-ins" : "keys"} it had from your other environments were removed here: `,
           names, ".",
         ),
-        ...(by === undefined ? {} : { where: { computer: this.#treeName(by) } }),
+        ...(by === undefined || this.#o.registry.get(by) === undefined ? {} : { where: { computer: this.#treeName(by) } }),
       });
     }
     if (!this.#closed && this.#owed()) {
@@ -500,12 +508,17 @@ export class KeySync {
   }
 
   async #dropKeys(): Promise<KeyItemId[]> {
+    // Noted by the removal itself (devices/new-key.ts): listed as the records are read; noted since then, this run was removed.
+    if (copiesOwed(this.#o.home, "keys") !== undefined && !(await this.stream.load())) return [];
+    const owed = copiesOwed(this.#o.home, "keys");
+    if (owed !== undefined) this.#revoked ??= owed.by ?? "";
     const peer = this.#revoked;
     if (peer !== undefined && !this.#gaveUp) {
       // Its records go first, so the removals below make no versions of this computer's for others to take, and nothing still on its way
       // in is taken after them.
       this.#gaveUp = await this.stream.leave((id) => this.stream.meta(id)?.by !== this.#o.self, (items) => this.#left.keep(peer, items));
       if (!this.#gaveUp) return [];
+      copiesListed(this.#o.home, "keys");
     }
     return (await this.#left.remove()).map(keyItemOf).filter((i): i is KeyItemId => i !== undefined);
   }
@@ -516,8 +529,10 @@ export class KeySync {
   }
 
   /** Whether a copy is still to be removed here. */
+  get owes(): boolean { return this.#owed(); }
+
   #owed(): boolean {
-    return this.#left.size > 0 || (this.#revoked !== undefined && !this.#gaveUp) || this.#o.signInsLeft?.owed() === true;
+    return this.#left.size > 0 || copiesOwed(this.#o.home, "keys") !== undefined || (this.#revoked !== undefined && !this.#gaveUp) || this.#o.signInsLeft?.owed() === true;
   }
 
   #conflict(id: string, kept: string, dropped: string): void {

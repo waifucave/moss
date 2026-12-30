@@ -19,6 +19,7 @@ export const WHY_NOT = {
   going: "its run before was still going",
   began: "it couldn't begin",
   often: "MOSS paused it",
+  switch: "the person had turned off that you set routines on your own",
 } as const;
 export type WhyNot = keyof typeof WHY_NOT;
 

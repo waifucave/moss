@@ -28,7 +28,7 @@ export const INPUT_QUEUE_MAX = 512;
 const BATCH_MAX = 256;
 
 export interface RemoteTakeOptions {
-  service: Pick<BrowserService, "hold" | "streamViewer" | "onStreamEnded" | "onEvent" | "tabs" | "cdp">;
+  service: Pick<BrowserService, "hold" | "streamViewer" | "stream" | "onStreamEnded" | "onEvent" | "tabs" | "cdp">;
   /** Takes the streams a viewer opens under a label (`LinkTransport.onStream`). */
   transport: Pick<LinkTransport, "onStream" | "watch">;
   /** The events to the program that runs the pages (`host.tab.input` through the host door): true when it took them, false
@@ -105,8 +105,15 @@ export class RemoteTake {
       this.holders.delete(e.id);
       return;
     }
-    // Something else let the tab go (the view hid it, the app restarted): the take is over, with nothing more to release.
-    if (!e.tab.heldByUser) this.holders.delete(e.tab.id);
+    // The host gave the tab back or hid it. End just the holder's stream so its viewer also returns to pictures.
+    // A viewer's own giveBack already removed the holder before changing the tab.
+    if (e.tab.heldByUser) return;
+    const h = this.holders.get(e.tab.id);
+    if (!h) return;
+    this.holders.delete(e.tab.id);
+    if (this.o.service.streamViewer(h.stream) !== undefined) {
+      void this.o.service.stream({ kind: "user" }, e.tab.id, { on: false }, h.device).catch(() => this.log("browser: the tab stream couldn't be stopped"));
+    }
   }
 
   /** A viewer's `browser.input` stream. */

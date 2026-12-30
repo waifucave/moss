@@ -20,7 +20,7 @@ import type { DeviceRecord } from "../contracts/device-registry";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { SecretStore } from "../contracts/secret-store";
 import { type BelongRecord, belongRecordOf, deviceIdOf, freshStay, type GroupReading, type GroupSet, MAX_GEN, MAX_SAME, MAX_STATEMENTS, mergeSets, outsOf, type OutStatement, readGroup, readOut, signIn, signOut, signSame, statementId, tidy } from "../devices/belong";
-import type { BelongState, FileDeviceRegistry, Seen, Whereabouts } from "../devices/registry";
+import { type BelongState, type FileDeviceRegistry, leftBehindOf, type Seen, type Whereabouts } from "../devices/registry";
 import { fromBase64Url, randomBytes, toBase64, toBase64Url } from "../identity/bytes";
 import type { DeviceKey } from "../identity/device-key";
 import { isStrictEd25519Point } from "../identity/ed25519-strict";
@@ -55,6 +55,10 @@ export interface OneGroupOptions {
   handshake?: HandshakeClient;
   /** Whether this computer is signed in: an account's devices find each other through it and make no pairs. */
   signedIn?(): Promise<boolean> | boolean;
+  /** Whether the person's account says that `id` was removed (devices/removed-ids.ts): out here whoever still has it, and told to the others. */
+  removedOnAccount?(id: string): boolean;
+  /** This device has nobody and nothing to lose, and one it comes to pair with says that its key was removed there: it gets a new key, and keeps all it has. */
+  onKeyRefused?(): void;
   /** Where this computer is reached now. */
   whereNow(): Omit<DialTarget, "key">;
   /** Every address this computer kept for a device, newest first. */
@@ -74,6 +78,7 @@ export class OneGroup {
   /** The last thing each member sent of which something was left out (`#keep`). */
   readonly #leftOver = new Map<string, unknown>();
   #closed = false;
+  #removed = false;
   /** What each member was last sent, so a set that says nothing new isn't sent again on the same link. */
   readonly #told = new Map<string, string>();
   /** Members whose door turned this device away though it belongs, and what was tried there. */
@@ -136,7 +141,7 @@ export class OneGroup {
    *  them back. */
   removedHere(): BelongRecord[] {
     const cut = new Set(this.#state().cut);
-    return this.members().filter((m) => this.#o.registry.get(m.id)?.revokedAt !== undefined && !cut.has(m.id));
+    return this.members().filter((m) => this.#o.registry.get(m.id)?.revokedAt !== undefined && !cut.has(m.id) && this.#o.removedOnAccount?.(m.id) !== true);
   }
 
   /** The person adds back a device that was removed on this computer alone (and a phone's other app with it). */
@@ -230,6 +235,46 @@ export class OneGroup {
     return this.#goneHere(id, this.#state(), this.#read());
   }
 
+  /** Whether `id` was removed, here or by the group's word: it comes back with a new key only. Not one that left by itself, nor one this computer is no longer
+   *  with because it was the one that went. */
+  wasRemoved(id: string): boolean {
+    const s = this.#state();
+    if (this.#o.registry.get(id)?.revokedAt === undefined && !this.isOut(id)) return false;
+    if (leftBehindOf(s, this.#o.key.id).includes(id)) return false;
+    const about = s.outs.filter((o) => o.device === id);
+    return about.length === 0 || about.some((o) => deviceIdOf(o.key) !== id);
+  }
+
+  /** The outs about `id` held here: what a removed device is shown when it comes to pair, to check for itself. */
+  outsAbout(id: string): unknown[] {
+    return this.#state().outs.filter((o) => o.device === id).slice(-64);
+  }
+
+  /** `host` says, as this device comes to pair with it, that this one was removed. Only a removal by one of this person's own devices counts as one, which the outs
+   *  it shows prove here. With none of those it is another's word: a device that has no other of the person's and isn't signed in gets a new key for it and keeps
+   *  all it has; any other is as it was. Whether it gets a new key. */
+  async toldOut(host: string, outs: unknown): Promise<boolean> {
+    if (await this.door.turnedAway(host, { outs })) return true;
+    return this.#serial(async () => {
+      const me = this.#o.key.id;
+      const read = (Array.isArray(outs) ? outs : []).slice(0, 64).map(readOut).filter((o): o is OutStatement => o !== undefined && o.device === me);
+      const s = this.#state();
+      this.#take(s, { outs: read });
+      if (this.#read(s).selfOut) {
+        await this.#alone("removed", read);
+        return true;
+      }
+      if (this.#o.registry.list().some((d) => d.id !== me) || (await this.#o.signedIn?.()) === true || this.#o.onKeyRefused === undefined) return false;
+      this.#o.onKeyRefused();
+      return true;
+    });
+  }
+
+  /** The account named more removed devices (`removedOnAccount`): the ones the group still has go, and the others hear it from here. */
+  accountSaid(): Promise<void> {
+    return this.#serial(() => this.#settle());
+  }
+
   /** Out, and not by outs a pairing here came after (one with an older MOSS, for which nothing is signed). */
   #goneHere(id: string, s: BelongState, r: GroupReading): boolean {
     if (!r.gone.has(id)) return false;
@@ -290,6 +335,7 @@ export class OneGroup {
       if (d === undefined || d.revokedAt !== undefined) return;
       const s = this.#state();
       s.cut = s.cut.filter((x) => x !== device);
+      if (s.leftBehind !== undefined) s.leftBehind = s.leftBehind.filter((x) => x !== device);
       if (s.parted) {
         // With a device of its own again. What it signed as it left goes on being said, for a member that hasn't heard.
         s.outs.push(...s.parted.outs.filter((o) => !s.outs.some((x) => x.sig === o.sig)));
@@ -316,10 +362,32 @@ export class OneGroup {
       const keeps = this.#signedBy(id, s, r);
       for (const gen of gens) s.outs.push(signOut(this.#o.key, s.stay, id, gen, known, keeps));
       if (!s.cut.includes(id)) s.cut.push(id);
+      if (s.leftBehind !== undefined) s.leftBehind = s.leftBehind.filter((x) => x !== id);
       delete s.opened[id];
       delete s.where[id];
     }
     this.#save(s);
+  }
+
+  /** What the account says was removed and somebody of the group signed in is out by this computer's word too: a member that isn't signed in hears it over the
+   *  links alone, and may not know the one it was removed on (which the account brought in here). Whether anything was signed. */
+  #signForAccount(s: BelongState, r: GroupReading): boolean {
+    const removed = this.#o.removedOnAccount, me = this.#o.key;
+    if (removed === undefined) return false;
+    const stays = new Map(s.ins.filter((i) => i.device.id !== me.id && removed(i.device.id)).map((i) => [`${i.device.id} ${i.gen}`, { id: i.device.id, gen: i.gen }]));
+    for (const o of s.outs) if (o.key === me.publicKeyBase64) stays.delete(`${o.device} ${o.gen}`);
+    if (stays.size === 0) return false;
+    const gone = new Set([...stays.values()].map((x) => x.id));
+    const known = [...r.members.keys(), ...this.#o.registry.list().map((d) => d.id)].filter((x) => !gone.has(x));
+    for (const { id, gen } of stays.values()) s.outs.push(signOut(me, s.stay, id, gen, known, this.#signedBy(id, s, r)));
+    s.cut = [...new Set([...s.cut, ...gone])];
+    if (s.leftBehind !== undefined) s.leftBehind = s.leftBehind.filter((x) => !gone.has(x));
+    for (const id of gone) {
+      delete s.opened[id];
+      delete s.where[id];
+    }
+    this.#save(s);
+    return true;
   }
 
   /** What `id` signed that counts here: what a removal of it keeps. */
@@ -560,10 +628,12 @@ export class OneGroup {
   /** Signs for the devices paired with here that nothing was signed for yet, and brings the registry to what the
    *  statements say. */
   async #settle(): Promise<void> {
-    if (this.#closed) return;
+    if (this.#closed || this.#removed) return;
     const reg = this.#o.registry;
-    const s = this.#state();
     const me = this.#o.key.id;
+    // The same account list is used at startup, on a late answer and at every refresh.
+    if (this.#o.removedOnAccount?.(me)) return this.#alone("removed", []);
+    const s = this.#state();
     let changed = this.#noteWhere(s);
     for (const d of reg.list()) {
       if (d.runsCore && !s.aware.includes(d.id)) continue;
@@ -572,7 +642,11 @@ export class OneGroup {
     // What a member said before this computer had signed for it is read now.
     if (!s.parted && this.#again(s)) changed = true;
     if (changed) this.#save(s);
-    const r = this.#read(s);
+    let r = this.#read(s);
+    if (!r.selfOut && this.#signForAccount(s, r)) {
+      changed = true;
+      r = this.#read(s);
+    }
     if (r.selfOut) {
       await this.#alone("removed", r.outs.filter((o) => o.device === me));
       return;
@@ -588,6 +662,7 @@ export class OneGroup {
     if (out.length > 0) {
       const cut = this.#state();
       cut.cut = [...new Set([...cut.cut, ...out])];
+      if (cut.leftBehind !== undefined) cut.leftBehind = cut.leftBehind.filter((x) => !out.includes(x));
       for (const id of out) delete cut.opened[id];
       this.#save(cut);
       for (const id of out) if (reg.get(id)?.revokedAt === undefined) kept.push(reg.revokeAlone(id, "removed from your devices"));
@@ -620,12 +695,13 @@ export class OneGroup {
 
   /** This device is out: it keeps no other device of the group, and tells a member that dials in and hasn't heard. */
   async #alone(how: "left" | "removed", outs: GroupSet["outs"]): Promise<void> {
+    if (this.#removed) return;
     const reg = this.#o.registry;
     const gone = reg.list().filter((d) => d.id !== this.#o.key.id && d.addedBy !== "account");
     const computers = gone.filter((d) => d.runsCore).map((d) => d.id);
     const s = this.#state();
     this.#leftOver.clear();
-    this.#save({ ins: [], outs: [], stay: s.stay, mine: unique([...outsAboutMe(s, this.#o.key.id), ...outs]), opened: {}, cut: [], aware: [], where: {}, parted: { outs, from: [...new Set([...s.cut, ...(s.parted?.from ?? []), ...gone.map((d) => d.id)])] } });
+    this.#save({ ins: [], outs: [], stay: s.stay, mine: unique([...outsAboutMe(s, this.#o.key.id), ...outs]), opened: {}, cut: [], aware: [], where: {}, leftBehind: [...new Set([...leftBehindOf(s, this.#o.key.id), ...gone.map((d) => d.id)])].slice(-1024), parted: { outs, from: [...new Set([...s.cut, ...(s.parted?.from ?? []), ...gone.map((d) => d.id)])] } });
     this.#told.clear();
     this.#refusedAt.clear();
     const kept = reg.partFrom(gone.map((d) => d.id));
@@ -633,6 +709,7 @@ export class OneGroup {
     reg.setPhoneRows([]);
     this.#log(how === "left" ? "this environment left the person's devices" : "this environment was removed from the person's devices");
     await this.#o.onAlone?.(how, computers);
+    if (how === "removed") this.#removed = true;
     this.#changed.emit();
     await kept;
   }

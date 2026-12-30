@@ -47,6 +47,12 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(calls.last?.method, "routine.remove"); XCTAssertEqual(calls.last?.params, #"{"bot":"alpha","id":"weekly"}"#)
         let parcel = try JSONDecoder().decode(PhoneRoutine.self, from: Data(#"{"id":"r","bot":"alpha","name":"Parcel","state":"active","triggers":[],"lately":{"runs":9,"brought":2},"thread":"main"}"#.utf8))
         XCTAssertEqual(parcel.lately, .init(runs: 9, brought: 2)); XCTAssertEqual(parcel.thread, .main)
+        XCTAssertNil(parcel.madeWords, "of one the person made in a window nothing is said")
+        // Who made it, and when: on its own time, or while the person talked.
+        func made(_ json: String) throws -> String? { try JSONDecoder().decode(PhoneRoutine.self, from: Data(#"{"id":"r","bot":"alpha","name":"Parcel","state":"active","triggers":[],"made":\#(json)}"#.utf8)).madeWords }
+        XCTAssertEqual(try made(#"{"by":"itself"}"#), "Made on its own")
+        XCTAssertTrue(try XCTUnwrap(made(#"{"by":"itself","at":1798358400000}"#)).hasPrefix("Made on its own, "))
+        XCTAssertTrue(try XCTUnwrap(made(#"{"by":"conversation","at":1798358400000}"#)).hasPrefix("Made while you talked, "))
     }
 
     func testWhereItRunsIsChosenAndOnlyTheChoiceIsSent() async {

@@ -2,7 +2,7 @@
 // case against the door `make` builds over the world it is given; `tests/session-reach.test.ts` runs it against
 // FakeSessionMessenger, and lane CM against the engine's (the bridge's `SendMessage` and `ListSessions`).
 import { describe, expect, test } from "bun:test";
-import { SESSION_SEND_LIMIT, SESSION_SEND_WINDOW_MS, type SessionView } from "@waifucave/moss-protocol";
+import { type SessionView } from "@waifucave/moss-protocol";
 import type { SessionMessenger, SessionMessengerWorld } from "../session-reach";
 import type { DeliveredInput } from "../session-host";
 
@@ -11,7 +11,6 @@ export type SessionMessengerFactory = (world: SessionMessengerWorld) => SessionM
 const v = (id: string, extra: Partial<SessionView> = {}): SessionView => ({ id, kind: "coding", computer: "Studio", status: "idle", startedAt: 1, updatedAt: 1, ...extra });
 
 function world(sessions: SessionView[]) {
-  let t = 1_000;
   const delivered: { to: string; input: DeliveredInput }[] = [];
   const links: string[] = [];
   /** The engine's record, as the host keeps it: a bot's own conversation or side thread delivering to a session. */
@@ -24,10 +23,9 @@ function world(sessions: SessionView[]) {
       if (from?.bot !== undefined && (from.kind === "bot" || from.kind === "side-thread")) wrote.set(to, (wrote.get(to) ?? new Set()).add(from.bot));
     },
     link: (from, to) => void links.push(`${from}>${to}`),
-    now: () => t,
     botsThatWrote: (session) => [...(wrote.get(session) ?? [])],
   };
-  return { w, delivered, links, advance: (ms: number) => { t += ms; } };
+  return { w, delivered, links };
 }
 
 const SESSIONS = [
@@ -50,7 +48,6 @@ export function runSessionMessengerConformance(make: SessionMessengerFactory): v
       expect(await m.send("s_a", { message: "and you", to: "s_e" })).toEqual({ delivered: "s_e" });
       for (const to of ["s_moss", "s_side", "s_luna", "MOSS", "s_a", "s_old"]) expect([to, "refused" in (await m.send("s_a", { message: "x", to }))]).toEqual([to, true]);
       expect("refused" in (await m.send("s_a", { message: "no target" }))).toBe(true);
-      // `depth` (the loop brake, messenger.ts) may ride along; the sender and the words are the contract.
       expect(delivered[0]).toMatchObject({ to: "s_b", input: { from: "session", session: "s_a", text: "hi" } });
       expect(delivered.map((d) => d.input.from)).toEqual(["session", "session", "session", "session", "session"]);
       expect(links).toEqual(["s_a>s_b", "s_a>s_c", "s_c>s_b", "s_a>s_d", "s_a>s_e"]);
@@ -107,15 +104,14 @@ export function runSessionMessengerConformance(make: SessionMessengerFactory): v
       expect(Object.keys(m.reachable("s_a")[0]!)).not.toContain("root");
     });
 
-    test(`at most ${SESSION_SEND_LIMIT} sends a minute per sending session; over it nothing is delivered`, async () => {
-      const { w, delivered, advance } = world(SESSIONS);
+    test("two sessions write each other as often as they like: thirty messages each, one after the other, all arrive", async () => {
+      const { w, delivered } = world(SESSIONS);
       const m = make(w);
-      for (let i = 0; i < SESSION_SEND_LIMIT; i++) expect(await m.send("s_a", { message: `m${i}`, to: "s_b" })).toEqual({ delivered: "s_b" });
-      expect("refused" in (await m.send("s_a", { message: "one more", to: "s_b" }))).toBe(true);
-      expect(await m.send("s_b", { message: "another sender", to: "s_a" })).toEqual({ delivered: "s_a" });
-      advance(SESSION_SEND_WINDOW_MS);
-      expect(await m.send("s_a", { message: "later", to: "s_b" })).toEqual({ delivered: "s_b" });
-      expect(delivered.length).toBe(SESSION_SEND_LIMIT + 2);
+      for (let i = 0; i < 30; i++) {
+        expect(await m.send("s_a", { message: `m${i}`, to: "s_b" })).toEqual({ delivered: "s_b" });
+        expect(await m.send("s_b", { message: `r${i}`, to: "s_a" })).toEqual({ delivered: "s_a" });
+      }
+      expect(delivered.length).toBe(60);
     });
 
     test("two sessions with the title refuse a send by it, naming both", async () => {

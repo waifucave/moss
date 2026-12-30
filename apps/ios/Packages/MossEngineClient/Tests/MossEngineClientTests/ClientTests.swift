@@ -1480,6 +1480,33 @@ final class ClientTests: XCTestCase {
         w.stop()
     }
 
+    func testATabsPictureIsAskedForByWhatIsHereAndEachRefusalIsToldApart() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        conn.answers["browser.picture"] = #"{"image":{"number":4,"width":2,"height":1,"data":"/9j/2Q=="}}"#
+        let first = try await c.tabPicture(id: "t1", after: nil, on: nil)
+        XCTAssertEqual(first, TabPicture(number: 4, jpeg: Data([0xff, 0xd8, 0xff, 0xd9])))
+        conn.answers["browser.picture"] = "{}"
+        let same = try await c.tabPicture(id: "t1", after: 4, on: "Laptop")
+        XCTAssertNil(same)
+        let asked = try conn.calls.filter { $0.0 == "browser.picture" }.map { try XCTUnwrap(JSONSerialization.jsonObject(with: Data($0.1.utf8)) as? NSDictionary) }
+        XCTAssertEqual(asked, [["id": "t1"], ["id": "t1", "after": 4, "computer": "Laptop"]])
+        conn.hostRefusal = .rpc(code: -32004, words: "there's no tab t1", dataJSON: nil)
+        do { _ = try await c.tabPicture(id: "t1", after: nil, on: nil); XCTFail("the tab is gone") } catch is TabGone {}
+        // (-32600: another environment, whose MOSS is older.)
+        for code: Int64 in [-32601, -32600] {
+            conn.hostRefusal = .rpc(code: code, words: "no", dataJSON: nil)
+            do { _ = try await c.tabPicture(id: "t1", after: nil, on: "Laptop"); XCTFail("no such call there") } catch is TabPicturesNotOffered {}
+        }
+        conn.hostRefusal = .offline("not connected")
+        do { _ = try await c.tabPicture(id: "t1", after: nil, on: nil); XCTFail("out of reach") } catch let e as LinkError { XCTAssertEqual(e, .offline("not connected")) }
+        conn.hostRefusal = nil
+        conn.answers["browser.picture"] = #"{"loading":true}"#
+        do { _ = try await c.tabPicture(id: "t1", after: 4, on: nil); XCTFail("the page has no picture yet") } catch is TabPageLoading {}
+        conn.hostRefusal = .rpc(code: -32600, words: "The page has changed.", dataJSON: nil)
+        do { _ = try await c.pointed(tab: "t1", at: .part(0), on: nil); XCTFail("the page went on") } catch is PageChanged {}
+    }
+
     func testAnEngineWithoutThePhoneDoorsSaysSo() async throws {
         let conn = FakeConnection()
         let (c, _) = client(conn)

@@ -27,6 +27,8 @@ export interface Trouble { at: number; status: number; why?: "amount" }
 
 const DAY = 86_400_000;
 const LAST = 50;
+/** The days a month can have, and one more for the hour the alarm runs at. */
+const MONTH_AT_MOST = 32;
 
 export class AllUseDO extends DurableObject<Env> {
   private readonly sql: SqlStorage;
@@ -110,7 +112,8 @@ export class AllUseDO extends DurableObject<Env> {
 
   override async alarm(): Promise<void> {
     const now = Date.now();
-    this.sql.exec("DELETE FROM days WHERE day <= ?", dayOf(now - keepDays(this.env) * DAY));
+    // Never a day of the month that still runs, whatever KEEP_DAYS says: the month's ceiling is the sum of them.
+    this.sql.exec("DELETE FROM days WHERE day <= ?", dayOf(now - Math.max(keepDays(this.env), MONTH_AT_MOST) * DAY));
     if (this.sql.exec("SELECT 1 AS x FROM days UNION ALL SELECT 1 FROM holds LIMIT 1").toArray().length > 0) await this.ctx.storage.setAlarm(now + DAY);
   }
 }

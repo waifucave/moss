@@ -149,6 +149,11 @@ export class TabStreamView {
     return this.#ended;
   }
 
+  /** The page's own size, in its pixels, once the stream said it. */
+  get size(): { width: number; height: number } | undefined {
+    return this.#config === undefined ? undefined : { width: this.#config.width, height: this.#config.height };
+  }
+
   /** Takes the next bytes of the link stream. Returns the timestamps of the frames (kind 2) it took, decoded or
    *  dropped, in order: what a receiver acks when the sender asked for acks. */
   push(bytes: Uint8Array): number[] {

@@ -118,3 +118,32 @@ describe("a send on a channel that closed under it", () => {
     expect(sent).toEqual(["head", "data"]); // the first frame names the stream, then the data
   });
 });
+
+describe("a peer that sends a frame that makes no sense", () => {
+  const linked = () => {
+    const sent: string[] = [];
+    const control = channel("control", () => undefined);
+    control.send = (data: unknown) => void sent.push(String(data));
+    const link = new RtcLink({ peer: "computer", pc: { createDataChannel: () => channel("s:1", () => undefined), close() {} } as PeerConnectionLike, control, tokens: channel("tokens", () => undefined), requestTimeoutMs: 300 });
+    return { link, control, sent };
+  };
+  const soon = <T>(p: Promise<T>): Promise<unknown> => Promise.race([p.then((v) => ({ v }), (e: unknown) => ({ e })), new Promise((r) => setTimeout(() => r("still waiting"), 150))]);
+
+  test("an error with nothing in it still ends its request, as a failure", async () => {
+    const { link, control, sent } = linked();
+    const asked = link.request("bot.list", {});
+    const id = (JSON.parse(sent[0]!) as { id: number }).id;
+    expect(() => control.onmessage!({ data: JSON.stringify({ t: "err", id }) })).not.toThrow();
+    const outcome = (await soon(asked)) as { e?: unknown };
+    expect(outcome.e).toBeInstanceOf(LinkError);
+    expect((outcome.e as LinkError).code).toBe("failed");
+  });
+
+  test("a frame that is no object is left alone, and the link goes on", async () => {
+    const { link, control, sent } = linked();
+    for (const data of ["nonsense", "null", "7", '"text"', "[]"]) expect(() => control.onmessage!({ data })).not.toThrow();
+    const asked = link.request("bot.list", {});
+    control.onmessage!({ data: JSON.stringify({ t: "res", id: (JSON.parse(sent[0]!) as { id: number }).id, result: "ok" }) });
+    expect(await asked).toBe("ok");
+  });
+});

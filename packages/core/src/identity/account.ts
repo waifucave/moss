@@ -13,7 +13,7 @@
 //
 // The account service is lane I's to run; until it exists its wire is lane H's proposal (`account-fake.ts` speaks it):
 //   POST   /v1/devices           {device, t, sig}   registers this device (sig over `registerStatement`)
-//   GET    /v1/devices                               {devices: [...]}, revoked ones with `revokedAt`
+//   GET    /v1/devices                               {devices: [...], removed: [id, ...]}, revoked ones with `revokedAt`; `removed`: without a row
 //   DELETE /v1/devices/:id                           revokes a device of the account
 //   POST   /v1/tokens            {aud, dev, t, sig} {token, expiresAt} (sig over `mintStatement`, which names the account)
 //   POST   /v1/devices/leave     {dev, t, sig}      this device leaves at sign-out (sig over `leaveStatement`)
@@ -103,6 +103,13 @@ export interface AccountClientOptions {
 }
 
 // Keeps its old spelling on purpose: data already on disk (paired devices, sealed boxes, signed records) was made under this value, so it stays. No service is deployed.
+/** The account service ended this sign-in with `device`, which was removed. */
+class SessionEnded extends ContractError {
+  constructor(readonly device: string) {
+    super("refused", "the sign-in ended: sign in again");
+  }
+}
+
 export class AccountClient {
   readonly #o: AccountClientOptions;
   readonly #fetch: (req: Request) => Promise<Response>;
@@ -238,6 +245,14 @@ export class AccountClient {
     return { left };
   }
 
+  /** The account already removed this device. Sign out here first, then end its session at the sign-in service too. */
+  async signOutRemoved(): Promise<void> {
+    const s = await this.#load();
+    await this.forgetSession();
+    await this.clearDeletionMark();
+    if (s) await this.#auth("POST", "/auth/v1/logout?scope=local", undefined, s.accessToken).catch(() => undefined);
+  }
+
   /** This device leaves the account: its row at the account service goes (signed by its link key). */
   async leave(): Promise<void> {
     const s = await this.#load();
@@ -327,17 +342,24 @@ export class AccountClient {
     return ((await (await this.#service("POST", "/v1/devices", body)).json()) as { device: AccountDevice }).device;
   }
 
-  async listDevices(): Promise<AccountDevice[]> {
-    return ((await (await this.#service("GET", "/v1/devices")).json()) as { devices: AccountDevice[] }).devices;
-  }
-
-  async revokeDevice(id: string): Promise<void> {
+  /** The account's devices, and the ids of the removed ones that have no row there (`removed`; an older service names none). Asked by a device whose sign-in
+   *  ended with its removal, the answer is that: itself, removed. */
+  async listDevices(): Promise<{ devices: AccountDevice[]; removed: string[] }> {
+    let res: Response;
     try {
-      await this.#service("DELETE", `/v1/devices/${encodeURIComponent(id)}`);
+      res = await this.#service("GET", "/v1/devices");
     } catch (err) {
-      if (err instanceof ContractError && err.code === "not_found") return;
+      if (err instanceof SessionEnded && err.device === this.#o.device.id) return { devices: [], removed: [err.device] };
       throw err;
     }
+    const r = (await res.json()) as { devices: AccountDevice[]; removed?: unknown };
+    return { devices: r.devices, removed: Array.isArray(r.removed) ? r.removed.filter((x): x is string => typeof x === "string") : [] };
+  }
+
+  /** Removes a device from the account. A service of before removals by id answers 404 for one that never was on its list: that isn't done, and the caller
+   *  sends it again (devices/account-devices.ts keeps the step) until a service that knows the call has answered. */
+  async revokeDevice(id: string): Promise<void> {
+    await this.#service("DELETE", `/v1/devices/${encodeURIComponent(id)}`);
   }
 
   close(): void {
@@ -478,6 +500,17 @@ export class AccountClient {
       if (opts.gone === "answer") return new Response(JSON.stringify({ deletion: { deletedAt: this.#o.clock.now(), pending: [] } }), { status: 200 });
       await this.#ended();
       throw new ContractError("refused", "the account was deleted");
+    }
+    if (res.status === 403) {
+      const said = (await res.json().catch(() => null)) as { error?: unknown; device?: unknown } | null;
+      if (said?.error === "session_ended" && typeof said.device === "string") {
+        // It ended with another device than this one is now: the person signs in here again. (With this one: its own sync hears it, and signs out.)
+        if (said.device !== this.#o.device.id) {
+          await this.#auth("POST", "/auth/v1/logout?scope=local", undefined, (await this.#load())?.accessToken).catch(() => undefined);
+          await this.forgetSession();
+        }
+        throw new SessionEnded(said.device);
+      }
     }
     const code = res.status === 404 ? "not_found" : res.status === 409 ? "conflict" : res.status === 401 || res.status === 403 ? "refused" : "failed";
     throw new ContractError(code, `the account service answered ${res.status}`);

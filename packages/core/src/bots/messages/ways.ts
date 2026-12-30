@@ -11,12 +11,7 @@ export const BOT_SENDING = [
   "EditMessage corrects a message of yours or takes it back. SearchConversation finds what either of you ever wrote here, also what your context no longer holds: look there before you say you don't remember, and before you ask for something again.",
 ].join("\n");
 
-/** How a bot works, where a message is a choice. */
-export const BOT_WORKING_OWN = BOT_WORKING
-  .replace("Never come back empty. When there is", "When they asked you for something, never come back empty. When there is")
-  .replace("Tell the person the result and what you could not check, not the back and forth.", "What you then tell the person is the result and what you could not check, not the back and forth.");
-
-const ownWaysOf = (forms: boolean): string => [BOT_WORKING_OWN, BOT_SENDING, ...(forms ? [`${BOT_REPLIES}\nThese blocks stand in the text of a message you send. To let the person choose, ask with AskUserQuestion, which shows the choices as buttons.`] : []), BOT_WRITING].join("\n\n");
+const ownWaysOf = (forms: boolean): string => [BOT_WORKING, BOT_SENDING, ...(forms ? [`${BOT_REPLIES}\nThese blocks stand in the text of a message you send. To let the person choose, ask with AskUserQuestion, which shows the choices as buttons.`] : []), BOT_WRITING].join("\n\n");
 
 /** A bot's instructions for its own thread: a plugin's bot, which has none of MOSS's words, gets how it reaches the person. */
 export function inOwnThread(instructions: string): string {
