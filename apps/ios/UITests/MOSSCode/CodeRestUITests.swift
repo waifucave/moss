@@ -249,7 +249,7 @@ final class CodeRestUITests: XCTestCase {
         let width = app.textFields["Width"].firstMatch
         XCTAssertTrue(width.waitForExistence(timeout: 10))
         try shot("page-size-\(look)")
-        // It has the cursor already, behind its last digit. A tap would open the iPad's edit menu, and the next one, on Apply, would only close that.
+        // It has the cursor already, behind its last digit.
         width.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "412")
         XCTAssertEqual(width.value as? String, "412", "the new width stands there")
         app.buttons["Apply"].firstMatch.tap(); says("412 × 390")
