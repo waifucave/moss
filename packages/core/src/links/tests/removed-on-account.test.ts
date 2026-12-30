@@ -74,7 +74,7 @@ class Computer {
   readonly notices: NoticeInput[] = [];
   lists: { keys: KeySync; signIns: SignInSync } | undefined;
   /** What a request to the account waits for. */
-  before: () => Promise<void> | void = () => undefined;
+  before: (req: Request) => Promise<void> | void = () => undefined;
   constructor(readonly s: ReturnType<typeof stack>, readonly name: string, readonly kind: "desktop" | "phone" = "desktop") {}
   get id(): string { return this.links.key.id; }
   async on(): Promise<void> {
@@ -82,7 +82,7 @@ class Computer {
     this.asksToRestart = false;
     this.account = new AccountClient({
       config: { authUrl: this.s.auth.url, anonKey: this.s.auth.anonKey, serviceUrl: this.s.service.url }, store: this.store, device: await DeviceKey.loadOrCreate(this.store), clock,
-      fetch: async (req) => { await this.before(); return fetch(req); },
+      fetch: async (req) => { await this.before(req); return fetch(req); },
     });
     this.links = await startDeviceLinks({
       home: this.home, store: this.store, clock, self: { name: this.name, kind: this.kind }, wire: (k) => this.s.net.endpoint(k.publicKey), account: this.account,
@@ -374,6 +374,31 @@ describe("the keys and sign-ins a removed computer had of the others", () => {
     expect(b.notices.map((n) => n.kind)).toEqual(["keys-removed-revoked"]);
     // The person's other computer has all of them as before.
     expect(left(a)).toEqual([ANTHROPIC, CODEX, OPENAI, XAI].sort());
+  }, 40_000);
+
+  test("a computer starts offline after the first list and pairs again", async () => {
+    const { a, b } = await alike({ signedIn: true, paired: false });
+    const old = b.id;
+    await b.off();
+    await remove(a, old);
+    await a.off();
+    let listed = false;
+    b.before = (req) => {
+      if (listed || req.method !== "GET" || new URL(req.url).pathname !== "/v1/devices") throw new Error("offline");
+      listed = true;
+    };
+    await b.on();
+    await b.startLists();
+    await waitFor(() => b.asksToRestart && left(b).length === 2, "Laptop to be ready");
+    expect([listed, (await b.account.status()).signedIn, left(b)]).toEqual([true, false, OWN]);
+    await again(b);
+    expect(b.id).not.toBe(old);
+    b.before = () => undefined;
+    await a.on();
+    await a.account.signOut();
+    await pair(a, b);
+    expect(a.has(old)).toBe(false);
+    await a.links.transport.connect(b.id);
   }, 40_000);
 
   test("go when it hears of it over its link alone", async () => {

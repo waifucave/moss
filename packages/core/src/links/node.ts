@@ -621,7 +621,8 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
         if (how !== "removed") return;
         // Its session with the account would bring the new key in by itself: the person signs in here again.
         registry.forgetAccountDevices();
-        await Promise.race([o.account?.signOut().catch(() => undefined), new Promise((r) => { (setTimeout(r, SIGN_OUT_MS) as { unref?: () => void }).unref?.(); })]);
+        const signOut = removedIds.has(key.id) ? o.account?.signOutRemoved() : o.account?.signOut();
+        await Promise.race([signOut?.catch(() => undefined), new Promise((r) => { (setTimeout(r, SIGN_OUT_MS) as { unref?: () => void }).unref?.(); })]);
         o.onNewKeyDue?.();
       },
       ...(o.log ? { log: o.log } : {}),
@@ -659,7 +660,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     signedIn: async () => (o.account ? (await o.account.accountId()) !== null : false),
     ...(o.account ? { syncAccount: async () => void (await syncAccountDevices({
       registry, account: o.account!, device: key, boxKey, heard,
-      ...(one ? { group: one, selfRemoved: () => one!.removedByAccount() } : {}),
+      ...(one ? { group: one, selfRemoved: () => one!.accountSaid() } : {}),
       ended: endCut,
     })) } : {}),
     refresh,

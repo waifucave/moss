@@ -245,6 +245,14 @@ export class AccountClient {
     return { left };
   }
 
+  /** The account already removed this device. Sign out here first, then end its session at the sign-in service too. */
+  async signOutRemoved(): Promise<void> {
+    const s = await this.#load();
+    await this.forgetSession();
+    await this.clearDeletionMark();
+    if (s) await this.#auth("POST", "/auth/v1/logout?scope=local", undefined, s.accessToken).catch(() => undefined);
+  }
+
   /** This device leaves the account: its row at the account service goes (signed by its link key). */
   async leave(): Promise<void> {
     const s = await this.#load();

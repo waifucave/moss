@@ -78,6 +78,7 @@ export class OneGroup {
   /** The last thing each member sent of which something was left out (`#keep`). */
   readonly #leftOver = new Map<string, unknown>();
   #closed = false;
+  #removed = false;
   /** What each member was last sent, so a set that says nothing new isn't sent again on the same link. */
   readonly #told = new Map<string, string>();
   /** Members whose door turned this device away though it belongs, and what was tried there. */
@@ -272,11 +273,6 @@ export class OneGroup {
   /** The account named more removed devices (`removedOnAccount`): the ones the group still has go, and the others hear it from here. */
   accountSaid(): Promise<void> {
     return this.#serial(() => this.#settle());
-  }
-
-  /** The account says that this device was removed from it. */
-  removedByAccount(): Promise<void> {
-    return this.#serial(() => this.#alone("removed", []));
   }
 
   /** Out, and not by outs a pairing here came after (one with an older MOSS, for which nothing is signed). */
@@ -632,10 +628,12 @@ export class OneGroup {
   /** Signs for the devices paired with here that nothing was signed for yet, and brings the registry to what the
    *  statements say. */
   async #settle(): Promise<void> {
-    if (this.#closed) return;
+    if (this.#closed || this.#removed) return;
     const reg = this.#o.registry;
-    const s = this.#state();
     const me = this.#o.key.id;
+    // The same account list is used at startup, on a late answer and at every refresh.
+    if (this.#o.removedOnAccount?.(me)) return this.#alone("removed", []);
+    const s = this.#state();
     let changed = this.#noteWhere(s);
     for (const d of reg.list()) {
       if (d.runsCore && !s.aware.includes(d.id)) continue;
@@ -697,6 +695,7 @@ export class OneGroup {
 
   /** This device is out: it keeps no other device of the group, and tells a member that dials in and hasn't heard. */
   async #alone(how: "left" | "removed", outs: GroupSet["outs"]): Promise<void> {
+    if (this.#removed) return;
     const reg = this.#o.registry;
     const gone = reg.list().filter((d) => d.id !== this.#o.key.id && d.addedBy !== "account");
     const computers = gone.filter((d) => d.runsCore).map((d) => d.id);
@@ -710,6 +709,7 @@ export class OneGroup {
     reg.setPhoneRows([]);
     this.#log(how === "left" ? "this environment left the person's devices" : "this environment was removed from the person's devices");
     await this.#o.onAlone?.(how, computers);
+    if (how === "removed") this.#removed = true;
     this.#changed.emit();
     await kept;
   }
