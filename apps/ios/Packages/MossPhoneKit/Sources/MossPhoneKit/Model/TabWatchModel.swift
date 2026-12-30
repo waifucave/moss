@@ -150,6 +150,10 @@ public final class TabWatchModel {
     var canResize: Bool { watch != nil && state == .live && offered?.contains("browserDevice") == true }
     /// What the page is shown as; nil: as its environment has it.
     private(set) var device: PageDevice?
+    /// The question for a size of the person's own is open: what is typed is its answer, and the keyboard is its fields'.
+    var asksSize = false
+    /// What is typed goes to the page.
+    var typesInPage: Bool { held && pointing == nil && !asksSize }
     func show(_ wanted: PageDevice?) async {
         guard let w = watch, wanted != device else { return }
         let had = device
