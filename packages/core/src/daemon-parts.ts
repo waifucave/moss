@@ -282,6 +282,7 @@ export type BotPluginHost = NonNullable<NonNullable<BotSideOptions["routines"]>[
 
 export interface DaemonPartsInput {
   toolResult?: import("./usage/tool-calls").ToolResultCount;
+  meter?: import("./usage/answer-speed").SessionMeter;
   /** After the logs and pending deletions have been replayed, before agent reattachment. */
   sessionsRestored?(host: BotSide["host"]): void;
   /** The person's read rules (`livePersonReads`), shared with the rest of the daemon; left out, this one makes its own. */
@@ -1064,7 +1065,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               return at === undefined ? undefined : phones?.().find((p) => p.device === at)?.device ?? (n.registry.byDevice(at) ?? n.registry.get(at))?.device;
             },
             mossCode: {
-              countTool,
+              countTool, ...(input.meter === undefined ? {} : { meter: input.meter }), modelOf: (id) => d.host.get(id)?.model,
               execTool: b.execTool,
               // A coding session recorded as attached gets the door (agents/moss-code/routing.ts): the same one a bot's calls meet.
               routing: routingFactory,

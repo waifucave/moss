@@ -1,6 +1,7 @@
 // How fast a bot's model answers, measured in the real driver over the embedded runtime and its Anthropic adapter: the server sends its words at
 // known times, asks for a tool in between, and refuses the first try, and the measured answers are those of the stream alone.
 import { afterAll, expect, test } from "bun:test";
+import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +13,7 @@ import { createHostCredentialBroker } from "../../../src/runtime-sdk/host-creden
 import { MOSS_CREDENTIAL_INVENTORY } from "../../../src/runtime-sdk/keychain";
 import { BotSessionDriver } from "../../../src/runtime-sdk/turn-loop/driver";
 import { botProviderFill } from "../../../src/runtime-sdk/turn-loop/provider-fill";
-import { sessionMeter, type AnswerSpeed } from "../../../src/usage/answer-speed";
+import { sessionMeter, unseenThinking, type AnswerSpeed } from "../../../src/usage/answer-speed";
 import { describeWithEmbeddedRuntime } from "../../helpers/embedded-runtime";
 
 const temps: string[] = [];
@@ -68,7 +69,7 @@ describeWithEmbeddedRuntime("how fast a bot's model answers", (spawn) => {
       home, spawn, provider, sandbox: () => ({ enabled: false }), stopGraceMs: 5_000, log: () => {},
       // The person takes a second and a half over the tool's card.
       canUseTool: () => async (_n: string, input: unknown) => { await Bun.sleep(1_500); return { behavior: "allow", updatedInput: input as Record<string, unknown> }; },
-      meter: sessionMeter({ view: () => ({}), ledger: () => ({ answered: (a) => { writes.push([...a]); } }) }),
+      meter: sessionMeter({ view: () => ({ bot: "luna" }), ledger: () => ({ answered: (a) => { writes.push([...a]); } }) }),
     } as never);
     try {
       const end = await driver.turn({ from: "user", text: "hello", device: "d_1", sentAt: Date.now(), clientMessageId: "m1" } as never, { origin: "user", signal: new AbortController().signal, onFold: () => () => {}, record: () => {} } as never);
@@ -87,6 +88,60 @@ describeWithEmbeddedRuntime("how fast a bot's model answers", (spawn) => {
       expect(a.tokensPerSecond!).toBeLessThan(125);
       expect(a.firstWordMs!).toBeGreaterThan(250);
       expect(a.firstWordMs!).toBeLessThan(1_300);
+    }
+  }, 60_000);
+
+  test("a Gemini model: with an effort the runtime asks for its thoughts, and their time counts with their tokens; without one there is only the wait", async () => {
+    for (const effort of ["medium", undefined]) {
+      const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-speed-google-")));
+      temps.push(home);
+      const asked: boolean[] = [];
+      const server = Bun.serve({
+        port: 0, hostname: "127.0.0.1",
+        async fetch(req) {
+          const body = (await req.json()) as { generationConfig?: { thinkingConfig?: { includeThoughts?: boolean } } };
+          if (!new URL(req.url).pathname.includes(":streamGenerateContent")) return new Response("{}", { status: 404 });
+          const thoughts = body.generationConfig?.thinkingConfig?.includeThoughts === true;
+          asked.push(thoughts);
+          const encoder = new TextEncoder();
+          return new Response(new ReadableStream({
+            async start(c) {
+              const send = (parts: object[], over: object = {}, usage: object = {}) => c.enqueue(encoder.encode(`data: ${JSON.stringify({ candidates: [{ index: 0, content: { role: "model", parts }, ...over }], ...usage })}\n\n`));
+              if (thoughts) send([{ text: "Thinking it over.", thought: true }]);
+              await Bun.sleep(500);
+              for (let i = 0; i < 3; i++) { send([{ text: "words " }]); await Bun.sleep(250); }
+              send([{ text: "end" }], { finishReason: "STOP" }, { usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 50, thoughtsTokenCount: 75, totalTokenCount: 130 } });
+              c.close();
+            },
+          }), { headers: { "content-type": "text/event-stream" } });
+        },
+      });
+      const secrets = new FileSecretStore(join(home, "secrets.json"));
+      await writeCredentialMaterial(secrets, MOSS_CREDENTIAL_INVENTORY.find((x) => x.provider === "google")!.secretName, { kind: "api-key", key: "speed-dummy-key" });
+      const provider = botProviderFill({ home, broker: createHostCredentialBroker({ secrets, keychainService: keychainService(undefined, home) }), secrets, settings: () => ({ providers: { google: { baseUrl: `http://127.0.0.1:${server.port}` } } }) as never, modelPlugins: () => undefined });
+      const model = "google/gemini-3.5-flash";
+      const bot = { id: "luna", name: "Luna", instructions: "You are Luna.", model, ...(effort === undefined ? {} : { effort }), modelFrom: "user", userLayer: [] };
+      const ctx = { bot, botId: "luna", sessionId: "b_luna", kind: "bot", computer: "Studio", paths: botPaths(home, "luna"), caller: { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" }, current: () => bot, memoryBlock: () => "", mayAct: () => true, whenMayAct: async () => {}, cacheCold: () => false } as never;
+      const answers: AnswerSpeed[] = [];
+      const driver = new BotSessionDriver(ctx, {
+        home, spawn, provider, sandbox: () => ({ enabled: false }), stopGraceMs: 5_000, log: () => {}, canUseTool: () => async (_n: string, input: unknown) => ({ behavior: "allow", updatedInput: input as Record<string, unknown> }),
+        meter: sessionMeter({ view: () => ({ bot: "luna" }), ledger: () => ({ answered: (a) => { answers.push(...a); } }), unseenThinking: (m) => unseenThinking(loadCatalog(), m) }),
+      } as never);
+      try {
+        const end = await driver.turn({ from: "user", text: "hello", device: "d_1", sentAt: Date.now(), clientMessageId: "m1" } as never, { origin: "user", signal: new AbortController().signal, onFold: () => () => {}, record: () => {} } as never);
+        expect(end.reason).toBe("end_turn");
+      } finally {
+        await driver.stop();
+        server.stop(true);
+      }
+      expect(asked).toEqual([effort !== undefined]);
+      expect(answers.map((a) => a.model)).toEqual([model]);
+      if (effort === undefined) expect(answers[0]).not.toHaveProperty("tokensPerSecond");
+      else {
+        // 125 tokens in a second and a quarter, thoughts included.
+        expect(answers[0]!.tokensPerSecond!).toBeGreaterThan(45);
+        expect(answers[0]!.tokensPerSecond!).toBeLessThan(125);
+      }
     }
   }, 60_000);
 });

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { USAGE_METHODS } from "@waifucave/moss-protocol";
 import { AnswerMeter, median, sessionMeter, unseenThinking, type AnswerSpeed } from "../answer-speed";
+import { reportingContext } from "../../agents/moss-code/backend";
 import { mossUsageDbPath, SPEED_ANSWERS, UsageLedger } from "../ledger";
 
 const temps: string[] = [];
@@ -85,21 +86,64 @@ test("thinking is among the tokens, so its time is too; the first word comes aft
   expect(m.turns[0]).toEqual([{ model: "anthropic/claude-sonnet-5-5", tokensPerSecond: 100, firstWordMs: 5_000 }]);
 });
 
-test("thinking that was counted and never shown leaves no speed, only the wait", () => {
-  const answer = (m: ReturnType<typeof timed>, thinking: number) => {
-    m.event(9_000, START, { ttft_ms: 9_000 });
-    m.event(9_000, text);
-    m.event(10_000, text);
-    m.event(10_000, ended(900));
-    m.result(10_001, thinking);
-    return m.turns[0];
-  };
-  expect(answer(timed(() => "openrouter/some"), 800)).toEqual([{ model: "openrouter/some", firstWordMs: 9_000 }]);
-  // Google's count holds the thoughts and doesn't say so.
+/** An answer that begins after nine seconds without a sign, 900 tokens in all. */
+const late = (m: ReturnType<typeof timed>, thinking: number) => {
+  m.event(9_000, START, { ttft_ms: 9_000 });
+  m.event(9_000, text);
+  m.event(10_000, text);
+  m.event(10_000, ended(900));
+  m.result(10_001, thinking);
+  return m.turns[0];
+};
+
+test("thinking that is counted apart and never shown is taken off: the answer's own tokens over the answer's own time", () => {
+  expect(late(timed(() => "openrouter/some"), 800)).toEqual([{ model: "openrouter/some", firstWordMs: 9_000, tokensPerSecond: 100 }]);
+  // The count is the turn's, so its requests give one speed together: 200 + 40 - 90 tokens in two and a half seconds.
+  const m = timed(() => "openrouter/some");
+  m.event(1_000, START, { ttft_ms: 1_000 });
+  m.event(1_000, text);
+  m.event(3_000, call);
+  m.event(3_000, ended(200));
+  m.event(9_000, START, { ttft_ms: 500 });
+  m.event(9_000, text);
+  m.event(9_500, text);
+  m.event(9_500, ended(40));
+  m.result(9_501, 90);
+  expect(m.turns).toEqual([[{ model: "openrouter/some", firstWordMs: 1_000, tokensPerSecond: 60 }]]);
+});
+
+test("where thinking can't be told from the answer there is no speed, only the wait", () => {
+  // Too little is left, a call came in one piece, or an answer was cut off: nobody knows whose the thinking was.
+  expect(late(timed(() => "openrouter/some"), 860)).toEqual([{ model: "openrouter/some", firstWordMs: 9_000 }]);
+  for (const cut of [false, true]) {
+    const m = timed(() => "openrouter/some");
+    m.event(1_000, START, { ttft_ms: 1_000 });
+    m.event(1_000, text);
+    m.event(3_000, text);
+    m.event(3_000, ended(200));
+    m.event(9_000, START, { ttft_ms: 500 });
+    m.event(9_000, call);
+    if (!cut) m.event(9_001, ended(40));
+    m.result(9_501, 90);
+    expect(m.turns).toEqual([[{ model: "openrouter/some", firstWordMs: 1_000 }]]);
+  }
   const catalog = { providers: [{ id: "google", protocols: ["google-generate-content"] }, { id: "openai", protocols: ["openai-responses"] }] } as never;
   const unseen = (model: string) => unseenThinking(catalog, model);
-  expect(answer(timed(() => "google/some", unseen), 0)).toEqual([{ model: "google/some", firstWordMs: 9_000 }]);
-  expect(answer(timed(() => "openai/some", unseen), 0)).toEqual([{ model: "openai/some", firstWordMs: 9_000, tokensPerSecond: 900 }]);
+  expect(late(timed(() => "google/some", unseen), 0)).toEqual([{ model: "google/some", firstWordMs: 9_000 }]);
+  expect(late(timed(() => "openai/some", unseen), 0)).toEqual([{ model: "openai/some", firstWordMs: 9_000, tokensPerSecond: 900 }]);
+  // With the count of its thoughts handed on, Google's own answer has a speed as any other's.
+  expect(late(timed(() => "google/some", unseen), 800)).toEqual([{ model: "google/some", firstWordMs: 9_000, tokensPerSecond: 100 }]);
+});
+
+test("Google's shown thoughts are timed with their tokens", () => {
+  const m = timed(() => "google/some", () => true);
+  m.event(1_000, START, { ttft_ms: 1_000 });
+  m.frame(1_000, thinks);
+  m.event(5_000, text);
+  m.event(6_000, text);
+  m.event(6_000, ended(500));
+  m.result(6_001);
+  expect(m.turns[0]).toEqual([{ model: "google/some", tokensPerSecond: 100, firstWordMs: 5_000 }]);
 });
 
 test("no token count means no speed, never 0", () => {
@@ -156,18 +200,30 @@ test("the model is the one the request was sent to; another the runtime went on 
   expect(m.turns).toEqual([[{ model: "openai/first", tokensPerSecond: 80, firstWordMs: 100 }], [{ model: "openai/second", tokensPerSecond: 80, firstWordMs: 100 }]]);
 });
 
-test("a private chat's answers are kept here and never reported; a session that is gone leaves nothing", () => {
+test("a private chat's answers are kept here and never reported, its agents' neither; a session that is gone, or no bot's, leaves nothing", () => {
   const kept: AnswerSpeed[] = [], reported: string[] = [];
-  const make = sessionMeter({
-    view: (id) => (id === "gone" ? undefined : { private: id === "private" }), ledger: () => ({ answered: (a) => kept.push(...a) }), report: (a) => reported.push(a.model),
-  });
-  for (const id of ["private", "gone", "ordinary"]) {
+  const views: Record<string, { private?: boolean; bot?: string; parent?: string }> = {
+    private: { bot: "alpha", private: true }, itsAgent: { bot: "alpha", parent: "private" }, ordinary: { bot: "alpha" }, agent: { bot: "alpha", parent: "ordinary" }, coding: {},
+  };
+  const make = sessionMeter({ view: (id) => views[id], ledger: () => ({ answered: (a) => kept.push(...a) }), report: (a) => reported.push(a.model) });
+  for (const id of [...Object.keys(views), "gone"]) {
     const meter = make(id, () => `openai/${id}`);
     for (const event of [START, text, ended()]) meter.frame({ type: "stream_event", event, ttft_ms: 5 });
     meter.frame({ type: "result" });
   }
-  expect(kept.map((a) => a.model)).toEqual(["openai/private", "openai/ordinary"]);
-  expect(reported).toEqual(["openai/ordinary"]);
+  expect(kept.map((a) => a.model)).toEqual(["openai/private", "openai/itsAgent", "openai/ordinary", "openai/agent"]);
+  expect(reported).toEqual(["openai/ordinary", "openai/agent"]);
+});
+
+test("an agent's frames are timed where its coding session reads them, and go on unchanged", async () => {
+  const turns: AnswerSpeed[][] = [];
+  const meter = new AnswerMeter({ model: () => "openai/gpt-6.1-sol", done: (a) => turns.push(a) });
+  const frames = [...[START, text, ended()].map((event) => ({ type: "stream_event", event, ttft_ms: 5, parent_tool_use_id: null })), { type: "result" }];
+  async function* stream() { yield* frames; }
+  const seen: unknown[] = [];
+  for await (const m of reportingContext(stream() as never, () => {}, undefined, undefined, undefined, meter) as AsyncIterable<unknown>) seen.push(m);
+  expect(seen).toEqual(frames);
+  expect(turns.map((t) => t.map((a) => a.model))).toEqual([["openai/gpt-6.1-sol"]]);
 });
 
 test("the usual speed is the middle one: a slow turn doesn't spoil it", () => {
