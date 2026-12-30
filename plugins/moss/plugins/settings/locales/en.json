@@ -258,7 +258,7 @@
     "moss.settings.pairBegin": "Show a code",
     "moss.settings.pairJoinLabel": "Code from another device",
     "moss.settings.pairJoin": "Join",
-    "moss.settings.pairCodeNote": "Short code for another computer",
+    "moss.settings.pairCodeNote": "Short code for another environment",
     "moss.settings.pairQrNote": "Or scan this with the other device's camera:",
     "moss.settings.pairAppLabel": "Which app is on the phone?",
     "moss.settings.pairPhoneNote": "On a phone, point its own Camera at this code and tap the banner: the app opens on the same four-word check.",

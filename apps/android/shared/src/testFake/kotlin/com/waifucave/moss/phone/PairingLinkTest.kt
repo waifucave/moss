@@ -228,7 +228,7 @@ class PairingLinkTest {
             scanned.scanned(text)
             assertEquals(text, PairingModel.Step.Failed(PairingError.unreadableCode), scanned.step)
         }
-        assertEquals("Scan the QR code or choose Copy pairing text on your computer and paste the full text here. The short code is for computers.", PairingError.unreadableCode.message)
+        assertEquals("A phone needs the full pairing text. Scan the QR code or choose Copy pairing text beside it and paste it here.", PairingError.unreadableCode.message)
         assertEquals(0, c.pairingDials)
     }
 

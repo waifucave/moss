@@ -204,7 +204,7 @@ final class PairingAddressTests: XCTestCase {
             await scanned.scanned(text)
             XCTAssertEqual(scanned.step, .failed(.unreadableCode), text)
         }
-        XCTAssertEqual(PairingError.unreadableCode.message, "Scan the QR code or choose Copy pairing text on your computer and paste the full text here. The short code is for computers.")
+        XCTAssertEqual(PairingError.unreadableCode.message, "A phone needs the full pairing text. Scan the QR code or choose Copy pairing text beside it and paste it here.")
         let dials = await c.pairingDials
         XCTAssertEqual(dials, 0)
     }

@@ -31,7 +31,7 @@ internal fun FirstPair(model: PairingModel, appName: String, welcome: Boolean, s
         return
     }
     DaybreakPage(model.app, Daybreak.Welcome, if (manual) phoneText("Enter the pairing code") else phoneText("Pair this phone"),
-        if (manual) phoneText("On your computer, choose Copy pairing text beside the QR code. Paste the full text here.") else phoneText("Open {0} in your environment and choose Show a code.", appName)) {
+        if (manual) phoneText("Choose Copy pairing text beside the QR code in your environment. Paste the full text here.") else phoneText("Open {0} in your environment and choose Show a code.", appName)) {
         when {
             camera -> {
                 if (sampleCode == null) {

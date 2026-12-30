@@ -82,6 +82,7 @@
 "A message that was taken back" = "A message that was taken back";
 "A name has letters, numbers, dots and dashes only." = "A name has letters, numbers, dots and dashes only.";
 "A new session" = "A new session";
+"A phone needs the full pairing text. Scan the QR code or choose Copy pairing text beside it and paste it here." = "A phone needs the full pairing text. Scan the QR code or choose Copy pairing text beside it and paste it here.";
 "A picture that doesn't open ({0})" = "A picture that doesn't open ({0})";
 "A picture that doesn't open (%@)" = "A picture that doesn't open (%1$@)";
 "A picture that doesn't open (%lld)" = "A picture that doesn't open (%1$lld)";
@@ -508,6 +509,7 @@
 "Checks" = "Checks";
 "Checks " = "Checks ";
 "Choose" = "Choose";
+"Choose Copy pairing text beside the QR code in your environment. Paste the full text here." = "Choose Copy pairing text beside the QR code in your environment. Paste the full text here.";
 "Choose New project in the session list to get started." = "Choose New project in the session list to get started.";
 "Choose a bot" = "Choose a bot";
 "Choose a different AWS Region or change where Claude runs." = "Choose a different AWS Region or change where Claude runs.";
@@ -1935,7 +1937,6 @@
 "On this environment, %@" = "On this environment, %1$@";
 "On this environment, %lld" = "On this environment, %1$lld";
 "On this phone" = "On this phone";
-"On your computer, choose Copy pairing text beside the QR code. Paste the full text here." = "On your computer, choose Copy pairing text beside the QR code. Paste the full text here.";
 "On {0}" = "On {0}";
 "On %@" = "On %1$@";
 "On %lld" = "On %1$lld";
@@ -2502,7 +2503,6 @@
 "Saving" = "Saving";
 "Scan a code" = "Scan a code";
 "Scan instead" = "Scan instead";
-"Scan the QR code or choose Copy pairing text on your computer and paste the full text here. The short code is for computers." = "Scan the QR code or choose Copy pairing text on your computer and paste the full text here. The short code is for computers.";
 "Scanning isn't supported on this device." = "Scanning isn't supported on this device.";
 "Schedule" = "Schedule";
 "Scheduled" = "Scheduled";

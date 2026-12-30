@@ -354,7 +354,7 @@ class PairingModel(private val client: EngineClient, val app: PhoneApp, step: St
 
 val PairingError.message: String
     get() = when (this) {
-        PairingError.unreadableCode -> "Scan the QR code or choose Copy pairing text on your computer and paste the full text here. The short code is for computers."
+        PairingError.unreadableCode -> "A phone needs the full pairing text. Scan the QR code or choose Copy pairing text beside it and paste it here."
         PairingError.expired -> "That code has expired. Show a new one on your environment."
         PairingError.wordsDoNotMatch -> "The environment declined or cancelled pairing. This phone wasn’t added."
         PairingError.unreachable -> "Can't reach your environment. Check that it’s awake, online and running MOSS."

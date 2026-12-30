@@ -265,7 +265,7 @@
     "moss.bots.compareTheFourWordsOnTheCard": "カードの4単語を照合するデバイス：",
     "moss.bots.theCodeStoppedWorkingShowANew": "このコードは使えません。新しいコードを表示してください。",
     "moss.bots.whichAppIsOnThePhone": "スマートフォンのアプリはどちらですか？",
-    "moss.bots.scanWithYourPhoneSCameraOr": "スマートフォンで読み取るか、ペアリング用テキストを貼り付けてください。短いコードは別のコンピュータ用です。",
+    "moss.bots.scanWithYourPhoneSCameraOr": "スマートフォンで読み取るか、ペアリング用テキストを貼り付けてください。短いコードは別の環境用です。",
     "moss.bots.scanWithYourPhoneSCamera": "スマートフォンのカメラで読み取ってください。",
     "moss.bots.enterTheCodeOnTheOtherDevice": "別のデバイスでコードを入力してください。",
     "moss.bots.copyPairingText": "ペアリング用テキストをコピー",

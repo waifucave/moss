@@ -250,7 +250,7 @@
     "moss.settings.pairBegin": "コードを表示",
     "moss.settings.pairJoinLabel": "別のデバイスのコード",
     "moss.settings.pairJoin": "参加",
-    "moss.settings.pairCodeNote": "別のコンピュータ用の短いコード",
+    "moss.settings.pairCodeNote": "別の環境用の短いコード",
     "moss.settings.pairQrNote": "または別のデバイスのカメラで読み取ってください。",
     "moss.settings.pairAppLabel": "スマートフォンのアプリはどちらですか？",
     "moss.settings.pairPhoneNote": "スマートフォンのカメラでコードを読み取り、バナーをタップしてください。アプリで同じ4単語を確認できます。",

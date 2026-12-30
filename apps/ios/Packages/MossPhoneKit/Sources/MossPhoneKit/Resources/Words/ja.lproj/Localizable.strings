@@ -82,6 +82,7 @@
 "A message that was taken back" = "取り消されたメッセージ";
 "A name has letters, numbers, dots and dashes only." = "名前には英数字、ピリオド、ハイフンのみ使えます。";
 "A new session" = "新しいセッション";
+"A phone needs the full pairing text. Scan the QR code or choose Copy pairing text beside it and paste it here." = "スマートフォンにはペアリング用テキストの全文が必要です。QRコードを読み取るか、「ペアリング用テキストをコピー」を選んでここに貼り付けてください。";
 "A picture that doesn't open ({0})" = "開けない画像（{0}）";
 "A picture that doesn't open (%@)" = "開けない画像（%1$@）";
 "A picture that doesn't open (%lld)" = "開けない画像（%1$lld）";
@@ -508,6 +509,7 @@
 "Checks" = "チェック";
 "Checks " = "チェック：";
 "Choose" = "選択";
+"Choose Copy pairing text beside the QR code in your environment. Paste the full text here." = "環境側でQRコードの横にある「ペアリング用テキストをコピー」を選んで、全文をここに貼り付けてください。";
 "Choose New project in the session list to get started." = "セッション一覧で「新規プロジェクト」を選んで始めてください。";
 "Choose a bot" = "ボットを選択";
 "Choose a different AWS Region or change where Claude runs." = "別の AWS リージョンを選ぶか、Claude の実行場所を変更してください。";
@@ -1935,7 +1937,6 @@
 "On this environment, %@" = "この環境にあります（%1$@）";
 "On this environment, %lld" = "この環境にあります（%1$lld）";
 "On this phone" = "このスマートフォン";
-"On your computer, choose Copy pairing text beside the QR code. Paste the full text here." = "コンピュータのQRコードの横にある「ペアリング用テキストをコピー」を選んで、全文をここに貼り付けてください。";
 "On {0}" = "{0}上";
 "On %@" = "%1$@上";
 "On %lld" = "%1$lld上";
@@ -2502,7 +2503,6 @@
 "Saving" = "保存中";
 "Scan a code" = "コードを読み取る";
 "Scan instead" = "カメラで読み取る";
-"Scan the QR code or choose Copy pairing text on your computer and paste the full text here. The short code is for computers." = "QRコードを読み取るか、コンピュータで「ペアリング用テキストをコピー」を選んで全文をここに貼り付けてください。短いコードはコンピュータ用です。";
 "Scanning isn't supported on this device." = "このデバイスでは読み取りを使えません。";
 "Schedule" = "スケジュール";
 "Scheduled" = "予約済み";
