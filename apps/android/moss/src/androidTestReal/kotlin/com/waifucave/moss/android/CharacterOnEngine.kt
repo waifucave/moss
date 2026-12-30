@@ -101,12 +101,14 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
 
     private fun find(what: String, ms: Long = 60_000, fits: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
         val until = SystemClock.uptimeMillis() + ms
-        while (SystemClock.uptimeMillis() < until) { node(ui.rootInActiveWindow, fits)?.let { return it }; SystemClock.sleep(300) }
+        // (Read anew at each look: Android keeps what it last read of the screen, and once kept the bot's name from before its character stood.)
+        while (SystemClock.uptimeMillis() < until) { fresh(); node(ui.rootInActiveWindow, fits)?.let { return it }; SystemClock.sleep(300) }
         val there = mutableListOf<String>()
-        fun read(n: AccessibilityNodeInfo?) { if (n == null) return; val words = listOfNotNull(n.contentDescription, n.text).joinToString(" / ") { it.take(40) }; if (words != "") there += words + if (n.isClickable) " (press)" else ""; for (i in 0 until n.childCount) read(n.getChild(i)) }
+        fun read(n: AccessibilityNodeInfo?) { if (n == null) return; val words = listOfNotNull(n.contentDescription, n.text, n.stateDescription).joinToString(" / ") { it.take(40) }; if (words != "") there += words + if (n.isClickable) " (press)" else ""; for (i in 0 until n.childCount) read(n.getChild(i)) }
         read(ui.rootInActiveWindow)
         throw AssertionError("not on the screen: $what. There is: ${there.take(60)}")
     }
+    private fun fresh() { if (android.os.Build.VERSION.SDK_INT >= 34) ui.clearCache() }
     private fun says(n: AccessibilityNodeInfo, words: String) = n.text?.contains(words) == true || n.contentDescription?.contains(words) == true
     private fun press(n: AccessibilityNodeInfo) { generateSequence(n) { it.parent }.first { it.isClickable }.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
 
@@ -174,12 +176,12 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         fun allOfIt() {
             repeat(3) {
                 val until = SystemClock.uptimeMillis() + 90_000
-                while (node(ui.rootInActiveWindow) { n -> says(n, "Show earlier messages") } == null && SystemClock.uptimeMillis() < until) back(3, 60)
+                while (node(ui.rootInActiveWindow) { n -> says(n, "Show earlier messages") } == null && SystemClock.uptimeMillis() < until) { back(3, 60); fresh() }
                 press(find("the way to earlier messages") { n -> says(n, "Show earlier messages") })
                 SystemClock.sleep(2_000)
             }
             val until = SystemClock.uptimeMillis() + 90_000
-            while (node(ui.rootInActiveWindow) { n -> says(n, "Message 1. ") } == null && SystemClock.uptimeMillis() < until) back(3, 60)
+            while (node(ui.rootInActiveWindow) { n -> says(n, "Message 1. ") } == null && SystemClock.uptimeMillis() < until) { back(3, 60); fresh() }
             find("the chat's first message") { n -> says(n, "Message 1. ") }
             step("all of it is read")
         }
