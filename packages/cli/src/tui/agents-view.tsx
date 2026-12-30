@@ -37,7 +37,7 @@ import { createMouseFilter, isMouseArtifact } from "./input-model";
 import { mountFullscreen, type RenderLike } from "./mount";
 import { FadingText } from "./fading-text";
 import { theme } from "./theme";
-import { fitColumns, padColumns, t } from "../words";
+import { padColumns, t } from "../words";
 
 const TITLE_WIDTH = 40;
 const STATE_WIDTH = 10;
@@ -59,7 +59,7 @@ function AgentRowView({ row, selected, nowMs, home, oneLine }: { row: AgentRow; 
       <Text color={selected ? undefined : row.activity === "background" ? theme.warning : theme.accent}>
         {`${glyph} ${row.activity.padEnd(STATE_WIDTH)}`}
       </Text>
-      <FadingText text={(row.title ?? row.sessionId).padEnd(TITLE_WIDTH)} columns={TITLE_WIDTH} />
+      <FadingText text={padColumns(row.title ?? row.sessionId, TITLE_WIDTH)} columns={TITLE_WIDTH} />
       <Text dimColor={!selected}>
         {`  ${formatForColumn(row, nowMs).padStart(8)}  ${padColumns(formatCwdColumn(row.cwd, home), CWD_WIDTH)}  ${row.sessionId}`}
       </Text>

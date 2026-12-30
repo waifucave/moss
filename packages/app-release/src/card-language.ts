@@ -62,7 +62,7 @@ export function cardSentence(english: string, language?: string, theirs = false)
 
 /** The question of a tool call's card, as HTML: who, what, on which file, where, and the app's own note. The two apps word it apart in English
  *  (`askHtml` in each `sealed-pages.ts`); in any other language it is this one. `undefined` in an English window. */
-export function cardAsk(s: { who: string; verb: string; ask?: string; on?: string; target?: string; count?: number; asked?: string; note?: string; also?: string }, language: string | undefined, e: (text: string) => string): string | undefined {
+export function cardAsk(s: { who: string; verb: string; ask?: string; on?: string; target?: string; count?: number; asked?: string; askedOmitted?: number; note?: string; also?: string }, language: string | undefined, e: (text: string) => string): string | undefined {
   if (!isJapanese(language)) return undefined;
   const line = (t: string): string => cardSentence(t, language), after = (t: string | undefined, look: string): string => (t === undefined ? "" : ` <span class="${look}">${e(notes.get(t) ?? t)}</span>`);
   const title = s.also === undefined ? "" : ` <span class="note also">${e(line(s.also))}</span>`;
@@ -70,7 +70,8 @@ export function cardAsk(s: { who: string; verb: string; ask?: string; on?: strin
   // The file stands in the sentence as one mark no name holds, and is set apart when the rest is HTML.
   const MARK = "\u0001", bare = s.verb.replace(/\.$/, ""), file = /^(?:edit|write|read)$/.test(bare), at = s.on === undefined ? "" : ` on ${s.on}`;
   const asked = line(`${s.who.replaceAll(MARK, "")} wants to ${!file ? bare : s.target === undefined ? `${bare} a file` : `${bare} ${MARK}`}${at}`);
-  const target = s.target === undefined ? "" : `${s.count !== undefined && s.count > 1 ? e(line(`{n} files, the first:`)).replace("{n}", String(s.count)) : ""}<b class="target">${e(s.target)}</b>${s.asked === undefined ? "" : ` <span class="note">${e(line(`(asked as ${s.asked})`))}</span>`}`;
+  const omitted = s.askedOmitted ? e(cardWord(s.askedOmitted === 1 ? "(1 more character)" : "({count} more characters)", language).replace("{count}", String(s.askedOmitted))) : "";
+  const target = s.target === undefined ? "" : `${s.count !== undefined && s.count > 1 ? e(line(`{n} files, the first:`)).replace("{n}", String(s.count)) : ""}<b class="target">${e(s.target)}</b>${s.asked === undefined ? "" : ` <span class="note">${e(line(`(asked as ${s.asked})`))}${omitted}</span>`}`;
   const [head = "", ...tail] = asked.split(MARK);
   return `${tail.length > 0 ? `${e(head)}${target}${e(tail.join(""))}` : `${e(head)}${target === "" ? "" : ` ${target}`}`}${after(s.note, "note")}${title}`;
 }
