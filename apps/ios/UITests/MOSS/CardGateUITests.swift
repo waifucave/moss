@@ -300,7 +300,8 @@ final class CardGateUITests: XCTestCase {
         app.terminate()
     }
 
-    /// A long card in the message box stands at its top, its heading in sight, and its answers are reached by scrolling on in it. (Until 2026-12-24 it
+    /// A long card in the message box stands at its top, its heading in sight, and its answers under it from the start: a no is taken at once, a yes once its words were
+    /// read to their end. (Until 2026-12-24 it
     /// stood at the foot of the conversation, opened at its bottom, and Allow waited for its heading; that rule is `CardsModel`'s, tested there.)
     func testATallCardStandsInTheBoxFromItsTop() throws {
         let app = launch(["-screen", "conversation", "-scenario", "tallCardChat", "-open", "alpha", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
@@ -310,8 +311,9 @@ final class CardGateUITests: XCTestCase {
         let bar = topBarFrame(app)
         print("IW tall: heading \(title.frame) bar \(bar) allow \(allow.frame) hittable \(allow.isHittable)")
         XCTAssertGreaterThanOrEqual(title.frame.minY, bar.maxY - 1, "the heading is in sight under the bar")
-        XCTAssertFalse(allow.isHittable, "the card is higher than its box")
-        scroll(app, up: true, until: { allow.isHittable })
+        XCTAssertTrue(allow.isHittable, "its answers never have to be looked for")
+        XCTAssertTrue(app.buttons["Deny"].firstMatch.isEnabled); XCTAssertFalse(allow.isEnabled, "its words go on below")
+        scroll(app, up: true, until: { allow.isEnabled })
         XCTAssertTrue(allow.isHittable); XCTAssertTrue(allow.isEnabled, "the heading was seen, nothing is cut: Allow answers")
         allow.tap()
         XCTAssertTrue(allow.waitForNonExistence(timeout: 10), "answered: the card goes")
@@ -354,7 +356,7 @@ final class CardGateUITests: XCTestCase {
         XCTAssertTrue((field.value as? String ?? "").hasPrefix("Could you also write up"), "the draft is there: \(field.value ?? "")")
     }
 
-    /// The same with a card higher than the room it has: it stands from its heading, and its answers come by scrolling on in it.
+    /// The same with a card higher than the room it has: it stands from its heading, its answers under it, and a yes is taken once its words were read to their end.
     func testATallCardStandsFromItsTopWhenTheConversationOpensToWriteIn() throws {
         let app = launch(["-screen", "conversation", "-scenario", "tallCardChat", "-open", "alpha", "-focus", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
         let allow = app.buttons["Allow"].firstMatch, title = app.staticTexts["Run this command?"].firstMatch
@@ -362,7 +364,8 @@ final class CardGateUITests: XCTestCase {
         sleep(4)
         XCTAssertGreaterThanOrEqual(title.frame.minY, topBarFrame(app).maxY - 1.5, "its heading is under the top bar")
         XCTAssertTrue(title.isHittable, "nothing lies over its heading")
-        scroll(app, up: true, until: { allow.isHittable })
+        XCTAssertTrue(allow.isHittable)
+        scroll(app, up: true, until: { allow.isEnabled })
         XCTAssertTrue(allow.isHittable); XCTAssertTrue(allow.isEnabled)
     }
 

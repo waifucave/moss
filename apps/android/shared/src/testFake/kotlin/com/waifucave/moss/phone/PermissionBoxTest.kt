@@ -105,6 +105,20 @@ class PermissionBoxTest {
         compose.onNodeWithTag("box-card-" + first.id).assertDoesNotExist()
     }
 
+    /** A card longer than its part of the page: its answers stand under its words from the start, the price beside them; a no is taken at once, a yes once the
+     *  words were read to their end. */
+    @Config(sdk = [35], qualifiers = "w360dp-h640dp-xxhdpi")
+    @Test fun theAnswersOfALongCardStandInSightWhileItsWordsScroll() {
+        open(SampleData.pictureCard)
+        for (answer in listOf("Allow once", "Always allow, and remember", "Deny")) compose.onNodeWithContentDescription(answer).assertIsDisplayed()
+        compose.onNodeWithTag("card-price").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Deny").assertIsEnabled()
+        compose.onNodeWithContentDescription("Allow once").assertIsNotEnabled()
+        repeat(12) { compose.onNodeWithTag("card-values").performTouchInput { swipeUp() }; compose.waitForIdle() }
+        settle()
+        for (answer in listOf("Allow once", "Always allow, and remember", "Deny")) compose.onNodeWithContentDescription(answer).assertIsDisplayed().assertIsEnabled()
+    }
+
     private fun allowIs(name: String, dark: Boolean) {
         open(first, dark = dark)
         val want = CardPalette.answer(name, dark)!!.toArgb()

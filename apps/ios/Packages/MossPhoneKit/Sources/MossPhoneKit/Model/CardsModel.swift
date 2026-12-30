@@ -54,6 +54,15 @@ public final class CardsModel {
     /// (a tall card opened at its bottom has not). An approve is refused until this report, by default: never before it.
     public private(set) var sighted: Set<String> = []
     private static func key(_ c: Card) -> String { c.id + "#" + c.hash }
+    /// The cards whose answers stand beside their words instead of after them: nobody passes the words on the way to the buttons, so an approve also waits
+    /// until their end has been on screen.
+    public private(set) var beside: Set<String> = []
+    public private(set) var ended: Set<String> = []
+    /// The view's word that this card's answers stay in sight while its words scroll.
+    public func answersStand(beside card: Card) { beside.insert(Self.key(card)) }
+    /// The view's report: the end of this card's words has been on screen, on `surface`.
+    public func wordsEnded(_ card: Card, on surface: String) { hold(.ended(card), on: surface) }
+    private func passed(_ card: Card) -> Bool { !beside.contains(Self.key(card)) || ended.contains(Self.key(card)) }
 
     public init(client: EngineClient, app: PhoneApp, now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
                 settleWait: Duration = .milliseconds(1200)) {
@@ -88,7 +97,7 @@ public final class CardsModel {
         var generation = 0
         var pending: [(Int, Report)] = []
     }
-    private enum Report { case sighted(Card), readEnd(String, Card) }
+    private enum Report { case sighted(Card), readEnd(String, Card), ended(Card) }
     @ObservationIgnored private var surfaces: [String: Surface] = [:]
     @ObservationIgnored private var ticketGeneration: [Int: Int] = [:]
     @ObservationIgnored private var nextTicket = 0
@@ -198,6 +207,7 @@ public final class CardsModel {
         for (g, report) in held where g == s.generation {
             switch report {
             case .sighted(let card): if cards.contains(card) { sighted.insert(Self.key(card)) }
+            case .ended(let card): if cards.contains(card) { ended.insert(Self.key(card)) }
             case .readEnd(let field, let card):
                 // A box of a cut checkbox list counts once that list is opened; any other field once it is.
                 let owner = field.hasPrefix(Card.childrenField + "/") ? Card.childrenField : field
@@ -215,6 +225,7 @@ public final class CardsModel {
         let n = card.cutFields.subtracting(opened[card.id] ?? []).count
         if n > 0 { return n == 1 ? "Open the part cut short above first." : phoneText("Open the {0} parts cut short above first.", n) }
         if !seenWhole(card) { return "Scroll through what you opened, to its end, first." }
+        if !passed(card) { return "Scroll to the end of the card first." }
         return nil
     }
 
@@ -250,7 +261,7 @@ public final class CardsModel {
     /// busy, nothing noted. An approve also: on screen from its heading (the view's report) and every cut part opened.
     public func mayAnswer(_ card: Card, with option: CardOption) -> Bool {
         guard card.broken == nil || option.kind == .deny, !settling.contains(card.id), !answering.contains(card.id), note(for: card) == nil else { return false }
-        return option.kind == .deny || (sighted.contains(Self.key(card)) && seenWhole(card))
+        return option.kind == .deny || (sighted.contains(Self.key(card)) && seenWhole(card) && passed(card))
     }
     /// Whether its approve options answer now (the strictest of its buttons).
     public func mayAnswer(_ card: Card) -> Bool {
@@ -278,12 +289,12 @@ public final class CardsModel {
         var moved: [String] = []
         for (i, c) in new.enumerated() {
             if let j = old.firstIndex(where: { $0.id == c.id }) {
-                if old[j] != c { moved.append(c.id); opened[c.id] = nil; sighted.remove(Self.key(old[j])) }
+                if old[j] != c { moved.append(c.id); opened[c.id] = nil; for k in [Self.key(old[j])] { sighted.remove(k); ended.remove(k) } }
                 else if j != i { moved.append(c.id) }
             } else if loaded { moved.append(c.id) }
         }
         cards = new
-        for gone in old where !new.contains(where: { $0.id == gone.id }) { sighted.remove(Self.key(gone)) }
+        for gone in old where !new.contains(where: { $0.id == gone.id }) { sighted.remove(Self.key(gone)); ended.remove(Self.key(gone)); beside.remove(Self.key(gone)) }
         for id in Set(old.map(\.id)).subtracting(new.map(\.id)) { opened[id] = nil; settleTasks[id]?.cancel(); settleTasks[id] = nil; settling.remove(id) }
         settle(moved)
         unlocks.keepOnly(Set(new.map(\.id)))

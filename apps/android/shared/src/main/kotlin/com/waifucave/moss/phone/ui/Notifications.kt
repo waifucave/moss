@@ -79,7 +79,7 @@ internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (C
             // In the order they came: a new one never moves the list under the person's finger.
             items(cards.cards, key = { "card-" + it.id }) { card ->
                 val id = "card-" + card.id; val whose = bot(card)
-                NotificationLine(id, Sealed.visible(card.about()?.question ?: card.heading()), whose?.name ?: who(card), open == id, still, { open = if (open == id) null else id },
+                NotificationLine(id, Sealed.visible(card.about()?.question ?: cardWords(card.heading())), whose?.name ?: who(card), open == id, still, { open = if (open == id) null else id },
                     sign = { if (whose != null) BotFace(whose.name, whose.face, size = 30.dp) else NotificationSign(MossIcon.Hand) }) {
                     CardView(card, card.id in cards.answering, cards.note(card),
                         onAnswer = { o -> scope.launch { cards.answer(card, o) } },

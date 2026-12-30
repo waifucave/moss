@@ -249,6 +249,25 @@ final class CardFieldsTests: XCTestCase {
         XCTAssertTrue(model.mayAnswer(card))
     }
 
+    /// Where a card's answers stand beside its words, nobody passes them on the way to the buttons: a yes waits until their end has been on screen, a no never does.
+    @MainActor
+    func testWithItsAnswersInSightAYesWaitsForTheEndOfTheWords() async {
+        let (model, card) = await tallModel()
+        let at = CardsModel.SurfaceLayout(contentSize: CGSize(width: 400, height: 600), visible: CGRect(x: 0, y: 0, width: 400, height: 300))
+        model.answersStand(beside: card)
+        model.surface("s", inFront: true)
+        model.layout("s", at, userScrolling: false); frame(model, "s")
+        model.sighted(card, on: "s"); frame(model, "s")
+        XCTAssertFalse(model.mayAnswer(card))
+        XCTAssertEqual(model.waitReason(card), "Scroll to the end of the card first.")
+        XCTAssertTrue(model.mayAnswer(card, with: CardOption(id: "deny", kind: .deny, label: "Deny")))
+        model.wordsEnded(card, on: "s")
+        XCTAssertFalse(model.mayAnswer(card), "not before a frame is presented after it")
+        frame(model, "s")
+        XCTAssertTrue(model.mayAnswer(card))
+        XCTAssertNil(model.waitReason(card))
+    }
+
     /// (c) The offset moved without a size change, by no hand of the person's (the anchor placing it at its bottom): the
     /// report made in that pass is dropped, and the wait starts over.
     @MainActor
