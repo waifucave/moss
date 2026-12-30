@@ -2,7 +2,7 @@
 // commit and run unpackaged next to the installed apps. The command sets `MOSS_DEV_COPY=1` and the mark (`MOSS_DEV_COPY_MARK`, the
 // branch when the ref was one, and the short commit: "lane/x · abc1234"). An app reads them only unpackaged on the dev profile, so a
 // packaged build never takes either: it then says what it is in its title and in one plain line at the window's bottom right, and
-// leaves the island out (the engine does too, packages/core/src/dev-copy.ts). Pure: no Electron import.
+// draws nothing beside its windows (as its engine says, packages/core/src/dev-copy.ts). Pure: no Electron import.
 
 /** The dev copy's variable (packages/core/src/dev-copy.ts's `DEV_COPY_ENV`, which a test holds equal). */
 export const DEV_COPY_ENV = "MOSS_DEV_COPY";

@@ -10,7 +10,7 @@ const SHOT_MAIN = join(SHOTS, "main.png");
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
 const main = { name: "main", bounds: { x: 0, y: 25, width: 1280, height: 820 }, scale: 2, visible: true, drawn: true, png: PNG.toString("base64"), pixels: { width: 2560, height: 1640 }, views: [] };
-const island = { name: "island", bounds: { x: 600, y: 0, width: 214, height: 46 }, scale: 2, visible: false, drawn: false, note: "hidden: not drawn", views: [] };
+const pill = { name: "pill", bounds: { x: 600, y: 0, width: 214, height: 46 }, scale: 2, visible: false, drawn: false, note: "hidden: not drawn", views: [] };
 
 function harness() {
   const asked: unknown[] = [];
@@ -21,9 +21,9 @@ function harness() {
   const deps = {
     request: async (_m: string, p: { window?: string; image?: boolean; frames?: boolean; target?: string }) => {
       asked.push(p);
-      if (p.window === "all") return { windows: [{ ...main, png: undefined }, island] };
-      if (p.window === "nope") throw new Error("no window named nope (there are: main, island)");
-      const w = p.window === "main" ? main : island;
+      if (p.window === "all") return { windows: [{ ...main, png: undefined }, pill] };
+      if (p.window === "nope") throw new Error("no window named nope (there are: main, pill)");
+      const w = p.window === "main" ? main : pill;
       return { windows: [{ ...w, ...(p.image === false ? { png: undefined } : {}), ...(p.frames ? { frames: [{ origin: "moss-core://app", width: 1280, height: 820, visibility: "visible" }] } : {}) }] };
     },
     writeFile: (path: string, bytes: Uint8Array) => { written[path] = Buffer.from(bytes); },
@@ -47,13 +47,13 @@ describe("moss-core app", () => {
   test("screenshot --window all: the list, then each window; one PNG per window drawn; JSON with the files", async () => {
     const h = harness();
     expect(await runApp(["screenshot", "--window", "all", "--out", "/tmp/shots"], h.deps)).toBe(0);
-    expect(h.asked).toEqual([{ window: "all" }, { window: "main" }, { window: "island" }]);
+    expect(h.asked).toEqual([{ window: "all" }, { window: "main" }, { window: "pill" }]);
     expect(h.made).toEqual([SHOTS]);
     expect(Object.keys(h.written)).toEqual([SHOT_MAIN]);
     expect(h.written[SHOT_MAIN]).toEqual(PNG);
     expect(JSON.parse(h.out.join("\n"))).toEqual({ windows: [
       { name: "main", bounds: main.bounds, scale: 2, visible: true, drawn: true, file: SHOT_MAIN, pixels: main.pixels, views: [] },
-      { name: "island", bounds: island.bounds, scale: 2, visible: false, drawn: false, note: "hidden: not drawn", views: [] },
+      { name: "pill", bounds: pill.bounds, scale: 2, visible: false, drawn: false, note: "hidden: not drawn", views: [] },
     ] });
   });
 
@@ -68,7 +68,7 @@ describe("moss-core app", () => {
   test("the app's refusal is said, with exit 1; bad words, exit 2", async () => {
     const h = harness();
     expect(await runApp(["screenshot", "--window", "nope", "--out", "/tmp/shots"], h.deps)).toBe(1);
-    expect(h.err).toEqual(["app screenshot: no window named nope (there are: main, island)"]);
+    expect(h.err).toEqual(["app screenshot: no window named nope (there are: main, pill)"]);
     expect(await runApp(["screenshot"], h.deps)).toBe(2);
   });
 });
@@ -96,7 +96,7 @@ describe("moss-core app open / where", () => {
     const h = nav();
     expect(await runApp(["where"], h.deps)).toBe(0);
     expect(h.asked).toEqual([["app.where", { frames: true }]]);
-    for (const bad of [["open"], ["open", "a b"], ["open", "settings", "--window", "island"], ["open", "settings", "extra"], ["where", "now"]]) expect(await runApp(bad, h.deps)).toBe(2);
+    for (const bad of [["open"], ["open", "a b"], ["open", "settings", "--window", "pill"], ["open", "settings", "extra"], ["where", "now"]]) expect(await runApp(bad, h.deps)).toBe(2);
     expect(h.asked).toHaveLength(1);
   });
 });

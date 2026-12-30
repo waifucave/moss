@@ -330,7 +330,7 @@ export const COMPUTERS_METHODS = {
     chat: NOT_A_SETTING.programs,
     params: z.strictObject({ card: z.strictObject({ x: z.number().finite(), y: z.number().finite(), width: z.number().finite(), height: z.number().finite() }).nullable() }),
     result: z.object({ ok: z.literal(true) }),
-    doc: "Where the island draws while an agent works with the screen, in the desktop's own points (null: nowhere): the sign that names the agent goes below it.",
+    doc: "Where a card of MOSS's stands at the top of the screen while an agent works with it, in the desktop's own points (null: nowhere): the sign that names the agent goes below it. No app of this version has one.",
   }),
   holdList: defineMethod({
     name: "hold.list", owner: "J", roles: ["app", "layer"], capability: "computers.control",

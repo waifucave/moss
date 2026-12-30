@@ -1,7 +1,6 @@
 // The small labels a plugin shows for what it brings (the Plugins page's rows and detail, `moss plugin validate`'s
 // report): derived from its contributions in this one place. A plugin is a box of things (spec §5.5): the labels name
 // the things, never a kind of plugin, so no label says "plugin", "type" or "kind".
-import { UNSHOWN_POINTS } from "../catalogs/retired";
 
 /** A `ui` spot's label, or none for spots a person wouldn't name (a composer button is not a thing to list). */
 const UI_SPOT_LABELS: Readonly<Record<string, string>> = {
@@ -93,7 +92,7 @@ export function contributionLabels(manifests: readonly unknown[], points: Readon
     if (nonEmpty(c.relays)) found.add("Relay");
     if (nonEmpty(c.companions)) found.add("Companion");
     if (nonEmpty(c.computerProviders) || nonEmpty(c.computer)) found.add("Computer");
-    for (const [name, value] of Object.entries(c)) if (name.includes(".") && !UNSHOWN_POINTS.has(name) && nonEmpty(value)) include(name);
+    for (const [name, value] of Object.entries(c)) if (name.includes(".") && nonEmpty(value)) include(name);
     if (nonEmpty(c.locales)) found.add("Translation");
     if (Array.isArray(c.ui)) {
       for (const e of c.ui) {
@@ -103,7 +102,7 @@ export function contributionLabels(manifests: readonly unknown[], points: Readon
         if (spot === "panel" && typeof key === "string" && !STOCK_PANELS.includes(key)) found.add("Panel");
         const label = typeof spot === "string" ? UI_SPOT_LABELS[spot] : undefined;
         if (label !== undefined) found.add(label);
-        else if (typeof spot === "string" && !UNSHOWN_POINTS.has(spot) && !(e as { hide?: boolean }).hide) include(spot);
+        else if (typeof spot === "string" && !(e as { hide?: boolean }).hide) include(spot);
       }
     }
   }

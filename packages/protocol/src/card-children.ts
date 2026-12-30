@@ -25,7 +25,7 @@ export const CHILDREN_UNREAD_TEXT = "Open the list and read it to its end first:
  *  closed, never a guess at what the person ticked. */
 export const CHILDREN_NOT_DRAWN_TEXT = "This card has boxes MOSS can't show properly (two are one and the same, or a name is too long), so it can't be allowed. You can still say no.";
 
-/** What the main process says when an Approve from a part's own button (a plugin's page, the island) reaches a card that has boxes:
+/** What the main process says when an Approve from a part's own button (a plugin's page) reaches a card that has boxes:
  *  the boxes are drawn only on the app's own card. */
 export const CHILDREN_OWN_CARD_ONLY = "this card has boxes to tick: allow it in MOSS's own window";
 

@@ -509,7 +509,7 @@
     "cli.plugin.formatNewest": "すべてのファイルが最新の形式です",
     "cli.app.takesValue": "{flag}には値が必要です",
     "cli.app.unknown": "不明な引数です：{flag}",
-    "cli.app.window": "--windowにはmain、island、pill、他のウィンドウの名前、またはallを指定してください",
+    "cli.app.window": "--windowにはmain、pill、他のウィンドウの名前、またはallを指定してください",
     "cli.app.out": "screenshotには、PNGの保存先フォルダを--out <dir>で指定してください",
     "cli.app.noOut": "framesに--outは指定できません（画像は保存しません。両方必要な場合はscreenshot --framesを使ってください）",
     "cli.app.where": "whereに引数は指定できません",

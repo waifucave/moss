@@ -34,8 +34,8 @@ export interface SpotElementProps {
   name: string;
   /** For a keyed spot: which key to show. */
   spotKey?: string;
-  /** Shows one entry only, by its ref from `useSpotEntries`: a declaring part that draws one at a time (the island's
-   *  tabs, the pill's targets). */
+  /** Shows one entry only, by its ref from `useSpotEntries`: a declaring part that draws one at a time (the pill's
+   *  targets). */
   entry?: string;
   /** Handed to each entry, checked against the spot's declared `props`. */
   props?: Record<string, unknown>;
@@ -113,11 +113,11 @@ export interface SurfaceEnvironment {
   readonly mainFront?: boolean;
 }
 
-/** A place in the main window a part asks the app to open (the island's Usage and Devices tabs open Settings there). */
+/** A place in the main window a part asks the app to open. */
 export type OpenTarget = { kind: "settings"; section?: string; item?: string } | { kind: "bot"; bot: string };
 
-/** A question a bot asked (`AskUserQuestion`), with its text, for a part that shows questions in its own form (the
- *  island): a plugin with `conversation.read` reads them, and one with `conversation.post` answers them
+/** A question a bot asked (`AskUserQuestion`), with its text, for a part that shows questions in its own form:
+ *  a plugin with `conversation.read` reads them, and one with `conversation.post` answers them
  *  (`conversation.answer`). Provisional for lane D, whose session log carries them. */
 export interface PendingQuestion {
   readonly session: string;

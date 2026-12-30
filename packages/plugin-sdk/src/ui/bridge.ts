@@ -327,11 +327,11 @@ export interface Rect {
   height: number;
 }
 
-/** What a surface window (the island, the pill) asks of the core: to show or hide, its size or its whole place on
+/** What a surface window (the pill) asks of the core: to show or hide, its size or its whole place on
  *  the screen, and where it takes clicks (elsewhere clicks pass through to whatever is under it). `bounds` is in screen
  *  CSS pixels and wins over `width` and `height`; the core keeps it on the surface's display (a plugin outside the
  *  `moss` tree, inside the work area and 800 × 600). With neither, the core places the window by its surface (the
- *  island at the top centre, the pill at the bottom centre). */
+ *  pill at the bottom centre). */
 export interface SurfaceRequest {
   visible?: boolean;
   width?: number;
@@ -358,7 +358,7 @@ export interface SurfaceEnvironment {
   called?: boolean;
 }
 
-/** A place in the app the core opens on a part's request (the island's Usage and Devices tabs open Settings there). */
+/** A place in the app the core opens on a part's request. */
 export type OpenTarget =
   | { kind: "settings"; section?: string; item?: string }
   | { kind: "bot"; bot: string };

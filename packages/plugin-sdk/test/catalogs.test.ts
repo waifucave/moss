@@ -358,7 +358,7 @@ describe("points and spots", () => {
     const entry = (ui: Record<string, unknown>, parent?: { id: string; namespace: string }, capabilities: string[] = []) => validateManifest(
       { manifest: 1, ...(parent ? {} : { id: "home" }), name: "Home", capabilities, engines: { moss: "^1.0.0" }, client: { entry: "ui/index.js" }, host: { entry: "host/index.ts" }, contributes: { ui: [ui] } },
       parent ? { parent, folderName: "home", bundled: true } : { folderName: "home" },
-    ).issues.map((i) => `${i.code}:${i.path}`);
+    ).issues.filter((i) => i.code !== "point_unshown").map((i) => `${i.code}:${i.path}`);
     const MOSS = { id: "moss", namespace: "moss" };
     // A third-party island tab can't pose as Needs you, by id or by title in any case or width.
     expect(entry({ spot: "island.tab", id: "needs-you", component: "Tab", title: "Lights" })).toEqual(["ui_reserved:/contributes/ui/0/id"]);
@@ -370,7 +370,7 @@ describe("points and spots", () => {
       expect([title, entry({ spot: "island.tab", id: "lights", component: "Tab", title })]).toEqual([title, ["ui_reserved:/contributes/ui/0/title"]]);
     }
     expect(entry({ spot: "island.tab", id: "needs_you", component: "Tab", title: "Lights" })).toEqual(["ui_reserved:/contributes/ui/0/id"]);
-    // Nor may a plugin be named so: the island labels a tab with its plugin's name.
+    // Nor may a plugin be named so: a place that labels a part with its plugin's name would say it.
     const named = (name: string, bundled = false) => validateManifest({ manifest: 1, ...(bundled ? {} : { id: "home" }), name }, bundled ? { parent: MOSS, folderName: "home", bundled: true } : { folderName: "home" })
       .issues.map((i) => `${i.code}:${i.path}`);
     expect(named("Needs\u200B y\u043Eu")).toEqual(["name_reserved:/name"]);
@@ -400,13 +400,13 @@ describe("points and spots", () => {
     expect(entry({ spot: "pill.target", component: "Target", title: "Lights" }).some((i) => i.endsWith("/handler"))).toBe(true);
     expect(entry({ spot: "pill.target", component: "Target", title: "Lights", handler: "lights" })).toEqual([]);
     expect(foldTitle(" Needs\u3000YOU ")).toBe("needsyou");
-    // As lane G's island compares: small capitals, Cherokee letters, I/1/l as one, "rn" as "m", and missing or
-    // invisible spaces fold too, so the manifest check and the island agree.
+    // As lane G's comparison has it: small capitals, Cherokee letters, I/1/l as one, "rn" as "m", and missing or
+    // invisible spaces fold too, so the manifest check and the pill agree.
     for (const t of ["Needsyou", "Needs\u200Byou", "\u0274\u1D07\u1D07\u1D05\uA731 \u028F\u1D0F\u1D1C"]) expect([t, foldTitle(t)]).toEqual([t, foldTitle("Needs you")]);
     for (const t of ["M0SS", "M\u041ESS", "\u041C\u041E\u0405\u0405", "\u039COSS", "M\u03BFSS"]) expect([t, foldTitle(t)]).toEqual([t, foldTitle("MOSS")]);
     expect(foldTitle("Rnoon")).toBe(foldTitle("moon"));
     // Lane G's cases: I and i are one letter, with 1, l, | and the Greek and Cyrillic lookalikes, so a bot named
-    // "Iris" refuses a pill target "iris"; "vv" reads as "w" and "cl" as "d", as the island folds them.
+    // "Iris" refuses a pill target "iris"; "vv" reads as "w" and "cl" as "d", as the fold has them.
     for (const [a, b] of [["Iris", "iris"], ["Ivy", "ivy"], ["ILSE", "ilse"], ["Iris", "lris"], ["Iris", "1ris"], ["Iris", "|ris"],
       ["Iris", "\u0399ris"], ["Iris", "\u0406ris"], ["iris", "\u0456ris"], ["iris", "\u03B9ris"], ["iris", "\u0131ris"], ["Iris", "\u0130ris"],
       ["Wanda", "Vvanda"], ["wanda", "\u03BD\u03BDanda"], ["Dot", "Clot"], ["dot", "cIot"], ["mimi", "rnirni"]] as const) {
@@ -418,8 +418,8 @@ describe("points and spots", () => {
     for (const t of ["MØSS", "M\u0585SS", "M\u0555SS", "\uA4DFOSS", "Ꮇ0SS", "MOSS™", "MOSS®", "M○SS", "M\u00F2SS", "MO\u0405S", "MOS\u0405"]) expect([t, foldTitle(t)]).toEqual([t, foldTitle("MOSS")]);
     expect(foldTitle("ħŧđ")).toBe("htd");
     expect(foldTitle("Iris")).not.toBe(foldTitle("Irma"));
-    // #264's review: lookalikes the island's own fold refused, which needed the order (NFKD and marks first, the map
-    // before and after case) and the island's tables: Cherokee, Armenian capitals, Greek sigmas, Cyrillic yi.
+    // #264's review: lookalikes the first fold refused, which needed the order (NFKD and marks first, the map
+    // before and after case) and more tables: Cherokee, Armenian capitals, Greek sigmas, Cyrillic yi.
     for (const t of ["Needs y\u0585u", "Needs y\u03C3u", "N\u0451eds you", "NEEDS Y\u13EBU", "NEEDS Y\u0555U", "NEEDS YO\u054D", "NEED\u054F YOU"]) expect([t, foldTitle(t)]).toEqual([t, foldTitle("Needs you")]);
     for (const t of ["M\u13EBSS", "M\u0555SS", "MO\u054FS", "MO\u0405S", "\u13B7OSS"]) expect([t, isReservedPluginName(t)]).toEqual([t, true]);
     // Too loose to keep: Greek eta reads as "n" only in some faces.

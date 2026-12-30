@@ -25,7 +25,7 @@ defaults for both appearances):
 
 Sealed frames take only these names: any other token is ignored, so a theme cannot restyle the words into something unreadable by another route.
 
-The island and the pill (the app's own surfaces) wear the app's `island.*` and `pill.*` tokens. A card shown there looks like the app's.
+The pill (the app's own surface) wears the app's `pill.*` tokens. A card shown there looks like the app's.
 
 ### 2. Placing: the card kit
 
@@ -85,7 +85,7 @@ per card. It is the app's, and a plugin cannot style or suppress it.
 | A call to one of your own tools | a part of yours, with `approvals` |
 | Any other: another tool's call, an agent's permission, a plugin's OK, a change from Settings, a confirm | a part of yours, with `approvals` and `approvals.all` |
 
-MOSS Code's own conversation, the island, the pill and the fallback show cards too.
+MOSS Code's own conversation, the pill and the fallback show cards too.
 
 ## Questions are not cards
 
