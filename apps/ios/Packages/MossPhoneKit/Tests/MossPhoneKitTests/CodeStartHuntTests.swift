@@ -63,4 +63,3 @@ final class CodeStartHuntTests: XCTestCase {
         XCTAssertNil(m.errorText)
     }
 }
-

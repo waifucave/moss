@@ -66,4 +66,3 @@ final class CodeWordsHuntTests: XCTestCase {
         XCTAssertEqual(m.errorText, "Studioに接続できません。何も開始していません。")
     }
 }
-
