@@ -24,12 +24,12 @@ jobs:
         shell: bash
         run: |
           set -eo pipefail
-          git fetch --no-tags origin 475b57a6db227822c69c5e568ceb76759379ac4b 6005b1d70873740fd7dba6498af4793b50eeb908
-          git diff --binary 6005b1d70873740fd7dba6498af4793b50eeb908 475b57a6db227822c69c5e568ceb76759379ac4b -- apps/ios apps/android native/phone-core packages/protocol/generated | git apply -C1 --exclude='*/locales/ja.json' --exclude='*/Localizable.strings' --exclude='*/Views/CodeSessionHeader.swift' --exclude='*/Views/MessageHold.swift'
+          git fetch --no-tags origin 752657189b136fc59a39cd15fba7afdc45299776 6005b1d70873740fd7dba6498af4793b50eeb908
+          git diff --binary 6005b1d70873740fd7dba6498af4793b50eeb908 752657189b136fc59a39cd15fba7afdc45299776 -- apps/ios apps/android native/phone-core packages/protocol/generated | git apply -C1 --exclude='*/locales/ja.json' --exclude='*/Localizable.strings' --exclude='*/Views/CodeSessionHeader.swift' --exclude='*/Views/MessageHold.swift'
           python3 - <<'PY'
           from pathlib import Path
           import json, subprocess
-          pin = '475b57a6db227822c69c5e568ceb76759379ac4b'
+          pin = '752657189b136fc59a39cd15fba7afdc45299776'
           def at(rev, path):
               return subprocess.check_output(['git', 'show', rev + ':' + str(path)]).decode()
           p = Path('apps/android/shared/src/main/assets/locales/ja.json')
@@ -44,6 +44,10 @@ jobs:
               assert 'if ' + test in text
               text = text.replace('if ' + test, 'if examples == nil, ' + test)
           p.write_text(text)
+          p = Path('apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/demo/DemoEngineClient.kt')
+          old = 'override suspend fun unpair() = leave()'
+          assert old in p.read_text()
+          p.write_text(p.read_text().replace(old, 'override suspend fun unpair(pressed: String?) { if (pressed == null || pressed == computer.id) leave() }'))
           PY
           python3 apps/ios/PhoneWords/generate.py
           git diff --stat | tail -1
@@ -79,12 +83,12 @@ jobs:
         shell: bash
         run: |
           set -eo pipefail
-          git fetch --no-tags origin 475b57a6db227822c69c5e568ceb76759379ac4b 6005b1d70873740fd7dba6498af4793b50eeb908
-          git diff --binary 6005b1d70873740fd7dba6498af4793b50eeb908 475b57a6db227822c69c5e568ceb76759379ac4b -- apps/ios apps/android native/phone-core packages/protocol/generated | git apply -C1 --exclude='*/locales/ja.json' --exclude='*/Localizable.strings' --exclude='*/Views/CodeSessionHeader.swift' --exclude='*/Views/MessageHold.swift'
+          git fetch --no-tags origin 752657189b136fc59a39cd15fba7afdc45299776 6005b1d70873740fd7dba6498af4793b50eeb908
+          git diff --binary 6005b1d70873740fd7dba6498af4793b50eeb908 752657189b136fc59a39cd15fba7afdc45299776 -- apps/ios apps/android native/phone-core packages/protocol/generated | git apply -C1 --exclude='*/locales/ja.json' --exclude='*/Localizable.strings' --exclude='*/Views/CodeSessionHeader.swift' --exclude='*/Views/MessageHold.swift'
           python3 - <<'PY'
           from pathlib import Path
           import json, subprocess
-          pin = '475b57a6db227822c69c5e568ceb76759379ac4b'
+          pin = '752657189b136fc59a39cd15fba7afdc45299776'
           def at(rev, path):
               return subprocess.check_output(['git', 'show', rev + ':' + str(path)]).decode()
           p = Path('apps/android/shared/src/main/assets/locales/ja.json')
@@ -99,6 +103,10 @@ jobs:
               assert 'if ' + test in text
               text = text.replace('if ' + test, 'if examples == nil, ' + test)
           p.write_text(text)
+          p = Path('apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/demo/DemoEngineClient.kt')
+          old = 'override suspend fun unpair() = leave()'
+          assert old in p.read_text()
+          p.write_text(p.read_text().replace(old, 'override suspend fun unpair(pressed: String?) { if (pressed == null || pressed == computer.id) leave() }'))
           PY
           python3 apps/ios/PhoneWords/generate.py
           git diff --stat | tail -1
