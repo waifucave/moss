@@ -6077,6 +6077,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const activeNotices = new ActiveNotices({
       registry: opened.registry,
       language: () => uiLanguage(mossHome),
+      filled: (point) => { if (point.name === "desktop.notifier") engineNotices.drop("desktop-notifier-unavailable"); },
       tell: (point, title, text, unavailable) => {
         if (unavailable && point.name === "desktop.notifier") {
           engineNotices.add({ kind: "desktop-notifier-unavailable", text });
