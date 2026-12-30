@@ -22,6 +22,7 @@ import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "no
 import { fileURLToPath } from "node:url";
 import { APP_METHODS, BOT_FILES_MAX, IMAGE_ATTACH_MAX_LONG_EDGE, shortAccessCardOf, unlockGivenOf, BotFace as ProtocolBotFace, CORE_EVENT_NOTIFICATION, MessageReplyOn, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
 import { adoptHomeEngine, afterAdopt, cliLauncher, engineResetCommand, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
+import { engineRoomMissing, roomText } from "@waifucave/moss-app-release/room";
 import { BRING_ANSWER_MS, createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallAttempts, InstallGate, MOSS_APP_FEED_PREFIX, runsFromImage, startUpdater, updateNotice, WentBack, type Updater } from "@waifucave/moss-app-release/updater";
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
@@ -343,6 +344,7 @@ async function startEngine(): Promise<boolean> {
 /** The release notice now (behind: updating, offline, can't; ahead: waiting, switching, engine down), or none. */
 let releaseNow: ReleaseNotice | undefined;
 const { catchUp, event: releaseEvent, bringWatch } = createRelease({
+  engineRoom: (bundlePath) => { const missing = engineRoomMissing(bundlePath, home); return missing === undefined ? undefined : roomText(missing); },
   ...((typeof __MOSS_TEST_BUILD__ === "string") ? { stand: { outcome: process.env.MOSS_TEST_UPDATE_OUTCOME, retryMs: process.env.MOSS_TEST_RELEASE_RETRY_MS } } : {}),
   updater: () => updater,
   updaterReady: () => updaterStarts,
@@ -2240,7 +2242,7 @@ if (!app.requestSingleInstanceLock()) {
     // headless or test run (no network from those). A downloaded update installs through the idle gate (`installs`), which
     // stops the engine and the host first, since MOSS's bundle may be the one the host runs from.
     if (app.isPackaged && !headless && !(typeof __MOSS_TEST_BUILD__ === "string")) {
-      const say = (title: Parameters<typeof windowText>[0], body: Parameters<typeof windowText>[0], version: string) => new Notification({ title: windowText(title, { version }), body: windowText(body, { version }) }).show();
+      const say = (title: Parameters<typeof windowText>[0], body: Parameters<typeof windowText>[0], version: string, missing = "") => new Notification({ title: windowText(title, { version }), body: windowText(body, { version, missing }) }).show();
       updaterStarts = startUpdater({
         packaged: true, home, fixedPlace: runsFromImage(ownBundle()), resourcesPath: process.resourcesPath, feedPrefix: MOSS_APP_FEED_PREFIX, log,
         onReady: (version) => {
@@ -2250,7 +2252,7 @@ if (!app.requestSingleInstanceLock()) {
         },
         onFound: (version) => installs.newer(version),
         onNone: () => installs.gone(),
-        onCannot: (version, why) => why === "place" ? say("moss.bots.pages.updatePlaceTitle", "moss.bots.pages.updatePlace", version) : say("moss.bots.pages.updateRoomTitle", "moss.bots.pages.updateRoom", version),
+        onCannot: (version, why, missing) => why === "place" ? say("moss.bots.pages.updatePlaceTitle", "moss.bots.pages.updatePlace", version) : say("moss.bots.pages.updateRoomTitle", missing === undefined ? "moss.bots.pages.updateRoom" : "moss.bots.pages.updateRoomBy", version, missing),
       }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${err instanceof Error ? err.message : String(err)}`));
     }
     startClock.at("first dial");

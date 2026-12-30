@@ -41,6 +41,8 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.release.cannot-packages": "MOSS Code has to be on release {needs} before it can connect. Update it with apt or dnf, as you installed it, then open it again.",
   "moss.core.release.cannot-place": "MOSS Code has to update to release {needs} before it can connect, and it can't from where it is. Move MOSS Code to the Applications folder and open it there.",
   "moss.core.release.cannot-room": "MOSS Code has to update to release {needs} before it can connect, and the disk is full. Make some room; it tries again by itself.",
+  "moss.core.release.cannot-room-by": "MOSS Code has to update to release {needs} before it can connect, and the disk is too full. Free {missing} more; it tries again by itself.",
+  "moss.core.release.cannot-engine-room": "MOSS Code {needs} can't put its background service in place: the disk is too full. Free {missing} more; it tries again by itself.",
   "moss.core.release.cannot-notes": "MOSS Code has to update to release {needs} before it can connect, but can't write in its folder {folder} ({why}). Once it can, it tries again by itself.",
   "moss.core.release.cannot-back": "MOSS Code has to be on release {needs} before it can connect. You went back from {from}, so it isn't installed by itself.",
   "moss.core.release.back-command": "{text} To go on with this copy, quit MOSS Code, run this in a terminal, then open it again: {command}",
@@ -319,6 +321,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.update.place.body": "MOSS Code can't update from where it is. Move it to the Applications folder and open it there.",
   "moss.core.update.room.title": "No room for MOSS Code {version}",
   "moss.core.update.room.body": "The disk is full, so the update couldn't be downloaded. Make some room; MOSS Code tries again by itself.",
+  "moss.core.update.room.bodyBy": "There isn't room to download it. Free {missing} more on this disk; MOSS Code tries again by itself.",
 };
 
 /** The core's built-in tables, by language. */

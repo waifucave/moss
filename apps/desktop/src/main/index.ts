@@ -11,6 +11,7 @@
 import { SurfaceSwitches, type SwitchView } from "./surface-switches";
 import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
 import { engineGone } from "@waifucave/moss-app-release/engine-gone";
+import { engineRoomMissing, roomText } from "@waifucave/moss-app-release/room";
 import { existsSync, mkdirSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { homedir, hostname, release as osRelease, userInfo } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -384,6 +385,7 @@ const updateConsent = new UpdateConsent({
   release: () => unsavedReport.release(),
 });
 const { catchUp, event: releaseEvent, bringWatch, notice: releaseNotice } = createRelease({
+  engineRoom: (bundlePath) => { const missing = engineRoomMissing(bundlePath, home); return missing === undefined ? undefined : roomText(missing); },
   ...((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") ? { stand: { outcome: process.env.MOSS_TEST_UPDATE_OUTCOME, retryMs: process.env.MOSS_TEST_RELEASE_RETRY_MS } } : {}),
   updater: () => updater,
   updaterReady: () => updaterStarts,
@@ -1576,9 +1578,9 @@ async function ready(): Promise<void> {
   // lane HS: end
   if (program === "code" && !headless && !preview && typeof __MOSS_TEST_BUILD__ !== "string") {
     // The app's own updates (updater.ts): packaged builds only, never a headless or test run (no network from those).
-    const say = (what: "ready" | "failed" | "place" | "room", version: string) => {
-      const t = (key: string) => translate(runtime.coreStrings(), `moss.core.update.${what}.${key}`, { version });
-      new Notification({ title: t("title"), body: t("body") }).show();
+    const say = (what: "ready" | "failed" | "place" | "room", version: string, missing?: string) => {
+      const t = (key: string) => translate(runtime.coreStrings(), `moss.core.update.${what}.${key}`, { version, ...(missing === undefined ? {} : { missing }) });
+      new Notification({ title: t("title"), body: t(missing === undefined ? "body" : "bodyBy") }).show();
     };
     updaterStarts = startUpdater({
       packaged: app.isPackaged, home, fixedPlace: runsFromImage(ownBundle),
@@ -1593,7 +1595,7 @@ async function ready(): Promise<void> {
       },
       onFound: (version) => installs.newer(version),
       onNone: () => installs.gone(),
-      onCannot: (version, why) => say(why, version),
+      onCannot: (version, why, missing) => say(why, version, missing),
     }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${why(err)}`));
     takeCodeTray();
   }
