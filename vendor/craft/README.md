@@ -657,7 +657,8 @@ Photo's is built without its graphics card renderer (`--no-default-features`), w
 - `photocraft/patches/0021-program-japanese-face.patch` (`crates/text/build.rs`): the Japanese face its page has (0013) is in the program too.
 - `wordcraft/patches/0011-program-emoji-face.patch` (`crates/fonts`, `crates/render`, `crates/pdf`) and
   `photocraft/patches/0023-program-emoji-face.patch` (`crates/text`): the emoji face Slides has (the same pinned file) is in these two
-  programs too, used where the computer has no colour one. An emoji no face has is left out of the picture and the PDF, never drawn as
+  programs too, used where the computer has no colour one; in Photo also ahead of Apple's and Noto's colour fonts, whose bitmaps Photo
+  can't draw. An emoji no face has is left out of the picture and the PDF, never drawn as
   a box; Documents' `--strict` still counts it as missing. `deckcraft/patches/0012-unseen-emoji.patch` (`crates/text`) does the same in Slides.
 - `wordcraft/patches/0010-program-names-out.patch`, `deckcraft/patches/0010-program-names-out.patch` and
   `photocraft/patches/0020-program-names-out.patch`: the maker's name, site and chat server are out of the programs' help and

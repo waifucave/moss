@@ -14,16 +14,17 @@ index 4857550..1d94c44 100644
          match craft_fonts(&dir) {
              Ok(entries) => src.push_str(&entries),
 diff --git a/crates/text/src/fonts.rs b/crates/text/src/fonts.rs
-index 2aa0265..8a3e039 100644
+index 2aa0265..edcdad0 100644
 --- a/crates/text/src/fonts.rs
 +++ b/crates/text/src/fonts.rs
-@@ -121,7 +121,8 @@ pub const INDIC_FAMILIES: &[&[&str]] = &[
+@@ -121,7 +121,9 @@ pub const INDIC_FAMILIES: &[&[&str]] = &[
  pub const SYMBOL_FAMILIES: &[&str] = &["Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols", "Noto Sans Symbols 2", "Noto Sans Symbols2", "Noto Sans Math"];
  /// Broad-coverage and emoji fonts, tried after the CJK script fonts so shared Han characters get
  /// the locale's forms instead of Arial Unicode's.
 -const FALLBACK_LAST: &[&str] = &["Arial Unicode MS", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"];
-+/// MOSS: then the plain emoji face the command-line program carries.
-+const FALLBACK_LAST: &[&str] = &["Arial Unicode MS", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Noto Emoji"];
++/// MOSS: the plain emoji face the command-line program carries goes ahead of the colour fonts made of bitmaps (Apple's, and most
++/// copies of Noto's), whose glyphs have neither an outline nor painted layers and would leave no mark on the picture.
++const FALLBACK_LAST: &[&str] = &["Arial Unicode MS", "Segoe UI Emoji", "Noto Emoji", "Apple Color Emoji", "Noto Color Emoji"];
  
  /// Every fallback family candidate, CJK ordered for `order` (see [`crate::cjk::script_order`]),
  /// with the [`SYMBOL_FAMILIES`] last.
