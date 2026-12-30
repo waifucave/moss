@@ -126,6 +126,25 @@ describe("the cards Settings places", () => {
     expect([page.style.width, page.style.height, page.style.maxHeight]).toEqual(["100%", "412px", "calc(100vh - 64px)"]);
   });
 
+  test("one question at a time: the newest, the one before it once that is answered; the one the person came for, until another comes", async () => {
+    const now = Date.now(), plugin = (id: string, issuedAt: number) => card(id, { kind: "plugin-ok", issuedAt });
+    const one = plugin("card-one", now - 60_000), two = plugin("card-two", now - 30_000);
+    const approvals = fakeApprovals([one]);
+    const runtime = runtimeWith({ spot: () => undefined, entries: [], component: () => undefined, api: () => fakeApi({}), core: () => fakeCore({}), approvals } as never);
+    const page = (asked?: string) => <TestLayer runtime={runtime}><SettingsCards only={["card-one", "card-two", "card-three"]} {...(asked === undefined ? {} : { asked })} /></TestLayer>;
+    const view = render(page());
+    const asks = async () => { await act(() => settle(10)); return [...view.container.querySelectorAll("[data-moss-card]")].filter((e) => e.closest("[hidden]") === null).map((e) => e.getAttribute("data-moss-card")); };
+    expect(await asks()).toEqual(["card-one"]);
+    act(() => approvals.set([one, two]));
+    expect(await asks()).toEqual(["card-two"]);
+    view.rerender(page("card-one"));
+    expect(await asks()).toEqual(["card-one"]);
+    act(() => approvals.set([one, two, plugin("card-three", Date.now() + 60_000)]));
+    expect(await asks()).toEqual(["card-three"]);
+    act(() => approvals.set([two]));
+    expect(await asks()).toEqual(["card-two"]);
+  });
+
   test("the card whose row behind the bell was pressed is asked, however long it waited; an agent's never is", async () => {
     const approvals = fakeApprovals([card("card-old", { kind: "plugin-ok", issuedAt: Date.now() - 60_000 }), card("card-older", { kind: "plugin-ok", issuedAt: Date.now() - 90_000 }), card("card-tool", { kind: "tool", origin: "agent" })]);
     const runtime = runtimeWith({ spot: () => undefined, entries: [], component: () => undefined, api: () => fakeApi({}), core: () => fakeCore({}), approvals } as never);
