@@ -692,7 +692,6 @@
     "moss.settings.list.setsRoutinesByItself": "sets routines by itself",
     "moss.settings.list.setsRoutinesByItselfHelp": "It sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made with no message from you wait.",
     "moss.settings.list.linksPhotosMapsAndSessionsIn": "Links, photos, maps and sessions in its replies.",
-    "moss.settings.list.itsOwnFirstWordsAndA": "Its own first words, and a look a few times a day for something useful to do. It writes only when it has something, and asks before anything that can't be undone.",
     "moss.settings.list.voiceProvider": "Voice provider",
     "moss.settings.list.voiceProvidersPlugin": "Voice provider's plugin",
     "moss.settings.list.voice": "Voice",
