@@ -9606,6 +9606,11 @@ async function releaseSteps(app: { exe: string; args: string[] }): Promise<void>
       if (!existsSync(join(bin, "plugins")) || !existsSync(join(bin, "engine.json"))) fail("the bundled plugin tree or the install marker isn't beside the engine in the home");
       const marker = JSON.parse(readFileSync(join(bin, "engine.json"), "utf8")) as { build?: string };
       if (!/^\d{14}$/.test(marker.build ?? "")) fail(`the install marker carries no build stamp (${JSON.stringify(marker.build)}): a newer build of this release would never replace it`);
+      // What an update leaves beside the new copy: gone once this engine's first full start is through (update/set-aside.ts).
+      const aside = [join(placed, "moss-core.old"), join(bin, "plugins.old")];
+      writeFileSync(aside[0]!, "an engine an update set aside");
+      mkdirSync(join(aside[1]!, "x"), { recursive: true });
+      writeFileSync(join(aside[1]!, "x", "a"), "x");
       // The installed engine, started from the home.
       const logFrom = 0;
       const daemon = await startDaemonProc({}, false, join(placed, "moss-core"));
@@ -9630,7 +9635,8 @@ async function releaseSteps(app: { exe: string; args: string[] }): Promise<void>
         try { called = await callTurn({ requests: () => fake!.requests, turn: (s: string, t: string, ms?: number) => turn(c, s, t, ms) } as unknown as ExampleCtx, session, "figure_status", {}); } finally { appless = wasAppless; }
         // The plugin's own words: its code ran in the plugin Bun beside the engine (no avatar is shown in a run, and it says so).
         if (!/no avatar is shown/.test(called.result.text)) fail(`${called.called} answered, but not with the plugin's own words: ${called.result.text.slice(0, 200)}`);
-        record(installN, "PASS", `engine install placed ${bundled.join(", ")} and the plugin tree in the home (marker build ${marker.build}; that run took ${installMs} ms, a --version run ${versionMs} ms), the engine started from there found the process holder and the link sidecar (no missing-file line), "${listed.replace(/^\[plugins\] /, "").slice(0, 90)}", and ${called.called} answered in the plugin's words`);
+        await until("the old engine copy an update left to be removed (the engine's `update: the old engine copy …` line)", 90_000, async () => aside.every((f) => !existsSync(f)) || undefined);
+        record(installN, "PASS", `what an update left beside it was gone once it was up; engine install placed ${bundled.join(", ")} and the plugin tree in the home (marker build ${marker.build}; that run took ${installMs} ms, a --version run ${versionMs} ms), the engine started from there found the process holder and the link sidecar (no missing-file line), "${listed.replace(/^\[plugins\] /, "").slice(0, 90)}", and ${called.called} answered in the plugin's words`);
       } finally {
         c.close();
       }
