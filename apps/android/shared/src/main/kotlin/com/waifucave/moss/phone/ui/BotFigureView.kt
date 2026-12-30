@@ -2,18 +2,14 @@ package com.waifucave.moss.phone.ui
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
-import android.content.BroadcastReceiver
 import android.content.ComponentCallbacks2
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.ConnectivityManager
 import android.net.Uri
-import android.os.PowerManager
 import android.util.Log
 import android.util.LruCache
 import android.view.MotionEvent
@@ -43,9 +39,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -177,33 +176,21 @@ internal fun rememberCharacter(bot: Bot, model: ConversationModel): BotFigureMod
     return figure
 }
 
-/** Whether the phone saves its battery. */
-@Composable
-private fun savesPower(): Boolean {
-    val context = LocalContext.current
-    fun now() = context.getSystemService(PowerManager::class.java).isPowerSaveMode
-    var on by remember { mutableStateOf(now()) }
-    DisposableEffect(context) {
-        val heard = object : BroadcastReceiver() { override fun onReceive(c: Context?, i: Intent?) { on = now() } }
-        // (Only the system may say this, so no flag is asked for.)
-        context.registerReceiver(heard, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
-        onDispose { context.unregisterReceiver(heard) }
-    }
-    return on
-}
-
 /** What stands at the top of a bot's chat: its character, alive, where it has one and this phone can draw her; until then her still picture, or the bot's
  *  face. [face]: what is asked of the bot's own face, where that is what stands. */
 @Composable
 internal fun BotHead(bot: Bot, mood: FaceMood, size: Dp, figure: BotFigureModel, face: Modifier) {
     val state = figure.state; val stands = state == BotFigureModel.State.Stands
-    val front = inFront(); val still = LocalStill.current || animationsOff(); val saves = savesPower(); val dark = MossTheme.colors.dark
+    val front = inFront(); val still = LocalStill.current; val calm = animationsOff(); val saves = savesBattery(); val dark = MossTheme.colors.dark
     var visible by remember { mutableStateOf(true) }
+    // A page that lies over her stops her, as it does a bot's own face (`FaceCover`).
+    val window = LocalView.current; var place by remember { mutableStateOf(Rect.Zero) }
+    val covered by remember(window) { derivedStateOf { FaceCover.covers(window.rootView, place) } }
     // (Before the page begins, so its first picture is the right one.)
     LaunchedEffect(figure, dark) { figure.themed(dark) }
     LaunchedEffect(figure, mood) { figure.moves(mood.name) }
-    LaunchedEffect(figure, front, still, saves, visible) { figure.rests(BotFigureModel.Rest(hidden = !front || !visible, saves = saves, still = still)) }
-    Box(Modifier.size(size).trackVisibility { visible = it }) {
+    LaunchedEffect(figure, front, still, calm, saves, visible, covered) { figure.rests(BotFigureModel.Rest(hidden = !front || !visible || covered, saves = saves, still = still, calm = calm)) }
+    Box(Modifier.size(size).trackVisibility { visible = it }.onGloballyPositioned { place = it.onScreen(window) }) {
         // One that can't be drawn here leaves her still picture or the bot's face, never an empty place.
         if (!stands) { if (showsPortrait(bot, figure)) BotPicture(bot, size = size) else BotFace(bot.name, bot.face, mood, size, face) }
         (figure.page as? WebFigurePage)?.let { page ->

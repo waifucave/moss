@@ -51,8 +51,9 @@ final class BotFigureModel: NSObject {
         /// Here, but nothing moves now: her picture stands.
         case rests
     }
-    /// What holds her still or away now.
-    struct Rest: Equatable { var hidden = false, saves = false, still = false }
+    /// What holds her still or away now. `calm`: less motion is asked for, so she stands still, and her expression, a slow blink and her mouth stay.
+    /// `still`: nothing at all moves (a test's screen).
+    struct Rest: Equatable { var hidden = false, saves = false, still = false, calm = false }
     private(set) var state = State.none
     private(set) var web: WKWebView?
     /// Whether her page draws nothing now.
@@ -220,15 +221,16 @@ final class BotFigureModel: NSObject {
 
     func moves(as mood: String) { guard self.mood != mood else { return }; self.mood = mood; say(["type": "mood", "mood": mood]) }
     func themed(dark: Bool) { guard self.dark != dark else { return }; self.dark = dark; say(["type": "dark", "dark": dark]) }
-    /// Nobody sees her, or nothing is to move: the page stops at the picture she stands in. While power is saved she goes, and her picture stands.
+    /// Nobody sees her, or nothing at all is to move: the page stops at the picture she stands in. While power is saved she goes, and her picture stands.
     func rests(_ rest: Rest) {
         guard self.rest != rest else { return }
         let was = self.rest
         self.rest = rest
         let paused = rest.hidden || rest.saves || rest.still
         if self.paused != paused { self.paused = paused; say(["type": "paused", "paused": paused]) }
-        // Where nothing is to move the still picture stands in the panel.
-        if rest.still { small = nil }
+        if was.calm != rest.calm { say(["type": "calm", "calm": rest.calm]) }
+        // Where nothing is to move, or little, the still picture stands in the panel.
+        if rest.still || rest.calm { small = nil }
         if rest.saves, !was.saves { turn += 1; job?.cancel(); if web != nil || state != .none { end(.rests) } }
         if !rest.saves, was.saves { open() }
     }
@@ -252,7 +254,7 @@ final class BotFigureModel: NSObject {
             guard !ready, let server else { return }
             ready = true
             say(["type": "start", "bot": bot.id, "name": figure.name, "src": server.address(of: figure.main), "about": PageRules.json(figure.about) ?? [:],
-                 "language": Locale.current.language.languageCode?.identifier ?? "en", "dark": dark, "mood": mood, "paused": paused])
+                 "language": Locale.current.language.languageCode?.identifier ?? "en", "dark": dark, "mood": mood, "paused": paused, "calm": rest.calm])
             if rows > 0 { say(["type": "small", "on": true]) }
             voice = VoiceLevels.shared.hear { [weak self] session, levels, cut in
                 guard let self, session == self.bot.mainSession, self.state == .stands else { return }
@@ -263,7 +265,7 @@ final class BotFigureModel: NSObject {
             late?.cancel()
             if m["stands"] as? Bool == true { state = .stands; steps.notice("she stands") } else { end(.failed) }
         case "small":
-            guard state == .stands, rows > 0, !rest.still, let text = m["picture"] as? String, let picture = BotPortraits.read(text) else { return }
+            guard state == .stands, rows > 0, !rest.still, !rest.calm, let text = m["picture"] as? String, let picture = BotPortraits.read(text) else { return }
             small = picture
             // (What a copy costs, once for each character shown.)
             if copied.count < 30, let took = m["took"] as? Double {

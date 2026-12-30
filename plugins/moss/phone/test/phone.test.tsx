@@ -80,6 +80,18 @@ describe("the phones' page", () => {
     await p.tell({ type: "paused", paused: false });
     expect(document.documentElement.hasAttribute("data-moss-paused")).toBe(false);
   });
+  test("stands still where less motion is asked for, from the start and as it changes, and is still told what to look like", async () => {
+    const p = page(), still = () => p.seen.props.at(-1)!.reducedMotion === true;
+    await p.tell({ ...START, calm: true });
+    expect([still(), document.documentElement.hasAttribute("data-moss-paused")]).toEqual([true, false]);
+    p.seen.cues.length = 0;
+    await p.tell({ type: "mood", mood: "working" });
+    expect(p.seen.cues.length).toBeGreaterThan(0);
+    await p.tell({ type: "calm", calm: false });
+    expect(still()).toBe(false);
+    await p.tell({ type: "calm", calm: true });
+    expect(still()).toBe(true);
+  });
   test("copies what stands for a second place while one shows her, and not where she rests", async () => {
     const p = page(), at = document.body.lastElementChild as HTMLElement;
     const small = () => p.said.filter((m) => m.type === "small").length;

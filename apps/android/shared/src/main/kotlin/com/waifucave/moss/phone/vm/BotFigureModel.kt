@@ -89,8 +89,9 @@ internal class BotFigureModel(
         /** Here, but nothing moves now: her picture stands. */
         data object Rests : State
     }
-    /** What holds her still or away now. */
-    data class Rest(val hidden: Boolean = false, val saves: Boolean = false, val still: Boolean = false)
+    /** What holds her still or away now. [calm]: less motion is asked for, so she stands still, and her expression, a slow blink and her mouth stay. [still]:
+     *  nothing at all moves (a test's screen). */
+    data class Rest(val hidden: Boolean = false, val saves: Boolean = false, val still: Boolean = false, val calm: Boolean = false)
     /** What the person said of a character on mobile data, kept: asked once. */
     interface Words { fun of(key: String): Boolean?; fun keep(key: String, yes: Boolean) }
 
@@ -107,6 +108,7 @@ internal class BotFigureModel(
     private var figure: BotFigure? = null
     private var server: FigureServer? = null
     private var rest = Rest()
+    private var holds = false
     private var mood = "idle"
     private var dark = false
     private var ready = false
@@ -190,19 +192,25 @@ internal class BotFigureModel(
 
     fun moves(mood: String) { if (this.mood != mood) { this.mood = mood; say(JSONObject().put("type", "mood").put("mood", mood)) } }
     fun themed(dark: Boolean) { if (this.dark != dark) { this.dark = dark; say(JSONObject().put("type", "dark").put("dark", dark)) } }
-    /** Nobody sees her, or nothing is to move: the page stops at the picture she stands in. While power is saved she goes, and her picture stands. */
+    /** Nobody sees her, or nothing at all is to move: the page stops at the picture she stands in. While power is saved she goes, and her picture stands. */
     fun rests(rest: Rest) {
         val was = this.rest
         if (was == rest) return
         this.rest = rest
-        val now = rest.hidden || rest.saves || rest.still
-        if (paused != now) { paused = now; say(JSONObject().put("type", "paused").put("paused", now)) }
-        // Where nothing is to move the still picture stands in the panel.
-        if (rest.still) small = null
+        stops()
+        if (was.calm != rest.calm) say(JSONObject().put("type", "calm").put("calm", rest.calm))
+        // Where nothing is to move, or little, the still picture stands in the panel.
+        if (rest.still || rest.calm) small = null
         // The page as a whole stops only where nobody sees it, and not before she stands: one that is stopped shows nothing new, not even her first picture.
         if (was.hidden != rest.hidden && state == State.Stands) page?.paused(rest.hidden)
         if (rest.saves && !was.saves) { job?.cancel(); if (page != null || state != State.None) end(State.Rests) }
         if (!rest.saves && was.saves) open()
+    }
+    /** The chat is being scrolled and this phone's frames don't keep up with both: she holds her pose until it has come to rest. */
+    fun holds(on: Boolean) { if (holds != on) { holds = on; stops() } }
+    private fun stops() {
+        val now = rest.hidden || rest.saves || rest.still || holds
+        if (paused != now) { paused = now; say(JSONObject().put("type", "paused").put("paused", now)) }
     }
     /** A row shows her too, or doesn't any more. */
     fun row(shows: Boolean) {
@@ -219,7 +227,7 @@ internal class BotFigureModel(
             "ready" -> if (!ready) {
                 ready = true
                 say(JSONObject().put("type", "start").put("bot", bot.id).put("name", f.name).put("src", s.address(f.main)).put("about", JSONObject(f.about))
-                    .put("language", Locale.getDefault().language).put("dark", dark).put("mood", mood).put("paused", paused))
+                    .put("language", Locale.getDefault().language).put("dark", dark).put("mood", mood).put("paused", paused).put("calm", rest.calm))
                 if (rows > 0) say(JSONObject().put("type", "small").put("on", true))
                 voice = VoiceLevels.hear { session, levels, cut ->
                     if (session == bot.mainSession && state == State.Stands) say(JSONObject().put("type", "speech").put("cut", cut)
@@ -227,7 +235,7 @@ internal class BotFigureModel(
                 }
             }
             "stands" -> if (ready) { late?.cancel(); if (m.opt("stands") == true) { state = State.Stands; page?.paused(rest.hidden) } else end(State.Failed) }
-            "small" -> if (state == State.Stands && rows > 0 && !rest.still) (m.opt("picture") as? String)?.takeIf { it.length <= SMALL_MOST && it.startsWith("data:image/") }?.let {
+            "small" -> if (state == State.Stands && rows > 0 && !rest.still && !rest.calm) (m.opt("picture") as? String)?.takeIf { it.length <= SMALL_MOST && it.startsWith("data:image/") }?.let {
                 small = it
                 if (copied.size < 30) {
                     copied += m.optDouble("took", 0.0) to it.length

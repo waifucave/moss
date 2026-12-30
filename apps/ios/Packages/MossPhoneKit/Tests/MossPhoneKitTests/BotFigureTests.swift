@@ -163,9 +163,30 @@ final class BotFigureTests {
         #expect(!model.paused)
         model.rests(.init(still: true))
         #expect(model.paused && model.state == .stands)
+        // With less motion asked for her page goes on: she stands still in it, and looks as her bot does.
+        model.rests(.init(calm: true))
+        #expect(!model.paused && model.state == .stands)
         // And when it is saved again, her page goes: her picture stands.
         model.rests(.init(saves: true))
         #expect(model.state == .rests && model.web == nil)
+    }
+
+    @Test func aPageThatTakesHersOutOfItsWindowStopsHer() async throws {
+        var told: [Bool] = []
+        let place = FigurePlace(WKWebView()) { told.append($0) }, window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200)), under = UIViewController()
+        defer { window.isHidden = true; window.rootViewController = nil; place.ends() }
+        window.rootViewController = under
+        window.isHidden = false
+        place.frame = CGRect(x: 60, y: 60, width: 64, height: 64)
+        under.view.addSubview(place)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(told.last != true, "seen")
+        place.removeFromSuperview()
+        try await until(told.last == true)
+        #expect(told.last == true, "out of its window")
+        under.view.addSubview(place)
+        try await until(told.last == false)
+        #expect(told.last == false, "back in it")
     }
 
     @Test func theRowInThePanelShowsTheSameDrawing() async throws {
@@ -183,6 +204,12 @@ final class BotFigureTests {
         #expect(model.small !== first)
         // Nothing is to move: the still picture stands there.
         model.rests(.init(still: true))
+        #expect(model.small == nil)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(model.small == nil)
+        model.rests(.init())
+        try await until(model.small != nil)
+        model.rests(.init(calm: true))
         #expect(model.small == nil)
         try await Task.sleep(for: .milliseconds(300))
         #expect(model.small == nil)

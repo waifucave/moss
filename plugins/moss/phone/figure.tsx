@@ -6,16 +6,19 @@ import { configureLayer, LayerRoot, setWindowStrings } from "@waifucave/moss-plu
 import type { LayerBridge, LayerMessage, MountInfo, SpotView } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { resolveTokens } from "../../../packages/plugin-sdk/src/formats/theme";
 import { BotFigure } from "../plugins/character/client";
+import { Calm } from "./calm";
 import { AVATAR, moodOf, PhoneEngine, RENDERERS } from "./engine";
 
 const PART = "BotFigure", SPOT = "moss.character.renderer", MOUNT = "phone";
 
 /** What the app says, one JSON object each. */
 export type Told =
-  | { type: "start"; bot: string; name: string; src: string; about?: { format?: unknown; face?: unknown; states?: unknown }; language?: string; dark?: boolean; mood?: string; paused?: boolean }
+  | { type: "start"; bot: string; name: string; src: string; about?: { format?: unknown; face?: unknown; states?: unknown }; language?: string; dark?: boolean; mood?: string; paused?: boolean; calm?: boolean }
   | { type: "mood"; mood: string }
   | { type: "speech"; frames?: unknown; cut?: boolean }
   | { type: "paused"; paused: boolean }
+  /** Less motion is asked for: she stands still, and her expression, a slow blink and her mouth stay. */
+  | { type: "calm"; calm: boolean }
   /** Whether a second, smaller place shows her too (the bot's row in the side panel). */
   | { type: "small"; on: boolean }
   | { type: "dark"; dark: boolean };
@@ -64,6 +67,7 @@ export class FigurePage {
   #owners = new Map<string, string>([[MOUNT, AVATAR]]);
   #small = false;
   #copying = false;
+  readonly #calm = new Calm(window);
   private readonly renderers: Modules;
   constructor(private readonly at: HTMLElement, modules: Modules, private readonly say: (m: Heard) => void) {
     this.renderers = Object.fromEntries(Object.entries(modules).map(([plugin, parts]) => [plugin, small(parts)]));
@@ -77,6 +81,7 @@ export class FigurePage {
       case "mood": this.#engine?.mood(moodOf(m.mood)); return;
       case "speech": this.#engine?.speech(m.frames, m.cut === true); return;
       case "paused": pause(m.paused === true); return;
+      case "calm": this.#calm.tell(m.calm === true); return;
       case "dark": this.#dark(m.dark === true); return;
       case "small": this.#small = m.on === true; this.#copies(); return;
     }
@@ -115,6 +120,7 @@ export class FigurePage {
       ...(typeof m.about?.states === "object" && m.about.states !== null ? { states: m.about.states as Record<string, unknown> } : {}) }, (pluginId, method, params) => queueMicrotask(() => this.#receive({ type: "api-event", pluginId, method, params })), (now) => { drawn = now === "drawn"; if (drawn) look(); else say(false); });
     engine.mood(moodOf(m.mood));
     pause(m.paused === true);
+    this.#calm.tell(m.calm === true);
     document.documentElement.style.colorScheme = m.dark === true ? "dark" : "light";
     const strings = { lang: m.language ?? "en", strings: {} };
     setWindowStrings(strings);
