@@ -109,7 +109,11 @@ final class CodeHuntUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["session-title"].firstMatch.waitForExistence(timeout: 30))
         func openSideChats() {
             app.buttons["session-more"].tap()
-            let entry = app.buttons["Side chats"].firstMatch
+            let menu = app.descendants(matching: .any)["session-menu"].firstMatch
+            let more = menu.buttons["More"].firstMatch
+            XCTAssertTrue(more.waitForExistence(timeout: 10))
+            more.tap()
+            let entry = menu.buttons["Side chats"].firstMatch
             XCTAssertTrue(entry.waitForExistence(timeout: 20))
             entry.tap()
         }
