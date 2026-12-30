@@ -47,7 +47,6 @@ export function recordToolDefs(deps: RecordToolsDeps, sessionId: string): CoreTo
       async run(raw) {
         const maker = caller();
         const store = deps.bots.records;
-        if (deps.readOnly?.() === true) return fail("MakeBot was refused: this environment's level is read-only.");
         if (maker === undefined || store === undefined || !store.has(maker)) return fail("MakeBot works only in a bot's own conversation.");
         const parsed = MakeInput.safeParse(raw);
         if (!parsed.success) return fail(`MakeBot takes a name, and optionally instructions, a face and a model: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")}`);

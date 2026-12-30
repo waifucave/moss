@@ -18,7 +18,7 @@ let cluster: Cluster;
 let links: PhoneLink[] = [];
 afterEach(() => { for (const l of links) l.close(); links = []; cluster?.close(); });
 
-async function world(o: { level?: Level; rules?: string[]; serves?: boolean; second?: boolean } = {}) {
+async function world(o: { coding?: boolean; level?: Level; rules?: string[]; serves?: boolean; second?: boolean } = {}) {
   cluster = new Cluster();
   const signer: Phone = await makePhone();
   const list: PhoneEnvironment[] = [{ name: PHONE, device: DEVICE, online: true, os: "ios", alias: "Sam's iPhone" }];
@@ -38,7 +38,7 @@ async function world(o: { level?: Level; rules?: string[]; serves?: boolean; sec
   await cluster.net.endpoint(studio.device).connect(DEVICE);
   if (laptop !== undefined) await cluster.join();
   let n = 0;
-  const ctx = () => ({ session: "s_alpha", sessionKind: "bot" as const, bot: "alpha", callId: `c${++n}`, cwd: `home/${PHONE}`, level: o.level ?? "automatic" as Level, here: JUDGED });
+  const ctx = () => ({ ...(o.coding ? { session: "s_code", sessionKind: "coding" as const } : { session: "s_alpha", sessionKind: "bot" as const, bot: "alpha" }), callId: `c${++n}`, cwd: `home/${PHONE}`, level: o.level ?? "automatic" as Level, here: JUDGED });
   const run = (tool: string, input: unknown, on: TestComputer = studio) => on.node.tools.run(tool, input, ctx());
   const transfer = (input: Parameters<TestComputer["node"]["tools"]["transferFiles"]>[0], on: TestComputer = studio) => on.node.tools.transferFiles(input, ctx());
   return { folder, studio, laptop: laptop as TestComputer, signer, run, transfer, list };
@@ -143,7 +143,7 @@ describe("the MOSS folder on a phone", () => {
 
 describe("levels, cards and read rules hold as on a computer", () => {
   test("at read-only a file is read and a write is refused", async () => {
-    const w = await world({ level: "read-only" });
+    const w = await world({ coding: true, level: "read-only" });
     w.folder.put("a.txt", "a");
     expect((await w.run("Read", { file_path: "a.txt" })).isError).toBe(false);
     expect((await w.run("Write", { file_path: "a.txt", content: "b" })).isError).toBe(true);
@@ -152,7 +152,7 @@ describe("levels, cards and read rules hold as on a computer", () => {
   });
 
   test("a delete asks below fully automatic, and a no leaves the file", async () => {
-    const w = await world({ level: "accept-edits" });
+    const w = await world({ coding: true, level: "accept-edits" });
     w.folder.put("a.txt", "a");
     expect((await w.run("Write", { file_path: "b.txt", content: "b" })).isError).toBe(false);
     expect(w.signer.shown).toEqual([]);

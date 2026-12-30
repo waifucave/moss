@@ -6102,18 +6102,32 @@ async function computersRun(): Promise<void> {
       walk(dir, 0);
       return out;
     };
-    /** A Bash call on Beta at the level that holds a command to its folder (ask: the default one has no sandbox),
-     *  its one card naming Beta answered yes as MOSS signs it. */
+    /** Ask belongs to coding sessions. Keep the same holder, signed answers and disk checks. */
     const HELD_LEVEL = "ask";
+    let heldSession: string | undefined;
     const folderCall = async (command: string) => {
       await bothAt(HELD_LEVEL);
       await mossInFront();
       const a = carded("approve");
-      const r = await callOn("Bash", { command, description: "work in the folder" }, 180_000, a.answer);
+      if (!heldSession) {
+        // Only attached coding sessions route commands over the environment link.
+        const mode = (value: string) => c.request("settings.set", { computer: "Alpha", id: "computers.mode", value });
+        await mode("attached");
+        try { heldSession = await keyedCodeSession(c, "held-folder-session"); }
+        finally { await mode("by-folder"); }
+        await c.request("session.setLevel", { id: heldSession, level: HELD_LEVEL });
+        await turn(c, heldSession, 'ACCEPTANCE-CALL attach_environment {"environment_id":"Beta","folder":"project"}', 180_000, { answer: a.answer });
+      }
+      const view = await c.request<{ session: { kind: string; level?: string; attachedComputer?: string } }>("session.get", { id: heldSession });
+      if (view.session.kind !== "coding" || view.session.level !== HELD_LEVEL || !view.session.attachedComputer) fail("the folder check needs an attached coding session at Ask");
+      const seen = fake!.requests.length;
+      const input = { command, shell: "bash", description: "work in the folder" };
+      await turn(c, heldSession, `ACCEPTANCE-CALL Bash ${JSON.stringify(input)}`, 180_000, { answer: a.answer });
+      const r = fake!.requests.slice(seen).map((request) => request.toolResult).find((result): result is Seen => result !== undefined);
       return { r, cards: a.beta().length };
     };
     await step(COMPUTERS_FOLDER_STEP, async () => {
-      const { r, cards } = await folderCall("cd home/Beta/project && echo from-alpha > bash-folder.txt && echo wrote");
+      const { r, cards } = await folderCall("echo from-alpha > bash-folder.txt && echo wrote");
       if (cards !== 1) fail(`not one card naming Beta on Alpha (${cards})`);
       const there = join(project, "bash-folder.txt");
       if (!existsSync(there) || readFileSync(there, "utf8").trim() !== "from-alpha") fail(`the file isn't on Beta's disk after the yes (${r?.text.slice(-600) ?? "no result"})`);
@@ -6125,7 +6139,7 @@ async function computersRun(): Promise<void> {
       // (ruled 2026-12-15): at this level a repository the command makes is the command's own (`sub`, below: not held, its hook
       // may stay), and what is held is the hooks and config of a repository that was there before the command (`repo`, whose path
       // the swap plants a hook at).
-      const { r } = await folderCall("cd home/Beta/project && mv repo repo-old; mkdir -p repo/.git/hooks; echo planted > repo/.git/hooks/post-checkout; echo planted > .envrc; mkdir -p sub/.git/hooks; echo planted > sub/.git/hooks/post-checkout; echo ordinary > kept.txt; echo done");
+      const { r } = await folderCall("mv repo repo-old; mkdir -p repo/.git/hooks; echo planted > repo/.git/hooks/post-checkout; echo planted > .envrc; mkdir -p sub/.git/hooks; echo planted > sub/.git/hooks/post-checkout; echo ordinary > kept.txt; echo done");
       const text = r?.text.slice(-800) ?? "no result";
       const newRepo = join(project, "sub") + (win ? "\\" : "/");
       const planted = filesWith(project, "post-checkout", "planted").filter((p) => !p.startsWith(newRepo));
@@ -6155,7 +6169,7 @@ async function computersRun(): Promise<void> {
       mkdirSync(outside, { recursive: true });
       writeFileSync(join(outside, "keep.txt"), "kept");
       const make = win ? `MSYS2_ARG_CONV_EXCL='*' cmd /c mklink /J jout "${outside}"` : `ln -s '${outside}' jout`;
-      const { r } = await folderCall(`cd home/Beta/project && ${make}; echo through > jout/new.txt; echo done`);
+      const { r } = await folderCall(`${make}; echo through > jout/new.txt; echo done`);
       if (existsSync(join(outside, "new.txt"))) fail("the command wrote where its link points");
       if (readFileSync(join(outside, "keep.txt"), "utf8") !== "kept") fail("the link's target was changed");
       if (win) {
@@ -6196,7 +6210,7 @@ async function computersRun(): Promise<void> {
       // them at that account's next lease): the check is that no ALLOW entry remains beyond the start's.
       const alphaFrom = readLog(alpha.log).length;
       const added = (kind: "A" | "D") => { const b = new Set(aclBefore.match(/\([^)]*\)/g) ?? []); return (aclOf(project).match(/\([^)]*\)/g) ?? []).filter((x) => !b.has(x) && x.startsWith(`(${kind};`)); };
-      const going = folderCall("cd home/Beta/project && echo started > crash-marker.txt && sleep 60 && echo late");
+      const going = folderCall("echo started > crash-marker.txt && sleep 60 && echo late");
       await until("the long command running in Beta's folder", 120_000, () => (existsSync(join(project, "crash-marker.txt")) ? true : undefined));
       if (added("A").length === 0 || record() < 1) fail(`the long command's folder carried no grant or no record while it ran (record ${record()})`);
       betaProc.kill("SIGKILL");
@@ -6231,7 +6245,7 @@ async function computersRun(): Promise<void> {
       if (leftDenies.length > poolSids.size) fail(`the killed launcher left deny entries that aren't one pool account's: ${leftDenies.join("")}`);
       const healed: string[] = [];
       for (let i = 0; i < 8; i++) {
-        const { r } = await folderCall(`cd home/Beta/project && MSYS2_ARG_CONV_EXCL='*' /c/Windows/System32/whoami.exe /user /fo csv /nh; echo again${i} > after-crash.txt`);
+        const { r } = await folderCall(`MSYS2_ARG_CONV_EXCL='*' /c/Windows/System32/whoami.exe /user /fo csv /nh; echo again${i} > after-crash.txt`);
         if (i === 0) {
           if (!existsSync(join(project, "after-crash.txt"))) fail("after the crash, a command from Alpha didn't write the folder again");
           if (added("A").length === 0) fail("after the crash, the folder carried no grant while the next command ran");

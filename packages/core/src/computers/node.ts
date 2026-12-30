@@ -1,3 +1,4 @@
+import { actorField, type SessionActor } from "../tree/session-level";
 // One computer's part of the folder tree, put together (plan §4 J, M1): the computer registry, the hello over the link,
 // this computer's holder and the service that serves it to the others, the tree that routes every call to the
 // computer holding its files, and the tool layer the runtime calls. The daemon builds one of these once it has a
@@ -384,6 +385,9 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     if (!localServers().some((s) => s.server === server)) throw new ContractError("not_installed", `${server} isn't on ${registry.self().name} yet (its plugin hasn't synced here)`);
     mcpTicks.set(server, true);
   };
+  // Only the owning engine can distinguish a saved legacy choice from an unrecognized one.
+  const levelForPeer = (actor?: SessionActor) =>
+    actor === "bot" && registry.effectiveBotLevel() === "read-only" ? undefined : registry.self().level;
   const holder = new LocalHolder({
     clock: o.clock,
     name: () => registry.self().name,
@@ -393,7 +397,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     mossHome: o.mossHome,
     runsBot: (bot) => bots().includes(bot),
     os,
-    level: () => registry.self().level,
+    level: levelForPeer,
     ...(o.peerEditRoots ? { peerEditRoots: o.peerEditRoots } : {}),
     ...(o.opensOn ? { opensOn: o.opensOn } : {}),
     watches: new FolderWatches(),
@@ -415,7 +419,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
   const service = new TreeService({
     ...(fence ? { fence } : {}),
     bulk,
-    transport: o.transport, holder, clock: o.clock, level: () => registry.self().level, mayCall,
+    transport: o.transport, holder, clock: o.clock, level: levelForPeer, mayCall,
     ...(o.answers ? { answers: o.answers } : {}), ...(o.executor ? { tools: o.executor } : {}),
     ...(o.reviewer ? { reviewer: o.reviewer } : {}), ...(o.personReads ? { personReads: o.personReads } : {}),
     ...(o.mcp ? { mcp: (call: Parameters<McpRouter["serveHere"]>[0]) => mcpRouter!.serveHere(call) } : {}),
@@ -494,7 +498,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
         const source = t.fromPhone !== undefined ? await t.fromPhone.source(t.from, t.call) : other === self ? await sourceHere(holder, t.call, t.from, t.move) : await sourceThere(holderFor(other), t.from, t.call);
         return t.toPhone.receive(source, t.to, t.from, t.move, t.call);
       }
-      const p: ReceiveParams = { from: t.from, to: t.to, move: t.move, level: t.call.level ?? registry.self().level, ...(t.session === undefined ? {} : { session: t.session }) };
+      const p: ReceiveParams = { from: t.from, to: t.to, move: t.move, ...actorField(t.call.as), level: t.call.level ?? registry.self().level, ...(t.session === undefined ? {} : { session: t.session }) };
       sending.set(p, t.fromPhone!.sendingLink(t.call));
       return xfer.receiveHere(p, t.call.as, t.call.here);
     };
@@ -516,7 +520,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
         transport: o.transport, holder, receiveHere: xfer.receiveHere, as: call.as, ...(call.origin === undefined ? {} : { origin: call.origin }), ...(call.afterAnswer === undefined ? {} : { afterAnswer: call.afterAnswer }), ...(call.cardNotice === undefined ? {} : { cardNotice: call.cardNotice }),
         source: where(source), destination: where(destination),
         params: {
-          from, to, move, level: call.level ?? registry.self().level,
+          from, to, move, ...actorField(call.as), level: call.level ?? registry.self().level,
           ...(session === undefined ? {} : { session }),
           ...(call.answer ? { answer: call.answer } : {}),
         },

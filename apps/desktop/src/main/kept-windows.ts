@@ -116,6 +116,13 @@ export class KeptWindows {
     this.#writeLate();
   }
 
+  /** Only the acknowledged draft leaves the store. A later edit may already be here from another window. */
+  sentBox(session: string, words: string, files: readonly string[]): void {
+    const saved = this.#kept.boxes[session];
+    if (saved && saved.words === words.slice(0, WORDS_MAX) && saved.files.length === files.length &&
+        saved.files.every((path, i) => this.#places.get(files[i]!) === path)) this.keepBox(session, "", []);
+  }
+
   /** A file the person attached, by its place: the word for it the page may keep. */
   placed(path: string): string | undefined {
     if (!isAbsolute(path)) return undefined;

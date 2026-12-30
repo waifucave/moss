@@ -1,3 +1,4 @@
+import { SessionActor } from "./session-level";
 // The direct path for moves and copies between computers (the owner's item 89; J-M0 edit 8; J-M1 review S1): the files
 // stream from the computer that holds them straight to the one that will, over a link stream between those two, never
 // through a third computer and never one round trip per file.
@@ -48,7 +49,7 @@ const SENT_WAIT_MS = 10 * 60 * 1000;
 
 export const ReceiveParams = z.object({
   from: TreePath, to: TreePath, move: z.boolean(),
-  session: SessionId.optional(), level: Level,
+  session: SessionId.optional(), actor: SessionActor.optional(), level: Level,
   /** The one signed answer for the whole operation (ruling R15), which both holders check; the destination passes it
    *  to the source with the stream. */
   answer: SignedCardAnswer.optional(),
@@ -56,7 +57,7 @@ export const ReceiveParams = z.object({
   fence: FencingToken.optional(),
 });
 export type ReceiveParams = z.infer<typeof ReceiveParams>;
-const SendMeta = z.object({ from: TreePath, to: TreePath, move: z.boolean(), session: SessionId.optional(), level: Level, answer: SignedCardAnswer.optional(), fence: FencingToken.optional() });
+const SendMeta = z.object({ from: TreePath, to: TreePath, move: z.boolean(), session: SessionId.optional(), actor: SessionActor.optional(), level: Level, answer: SignedCardAnswer.optional(), fence: FencingToken.optional() });
 
 export interface TransferResult {
   files: number;
@@ -533,8 +534,8 @@ function heldBy(holders: readonly LocalHolder[], fallback = "", as?: Caller): (p
 }
 
 export async function localTransfer(src: LocalHolder, dst: LocalHolder, p: ReceiveParams, as: Caller, here?: HereJudge): Promise<TransferResult> {
-  const dcall: HolderCall = { as, level: p.level, ...(p.answer ? { answer: p.answer } : {}), ...(here === undefined ? {} : { here }) };
-  const scall: HolderCall = { as, level: p.level, ...(p.answer ? { answer: p.answer } : {}), ...(here === undefined ? {} : { here }) };
+  const dcall: HolderCall = { as, actor: p.actor, level: p.level, ...(p.answer ? { answer: p.answer } : {}), ...(here === undefined ? {} : { here }) };
+  const scall: HolderCall = { as, actor: p.actor, level: p.level, ...(p.answer ? { answer: p.answer } : {}), ...(here === undefined ? {} : { here }) };
   const to = await dst.realEntry(p.to, dcall, "write");
   if (to.exists) throw new ContractError("conflict", `${p.to} already exists`);
   const from = await src.realEntry(p.from, scall, p.move ? "delete" : "read");
@@ -596,7 +597,7 @@ export interface TransferOptions {
 }
 
 const SentParams = z.object({ sendId: z.string().min(1).max(128), fence: FencingToken.optional() });
-const JudgeParams = z.object({ from: TreePath, to: TreePath, move: z.boolean(), role: z.enum(["source", "destination"]), session: SessionId.optional(), level: Level, fence: FencingToken.optional(), asked: COMPUTERS_METHODS.treeJudge.params.shape.asked });
+const JudgeParams = z.object({ from: TreePath, to: TreePath, move: z.boolean(), role: z.enum(["source", "destination"]), session: SessionId.optional(), actor: SessionActor.optional(), level: Level, fence: FencingToken.optional(), asked: COMPUTERS_METHODS.treeJudge.params.shape.asked });
 
 /** Ends a `tree.send` stream with the error, so the destination answers with its code. */
 async function refuseStream(stream: LinkStream, e: unknown): Promise<void> {
@@ -631,7 +632,7 @@ export function serveTransfer(o: TransferOptions): {
   const receiveHere = async (p: ReceiveParams, as: Caller, here?: HereJudge): Promise<TransferResult> => {
     const src = o.deviceFor(p.from);
     if (src.device === null) return localTransfer(o.holder, o.holder, p, as, here);
-    const call: HolderCall = { as, level: p.level, ...(p.answer ? { answer: p.answer } : {}), ...(here === undefined ? {} : { here }) };
+    const call: HolderCall = { as, actor: p.actor, level: p.level, ...(p.answer ? { answer: p.answer } : {}), ...(here === undefined ? {} : { here }) };
     const dst = await o.holder.realEntry(p.to, call, "write");
     if (dst.exists) throw new ContractError("conflict", `${p.to} already exists`);
     await judgeEnd(o.holder, call, "destination", p.move, p.from, p.to, src.computer, o.holder.name, ends);
@@ -647,7 +648,7 @@ export function serveTransfer(o: TransferOptions): {
       throw offlineAs(src.computer, e);
     }
     const stream = link.openStream("tree.send", "files", {
-      from: p.from, to: p.to, move: p.move, level: p.level,
+      from: p.from, to: p.to, move: p.move, actor: p.actor, level: p.level,
       ...(p.session ? { session: p.session } : {}), ...(p.answer ? { answer: p.answer } : {}), ...fenceParam(o.fence),
     } satisfies z.infer<typeof SendMeta>);
     let got: { sendId: string; files: number; bytes: number };
@@ -708,7 +709,7 @@ export function serveTransfer(o: TransferOptions): {
         checkActFence(o.fence, m.fence, "tree.send", from, m.session !== undefined && sources.has(sourceKey(m.session, m.from)));
         if (o.deviceFor(m.from).device !== null) throw new ContractError("invalid", `${m.from} isn't on this environment`);
         const as: Caller = { kind: "peer", device: from, ...(m.session ? { sessionId: m.session } : {}) };
-        const call: HolderCall = { as, level: m.level, ...(m.answer ? { answer: m.answer } : {}) };
+        const call: HolderCall = { as, actor: m.actor, level: m.level, ...(m.answer ? { answer: m.answer } : {}) };
         const src = await o.holder.realEntry(m.from, call, m.move ? "delete" : "read");
         if (!src.exists) throw new ContractError("not_found", `${m.from} doesn't exist`);
         await judgeEnd(o.holder, call, "source", m.move, m.from, m.to, o.holder.name, o.deviceFor(m.to).computer, ends);
@@ -737,7 +738,7 @@ export function serveTransfer(o: TransferOptions): {
     const as: Caller = { kind: "peer", device: from, ...(p.data.session ? { sessionId: p.data.session } : {}) };
     // No answer goes with it, so none is spent: allowed, refused, or a refusal that names this computer's card.
     const d = p.data;
-    await judgeEnd(o.holder, { as, level: d.level, ahead: true, ...(d.asked === undefined ? {} : { asked: d.asked }) }, d.role, d.move, d.from, d.to, o.deviceFor(d.from).computer, o.deviceFor(d.to).computer, ends);
+    await judgeEnd(o.holder, { as, actor: d.actor, level: d.level, ahead: true, ...(d.asked === undefined ? {} : { asked: d.asked }) }, d.role, d.move, d.from, d.to, o.deviceFor(d.from).computer, o.deviceFor(d.to).computer, ends);
     return { ok: true };
   }));
 
@@ -886,7 +887,7 @@ async function judgeAt(o: { transport: LinkTransport; holder: LocalHolder; sourc
   if (end.device === null) {
     // This computer as the source: it will judge the destination's stream as that computer's peer call.
     const as: Caller = { kind: "peer", device: o.destination.device ?? "", ...(p.session ? { sessionId: p.session } : {}) };
-    await judgeEnd(o.holder, { as, level: p.level, ahead: true, ...askedParam(o.asked, o.as) }, role, p.move, p.from, p.to, o.source.computer, o.destination.computer, heldBy([o.holder], o.destination.computer));
+    await judgeEnd(o.holder, { as, actor: p.actor, level: p.level, ahead: true, ...askedParam(o.asked, o.as) }, role, p.move, p.from, p.to, o.source.computer, o.destination.computer, heldBy([o.holder], o.destination.computer));
     return;
   }
   let link: Link;
@@ -896,7 +897,7 @@ async function judgeAt(o: { transport: LinkTransport; holder: LocalHolder; sourc
     throw offlineAs(end.computer, e);
   }
   try {
-    await link.request("tree.judge", { from: p.from, to: p.to, move: p.move, role, level: p.level, ...(p.session ? { session: p.session } : {}), ...(p.fence ? { fence: p.fence } : {}), ...askedParam(o.asked, o.as) });
+    await link.request("tree.judge", { from: p.from, to: p.to, move: p.move, role, actor: p.actor, level: p.level, ...(p.session ? { session: p.session } : {}), ...(p.fence ? { fence: p.fence } : {}), ...askedParam(o.asked, o.as) });
   } catch (e) {
     throw offlineAs(end.computer, e);
   }

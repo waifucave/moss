@@ -21,9 +21,11 @@ Everything that needs the person's yes goes through one place, the approval brok
 
 Paths without a folder are under `packages/core/src`.
 
-## The five levels
+## Approval levels
 
-Each environment has a level, and a coding session can have its own. From strictest to widest (`LEVELS`, `packages/protocol/src/common.ts`):
+Bots use Ask if risky or Fully automatic. The bot service reads older values as Ask if risky without changing the environment record. Neither bot level uses a command sandbox. Only the person can approve a raise.
+
+Coding sessions keep all five levels. From strictest to widest (`LEVELS`, `packages/protocol/src/common.ts`):
 
 | Level | What runs without a card |
 |---|---|

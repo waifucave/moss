@@ -281,7 +281,11 @@ public final class SettingsModel {
             let list = try await client.settingsList(computer: nil)
             olderMoss = false
             listFailed = false
-            environments = list
+            environments = list.map { environment in
+                var shown = environment
+                shown.entries = environment.entries.map(\.forBotSettings)
+                return shown
+            }
             if selectedEnvironment.isEmpty || !list.contains(where: { $0.computer == selectedEnvironment }) {
                 selectedEnvironment = list.first(where: \.isSelf)?.computer ?? list.first?.computer ?? ""
             }
@@ -554,7 +558,7 @@ public final class SettingsModel {
     private func replace(_ entry: SettingsEntry, in computer: String) {
         guard let ci = environments.firstIndex(where: { $0.computer == computer }),
               let ei = environments[ci].entries.firstIndex(where: { $0.id == entry.id }) else { return }
-        environments[ci].entries[ei] = entry
+        environments[ci].entries[ei] = entry.forBotSettings
         environments[ci].asOf = max(environments[ci].asOf ?? 0, entry.asOf)
     }
 

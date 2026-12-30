@@ -5,8 +5,6 @@
 export interface Said { name: string; about: string }
 
 const WHOLE = 100, BEGINS = 40, ABOUT_WHOLE = 10, ABOUT_BEGINS = 4, NAME_INSIDE = 2, ABOUT_INSIDE = 1;
-/** The fit of one word that is somebody's name, for what is found by its name alone. */
-export const NAMED = WHOLE;
 /** A beginning says something from three letters on ("ai" is no Airtable), a piece inside a word from four. */
 const BEGINS_FROM = 3, INSIDE_FROM = 4;
 

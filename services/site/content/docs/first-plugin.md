@@ -113,7 +113,7 @@ MOSS runs the code in its plugin host, each plugin in a worker of its own, apart
 
 ## Tool text for each approval level
 
-A bot runs at one of five approval levels: `read-only`, `ask`, `ask-risky`, `accept-edits` and `automatic`. A tool can say different things at different levels, for example a shorter list of what to ask the person about when nothing is asked for them. In the tool's entry in `tools/list`, add `_meta` with `moss/descriptionByLevel`:
+Bots use `ask-risky` or `automatic`. Coding sessions also support `read-only`, `ask` and `accept-edits`. A tool can say different things at different levels, for example a shorter list of what to ask the person about when nothing is asked for them. In the tool's entry in `tools/list`, add `_meta` with `moss/descriptionByLevel`:
 
 ```json
 {

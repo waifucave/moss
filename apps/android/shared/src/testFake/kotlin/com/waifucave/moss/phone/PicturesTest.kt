@@ -443,6 +443,10 @@ val PICTURES = listOf(
     moss("43-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Notifications"),
     moss("notifications", FakeLaunch.of(Screen.notices), waitFor = "Notifications"),
     moss("notifications-largest", FakeLaunch.of(Screen.notices), fontScale = 2f, waitFor = "Notifications"),
+    host("coding-levels", "tab-levels", code = true),
+    host("coding-levels-largest", "tab-levels", code = true).copy(fontScale = 2f),
+    host("bot-levels", "tab-levels"),
+    host("bot-levels-largest", "tab-levels").copy(fontScale = 2f),
     moss("settings-largest", FakeLaunch.of(Screen.settings), fontScale = 2f),
     code("settings-largest", FakeLaunch.of(Screen.settings), fontScale = 2f),
     code("notices-largest", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), fontScale = 2f, waitFor = "Dismiss all"),
@@ -1036,10 +1040,25 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
                 // (What isn't in anything that scrolls is where it is.)
                 if (picture.press != "tab-More") compose.onNodeWithTag(tag).performScrollTo()
+                // The last row can be behind the floating search field at either text size.
+                if (tag == "settings-tab-levels") {
+                    compose.onRoot().performTouchInput { swipeUp(startY = bottom * 0.75f, endY = bottom * 0.35f) }
+                    compose.waitForIdle()
+                }
                 if (making) compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
                 else if (!picture.show || tag != picture.path.last()) compose.onNodeWithTag(tag).performClick()
             }
             compose.waitForIdle()
+        }
+        if (picture.name.startsWith("code-host-coding-levels")) {
+            compose.onNodeWithText("New coding sessions start at").assertIsDisplayed()
+        }
+        if (picture.name.startsWith("moss-host-bot-levels")) {
+            compose.onNodeWithContentDescription("Approval level: Fully automatic").assertIsDisplayed().performClick()
+            compose.waitForIdle()
+            for (choice in listOf("Ask if risky", "Fully automatic")) {
+                compose.onNode(hasText(choice) and hasAnyAncestor(isPopup())).assertIsDisplayed()
+            }
         }
         if (picture.name.startsWith("moss-65-routine-trigger")) {
             val typed = when { "-asks" in picture.name -> "words" to "parcel"; "-refused" in picture.name -> "in" to "Anna"; else -> null }
