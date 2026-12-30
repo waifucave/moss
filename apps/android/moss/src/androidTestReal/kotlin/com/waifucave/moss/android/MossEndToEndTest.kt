@@ -2,7 +2,7 @@ package com.waifucave.moss.android
 
 import android.provider.DocumentsContract
 import android.util.Log
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -84,6 +84,8 @@ suspend fun eventually(what: String, ms: Long = 60_000, cond: suspend () -> Bool
  */
 @RunWith(AndroidJUnit4::class)
 class MossEndToEndTest {
+    // (The v2 rule: what a background task ends waits for the test's clock, which runs on the main thread. The older rule went on
+    //  at once on that task's own thread, and now and then a frame was applied there: "addObserver must be called on the main thread".)
     @get:Rule val compose = createEmptyComposeRule()
     private val TAG = "MossE2E"
 
