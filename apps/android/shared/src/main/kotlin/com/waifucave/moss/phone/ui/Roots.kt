@@ -977,7 +977,7 @@ fun MossCodeApp(
                 val design = remember(shardText) { readShard(shardText) }
                 val codeLook = remember(settings.environments) { codeAppearance(settings.environments.firstOrNull { it.isSelf }) }
                 CompositionLocalProvider(LocalCodeAppearance provides codeLook, LocalLanding provides landing, LocalShard provides design, LocalLinkedEnvironment provides activeHost?.name.orEmpty().ifEmpty { computerName }.ifEmpty { null }, LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
-                    PhoneTabs(codeTabs, page, ::changeTab, enabled = top == CodeDest.Home || top is CodeDest.Session) {
+                    WithPanelColumn { PhoneTabs(codeTabs, page, ::changeTab, enabled = top == CodeDest.Home || top is CodeDest.Session) {
                             BackStack(stack) { dest ->
                                 when (dest) {
                                     CodeDest.Home, is CodeDest.Session -> {
@@ -1053,7 +1053,7 @@ fun MossCodeApp(
                                     }
                                 }
                             }
-                    }
+                    } }
                     LaunchedEffect(cards.setUpWanted) { cards.setUpPage()?.let { stack.add(CodeDest.SetUp(it)) } }
                     if (landing.choosing) PlaceSheet(phoneText("Share with"), listed.take(40).map { DoorPlace(it.id, it.title ?: phoneText(it.untitled), "${it.place} · ${it.computer}") },
                         none = phoneText("No sessions yet. Start one, then share again."), here = landing.aim, close = landing::closeChoice) { id ->
