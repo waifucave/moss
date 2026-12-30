@@ -44,6 +44,12 @@ test("Windows: a command line that names the folder as it was opened (a short na
   expect(found.map((x) => x.port)).toEqual([5173]);
 });
 
+test("Windows: the question of which programs these are is given half a minute, every other the usual limit", async () => {
+  const limits: Record<string, number | undefined> = {};
+  await serversIn("C:\\code\\app", { platform: "win32", run: async (cmd, _args, limitMs) => { limits[cmd] = limitMs; return cmd === "netstat" ? "  TCP    0.0.0.0:5173    0.0.0.0:0    LISTENING    71\r\n" : "[]"; }, speaks: async () => "http" });
+  expect(limits).toEqual({ netstat: undefined, "powershell.exe": 30_000 });
+});
+
 test("nothing that can be asked: no servers, and no error", async () => {
   expect(await serversIn(root, { platform: "darwin", run: async () => { throw new Error("no lsof"); } })).toEqual([]);
 });

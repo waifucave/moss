@@ -18,7 +18,7 @@ export interface FolderServer extends Listening {
   scheme: "http" | "https";
 }
 
-type Run = (cmd: string, args: readonly string[]) => Promise<string>;
+type Run = (cmd: string, args: readonly string[], limitMs?: number) => Promise<string>;
 export interface ListeningDeps {
   platform?: NodeJS.Platform;
   run?: Run;
@@ -29,16 +29,19 @@ export interface ListeningDeps {
 }
 
 const LOOK_MS = 10_000;
+/** Windows is asked which programs these are through PowerShell, whose first start takes 4 to 5 s on an idle machine and over `LOOK_MS` on a busy one: the
+ *  folder's server then showed as none. */
+const WINDOWS_PROGRAMS_MS = 30_000;
 /** A server answers its first bytes within this; one still building its page does too (the answer's head comes with the page, so it is asked for the head alone). */
 const ANSWER_MS = 1_500;
 /** Ports asked at a time, and at most: a folder has a handful. */
 const ASKED_MAX = 40;
 
 /** What a command printed, also when it ended with an error (lsof does when one of the programs asked for is gone). */
-const run: Run = async (cmd, args) => {
+const run: Run = async (cmd, args, limitMs = LOOK_MS) => {
   // lsof writes a letter outside ASCII as "\xd1\x8f" unless its locale is UTF-8 (an engine started at login has none): a folder so named matched nothing.
   const env = cmd.endsWith("lsof") ? { ...process.env, LC_ALL: "en_US.UTF-8" } : undefined;
-  const { code, stdout } = await programAnswerLater(cmd, args, { limitMs: LOOK_MS, ...(env === undefined ? {} : { env }) });
+  const { code, stdout } = await programAnswerLater(cmd, args, { limitMs, ...(env === undefined ? {} : { env }) });
   if (code !== 0 && stdout === "") throw new Error(`${cmd} gave no answer`);
   return stdout;
 };
@@ -116,7 +119,7 @@ async function onWindows(folders: readonly string[], ask: Run): Promise<Listenin
   if (all.length === 0) return [];
   const pids = [...new Set(all.map((l) => l.pid))].filter((p) => Number.isInteger(p) && p > 4);
   const said = await ask("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-    `[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-CimInstance Win32_Process -Filter "${pids.map((p) => `ProcessId=${p}`).join(" OR ")}" | Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress`]).catch(() => "");
+    `[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-CimInstance Win32_Process -Filter "${pids.map((p) => `ProcessId=${p}`).join(" OR ")}" | Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress`], WINDOWS_PROGRAMS_MS).catch(() => "");
   let rows: { ProcessId?: number; Name?: string; CommandLine?: string | null }[] = [];
   try { rows = [JSON.parse(said)].flat() as typeof rows; } catch { /* nothing to go by */ }
   const plain = (s: string) => s.replace(/\//g, "\\").toLowerCase();
