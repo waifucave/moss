@@ -465,22 +465,42 @@ export function Composer(props: ComposerProps) {
 
   // Mid-turn with nothing typed, Stop takes Send's place; with a draft, Send takes Stop's in a coding session (Esc still stops), and beside a
   // bot, where a message interrupts, both stand. Stop is a square, Send an arrow on the accent: never alike.
-  const stopButton =
-    running && onStop && task !== true && (empty || whileRunning === "interrupts")
-      ? action(
-          "stop",
-          <button key="stop" type="button" className="cl-composer__stop" aria-label={S.stop} title={S.stop} onClick={onStop}>
-            <IconStop />
-          </button>,
-        )
-      : null;
-  // The microphone stands beside them, whatever is in the box, after Stop: an answer's end takes Stop away and leaves the microphone where it was.
-  // Send comes with the first word or picture: at rest there is nothing to send
+  const stopShows = running && onStop !== undefined && task !== true && (empty || whileRunning === "interrupts");
+  // The microphone stands beside them, whatever is in the box. Send comes with the first word or picture: at rest there is nothing to send
   // and no button for it (a plugin's own in its place says itself when it shows).
   // While a talk is open its line has the microphone, and the box's own gives way.
   const talks = talk !== undefined && talk.phase !== "over";
-  const micPlace = wave === undefined && (mic === undefined || talks) ? null
-    : <span key="mic" className="cl-composer__mic">{wave !== undefined && <span className="cl-composer__wave" data-alone={talks || mic === undefined || undefined}>{wave}</span>}{!talks && mic}</span>;
+  const micShown = !(wave === undefined && (mic === undefined || talks));
+  // Stop stands after the microphone, so an answer's end would move the microphone from under the pointer, and a press on its way would miss it: while the
+  // pointer is over it, or it is pressed (a key or a finger too), Stop's room stays, empty, until it is left.
+  const [micOver, setMicOver] = useState(false);
+  const [micPressed, setMicPressed] = useState(false);
+  const micTouched = micShown && (micOver || micPressed);
+  const stopStood = useRef(false);
+  if (!micTouched) stopStood.current = false;
+  else if (running) stopStood.current = stopShows;
+  const stopRoom = !running && micTouched && stopStood.current;
+  useEffect(() => { if (!micShown) { setMicOver(false); setMicPressed(false); } }, [micShown]);
+  // The release is heard on the window: a press dragged away from the button ends there.
+  useEffect(() => {
+    if (!micPressed) return;
+    const end = (): void => setMicPressed(false);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    return () => { window.removeEventListener("pointerup", end); window.removeEventListener("pointercancel", end); };
+  }, [micPressed]);
+  const stopButton = stopShows || stopRoom
+    ? action(
+        "stop",
+        <button key="stop" type="button" className="cl-composer__stop" data-stop-room={stopRoom || undefined} style={stopRoom ? { visibility: "hidden" } : undefined} aria-label={S.stop} title={S.stop} onClick={onStop}>
+          <IconStop />
+        </button>,
+      )
+    : null;
+  const micPlace = !micShown ? null
+    : <span key="mic" className="cl-composer__mic" onPointerEnter={() => setMicOver(true)} onPointerLeave={() => setMicOver(false)} onPointerDown={() => setMicPressed(true)}
+        onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") setMicPressed(true); }} onKeyUp={() => setMicPressed(false)} onBlur={() => setMicPressed(false)}>
+        {wave !== undefined && <span className="cl-composer__wave" data-alone={talks || mic === undefined || undefined}>{wave}</span>}{!talks && mic}</span>;
   const sendButton = action(
     "send",
     empty && task !== true ? null : (
@@ -790,8 +810,8 @@ export function Composer(props: ComposerProps) {
           {slashOpen && value === "/" && <span className="cl-composer__filter" data-tall={tall || undefined} aria-hidden="true">{S.slashFilter}</span>}
           <span className="cl-composer__push" />
           {added}
-          {!controlsInside && stopButton}
           {!controlsInside && micPlace}
+          {!controlsInside && stopButton}
           {!controlsInside && sendButton}
         </div>
         {controlsInside && (
@@ -803,8 +823,8 @@ export function Composer(props: ComposerProps) {
             {modelButton}
             {optionButtons}
             <span className="cl-composer__spacer" />
-            {stopButton}
             {micPlace}
+            {stopButton}
             {sendButton}
           </div>
         )}

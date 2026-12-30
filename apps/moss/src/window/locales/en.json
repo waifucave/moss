@@ -801,6 +801,8 @@
     "moss.bots.engine.noDefault": "Picking a default model isn't served by this engine yet.",
     "moss.bots.engine.modelFailed": "The engine didn't take the model.",
     "moss.bots.engine.listening": "Writing it down…",
+    "moss.bots.engine.listeningHold": "Still writing down your last words. Keep holding: it listens next.",
+    "moss.bots.engine.listeningAgain": "Still writing down your last words. Hold again when they are in.",
     "moss.bots.engine.again": "That didn't work. Hold to talk again.",
     "moss.bots.engine.noAttachment": "An attachment is no longer available. Remove it and attach it again.",
     "moss.bots.engine.nothingSend": "Nothing to send.",

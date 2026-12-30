@@ -8,7 +8,7 @@ import type { Cdp } from "./cdp";
 import type { MossClient } from "./client";
 import { Doc, type SetupUnitCtx } from "./setup-step";
 
-export const BOT_HOLD_STEP = "talking to a bot in MOSS: its microphone, held with a coding session in front in MOSS Code and again with MOSS Code closed, is recorded by the background host (a generated clip, never the microphone) and the words are the person's message to that bot; the microphone stands where it stood when the bot's answer ends, and a hold outlives the button moving from under the pointer; the coding session gets nothing";
+export const BOT_HOLD_STEP = "talking to a bot in MOSS: its microphone, held with a coding session in front in MOSS Code and again with MOSS Code closed, is recorded by the background host (a generated clip, never the microphone) and the words are the person's message to that bot; with the pointer on the microphone it stays where it is when the bot's answer ends (Stop's room stays empty until the pointer has left), and a hold outlives the button moving from under the pointer; the coding session gets nothing";
 
 const VOICE = "acceptance-voice";
 /** What the fixture writes down for the whole clip: 1.2 s of 16 kHz 16-bit PCM. */
@@ -103,14 +103,21 @@ export async function botHoldStep(x: BotHoldCtx): Promise<string> {
       } catch (err) {
         x.fail(`${err instanceof Error ? err.message : String(err)}; MOSS says "${await line()}"`);
       }
-      // The first answer takes a second and more (its session starts): the microphone is read while Stop shows, and again once it is over.
+      // The first answer takes a second and more (its session starts): the pointer is put on the microphone while Stop shows, and it must still be under
+      // it when the answer is over, Stop's room empty behind it; once the pointer leaves, the room is given up.
       if (times === 1) {
-        const mic = () => moss.eval<number>(`Math.round(document.querySelector('${MIC}').getBoundingClientRect().x)`);
+        const s = await moss.session();
+        const mic = async () => await moss.cdp.centerOf(s, MIC) ?? x.fail("MOSS shows no microphone");
+        const move = (p: { x: number; y: number }) => moss.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x, y: p.y }, s);
         await moss.waitFor("Stop, while the bot answers", "document.querySelector('[data-stop]') !== null", 20_000);
         const during = await mic();
+        await move(during);
         await moss.waitFor("the answer over", "document.querySelector('[data-stop]') === null", 40_000);
         const after = await mic();
-        if (after !== during) x.fail(`the microphone moved when the answer ended: from ${during} to ${after}`);
+        if (Math.round(after.x) !== Math.round(during.x)) x.fail(`the microphone moved from under the pointer when the answer ended: from ${Math.round(during.x)} to ${Math.round(after.x)}`);
+        if ((await moss.eval<boolean>("document.querySelector('[data-stop-room]') !== null")) !== true) x.fail("Stop's room is not kept under the pointer (or the answer was over before the pointer got there)");
+        await move({ x: during.x, y: during.y - 200 });
+        await moss.waitFor("Stop's room given up once the pointer has left", "document.querySelector('[data-stop-room]') === null", 5_000);
       }
       await moss.waitFor("nothing left to say by the box", "document.querySelector('.composer__why') === null", 20_000);
       if ((await said(x.session)) !== 0) x.fail(`the coding session got what he said to ${bot.id}, ${how}`);
