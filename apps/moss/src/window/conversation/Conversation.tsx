@@ -1292,11 +1292,24 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
       void send();
     }
   };
+  const held = useRef(false);
   const release = (): void => {
-    if (!holding) return;
+    if (!held.current) return;
+    held.current = false;
     setHolding(false);
     bridge().talk("up", props.bot.id);
   };
+  // A hold ends when the person lets go, or the system takes the pointer away for good: heard on the window, so wherever the button and its
+  // neighbours are by then (a card may have taken the box's place). The pointer leaving the button lets nothing go.
+  const letGo = useRef(release);
+  letGo.current = release;
+  useEffect(() => {
+    if (!holding) return;
+    const end = (): void => letGo.current();
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    return () => { window.removeEventListener("pointerup", end); window.removeEventListener("pointercancel", end); };
+  }, [holding]);
   // Something dropped on the composer: the preload reads each file's path, main keeps it (the window holds names only), and the
   // engine carries the file to the bot (a picture goes as a picture). A refusal is the engine's own sentence, shown as it is.
   const onDrop = (e: DragEvent<HTMLDivElement>): void => {
@@ -1373,10 +1386,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
           // Without a voice plugin's talk command the button stays, dimmed, and a press says why (voice.ts talkCommandOf).
           title={props.talk?.ready === false ? props.talk.why : windowText("moss.bots.holdToTalkCtrlShiftSpace")} data-talk={props.talk?.ready === false ? "none" : "ready"}
           onClick={() => { if (props.talk?.ready === false) setDimmed((d) => !d); }}
-          // Held until it is let go, wherever the pointer is by then: the button moves while a reply ends (Stop stands to its right until then), and the
-          // pointer is no longer over it. The pointer is captured, so the release comes here all the same.
-          onPointerDown={(e) => { if (props.talk?.ready === false) return; e.currentTarget.setPointerCapture?.(e.pointerId); setHolding(true); bridge().talk("down", props.bot.id); }}
-          onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
+          onPointerDown={(e) => { if (props.talk?.ready === false) return; e.currentTarget.setPointerCapture?.(e.pointerId); held.current = true; setHolding(true); bridge().talk("down", props.bot.id); }}
         >
           <MossIcon name="microphone" size={props.compact ? 17 : 24} />
         </button>

@@ -120,6 +120,10 @@
   margin-left: 4px;
 }
 
+.cl-composer__stop:has(+ .cl-composer__mic) {
+  margin-right: 4px;
+}
+
 /* Between + and the buttons at the end. */
 .cl-composer__push {
   display: none;

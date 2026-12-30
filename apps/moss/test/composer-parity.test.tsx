@@ -150,10 +150,14 @@ describe("the MOSS composer", () => {
     expect(fake.talked).toEqual(["down kite"]);
     fireEvent.pointerUp(mic, { pointerId: 1 });
     expect(fake.talked).toEqual(["down kite", "up kite"]);
-    // The system taking the pointer away ends it too.
+    // The system taking the pointer away ends it too, and so does a release that lands somewhere else (the button gone from under it).
     fireEvent.pointerDown(mic, { pointerId: 2 });
     fireEvent.pointerCancel(mic, { pointerId: 2 });
     expect(fake.talked.slice(2)).toEqual(["down kite", "up kite"]);
+    fireEvent.pointerDown(mic, { pointerId: 3 });
+    fireEvent.pointerUp(document.body, { pointerId: 3 });
+    fireEvent.pointerUp(document.body, { pointerId: 3 });
+    expect(fake.talked.slice(4)).toEqual(["down kite", "up kite"]);
   });
 
   test("unsent speech waits for its own bot's draft when switching conversations", async () => {
