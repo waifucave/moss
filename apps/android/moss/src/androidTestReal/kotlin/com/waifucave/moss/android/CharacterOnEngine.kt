@@ -24,7 +24,7 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
     private val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
     private fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command)).use { it.readBytes() }
 
-    /** How many clearly different colours stand in the middle of `circle`, each in more than a few pixels. */
+    /** How many clearly different colours stand in the middle of `circle`, each in more than a few of its pixels. */
     private fun colours(screen: Bitmap, circle: Rect): Int {
         val seen = HashMap<Int, Int>(); val inset = circle.width / 5
         val soft = screen.copy(Bitmap.Config.ARGB_8888, false)
@@ -32,8 +32,10 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
             val p = soft.getPixel(x, y)
             seen.merge((Color.red(p) shr 5 shl 6) or (Color.green(p) shr 5 shl 3) or (Color.blue(p) shr 5), 1, Int::plus)
         }
-        Log.i("MossE2E", "${seen.count { it.value > 20 }} colours in the circle")
-        return seen.count { it.value > 20 }
+        // (One pixel in seventy: 20 of the circle at the top on a screen of one pixel to a point, 8 of the one in the panel.)
+        val few = seen.values.sum() / 70; val many = seen.count { it.value > few }
+        Log.i("MossE2E", "$many colours in the circle")
+        return many
     }
 
     private fun node(of: AccessibilityNodeInfo?, fits: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? =
