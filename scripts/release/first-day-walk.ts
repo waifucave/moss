@@ -58,6 +58,8 @@ const cli = (args: string[], input?: string) => {
 let daemon: ReturnType<typeof spawn> | undefined;
 let client: MossClient;
 async function start(): Promise<void> {
+  // An engine left running from before is the one that would be spoken to: said, for a row that then fails.
+  if (/moss-core v\S+.* up /.test(cli(["status"]).out)) console.log("first-day: note: an engine was already running before this stage started its own");
   const log = openSync(join(home, "logs", "first-day-engine.out"), "a");
   daemon = spawn(engine, ["daemon", "run"], { stdio: ["ignore", log, log], windowsHide: true, env: { ...process.env, MOSS_NO_AUTOLAUNCH: "1", ...USAGE_INERT_ENV } });
   let said = "";
@@ -114,6 +116,7 @@ async function call(session: string, tool: string, input: Record<string, unknown
   let lines = "";
   try { lines = readFileSync(join(home, "logs", "daemon.log"), "utf8").split("\n").slice(-40).join("\n"); } catch { /* none */ }
   console.log(`first-day: the engine's last lines when ${tool} did not answer:\n${lines}`);
+  try { console.log(`first-day: what the runtime wrote of ${session}:\n${readFileSync(join(home, "sessions-runtime", `${session}.stderr.log`), "utf8").split("\n").slice(-20).join("\n")}`); } catch { /* it wrote nothing */ }
   return { output: `no result of ${tool} in ${waitMs / 1000} s; the model was asked: ${reached || "not at all"}; events: ${said.join("; ")}`, isError: true };
 }
 
