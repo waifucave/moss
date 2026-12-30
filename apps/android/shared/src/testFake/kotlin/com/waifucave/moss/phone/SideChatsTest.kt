@@ -3,7 +3,6 @@ package com.waifucave.moss.phone
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -126,8 +125,9 @@ class SideChatScreensTest {
         compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { MossCodeApp(client, launch.launch, false) } }
         compose.waitForIdle()
     }
-    /** (A field in a question of its own never comes to rest here: the clock is held while it is open.) */
+    /** (A text field in a dialog never comes to rest in these tests, a bare one neither: the clock is held while the question is open.) */
     private fun named(name: String, ask: () -> Unit) {
+        compose.waitForIdle()
         compose.mainClock.autoAdvance = false
         ask()
         compose.mainClock.advanceTimeBy(1_000)
@@ -137,11 +137,6 @@ class SideChatScreensTest {
         compose.mainClock.advanceTimeBy(1_000)
         compose.mainClock.autoAdvance = true
         shows(hasText(name))
-    }
-    @Test fun aBareFieldInAQuestion() {
-        compose.setContent { androidx.compose.material3.AlertDialog({}, { androidx.compose.material3.Text("OK") }, text = {
-            androidx.compose.material3.OutlinedTextField("a", {}, androidx.compose.ui.Modifier.testTag("bare"), singleLine = true) }) }
-        println("BARE " + runCatching { compose.onNodeWithTag("bare").assertExists(); "rests" }.getOrElse { it.toString().take(120) })
     }
 
     /** A side chat's name can be changed, as at the computer. */
