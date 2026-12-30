@@ -571,6 +571,9 @@ enum AuditRunner {
                             print("IW AUDIT TEXT DETAIL \(issue.detailedDescription)")
                             if let reason = knownTextReason(app: bundleID, screen: name, size: size, check: issue.auditType, element: e) {
                                 print("IW AUDIT TEXT KNOWN \(page) \(kind) \(firstLine(e?.label)): \(reason)")
+                            } else if issue.auditType == .dynamicType, let e, inBar(e) {
+                                // The system's bar holds its buttons to a size of its own, and shows their words large while one is held.
+                                print("IW AUDIT TEXT KNOWN \(page) \(kind) \(firstLine(e.label)): a button of the system's bar")
                             } else {
                                 XCTFail("\(page) \(kind): \(firstLine(e?.label)) \(e?.identifier ?? "") — \(issue.detailedDescription)")
                             }

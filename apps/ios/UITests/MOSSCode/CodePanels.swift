@@ -88,6 +88,7 @@ final class CodePanelsAudits: XCTestCase {
 
     func testDefaultSize_terminal() throws { try terminal("light") }
     func testDark_terminal() throws { try terminal("dark") }
+    func testLargestAccessibilitySize_terminal() throws { try terminal("largest") }
     private func terminal(_ look: String) throws {
         try audit("terminal", CodePanels.session, look) { panels in
             panels.open("Terminal"); panels.newTerminal()
@@ -98,6 +99,7 @@ final class CodePanelsAudits: XCTestCase {
 
     func testDefaultSize_fileEditor() throws { try fileEditor("light") }
     func testDark_fileEditor() throws { try fileEditor("dark") }
+    func testLargestAccessibilitySize_fileEditor() throws { try fileEditor("largest") }
     private func fileEditor(_ look: String) throws {
         try audit("fileEditor", CodePanels.session, look) { panels in
             panels.editFile()
@@ -108,6 +110,7 @@ final class CodePanelsAudits: XCTestCase {
 
     func testDefaultSize_pagePointing() throws { try pagePointing("light") }
     func testDark_pagePointing() throws { try pagePointing("dark") }
+    func testLargestAccessibilitySize_pagePointing() throws { try pagePointing("largest") }
     private func pagePointing(_ look: String) throws {
         try audit("pagePointing", CodePanels.session, look) { panels in
             panels.watchPage()
@@ -149,5 +152,6 @@ final class CodePanelsAudits: XCTestCase {
 
     func testDefaultSize_codeRoutine() throws { try codeRoutine("light") }
     func testDark_codeRoutine() throws { try codeRoutine("dark") }
+    func testLargestAccessibilitySize_codeRoutine() throws { try codeRoutine("largest") }
     private func codeRoutine(_ look: String) throws { try audit("codeRoutine", CodePanels.list, look) { $0.newRoutine() } }
 }
