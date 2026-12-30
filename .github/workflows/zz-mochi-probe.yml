@@ -1,0 +1,37 @@
+name: temporary mochi project row
+
+on:
+  push:
+    branches: ["lane/mochi-save-speed"]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  project:
+    name: mochi project row ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+      - run: bun test ./scripts/acceptance/mochi-project.test.ts
