@@ -415,6 +415,15 @@ for AP in light dark; do
   shoot $AP moss $MOSS chat-files-largest -screen conversation -scenario replyFiles -open alpha -settingsTab files -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS chat-keyboard -screen conversation -scenario quiet -focus
   shoot $AP code $CODE chat-shard -screen settings -settingsTab shard
+  # The Account tab and what else the desktop's Settings has: after only, the pages are new.
+  if [ "$LABEL" = after ]; then
+    for page in "tab account" "setup account|setup" "file account|file" "others coding|others" "plugins plugins" "relay devices"; do
+      set -- $page
+      shoot $AP code $CODE "own-$1" -screen settings -scenario work -settingsTab "$2"
+      shoot $AP code $CODE "own-$1-ja" -screen settings -scenario work -settingsTab "$2" -moss.phone.language ja
+      shoot $AP code $CODE "own-$1-largest" -screen settings -scenario work -settingsTab "$2" -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+    done
+  fi
   shoot $AP code $CODE shard-places -screen settings -settingsTab shard -scrollTo shard-places
   shoot $AP code $CODE layout-rest -screen session -open c1 -scenario codeLayout
   if grep -q 'func testSendMotion(' UITests/MOSSCode/CodeLayoutPictures.swift; then

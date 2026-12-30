@@ -29,6 +29,8 @@ public struct SettingsScreen: View {
     @State private var setAside: String?
     @Environment(\.settingsOpensAt) private var opensAt
     @Environment(\.codeSetting) private var codeSetting
+    @Environment(SessionsListModel.self) private var sessions: SessionsListModel?
+    @Environment(\.startsSession) private var startsSession
 
     public init(
         model: SettingsModel,
@@ -54,6 +56,8 @@ public struct SettingsScreen: View {
         self.onDone = onDone
     }
 
+    /// The guide is through: a new session, where the app starts one.
+    private func onStart() { onDone(); startsSession?() }
     private var nowMs: Int64 { nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000) }
 
     public var body: some View {
@@ -80,6 +84,10 @@ public struct SettingsScreen: View {
                     case .provider(let id?): ProviderKeyPage(model: model, id: id, onSaved: { path.removeLast(min(2, path.count)) })
                     case .secret(let name): SecretPage(model: model, name: name, onDone: { if !path.isEmpty { path.removeLast() } })
                     case .device(let id): DevicePage(model: model, id: id, now: nowMs)
+                    case .setup: SetupPage(model: model) { onStart() }
+                    case .settingsFile: if let list = model.selectedList { SettingsFilePage(client: model.client, environment: list.computer) }
+                    case .usage: if let sessions { UsageList(client: model.client, sessions: sessions).navigationTitle(phoneText("Usage")).navigationBarTitleDisplayMode(.inline) }
+                    case .otherAgents: OtherAgentsPage(model: model)
                     case .choices(let id): if let entry = model.entry(id: id) { SettingsChoicePickerScreen(model: model, entry: entry) }
                     }
                 }
@@ -226,6 +234,8 @@ public struct SettingsScreen: View {
         case "keys" where part[1] == "models": return [first, .choices("model.default")]
         case "keys": return [first] + (part[1] == "provider" ? [.provider(nil)] + part.dropFirst(2).map { .provider($0) } : [.secret(part[1] == "new" ? nil : part[1])])
         case "devices": return [first, .device(part[1])]
+        case "account": return [first] + [["setup": SettingsPage.setup, "file": .settingsFile, "usage": .usage][part[1]]].compactMap { $0 }
+        case "coding" where part[1] == "others": return [first, .otherAgents]
         default: return [first]
         }
     }
@@ -456,7 +466,8 @@ public struct SettingsScreen: View {
         let host = model.hostHere
         return ScrollViewReader { proxy in
             CardList {
-                if host, id == "plugins" { PluginsTab(model: model) }
+                if id == "account", model.offersAccount { AccountTab(model: model) }
+                if host, id == "plugins" { PluginsTab(model: model); OnePicksSection(model: model) }
                 else if host, id == "tools" {
                     ToolsTab(model: model)
                     ForEach((section?.entries ?? []).filter { !$0.id.hasPrefix("tools:") }) { entry in SettingEntryRow(model: model, entry: entry, onHelp: { helpEntry = entry }).id(entry.id) }
@@ -488,6 +499,7 @@ public struct SettingsScreen: View {
                         }
                         }.cardNote()
                     }
+                    if host, id == "coding", model.host.offers("otherAgents") { Section { PageRow(page: .otherAgents, title: phoneText("From other agents"), id: "settings-others") } }
                     if host, id == "keys" { KeysTabMore(model: model) }
                 } else {
                     Text("Nothing to set here.").foregroundStyle(Theme.subtle)

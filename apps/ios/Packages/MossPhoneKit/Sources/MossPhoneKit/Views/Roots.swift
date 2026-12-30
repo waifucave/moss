@@ -1340,6 +1340,7 @@ public struct MossCodeRoot: View {
                         onDone: { showSettings = false }
                     )
                     .environment(\.settingsOpensAt, settingsAt ?? launch.settingsTab)
+                    .environment(\.startsSession, { sidebarOpen = false; path = []; tab = .home })
                     .environment(\.codeSetting, selectedSetting)
                     .environment(\.codePages, pages)
                     .onDisappear { settingsAt = nil; selectedSetting = nil; pages.settings = [] }

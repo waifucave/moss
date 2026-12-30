@@ -81,6 +81,32 @@ struct FakeHostSettings {
     /// An older MOSS that shows them to a phone and keeps changing them to itself.
     var keepsInstructions = false
 
+    /// Who is signed in there, by name.
+    var account: String? = "Sam"
+    var settingsText = """
+    {
+      "schemaVersion": 3,
+      "model": { "default": "fireworks/kimi-k3" },
+      "ui": { "appearance": "system", "language": "en" },
+      "mcpServers": {
+        "notes": {
+          "url": "https://example.com/notes",
+          "headers": { "Authorization": "••••••" }
+        }
+      }
+    }
+    """
+    var settingsAt: Int64 = 1_766_000_000_000
+    var notesApp = "moss/mac-notes"
+    static let others = """
+    {"found":[{"agent":"claude-code","items":[
+      {"id":"o_rules","kind":"instructions","name":"CLAUDE.md","about":"Write short answers. Run the tests before you say it is done."},
+      {"id":"o_notes","kind":"connector","name":"notes","about":"https://example.com/notes","asksForKey":true},
+      {"id":"o_docs","kind":"skill","name":"write-docs","about":"How we write a page of the handbook"},
+      {"id":"o_review","kind":"command","name":"review","here":true}],
+      "not":[{"kind":"deny","what":"Bash(git push:*)","why":"Your approval level decides this here."}],"mode":{"was":"acceptEdits","near":"accept-edits"}}]}
+    """
+
     /// The connectors that aren't connected yet.
     var waiting: [(String, String)] = [("moss/slack", "Slack")]
     /// A connector of 25 tools: what only reads starts at Always allow, the rest at Ask; one of each was changed, one is new, a card kept two.
@@ -183,6 +209,26 @@ struct FakeHostSettings {
         let p = (try? JSONSerialization.jsonObject(with: Data(params.utf8)) as? [String: Any]) ?? [:]
         let id = p["id"] as? String ?? ""
         switch method {
+        case "account.status": return .json(json(account.map { ["signedIn": true, "provider": "discord", "user": ["id": "u_1", "name": $0]] as [String: Any] } ?? ["signedIn": false]))
+        // Its page opens there: the next look says who signed in.
+        case "account.signIn": account = "Sam"; return .json(json(["opened": true]))
+        case "account.signOut": account = nil; return .json(ok)
+        case "settings.file": return .json(json(["text": settingsText, "size": settingsText.utf8.count, "modified": settingsAt, "hidden": 1]))
+        case "settings.saveFile":
+            let text = p["text"] as? String ?? "", was = p["was"] as? [String: Any]
+            if let was, was["modified"] as? Int64 != settingsAt { return .json(json(["saved": false, "why": "changed"])) }
+            guard (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil else { return .json(json(["saved": false, "why": "invalid", "say": "Line 3: a comma is missing."])) }
+            settingsText = text; settingsAt += 1
+            return .json(json(["saved": true, "size": text.utf8.count, "modified": settingsAt]))
+        case "others.look": return .json(Self.others)
+        case "others.take":
+            let ids = p["ids"] as? [String] ?? []
+            return .json(json(["done": ids.map { id -> [String: Any] in id == "o_docs" ? ["id": id, "ok": false, "why": "It changed since you looked. Look again."] : ["id": id, "ok": true] }]))
+        case "point.active.list":
+            let fillers = [("moss/mac-notes", "notes", "Apple Notes"), ("mcp-notes", "notes", "Notes")]
+            return .json(json(["points": [["point": "notes.app", "title": ["en": "Where notes go"], "declaredBy": "core", "active": ["pluginId": notesApp, "entryId": "notes"],
+                                           "fillers": fillers.map { ["pluginId": $0.0, "entryId": $0.1, "name": $0.2] }]]]))
+        case "point.active.set": notesApp = (p["entry"] as? [String: Any])?["pluginId"] as? String ?? notesApp; return .json(ok)
         case "plugin.connector.list":
             return .json(json(["connectors": [["id": "notes", "name": "Notes", "about": "Read notes", "address": "https://example.com/notes", "access": "sign-in"]]]))
         case "plugin.get":

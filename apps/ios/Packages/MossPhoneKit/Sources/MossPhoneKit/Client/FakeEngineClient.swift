@@ -1465,7 +1465,7 @@ public actor FakeEngineClient: EngineClient {
         guard scenario == .work || ProcessInfo.processInfo.arguments.contains("-everyPlace") else { throw SessionPanelUnavailable() }
         // What only some environments have: where every place is asked for.
         let rare = ProcessInfo.processInfo.arguments.contains("-everyPlace") ? ["simulator", "talk"] : []
-        return PhoneControls(features: rare + ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession", "saveFile", "browserPoint", "browserDevice", "pluginLog"], privateChats: privateChats)
+        return PhoneControls(features: rare + ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession", "saveFile", "browserPoint", "browserDevice", "pluginLog", "settingsFile", "account", "otherAgents", "onePicks", "pluginPanels"], privateChats: privateChats)
     }
     private var terminals: [String: FakeTerminal] = [:]
     /// What reached a terminal, a piece for each call.
@@ -2779,8 +2779,8 @@ public actor FakeEngineClient: EngineClient {
             return try request.answer(String(decoding: JSONSerialization.data(withJSONObject: reply), as: UTF8.self), visible: { $0 })
         }
         if ["routine.edit", "routine.create"].contains(request.method), request.params.contains(#""trigger""#) { while checksHeld { try await Task.sleep(for: .milliseconds(20)) } }
-        // Three calls may name another environment, which answers them itself.
-        let named = ["plugin.list", "plugin.setEnabled", "plugin.auth.list"].contains(request.method)
+        // These calls may name another environment, which answers them itself.
+        let named = ["plugin.list", "plugin.setEnabled", "plugin.auth.list", "account.status", "account.signIn", "account.signOut", "settings.file", "settings.saveFile"].contains(request.method)
             ? ((try? JSONSerialization.jsonObject(with: Data(request.params.utf8))) as? [String: Any])?["computer"] as? String : nil
         let there = knowsOthers && named != paired?.name ? named : nil
         if let there, settingsEnvironments.first(where: { $0.computer == there })?.online != true { throw SettingsRefused(words: "\(there) can't be reached now. Try again when it is back.") }

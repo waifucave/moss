@@ -35,7 +35,7 @@ private struct HelpHeader: View {
 }
 
 /// A row that opens a page: its name, one quiet line and the value at its end.
-private struct PageRow: View {
+struct PageRow: View {
     let page: SettingsPage
     let title: String
     var line = ""
@@ -69,7 +69,7 @@ private struct PageRow: View {
 }
 
 /// A plain press on a row of its own.
-private struct PressRow: View {
+struct PressRow: View {
     let title: String
     var destructive = false
     var disabled = false
@@ -88,7 +88,7 @@ private struct PressRow: View {
     }
 }
 
-private struct PageList<Content: View>: View {
+struct PageList<Content: View>: View {
     let title: String
     @ViewBuilder let content: () -> Content
     var body: some View {
@@ -116,6 +116,7 @@ struct PluginsTab: View {
             let many = plugins.filter(\.provider)
             if !many.isEmpty { PageRow(page: .modelPlugins, title: phoneText("Model providers"), value: "\(many.count)", id: "settings-model-plugins") }
         } header: { HelpHeader(title: phoneText("Installed plugins"), help: phoneText("Each runs with only the OKs you gave it. Turn one off to stop everything it adds.")) }
+        .background { if model.host.offers("onePicks") { Color.clear.task { await model.host.loadOnePicks() } } }
         .task {
             if model.app == .code, model.there == nil {
                 catalogue = (try? await model.client.phoneControls())?.features.contains("plugins") == true

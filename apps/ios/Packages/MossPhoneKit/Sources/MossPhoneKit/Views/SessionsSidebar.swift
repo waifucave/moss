@@ -379,6 +379,9 @@ struct SessionsSidebar: View {
                             MossGlyph(.terminal, size: 48).accessibilityHidden(true)
                             Text("No sessions").font(.title2.bold()).foregroundStyle(Color.primary)
                                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                            if available.contains("account"), !archived {
+                                Button("Setup guide") { onSettings(.setup) }.buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).accessibilityIdentifier("sessions-setup")
+                            }
                         }
                         .frame(maxWidth: .infinity).padding(24)
                     }
