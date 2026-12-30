@@ -109,10 +109,8 @@ for (const [provider, model] of [["openai", "gpt-5.6-sol"], ["xai", "grok-4.5"]]
     expect(at.open).toBe(0);
   }, 60_000);
 
-  // The runtime's own fault, since 0.0.165: its stream reader leaves at the answer's `done` (`stream-assembler.ts`, `break consume`), and the
-  // adapter takes a turn left there for a stopped one and closes the connection, so each step opens another and sends the whole conversation.
-  // A plugin's turns are read to their end, so Codex and Azure aren't touched. This row turns red once a runtime mends it: make it a plain `test` then.
-  test.failing(`${provider}: the steps of a turn share one connection, and the second sends only what is new`, async () => {
+  // The runtimes 0.0.165 to 0.0.167 closed the connection after every answer.
+  test(`${provider}: the steps of a turn share one connection, and the second sends only what is new`, async () => {
     await session(provider, model, catalogOf(provider));
     expect(at.conns).toBe(1);
     expect(at.asked[1]!.body.previous_response_id).toBe("resp_1");

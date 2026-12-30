@@ -108,6 +108,7 @@ import { copyEditLines, EDIT_LINES_EVENT, keepEditLines } from "../diffs/edit-li
 import { fileNameOf, pictureReadBy, shownSize, smallPreview } from "./picture-previews";
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
 import { thereIn } from "../agents/transcript";
+import { RuntimeWarnings } from "../agents/runtime-warnings";
 import { deletedUnread, type DeletedUnread } from "../deletion/journal";
 import { wasDeleted } from "../deletion/tombstones";
 import { missing } from "./missing";
@@ -622,6 +623,7 @@ interface Hosted {
   projectReports?: Map<string, { reason: string; text: string }>;
   /** A copy's task (`isForkedTask`): its end is owed to its conversation. */
   forkTold?: true;
+  warnings?: RuntimeWarnings;
   meta: SessionMeta;
   view: SessionView;
   /** Undefined for an ended session restored without reading its log: `#logOf` reads it when asked. */
@@ -2062,6 +2064,13 @@ export class DurableSessionHost implements SessionHost {
     this.#emitLive(s, { type: "provider_retry", threadId: "main", ...retry });
   }
 
+  /** The runtime's own warning, in a coding session's conversation. Unlike the engine's words on a failed turn (`notice`) it is a line of its own. */
+  warned(id: string, text: string): void {
+    const s = this.#sessions.get(id);
+    if (s?.meta.kind !== "coding" || !(s.warnings ??= new RuntimeWarnings()).says(text)) return;
+    this.#tryRecord(s, { type: "driver", event: { type: "hook_notice", text, level: "warning" } }, true);
+  }
+
   taskEnded(id: string, task: string, failed = false, killed = false): void {
     // Both a final update and a notification can arrive. Only a task that was running in the background gets a line.
     const s = this.#sessions.get(id);
@@ -2108,6 +2117,7 @@ export class DurableSessionHost implements SessionHost {
   /** The session's agent went away with its tasks (its process ended): none of them will wake it. */
   tasksGone(id: string): void {
     const s = this.#sessions.get(id);
+    s?.warnings?.over();
     // (An ordinary engine stop closes the agents before the host, so theirs are said right then; what only the host's own closing lets go
     // is left to the next start, which says it.)
     if (s !== undefined && !this.#closed) this.#cutCommands(s, false);

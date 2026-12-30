@@ -59,6 +59,7 @@ export function tellTurnWays(tell: (m: TurnWayMessage) => void, scope: { WebSock
     #opened = false;
     #asked = false;
     #oldKey = false;
+    #over = false;
 
     constructor(url: string | URL, init?: never) {
       super(url, init);
@@ -74,14 +75,23 @@ export function tellTurnWays(tell: (m: TurnWayMessage) => void, scope: { WebSock
         if (!this.#asked || !endsAnswer(e.data)) return;
         this.#asked = false;
         // Behind the adapter's own listener, which takes this message first.
-        if (this.#oldKey) setTimeout(() => super.close(), 0);
+        if (this.#oldKey) setTimeout(() => this.#end(), 0);
       });
       this.addEventListener("close", () => { open.delete(this); trace.closed(); });
       open.set(this, { at: bare(at), oldKey: () => {
         this.#oldKey = true;
         // One still opening is let go at its first request.
-        if (this.#opened && !this.#asked) super.close();
+        if (this.#opened && !this.#asked) this.#end();
       } });
+    }
+
+    /** Ends it from this side, and says so at once: the server's word on a close comes a moment later, or never after a sleep, and until
+     *  then the adapter would take it for open. */
+    #end(): void {
+      if (this.#over) return;
+      this.#over = true;
+      super.close();
+      this.dispatchEvent(new CloseEvent("close", { code: 1001, reason: "going away" }));
     }
 
     override send(data: string | Bun.BufferSource): void {
@@ -91,13 +101,11 @@ export function tellTurnWays(tell: (m: TurnWayMessage) => void, scope: { WebSock
       const key = conversationIn(data);
       keep(key ?? bare(at), trace);
       // A connection from before the computer slept may be dead without a word, and the request on it would wait a minute for nothing: it is
-      // let go with nothing sent, and this turn goes as an ordinary request. The next opens another.
+      // let go with nothing sent, and the adapter opens another for it.
       // One opened with a key the person has replaced since carries no further request either.
       if (slept(this.#heard) || (this.#oldKey && !this.#asked)) {
-        super.close();
-        trace.sent(true);
-        trace.closed();
-        throw new Error("this connection is from before the computer slept, or before its key was replaced");
+        this.#end();
+        return;
       }
       this.#heard = sample();
       this.#asked = true;

@@ -73,6 +73,7 @@ import { GLOSSARY } from "../bridge/tools";
 import { chatTooLong, failureWords } from "../../projector/failure-words";
 import { mayHave } from "../held-tools";
 import { helpersOf } from "./helpers";
+import { runtimeWarningOf } from "../runtime-warnings";
 import { HelperLimit } from "./helper-limit";
 import { ScriptCalls } from "../../projector/script-calls";
 import { botSandbox, isUnknownTask } from "../../runtime-sdk/turn-loop/driver";
@@ -261,6 +262,8 @@ export interface SessionTaskReporter {
   compacted?(session: string, preTokens?: number): void;
   /** The provider didn't answer the session's own request, or refused it for now: it is asked again after a while. */
   retrying?(session: string, retry: ProviderRetry): void;
+  /** The runtime's own word to the person. */
+  warned?(session: string, text: string): void;
   /** The agent's runtime ended: none of its tasks will wake the session. */
   gone(session: string): void;
   /** For the running turn: what was stopped since its agent last heard (`TurnControl.takeStopped`). */
@@ -692,6 +695,7 @@ export class MossCodeBackend implements AgentBackend {
       used: (task, tokens) => tasks?.used?.(spec.sessionId, task, tokens),
       compacted: (preTokens) => tasks?.compacted?.(spec.sessionId, preTokens),
       retrying: (retry) => tasks?.retrying?.(spec.sessionId, retry),
+      warned: (text) => tasks?.warned?.(spec.sessionId, text),
       gone: () => tasks?.gone(spec.sessionId),
     }, scripts, edits, usage.spent);
     const files = await this.#instructionFiles(spec);
@@ -1330,6 +1334,7 @@ export interface TaskFrames {
   /** The runtime compacted the session's own conversation. */
   compacted?(preTokens?: number): void;
   retrying?(retry: ProviderRetry): void;
+  warned?(text: string): void;
   gone(): void;
 }
 
@@ -1431,6 +1436,8 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
               if (log !== undefined) say(() => noteToolFrames(m, names, log));
               const retry = providerRetryOf(m);
               if (retry !== undefined) say(() => tell.retrying?.(retry));
+              const warning = runtimeWarningOf(m);
+              if (warning !== undefined) say(() => tell.warned?.(warning));
               if (msg?.type === "system" && msg.subtype === "compact_boundary" && !(typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id !== "")) {
                 const n = (m as { compact_metadata?: { pre_tokens?: unknown } }).compact_metadata?.pre_tokens;
                 say(() => tell.compacted?.(typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : undefined));

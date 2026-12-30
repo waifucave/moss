@@ -16,7 +16,7 @@ afterEach(() => {
 
 const spec = { id: "s_code", kind: "coding", computer: "Studio", backend: "moss-code" } as const;
 const lines = (host: DurableSessionHost) => projectRecords(host.history(spec.id), spec)
-  .filter(e => e.type === "continuity_warning" || e.type === "bg_task_exited");
+  .filter(e => e.type === "hook_notice" || e.type === "continuity_warning" || e.type === "bg_task_exited");
 const open = () => {
   const home = mkdtempSync(join(tmpdir(), "moss-code-lines-"));
   homes.push(home);
@@ -33,7 +33,12 @@ test("a Code log reopens with one interruption, the background outcomes and the 
   const retry = { type: "system", subtype: "api_retry", max_retries: 8, retry_delay_ms: 500, error: "private retry text" };
   const compact = { type: "system", subtype: "compact_boundary", compact_metadata: { pre_tokens: 317_842, summary: "private summary" } };
   const start = { type: "system", subtype: "task_started", task_type: "local_bash" };
+  const unsaved = { type: "system", subtype: "informational", level: "warning", content: "It is no longer being saved." };
   async function* frames() {
+    yield { ...unsaved, parent_tool_use_id: "child" };
+    yield { ...unsaved, level: "notice" };
+    yield { ...unsaved, prevent_continuation: true };
+    yield unsaved;
     yield { ...retry, attempt: 1, error_status: 503 };
     yield { ...retry, attempt: 1, parent_tool_use_id: "child" };
     yield { ...retry, attempt: 1 };
@@ -56,12 +61,17 @@ test("a Code log reopens with one interruption, the background outcomes and the 
     ended: (task, failed, killed) => host.taskEnded(id, task, failed, killed),
     compacted: n => host.compacted(id, n),
     retrying: r => host.retrying(id, r),
+    warned: t => host.warned(id, t),
     gone() {},
   });
   for await (const _ of query as AsyncIterable<unknown>) { /* drain the backend's own observer */ }
   driver.end();
   await flush();
-  const kept = lines(host);
+  // Its next start says again what it found at the last one: that is no news.
+  host.tasksGone(id);
+  host.warned(id, unsaved.content);
+  const [warned, ...kept] = lines(host);
+  expect(warned).toMatchObject({ type: "hook_notice", level: "warning", text: unsaved.content });
   expect(kept.map(e => e.warning ?? e.title)).toEqual(["connection_problem", "Check labels", "Count labels", "Watch labels", "compacted", "compacted"]);
   expect(kept[1]).toMatchObject({ failed: true, killed: false, exitCode: null });
   expect(kept[2]).toMatchObject({ failed: false, killed: false });
@@ -73,7 +83,7 @@ test("a Code log reopens with one interruption, the background outcomes and the 
   await host.close();
   const again = reopen();
   again.open(spec, new FakeSessionDriver());
-  expect(lines(again)).toEqual(kept);
+  expect(lines(again)).toEqual([warned!, ...kept]);
   await again.close();
 });
 

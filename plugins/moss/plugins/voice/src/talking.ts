@@ -29,6 +29,8 @@ export interface TalkState {
   unsure?: true;
   /** What the conversation itself has cost so far, without the agent's work. */
   costUsd?: number;
+  /** One of its conversations is over and nobody knows what it cost: its model has no price here. */
+  unpriced?: true;
 }
 
 export interface TalkingDeps {
@@ -103,6 +105,7 @@ export class Talking {
   #stopped = false;
   #state: TalkState = { phase: "starting" };
   #spent = 0;
+  #unpriced = false;
   #off: Unsubscribe | undefined;
   readonly #pieces: AnswerPiece[] = [];
   #giving = false;
@@ -157,7 +160,7 @@ export class Talking {
       }
       if (this.#over) {
         // What the last conversation cost is known once its provider let go of it.
-        if (typeof end?.costUsd === "number" && end.costUsd > 0) { this.#spent += end.costUsd; this.#show({}); }
+        if (end !== undefined) { this.#cost(end); this.#show({}); }
         return;
       }
       // The stream ended, or broke off; the conversation didn't.
@@ -171,7 +174,7 @@ export class Talking {
         continue;
       }
       next = undefined;
-      this.#spent += typeof end.costUsd === "number" ? end.costUsd : 0;
+      this.#cost(end);
       if (end.why !== "time" || now() - began < TOO_SHORT_MS) return this.#end(typeof end.said === "string" ? end.said : undefined, true);
       // It lasted as long as the provider lets one: another goes on where it was.
       this.d.log("the conversation reached its provider's time; another begins");
@@ -256,9 +259,15 @@ export class Talking {
 
   #named(): string { return `t${Date.now().toString(36)}-${(++this.#count).toString(36)}`; }
 
+  /** Seconds and no cost: it has no price. One that never began cost nothing, and there is nothing to say. */
+  #cost(end: Event): void {
+    if (typeof end.costUsd === "number") this.#spent += end.costUsd;
+    else if (typeof end.seconds === "number" && end.seconds > 0) this.#unpriced = true;
+  }
+
   #show(s: Partial<TalkState>): void {
-    const { why: _, ...was } = this.#state;
-    this.#state = { ...was, ...s, ...(this.#spent > 0 ? { costUsd: this.#spent } : {}) };
+    const { why: _, costUsd: __, ...was } = this.#state;
+    this.#state = { ...was, ...s, ...(this.#unpriced ? { unpriced: true as const } : this.#spent > 0 ? { costUsd: this.#spent } : {}) };
     this.d.state(this.#state);
   }
 

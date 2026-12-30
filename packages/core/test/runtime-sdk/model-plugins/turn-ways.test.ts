@@ -64,9 +64,11 @@ test("a session's own connections when the provider's key is replaced: an idle o
     const url = `127.0.0.1:${at.server.port}/v1/responses`;
     const open = async () => {
       const ws = new scope.WebSocket(`ws://${url}`), got: string[] = [];
+      let closed = 0;
+      ws.addEventListener("close", () => { closed++; });
       ws.onmessage = (e) => void got.push((JSON.parse(String(e.data)) as { type: string }).type);
       await new Promise((r) => { ws.onopen = r; });
-      return { ws, got };
+      return { ws, got, closed: () => closed };
     };
     const until = async (fn: () => boolean) => { for (let i = 0; i < 300 && !fn(); i++) await Bun.sleep(10); return fn(); };
     const idle = await open(), busy = await open();
@@ -78,7 +80,9 @@ test("a session's own connections when the provider's key is replaced: an idle o
     await Bun.sleep(30);
     expect(at.open).toBe(2);
     turns.keyReplaced(`http://${url}`);
-    expect(() => idle.ws.send(ask)).toThrow("before its key was replaced");
+    // Told at once, before the server's own word on it; a request on it goes nowhere.
+    expect(idle.closed()).toBe(1);
+    idle.ws.send(ask);
     expect(await until(() => at.open === 1)).toBe(true);
     expect(busy.ws.readyState).toBe(WebSocket.OPEN);
     at.goOn();

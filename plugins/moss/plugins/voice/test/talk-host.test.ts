@@ -120,6 +120,20 @@ describe("a talk's host half", () => {
     }
   });
 
+  test("a model without a price: what it cost isn't known, and is never said or counted as nothing", async () => {
+    const w = world();
+    w.talks([TALK]);
+    await until(() => w.calls.length === 1);
+    w.event({ type: "ready", words: "itself" });
+    await until(() => w.sent.at(-1)?.phase === "listening");
+    w.talks([]);
+    w.event({ type: "end", why: "stopped", seconds: 40, exact: false });
+    await until(() => w.sent.at(-1)?.unpriced === true);
+    expect(w.host.state()).toMatchObject({ phase: "over", unpriced: true });
+    expect(w.host.state()!.costUsd).toBeUndefined();
+    expect(w.charges).toEqual([{ id: expect.any(String), session: TALK.session, label: "Voice" }]);
+  });
+
   test("ended by the person, what it cost comes once the provider let go of it, and goes by itself; a reason stays until it is closed", async () => {
     const w = world();
     w.talks([TALK]);

@@ -52,6 +52,8 @@ No session reads the secret store. It asks the engine for each credential over i
 ## The logs
 
 - A session is an append-only JSONL of `SessionEvent`s (`seq`/`sessionId`); clients replay it, and the engine sends live events to the ones attached. A bot's or an agent's log is another file with the same rule, written by `sessions/event-log.ts`: a record is on disk before the state it changes. `reasoning_item.itemJson` (provider `encrypted_content`) is opaque: the JSONL is its only sink — never log it, never put it in a model-readable transcript.
+- What the runtime tells the person by itself (`system/informational`, level `warning`) is a `hook_notice` of that level, and every window draws it as a line of its own. What it finds at each start is said once (`agents/runtime-warnings.ts`).
+- Leaving a `query()` in the middle of a turn stops the turn (since runtime 0.0.167). Whoever has seen enough and wants the turn to go on reads to the end.
 - Durable per-session facts (backend transcript id, provider, runtime kind, selection) live in `runtime-state.db`; every incarnation re-reads credential, model and connection.
 
 ## Tool results arrive per call

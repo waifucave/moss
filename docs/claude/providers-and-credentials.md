@@ -20,7 +20,7 @@
 - **The log** has one line for each change of a conversation, `[models] <provider>: conversation <id> goes over its WebSocket` or `goes as ordinary requests: <why>` (`turn-ways.ts`; from a session's thread, `turn-way-thread.ts`).
 - **A replaced key.** An open connection keeps the key it opened with. When the person replaces or removes a key, or signs in or out, that provider's connections close: the idle ones at once, a busy one after its answer (`model-plugins/key-replaced.ts`, which hears the key doors and the stores' writes, a key synced from another computer among them; `keyReplaced` on the plugin host and on the embedded host). A sign-in's own renewal leaves them open.
 - After the computer slept, a model's connection is not written to: the core (or the thread) ends it, and the next turn opens another.
-- Runtime 0.0.165 and 0.0.166 close an OpenAI or xAI connection after every step (`websocket-sessions.test.ts` has the row that turns red once that is mended). Codex and Azure aren't touched.
+- A lost line keeps that one conversation on ordinary requests for a minute, then twice as long each time in a row, up to a quarter of an hour (the runtime's rule since 0.0.168). A provider that refuses the WebSocket twice in a row is left alone for an hour.
 
 ## An address that takes a label from a setting
 

@@ -163,8 +163,9 @@ for (const which of ["codex", "azure"] as const) describe(`${which}: a conversat
     const turn = await w.ask("s1", [...first.messages, says("more")]);
     expect([turn.text, turn.error, over()]).toEqual(["answer 2", undefined, ["ws", "ws", "ws", "http"]]);
     expect(w.lines.at(-1)).toEndWith("goes as ordinary requests: the connection closed before the answer began");
-    expect((await w.ask("s1", [...turn.messages, says("again")])).way).toEqual({ over: "websocket" });
-    expect(w.lines.at(-1)).toEndWith("goes over its WebSocket");
+    // Its line was lost: this conversation leaves the connection alone for a minute, and another one doesn't.
+    expect((await w.ask("s1", [...turn.messages, says("again")])).way).toEqual({ over: "http", reason: "not-tried" });
+    expect((await w.ask("s2", [says("hi")])).way).toEqual({ over: "websocket" });
   });
 
   test("closed in the middle: the turn ends as a dropped request does, nothing is asked twice, and the next turn works", async () => {
