@@ -881,6 +881,13 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     const idle = count() - before;
     if (idle > IDLE_MAX) fail(`${idle} surface requests in ${IDLE_MS / 1000} s with nothing happening (at most ${IDLE_MAX}) [plugins/moss/plugins/pill/src/surface/coalesce.ts]`);
     let said = "";
+    // The card stands in the conversation, and Settings (left open by the rows before) lies over the whole window: it is closed first.
+    const settingsCross = async () => { for (const d of await cdp.documents()) { const at = await cdp.centerOf(d.session, ".cl-settings__close").catch(() => undefined); if (at !== undefined) return { session: d.session, ...at }; } return undefined; };
+    const cross = await settingsCross();
+    if (cross !== undefined) {
+      await cdp.click(cross.session, cross.x, cross.y);
+      await until("Settings closed", 10_000, async () => ((await settingsCross()) === undefined ? true : undefined), () => dumpFrames(cdp));
+    }
     await ctx.cardTurn(async (card) => {
       // The conversation is a document the window's page frames; its card is the element that carries the card's id.
       const page = await until("the window's page", 20_000, async () => (await cdp.documents()).find((d) => d.url === "moss-core://app/"), undefined);

@@ -483,6 +483,11 @@ async function shootSurface(cdp: Cdp, nn: string, scene: string, surface: "pill"
     for (const scheme of ["light", "dark"] as const) {
       await emulate(cdp, scheme);
       await cdp.send("Emulation.setDefaultBackgroundColorOverride", { color: ground[scheme] }, page.session).catch(() => undefined);
+      await cdp.evaluate(page.session, `(() => { document.documentElement.style.background = ${JSON.stringify(scheme === "dark" ? "#303030" : "#e8e8e8")}; return true; })()`).catch(() => undefined);
+      // (Under this run the pill's window is never shown, and a hidden window's page keeps the size it opened with: it is given the size the pill asks for.)
+      const asks = surface === "pill" ? await docWith(cdp, ".clp-surface") : undefined;
+      const [width, height] = asks === undefined ? [0, 0] : (await cdp.evaluate(asks.session, "(() => { const e = document.querySelector('.clp-surface'); return [e.offsetWidth, e.offsetHeight]; })()").catch(() => [0, 0])) as [number, number];
+      if (width > 0 && height > 0) await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false }, page.session);
       await sleep(1_200);
       const size = await cdp.evaluate(page.session, "[innerWidth, innerHeight]").catch(() => undefined);
       const shot = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png" }, page.session);
@@ -493,6 +498,8 @@ async function shootSurface(cdp: Cdp, nn: string, scene: string, surface: "pill"
     }
   } finally {
     await cdp.send("Emulation.setDefaultBackgroundColorOverride", {}, page.session).catch(() => undefined);
+    await cdp.evaluate(page.session, "(() => { document.documentElement.style.background = ''; return true; })()").catch(() => undefined);
+    await cdp.send("Emulation.clearDeviceMetricsOverride", {}, page.session).catch(() => undefined);
   }
   return true;
 }
