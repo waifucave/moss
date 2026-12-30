@@ -329,7 +329,9 @@ internal fun BotAtWork(screen: BotScreenModel) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 12.dp, start = 4.dp, end = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            FadingText(screen.title, MossType.body, c.text, Modifier.weight(1f).testTag("bot-screen-line"), maxLines = if (LocalDensity.current.fontScale > 1.3f) 2 else 1)
+            FadingText(screen.title, MossType.body, c.text, Modifier.weight(1f).testTag("bot-screen-line"),
+                // (Whole with large letters, and always where it names the device that has the screen.)
+                maxLines = if (LocalDensity.current.fontScale > 1.3f || screen.now?.work?.taken != null) Int.MAX_VALUE else 1)
             // What it works the screen with.
             Image(painterResource(R.drawable.opensky), phoneText("OpenSky"), Modifier.size(28.dp))
         }

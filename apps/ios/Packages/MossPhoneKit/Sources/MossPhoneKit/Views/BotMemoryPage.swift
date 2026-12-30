@@ -146,7 +146,7 @@ struct BotScreenPage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     picture(radius: 12)
                     HStack(spacing: 12) {
-                        BotScreenLine(words: screen.title).font(strip ? .subheadline : .body).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("bot-screen-line")
+                        BotScreenLine(words: screen.title, whole: screen.now?.work?.taken != nil).font(strip ? .subheadline : .body).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("bot-screen-line")
                         // What it works the screen with.
                         Image("opensky", bundle: .module).resizable().scaledToFit().frame(width: strip ? 24 : 28, height: strip ? 24 : 28).accessibilityLabel(Text(phoneText("OpenSky")))
                     }
@@ -183,31 +183,15 @@ struct BotScreenPage: View {
     private var tint: Color { CardPalette.botAccent(name: bot.name, face: bot.face).map { CardPalette.bubble($0) } ?? .black }
 }
 
-/// What the bot does: one line, and two at the largest letters. What doesn't fit fades at its end; there is no "…".
+/// What the bot does: one line, which fades at its end where it doesn't fit; at the largest letters the whole of it. There is no "…".
 struct BotScreenLine: View {
     let words: String
+    /// It names a computer or a device, at its end: it goes on in the next line whatever the letters' size.
+    var whole = false
     @Environment(\.dynamicTypeSize) private var letters
-    @State private var room: CGFloat = 0
-    @State private var whole: CGFloat = 0
     var body: some View {
-        if letters.isAccessibilitySize {
-            // As high as its first two lines; over that the whole of it, of which only those two show.
-            Text(verbatim: words).lineLimit(2).hidden()
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { room = $0 }
-                .overlay(alignment: .topLeading) {
-                    Text(verbatim: words).fixedSize(horizontal: false, vertical: true)
-                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { whole = $0 }
-                }
-                .mask {
-                    VStack(spacing: 0) {
-                        Color.black
-                        LinearGradient(colors: [.black, .black, .black.opacity(whole > room + 1 ? 0 : 1)], startPoint: .leading, endPoint: .trailing)
-                    }
-                }
-                .accessibilityElement(children: .ignore).accessibilityLabel(Text(verbatim: words))
-        } else {
-            Text(verbatim: words).fadesWhenLong(wrapLines: 1)
-        }
+        if whole || letters.isAccessibilitySize { Text(verbatim: words).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
+        else { Text(verbatim: words).fadesWhenLong(wrapLines: 1) }
     }
 }
 

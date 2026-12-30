@@ -100,6 +100,8 @@ abstract class ComputerCardPictures(private val state: String, private val code:
 
     @OptIn(ExperimentalRoborazziApi::class)
     @Test fun picture() {
+        // The page opens in a window of its own, which takes the letters' size from the phone, not from what the test puts round the app.
+        if (largest) org.robolectric.RuntimeEnvironment.setFontScale(2f)
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
         val launch = FakeLaunch.of(if (code) Screen.session else Screen.conversation, scenario = Scenario.computer, openID = if (code) "c2" else "ember").still()
         val client = launch.client()
@@ -109,7 +111,7 @@ abstract class ComputerCardPictures(private val state: String, private val code:
             "waiting" -> client.setWork(work.copy(picture = null))
             "browser" -> client.setWork(work.copy(on = ScreenWork.On.browser), at())
             "held" -> client.setWork(work.copy(taken = ScreenWork.Taken(mine = true)), at())
-            "other" -> client.setWork(work.copy(taken = ScreenWork.Taken(by = "iPad")), at())
+            "other", "page-other" -> client.setWork(work.copy(taken = ScreenWork.Taken(by = "iPad")), at())
             "tall" -> client.setWork(work.copy(on = ScreenWork.On.app, app = "Notes", doing = "Writing in Notes"), at(600, 1000))
         }
         val previous = PhoneWords.choice
@@ -125,7 +127,14 @@ abstract class ComputerCardPictures(private val state: String, private val code:
             if (!code) compose.runOnIdle { client.step("s_ember", "Looking for a train on Coast Railway") }
             fun thereIs(tag: String) = compose.waitUntil(15_000) { compose.waitForIdle(); compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
             thereIs(if (state == "waiting") "computer-card" else "computer-card-picture")
-            if (state == "page") { compose.onNodeWithTag("computer-card").performClick(); thereIs("screen-take-over") }
+            if (state.startsWith("page")) {
+                compose.onNodeWithTag("computer-card").performClick()
+                thereIs(if (state == "page") "screen-take-over" else "bot-screen-line")
+                val letters = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                compose.onNodeWithTag("bot-screen-line").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(letters) }
+                assertEquals("the page has the phone's letters", if (largest) 2f else 1f, letters.single().layoutInput.density.fontScale)
+                if (largest || state == "page-other") assertFalse("the whole sentence stands", letters.single().hasVisualOverflow)
+            }
             compose.mainClock.advanceTimeBy(1_000)
             compose.waitForIdle()
             if (state == "japanese") compose.onNodeWithTag("computer-card").assertContentDescriptionContains("を使", substring = true)
@@ -141,14 +150,14 @@ private fun each(states: List<String>, largest: List<Boolean> = listOf(false, tr
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-xhdpi")
 class ComputerCardPicturesTest(state: String, code: Boolean, dark: Boolean, largest: Boolean) : ComputerCardPictures(state, code, dark, largest, "") {
-    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{index}") fun pictures() = each(listOf("using", "waiting", "browser", "held", "other", "tall", "japanese", "page")) }
+    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{index}") fun pictures() = each(listOf("using", "waiting", "browser", "held", "other", "tall", "japanese", "page", "page-other")) }
 }
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w320dp-h568dp-xhdpi")
 class ComputerCardPicturesSmallTest(state: String, code: Boolean, dark: Boolean, largest: Boolean) : ComputerCardPictures(state, code, dark, largest, "-small") {
-    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{index}") fun pictures() = each(listOf("using", "other")) }
+    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{index}") fun pictures() = each(listOf("using", "other", "page-other")) }
 }
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
