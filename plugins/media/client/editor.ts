@@ -577,10 +577,10 @@ export class FilmEditor implements EditorLike {
     const name = baseName(String(d.name ?? ""));
     if (bytes.length === 0) return;
     // Only a file that was asked for is taken; an export is held for the person's Save as…; anything else (an autosave, the schema backup
-    // beside an upgraded project) is dropped. Nothing is written by itself.
+    // beside an upgraded project) is dropped. Nothing is written by itself. The project's own file is the person's save also while a copy is asked for.
     if (asked !== undefined && asked.names.has(lower(String(d.name ?? "")))) asked.take(bytes);
     else if (isExport(name)) for (const fn of [...this.#held]) fn({ name, bytes });
-    else if (asked === undefined && this.dirty && this.#bound !== undefined && lower(name) === lower(baseName(this.#bound))) void this.#ownSaved();
+    else if (this.dirty && this.#bound !== undefined && lower(name) === lower(baseName(this.#bound))) void this.#ownSaved();
   }
 
   /** The project's own file was handed over unasked: a save, if the editor calls the project saved now (an autosave doesn't). */

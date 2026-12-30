@@ -89,6 +89,9 @@ export class KeptWork {
   #looking = false;
   #stands?: ReturnType<typeof setTimeout>;
   #busy = false;
+  #copying = false;
+  /** The document was saved while its copy was on its way. */
+  #over = false;
   #ended = false;
   #tooLarge = false;
   #sent?: string;
@@ -150,8 +153,16 @@ export class KeptWork {
 
   /** The panel's state changed: from the first change to the save, copies are made. */
   look(): void {
-    if (this.#busy || this.#ended) return;
+    if (this.#ended) return;
     const unsaved = this.o.unsaved();
+    if (this.#busy) {
+      // Saved while its copy is on its way: the plugin's half hears at once that it goes, as the panel may be closed before that copy is done.
+      if (!unsaved && this.#copying && !this.#over) {
+        this.#over = true;
+        if (this.#handed) void this.#say({ op: "kept-drop", id: this.#id }).catch(() => undefined);
+      }
+      return;
+    }
     // Something was done to the document under the question: it goes, and is asked once that is saved.
     if (unsaved && this.offer !== undefined) {
       this.#late.add(this.offer.id);
@@ -200,7 +211,7 @@ export class KeptWork {
   }
 
   async #copy(): Promise<void> {
-    this.#busy = true;
+    this.#busy = this.#copying = true;
     this.#touched = false;
     try {
       const got = await this.o.take();
@@ -215,13 +226,14 @@ export class KeptWork {
         return;
       }
       const is = await sum(bytes);
+      if (this.#over) return;
       if (is === undefined || is !== this.#sent || this.#sentOnDisk !== this.#disk) {
         const disk = this.#disk;
         const hand = () => {
           this.#handed = true;
           return this.#say({ op: "kept-save", id: this.#id, of: { ...of, app: this.o.app, ...(this.#tab !== undefined ? { tab: this.#tab } : {}) }, disk }, bytes);
         };
-        if (((await hand()).msg as { taken?: boolean } | undefined)?.taken === true) {
+        if (((await hand()).msg as { taken?: boolean } | undefined)?.taken === true && !this.#over) {
           this.#id = crypto.randomUUID();
           await hand();
         }
@@ -235,8 +247,14 @@ export class KeptWork {
       this.#behind();
       this.#made = false;
     } finally {
-      this.#busy = false;
-      if (!this.#ended) { this.look(); this.#tell(); }
+      this.#busy = this.#copying = false;
+      if (!this.#ended) {
+        // What was changed since that save is begun anew.
+        if (this.#over) { this.#unsaved = false; this.#let(); }
+        this.look();
+        this.#tell();
+      }
+      this.#over = false;
     }
   }
 
@@ -328,7 +346,10 @@ export class KeptWork {
         return why;
       }
       this.#id = k.id;
-      this.#sent = await sum(bytes);
+      const is = await sum(bytes);
+      // Closed as it came back: no clock starts, and nobody says that it stands.
+      if (this.#ended) return undefined;
+      this.#sent = is;
       this.#sentOnDisk = this.#disk;
       this.#last = this.#now();
       this.#touched = false;
