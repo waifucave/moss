@@ -11,8 +11,7 @@
     {"name": "comments", "steps": [{"run": ["select.text", {"text": "Subscriptions up 18 percent"}]}, {"run": ["review.newComment", {"text": "Which plan grew most?"}]}, {"run": ["view.commentsPane", {"value": true}]}]},
     {"name": "print", "steps": [{"press": "[data-quiet-file]"}, {"press": "[data-office-page='page:print']"}]},
     {"name": "info", "steps": [{"press": "[data-quiet-file]"}, {"press": "[data-office-page='page:info']"}], "sizes": ["wide"]},
-    {"name": "picture", "steps": [{"run": ["insert.shape", {"kind": "roundedRectangle"}]}]},
-    {"name": "count-over-page", "sizes": ["wide"], "steps": [{"x": 190, "y": 667}, {"x": 190, "y": 667}, {"x": 190, "y": 667}, {"x": 190, "y": 667}, {"x": 190, "y": 667}]}
+    {"name": "picture", "steps": [{"run": ["insert.shape", {"kind": "roundedRectangle"}]}]}
   ],
   "gridcraft": [
     {"name": "chosen", "sizes": ["wide"], "steps": [{"x": 380, "y": 160, "button": "right"}, {"x": 436, "y": 530}]},
@@ -193,7 +192,8 @@
     {"name": "undo-steps", "steps": [{"x": 420, "y": 262, "double": true}, {"key": "Control+b"}, {"key": "Control+i"}, {"type": "Moss"}, {"press": "[aria-label=Undo]", "button": "right"}, {"key": "ArrowDown"}]},
     {"name": "table", "sizes": ["wide"], "steps": [{"x": 420, "y": 640}]},
     {"name": "emoji", "sizes": ["wide"], "themes": ["light"], "steps": [{"x": 420, "y": 262, "double": true}, {"type": "見積書　春の予定　カタカナ　😀🎉🚀"}]},
-    {"name": "emoji-no-face", "sizes": ["wide"], "themes": ["light"], "steps": [{"x": 420, "y": 262, "double": true}, {"type": "あ\ud83e\udeffい"}]}
+    {"name": "emoji-no-face", "sizes": ["wide"], "themes": ["light"], "steps": [{"x": 420, "y": 262, "double": true}, {"type": "あ\ud83e\udeffい"}]},
+    {"name": "count-over-page", "sizes": ["wide"], "steps": [{"x": 190, "y": 667}, {"x": 190, "y": 667}, {"x": 190, "y": 667}, {"x": 190, "y": 667}, {"x": 190, "y": 667}]}
   ],
   "photocraft": [
     { "name": "layers", "steps": [{ "press": "[aria-label=Layers]" }] },
