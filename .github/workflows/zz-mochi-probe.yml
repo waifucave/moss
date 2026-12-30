@@ -39,5 +39,16 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
-      - working-directory: plugins/mochi-maker
-        run: bun test ./test/zz-probe.test.ts
+      - name: Idle, then with other work beside
+        working-directory: plugins/mochi-maker
+        run: |
+          echo "#### the row 30 times, idle"
+          bun test test/editor-files.test.ts -t "40 MB picture" --rerun-each 30 || true
+          pids=()
+          for kind in disk disk cpu cpu cpu; do bun test/zz-load.ts "$kind" & pids+=($!); done
+          sleep 5
+          echo "#### the row 30 times, other work beside"
+          bun test test/editor-files.test.ts -t "40 MB picture" --rerun-each 30 || true
+          echo "#### where the time goes, other work beside"
+          bun test ./test/zz-probe.test.ts || true
+          kill "${pids[@]}"
