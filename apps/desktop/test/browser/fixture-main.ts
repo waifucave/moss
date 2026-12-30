@@ -520,6 +520,30 @@ async function main(): Promise<void> {
   // network filter, still wins.
   const strict = createBrowserHost({ ...hostOpts, newId: () => `tab_s${++n}`, screenReader: { override: false }, network: { log: netLog } });
   await strict.start();
+  await step("a panel of the app's own, drawn out of sight, is watched and used as a tab: its size, a press and typing in the frame inside it, and no address", async () => {
+    const window = new BrowserWindow({ show: false, width: 780, height: 1200, useContentSize: true, frame: false, webPreferences: { sandbox: true, offscreen: { useSharedTexture: false, deviceScaleFactor: 1 } } });
+    const inner = "<body style='margin:0;background:#fff'><input id=f style='position:fixed;left:20px;top:20px;width:300px;height:40px'><script>onclick=()=>parent.postMessage('press','*');f.oninput=()=>parent.postMessage(f.value,'*')</script>";
+    const tab = host.draw({ id: "panel_1", owner: { kind: "plugin", plugin: "acme" }, window, title: "Charts", viewport: { width: 780, height: 1200 } });
+    await window.loadURL(`data:text/html,${encodeURIComponent(`<body style="margin:0"><script>said=[];onmessage=(e)=>said.push(e.data)</script><iframe style="border:0;width:100vw;height:100vh" srcdoc="${inner.replaceAll('"', "&quot;")}"></iframe>`)}`);
+    const shot = (await host.command("panel_1", { kind: "screenshot", format: "png" })) as { data: string };
+    const at = { x: 60, y: 40 };
+    host.input("panel_1", [{ kind: "mouse", type: "down", ...at, button: "left", clicks: 1 }, { kind: "mouse", type: "up", ...at, button: "left", clicks: 1 }]);
+    const said = () => window.webContents.executeJavaScript("said") as Promise<string[]>;
+    const pressed = await until(async () => ((await said()).includes("press") ? true : undefined));
+    host.input("panel_1", [{ kind: "ime", text: "hello" }]);
+    const typed = await until(async () => ((await said()).includes("hello") ? true : undefined));
+    const went = await host.command("panel_1", { kind: "navigate", url: "https://example.com/" }).then(() => true, () => false);
+    const resized = host.resize("panel_1", { width: 900, height: 700 });
+    const second = (await host.command("panel_1", { kind: "screenshot", format: "png" })) as { data: string };
+    const idle = host.idle("panel_1");
+    await host.command("panel_1", { kind: "close" });
+    const size = pngSize(shot.data), next = pngSize(second.data);
+    return {
+      ok: tab.title === "Charts" && tab.url === "about:blank" && size.w === 780 && size.h === 1200 && pressed === true && typed === true && !went && resized.viewport.width === 900 && next.w === 900 && next.h === 700 && idle < 5_000 && window.isDestroyed(),
+      detail: { tab, size, pressed, typed, went, next, idle, gone: window.isDestroyed(), said: window.isDestroyed() ? undefined : await said() },
+    };
+  });
+
   await step("a public read gets a temporary offscreen tab of its own, outside the browser panel", async () => {
     const id = "tab_read", page = await strict.open({ id, owner: { kind: "plugin", plugin: "moss/trigger-page" }, place: "headless", publicPage: [] });
     try {

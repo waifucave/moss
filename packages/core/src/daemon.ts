@@ -244,6 +244,7 @@ import { TakeOver, takeOverMethods } from "./take-over/service";
 import { talkApi, talkMethods } from "./talks/doors";
 import { phoneTalkMethods } from "./talks/phone";
 import { phoneSimulatorMethods } from "./sessions/phone-simulator";
+import { pluginPanelMethods } from "./browser/plugin-panels";
 import { placeOf, Talks } from "./talks/service";
 import { pluginsInstallApi } from "./plugin-host/api/install";
 import { modelApi } from "./plugin-host/api/model";
@@ -4854,6 +4855,17 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       input: (owner, input) => call(handlers.input, { owner, input }),
       open: (owner, udid) => call(handlers.open, { owner, udid }), close: (owner) => call(handlers.close, { owner }),
     };
+  }));
+  Object.assign(mossLaneHandlers, pluginPanelMethods({
+    forSession: (id) => {
+      const view = daemonParts?.bots?.host.get(id);
+      return view?.kind !== "coding" || view.computer !== daemonParts?.node?.registry.self().name ? undefined : pluginHostForProxy()?.registry;
+    },
+    open: async (session, panel, viewport) => {
+      const service = daemonParts?.browser?.service;
+      if (service === undefined) throw new ContractError("refused", "This environment has no browser now.");
+      return service.openPanel(session, panel, viewport);
+    },
   }));
   // The engine's notices for the person (`notices.*`, the person's window alone) and the door the engine's own sources call.
   const engineNotices = new EngineNoticeStore({ home: mossHome, emit: (change) => void mossServer?.coreEvent({ type: "notice_changed", ...change }, { to: noticeAudience }), log: (line) => console.error(line) });

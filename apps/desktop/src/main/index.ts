@@ -2460,6 +2460,7 @@ function makePair(): Pair {
     const a = BROWSER_METHODS.appTabOpen.params.parse(params);
     return { tab: await (await browserHostMounted()).open(a) };
   });
+  p.handle("app.panel.open", async (params) => ({ tab: await openPanelWindow(BROWSER_METHODS.appPanelOpen.params.parse(params), await browserHostMounted()) }));
   p.handle("app.tab.command", async (params) => {
     // lane HS: the engine's stream commands (a tab's pictures for the windows and the live picture), checked here.
     const stream = streamCommandOf(params);
@@ -3567,7 +3568,11 @@ function applyThemeSource(value: unknown): void {
 const textWindows = new Set<number>();
 let placesAgain: ((windowId: number) => void) | undefined;
 const textFactor = (): number => (program === "code" ? TEXT_FACTORS[prefs.textSize ?? "default"] : 1);
-const textFactorOf = (windowId: number): number => (textWindows.has(windowId) ? textFactor() : 1);
+/** The windows a phone watches a panel in, by id: drawn larger, so what it says is sharp there. */
+const panelFactors = new Map<number, number>();
+/** Those windows by their tab. */
+const panelWindows = new Map<string, BrowserWindow>();
+const textFactorOf = (windowId: number): number => panelFactors.get(windowId) ?? (textWindows.has(windowId) ? textFactor() : 1);
 /** Called as a window is made, before its page loads: the page's preload asks for the factor at once. */
 function followTextSize(win: BrowserWindow): void {
   const id = win.id;
@@ -3692,6 +3697,54 @@ const renders = new RenderQueue();
 /** The render windows open now (one at most), destroyed at quit if one is still there. */
 const renderWindows = new Set<BrowserWindow>();
 app.on?.("before-quit", () => { for (const w of renderWindows) if (!w.isDestroyed()) w.destroy(); });
+
+/** How long a panel nobody watches stays, with nothing unsaved in it. */
+const PANEL_IDLE_MS = 5 * 60_000;
+/** The longest side a panel's picture has. */
+const PANEL_PIXELS = 2400;
+
+/** One panel of a session, alone in a window that is never shown, as a tab a phone watches and uses (`app.panel.open`). A render window to the
+ *  runtime: no card is answered in it. `viewport` is the panel's size in points; it is drawn up to twice as large. */
+async function openPanelWindow(a: { id: string; session: string; panel: string; title: string; viewport: { width: number; height: number } }, host: BrowserHost) {
+  const there = panelWindows.get(a.id);
+  const factor = (there === undefined ? undefined : panelFactors.get(there.id)) ?? Math.max(1, Math.min(2, PANEL_PIXELS / Math.max(a.viewport.width, a.viewport.height)));
+  const viewport = { width: Math.round(a.viewport.width * factor), height: Math.round(a.viewport.height * factor) };
+  if (there !== undefined && !there.isDestroyed()) {
+    // Drawn already: the same one, with what is in it, in the new size.
+    runtime.setWindowWidth(there.id, a.viewport.width);
+    return host.resize(a.id, viewport);
+  }
+  const win = new BrowserWindow({
+    show: false, width: viewport.width, height: viewport.height, useContentSize: true, frame: false, skipTaskbar: true, paintWhenInitiallyHidden: true,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#262626" : "#FFFFFF",
+    webPreferences: { ...webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: true, offscreen: true }), offscreen: { useSharedTexture: false, deviceScaleFactor: 1 } },
+  });
+  const id = win.id;
+  panelFactors.set(id, factor);
+  panelWindows.set(a.id, win);
+  renderWindows.add(win);
+  runtime.openWindow(id, { material: "none", render: true, session: a.session, onlyPanel: a.panel });
+  runtime.setTextFactor(id, factor);
+  runtime.setWindowWidth(id, a.viewport.width);
+  runtime.setFrameMetrics(id, { top: 0, start: 0, end: 0 });
+  const idle = setInterval(() => { if (host.idle(a.id) > PANEL_IDLE_MS && !runtime.windowHolds(id) && !win.isDestroyed()) win.destroy(); }, 30_000);
+  win.on("closed", () => {
+    clearInterval(idle);
+    panelWindows.delete(a.id);
+    runtime.closeWindow(id);
+    for (const kept of [shellStates, shellTabCounts, dimmedWindows, cardDims, panelFactors]) kept.delete(id);
+    renderWindows.delete(win);
+  });
+  try {
+    const tab = host.draw({ id: a.id, owner: { kind: "plugin", plugin: a.panel.slice(0, a.panel.indexOf("#")) }, window: win, title: a.title, viewport });
+    await win.loadURL("moss-core://app/?render=1");
+    log(`panel: ${a.panel} drawn for another device, ${viewport.width}x${viewport.height}`);
+    return tab;
+  } catch (err) {
+    if (!win.isDestroyed()) win.destroy();
+    throw err;
+  }
+}
 
 /** A render window (render.ts): a hidden, offscreen copy of the main window at a content size, its core page loaded.
  *  Never shown, never the main window; no focus, no mouse, no keys, muted; the runtime knows it as a render window, so

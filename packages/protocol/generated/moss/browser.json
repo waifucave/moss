@@ -2554,15 +2554,15 @@
             "maxLength": 128,
             "pattern": "^[A-Za-z0-9._:-]+$"
           },
-          "kind": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 32
-          },
           "panel": {
             "type": "string",
             "maxLength": 256,
             "minLength": 3
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
           },
           "viewport": {
             "type": "object",
@@ -2587,8 +2587,8 @@
         "required": [
           "id",
           "session",
-          "kind",
           "panel",
+          "title",
           "viewport"
         ],
         "additionalProperties": false
