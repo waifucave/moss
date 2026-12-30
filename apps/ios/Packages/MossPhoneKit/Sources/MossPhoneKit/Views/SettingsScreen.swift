@@ -252,7 +252,7 @@ public struct SettingsScreen: View {
         CardList {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 Section {
-                    tabLink(.phone, symbol: pad ? .tablet : .phone, title: thisDevice, line: model.computer == nil ? phoneText(model.phoneLine) : model.phoneLine, id: "settings-tab-phone")
+                    tabLink(.phone, symbol: pad ? .tablet : .phone, title: thisDevice, line: model.phoneLine, id: "settings-tab-phone")
                     if examples == nil, model.app == .code { shardRow }
                     if !model.olderMoss, model.environments.count > 1 { environmentPicker }
                 }
