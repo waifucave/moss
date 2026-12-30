@@ -6915,6 +6915,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             window: windowSettings,
           };
           return [...settingsTools(deps), secretsTool(deps, {
+            receipt: (name, via) => {
+              try { side()?.host.recordCore(ctx.sessionId, { type: "secret_saved", name, via }); }
+              catch { console.error("[secrets] the saved card could not be recorded"); }
+            },
             models: (id, index) => { const record = partsRegistry?.registry.get(id); return record === undefined || modelsCovered(record, index); },
             open: () => openSession(ctx), prompts: secretPrompts, computer: ctx.computer, blocked: () => dangerousDomainsAdded() ?? [],
             async command(command, variable, value, signal) {

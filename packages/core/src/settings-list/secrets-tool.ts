@@ -43,6 +43,8 @@ export function privateCommand(command: string, variable: string, value: string)
 
 export interface SecretUse {
   prompts: SecretPrompts;
+  /** Only the name and the kind of app. The conversation log supplies its own time and order. */
+  receipt?(name: string, via: "app" | "ios" | "android"): void;
   computer: string;
   blocked(): readonly string[];
   fetch?: PlatformFetch;
@@ -91,7 +93,7 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
   const read = async (n: string) => saved.parse(JSON.parse((await store.get(ref(n)))!.value.reveal()));
   return {
     name: "Secrets", inputSchema: schema,
-    description: "You cannot read a secret back. Never ask for a value in chat or put one in tool input. request with name and purpose opens a private entry card to add or replace. list shows names, purposes and last use here. remove asks the person. Use a saved name with provider (provider plugin ID and index), setting (secret setting id, including wrapped MCP fields), command (command and variable for one run at the current approval level), or web (https url, optional method, JSON body, header and prefix, default Authorization with Bearer). Use only the service and purpose the person intended. Never print, save or transform a credential.",
+    description: "You cannot read a secret back. Never ask for a value in chat or put one in tool input. request with name and purpose opens a private entry card to add or replace. Write purpose as one sentence beginning with who is asking and explaining what they need it for, in your own words. list shows names, purposes and last use here. remove asks the person. Use a saved name with provider (provider plugin ID and index), setting (secret setting id, including wrapped MCP fields), command (command and variable for one run at the current approval level), or web (https url, optional method, JSON body, header and prefix, default Authorization with Bearer). Use only the service and purpose the person intended. Never print, save or transform a credential.",
     async run(input, extra) {
       let held: string | undefined;
       try {
@@ -113,7 +115,13 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
         if (n === undefined) return no("Name the secret in name.");
         if (p.action === "request") {
           if (!p.purpose) return no("Say what it is for in purpose: the person reads it on the card.");
-          return await use.prompts.ask(d.bot, n, p.purpose, d.granted, signal) ? ok("Saved, but nothing uses it yet: provider signs a model provider in with it, setting puts it in a setting. Request again to replace, or remove to delete.") : no(`The person entered nothing for ${n}. Nothing was saved.`);
+          let refused = false;
+          const kept = await use.prompts.ask(d.bot, n, p.purpose, d.granted, signal, (decision) => {
+            if (decision === "refused") refused = true;
+            else use.receipt?.(n, decision);
+          });
+          if (refused) return no("The person said not now. Nothing was saved. Wait for them to ask before requesting it again.");
+          return kept ? ok("Saved, but nothing uses it yet: provider signs a model provider in with it, setting puts it in a setting. Request again to replace, or remove to delete.") : no(`The person entered nothing for ${n}. Nothing was saved.`);
         }
         if (p.action === "remove") {
           // This one alone is looked for: one that can't be read is still there to be removed.
