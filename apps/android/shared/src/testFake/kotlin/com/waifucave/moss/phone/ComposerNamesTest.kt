@@ -24,6 +24,7 @@ import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
+import com.waifucave.moss.phone.ui.NameFade
 import com.waifucave.moss.phone.ui.MossApp
 import com.waifucave.moss.phone.ui.MossCodeApp
 import org.junit.Assert.assertEquals
@@ -146,6 +147,19 @@ class ComposerNamesTest {
         assertTrue(node.boundsInRoot.bottom <= bar.bottom + 1)
         val first = compose.onNodeWithTag("conversation-list").fetchSemanticsNode().children.first().boundsInRoot
         assertTrue("transcript $first starts below $bar", first.top >= bar.bottom - 1)
+    }
+
+    @Test fun anArabicTitleStartsAtTheRightInAnEnglishWindow() {
+        show(FakeLaunch.of(Screen.session, scenario = Scenario.longNames, openID = "ln-ar"), code = true)
+        val name = SampleData.longNameSessions.first { it.id == "ln-ar" }.title!!
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("session-title", useUnmergedTree = true).fetchSemanticsNodes().any { textOf(it) == name } }
+        val node = compose.onAllNodesWithTag("session-title", useUnmergedTree = true).fetchSemanticsNodes().first { textOf(it) == name }
+        val layout = requireNotNull(layoutOf(node))
+        assertEquals(androidx.compose.ui.text.style.ResolvedTextDirection.Rtl, layout.getParagraphDirection(0))
+        assertTrue(layout.hasVisualOverflow)
+        val line = androidx.compose.ui.geometry.Rect(layout.getLineLeft(0), layout.getLineTop(0), layout.getLineRight(0), layout.getLineBottom(0))
+        assertEquals(node.size.width.toFloat(), line.right + NameFade.offset(line, node.size.width.toFloat(), true), 1f)
+        assertFalse(layout.isLineEllipsized(0))
     }
 
     @Test fun aLongBotNameFadesOutInsteadOfEndingInAnEllipsis() {

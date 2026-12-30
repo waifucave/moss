@@ -1772,14 +1772,20 @@ async function scrollMaterials(w: MossWindow): Promise<void> {
 /** A bot's character: picked on its look page, drawn at the top of its chat, alive in the list too, and taken away again. */
 async function characterRow(s: UnitState): Promise<string> {
   // The person's setting is part of what is looked at, so the row says it: GitHub's Macs have Reduce Motion on, and then the list shows the still portrait.
-  const motion = async (value?: "no-preference" | "reduce"): Promise<unknown> => s.w.cdp.send("Emulation.setEmulatedMedia", { features: value === undefined ? [] : [{ name: "prefers-reduced-motion", value }] }, await s.w.main());
+  // (Each document has its own word for it, and one that opens later starts with the computer's.)
+  const motion: Motion = async (value, where = "everywhere") => {
+    const figures = (await s.w.cdp.documents()).filter((d) => d.url.startsWith("moss-figure:")).map((d) => d.session);
+    for (const at of where === "figure" ? figures : [await s.w.main(), ...figures]) await s.w.cdp.send("Emulation.setEmulatedMedia", { features: value === undefined ? [] : [{ name: "prefers-reduced-motion", value }] }, at);
+  };
   await motion("no-preference");
   try { return await characterParts(s, motion); } finally { await motion().catch(() => undefined); }
 }
 
+type Motion = (value?: "no-preference" | "reduce", where?: "everywhere" | "figure") => Promise<void>;
+
 /** She lives in the list: with the window hidden she stands where she is and goes on when it is back; with less motion asked for the still portrait is there;
- *  while another bot's chat is open she is drawn there by herself, and back in her own it is the drawing at the top again. */
-async function aliveInList({ w }: UnitState, motion: (value: "no-preference" | "reduce") => Promise<unknown>): Promise<void> {
+ *  while another bot's chat is open she is drawn there by herself, and back in her own it is the drawing at the top again. With less motion asked for the drawing at the top stands still too, but for a blink: what it says of that. */
+async function aliveInList({ w }: UnitState, motion: Motion): Promise<string> {
   const row = "[data-bot-row=alpha]", canvas = `document.querySelector('${row} .live-portrait[data-alive] canvas')`;
   const mirrored = (when: string) => w.waitFor(`the drawing at the top of the chat, shown in the list too (${when})`, `!!${canvas} && !document.querySelector('${row} iframe')`, 60_000);
   const picture = `(() => { const from = ${canvas}; if (!from) return ""; const c = document.createElement("canvas"); c.width = from.width; c.height = from.height; c.getContext("2d").drawImage(from, 0, 0); return c.toDataURL(); })()`;
@@ -1787,8 +1793,19 @@ async function aliveInList({ w }: UnitState, motion: (value: "no-preference" | "
     const was = await w.eval<string>(picture);
     await w.waitFor(`the character moving in the list (${when})`, `(() => { const now = ${picture}; return now !== "" && now !== ${JSON.stringify(was)}; })()`, 30_000);
   };
+  /** Of forty looks in ten seconds, how many saw the picture the look before it saw. */
+  const same = (): Promise<number> => w.eval<number>(`(async () => { let was = "", n = 0; for (let i = 0; i <= 40; i++) { const now = ${picture}; if (i > 0 && now !== "" && now === was) n++; was = now; await new Promise((r) => setTimeout(r, 250)); } return n; })()`);
   await mirrored("picked");
+  await motion("no-preference");
   await moves("picked");
+  // Asked of the character alone, so the list goes on showing what is drawn at the top. What swings settles first.
+  const lively = await same();
+  await motion("reduce", "figure");
+  await sleep(4_000);
+  const calm = await same();
+  if (calm < 24 || calm <= lively) throw new Error(`with less motion asked for, ${calm} of 40 looks at the character at the top saw it as the look before (${lively} while it moves)`);
+  await motion("no-preference", "figure");
+  await moves("less motion no longer asked for at the top");
   // What the window's own page is told when it is hidden and shown (main/preload.ts), in the character's document.
   const hidden = async (on: boolean) => {
     const docs = (await w.cdp.documents()).filter((d) => d.url.startsWith("moss-figure:"));
@@ -1820,10 +1837,12 @@ async function aliveInList({ w }: UnitState, motion: (value: "no-preference" | "
   await w.waitFor("the character alive in the list while another bot's chat is open", `!!document.querySelector('${row} .live-portrait[data-alive] iframe')`, 90_000);
   await open("alpha");
   await mirrored("back in her chat");
+  await motion("no-preference");
   await moves("back in her chat");
+  return `standing still at the top with less motion asked for (${calm} of 40 looks saw no change, ${lively} while it moves)`;
 }
 
-async function characterParts(s: UnitState, motion: (value: "no-preference" | "reduce") => Promise<unknown>): Promise<string> {
+async function characterParts(s: UnitState, motion: Motion): Promise<string> {
   const { w, c, x } = s;
   await openBot(s, "alpha", "MOSS");
   const top = (): Promise<number> => w.eval<number>("Math.round(document.querySelector('.conversation__capsule').getBoundingClientRect().top)");
@@ -1842,12 +1861,13 @@ async function characterParts(s: UnitState, motion: (value: "no-preference" | "r
   const value = await kept(), after = await top();
   const inList = `document.querySelector("[data-bot-row=alpha] img.bot-portrait")?.getAttribute("src")?.startsWith("data:image/webp;base64,")`;
   await w.waitFor("its portrait in the list of bots, in the place of its face", `${inList} === true && !document.querySelector("[data-bot-row=alpha] .face")`, 60_000);
-  await aliveInList(s, motion);
+  const still = await aliveInList(s, motion);
+  const refused = x.readLog(s.appLog).split("calls this second").length - 1;
   if (value !== "pack:moss/alpha-figure#alpha") x.fail(`the engine keeps ${JSON.stringify(value)} as the bot's character`);
   if (after !== before) x.fail(`the bot's name moved from ${before} to ${after}`);
   await pick("None");
   await w.waitFor("the face back at the top of the chat", "!!document.querySelector('.bot-head .face') && !document.querySelector('.bot-head iframe') && !document.querySelector('[data-bot-row=alpha] .bot-portrait')", 30_000);
-  return `MOSS's character picked on its look page (kept as ${String(value)}), drawn in the face's place with the name at ${after} as before, its portrait in the list and then the same drawing, moving there, also after the window was hidden, with less motion no longer asked for, and after another bot's chat; None, and the face is back`;
+  return `MOSS's character picked on its look page (kept as ${String(value)}), drawn in the face's place with the name at ${after} as before, its portrait in the list and then the same drawing, moving there, also after the window was hidden, with less motion no longer asked for, and after another bot's chat; ${still}; ${refused} of its calls turned away for the calls a second; None, and the face is back`;
 }
 
 async function glassRow(s: UnitState): Promise<string> {

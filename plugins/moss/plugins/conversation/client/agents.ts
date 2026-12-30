@@ -1,6 +1,6 @@
 import { END_LABEL, endOfItem } from "./agent-end";
 import type { AgentLive } from "./context";
-import { clip, firstLine } from "./format";
+import { firstLine } from "./format";
 import type { ConversationItem } from "./types";
 
 /** What the sessions area says of one agent session. */
@@ -18,7 +18,7 @@ export function liveAgents(items: readonly ConversationItem[], status: Readonly<
   for (const it of items) {
     if (it.kind === "agent-report" && it.from.kind === "agent") {
       const line = firstLine(it.text);
-      if (line) lines.set(it.from.id, clip(line, 140));
+      if (line) lines.set(it.from.id, line);
     } else if (it.kind === "task-notification" && it.task.kind === "agent") {
       finished.set(it.task.agentId, { ...(it.task.backend ? { backend: it.task.backend } : {}), status: END_LABEL[endOfItem(it)] });
     }

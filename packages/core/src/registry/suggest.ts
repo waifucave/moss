@@ -6,6 +6,7 @@ import type { InstallSource, PluginState } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import { RUNNING_STATES, type PluginRecord, type RegistryChange } from "../contracts/plugin-registry";
 import type { Suggestion } from "../sessions/durable-host";
+import { toolPreview } from "../tool-preview";
 import { addedAs, byBrowser, connectorAt, connectorList, foundBy, MAC_PARTS, partList, setUpList, whereNotThere } from "./connector-list";
 import { fitting } from "./word-match";
 
@@ -166,7 +167,7 @@ export class Suggestions {
     const find = byHand !== undefined ? { key: byHand.plugin, name: byHand.name }
       : part !== undefined ? { key: part.plugin, name: part.name }
       : known === undefined ? undefined : { key: known.address, name: known.name };
-    if (find === undefined) return { text: `There is no ${JSON.stringify(id.slice(0, 120))} in MOSS’s connector list.`, isError: true };
+    if (find === undefined) return { text: `There is no ${JSON.stringify(toolPreview(id, 120))} in MOSS’s connector list.`, isError: true };
     const { sessions } = this.#o;
     const waits = sessions.suggestion(session);
     const turn = this.#o.turn?.(session) ?? {}, now = (this.#o.now ?? Date.now)();

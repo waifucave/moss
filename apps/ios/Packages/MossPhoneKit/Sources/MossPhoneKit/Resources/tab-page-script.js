@@ -10,11 +10,11 @@
   const state = S, args = call.args ?? {}, secureTokens = new Set((call.secure ?? []).map((t) => String(t).toLowerCase())), clean = (s) => (typeof s === "string" ? s : "").replace(/\s+/g, " ").trim(), cut = (s, n) => {
     if (s.length <= n)
       return s;
-    let end = Math.max(0, n - 1);
+    let end = Math.max(0, n - ` [${s.length} characters omitted]`.length);
     const c = s.charCodeAt(end - 1);
     if (c >= 55296 && c <= 56319)
       end -= 1;
-    return `${s.slice(0, end)}\u2026`;
+    return `${s.slice(0, end)} [${s.length - end} characters omitted]`.slice(0, n);
   }, num = (v, d) => typeof v === "number" && Number.isFinite(v) ? v : d, refOf = (el) => {
     let r = state.ids.get(el);
     if (r === void 0) {

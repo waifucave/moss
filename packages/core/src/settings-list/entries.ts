@@ -234,7 +234,7 @@ export function plainText(t: unknown): string {
   return "";
 }
 
-const cut = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0, n - 1)}…`);
+const cut = (s: string, n: number): string => (s.length <= n ? s : s.slice(0, n).replace(/[\uD800-\uDBFF]$/, ""));
 const hereLine = (name: string) => `Do this on ${name}`;
 
 /** Where a plugin's settings sit on the pages: MOSS Code's own settings part puts its text size under Appearance; the

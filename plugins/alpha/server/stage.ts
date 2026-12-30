@@ -181,14 +181,19 @@ export type StageResult = { ok: true; state: StageState; said: string; shown?: S
 export const MOOD_SWATCHES: Readonly<Record<Mood, string>> = { calm: "#8EC5E8", focused: "#466ED2", alert: "#E15046", joy: "#FFC45A", sad: "#465C96" };
 
 /** A note as the user reads it in a tool's result: its first 60 characters. */
-export const noteGist = (text: string): string => (text.length <= 60 ? text : `${text.slice(0, 59).trimEnd()}…`);
+export const noteGist = (text: string): string => (text.slice(0, 60).replace(/[\uD800-\uDBFF]$/, "").trimEnd());
+
+/** Model text needs an explicit count, even when the visible tool strip fades. */
+function noteResult(text: string): string {
+  const shown = noteGist(text);
+  return shown === text ? text : `${shown} [${text.length - shown.length} characters omitted]`;
+}
 
 /** The most a reply's gist pinned by the pin under it holds (`replyGist`). */
 export const REPLY_GIST_MAX = 120;
 
 /** What the pin under one of her replies puts on her stage: the reply's first sentence as plain text (Markdown's marks,
- *  code blocks, link targets and list or heading marks left out), cut on a word at REPLY_GIST_MAX characters with an
- *  ellipsis. Empty when the reply has no words. */
+ *  code blocks, link targets and list or heading marks left out), cut on a word at REPLY_GIST_MAX characters. Empty when the reply has no words. */
 export function replyGist(markdown: string): string {
   const plain = markdown
     .replace(/```[\s\S]*?(```|$)/g, "\n")
@@ -203,9 +208,9 @@ export function replyGist(markdown: string): string {
   const para = plain.split(/\n\s*\n|\n/).map((l) => l.replace(/\s+/g, " ").trim()).find((l) => l !== "") ?? "";
   const sentence = /^.*?(?:[.!?](?=\s|$)|[\u3002\uff01\uff1f])/.exec(para)?.[0] ?? para;
   if (sentence.length <= REPLY_GIST_MAX) return sentence;
-  const cut = sentence.slice(0, REPLY_GIST_MAX - 1);
+  const cut = sentence.slice(0, REPLY_GIST_MAX).replace(/[\uD800-\uDBFF]$/, "");
   const atWord = cut.lastIndexOf(" ");
-  return `${(atWord > REPLY_GIST_MAX / 2 ? cut.slice(0, atWord) : cut).replace(/[\s,;:]+$/, "")}…`;
+  return (atWord > REPLY_GIST_MAX / 2 ? cut.slice(0, atWord) : cut).replace(/[\s,;:]+$/, "");
 }
 
 /** The next short handle for a note (`n1` … `n9`): one no pinned note has. */
@@ -258,16 +263,16 @@ export function applyStage(state: StageState, change: StageChange, o: { catalog?
     case "pin": {
       const text = change.text.replace(CONTROLS, " ").trim().slice(0, PIN_TEXT_MAX);
       if (text === "") return { ok: false, said: "A pinned note needs some text." };
-      if (state.pinned.length >= PINNED_MAX) return { ok: false, said: `Her stage holds ${PINNED_MAX} notes; unpin one first: ${state.pinned.map((p) => `${p.id} ${JSON.stringify(noteGist(p.text))}`).join(", ")}.` };
+      if (state.pinned.length >= PINNED_MAX) return { ok: false, said: `Her stage holds ${PINNED_MAX} notes; unpin one first: ${state.pinned.map((p) => `${p.id} ${JSON.stringify(noteResult(p.text))}`).join(", ")}.` };
       const id = o.newId?.() ?? nextHandle(state.pinned);
       next.pinned.push({ id, text, at: (o.now ?? Date.now)() });
-      return { ok: true, state: next, said: `Pinned: ${noteGist(text)}`, shown: { kind: "pin", label: "Pinned", value: noteGist(text), handle: id } };
+      return { ok: true, state: next, said: `Pinned: ${noteResult(text)}`, shown: { kind: "pin", label: "Pinned", value: noteGist(text), handle: id } };
     }
     case "unpin": {
       const gone = state.pinned.find((p) => p.id === change.id);
-      if (gone === undefined) return { ok: false, said: `No note ${JSON.stringify(change.id.slice(0, 32))} is pinned${state.pinned.length === 0 ? "; none is." : `. Pinned are ${state.pinned.map((p) => `${p.id} ${JSON.stringify(noteGist(p.text))}`).join(", ")}.`}` };
+      if (gone === undefined) return { ok: false, said: `No note ${JSON.stringify(change.id.slice(0, 32))} is pinned${state.pinned.length === 0 ? "; none is." : `. Pinned are ${state.pinned.map((p) => `${p.id} ${JSON.stringify(noteResult(p.text))}`).join(", ")}.`}` };
       next.pinned = state.pinned.filter((p) => p.id !== change.id);
-      return { ok: true, state: next, said: `Unpinned: ${noteGist(gone.text)}`, shown: { kind: "unpin", label: "Unpinned", value: noteGist(gone.text), handle: gone.id } };
+      return { ok: true, state: next, said: `Unpinned: ${noteResult(gone.text)}`, shown: { kind: "unpin", label: "Unpinned", value: noteGist(gone.text), handle: gone.id } };
     }
     case "clearPins":
       next.pinned = [];

@@ -35,3 +35,13 @@ test("on another system it has none", async () => {
   expect(await stageSource(dir, { target: "linux-x64", run: () => { throw new Error("nothing is built here"); } })).toEqual([]);
   expect(existsSync(join(dir, "bin"))).toBe(false);
 });
+
+test("a source run has what the build file pins for every system and for the one it runs on, and no other system's", async () => {
+  const dir = unit(), bytes = new TextEncoder().encode("built");
+  const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+  const pin = (into: string) => [{ url: `https://github.com/waifucave/moss-craft/releases/download/v0/${into}`, sha256, format: "file", name: "tool", into }];
+  writeFileSync(join(dir, "moss.build.json"), JSON.stringify({ build: 1, fetch: { all: pin("web"), "linux-x64": pin("tool"), "windows-x64": pin("tool-win") } }));
+  const get = (async () => new Response(bytes)) as unknown as typeof fetch;
+  expect(await stageSource(dir, { target: "linux-x64", get })).toEqual([join(dir, "web"), join(dir, "tool")]);
+  expect(existsSync(join(dir, "tool-win"))).toBe(false);
+});

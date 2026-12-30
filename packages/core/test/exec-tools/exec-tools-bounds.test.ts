@@ -351,7 +351,7 @@ describe("the table behind the tools can be swapped", () => {
       "Wall time: 6.00 seconds\nProcess exited with code 0\nOutput:\npong\n",
       "no command with session ID 1 is running (it ended); nothing is running",
       "no command with session ID 7 is running; nothing is running",
-      `Wall time: 0.25 seconds\nProcess exited with code 0\nOutput:\n${y100}\n… 4800 characters cut from the middle (max_output_tokens is 50) …\n${y100}`,
+      `Wall time: 0.25 seconds\nProcess exited with code 0\nOutput:\n${y100}\n4800 characters cut from the middle (max_output_tokens is 50)\n${y100}`,
     ]);
   });
 });

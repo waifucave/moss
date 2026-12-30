@@ -77,7 +77,7 @@ internal fun WaitingMessages(messages: List<MessageBox.Waiting>, joins: Boolean,
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 20.dp, end = 4.dp).testTag("waiting-${m.seq}"), verticalAlignment = Alignment.CenterVertically) {
                     NameText(m.words.replace('\n', ' '), MossType.line, c.text, Modifier.weight(1f))
                     val files = m.images + m.files
-                    if (files > 0) Text(if (files == 1) phoneText("1 file") else phoneText("{0} files", files), style = MossType.footnote, color = c.secondary, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+                    if (files > 0) FadingText(if (files == 1) phoneText("1 file") else phoneText("{0} files", files), style = MossType.footnote, color = c.secondary, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
                     LineButton(MossIcon.ArrowUp.vector, if (joins) phoneText("Send now") else phoneText("Stop and send now")) { sendNow(m) }
                     LineButton(MossIcon.Close.vector, phoneText("Take back")) { takeBack(m) }
                 }

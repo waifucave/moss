@@ -162,7 +162,7 @@ export function sanitizeDetail(raw: unknown): string | undefined {
   if (text.length === 0) return undefined;
   for (const marker of OPAQUE_MARKERS) if (text.includes(marker)) return undefined;
   for (const shape of CREDENTIAL_SHAPES) text = text.replace(shape, "[redacted]");
-  return text.length <= AGENT_ERROR_DETAIL_MAX ? text : `${text.slice(0, AGENT_ERROR_DETAIL_MAX)}…`;
+  return text.length <= AGENT_ERROR_DETAIL_MAX ? text : text.slice(0, AGENT_ERROR_DETAIL_MAX).replace(/[\uD800-\uDBFF]$/, "");
 }
 
 /**

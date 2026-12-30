@@ -10,6 +10,7 @@
 // None while the agent works or waits for the person, after a turn that didn't end by itself, for an answer older than `FRESH_MS` (one
 // opened again days later isn't paid for), in a side chat (a question on the side, not work that goes on), and wherever that light model can't be had. A session on the model MOSS runs itself gets none:
 // what is written there goes to no provider.
+import { toolPreview } from "../tool-preview";
 import type { SessionView } from "@waifucave/moss-protocol";
 import type { SessionRecord } from "../contracts/session-host";
 import { titleText } from "./session-titles";
@@ -68,7 +69,7 @@ export interface Earlier { asked: string; reply?: string }
 const END = "(End. If the AGENT asks what the PERSON wanted, look under BEFORE for it. Now the one word, then what the PERSON sends next, if anything.)";
 /** What is sent about a conversation. */
 export function threadOf(o: { title?: string; first?: Earlier; earlier: readonly Earlier[]; between: boolean; asked: string; answer: string }): string {
-  const clip = (text: string, max: number) => { const one = text.replace(/\s+/g, " ").trim(); return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one; };
+  const clip = (text: string, max: number) => { const one = text.replace(/\s+/g, " ").trim(); return toolPreview(one, max); };
   const said = (e: Earlier, max: number) => [`PERSON: ${clip(e.asked, max)}`, ...(e.reply === undefined || e.reply.trim() === "" ? [] : [`AGENT: ${clip(e.reply, REPLY_CHARS)}`])];
   const before = [
     ...(o.title === undefined || o.title === "" ? [] : [`ABOUT: ${clip(o.title, 80)}`]),

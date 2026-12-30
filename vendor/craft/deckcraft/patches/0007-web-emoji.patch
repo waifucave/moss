@@ -1,0 +1,22 @@
+diff --git a/crates/fonts/build.rs b/crates/fonts/build.rs
+--- a/crates/fonts/build.rs
++++ b/crates/fonts/build.rs
+@@ -55,2 +55,5 @@
++    if wasm {
++        src.push_str(r#"    CraftFont { family: "Noto Emoji", style: "Regular", scripts: &["Zsye"], bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/moss-fonts/NotoEmoji.ttf")) },"#);
++    }
+     match input_fonts(dir.as_deref(), wasm, required) {
+         Ok(entries) => src.push_str(&entries),
+diff --git a/crates/fonts/src/fallback.rs b/crates/fonts/src/fallback.rs
+--- a/crates/fonts/src/fallback.rs
++++ b/crates/fonts/src/fallback.rs
+@@ -147,2 +147,9 @@
++        #[cfg(target_arch = "wasm32")]
++        if is_emoji_cluster(cluster) {
++            let face = self.face("Noto Emoji", "Regular");
++            if covers_cluster(&face, cluster) {
++                return face;
++            }
++        }
+         let text_style = cluster.contains(&TEXT_SELECTOR) || cluster.contains(&KEYCAP);
+         if text_style

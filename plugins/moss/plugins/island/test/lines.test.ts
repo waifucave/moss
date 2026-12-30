@@ -10,7 +10,8 @@ describe("what a sender's words become (cleanLine)", () => {
     expect(cleanLine(e("p"), { text: "a\u202eb\u200bc\u0000d" })?.text).toBe("a b c d");
     const long = cleanLine(e("p"), { text: "x".repeat(500) })!.text;
     expect([...long]).toHaveLength(LINE_TEXT_MAX);
-    expect(long.endsWith("…")).toBe(true);
+    expect(long).toBe("x".repeat(LINE_TEXT_MAX));
+    expect(cleanLine(e("p"), { text: "x".repeat(500) })!.cut).toBe(true);
     expect(cleanLine(e("p"), { text: "   " })).toBeUndefined();
     expect(cleanLine(e("p"), { text: 7 })).toBeUndefined();
     expect(cleanLine(e("p"), "words")).toBeUndefined();
