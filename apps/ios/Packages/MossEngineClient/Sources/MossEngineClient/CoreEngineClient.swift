@@ -1368,7 +1368,6 @@ public actor CoreEngineClient: EngineClient {
         return list
     }
 
-    public func looks(session: String) async throws -> OwnWorkListing { try await link().looks(session: session) }
 
     public func bots() async throws -> [Bot] {
         let bots = try await link().bots()

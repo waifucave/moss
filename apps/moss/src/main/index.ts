@@ -1402,7 +1402,6 @@ function wireBridge(): void {
     return engine.removeRoutine(bot, id);
   });
   handle("moss:memory", (_w, a) => engine.memory(str(a.bot, 64) ?? ""));
-  handle("moss:bot-looks", (_w, a) => engine.botLooks(str(a.bot, 64) ?? ""));
   handle("moss:memory-file", (_w, a) => {
     const bot = str(a.bot, 64);
     const path = str(a.path, 1024);

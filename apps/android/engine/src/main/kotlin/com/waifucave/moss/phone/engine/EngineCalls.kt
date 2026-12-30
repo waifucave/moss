@@ -798,13 +798,6 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         return CodeDirectory(computers, details, edges, linksAvailable = pairs is JsonArray)
     }
 
-    suspend fun looks(session: String): OwnWorkListing {
-        val answer = call("bot.looks", p("id" to session))
-        return OwnWorkListing(answer["looks"].arr().mapNotNull { l ->
-            OwnWorkLook(l["at"].long() ?: return@mapNotNull null, l["outcome"].str() ?: return@mapNotNull null, l["found"].str()?.let(clean), l["said"].str()?.let(clean))
-        }, answer["next"].long())
-    }
-
     suspend fun routines(bot: String): RoutineListing {
         val answer = call("routine.list", p("bot" to bot))
         val listed = answer["routines"] as? JsonArray
@@ -819,7 +812,8 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 item["triggers"].arr().firstOrNull { it["type"].str() == "schedule" }?.get("summary").str()?.let(clean),
                 item["lately"]["runs"].long()?.toInt(), item["lately"]["brought"].long()?.toInt(),
                 item["once"].bool() == true, RoutineThread.of(item["thread"].str()), item["zone"].str()?.let(clean),
-                item["triggers"].arr().singleOrNull()?.get("type").str(), item["computer"].str()?.let(clean))
+                item["triggers"].arr().singleOrNull()?.get("type").str(), item["computer"].str()?.let(clean),
+                item["made"]["by"].str(), item["made"]["at"].long())
         }, answer["away"].arr().mapNotNull { it.str()?.let(clean) })
     }
 

@@ -11,7 +11,7 @@ import { setWindowsMountLeaser, windowsLeaser, windowsMountPieceAsync, windowsMo
 import { MountStatusTracker, mountStatusSource } from "./mount/mount-status";
 import { installWinFspWithPrompt, runLinesOf } from "./mount/winfsp-setup";
 import { strictestLevel } from "./contracts/approval-broker";
-import { ownWorkOn } from "./bots/own-work";
+import { setsOwnRoutines } from "./bots/own-work";
 import type { MountManager, SessionMounts } from "./mount/manager";
 import { MountInvalidators } from "./mount/invalidators";
 import { backfillEntryHomes, RECORDED_ENTRIES_MAX, RECORDED_LIVE_MAX, setEntryRecords } from "./mount/entry-records";
@@ -7262,7 +7262,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         home: mossHome,
         countTool: sessionToolCount(id => side()?.host.get(id), () => daemonParts?.usage, telemetry.tool),
         rest: opts.parts?.botRest ?? { clock: partsClock },
-        startsThings: (bot) => ownWorkOn(side()?.bots.records?.get(bot)),
+        setsRoutines: (bot) => setsOwnRoutines(side()?.bots.records?.get(bot)),
         execTool: (bot) => scriptToolFrom(settings, bot),
         readRules: personReads,
         ...(localNetwork === undefined ? {} : { localNetwork }),
@@ -7903,7 +7903,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // The bots' running turns keep an update's restart waiting.
         updateGate,
         offline: { mayStart: (id) => offline.mayStart(id) && retention.mayStart(id) && allowance.mayStart(id), waits: (id) => offline.waits(id) ?? allowance.waits(id), routines: internetForRoutines },
-        // What the bots do by themselves (bots/own-work.ts). An engine a test or an acceptance run started does nothing by itself
+        // A new bot's own beginning (bots/own-work.ts). In an engine a test or an acceptance run started none begins by itself
         // unless it is asked to (`MOSS_OWN_WORK=on`, or the parts' own); a release is never one of those.
         ...((process.env["MOSS_OWN_WORK"] ?? (underTest() ? "off" : "on")) === "off" && p.ownWork === undefined ? {} : { ownWork: {
           // Every plan the Usage page can read, by the same readers and at their pace.

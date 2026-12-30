@@ -37,7 +37,7 @@ import { sessionKey } from "../shared/basic-reply";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type { FileName } from "./shown-files";
 import type {
-  Attachment, Warning, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineTrigger, RoutineNew, RoutineRow, RoutineStart, ToolRow,
+  Attachment, Warning, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineTrigger, RoutineNew, RoutineRow, RoutineStart, ToolRow,
 } from "../shared/view";
 
 import { notifierOf } from "../../../desktop/src/main/notification-settings";
@@ -494,7 +494,7 @@ export function routineRowOf(x: RoutineView): RoutineRow {
     ...(x.pausedWhy !== undefined ? { pausedWhy: x.pausedWhy } : {}), ...(x.once === true ? { once: true as const } : {}),
     // (An environment whose MOSS is older says only whether it knows the conversation.)
     thread: x.thread === "main" || x.thread === "fork" ? x.thread : x.thread === undefined && x.chat === true ? "fork" : "new",
-    ...(x.zone !== undefined ? { zone: x.zone } : {}), ...(x.lately !== undefined ? { lately: x.lately } : {}),
+    ...(x.zone !== undefined ? { zone: x.zone } : {}), ...(x.lately !== undefined ? { lately: x.lately } : {}), ...(x.made !== undefined ? { made: x.made } : {}),
     ...(spec !== undefined ? { scheduleSpec: spec } : only !== undefined && only !== "webhook" ? { trigger: only } : {}),
     ...(x.nextRunAt !== undefined ? { nextRunAt: x.nextRunAt } : {}),
   };
@@ -1728,12 +1728,6 @@ export class MossEngine {
     const r = await this.read<{ entries: MemoryFileRow[] }>("memory", "memory.list", { bot });
     if (r === undefined) return { waiting: true };
     return r.entries.map((e) => ({ path: e.path, size: e.size, modifiedAt: e.modifiedAt }));
-  }
-
-  async botLooks(bot: string): Promise<{ looks: BotLookRow[]; next?: number } | { waiting: true }> {
-    const id = this.records.get(bot)?.mainSession;
-    const r = id === undefined ? undefined : await this.act<{ looks: BotLookRow[]; next?: number }>("bot.looks", { id }, windowText("moss.bots.actions.ownActions"));
-    return r?.ok === true ? r.value : { waiting: true };
   }
 
   async memoryFile(bot: string, path: string): Promise<{ text: string } | { ok: false; why: string }> {

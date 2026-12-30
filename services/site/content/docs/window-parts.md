@@ -143,6 +143,7 @@ Files your pages need that are too big for the plugin's folder, such as a web bu
 | `settings.section` | A section of Settings. |
 | `status` | The status bar. |
 | `conversation` | A session's conversation. |
+| `conversation.end` | The end of a session's conversation, under the last message. It needs the `sessions.read` capability. |
 | `session.corner` | Small controls in a session tab's top corner. |
 | `composer` | Where you write a message. Filling or hiding it needs the `conversation.post` capability. |
 | `composer.action` | The composer's buttons, keyed `attach`, `model`, `level`, `send` and `stop`. Another key adds a button of your own. |

@@ -346,7 +346,7 @@ export interface DaemonPartsInput {
   updateGate?: BotSideOptions["updateGate"];
   /** What holds the messages that wait for the internet (`local-model/offline.ts`). */
   offline?: BotSideOptions["offline"];
-  /** What the bots do by themselves (`bots/own-work.ts`). */
+  /** A new bot's own beginning, and the plans its own routines spend (`bots/own-work.ts`). */
   ownWork?: BotSideOptions["ownWork"];
   /** Lane K's agents over the bot side's host; false for none. They need the node (the folder tree) and the bot side. */
   agents?: false | DaemonAgentsInput;
@@ -1128,7 +1128,6 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.suggest ? { suggest: a.suggest } : {}),
             getFile: (sess) => getFileOf(sess)(() => false),
             ...(a.memoryFolder ? { memoryFolder: a.memoryFolder } : {}),
-            depths: d.host.depths,
             ...(a.plugins?.pluginTools ? { pluginTools: a.plugins.pluginTools } : {}),
             // A harness session's transfer from this computer's disk is judged as the same session's own Read of that path (the bots' `botPathsJudge`).
             ...(a.plugins?.judgeHere ? { judgeHere: a.plugins.judgeHere } : {}),

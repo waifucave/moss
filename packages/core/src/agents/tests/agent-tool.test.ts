@@ -114,7 +114,7 @@ describe("Agent", () => {
     const r = await w.delegate();
     const n = await waitFor(() => notification(w), "the task notification");
     expect(n.text).toBe("Done.");
-    expect(w.parentInputs("agent").map((x) => x.input)).toEqual([{ from: "agent", agent: r.sessionId, text: "Halfway: 6 of 12 fixed.", depth: 2 }]);
+    expect(w.parentInputs("agent").map((x) => x.input)).toEqual([{ from: "agent", agent: r.sessionId, text: "Halfway: 6 of 12 fixed." }]);
     // The agent is told where it went and what became of it, as a bot's SendMessage says.
     expect(w.report("mcp-result").map((x) => x["text"])).toEqual([expect.stringMatching(/^Sent to s_alpha: (it joins their running turn after its next tool call|it starts their next turn now|it waits for their next turn)\.$/), JSON.stringify({ results: [], loaded: [] }, null, 2)]);
     expect(w.approvals.cards()).toEqual([]);

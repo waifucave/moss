@@ -98,12 +98,12 @@ describe("one call changes what it gives and leaves the rest", () => {
     await w.b.shutdown();
   });
 
-  test("a bot stops starting things by itself when the person tells it to, and says how to put it back", async () => {
+  test("a bot sets no more routines by itself when the person tells it to, and says how to put it back", async () => {
     const w = await world();
     await w.asked("juniper");
     const r = await w.run("juniper", { bot: "juniper", ownWork: false });
     expect(r.isError).toBe(false);
-    expect(r.text).toContain("Starts things by itself");
+    expect(r.text).toContain("Sets routines by itself");
     expect(w.asks()).toBe(0);
     expect(w.record("juniper").ownWork).toBe(false);
     expect(await w.run("juniper", w.undoOf(r))).toMatchObject({ isError: false });

@@ -8,10 +8,9 @@ import type { TurnInput } from "../../contracts/session-host";
 import { EngineSessionMessenger } from "../../agents/bridge/messenger";
 import { SEND_MESSAGE } from "../../agents/bridge/tools";
 import { ALPHA_FOLDER, boot, botManifest, pluginFromFolder, removeTemps, tempDir, writePlugin } from "../../bots/tests/fixtures";
-import { EXCHANGE_DEPTH_LIMIT } from "../exchange-depth";
 import { givenTo } from "../get-file-tool";
 import { readSendMessage, sentWords, type NoticeAsked } from "../send-message";
-import { HEARD_MAX, HELD_MS, OFF_MS, PERSON_MS, SessionWatches } from "../session-watches";
+import { HEARD_MAX, HELD_MS, isIdleNotice, OFF_MS, PERSON_MS, SessionWatches } from "../session-watches";
 
 const stops: (() => unknown)[] = [];
 afterEach(async () => { for (const s of stops.splice(0).reverse()) await s(); removeTemps(); });
@@ -29,7 +28,7 @@ async function world(o: { home?: string; clock?: FakeClock } = {}) {
   const driver = (id: string) => drivers.get(id) ?? b.drivers.for(id);
   const make = () => { box.watches = new SessionWatches({ host, clock, off: (v) => (box.off === v.id ? "Laptop" : undefined) }); return box.watches; };
   make();
-  const messenger = new EngineSessionMessenger({ sessions: () => host.list(), deliver: (to, i) => host.deliver(to, i), now: () => clock.now(), botsThatWrote: (s) => host.botsThatWrote(s), notices: () => box.watches, reportsTo: (s, by, d) => host.reportsTo(s, by, d), endedWhy: (s) => host.endedWhy(s) }, undefined, host.depths);
+  const messenger = new EngineSessionMessenger({ sessions: () => host.list(), deliver: (to, i) => host.deliver(to, i), botsThatWrote: (s) => host.botsThatWrote(s), notices: () => box.watches, reportsTo: (s, by, d) => host.reportsTo(s, by, d), endedWhy: (s) => host.endedWhy(s) });
   /** `SendMessage` as `from` has it: a bot's own tool, or the bridge's. */
   const send = async (from: string, input: Record<string, unknown>): Promise<Said> => {
     let said: Said;
@@ -248,45 +247,25 @@ test("a sender that was stopped is not started again by it: it is told once it i
   expect(w.notices("c_docs").length).toBe(1);
 });
 
-test("a notice counts as an answer: two that wake each other stop at the limit, and a notice never sets an exchange back", async () => {
+test("two that wake each other with notices go on for as long as they like: each round is told", async () => {
   const w = await world();
   w.session("c_docs"); w.session("c_tests");
   await w.person("c_docs");
-  const depths: number[] = [];
-  let refused: string | undefined;
-  for (let i = 0; i < 20 && refused === undefined; i++) {
-    const r = await w.send("c_docs", { to: "c_tests", message: `round ${i}`, notifyWhenIdle: true });
-    if (r.isError) { refused = r.text; break; }
+  for (let i = 0; i < 12; i++) {
+    expect((await w.send("c_docs", { to: "c_tests", message: `round ${i}`, notifyWhenIdle: true })).isError).toBe(false);
     if (w.driver("c_docs").running) await w.end("c_docs");
+    w.clock.advance(1);
     await w.end("c_tests");
-    depths.push(w.host.depths.depthOf("c_docs"));
+    expect([i, w.notices("c_docs").length]).toEqual([i, i + 1]);
   }
-  expect(depths).toEqual([2, 4, 6, 8]);
-  expect(refused).toContain(`gone ${EXCHANGE_DEPTH_LIMIT} messages`);
-  expect((await w.send("c_docs", { to: "c_tests", notifyWhenIdle: true })).text).toContain("without the person");
-  // The person's word lets it go on; a notice of little depth leaves a longer exchange where it is.
-  await w.end("c_docs"); await w.person("c_docs");
-  expect(w.host.depths.depthOf("c_docs")).toBe(0);
-  await w.end("c_docs");
-  await w.host.deliver("c_docs", { from: "session", session: "c_tests", text: "far along", depth: 6 }); await flush(); await w.end("c_docs");
-  await w.host.deliver("c_docs", { from: "task", task: "session:c_tests", status: "completed", text: "x", depth: 2 }); await flush();
-  expect(w.host.depths.depthOf("c_docs")).toBe(6);
 });
 
-test("a session watched with `Sessions` counts as a notice asked for alone: its message takes the exchange one further", async () => {
+test("what is kept of a notice still says `depth: 0`, which a MOSS from before 2026-12-29 needs to take it, and one kept without it is taken here", async () => {
   const w = await world();
   w.session("c_docs"); w.session("c_tests");
-  await w.person("c_docs");
-  const depths: number[] = [];
-  while (depths.length < 10 && !(await w.send("c_docs", { to: "c_tests", message: "again" })).isError) {
-    expect(w.box.watches!.watch("c_docs", "c_tests", w.host.depths.depthOf("c_docs") + 1)).toBe(true);
-    if (w.driver("c_docs").running) await w.end("c_docs");
-    await w.later(1_000);
-    await w.end("c_tests");
-    depths.push(w.host.depths.depthOf("c_docs"));
-  }
-  expect(depths).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-  expect(w.notices("c_docs").map((n) => n.depth)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  await w.send("c_docs", { to: "c_tests", message: "Go.", notifyWhenIdle: true });
+  expect(w.host.idleNotices("c_docs")).toMatchObject([{ session: "c_tests", depth: 0 }]);
+  expect([isIdleNotice({ session: "c_tests", at: 1 }), isIdleNotice({ session: "c_tests", at: 1, depth: 7 })]).toEqual([true, true]);
 });
 
 test("it can wait for so many at once; one more is refused before anything is sent", async () => {
@@ -301,11 +280,11 @@ test("a message that can't be sent leaves no notice, and the one asked for befor
   const w = await world();
   w.session("c_docs"); w.session("c_tests");
   const watches = w.box.watches!, before = () => w.host.idleNotices("c_docs").map((n) => n.session);
-  watches.expect("c_docs", "c_tests", { depth: 2 }).drop();
+  watches.expect("c_docs", "c_tests").drop();
   expect(before()).toEqual([]);
   await w.person("c_tests");
   await w.send("c_docs", { to: "c_tests", notifyWhenIdle: true });
-  watches.expect("c_docs", "c_tests", { depth: 2 }).drop();
+  watches.expect("c_docs", "c_tests").drop();
   expect(before()).toEqual(["c_tests"]);
   await w.end("c_tests");
   expect(w.notices("c_docs").length).toBe(1);
@@ -314,7 +293,7 @@ test("a message that can't be sent leaves no notice, and the one asked for befor
 test("a message that turns out not to have arrived ends its notice: the sender hears that instead; one about work that still runs stands", async () => {
   const w = await world();
   w.session("c_docs"); w.session("c_far"); w.session("c_busy");
-  for (const to of ["c_far", "c_busy"]) w.box.watches!.expect("c_docs", to, { depth: 2 });
+  for (const to of ["c_far", "c_busy"]) w.box.watches!.expect("c_docs", to);
   await w.person("c_busy");
   for (const to of ["c_far", "c_busy"]) w.box.watches!.undelivered("c_docs", to);
   expect(w.host.idleNotices("c_docs").map((n) => n.session)).toEqual(["c_busy"]);

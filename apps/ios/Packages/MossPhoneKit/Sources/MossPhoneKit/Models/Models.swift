@@ -608,6 +608,15 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     /// Its runs of the last 30 days, and how many brought something.
     public struct Lately: Decodable, Hashable, Sendable { public let runs, brought: Int; public init(runs: Int, brought: Int) { self.runs = runs; self.brought = brought } }
     public let lately: Lately?
+    /// Who made it, as far as that is known, and when: its bot on its own time (`itself`), or in its conversation while the person talked.
+    public struct Made: Decodable, Hashable, Sendable { public let by: String; public let at: Int64?; public init(by: String, at: Int64? = nil) { self.by = by; self.at = at } }
+    public let made: Made?
+    public var madeWords: String? {
+        guard let made else { return nil }
+        guard let at = made.at else { return made.by == "itself" ? phoneText("Made on its own") : nil }
+        let day = Date(timeIntervalSince1970: Double(at) / 1000).formatted(Date.FormatStyle(locale: PhoneWords.current.locale).month(.abbreviated).day())
+        return made.by == "itself" ? phoneText("Made on its own, {0}", day) : phoneText("Made while you talked, {0}", day)
+    }
     /// It runs once, at one moment.
     public let once: Bool?
     /// Where it runs; none from a MOSS from before 2026-12-27, which has no choice of it.
@@ -628,8 +637,8 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     /// It can be changed: not a copy with another's id, nor one whose bot is gone.
     public var editable: Bool { state != "duplicate" && state != "bot-removed" }
     public init(id: String, bot: String, name: String, state: String, triggers: [Trigger], lastRunAt: Int64? = nil, nextRunAt: Int64? = nil, pausedWhy: String? = nil,
-                lately: Lately? = nil, once: Bool? = nil, thread: RoutineThread? = nil, zone: String? = nil, computer: String? = nil) {
-        self.computer = computer; self.lately = lately; self.once = once; self.thread = thread; self.zone = zone
+                lately: Lately? = nil, once: Bool? = nil, thread: RoutineThread? = nil, zone: String? = nil, computer: String? = nil, made: Made? = nil) {
+        self.made = made; self.computer = computer; self.lately = lately; self.once = once; self.thread = thread; self.zone = zone
         self.id = id; self.bot = bot; self.name = name; self.state = state
         self.triggers = triggers; self.lastRunAt = lastRunAt; self.nextRunAt = nextRunAt; self.pausedWhy = pausedWhy
     }

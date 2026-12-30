@@ -272,6 +272,9 @@ export const LINK_FEATURE_SAID = "session-deliver.said";
 /** The same for a session's message's `summary`: its one line on the person's screens. An older MOSS takes the message without it. */
 export const LINK_FEATURE_SUMMARY = "session-deliver.summary";
 
+/** The same for a session's message's or report's `unasked`: the turn it comes from goes back to a bot alone. An older MOSS takes the message without it. */
+export const LINK_FEATURE_UNASKED = "session-deliver.unasked";
+
 /** The hello's feature of an environment that takes a bot's routine from another (`link.routines`). One that doesn't name it is sent none: the routine runs on where it is. */
 export const LINK_FEATURE_ROUTINES = "routines-1";
 
@@ -540,13 +543,14 @@ export const DEVICES_METHODS = {
        *  receiver takes a delivery once, and answers a repeat with the first answer. Absent from an older sender. */
       deliveryId: DeliveryId.optional(),
       input: z.discriminatedUnion("from", [
-        // `depth`: how far the exchange has gone without the person (the loop brake, sessions/exchange-depth.ts); the receiver
-        // reads one beyond its limit as the limit.
-        z.strictObject({ from: z.literal("bot"), bot: BotId, session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional() }),
-        z.strictObject({ from: z.literal("agent"), agent: utf16(128, 1), text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional() }),
+        // `unasked`: the turn it was sent from goes back to a bot alone (`LINK_FEATURE_UNASKED`).
+        // `depth`: a MOSS from before 2026-12-29 counted there how many messages had gone without the person. Taken and not read; what goes out
+        // says 0 (`inputForPeer`).
+        z.strictObject({ from: z.literal("bot"), bot: BotId, session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional(), unasked: z.literal(true).optional() }),
+        z.strictObject({ from: z.literal("agent"), agent: utf16(128, 1), text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional(), unasked: z.literal(true).optional() }),
         /** Another session's `SendMessage` (§9.5): `session` is the sending session, which the receiver's own copy of it
          *  must say runs on the sending computer; the protocol's reach rule (`reachRefusal`) judges it there. */
-        z.strictObject({ from: z.literal("session"), session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional() }),
+        z.strictObject({ from: z.literal("session"), session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional(), unasked: z.literal(true).optional() }),
         /** The engine's own word to a session that runs on the receiving computer (a message it sent wasn't delivered):
          *  never the person's; it starts a turn as the engine's notice does. */
         z.strictObject({ from: z.literal("notice"), label: utf16(120, 1), text: utf16(1_000_000), approval: CommandApprovalNote.optional() }),
@@ -563,7 +567,7 @@ export const DEVICES_METHODS = {
         z.strictObject({
           from: z.literal("task-notification"), agent: utf16(128, 1), backend: utf16(128, 1),
           stopReason: z.enum(["end_turn", "refusal", "cancelled", "stopped", "stalled", "sign-in", "crashed", "error"]),
-          text: utf16(1_000_000), said: utf16(1_000_000).optional(), transcript: utf16(4096),
+          text: utf16(1_000_000), said: utf16(1_000_000).optional(), transcript: utf16(4096), unasked: z.literal(true).optional(),
           usage: z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative() }).optional(),
         }),
       ]),

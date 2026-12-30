@@ -15,9 +15,9 @@ Ask the bot in your own words: *"Every weekday at 9, sort my Downloads folder an
 
 ## Ones your bot makes by itself
 
-A bot also makes routines without being asked, when something comes back or is worth another look: a price, a delivery, a date you mentioned. It tells you in a few words, and the list says how many of its runs brought something. It has five of these at most. It also changes a routine that could do better, and deletes one that has no use any more, the ones you asked for among them. The list always shows how they are now.
+A bot also makes routines without being asked, for what is worth watching or doing again: a price, a delivery, a date you mentioned. They are how it does something by itself; MOSS doesn't wake it at any other time. It tells you in a few words, and the list says how many of its runs brought something. It has twenty of these at most. It also changes a routine that could do better, and deletes one that has no use any more, the ones you asked for among them. The list always shows how they are now.
 
-To stop this, turn off **Starts things by itself** on the bot's page. The routines it made by itself then don't run either.
+To stop this, tell the bot, or turn off **Sets routines by itself** under **Routines** in its settings. It then sets one only when you ask. Those it made on its own time, with no message of yours, wait until you turn it on again, and the list says why. One it made while you talked goes on: the list says who made each routine and when, and you can pause or remove any of them there.
 
 ## What a run knows
 

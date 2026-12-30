@@ -26,18 +26,20 @@ struct FakeHostSettings {
         var starts: PhoneRoutine.Trigger?, form: RoutineTrigger?
         /// Of one a call of its web address starts: the address, empty while there is none.
         var address: String?
+        var made: PhoneRoutine.Made?
         private var triggers: [PhoneRoutine.Trigger] { [starts ?? .init(summary: schedule)] }
         private var once: Bool? { schedule.hasPrefix("at ") ? true : nil }
-        var view: PhoneRoutine { PhoneRoutine(id: id, bot: bot, name: name, state: state, triggers: triggers, pausedWhy: why, lately: lately, once: once, thread: thread, zone: zone) }
+        var view: PhoneRoutine { PhoneRoutine(id: id, bot: bot, name: name, state: state, triggers: triggers, pausedWhy: why, lately: lately, once: once, thread: thread, zone: zone, made: made) }
         var wire: [String: Any] {
             var o: [String: Any] = ["id": id, "bot": bot, "name": name, "state": state, "triggers": triggers.map { ["type": $0.type ?? "", "summary": $0.summary] }]
             o["pausedWhy"] = why; o["once"] = once; o["thread"] = thread.rawValue; o["zone"] = zone
+            if let made { var m: [String: Any] = ["by": made.by]; m["at"] = made.at; o["made"] = m }
             if let lately { o["lately"] = ["runs": lately.runs, "brought": lately.brought] }
             return o
         }
     }
     var routines = [
-        Routine(id: "morning", name: "Morning summary", state: "active", schedule: "0 9 * * 1-5", text: "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.", lately: .init(runs: 9, brought: 2)),
+        Routine(id: "morning", name: "Morning summary", state: "active", schedule: "0 9 * * 1-5", text: "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.", lately: .init(runs: 9, brought: 2), made: .init(by: "itself", at: SampleData.ago(8640))),
         Routine(id: "weekly", name: "Weekly review", state: "paused", schedule: "0 16 * * 5", text: "Look over the week's notes and list what is still open.", thread: .main),
     ]
     /// An older MOSS doesn't know the call that says what can start a routine, and takes a schedule alone.

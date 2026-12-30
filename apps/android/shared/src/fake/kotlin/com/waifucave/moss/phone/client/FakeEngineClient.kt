@@ -221,7 +221,7 @@ class FakeEngineClient(
             trait("material", "flat", "glow", "clay", "glass", "fold"),
             SettingsEntry("bot:alpha.model", "bot:alpha", "Alpha: model", apps = listOf("moss"), kind = "state",
                 value = SettingValue.Text("Default"), belongs = SettingBelongs.Bot("alpha")),
-            SettingsEntry("bot:alpha.ownWork", "bot:alpha", "Alpha: starts things by itself", "Its own first words, and a look a few times a day for something useful to do.",
+            SettingsEntry("bot:alpha.ownWork", "bot:alpha", "Alpha: sets routines by itself", "It sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made with no message from you wait.",
                 apps = listOf("moss"), kind = "toggle", value = SettingValue.Bool(true), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
             SettingsEntry("bot:alpha.lan", "bot:alpha", "Alpha: local network", "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.",
                 apps = listOf("moss"), kind = "toggle", value = SettingValue.Bool(false), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
@@ -743,12 +743,6 @@ class FakeEngineClient(
     override suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing {
         maybeFail()
         return com.waifucave.moss.phone.model.RoutineListing(hostState.routines.filter { it.bot == bot }.map { it.view(bot) }, routinesAway)
-    }
-
-    override suspend fun looks(session: String): com.waifucave.moss.phone.model.OwnWorkListing {
-        maybeFail()
-        val its = session == botList.firstOrNull { it.id == "alpha" }?.mainSession
-        return com.waifucave.moss.phone.model.OwnWorkListing(if (its) SampleData.looks else emptyList(), if (its) SampleData.now + 4 * 3_600_000L else null)
     }
 
     override suspend fun botActivity(): List<BotActivity> = if (scenario == Scenario.multiHost)

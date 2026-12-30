@@ -167,6 +167,7 @@ struct BotRoutines: View {
                     VStack(alignment: .leading, spacing: 2) { ForEach(said.filter { !$0.isEmpty }, id: \.self) { Text($0) } }
                 }
                 .font(.footnote).foregroundStyle(Theme.subtle)
+                if let made = r.madeWords { Text(made).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-made-\(r.id)") }
                 if let did = r.lately { Text(phoneText("{0} of {1} runs brought something", did.brought, did.runs)).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-lately-\(r.id)") }
                 if let why = r.pausedWhy { Text(Sealed.visible(why)).font(.footnote).foregroundStyle(Theme.subtle) }
                 if let note = model.notes[r.id] { Text(phoneText(note)).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-note-\(r.id)") }
