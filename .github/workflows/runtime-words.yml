@@ -1,0 +1,37 @@
+name: runtime-words
+# Prints what the published runtime's image handlers say, for their Japanese. Taken out again.
+on:
+  push:
+    branches: ["lane/moss-pictures-2"]
+    paths: [".github/workflows/runtime-words.yml"]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  words:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: |
+          cd packages/core
+          cat > w.ts <<'E'
+          import { imagePluginHandlers } from "@waifucave/clover-provider-runtime";
+          import { readFileSync, readdirSync } from "node:fs";
+          for (const [provider, name] of [["openai", "OpenAI"], ["google", "Google"]] as const) {
+            const h = imagePluginHandlers({ provider, auth: "x", name });
+            for (const m of h.models()) { console.log("@@M", JSON.stringify(m)); for (const count of [1, 2]) console.log("@@Q", JSON.stringify(h.quote({ model: m.id, prompt: "x", count }))); console.log("@@Q", JSON.stringify(h.quote({ model: m.id, prompt: "x", count: 99 }))); }
+          }
+          const s = readFileSync("node_modules/@waifucave/clover-provider-runtime/dist/index.js", "utf8");
+          const at = s.indexOf("function imagePluginHandlers");
+          for (const l of s.slice(Math.max(0, at - 14000), at + 9000).split("\n")) console.log("@@S", l);
+          E
+          bun w.ts
