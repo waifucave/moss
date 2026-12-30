@@ -594,7 +594,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
   let ownWork: OwnWork | undefined;
   if (o.ownWork !== undefined && routines !== undefined && records !== undefined) {
     ownWork = new OwnWork({
-      home: o.home, clock: o.clock, times: routines, host, ...o.ownWork, ...(o.warn === undefined ? {} : { warn: o.warn }), ...(o.routines.userTimeZone ? { timeZone: o.routines.userTimeZone } : {}),
+      home: o.home, clock: o.clock, times: routines, host, ...o.ownWork, ...(o.warn === undefined ? {} : { warn: o.warn }), ...(o.routines?.userTimeZone ? { timeZone: o.routines.userTimeZone } : {}),
       bots: {
         list: () => records.list(), modelOf: (id) => bots.effective(id).model, mainSession: (id) => bots.mainSession(id),
       },
