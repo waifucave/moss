@@ -148,5 +148,6 @@ final class CodePanelsAudits: XCTestCase {
     }
 
     func testDefaultSize_codeRoutine() throws { try codeRoutine("light") }
+    func testDark_codeRoutine() throws { try codeRoutine("dark") }
     private func codeRoutine(_ look: String) throws { try audit("codeRoutine", CodePanels.list, look) { $0.newRoutine() } }
 }

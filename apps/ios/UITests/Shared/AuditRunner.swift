@@ -527,6 +527,15 @@ enum AuditRunner {
                 NameContrast.keep(reading, tag, of: image, in: test)
                 return (reading?.worst ?? 0) >= NameContrast.needed
             }
+            // What stands in a text field is measured the same way: its own letters, wherever in the field they begin.
+            @MainActor func fieldReads(_ field: XCUIElementSnapshot?, picture: UIImage?) -> Bool {
+                guard let field, field.elementType == .textField, let text = field.value as? String, !text.isEmpty else { return false }
+                let image = picture ?? XCUIScreen.main.screenshot().image, tag = "\(name) \(size ?? "default") field"
+                let reading = NameContrast.read(text, in: field.frame, somewhere: true, size: size, of: image)
+                print("IW AUDIT FIELD MEASURED \(tag): \(reading?.words ?? "the letters weren't found")")
+                NameContrast.keep(reading, tag, of: image, in: test)
+                return (reading?.worst ?? 0) >= NameContrast.needed
+            }
             func inBar(_ e: XCUIElementSnapshot) -> Bool {
                 e.elementType == .button && elements.contains { bar in bar.elementType == .navigationBar && descendants(bar).contains { same($0, e) && $0.frame == e.frame } }
             }
@@ -608,7 +617,7 @@ enum AuditRunner {
                     let snapshot = try issue.element?.snapshot()
                     if let shot { keepPicture(of: issue, element: snapshot, image: shot.image, screen: name, size: size, in: test) }
                     guard let element = unknownFailedContrast(issue, snapshot) else { continue }
-                    if nameReads(snapshot, picture: shot?.image) || barReads(snapshot, picture: shot?.image) { continue }
+                    if nameReads(snapshot, picture: shot?.image) || barReads(snapshot, picture: shot?.image) || fieldReads(snapshot, picture: shot?.image) { continue }
                     failures.append(Failed(name: element, snapshot: snapshot))
                 }
                 return failures
