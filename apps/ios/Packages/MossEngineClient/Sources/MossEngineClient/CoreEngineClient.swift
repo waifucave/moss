@@ -1793,6 +1793,11 @@ public actor CoreEngineClient: EngineClient {
         if let bot { params["bot"] = bot }
         return try JSONDecoder().decode(UsageTotals.self, from: try await boxCall("usage.summary", params, link()))
     }
+    public func usageForSession(on computer: String?, from: Int64, to: Int64, session: String) async throws -> UsageTotals {
+        var params: [String: Any] = ["from": from, "to": to, "groupBy": "kind", "session": session]
+        if let computer { params["computer"] = computer }
+        return try JSONDecoder().decode(UsageTotals.self, from: try await boxCall("usage.summary", params, link()))
+    }
     public func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows {
         var params: [String: Any] = ["since": from, "until": to, "limit": 50]
         if let computer { params["computer"] = computer }

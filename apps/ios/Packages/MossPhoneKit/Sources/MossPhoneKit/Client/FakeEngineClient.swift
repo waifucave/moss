@@ -1562,9 +1562,12 @@ public actor FakeEngineClient: EngineClient {
                 week[i % 7].map { .init(key: day.key, inputTokens: Int64(3_450_000 * $0.part), outputTokens: Int64(330_000 * $0.part), costUsd: $0.cost) }
             })
         case "session": return UsageTotals(groups: [of("-", 40_000, 3000, nil), of("c1", 1_200_000, 120_000, 3.1)])
-        case "kind" where bot == "alpha": return UsageTotals(groups: [of("-", 960_000, 100_000, 2.6), of("own", 240_000, 20_000, 0.5)])
+        case "kind" where bot == "alpha": return UsageTotals(groups: [of("-", 960_000, 100_000, 2.48), of("own", 240_000, 20_000, 0.5), of("service:Voice", 0, 0, 0.12)])
         default: return UsageTotals(groups: [])
         }
+    }
+    public func usageForSession(on computer: String?, from: Int64, to: Int64, session: String) async throws -> UsageTotals {
+        UsageTotals(groups: session == "c1" ? [.init(key: "unpriced:Voice", inputTokens: 0, outputTokens: 0, costUsd: nil)] : [])
     }
     public func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows {
         CodeUsageRows(rows: [.init(id: "row", computer: computer ?? "Studio", source: "MOSS Code", at: to - 60000,

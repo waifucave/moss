@@ -20,6 +20,14 @@ class UsageLinesTest {
         assertEquals("computer", UsageSplit.Environment.key)
     }
 
+    @Test fun voiceUnderABotAndSession() {
+        for (split in listOf(UsageSplit.Bot, UsageSplit.Session)) {
+            val lines = listOf(of("alpha", 1, 0, 0.12)).lines(split, services = mapOf("alpha" to listOf(of("service:Voice", 0, 0, 0.12), of("unpriced:Voice", 0, 0, null))))
+            assertEquals(listOf("Voice"), lines.drop(1).map { it.title })
+            assertEquals(listOf("$0.12 + ?"), lines.drop(1).map { it.words })
+        }
+    }
+
     @Test fun theLargestFirstByNameAndABotsOwnPartUnderIt() {
         val lines = listOf(of("-", 1000, 0, null), of("alpha", 1_200_000, 34_000, 3.1), of("luna", 950, 0, 0.0))
             .lines(UsageSplit.Bot, names = mapOf("alpha" to "Alpha"), own = mapOf("alpha" to of("own", 1500, 20, 0.004)))
@@ -64,6 +72,7 @@ class UsageLinesTest {
         val to = java.time.Instant.parse("2026-11-05T12:00:00Z").toEpochMilli()
         val used = listOf(of("2026-11-05", 1000, 500, 1.2), of("2026-11-03", 10, 0, null), of("2026-11-02", 10, 0, 0.0))
         fun days(from: Long, by: UsageMeasure) = used.days(from, to, by, java.time.ZoneOffset.UTC)
+        assertEquals("Not priced", listOf(of("2026-11-05", 0, 0, null)).days(to, to, UsageMeasure.Cost, java.time.ZoneOffset.UTC).single().amount)
         assertEquals(listOf("Nov 2: Free of charge", "Nov 3: Not priced", "Nov 4: $0", "Nov 5: $1.20"), days(to - 3 * day, UsageMeasure.Cost).map { it.words })
         assertEquals(listOf(10.0, 10.0, 0.0, 1500.0), days(to - 3 * day, UsageMeasure.Tokens).map { it.value })
         assertEquals("Nov 5: 1.5k tokens", days(to, UsageMeasure.Tokens).single().words)
