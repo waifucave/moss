@@ -77,6 +77,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "opensky:*": both("opensky"),
   "talks.enabled": code("voice", "The wave stands in the box of a session, in MOSS Code."),
   "computer.level": both("levels"),
+  "coding.startLevel": code("levels", CODING),
   "bots.agentsPerBot": both("levels"),
   "bots.helperLimit": both("levels"),
   "plugin:*": both("plugins"),

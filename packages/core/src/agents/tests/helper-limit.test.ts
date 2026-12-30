@@ -41,6 +41,19 @@ test("refusal, a nested task ending and the session closing give places back onc
   expect(b.reserve("two")).toBeUndefined();
 });
 
+test("an agent a message wakes again is a new task of its call: it holds a place until it ends once more", () => {
+  const pool = new HelperLimit(() => 1);
+  const a = pool.session(new AbortController().signal);
+  expect(a.reserve("one")).toBeUndefined();
+  a.frame(start("t1", "one"));
+  a.frame(end("t1"));
+  a.frame(start("t2", "one"));
+  a.frame(result("one"));
+  expect(a.reserve("two")).toContain("limit of 1");
+  a.frame(end("t2"));
+  expect(a.reserve("two")).toBeUndefined();
+});
+
 const alive = new AbortController().signal;
 
 test("workflows wait in order across sessions, with no place held by a waiter or promised to a nested Agent", async () => {

@@ -1,4 +1,4 @@
-// The Office plugin's manifest: valid, its three panels and the previews that reach them, its pinned downloads (the
+// The Office plugin's manifest: valid, its three panels and the previews that reach them, its pinned builds (the
 // same as the editors' table), its read-only tools (the same as the server's), its files present, and no ArtCraft
 // name or mark where its brand terms keep it out (its name, titles, icons, description).
 import { describe, expect, test } from "bun:test";
@@ -14,7 +14,6 @@ const ROOT = join(import.meta.dir, "..");
 const raw = readFileSync(join(ROOT, "moss.json"), "utf8");
 const m = JSON.parse(raw) as {
   id: string; name: string; description: string; capabilities: string[]; host: { entry: string; process?: string };
-  downloads: Record<string, { url: string; sha256: string; size: number; unpack: string; root?: string; title: string }>;
   contributes: { ui: { spot: string; id: string; key: string; title?: string; icon?: string; component: string }[]; mcpServers: Record<string, { type: string; readOnly: string[]; instructions: string }> };
 };
 
@@ -56,13 +55,12 @@ describe("the Office manifest", () => {
     }
   });
 
-  test("the three editors come with MOSS, each a pinned file of a moss-craft release in a folder MOSS uses in place; the manifest downloads only command-line programs", () => {
-    expect(Object.keys(m.downloads).filter((n) => !n.includes("-cli-"))).toEqual([]);
+  test("the three editors come with MOSS, each a pinned file of a moss-craft release in a folder MOSS uses in place", () => {
     expect(APPS.map((a) => [a.id, a.bundled])).toEqual([["wordcraft", "editors/wordcraft-web"], ["gridcraft", "editors/gridcraft-web"], ["deckcraft", "editors/deckcraft-web"]]);
     const build = JSON.parse(readFileSync(join(ROOT, "moss.build.json"), "utf8")) as { fetch: { all: { url: string; sha256: string; into: string }[] } };
     const placed = (JSON.parse(readFileSync(join(ROOT, "moss.placed.json"), "utf8")) as { placed: string[] }).placed;
     expect(build.fetch.all.map((e) => e.into).sort()).toEqual(APPS.map((a) => a.bundled!).sort());
-    expect([...placed].sort()).toEqual(APPS.map((a) => a.bundled!).sort());
+    expect(placed.filter((f) => f.endsWith("-web")).sort()).toEqual(APPS.map((a) => a.bundled!).sort());
     for (const app of APPS) {
       const e = build.fetch.all.find((x) => x.into === app.bundled)!;
       expect(e.url).toMatch(/^https:\/\/github\.com\/waifucave\/moss-craft\/releases\/download\/v\d+\.\d+\.\d+\//);
@@ -71,22 +69,22 @@ describe("the Office manifest", () => {
     }
   });
 
-  test("the command-line programs: one per app and platform, the release's own asset pinned by its size and sha256, a root folder, the platform named", () => {
-    const platforms = { "darwin-arm64": ["zip", (e: string, v: string) => `${e}-cli-${v}-macos-universal.zip`, (e: string, v: string) => `${e}-cli-${v}-macos-universal`], "linux-x64": ["tar.gz", (e: string, v: string) => `${e}-${v}-linux-x86_64.tar.gz`, (e: string, v: string) => `${e}-${v}-linux-x86_64`], "linux-arm64": ["tar.gz", (e: string, v: string) => `${e}-${v}-linux-aarch64.tar.gz`, (e: string, v: string) => `${e}-${v}-linux-aarch64`], "windows-x64": ["zip", (e: string, v: string) => `${e}-${v}-windows-x64-portable.zip`, (e: string, v: string) => `${e}-${v}-windows-x64-portable`] } as const;
-    const all = m.downloads as Record<string, { url: string; sha256: string; size: number; unpack: string; root: string; platform?: string }>;
+  test("the three command-line programs: one each for every system MOSS ships on, in a folder used in place, from MOSS's own build of it; nothing is downloaded later", () => {
+    expect("downloads" in m).toBe(false);
+    const build = JSON.parse(readFileSync(join(ROOT, "moss.build.json"), "utf8")) as { fetch: Record<string, { url?: string; source?: string; workflow?: string; artifact?: string; into: string; executables?: Record<string, unknown> }[]> };
+    const placed = (JSON.parse(readFileSync(join(ROOT, "moss.placed.json"), "utf8")) as { placed: string[] }).placed;
     for (const app of APPS) {
-      for (const [plat, [unpack, asset, root]] of Object.entries(platforms)) {
-        const d = all[`${app.id}-cli-${plat}`]!;
-        expect(d, `${app.id}-cli-${plat}`).toBeDefined();
-        expect(d.url).toBe(`https://github.com/storytold/${app.id}/releases/download/v${app.version}/${asset(app.id, app.version)}`);
-        expect([d.unpack, d.root, d.platform]).toEqual([unpack, root(app.id, app.version), plat]);
-        expect(d.sha256).toMatch(/^[0-9a-f]{64}$/);
-        expect(d.size).toBeLessThanOrEqual(256 * 1024 * 1024);
+      const into = `editors/${app.id}-cli`;
+      expect(placed).toContain(into);
+      for (const target of ["darwin-arm64", "linux-arm64", "linux-x64", "windows-x64"]) {
+        const e = build.fetch[target]!.filter((x) => x.into === into);
+        expect(e, `${app.id} ${target}`).toHaveLength(1);
+        expect(e[0]!.executables).toEqual({ [`${app.id}-cli${target === "windows-x64" ? ".exe" : ""}`]: { entitlements: [] } });
+        // From a moss-craft release; until that release is out, from a run of craft-build (which a release of MOSS refuses).
+        if (e[0]!.source === "ci-artifact") expect([e[0]!.workflow, e[0]!.artifact]).toEqual(["craft-build.yml", `craft-${app.id}-${target}`]);
+        else expect(e[0]!.url).toMatch(new RegExp(`^https://github\\.com/waifucave/moss-craft/releases/download/v\\d+\\.\\d+\\.\\d+/${app.id}-${app.version.replaceAll(".", "\\.")}-${target}\\.zip$`));
       }
     }
-    // The Linux x64 archives are the ones the headless probe measured.
-    expect(all["wordcraft-cli-linux-x64"]!.sha256).toBe("c2528a92a18eed37bd19439323cf86fb67d05088b5c9ef925a5105c2e9b5dde7");
-    expect(all["photocraft-cli-linux-x64"]).toBeUndefined();
   });
 
   test("its host runs in a process of its own that may run programs (the command-line programs) with the person's picks out of its fence (they reach it through files.*, so a Save as never replaces the process)", () => {
@@ -105,7 +103,7 @@ describe("the Office manifest", () => {
     expect(typeof host.ui.open).toBe("function");
   });
 
-  test("it asks for files and the window's panels only: no network (the engine downloads)", () => {
+  test("it asks for files and the window's panels only: no network", () => {
     expect([...m.capabilities].sort()).toEqual(["files", "shell.control"]);
     expect(m.capabilities.some((c) => c.startsWith("network"))).toBe(false);
   });

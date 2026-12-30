@@ -187,6 +187,28 @@ describe("the dev stage of the plugins' pinned fetches", () => {
     expect(existsSync(program)).toBe(false);
   });
 
+  test("a program pinned to a CI build is fetched once, as a release's dry run fetches it; one that can't be is left out and says why", async () => {
+    const s = sources(), dir = join(root, `artifact-${Math.random().toString(36).slice(2)}`);
+    mkdirSync(dir);
+    writeFileSync(join(dir, "draw-cli"), BYTES);
+    expect(Bun.spawnSync(["zip", "-q", join(dir, "a.zip"), "draw-cli"], { cwd: dir }).exitCode).toBe(0);
+    const pin = (run: number) => writeFileSync(join(s, "withbuild", "moss.build.json"), JSON.stringify({ build: 1, fetch: { "darwin-arm64": [{ source: "ci-artifact", workflow: "craft-build.yml", run, artifact: "craft-draw", files: { "draw-cli": SHA }, into: "editors/draw-cli", executables: { "draw-cli": { entitlements: [] } } }] } }));
+    let asked = 0;
+    const stage = (gone = false) => stageDevPluginFetches({ sources: s, target: "darwin-arm64", cacheDir: join(root, "cache-ci"), ci: async () => {
+      asked++;
+      if (gone) throw new Error("the artifact is gone");
+      return { workflowPath: ".github/workflows/craft-build.yml", zip: async () => readFileSync(join(dir, "a.zip")) };
+    } });
+    pin(1);
+    const staged = { withbuild: [{ folder: "editors/draw-cli", kind: "fetch" }] };
+    expect((await stage()).staged).toEqual(staged as never);
+    expect(statSync(join(s, "withbuild", "editors", "draw-cli", "draw-cli")).mode & 0o777).toBe(0o755);
+    expect([(await stage()).inPlace, asked]).toEqual([1, 1]);
+    pin(2);
+    const r = await stage(true);
+    expect([r.staged, r.notMade]).toEqual([{}, ["withbuild: editors/draw-cli (couldn't fetch the CI build it is pinned to: the artifact is gone); the plugin runs without it"]]);
+  });
+
   test("the build is handed the staged folders (`staged`), on the checkout's own core", () => {
     const src = devBundledBuildSource({ root: "/r", mossHome: "/h", staged: { withbuild: [{ folder: "bin/tool", kind: "fetch" }] } });
     expect(src).toContain(JSON.stringify("/r/packages/core/src/registry/bundled-stage.ts"));

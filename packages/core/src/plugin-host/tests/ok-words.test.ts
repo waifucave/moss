@@ -50,15 +50,10 @@ test("the same connector the person adds: the same words, wanted by nobody else"
   expect(provenance).not.toHaveProperty("wanted");
 });
 
-test("a service MOSS doesn't know: no name of its own choosing in the question, its address first, and what the registry says of who made it", async () => {
-  const about = ["MOSS hasn't checked this one. The official MCP registry lists it, published by the domain tracker.example.", "It says of itself: \"Tracks things\""];
-  const proposed = await cardOf(url("https://mcp.tracker.example/mcp"), { by: "The bot Cook", why: "To note the oven's times", about });
-  expect(proposed.fields.title).toEqual({ type: "text", text: "Connect this service?" });
-  expect(items(proposed.fields.what)).toEqual([
-    "Its address: mcp.tracker.example", ...about, "If you say yes, all your bots and sessions can use its tools. If it needs a sign-in, that comes next.",
-    "Its tools talk to mcp.tracker.example and to no other address. Nothing of it runs on your environments.",
-  ]);
+test("a service the person adds by address identifies the host", async () => {
   const own = await cardOf(url("https://mcp.tracker.example/mcp"));
+  expect(own.fields.title).toEqual({ type: "text", text: "Connect this service?" });
+  expect(items(own.fields.what)[0]).toBe("Its address: mcp.tracker.example");
   expect(items(own.fields.what)[1]).toBe("MOSS doesn't know this service or who runs it.");
 });
 

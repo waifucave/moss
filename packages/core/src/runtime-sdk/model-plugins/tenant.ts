@@ -1,5 +1,10 @@
 // Names only. Keys remain in each bundled plugin's existing credential slot.
-export const TENANTS = ["alibaba-us", "azure-anthropic", "azure-openai"] as const;
+export const TENANTS = ["alibaba-us", "azure-anthropic", "azure-openai", "cloudflare-workers-ai", "snowflake-cortex"] as const;
+/** What the key is called where it isn't an API key. */
+export const tenantKeyHelp: Readonly<Record<string, string>> = {
+  "cloudflare-workers-ai": "A Cloudflare API token that may use Workers AI. MOSS keeps it in your credential store and adds it to Cloudflare's requests itself.",
+  "snowflake-cortex": "A Snowflake programmatic access token. MOSS keeps it in your credential store and adds it to Snowflake's requests itself.",
+};
 export type TenantProfile = {
   baseUrl: string;
   deployments?: Record<string, string>;
@@ -17,6 +22,10 @@ export const tenantSettings = {
     modelId: field("Model ID", "Enter the model ID enabled in this workspace.", true),
   },
   "azure-anthropic": { resource, deployments },
+  "cloudflare-workers-ai": { accountId: field("Account ID", "Enter the account ID from your Cloudflare dashboard.", true) },
+  "snowflake-cortex": {
+    accountIdentifier: field("Account identifier", "Enter your organization and account name with a hyphen between them, for example myorg-account1. Write any underscore as a hyphen.", true),
+  },
   "azure-openai": {
     resource, deployments,
     apiVersion: field("API version", "Leave blank for OpenAI v1. For a classic deployment, enter its API version."),
@@ -27,12 +36,26 @@ const name = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 const identifier = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,159}$/;
 
+/** What the person typed, where it can be one label of a host's name. */
+export function hostLabel(value: unknown): string | undefined {
+  const text = name(value);
+  return label.test(text) ? text.toLowerCase() : undefined;
+}
+
 export function tenantProfile(provider: string, fields: Record<string, unknown> | undefined): TenantProfile | undefined {
   if (!fields) return undefined;
   if (provider === "alibaba-us") {
     const workspace = name(fields.workspaceId), modelId = name(fields.modelId);
     if (!label.test(workspace) || !identifier.test(modelId)) return undefined;
     return { baseUrl: `https://${workspace}.us-east-1.maas.aliyuncs.com/compatible-mode/v1`, modelId };
+  }
+  if (provider === "cloudflare-workers-ai") {
+    const account = name(fields.accountId);
+    return /^[0-9a-f]{32}$/i.test(account) ? { baseUrl: `https://api.cloudflare.com/client/v4/accounts/${account}/ai/v1` } : undefined;
+  }
+  if (provider === "snowflake-cortex") {
+    const account = hostLabel(fields.accountIdentifier);
+    return account === undefined ? undefined : { baseUrl: `https://${account}.snowflakecomputing.com/api/v2/cortex/v1` };
   }
   if (provider !== "azure-openai" && provider !== "azure-anthropic") return undefined;
   const host = name(fields.resource);

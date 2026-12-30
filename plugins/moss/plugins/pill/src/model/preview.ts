@@ -12,6 +12,7 @@ export interface Exchange {
 
 export interface TurnPreview {
   prompt: string;
+  fullPrompt?: string;
   reply: string;
   position: string;
 }
@@ -26,15 +27,17 @@ export const PROMPT_LIMIT = 90;
 export function shortened(text: string, limit: number): string {
   const collapsed = text.split(/\s+/).filter(Boolean).join(" ");
   if (collapsed.length <= limit || limit <= 1) return collapsed;
-  return collapsed.slice(0, limit - 1).trimEnd() + "…";
+  return collapsed.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
 }
 
 export function turnPreview(exchanges: readonly Exchange[], index: number, replyText: (s: string) => string = plainReply): TurnPreview | null {
   const exchange = exchanges[index];
   if (!exchange) return null;
-  const prompt = shortened(exchange.prompt, PROMPT_LIMIT);
+  const fullPrompt = exchange.prompt.replace(/\s+/g, " ").trim();
+  const prompt = shortened(fullPrompt, PROMPT_LIMIT);
   const reply = replyText(exchange.reply);
   return {
+    ...(prompt !== fullPrompt ? { fullPrompt } : {}),
     prompt: prompt.length === 0 ? updateLabel() : prompt,
     reply: reply.length === 0 ? (exchange.aborted ? "stopped" : "no reply yet") : reply,
     position: `${index + 1}/${exchanges.length}`,

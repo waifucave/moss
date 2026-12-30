@@ -113,6 +113,19 @@ describe("the figure in its panel", () => {
     expect(m.api.sent.filter((x) => x.point === RENDERER && JSON.stringify(x.value).includes("cue"))).toEqual([{ point: RENDERER, to: "moss/vrm", value: { mount: mountId, cue: { type: "expression", name: "happy" } } }]);
   });
 
+  test("with less motion asked for, a call for a movement is answered with why it isn't made; an expression is played", async () => {
+    const real = globalThis.matchMedia;
+    globalThis.matchMedia = ((q: string) => ({ media: q, matches: q.includes("reduced-motion"), addEventListener: () => undefined, removeEventListener: () => undefined })) as never;
+    try {
+      const m = await mount({ packs: [pack("p", "a", "/_t/p/a.vrm", "vrm")], formats: [format("moss/vrm", "vrm", ["expressions", "motions"])] });
+      await act(async () => { m.api.deliver(RENDERER, "moss/vrm", { mount: m.drawn()!.mount, names: { expressions: ["happy"], motions: ["wave"], outfits: [] } }); await settle(4); });
+      await act(async () => { for (const cue of [{ type: "motion", name: "wave" }, { type: "expression", name: "happy" }]) m.tool({ id: cue.type, cue }, { session: "s1", kind: "coding" }); await settle(4); });
+      const answers = m.hostCalls.filter((c) => c.name === "answered").map((c) => c.args as { id: string; result: { ok: boolean; message?: string } });
+      expect(answers.map((a) => [a.id, a.result.ok])).toEqual([["motion", false], ["expression", true]]);
+      expect(answers[0]!.result.message).toContain("less motion");
+    } finally { globalThis.matchMedia = real; }
+  });
+
   test("on the screen a tool call from any coding session is taken; a bot's, anywhere, only while it follows bots", () => {
     const screen = { place: "screen" as const, followBotsSetting: false };
     expect(figureTakesCall(screen, { session: "s9", kind: "coding" })).toBe(true);
@@ -123,6 +136,19 @@ describe("the figure in its panel", () => {
     expect(figureTakesCall({ ...screen, followBotsSetting: true }, { session: "b1", kind: "bot", bot: "alpha" })).toBe(true);
     expect(figureTakesCall({ ...screen, followBotsSetting: true }, undefined)).toBe(false);
     expect(TOOL_EVENT).toBe(SERVER_TOOL_EVENT);
+  });
+
+  test("the controllers are told what a model has at once, and all that comes before it or changes around it in one word: every word is one of the calls a second", async () => {
+    const m = await mount({ packs: [pack("p", "a", "/_t/p/a.vrm", "vrm")], formats: [format("moss/vrm", "vrm", ["expressions"])] });
+    const mountId = m.drawn()!.mount as string;
+    const told = () => m.api.sent.filter((s) => s.point === FIGURE).map((s) => { const v = s.value as { catalogue: { expressions: string[] } | null; box: { canvas: { width: number } } | null }; return [v.catalogue?.expressions ?? null, v.box?.canvas.width ?? null]; });
+    const say = (value: Record<string, unknown>) => act(async () => { m.api.deliver(RENDERER, "moss/vrm", { mount: mountId, ...value }); await settle(4); });
+    await say({ names: { expressions: ["happy"], motions: [], outfits: [] } });
+    const first = told().length;
+    expect(told().at(-1)).toEqual([["happy"], null]);
+    for (const width of [100, 110, 120]) await say({ box: { canvas: { width, height: 200 }, figure: { x: 10, y: 10, width: 50, height: 100 } } });
+    await act(() => Bun.sleep(400));
+    expect(told().slice(first)).toEqual([[["happy"], 120]]);
   });
 
   test("a controller's cue is judged against the renderer's word and answered; one it can play goes to that renderer for that mount only", async () => {

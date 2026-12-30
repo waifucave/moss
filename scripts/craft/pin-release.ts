@@ -7,9 +7,10 @@
 // Then each Craft entry of a plugin's moss.build.json becomes a `url` + `sha256` fetch of the matching release file. MOSS's
 // release staging checks each file against that hash again when it fetches it.
 //
-//   bun scripts/craft/pin-release.ts --tag <tag> [--editors pdfcraft,wordcraft] [--repo waifucave/moss-craft] [--write]
+//   bun scripts/craft/pin-release.ts --tag <tag> [--editors pdfcraft,wordcraft] [--programs] [--repo waifucave/moss-craft] [--write]
 //
-// Without --editors every editor is pinned to the release; an editor left out stays on the release it has.
+// Without --editors every editor is pinned to the release; an editor left out stays on the release it has. With --programs only
+// the command-line programs are pinned: the panels' web builds stay on theirs.
 //
 // Without --write it prints what it would change and writes nothing.
 import { createHash } from "node:crypto";
@@ -76,13 +77,13 @@ export function pinnedEntry(entry: Record<string, unknown>, url: string, sha256:
  *  file an entry needs, or its sums don't name it, or its size is 0. */
 export function pinBuildFile(
   build: { fetch: Record<string, Record<string, unknown>[]> },
-  o: { editors: Record<string, { tag: string }>; assets: readonly ReleaseAsset[]; sums: Map<string, string> },
+  o: { editors: Record<string, { tag: string }>; assets: readonly ReleaseAsset[]; sums: Map<string, string>; programs?: boolean },
 ): string[] {
   const changes: string[] = [];
   for (const [key, entries] of Object.entries(build.fetch)) {
     entries.forEach((entry, i) => {
       const c = craftEntryOf(entry, Object.keys(o.editors));
-      if (c === undefined) return;
+      if (c === undefined || (o.programs === true && c.target === "web")) return;
       const file = assetNames(c.editor, versionOf(o.editors[c.editor]!.tag), c.target).zip;
       const asset = o.assets.find((a) => a.name === file);
       if (asset === undefined) throw new Error(`fetch.${key}[${i}]: the release has no ${file}`);
@@ -153,7 +154,7 @@ async function main(argv: string[]): Promise<void> {
     if (!existsSync(path)) continue;
     const build = JSON.parse(readFileSync(path, "utf8")) as { fetch?: Record<string, Record<string, unknown>[]> };
     if (build.fetch === undefined) continue;
-    const changes = pinBuildFile(build as { fetch: Record<string, Record<string, unknown>[]> }, { editors, assets, sums });
+    const changes = pinBuildFile(build as { fetch: Record<string, Record<string, unknown>[]> }, { editors, assets, sums, programs: argv.includes("--programs") });
     for (const c of changes) console.log(`[pin] plugins/${p}/moss.build.json ${c}`);
     if (changes.length > 0 && write) writeFileSync(path, `${JSON.stringify(build, null, 2)}\n`);
     changed += changes.length;

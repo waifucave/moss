@@ -85,6 +85,25 @@ data class SettingsEntry(
     val asOf: Long = 0L,
     val downloadBytes: Long? = null,
 ) {
+    private val previousBotLevel get() = "The previous level is no longer available for bots. They now use Ask if risky."
+    val helpInline get() = section == "telemetry" || (id == "computer.level" && help == previousBotLevel)
+
+    /** Earlier environments can still send the five session choices. */
+    fun forBotSettings(): SettingsEntry {
+        if (id != "computer.level" || kind != "choice") return this
+        val risky = SettingValue.Text("ask-risky")
+        val automatic = SettingValue.Text("automatic")
+        if (value != risky && value != automatic) return this
+        return copy(
+            choices = choices?.mapNotNull { choice ->
+                when (choice.value) {
+                    risky -> choice.copy(title = "Ask if risky")
+                    automatic -> choice.copy(confirm = true)
+                    else -> null
+                }
+            })
+    }
+
     val knownKind: SettingKind?
         get() = when (kind) {
             "toggle" -> SettingKind.toggle

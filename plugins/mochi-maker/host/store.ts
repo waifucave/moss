@@ -7,7 +7,7 @@ import { isAutosaveKey, isRelativeInside, KEEP } from "../shared/project-files";
 
 export interface RecentEntry { label: string; token: string; time: number }
 /** `token`: the grant of the folder `dir` names, so that a recovered copy is saved to that folder and no other of its name. */
-export interface AutosaveMeta { key: string; name: string; dir: string | null; token?: string; time: number }
+export interface AutosaveMeta { key: string; name: string; dir: string | null; token?: string; baseline?: string; time: number }
 
 const RECENT_MAX = 12;
 

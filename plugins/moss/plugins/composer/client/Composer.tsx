@@ -33,7 +33,7 @@ import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { IconArrowUp, IconAttach, IconBack, IconBranch, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconModel, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconPlusRow, IconServer, IconShield, IconSlash, IconStop } from "./icons";
 import { ContextCard, Meter, percent } from "./ContextCard";
 import { canSend, keyAction } from "./keys";
-import { slashLine } from "./slash";
+import { RESULT_MAX, slashLine } from "./slash";
 import { GoBack } from "./GoBack";
 import { slashGroups, type SlashEntry, type SlashGroup } from "./slash-rows";
 import { COMMAND_TITLES, COMMAND_WORDS } from "./slash-words";
@@ -474,7 +474,8 @@ export function Composer(props: ComposerProps) {
           </button>,
         )
       : null;
-  // The microphone stands beside them, whatever is in the box. Send comes with the first word or picture: at rest there is nothing to send
+  // The microphone stands beside them, whatever is in the box, after Stop: an answer's end takes Stop away and leaves the microphone where it was.
+  // Send comes with the first word or picture: at rest there is nothing to send
   // and no button for it (a plugin's own in its place says itself when it shows).
   // While a talk is open its line has the microphone, and the box's own gives way.
   const talks = talk !== undefined && talk.phase !== "over";
@@ -689,7 +690,7 @@ export function Composer(props: ComposerProps) {
   const slashResult = slash?.result ? (
     <div className="cl-composer__slash-result" role="status" data-refused={slash.result.refused || undefined} aria-label={slash.result.refused ? S.slashRefused(slash.result.name) : S.slashResult(slash.result.name)}>
       <span className="cl-composer__slash-result-name">/{slash.result.name}</span>
-      <span className="cl-composer__slash-result-text">{slash.result.text}</span>
+      <span className="cl-composer__slash-result-text" dir="auto" data-cut={slash.result.text.length > RESULT_MAX || undefined} title={slash.result.text}>{slash.result.text.slice(0, RESULT_MAX).replace(/[\uD800-\uDBFF]$/, "")}</span>
       <button type="button" className="cl-composer__slash-dismiss" aria-label={S.dismiss} title={S.dismiss} onClick={slash.onDismissResult}>
         <IconCross />
       </button>
@@ -789,8 +790,8 @@ export function Composer(props: ComposerProps) {
           {slashOpen && value === "/" && <span className="cl-composer__filter" data-tall={tall || undefined} aria-hidden="true">{S.slashFilter}</span>}
           <span className="cl-composer__push" />
           {added}
-          {!controlsInside && micPlace}
           {!controlsInside && stopButton}
+          {!controlsInside && micPlace}
           {!controlsInside && sendButton}
         </div>
         {controlsInside && (
@@ -802,8 +803,8 @@ export function Composer(props: ComposerProps) {
             {modelButton}
             {optionButtons}
             <span className="cl-composer__spacer" />
-            {micPlace}
             {stopButton}
+            {micPlace}
             {sendButton}
           </div>
         )}

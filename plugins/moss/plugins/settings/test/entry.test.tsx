@@ -61,6 +61,10 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
       return { computers: [{ computer: "Studio", self: true, entries: [
         { id: "plugin:moss/shell.appearance.shard", title: "Shard", change: "yes", value: "session-5" },
         { id: "computer.level", title: "Studio's level", kind: "choice", change: "confirm", value: "ask-risky" },
+        { id: "coding.startLevel", section: "levels", title: "New coding sessions start at", apps: ["moss-code"], kind: "choice", change: "confirm", value: "ask", choices: [
+          { value: "read-only", title: "Read only" }, { value: "ask", title: "Ask before every action" }, { value: "ask-risky", title: "Ask before risky actions" },
+          { value: "accept-edits", title: "Ask before risky actions, edits allowed" }, { value: "automatic", title: "Fully automatic" },
+        ] },
         ...(extra.phoneAlerts ? [{ id: "push.enabled", title: "Phone notifications", change: "yes", value: false }] : []),
         ...(extra.holdList ? [{ id: "coding.toolType", title: "Tool type", change: "yes", value: "normal", choices: [{ value: "normal", title: "Normal" }] }] : []),
       ] }], botsRun: extra.botsRun };
@@ -373,10 +377,12 @@ describe("settings on the runtime", () => {
     // Laptop's list isn't here (it is off): its level is said, not drawn as a choice that can't be pressed.
     expect(screen.queryByRole("button", { name: /^Laptop's level/ })).toBeNull();
     expect(document.querySelector("span[data-level]")?.textContent).toBe("Ask before every action");
+    expect(screen.queryByText(/previous level/)).toBeNull();
+    expect(screen.getByText("New coding sessions start at")).toBeTruthy();
     expect(lv.core.calls.some((c) => c.method === "settings.set")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: /^Studio's level/ }));
-    await act(async () => { fireEvent.click(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getByRole("radio", { name: "Read only" })); await settle(); });
-    expect(lv.core.calls.filter((c) => c.method === "settings.set").map((c) => c.params)).toEqual([{ computer: "Studio", id: "computer.level", value: "read-only" }]);
+    await act(async () => { fireEvent.click(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getByRole("radio", { name: "Fully automatic" })); await settle(); });
+    expect(lv.core.calls.filter((c) => c.method === "settings.set").map((c) => c.params)).toEqual([{ computer: "Studio", id: "computer.level", value: "automatic" }]);
     cleanup();
     const dv = await mount({ section: "devices" });
     fireEvent.click(screen.getByRole("button", { name: "Transfer main" }));
@@ -666,6 +672,16 @@ describe("settings on the runtime", () => {
     const qrText = () => document.querySelector("svg.cl-settings__qr")?.getAttribute("data-qr-text");
     expect(qrText()).toBe("https://moss.waifucave.com/pair/moss#clover-pair:1:abcdefghij");
     expect(document.querySelector(".cl-settings__pair-qrtext")?.textContent).toBe("clover-pair:1:abcdefghij");
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writes: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { writes.push(value); } } });
+    try {
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Copy pairing text" })); });
+      expect(writes).toEqual(["clover-pair:1:abcdefghij"]);
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
     fireEvent.click(screen.getByRole("radio", { name: "MOSS Code" }));
     expect(qrText()).toBe("https://moss.waifucave.com/pair/code#clover-pair:1:abcdefghij");
     expect(document.querySelector("[data-pairing-app]")?.getAttribute("data-pairing-app")).toBe("code");

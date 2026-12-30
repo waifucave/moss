@@ -45,12 +45,12 @@ function Words({ who, text }: { who: string; text: string }) {
   return <span ref={at} className="cl-talk__words" data-who={who} data-cut={cut || undefined} title={text}><bdi>{text}</bdi></span>;
 }
 
-export function Talk({ with: other, movedFrom, phase, since, now, words, muted, why, costUsd, onEnd, onMicrophone, onHush, onSettings, onAway }: ComposerTalkNow) {
+export function Talk({ with: other, movedFrom, phase, since, now, words, muted, why, costUsd, unpriced, onEnd, onMicrophone, onHush, onSettings, onAway }: ComposerTalkNow) {
   if (phase === "over") {
     return (
       <div className="cl-talk" data-phase="over" role="status">
         <TalkWave />
-        <span className="cl-talk__line" role={why !== undefined ? "alert" : undefined}><span className="cl-talk__state">{why ?? S.talk.over}</span>{why === undefined && costUsd !== undefined && <span className="cl-talk__more">{S.talk.cost(costUsd)}</span>}</span>
+        <span className="cl-talk__line" role={why !== undefined ? "alert" : undefined}><span className="cl-talk__state">{why ?? S.talk.over}</span>{why === undefined && costUsd !== undefined && <span className="cl-talk__more">{S.talk.cost(costUsd)}</span>}{why === undefined && unpriced === true && <span className="cl-talk__more">{S.talk.unpriced}</span>}</span>
         {why !== undefined && onSettings !== undefined && <button type="button" className="cl-talk__press" onClick={onSettings}>{S.talk.settings}</button>}
         <button type="button" className="cl-talk__icon" aria-label={S.dismiss} title={S.dismiss} onClick={onAway}><IconCross /></button>
       </div>

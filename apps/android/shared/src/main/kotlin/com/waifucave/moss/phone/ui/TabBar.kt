@@ -25,7 +25,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.vm.TabStatus
@@ -145,7 +144,7 @@ internal fun SheetSearch(query: String, prompt: String, tag: String, change: (St
         Icon(MossIcon.Search.vector, null, tint = c.secondary, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) Text(prompt, style = MossType.body, color = c.secondary, maxLines = 1)
+            if (query.isEmpty()) FadingText(prompt, style = MossType.body, color = c.secondary, maxLines = 1)
             BasicTextField(query, change, singleLine = true, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text),
                 modifier = Modifier.fillMaxWidth().testTag(tag).semantics { contentDescription = prompt })
         }
@@ -193,7 +192,7 @@ fun BarEditorContent(model: TabBarModel, initialQuery: String = "", onDone: () -
                         ) {
                             Column(Modifier.weight(1f)) {
                                 NameText(row.title ?: row.untitled, MossType.line, c.text, Modifier.testTag("name"))
-                                Text(barDetail(row, withState = true), style = MossType.footnote, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                FadingText(barDetail(row, withState = true), style = MossType.footnote, color = c.secondary, maxLines = 1)
                             }
                             Icon(MossIcon.PlusCircle.vector, null, tint = if (model.isFull) c.tertiary else c.text)
                         }
@@ -213,7 +212,7 @@ private fun BarEditRow(item: BarItem, model: TabBarModel) {
             Spacer(Modifier.width(12.dp))
             Column {
                 NameText(item.row.title ?: item.row.untitled, MossType.line, c.text, Modifier.testTag("name"))
-                Text(barDetail(item.row), style = MossType.footnote, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                FadingText(barDetail(item.row), style = MossType.footnote, color = c.secondary, maxLines = 1)
             }
         }
         IconButton(onClick = { model.move(item.id, -1) }, enabled = model.canMove(item.id, -1)) { Icon(MossIcon.ArrowUp.vector, phoneText("Move {0} up", item.row.title ?: item.row.untitled)) }

@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "creative",
   "name": "Creative",
-  "description": "Vector, PDF, Design, Photo and Photo library panels beside a session. They open .svg, .ai, .eps and .pdf drawings, .pdf files, .figcraft designs (a .fig as a copy) and .psd, .png, .jpg, .webp, .tif, .bmp and .gif pictures; a picture that isn't a .psd stays as it is, and your work is saved as a .psd beside it. The library copies photos in and never changes the originals. Open files from the Files panel or with Open…; bots can read and edit the open file. Bots can also edit pictures with PhotoCraft, which is downloaded the first time, after you say yes.",
+  "description": "Vector, PDF, Design, Photo and Photo library panels beside a session. They open .svg, .ai, .eps and .pdf drawings, .pdf files, .figcraft designs (a .fig as a copy) and .psd, .png, .jpg, .webp, .tif, .bmp and .gif pictures; a picture that isn't a .psd stays as it is, and your work is saved as a .psd beside it. The library copies photos in and never changes the originals. Open files from the Files panel or with Open…; bots can read and edit the open file. Bots can also edit pictures without a panel, with a program that comes with MOSS.",
   "version": "1.0.0",
   "engines": {
     "moss": "^1.0.0"
@@ -25,43 +25,7 @@
     "files",
     "shell.control"
   ],
-  "downloads": {
-    "photocraft-cli-darwin-arm64": {
-      "url": "https://github.com/storytold/photocraft/releases/download/v0.24.6/photocraft-cli-0.24.6-macos-universal.zip",
-      "sha256": "5550efeeae6c8998746de67816a5ad5d350a0ac9db20456f6da773810fbf530a",
-      "size": 142933916,
-      "unpack": "zip",
-      "root": "photocraft-cli-0.24.6-macos-universal",
-      "title": "PhotoCraft 0.24.6 command-line program (macOS)",
-      "platform": "darwin-arm64"
-    },
-    "photocraft-cli-linux-x64": {
-      "url": "https://github.com/storytold/photocraft/releases/download/v0.24.6/photocraft-0.24.6-linux-x86_64.tar.gz",
-      "sha256": "b4fe2594df1481a3c24348ecfaab2611e8594f757373b70975f5802635a27859",
-      "size": 208252657,
-      "unpack": "tar.gz",
-      "root": "photocraft-0.24.6-linux-x86_64",
-      "title": "PhotoCraft 0.24.6 command-line program (Linux x64)",
-      "platform": "linux-x64"
-    },
-    "photocraft-cli-linux-arm64": {
-      "url": "https://github.com/storytold/photocraft/releases/download/v0.24.6/photocraft-0.24.6-linux-aarch64.tar.gz",
-      "sha256": "329099cdee20a8bb7938d80e80cf1d19c0b70be1ba359d653aaeb598bad44e7f",
-      "size": 199586125,
-      "unpack": "tar.gz",
-      "root": "photocraft-0.24.6-linux-aarch64",
-      "title": "PhotoCraft 0.24.6 command-line program (Linux arm64)",
-      "platform": "linux-arm64"
-    },
-    "photocraft-cli-windows-x64": {
-      "url": "https://github.com/storytold/photocraft/releases/download/v0.24.6/photocraft-0.24.6-windows-x64-portable.zip",
-      "sha256": "1ea07afe59fc0e750f3d6bc529fce1834fe36f7985e214e160e84cbe6300b5eb",
-      "size": 216408913,
-      "unpack": "zip",
-      "title": "PhotoCraft 0.24.6 command-line program (Windows x64)",
-      "platform": "windows-x64"
-    }
-  },
+
   "contributes": {
     "mcpServers": {
       "creative": {

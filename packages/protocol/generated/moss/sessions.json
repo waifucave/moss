@@ -17811,11 +17811,12 @@
       }
     },
     "turn_step": {
-      "doc": "What a bot is doing right now, in plain words, while its turn runs; null once it answered.",
+      "doc": "What a bot is doing right now, in plain words, while its turn runs; null once it answered. For a code session, only that the local model is being loaded.",
       "owner": "D",
       "scope": "session",
       "roles": [
         "app",
+        "layer",
         "remote",
         "web"
       ],

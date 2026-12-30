@@ -43,6 +43,7 @@ import type { RunHomeBuildContext } from "./build";
 import { escapeRulePath, fsRootAnchored, type RunHomeBrand } from "./types";
 import { isHomeOrAbove, isWithin, projectWalk, readAdmittedFile } from "./walk";
 import { gitProgram } from "../../../platform/git-program";
+import { rememberCommitted } from "../../../sessions/recovery-rules";
 import { programAnswerLater } from "../../../platform/program-answer";
 
 const PRIVATE_FILE = 0o600;
@@ -733,12 +734,15 @@ export async function buildEffectiveSettings(context: RunHomeBuildContext): Prom
     // trusted root, the cwd or between them: the host's null then may mean "git could not answer", not
     // "no repository". With no `.git` entry anywhere there, nothing tracks the cwd's local file and it
     // keeps the local tier's filter.
-    const probeRoot = input.gitRoot ?? (gitEntryNear(input.cwd, input.trustedProjectRoot, context.userHome) ? input.cwd : undefined);
-    if (!isHomeOrAbove(gitRoot, context.userHome)) tiers.push({ tier: "local", path: join(gitRoot, brand.projectDirName, LOCAL_SETTINGS_FILE), anchor: gitRoot, ...(probeRoot === undefined ? {} : { probeRoot }) });
+    if (!context.interrupted) {
+      const probeRoot = input.gitRoot ?? (gitEntryNear(input.cwd, input.trustedProjectRoot, context.userHome) ? input.cwd : undefined);
+      if (!isHomeOrAbove(gitRoot, context.userHome)) tiers.push({ tier: "local", path: join(gitRoot, brand.projectDirName, LOCAL_SETTINGS_FILE), anchor: gitRoot, ...(probeRoot === undefined ? {} : { probeRoot }) });
+    }
   }
   let merged: Record<string, unknown> = {};
   for (const { tier, path, anchor, probeRoot } of tiers) {
     const raw = tier === "project" ? readProjectTier(context, path, anchor) : await readTier(path);
+    if (tier === "project" && raw) rememberCommitted(input.home, anchor, raw);
     if (raw === undefined) continue;
     const dropped = (rule: string, reason: string, file?: string): void => {
       context.report.droppedRules.push({ rule, tier, reason, ...(file === undefined ? {} : { file }) });
@@ -746,6 +750,13 @@ export async function buildEffectiveSettings(context: RunHomeBuildContext): Prom
     // Probed only once the file has parsed, so a build without one spawns nothing.
     const repositoryShipped = tier === "local" && probeRoot !== undefined && (await localTierShippedByRepository(probeRoot, brand.projectDirName, context.internals.git));
     merged = mergeSettings(merged, anchorTier(filterTier(raw, tier, brand, dropped, repositoryShipped), anchor, dropped, { mossHome: dirname(sdkHome), userHome: context.userHome, file: path }));
+  }
+  if (context.interrupted) {
+    const { committed, restrictions, root } = context.interrupted;
+    // Keep the previous ask and deny lists anchored as before. No old grants, hooks or environment.
+    for (const rules of [committed, restrictions]) if (rules) {
+      merged = mergeSettings(merged, anchorTier({ permissions: rules }, root));
+    }
   }
   const settings = stripForMode(merged, input.mode, input.dispatchChild);
   const effective: Record<string, unknown> = {};

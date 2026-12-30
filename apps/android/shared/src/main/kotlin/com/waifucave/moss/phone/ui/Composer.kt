@@ -419,8 +419,7 @@ private fun FileChip(file: com.waifucave.moss.phone.model.StagedFile, modifier: 
             Icon(MossIcon.File.vector, null, tint = c.secondary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Column(Modifier.widthIn(max = 200.dp).semantics(mergeDescendants = true) {}) {
-                Text(file.name, style = MossType.line, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                FadingText(file.name, style = MossType.line.copy(fontWeight = FontWeight.SemiBold), color = c.text, maxLines = 1)
                 Text(com.waifucave.moss.phone.model.byteCount(file.size), style = MossType.caption, color = c.secondary)
             }
         }

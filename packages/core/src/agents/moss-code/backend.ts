@@ -27,11 +27,14 @@ import { openEnv } from "../../fence/open-env";
 import { judgesAt, opensAt, openSandbox } from "../../fence/open-level";
 import { noDefaultModelReason } from "../../default-model";
 import { fillOf } from "../../sessions/context-kept";
+import { cutSaveNotes, finishCutRulesFirst } from "../../sessions/atomic-file";
+import { pendingProjectRules } from "../../sessions/recovery-rules";
+import { anchorRule } from "../../runtime-sdk/host/run-home/settings";
 import { WAITING_NOTE, WAITING_TEXT } from "../../local-model/offline";
 import { isLocalModel, localAddress, localModelGone, LOCAL_PROVIDER_ID, localModel, type LocalModelPresence } from "../../local-model/address";
 import { ALLOWANCE_NOTE, ledBy, type AllowanceWait } from "../../allowance-wait";
 import { DATA_RETENTION_TEXT, DATA_SHARING_TEXT, isDataRetentionRefusal, isDataSharingRefusal, type RetentionOffer } from "../../model-retention";
-import { loadFailure, loadNotice, LOADING } from "../../local-model/load-status";
+import { loadFailure } from "../../local-model/load-status";
 import { alreadySaid, endedRefusalText, isModelRefusal, MODEL_ENDED_NOTE, movedOn, movedText, saidEnded, type EndedModelDeps } from "../../model-ended";
 import { LOCAL_MODEL_NOTE, localModelNoteText } from "../../local-model/bot-driver";
 import { caughtUp, type Meanwhile } from "../../local-model/meanwhile";
@@ -70,6 +73,7 @@ import { GLOSSARY } from "../bridge/tools";
 import { chatTooLong, failureWords } from "../../projector/failure-words";
 import { mayHave } from "../held-tools";
 import { helpersOf } from "./helpers";
+import { runtimeWarningOf } from "../runtime-warnings";
 import { HelperLimit } from "./helper-limit";
 import { ScriptCalls } from "../../projector/script-calls";
 import { botSandbox, isUnknownTask } from "../../runtime-sdk/turn-loop/driver";
@@ -258,6 +262,8 @@ export interface SessionTaskReporter {
   compacted?(session: string, preTokens?: number): void;
   /** The provider didn't answer the session's own request, or refused it for now: it is asked again after a while. */
   retrying?(session: string, retry: ProviderRetry): void;
+  /** The runtime's own word to the person. */
+  warned?(session: string, text: string): void;
   /** The agent's runtime ended: none of its tasks will wake the session. */
   gone(session: string): void;
   /** For the running turn: what was stopped since its agent last heard (`TurnControl.takeStopped`). */
@@ -421,7 +427,12 @@ export class MossCodeBackend implements AgentBackend {
     let openThen = spec.chat === undefined && opensAt(level);
     /** The spec with the level as it is now: whether there is a sandbox goes by it (`fence/open-level.ts`). */
     const nowSpec = (): AcpStartSpec => ({ ...spec, ...(level === undefined ? {} : { level }), levelNow: () => level } as AcpStartSpec);
-    const currentSignature = async () => JSON.stringify([opensAt(level), readRules?.()?.signature, this.#deps.execTool?.(spec.bot) === true, moved()?.model, await this.#instructionFiles(spec)]);
+    const home = this.#deps.home;
+    if (home && !spec.bot && !spec.chat) await finishCutRulesFirst(cutSaveNotes(home), spec.root);
+    const currentSignature = async () => {
+      const prior = home && !spec.bot && !spec.chat ? pendingProjectRules(home, spec.root) : undefined;
+      return JSON.stringify([opensAt(level), readRules?.()?.signature, this.#deps.execTool?.(spec.bot) === true, moved()?.model, prior?.restrictions, await this.#instructionFiles(spec)]);
+    };
     let signature = await currentSignature();
     const isLocal = () => own !== undefined && isLocalModel(model ?? this.#deps.defaultModel());
     let on: "own" | "local" = isLocal() ? "local" : "own";
@@ -508,16 +519,6 @@ export class MossCodeBackend implements AgentBackend {
       const stoppedNow = input.late === true || input.text.trimStart().startsWith("/") ? undefined : this.#deps.tasks?.takeCut?.(spec.sessionId);
       const asked = stoppedNow === undefined ? input : { ...input, text: `${stoppedNow}\n\n${input.text}` };
       /** A turn on its own model, with a refusal for want of data retention said in plain words, or offered another model when it only runs on the default. */
-      const whileLoading = async (tag: string, turn: Parameters<AcpAgentSession["prompt"]>[0]) => {
-        const done = loadNotice(tag, () => {
-          if (!stopped) for (const fn of listeners) fn({ type: "notice", warning: LOCAL_MODEL_NOTE, text: LOADING });
-        });
-        const off = current.onEvent(e => {
-          if (e.type === "text" || e.type === "thought" || e.type === "tool_call" || e.type === "written") done();
-        });
-        try { return await current.prompt(turn); }
-        finally { off(); done(); }
-      };
       const onOwn = async (turn: Parameters<AcpAgentSession["prompt"]>[0]): ReturnType<AcpAgentSession["prompt"]> => {
         if (stopped) return { stopReason: "cancelled", text: "" };
         const ended = this.#deps.ended, to = moved();
@@ -537,7 +538,7 @@ export class MossCodeBackend implements AgentBackend {
         const led = ledBy(turn, wait?.goesOn(spec.sessionId));
         let worked = led !== turn;
         const heard = free ? current.onEvent((e) => { if (e.type === "text" || e.type === "tool_call") worked = true; }) : undefined;
-        const end = await whileLoading(asks, led).finally(() => heard?.());
+        const end = await current.prompt(led).finally(() => heard?.());
         if (free && end.stopReason === "error" && wait!.heard(asks, end.error ?? end.text)) return waits(worked);
         if (ended !== undefined && end.stopReason === "error" && isModelRefusal(end.text)) {
           const asked = to?.model ?? model ?? this.#deps.defaultModel();
@@ -566,7 +567,7 @@ export class MossCodeBackend implements AgentBackend {
         return end;
       }
       if (away) for (const fn of listeners) fn({ type: "notice", warning: LOCAL_MODEL_NOTE, text: localModelNoteText(own.now()!.name) });
-      const end = await whileLoading(LOCAL_PROVIDER_ID, asked);
+      const end = await current.prompt(asked);
       full = (end.contextTokens ?? 0) > RENEW_AT_TOKENS || (end.stopReason === "error" && chatTooLong(end.error ?? end.text));
       // Only what was asked of the session's own model is told to it later: what was written to the local model itself stays here.
       if (away && end.stopReason === "end_turn") kept.add({ asked: input.text, answered: end.text });
@@ -614,7 +615,7 @@ export class MossCodeBackend implements AgentBackend {
    *  bot's own work folder, which is no project. */
   async #instructionFiles(spec: Pick<AcpStartSpec, "root" | "fence" | "chat"> & { bot?: string }): Promise<string | undefined> {
     const home = this.#deps.home;
-    if (home === undefined || spec.fence.ownScratch !== undefined) return undefined;
+    if (home === undefined || spec.fence.ownScratch !== undefined || pendingProjectRules(home, spec.root)?.slow) return undefined;
     await projectRootsOffLoop(spec.root);
     const rules = this.#deps.readRules?.() as PersonReadRules | undefined;
     return instructionFilesText({ ...(spec.bot === undefined ? { home } : {}), root: spec.root, refused: (path) => {
@@ -684,6 +685,7 @@ export class MossCodeBackend implements AgentBackend {
       used: (task, tokens) => tasks?.used?.(spec.sessionId, task, tokens),
       compacted: (preTokens) => tasks?.compacted?.(spec.sessionId, preTokens),
       retrying: (retry) => tasks?.retrying?.(spec.sessionId, retry),
+      warned: (text) => tasks?.warned?.(spec.sessionId, text),
       gone: () => tasks?.gone(spec.sessionId),
     }, scripts, edits, usage.spent);
     const files = await this.#instructionFiles(spec);
@@ -1001,7 +1003,10 @@ export class MossCodeBackend implements AgentBackend {
     // tools obey it too, `withMemoryOpen`) and by the fence's check above.
     const memory = small ? undefined : spec.memory;
     const ruled = (list: readonly string[]) => runtimeDenyForms(deniesAround(list, fence.ownScratch).filter((d) => memory === undefined || !holdsMemory(d, memory)), { os: denyOs });
-    const denials = [...(base.permissions?.deny ?? []), ...(open ? [] : fileToolDenials(ruled(fence.denyRead), ruled(fence.denyWrite)))];
+    const prior = deps.home && !spec.bot && !spec.chat ? pendingProjectRules(deps.home, spec.root) : undefined;
+    const known = (list: "ask" | "deny") => prior ? [...(prior.committed?.[list] ?? []), ...prior.restrictions[list]].map((rule) => anchorRule(rule, prior.root)) : [];
+    const asks = known("ask");
+    const denials = [...(base.permissions?.deny ?? []), ...known("deny"), ...(open ? [] : fileToolDenials(ruled(fence.denyRead), ruled(fence.denyWrite)))];
     // Windows (lane WS8): the core's fenced Bash and PowerShell in place of the runtime's (`windowsShell`), on the
     // session's sandbox as drawn below; served by an in-process server under their plain names.
     let sessionSandbox: NonNullable<Options["sandbox"]> | undefined;
@@ -1055,7 +1060,9 @@ export class MossCodeBackend implements AgentBackend {
       ...(open ? { sandboxFromHost: true } : {}),
       sandbox: open ? openSandbox() : spec.bot !== undefined ? botSandbox(botChildSandboxOf(spec as unknown as AcpStartSpec, deps.botChild, [])) : codeSessionSandbox(fence, spec.root),
       // The sandbox holds Bash; the file tools get the same denials as deny rules (the fenced set and bots' memory).
-      ...(denials.length === 0 && base.permissions === undefined ? {} : { permissions: { ...(base.permissions ?? {}), deny: denials } }),
+      ...(denials.length === 0 && !asks.length && base.permissions === undefined ? {} : { permissions: {
+        ...base.permissions, deny: denials, ...(asks.length ? { ask: [...(base.permissions?.ask ?? []), ...asks] } : {}),
+      } }),
     };
     // MOSS's own shells on Windows keep the whole home closed: notes go through the file tools there.
     sessionSandbox = options.sandbox;
@@ -1317,6 +1324,7 @@ export interface TaskFrames {
   /** The runtime compacted the session's own conversation. */
   compacted?(preTokens?: number): void;
   retrying?(retry: ProviderRetry): void;
+  warned?(text: string): void;
   gone(): void;
 }
 
@@ -1418,6 +1426,8 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
               if (log !== undefined) say(() => noteToolFrames(m, names, log));
               const retry = providerRetryOf(m);
               if (retry !== undefined) say(() => tell.retrying?.(retry));
+              const warning = runtimeWarningOf(m);
+              if (warning !== undefined) say(() => tell.warned?.(warning));
               if (msg?.type === "system" && msg.subtype === "compact_boundary" && !(typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id !== "")) {
                 const n = (m as { compact_metadata?: { pre_tokens?: unknown } }).compact_metadata?.pre_tokens;
                 say(() => tell.compacted?.(typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : undefined));

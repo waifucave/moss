@@ -43,7 +43,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.waifucave.moss.phone.model.KeyedText
@@ -66,8 +65,8 @@ fun TabWatchScreen(model: TabWatchModel, onDone: () -> Unit) {
         }
         Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
-                Text(model.tab.name, style = MossType.title, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                model.tab.host?.let { Text(it, style = MossType.footnote, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                FadingText(model.tab.name, style = MossType.title, color = c.text, maxLines = 2)
+                model.tab.host?.let { FadingText(it, style = MossType.footnote, color = c.secondary, maxLines = 1) }
             }
             TabWatchParts(model, onDone)
         }

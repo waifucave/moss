@@ -52,7 +52,7 @@ const full: SettingsSources = {
       default: return {};
     }
   },
-  setLevel: async () => {}, attach: () => undefined, setAttach: async () => {},
+  setLevel: async () => {}, setCodingStart: async () => {}, attach: () => undefined, setAttach: async () => {},
   pluginsWithSettings: () => manifests.map((m) => m.id),
   storedKeys: async () => [{ pluginId: "moss/model-anthropic", index: 0, name: "Anthropic" }],
   botsHere: async () => [{ id: "pip", name: "Pip", mainSession: "s_pip", instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 } as BotRecordView],

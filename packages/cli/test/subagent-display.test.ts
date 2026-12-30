@@ -22,16 +22,15 @@ describe("subagentLabel", () => {
     expect(subagentLabel("explore auth module", "long prompt here")).toBe("explore auth module");
     expect(subagentLabel("  padded  ", "p")).toBe("padded");
   });
-  test("falls back to prompt first line, 40-char cap with ellipsis", () => {
+  test("falls back to prompt first line, 40-char cap without dots", () => {
     expect(subagentLabel(undefined, "short prompt")).toBe("short prompt");
     expect(subagentLabel("", "first line\nsecond line")).toBe("first line");
-    expect(subagentLabel("   ", "x".repeat(45))).toBe("x".repeat(39) + "…");
+    expect(subagentLabel("   ", "x".repeat(45))).toBe("x".repeat(40));
     expect(subagentLabel(undefined, "x".repeat(40))).toBe("x".repeat(40)); // exactly 40 fits
   });
   test("caps by UNICODE CODE POINTS, not UTF-16 units — lockstep with Swift (never cuts a surrogate pair)", () => {
-    // 45 flag emoji (each = 2 code points, 90 total): 39 code points = 19 full flags + one lone
-    // regional indicator, never a corrupt half-surrogate.
-    expect(subagentLabel(undefined, "🇦🇺".repeat(45))).toBe("🇦🇺".repeat(19) + "🇦" + "…");
+    // 45 flag emoji (each = 2 code points, 90 total): 40 code points = 20 full flags, never a corrupt half-surrogate.
+    expect(subagentLabel(undefined, "🇦🇺".repeat(45))).toBe("🇦🇺".repeat(20));
     // 40-code-point ASCII prompt still fits untruncated (existing behavior preserved).
     expect(subagentLabel(undefined, "x".repeat(40))).toBe("x".repeat(40));
   });

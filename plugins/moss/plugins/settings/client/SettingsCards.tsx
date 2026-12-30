@@ -38,15 +38,15 @@ function OneCard({ c }: { c: CardMeta }) {
     <Card id={c.id} onReview={() => setWhole(true)}>
       {/* The shape of a session's permission card: the question on a strip of its own, what it is about under it, the answers at its foot. */}
       <div className="cl-settings__card" data-subject={c.subject ?? c.kind}>
-        {/* The question is never cut: it takes the lines it needs (no `lines`). */}
+        {/* Let every field take its full height. The body scrolls between the question and the answers. */}
         <div className="cl-settings__card-head"><Card.Field name="title" /></div>
         <div className="cl-settings__card-body">
           {/* A device's add card draws its rows with its words (one frame). Every other card's rows say which one it is about (the title never
               carries a name): a plugin's stand first in `source`, a device's in `detail`. */}
           {c.subject === "device-add" ? <Card.Field name="what" />
-            : c.subject === "device-revoke" ? <><Card.Field name="detail" lines={8} /><Card.Field name="what" /></>
-            : <><Card.Field name="source" lines={6} /><Card.Field name="what" />{c.kind === "plugin-ok" ? null : <Card.Field name="detail" lines={8} />}</>}
-          {c.subject === "device-add" ? null : <Card.Field name="reason" lines={2} />}
+            : c.subject === "device-revoke" ? <><Card.Field name="detail" /><Card.Field name="what" /></>
+            : <><Card.Field name="source" /><Card.Field name="what" />{c.kind === "plugin-ok" ? null : <Card.Field name="detail" />}</>}
+          {c.subject === "device-add" ? null : <Card.Field name="reason" />}
           {c.kind === "plugin-ok" ? <MoreWords /> : null}
         </div>
         {/* No key presses an answer here: the app gives a key to an agent's request alone, and most of these can't be taken back. */}
@@ -65,11 +65,17 @@ export function SettingsCards({ asked, only, here }: { asked?: string; only?: re
   // A plugin or a sign-in that waited already when the person opened Settings doesn't cover it, unless they came for it: the window has it at its top, and the bell.
   const [openedAt] = useState(() => Date.now());
   const mine = only !== undefined ? cards.filter((c) => only.includes(c.id) && personsCard(c)) : cards.filter((c) => here?.includes(c.id) !== false && ((c.id === asked && personsCard(c)) || (isOwnChange(c) && (c.kind === "change" || c.issuedAt >= openedAt))));
+  // One question at a time, so that its answers are always in sight: the newest, or the one the person came for once they have. The others keep their place and are
+  // asked next.
+  const [came, setCame] = useState({ card: asked, at: openedAt });
+  if (came.card !== asked) setCame({ card: asked, at: Date.now() });
   if (mine.length === 0) return null;
+  const since = (c: CardMeta) => (c.id === asked ? Math.max(c.issuedAt, came.at) : c.issuedAt);
+  const front = mine.reduce((a, b) => (since(b) >= since(a) ? b : a)).id;
   return (
     <section className="cl-settings__cards" aria-label={S.cardsLabel} data-settings-cards>
       {mine.map((c) => (
-        <OneCard key={c.id} c={c} />
+        <div key={c.id} className="cl-settings__turn" hidden={c.id !== front}><OneCard c={c} /></div>
       ))}
     </section>
   );

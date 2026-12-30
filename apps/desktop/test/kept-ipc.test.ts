@@ -39,6 +39,16 @@ test("any other document is answered with nothing, and never left waiting", asyn
   }
 });
 
+test("a draft receipt goes through the owning window with its attachment IDs", async () => {
+  const { installIpc } = await import("../src/main/ui/electron");
+  const calls: unknown[] = [];
+  installIpc({ ownDocument: () => ({ windowId: 7 }), send: () => {} } as never, {
+    kept: { sent: (...args: unknown[]) => calls.push(args) },
+  } as never, () => {});
+  heard.get("moss:keep")!(asking().event, { mount: "m1", what: { sent: "s1", words: "Read this", files: ["place"] } });
+  expect(calls).toEqual([[7, "s1", "Read this", ["place"]]]);
+});
+
 test("the app offers the draft's place as a token and keeps only the folder main knows for it", async () => {
   const { installIpc } = await import("../src/main/ui/electron");
   const root = "home/Laptop/Books/novels";

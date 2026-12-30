@@ -129,7 +129,8 @@ describe("the provider's own message", () => {
   test("a long one ends with a sentence", () => {
     const said = providerSaid(`HTTP 400 — ${body(`The first sentence says what is wrong with it. ${"And then it goes on ".repeat(30)}.`)}`)!;
     expect(said).toBe("The first sentence says what is wrong with it.");
-    expect(providerSaid(`HTTP 400 — ${body("word ".repeat(200))}`)!.length).toBeLessThanOrEqual(PROVIDER_SAID_MAX + 1);
+    expect(providerSaid(`HTTP 400 — ${body("word ".repeat(200))}`)).toBeUndefined();
+    expect(said.length).toBeLessThanOrEqual(PROVIDER_SAID_MAX);
   });
 });
 

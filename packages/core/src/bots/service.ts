@@ -41,6 +41,7 @@
 // The driver of each session comes from `DriverFactory`: lane A's embedded runtime once A-M1 merges; tests use the
 // contracts' FakeSessionDriver.
 import { missing } from "../sessions/missing";
+import { toolPreview } from "../tool-preview";
 import { notRunningReason } from "../runtime-sdk/model-plugins/local-servers";
 import { NO_DEFAULT_MODEL_CODE, noDefaultModelReason } from "../default-model";
 import {
@@ -86,6 +87,7 @@ import { hostOs } from "../tree/names";
 import type { Brought } from "../routines/calls";
 import { ENDING_QUESTION, endingOf, SMALL_ENDING, wantedToSay } from "../routines/ending";
 import { isLocalModel } from "../local-model/address";
+import { saysLocalAnswered } from "../local-model/load-status";
 import type { OutboxHooks } from "../links/outbox";
 
 /** A bot as it stands now: its plugin's entry under the user layer. */
@@ -122,7 +124,7 @@ export interface BotSessionContext {
   readonly computer: string;
   /** The bot's memory, agents' transcripts and scratch, which the system prompt names (§6.5). */
   readonly paths: BotPaths;
-  /** A side thread's level (its routine's, once its card was answered, §7); undefined: the computer's. */
+  /** The current level of this bot, capped by the routine for a side thread. */
   readonly level?: Level;
   /** How this session's calls pick their computer, as recorded for it (`shellMode` of its meta): `attached` or `by-folder`.
    *  Absent, or any value this version doesn't know, is `by-folder`. */
@@ -296,6 +298,8 @@ export interface BotServiceOptions {
    *  `AgentManager.reattach`, which gives each its driver again). */
   reattach?(sessions: SessionView[]): Promise<void> | void;
   drivers: DriverFactory;
+  /** A conversation follows its environment across handovers. */
+  botLevel?(computer: string, routine?: Level): Level;
   /** Asks before a bot spends a provider its plugin chose (provider-consent.ts); without it, no turn asks. */
   providerConsent?: BotProviderConsent;
   clock: Clock;
@@ -374,7 +378,7 @@ const SUMMARY_FROM: Readonly<Record<string, "user" | "bot" | "note">> = {
 /** A message as one line for MOSS's list: line breaks and hiding characters as spaces, at most 200 characters. */
 function summaryLine(text: string): string {
   const one = text.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]+/g, " ").trim();
-  return (one.length <= 200 ? one : `${one.slice(0, 199)}…`).toWellFormed();
+  return (one.length <= 200 ? one : one.slice(0, 200).replace(/[\uD800-\uDBFF]$/, "")).toWellFormed();
 }
 
 /** The person's answer to a bot's question as one line: what they answered, or that they skipped it, from the question's own record. The
@@ -975,7 +979,8 @@ export class BotService {
    *  session's stop ends the turn, so the model is free for the next one. On any other model it takes what it takes. */
   async #shortly(session: string, model: string, ask: () => Promise<TurnEnd>): Promise<TurnEnd | undefined> {
     const { host, clock } = this.#o;
-    const small = isLocalModel(model) || host.history(session).some((r) => r.type === "driver" && r.event.type === "continuity_warning" && r.event["warning"] === "local_model");
+    // Another model's run was the local model's when its last turn says that that one answered it.
+    const said = host.history(session), small = isLocalModel(model) || said.slice(said.findLastIndex((r) => r.type === "turn_started") + 1).some((r) => r.type === "driver" && saysLocalAnswered(r.event));
     if (!small) return ask();
     const began = clock.monotonic();
     let wrote = 0, last = began, tooMuch!: () => void;
@@ -1824,8 +1829,9 @@ export class BotService {
     // A bot's conversation moves with the environment that runs the bots, and its context lives on: read now, never as it was when it
     // opened (a card then named the environment that ran it before).
     const runsOn = (): string => (kind === "bot" ? this.#runner() : computer);
+    const currentLevel = this.#o.botLevel;
     return {
-      ...(level === undefined ? {} : { level }),
+      get level() { return currentLevel?.(runsOn(), level) ?? level ?? "read-only"; },
       ...(shellMode === undefined ? {} : { shellMode }),
       ...(attachedComputer === undefined ? {} : { attachedComputer }),
       attachedChanged: (device: string) => {
@@ -1981,7 +1987,7 @@ export function sideThreadSaid(end: TurnEnd): string | undefined {
 /** A side thread's short result: its final text, or what stopped it. */
 export function sideThreadResult(end: TurnEnd): string {
   const text = end.text?.trim() ?? "";
-  const capped = (s: string) => (s.length <= SIDE_THREAD_RESULT_MAX_CHARS ? s : `${s.slice(0, SIDE_THREAD_RESULT_MAX_CHARS - 1)}…`);
+  const capped = (s: string) => (toolPreview(s, SIDE_THREAD_RESULT_MAX_CHARS));
   switch (end.reason) {
     case "end_turn":
     case "refusal":

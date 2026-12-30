@@ -73,6 +73,19 @@ final class PairingAddressTests: XCTestCase {
 
     // MARK: Through the same flow as a scan
 
+    func testPairingEndingsHaveDifferentInstructions() {
+        let endings: [PairingError] = [.computerDeclined, .cancelledThere, .expired, .connectionLost]
+        XCTAssertEqual(Set(endings.map { $0.message }).count, 4)
+        XCTAssertTrue(PairingError.connectionLost.message.contains("Connection lost"))
+    }
+
+    func testShortCodeExplainsHowToCopyThePhoneText() async {
+        let model = PairingModel(client: fake(), app: .moss)
+        await model.scanned("ABCD-2345-6789-ABCD-2345-6789")
+        guard case .failed(let error) = model.step else { return XCTFail("Expected instructions for a phone") }
+        XCTAssertTrue(error.message.contains("Copy pairing text"))
+    }
+
     func testAScannedLinkPairsLikeARawCode() async {
         let c = fake()
         let m = PairingModel(client: c, app: .code)
@@ -89,31 +102,86 @@ final class PairingAddressTests: XCTestCase {
         guard case .confirming = m.step else { return XCTFail("a raw code did not reach the words") }
     }
 
-    func testAnOpenedLinkAsksFirstAndDialsNothingUntilTheTap() async {
+    func testAnOpenedLinkGoesOnLikeAScanWithNothingAsked() async {
         let c = fake()
         let m = PairingModel(client: c, app: .moss)
         await m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc")
-        XCTAssertEqual(m.step, .askingLink)
-        var dials = await c.pairingDials
-        XCTAssertEqual(dials, 0, "opened by a link: nothing is dialled before the tap")
-        // Asking again (a second link) still dials nothing; a no leaves the scanner and the code is gone.
-        await m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc2")
-        m.declineLink()
-        XCTAssertEqual(m.step, .scanning)
-        await m.goOn()
-        dials = await c.pairingDials
-        XCTAssertEqual(dials, 0, "a no dials nothing, and goOn after it has nothing to dial")
-        // A yes dials once, and the words are the same as a scan's.
-        await m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc")
-        await m.goOn()
-        dials = await c.pairingDials
+        let dials = await c.pairingDials
         XCTAssertEqual(dials, 1)
         let scan = PairingModel(client: fake(), app: .moss)
         await scan.scanned("moss-pair:abc")
         guard case .confirming(let a) = scan.step, case .confirming(let b) = m.step else { return XCTFail("no words") }
-        XCTAssertEqual(a, b)
+        XCTAssertEqual(a, b, "which environment, and the same words, as after a scan")
         await m.confirm()
         XCTAssertEqual(m.step, .paired(PairedComputer(name: "Studio", deviceName: "Phone")))
+    }
+
+    func testNothingIsPairedUntilTheEnvironmentConfirms() async throws {
+        let c = FakeEngineClient(scenario: .unpaired, waitForComputer: true)
+        let m = PairingModel(client: c, app: .moss)
+        await m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc")
+        let asked = Task { await m.confirm() }
+        try await Task.sleep(for: .milliseconds(200))
+        guard case .confirming = m.step else { return XCTFail("\(m.step)") }
+        var paired = await c.pairedComputer
+        XCTAssertNil(paired)
+        await c.answerPairing(true)
+        await asked.value
+        XCTAssertEqual(m.step, .paired(PairedComputer(name: "Studio", deviceName: "Phone")))
+        paired = await c.pairedComputer
+        XCTAssertNotNil(paired)
+    }
+
+    func testCancelWhileTheEnvironmentIsAskedPairsNothingUnlessItsYesCameFirst() async throws {
+        for yesFirst in [false, true] {
+            let c = FakeEngineClient(scenario: .unpaired, waitForComputer: true)
+            let m = PairingModel(client: c, app: .moss)
+            await m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc")
+            let asked = Task { await m.confirm() }
+            try await Task.sleep(for: .milliseconds(200))
+            if yesFirst { await c.answerPairing(true) }
+            await m.cancel()
+            await asked.value
+            XCTAssertEqual(m.step, yesFirst ? .paired(PairedComputer(name: "Studio", deviceName: "Phone")) : .scanning)
+            XCTAssertFalse(m.cancelling)
+            let paired = await c.pairedComputer
+            XCTAssertEqual(paired != nil, yesFirst)
+        }
+    }
+
+    func testCancelInTheMomentTheWordsAppearEndsAtTheScanner() async {
+        let c = FakeEngineClient(scenario: .unpaired, waitForComputer: true)
+        let m = PairingModel(client: c, app: .moss)
+        await m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc")
+        let stop = Task { await m.cancel() }
+        let asked = Task { await m.confirm() }
+        await stop.value; await asked.value
+        XCTAssertEqual(m.step, .scanning)
+        XCTAssertFalse(m.cancelling)
+        let paired = await c.pairedComputer
+        XCTAssertNil(paired)
+    }
+
+    func testALinkKeepsWhatWasTypedOfACodeUntilThePhoneIsPaired() async {
+        let m = PairingModel(client: fake(), app: .moss)
+        m.typedCode = "ABCD-EF"
+        await m.opened("https://moss.waifucave.com/pair/moss#moss-pair:expired")
+        XCTAssertEqual(m.step, .failed(.expired))
+        m.retry()
+        XCTAssertEqual(m.typedCode, "ABCD-EF")
+        await m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc")
+        await m.confirm()
+        XCTAssertEqual(m.typedCode, "")
+    }
+
+    func testALinkIsLeftAloneOnAPhoneThatIsPaired() async {
+        let c = FakeEngineClient(scenario: .idle)
+        let m = PairingModel(client: c, app: .moss)
+        let taken = await m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc")
+        XCTAssertFalse(taken)
+        XCTAssertEqual(m.step, .scanning)
+        let dials = await c.pairingDials
+        XCTAssertEqual(dials, 0)
     }
 
     func testTheOtherAppsLinkNeverPairsAndSaysWhereToOpenIt() async {
@@ -142,7 +210,7 @@ final class PairingAddressTests: XCTestCase {
             await scanned.scanned(text)
             XCTAssertEqual(scanned.step, .failed(.unreadableCode), text)
         }
-        XCTAssertEqual(PairingError.unreadableCode.message, "That isn't a MOSS pairing code. Scan the code your environment shows.")
+        XCTAssertEqual(PairingError.unreadableCode.message, "A phone needs the full pairing text. Scan the QR code or choose Copy pairing text beside it and paste it here.")
         let dials = await c.pairingDials
         XCTAssertEqual(dials, 0)
     }
@@ -152,8 +220,6 @@ final class PairingAddressTests: XCTestCase {
         for text in ["moss-pair:abc", "clover-pair:1:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QA", "http://moss.waifucave.com/pair/moss#moss-pair:abc"] {
             let m = PairingModel(client: c, app: .moss)
             await m.opened(text)
-            XCTAssertEqual(m.step, .failed(.unreadableCode), text)
-            await m.goOn()
             XCTAssertEqual(m.step, .failed(.unreadableCode), text)
         }
         let dials = await c.pairingDials
@@ -170,7 +236,6 @@ final class PairingAddressTests: XCTestCase {
         XCTAssertEqual(scanned.step, .failed(.expired))
         let opened = PairingModel(client: fake(), app: .moss)
         await opened.opened("https://moss.waifucave.com/pair/moss#moss-pair:expired")
-        await opened.goOn()
         XCTAssertEqual(opened.step, .failed(.expired))
         XCTAssertEqual(PairingError.expired.message, "That code has expired. Show a new one on your environment.")
     }
@@ -185,6 +250,7 @@ final class PairingAddressTests: XCTestCase {
         await m.opened("https://example.com")
         XCTAssertEqual(m.step, .failed(.unreadableCode))
         await m.opened("https://moss.waifucave.com/pair/moss#moss-pair:three")
-        XCTAssertEqual(m.step, .askingLink)
+        guard case .confirming(let next) = m.step else { return XCTFail("the new link did not replace the failed try") }
+        XCTAssertNotEqual(next, first)
     }
 }

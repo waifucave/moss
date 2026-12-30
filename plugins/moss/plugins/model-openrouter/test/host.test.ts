@@ -10,7 +10,7 @@ test("a recording goes to OpenRouter's own host with the `api-key` entry, and co
   const asked: [string, unknown][] = [];
   const c = ctx(async (url, _init, options) => { asked.push([new URL(url).origin + "/", options?.auth]); return Response.json({ text: "Run the tests." }); });
   expect(await ready({}, c)).toMatchObject({ ready: true });
-  expect(await listen(recording, c)).toEqual({ text: "Run the tests." });
+  expect(await listen(recording, c)).toEqual({ text: "Run the tests.", seconds: 1, costUsd: expect.closeTo(0.27 / 3_600, 9) });
   expect(asked).toEqual(Array(2).fill(["https://openrouter.ai/", "api-key"]));
 });
 

@@ -38,7 +38,7 @@ describe("the cards Settings places", () => {
     expect(frames).toEqual(["field:title", "field:what", "button:deny", "button:approve"]);
   });
 
-  test("the question is never cut: its frame is as tall as its page says its words are, however many lines that is", async () => {
+  test("the question and each approval field take the full height their pages report", async () => {
     const approvals = fakeApprovals([card("card-dev", { subject: "dev-folder" })]);
     const runtime = runtimeWith({
       spot: () => undefined, entries: [], component: () => undefined, api: () => fakeApi({}), core: () => fakeCore({}), approvals,
@@ -46,11 +46,12 @@ describe("the cards Settings places", () => {
     } as never);
     const view = render(<TestLayer runtime={runtime}><SettingsCards /></TestLayer>);
     await act(() => settle(10));
-    const title = view.container.querySelector<HTMLIFrameElement>('iframe[data-moss-sealed="field:title"]')!;
-    // Two lines and five, as the page of the title counts them (16 px letters, 1.38 lines).
-    for (const height of [45, 111]) {
-      act(() => { window.dispatchEvent(new MessageEvent("message", { data: { mossSealedSize: { height } }, source: title.contentWindow })); });
-      expect(title.style.height).toBe(`${height}px`);
+    for (const field of ["title", "source", "what", "detail", "reason"]) {
+      const frame = view.container.querySelector<HTMLIFrameElement>(`iframe[data-moss-sealed="field:${field}"]`)!;
+      for (const height of [45, 111, 320]) {
+        act(() => { window.dispatchEvent(new MessageEvent("message", { data: { mossSealedSize: { height } }, source: frame.contentWindow })); });
+        expect(frame.style.height).toBe(`${height}px`);
+      }
     }
   });
 
@@ -124,6 +125,25 @@ describe("the cards Settings places", () => {
     const page = at("card-one").querySelector("iframe")!;
     act(() => { window.dispatchEvent(new MessageEvent("message", { data: { mossSealedSize: { height: 412 } }, source: page.contentWindow })); });
     expect([page.style.width, page.style.height, page.style.maxHeight]).toEqual(["100%", "412px", "calc(100vh - 64px)"]);
+  });
+
+  test("one question at a time: the newest, the one before it once that is answered; the one the person came for, until another comes", async () => {
+    const now = Date.now(), plugin = (id: string, issuedAt: number) => card(id, { kind: "plugin-ok", issuedAt });
+    const one = plugin("card-one", now - 60_000), two = plugin("card-two", now - 30_000);
+    const approvals = fakeApprovals([one]);
+    const runtime = runtimeWith({ spot: () => undefined, entries: [], component: () => undefined, api: () => fakeApi({}), core: () => fakeCore({}), approvals } as never);
+    const page = (asked?: string) => <TestLayer runtime={runtime}><SettingsCards only={["card-one", "card-two", "card-three"]} {...(asked === undefined ? {} : { asked })} /></TestLayer>;
+    const view = render(page());
+    const asks = async () => { await act(() => settle(10)); return [...view.container.querySelectorAll("[data-moss-card]")].filter((e) => e.closest("[hidden]") === null).map((e) => e.getAttribute("data-moss-card")); };
+    expect(await asks()).toEqual(["card-one"]);
+    act(() => approvals.set([one, two]));
+    expect(await asks()).toEqual(["card-two"]);
+    view.rerender(page("card-one"));
+    expect(await asks()).toEqual(["card-one"]);
+    act(() => approvals.set([one, two, plugin("card-three", Date.now() + 60_000)]));
+    expect(await asks()).toEqual(["card-three"]);
+    act(() => approvals.set([two]));
+    expect(await asks()).toEqual(["card-two"]);
   });
 
   test("the card whose row behind the bell was pressed is asked, however long it waited; an agent's never is", async () => {

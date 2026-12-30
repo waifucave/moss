@@ -10,7 +10,7 @@
 import { sayStartSummary } from "../../loop-watch";
 import type { PluginHost } from "../../contracts/plugin-host";
 import type { ApiHandlers } from "../../plugin-host/api/router";
-import type { PluginRegistry } from "../../contracts/plugin-registry";
+import type { PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { ContractError } from "../../contracts/common";
 import type { SecretStore as ContractSecretStore } from "../../contracts/secret-store";
 import type { PluginSecrets } from "../../plugin-host/daemon-host";
@@ -19,6 +19,7 @@ import type { ProviderRefresher } from "../host-credentials";
 import { installedModelPlugins, installModelPlugins, modelCatalogMaybeChanged } from "./index";
 import { keychainModelPluginCredentials } from "./keychain-tokens";
 import { modelPluginApiHandlers, secretStoreCredentials, type ModelPluginApiOptions } from "./plugin-api";
+import { withSettingHosts } from "./setting-hosts";
 import { ModelPlugins, ModelPluginsStopped, type ModelPluginsOptions } from "./service";
 import type { StartLine } from "../../plugin-host/start-line";
 import { registryMacKey } from "../../registry/open";
@@ -26,6 +27,7 @@ import type { OAuthRenewal } from "./oauth-renewal";
 
 export interface StartModelPluginsOptions {
   settings?: ModelPluginsOptions["settings"];
+  connectionSwitched?: ModelPluginsOptions["connectionSwitched"];
   /** The line plugins start in by themselves (`plugin-host/start-line.ts`): the adapters are asked in it. */
   starts?: Pick<StartLine, "run">;
   registry: PluginRegistry;
@@ -45,6 +47,8 @@ export interface StartModelPluginsOptions {
   addApiHandlers?: (handlers: ApiHandlers) => () => void;
   /** The platform fetch under the keyed fetch (a test seam). */
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
+  /** The connection under the plugins' sockets (a test seam: one that stands in for the network stands in for them too). */
+  socketConnect?: ModelPluginApiOptions["socketConnect"];
   /** A `network:public` fetch's audit sink and the user's dangerous-domain additions (public-fetch.ts). */
   audit?: (line: Record<string, unknown>) => void;
   dangerousAdded?: () => readonly string[];
@@ -114,11 +118,14 @@ export async function startModelPlugins(opts: StartModelPluginsOptions): Promise
     ...(opts.log !== undefined ? { log: opts.log } : {}),
   });
   await credentials.prime();
+  const settings = opts.settings;
   const removeHandlers = opts.addApiHandlers?.(modelPluginApiHandlers({
     registry: opts.registry, tokens: credentials.tokens, secret: credentials.secret, ...(opts.fetch !== undefined ? { fetch: opts.fetch } : {}),
+    ...(opts.socketConnect !== undefined ? { socketConnect: opts.socketConnect } : {}),
     ...(opts.audit !== undefined ? { audit: opts.audit } : {}), ...(opts.dangerousAdded !== undefined ? { dangerousAdded: opts.dangerousAdded } : {}),
     ...(opts.log !== undefined ? { log: opts.log } : {}),
     ...(opts.userEndpoint !== undefined ? { userEndpoint: opts.userEndpoint } : {}),
+    ...(settings !== undefined ? { settingHosts: (record: PluginRecord) => withSettingHosts(record, (id) => settings.valuesOf(id).account) } : {}),
     ...(opts.accountTokens !== undefined ? { accountTokens: opts.accountTokens } : {}),
     ...(opts.accountUse !== undefined ? { accountUse: opts.accountUse } : {}),
     ...(opts.waifucaveTarget !== undefined ? { waifucaveTarget: opts.waifucaveTarget } : {}),
@@ -140,6 +147,7 @@ export async function startModelPlugins(opts: StartModelPluginsOptions): Promise
     ...(opts.settings ? { settings: opts.settings } : {}),
     connectionFor: (pluginId, connection) => credentials.connectionFor(pluginId, connection),
     // Once installed, a rebuild that moves what the sessions are given tells them (the sessions reopen on it).
+    ...(opts.connectionSwitched !== undefined ? { connectionSwitched: opts.connectionSwitched } : {}),
     changed: () => { if (installedModelPlugins() === plugins) modelCatalogMaybeChanged(); },
     ...(serve ? {} : { serveCodeAdapters: false }),
     // The engine's catalog build that has to read its files in full reads them off the event loop.

@@ -354,11 +354,11 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   useState(() => { if (came !== undefined) takeUnsent(came); });
   // A window that opens later has them too: from what the app kept on this computer, there before the box is first drawn.
   const stands = useKeptHere();
-  const broughtTo = useRef<{ id: string; files: number } | undefined>(undefined);
+  const broughtTo = useRef<{ id: string; files: number; fileIds?: readonly string[] } | undefined>(undefined);
   if (broughtTo.current?.id !== id) {
     const here = stands.read(), box = here.boxes[id];
     bringBack(id, box, here.kept === true);
-    broughtTo.current = { id, files: unsentOf(id).files.some((f) => f.at !== undefined) ? 0 : box?.files ?? 0 };
+    broughtTo.current = { id, ...(box?.fileIds ? { fileIds: box.fileIds } : {}), files: unsentOf(id).files.some((f) => f.at !== undefined) ? 0 : box?.files ?? 0 };
   }
   const [draft, keepDraft] = useKept<string>(`composer.draft:${id}`, () => unsentOf(id).draft);
   const drawnFor = useRef<string | undefined>(undefined);
@@ -391,7 +391,13 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // A box that has gone (another page is shown) can still hear that its message was taken; the one drawn since then shows what is held now.
   const gone = useRef(false);
   useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
-  useEffect(() => whenTaken((session) => { if (session === id) { setDraft((d) => d); drawFiles(); } }), [id, setDraft]);
+  // Main clears only the saved draft that was sent. An unconditional blank save here could
+  // erase a newer draft already written by the other window.
+  const cleared = useRef<string | undefined>(undefined);
+  useEffect(() => whenTaken((session) => { if (session === id) {
+    if (unsentOf(id).draft === "" && !held.current.length) cleared.current = id;
+    setDraft((d) => d); drawFiles();
+  } }), [id, setDraft, held]);
   useEffect(() => { for (const f of heldFiles) if (f.data === undefined) void f.bytes.then((b) => { f.data = b; }, () => undefined); }, [heldFiles]);
   const takesFiles = kind === "coding";
   // The files that stood there come a moment after the words; until they are here nothing is said of the box, or they would be forgotten.
@@ -402,7 +408,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     if (!coming) return;
     let on = true;
     void stands.files(id).then((came) => {
-      if (!on) return;
+      if (!on || bringing.files === 0) return;
       // One too large to go as a picture stood as a file (`take`), and stands as one again.
       bringFiles(id, came, (name, data) => (data.length > MAX_PICTURE_BYTES || !beginsAsPicture(data) ? undefined : pictureMediaType(name)));
       bringing.files = 0;
@@ -412,8 +418,23 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   }, [id, stands, bringing, coming]);
   // What stands in the box, for the next window: gone once it is sent or emptied, and never a private chat's.
   const leavesNothing = session === undefined || (session as { private?: boolean }).private === true;
+  useLayerMessage((m) => {
+    if (m.type !== "draft-sent" || m.session !== id || leavesNothing) return;
+    const here = unsentOf(id);
+    const ids = coming && !here.files.length ? bringing.fileIds : here.files.map((f) => f.at);
+    if (here.draft !== m.words || !ids || ids.length !== m.files.length || !ids.every((at, i) => at === m.files[i])) return;
+    bringing.files = 0;
+    stands.cancelBox(id);
+    cleared.current = id;
+    wroteBox(id, "", []);
+    setDraft("");
+    held.current = [];
+  });
   useEffect(() => {
     if (leavesNothing || coming) return;
+    const retired = cleared.current === id;
+    cleared.current = undefined;
+    if (retired && draft === "" && !heldFiles.length) return;
     let on = true;
     const say = () => {
       if (!on) return;
@@ -682,7 +703,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const said = (name: string, text: string, refused = false): void => setSlashResult({ name, text, refused });
   const does = (name: string, call: () => Promise<unknown> | undefined, done?: string | ((answer: unknown) => string | undefined)): void => {
     setSlashResult(undefined);
-    call()?.then((answer) => { const words = typeof done === "function" ? done(answer) : done; if (words !== undefined) said(name, words); }, (err: unknown) => said(name, refusalText(err), true));
+    call()?.then((answer) => { const words = typeof done === "function" ? done(answer) : done; if (words !== undefined) said(name, words); }, (err: unknown) => said(name, refusalText(err, Infinity), true));
   };
   const mod = /mac/i.test(globalThis.navigator?.platform ?? "") ? "\u2318" : "Ctrl+";
   const itsCompact = offers?.commands.find((c) => c.name === "compact" && c.kind === "command");
@@ -825,11 +846,11 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
             // Called inside the key press or click: the host counts it as the user's only then.
             host.runCommand!(command.name, args.args).then(
               (r) => {
-                setSlashResult({ name: display, text: resultText(r?.result), refused: false });
+                setSlashResult({ name: display, text: resultText(r?.result, Infinity), refused: false });
                 // The line went to the plugin; anything typed since stays.
                 setDraft((d) => (d === ran ? "" : d));
               },
-              (err: unknown) => setSlashResult({ name: display, text: refusalText(err), refused: true }),
+              (err: unknown) => setSlashResult({ name: display, text: refusalText(err, Infinity), refused: true }),
             );
           },
           ...(slashResult ? { result: slashResult } : {}),
@@ -1046,6 +1067,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       onSend={(message, o) => {
         // The user's own words, from inside this key press or click: the app's one door for them (`pill.send`).
         if (!send || sending || coming) return;
+        // Settle the typing batch before the send. Its receipt must not leave the previous
+        // prefix on disk if the engine answers faster than the next save.
+        if (!leavesNothing) stands.flushBox(id);
         setNotice(undefined);
         // The bytes were read when they were attached: this await is already settled by send time, so the send still rides
         // this press. A refused send keeps the words and what is attached here.
@@ -1070,15 +1094,21 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         };
         void along.then((with_) => send({ session: props.session }, { text: message.text, ...(o?.wait ? { wait: true as const } : {}), ...with_ }, recorded)).finally(() => setSending(false)).then(() => {
           if (running) joining.current++;
+          const sent = going.flatMap((f) => f.at ?? []);
+          const retired = !leavesNothing && stands.sent(id, message.text, sent);
+          if (retired && unsentOf(id).draft === message.text && held.current.length === going.length && going.every((f) => held.current.includes(f))) {
+            stands.cancelBox(id);
+            cleared.current = id;
+            wroteBox(id, "", []);
+          }
           // Returning to this session can already have loaded another window's replacement.
           // Identical words alone do not make that replacement part of the acknowledged send.
           if (going.every((f) => held.current.includes(f))) setDraft((d) => (d === message.text ? "" : d));
           drop((f) => going.includes(f));
           // A different session's box is drawn now, or none, so its saving effect cannot retire this one.
-          if (!leavesNothing && (shown.current !== id || gone.current)) {
+          if (!leavesNothing && !retired && (shown.current !== id || gone.current)) {
             const left = unsentOf(id);
             const saved = stands.read().boxes[id];
-            const sent = going.flatMap((f) => f.at ?? []);
             if (saved?.words === message.text && saved.files === sent.length && sent.every((token, i) => saved.fileIds?.[i] === token)) {
               const at = left.files.flatMap((f) => f.at ?? []);
               stands.box(id, left.draft, at);

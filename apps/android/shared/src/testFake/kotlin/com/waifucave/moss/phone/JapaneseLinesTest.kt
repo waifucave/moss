@@ -44,9 +44,9 @@ class JapaneseLinesTest {
 
     @Test fun whyPairingFailedIsSaid() {
         val model = PairingModel(FakeEngineClient(Scenario.unpaired), PhoneApp.moss)
-        model.opened("https://example.com/nothing")
+        kotlinx.coroutines.runBlocking { model.opened("https://example.com/nothing") }
         compose.setContent { MossTheme { PairingScreen(model, "MOSS") {} } }
-        compose.onNodeWithText(japanese("That isn't a MOSS pairing code. Scan the code your environment shows.")).assertExists()
+        compose.onNodeWithText(japanese("A phone needs the full pairing text. Scan the QR code or choose Copy pairing text beside it and paste it here.")).assertExists()
     }
 
     @Test fun theKindsOfANewFileAreNamed() {

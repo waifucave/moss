@@ -2110,7 +2110,8 @@ export const PluginMessageEvent = sessionEvent("plugin_message", {
  *  the answer comes. `null`: the bot has answered, and there is no line until the next step. Live only: never in a log or a
  *  page of one, sent to the person's own app and devices that follow a bot's conversation, with the current step when they
  *  start to. `text` is a file's name or a site's host at most, never a path, a command or a query (`status-line.ts`). A
- *  client that hears none (an older engine) shows its own words. */
+ *  client that hears none (an older engine) shows its own words. For a code session only that the model MOSS runs itself is
+ *  being loaded, and `null` when it is there. */
 export const TurnStepEvent = sessionEvent("turn_step", { text: utf16(80, 1).nullable() });
 /** The next whole bubbles of the answer a bot is writing: it comes like messages from a person, each when it is whole. `text` is
  *  the answer's own Markdown and follows what came before it; with `first` it begins the answer (again, with all there is, to a
@@ -2287,9 +2288,9 @@ export const SESSIONS_EVENTS = {
     doc: "In a page of a bot's conversation, where a message stood that the bot took back.",
   }),
   turnStep: defineEvent({
-    type: "turn_step", owner: "D", roles: ["app", "remote", "web"], capability: "conversation.read", scope: "session", schema: TurnStepEvent, transient: true,
+    type: "turn_step", owner: "D", roles: ["app", "layer", "remote", "web"], capability: "conversation.read", scope: "session", schema: TurnStepEvent, transient: true,
     fixture: { type: "turn_step", seq: 22, sessionId: "s_alpha", ts: 1781270010000, text: "Listing OpenCode's models" },
-    doc: "What a bot is doing right now, in plain words, while its turn runs; null once it answered.",
+    doc: "What a bot is doing right now, in plain words, while its turn runs; null once it answered. For a code session, only that the local model is being loaded.",
   }),
   replyBubble: defineEvent({
     type: "reply_bubble", owner: "D", roles: ["app", "layer", "remote", "web"], capability: "conversation.read", scope: "session", schema: ReplyBubbleEvent, transient: true,

@@ -28,6 +28,7 @@ extension SampleData {
                    startedAt: ago(1500), updatedAt: ago(30), backend: "claude-code", model: "claude-opus", root: "home/Studio/moss", branch: "lane/settings-form-with-a-long-branch-name", icon: "bug"),
         SessionRow(id: "ln2", computer: computerName, title: "Why does the pairing test fail one run in five on a busy runner", status: .prompting,
                    startedAt: ago(1400), updatedAt: ago(60), backend: "codex", model: "gpt-5-codex", root: "home/Studio/moss", icon: "rocket"),
+        SessionRow(id: "ln-ar", computer: computerName, title: "مراجعة التغييرات في الملفات وإعداد تقرير مفصل عن نتائج الاختبارات في كل بيئة قبل نشر الإصدار الجديد", status: .idle, startedAt: ago(1600), updatedAt: ago(1200), backend: "codex", model: "gpt-5-codex", root: "home/Studio/moss"),
         SessionRow(id: "ln3", computer: "Mac mini", title: "A short one", status: .idle, startedAt: ago(5000), updatedAt: ago(4000), backend: "gemini", model: "gemini-pro", root: "home/Mac mini/tools"),
     ]
     /// The bar the person made for the long-names picture.

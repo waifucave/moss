@@ -367,6 +367,26 @@ class KeptFilesTest {
     }
 
     /** A page that didn't come is asked for again when the list is next read; what was deleted elsewhere goes. */
+    @Test fun aLaterRefreshFailureKeepsTheNewFirstPageAndItsCursor() = runTest {
+        val client = FakeEngineClient(FakeEngineClient.Scenario.keptFiles)
+        val model = com.waifucave.moss.phone.vm.LibraryModel(client)
+        client.libraryItems = many
+        model.load()
+        model.more(model.items.last())
+        assertEquals(120, model.items.size)
+        val left = many.drop(1)
+        client.libraryItems = left
+        client.libraryGate = kotlinx.coroutines.CompletableDeferred<Unit>().apply {
+            completeExceptionally(FakeEngineClient.Failure("off"))
+        }
+        model.load()
+        assertEquals(left.take(60), model.items)
+        assertEquals(true, model.failed)
+        model.load()
+        assertEquals(left.take(120), model.items)
+        assertEquals(false, model.failed)
+    }
+
     @Test fun aPageThatDidntComeIsAskedForAgainAndDeletedFilesGo() = runTest {
         val client = FakeEngineClient(FakeEngineClient.Scenario.keptFiles)
         val model = com.waifucave.moss.phone.vm.LibraryModel(client)

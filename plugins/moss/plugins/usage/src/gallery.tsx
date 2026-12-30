@@ -42,6 +42,14 @@ function SettingsPage({ children }: { children: ReactNode }): ReactElement {
 }
 
 export const USAGE_STORIES: UsageStory[] = [
+  ...["light", "dark"].map((look) => ({
+    id: "usage/fade-model-" + look,
+    title: "Long model names stay inside the first column",
+    width: 720, height: 760, theme: "base-" + look, ready: loaded,
+    render: () => <SettingsPage>
+      <UsageView api={memoryUsage(CLOUD_ROWS.map((r) => ({ ...r, model: "Sample model with a long description of its context window and capabilities" })), [])} now={now} by="model" />
+    </SettingsPage>,
+  })),
   {
     id: "usage/settings-week-light",
     title: "Settings → Usage: 7 days by source, cost, light; a day under the pointer",

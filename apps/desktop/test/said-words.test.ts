@@ -9,6 +9,7 @@ import ts from "typescript";
 import { errorWords, saidWords, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import said from "../../../packages/plugin-sdk/src/ui/said/en.json" with { type: "json" };
 import saidJa from "../../../packages/plugin-sdk/src/ui/said/ja.json" with { type: "json" };
+import { UNSAVED } from "../../../packages/core/src/devices/json-file";
 import { usedUpNotice, usedUpText } from "../../../packages/core/src/allowance-wait";
 import { CONNECTORS, MAC_PARTS, setUpList } from "../../../packages/core/src/registry/connector-list";
 import { LOCAL_MODEL_LIMIT } from "../../../packages/core/src/local-model/model";
@@ -70,6 +71,7 @@ function read(): { all: Set<string>; refusals: Refusal[]; cards: Refusal[] } {
   const all = new Set<string>(), refusals: Refusal[] = [], onCards: Refusal[] = [];
   const globs = ["packages/core/src/**/*.ts", "packages/protocol/src/**/*.ts", "packages/plugin-sdk/src/api/*.ts", "services/shared/telemetry.ts", "apps/moss/src/main/*.ts", "apps/desktop/src/main/*.ts", "plugins/moss/plugins/{voice,system-voice,usage,fish-audio,elevenlabs}/{host,src}/**/*.ts"];
   for (const g of globs) for (const found of new Glob(g).scanSync(root)) {
+    // Use the same source folders and card checks on Windows and POSIX.
     const path = found.replaceAll("\\", "/");
     if (/\/(tests?|fakes|testing|conformance|cowork)\/|\.test\.|locales/.test(path)) continue;
     const file = ts.createSourceFile(path, readFileSync(join(root, path), "utf8"), ts.ScriptTarget.Latest, true);
@@ -88,6 +90,11 @@ function read(): { all: Set<string>; refusals: Refusal[]; cards: Refusal[] } {
   return { all, refusals, cards: onCards };
 }
 const source = read();
+
+test("the scan includes the approval card in the engine and keeps its test fixtures separate", () => {
+  expect(source.cards.some(c => c.at.startsWith("packages/core/src/computers/rpc.ts:") && c.text === "Switch to Fully automatic?")).toBe(true);
+  expect(source.refusals.some(r => r.at.includes("conformance"))).toBe(false);
+});
 /** What the engine puts together from pieces, by the engine's own functions. */
 const NOW = 1_800_000_000_000;
 const made = [
@@ -209,8 +216,19 @@ test("both languages hold the same sentences, with the same names in them", () =
   expect(Object.entries(said.strings).filter(([k, v]) => JSON.stringify(names(v)) !== JSON.stringify(names(ja[k]!))).map(([k]) => k)).toEqual([]);
 });
 
+test("pairing refusals and a failed save say what happened in Japanese", () => {
+  expect(saidWords("the other device refused the pairing")).toBe("相手のデバイスがペアリングを拒否しました");
+  expect(saidWords("already paired")).toBe("すでにペアリングされています");
+  expect(saidWords("the pairing is taken")).toBe("このコードはすでに使用されています");
+  expect(saidWords(UNSAVED)).toContain("ディスクの状態を確認してください");
+  expect(saidWords("This environment is already paired there. In Settings → Devices there, remove “Studio”, then show a new code and pair again.")).toContain("「Studio」を削除");
+});
+
+/** What the agent runtime says by itself (`runtime-warnings.ts`): its sources aren't here. */
+const RUNTIME_SAYS = new Set(["moss.kit.said.conversationNotSaved"]);
+
 test("every sentence the kit says in Japanese is still written that way in the engine or a plugin", () => {
-  expect(written(said.strings, "moss.kit.said.").filter(([, v]) => !there(v)).map(([, v]) => v)).toEqual([]);
+  expect(written(said.strings, "moss.kit.said.").filter(([k, v]) => !RUNTIME_SAYS.has(k) && !there(v)).map(([, v]) => v)).toEqual([]);
 });
 
 test("a sentence with one word changed is no longer found: a reworded one is reported", () => {
@@ -253,6 +271,10 @@ test("the settings list's own Japanese and the Plugins page's stand for sentence
 const filled = (text: string): string => text.replace(/\{\}/g, "Fern");
 
 test("a refusal the engine writes as a whole sentence has its Japanese, or is listed as never shown", () => {
+  expect(saidWords("This change needs an approval card.")).toBe("この変更には承認カードが必要です。");
+  expect(saidWords("The level was not changed.")).toBe("承認レベルは変更されませんでした。");
+  expect(saidWords("Raising the starting level needs your confirmation.")).toBe("開始時の承認レベルを引き上げるには確認が必要です。");
+  expect(saidWords("Choose Ask if risky or Fully automatic.")).toBe("「リスクがある場合に確認」または「全自動」を選んでください。");
   expect(saidWords("This session is archived. Restore it first.")).toBe("このセッションはアーカイブ済みです。先に「復元」を選んでください。");
   expect(saidWords("Studio isn't a file this environment can reach.")).toBe("この環境からStudioを開けません。");
   const missing = source.refusals.filter((r) => /^[A-Z]/.test(r.text) && !NOT_FOR_A_PERSON.has(plain(r.text)) && !JAPANESE.test(saidWords(filled(r.text))));

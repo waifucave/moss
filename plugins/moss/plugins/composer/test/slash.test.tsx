@@ -96,7 +96,8 @@ describe("the slash rules", () => {
     expect(resultText({ message: "fine" })).toBe("fine");
     expect(resultText({ cards: [1, 2] })).toBe('{"cards":[1,2]}');
     expect(resultText("<b>x</b>\n\nline")).toBe("<b>x</b> line");
-    expect(resultText("y".repeat(1000)).length).toBe(RESULT_MAX);
+    expect(resultText("y".repeat(1000))).toBe("y".repeat(RESULT_MAX));
+    expect(refusalText("y".repeat(1000))).toBe("y".repeat(RESULT_MAX));
     expect(refusalText(new Error("Error invoking remote method 'moss:composer': Error: no command x.y is running here"))).toBe("no command x.y is running here");
     expect(refusalText(undefined)).toBe("The command didn't run.");
   });

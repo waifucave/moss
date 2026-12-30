@@ -74,7 +74,8 @@ describe("a bot's calls of MOSS's own tools", () => {
     // (`run_tool` is judged as the tool it runs. A plugin's or a connector's tool goes by its server's name.)
     const own = offered(first).filter((name) => !BOT_BUILTIN_TOOLS.includes(name) && name !== RUN_TOOL_NAME && !name.startsWith("mcp__"));
     expect(own).toEqual(expect.arrayContaining(["ListAgents", "MakeBot", "SendMessage", "SettingsGet", "list_environments", "transfer_files"]));
-    const known = w.studio.daemon.mossParts.ownTools({ botId: w.bot.id, sessionId: w.bot.mainSession, kind: "bot" } as unknown as BotSessionContext);
+    const known = w.studio.daemon.mossParts.ownTools({ botId: w.bot.id, sessionId: w.bot.mainSession, kind: "bot", computer: "Studio" } as unknown as BotSessionContext);
+    expect(own).not.toContain("RequestAccess");
     expect({ notInTheList: own.filter((name) => !known.includes(name)), withoutARule: own.filter((name) => !CORE_TOOL_RULES.has(name)) }).toEqual({ notInTheList: [], withoutARule: [] });
   });
 });

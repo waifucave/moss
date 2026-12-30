@@ -309,7 +309,8 @@ describe("a pinned turn (the Swift reference's dispatchPillTurnPreview and dispa
     expect(turnPreview(turns, 3)!.reply).toBe("no reply yet");
     expect(turnPreview(turns, 9)).toBeNull();
     expect(shortened("x".repeat(100), 90)).toHaveLength(90);
-    expect(shortened("x".repeat(100), 90).endsWith("…")).toBe(true);
+    expect(shortened("x".repeat(100), 90)).toBe("x".repeat(90));
+    expect(turnPreview([{ prompt: "x".repeat(100), reply: "ok" }], 0)?.fullPrompt).toBe("x".repeat(100));
   });
 
   test("the reply in plain words: headings, quotes, bullets and bold go; code and diffs stay verbatim", () => {

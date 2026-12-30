@@ -123,6 +123,7 @@ public struct AppLaunch {
             case "approvals": l.scenario = .approvals
             case "longSaid": l.scenario = .longSaid
             case "warnings": l.scenario = .warnings
+            case "computer": l.scenario = .computer
             case "delivery": l.scenario = .delivery
             case "screenShare": l.scenario = .screenShare
             case "notices": l.scenario = .notices
@@ -196,7 +197,7 @@ public struct AppLaunch {
     public var startNew = false
     public var confirmUnpair = false
     /// For pictures: with `-screen pairWords`, open the app the way a pairing link does (the same call the system's open makes: the
-    /// screen that asks first), or, for `-pairLinkOther`, with the other app's link (told to open there).
+    /// words, as after a scan), or, for `-pairLinkOther`, with the other app's link (told to open there).
     public var pairLink = false
     public var pairLinkOther = false
     /// Opens conversations at their first message (for the picture of the top).
@@ -298,6 +299,8 @@ public struct MossRoot: View {
     @State private var sideOpen = false
     @Environment(\.dynamicTypeSize) private var letters
     @State private var sideEntry: BotSideStrip.Entry?
+    /// The computer in use whose card opened the strip's screen.
+    @State private var sideWork: ScreenWork?
     @State private var sideFile: BotSideStrip.File?
     @State private var sideFull = false
     @State private var settingsBot: Bot?
@@ -540,7 +543,7 @@ public struct MossRoot: View {
             sideFull = value
         })
         return DockedSide(open: sideOpen, width: BotSideStrip.width(sideEntry, letters: letters), full: full.wrappedValue && sideEntry != nil,
-                          view: AnyView(BotSideStrip(bot: bot, client: client, cards: cards, hostID: host.id, drafts: drafts, entry: $sideEntry, file: $sideFile, full: full, mustFill: mustFill, settings: settings, onPlugin: { settingsAt = "plugins|" + $0; showSettings = true }, onSettings: { settingsBot = bot })))
+                          view: AnyView(BotSideStrip(bot: bot, client: client, cards: cards, hostID: host.id, drafts: drafts, entry: $sideEntry, file: $sideFile, work: $sideWork, full: full, mustFill: mustFill, settings: settings, onPlugin: { settingsAt = "plugins|" + $0; showSettings = true }, onSettings: { settingsBot = bot })))
     }
 
     private func botPage(_ host: PairedComputer) -> some View {
@@ -562,7 +565,8 @@ public struct MossRoot: View {
                             routines: { botTab = .routines }, settings: { settingsBot = bot }, look: { lookBot = bot }, open: { railOpen = true },
                             bell: { showCards = true },
                             notices: { showCards = true }, count: cards.waitingCount + notices.unseen, hasNotices: !notices.notices.isEmpty, side: { sideOpen.toggle() }, search: { showSearch = true }, appSettings: { showSettings = true },
-                            showFile: { file, message in sideFile = .sent(file, message); sideEntry = .files; sideOpen = true }))
+                            showFile: { file, message in sideFile = .sent(file, message); sideEntry = .files; sideOpen = true },
+                            showScreen: { sideWork = $0; sideEntry = .screen; sideOpen = true }))
                 } else if !bots.loaded || !bots.rows.isEmpty {
                     DaybreakConnecting(loading: phoneText("Opening your bots"), retry: { await bots.load() })
                 } else {
@@ -592,6 +596,8 @@ public struct MossRoot: View {
             drawerWidth = width
             if width < Self.dockWidth { sideOpen = false; sideFull = false }
         }
+        // Opened again, it is the bot's screen, wherever it works then.
+        .onChange(of: sideOpen) { if !sideOpen { sideWork = nil } }
     }
 
     public var body: some View {

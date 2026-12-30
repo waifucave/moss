@@ -75,7 +75,7 @@ export function upsertTask(tasks: Task[], task: Task): Task[] {
  *  exact and no escape sequence is ever cut mid-code. `columns` undefined/tiny → no truncation. */
 function truncatePlain(line: string, columns?: number): string {
   if (!columns || columns <= 2) return line;
-  return line.length > columns - 2 ? `${line.slice(0, columns - 3)}…` : line;
+  return line.length > columns - 2 ? line.slice(0, columns - 2).replace(/[\uD800-\uDBFF]$/, "") : line;
 }
 
 function glyphColor(status: string): string {
@@ -104,7 +104,7 @@ export function renderTaskBlock(tasks: Task[], columns?: number): string[] {
   const lines = rows.map((t) => {
     const plain = truncatePlain(`${taskGlyph(t.status)} ${t.subject}`, columns);
     const glyph = plain.slice(0, 1);
-    const rest = plain.slice(1); // leading space + (possibly truncated+ellipsized) subject
+    const rest = plain.length < t.subject.length + 2 ? fadeEnd(plain.slice(1)) : plain.slice(1);
     const body = t.status === "in_progress" ? `${BOLD}${rest}${RESET}` : rest;
     return `${glyphColor(t.status)}${glyph}${RESET}${body}`;
   });
@@ -156,18 +156,10 @@ function footerDot(selected: boolean): string {
   return selected ? `${BLUE}●${RESET}` : `${DIM}○${RESET}`;
 }
 
-/** Middle-ellipsis truncation: keeps a head AND a tail slice of `s` (unlike `truncatePlain`'s
- *  tail-ellipsis, which keeps only the head) so a narrow footer row still shows both the start
- *  (glyph/agentType) and end (whatever was closest to the now-dropped right-aligned time/tokens)
- *  of its left part. Returns exactly `maxLen` visible chars (or `s` unchanged if it already fits). */
-function middleTruncatePlain(s: string, maxLen: number): string {
-  if (maxLen <= 0) return "";
-  if (s.length <= maxLen) return s;
-  if (maxLen === 1) return "…";
-  const keep = maxLen - 1; // reserve 1 for the ellipsis
-  const head = Math.ceil(keep / 2);
-  const tail = keep - head;
-  return tail > 0 ? `${s.slice(0, head)}…${s.slice(s.length - tail)}` : `${s.slice(0, head)}…`;
+/** Dim only the last few letters. Apply after measuring the visible width. */
+function fadeEnd(text: string): string {
+  const end = Array.from(text).slice(-4).join("");
+  return text.slice(0, text.length - end.length) + DIM + end + RESET;
 }
 
 /** Builds one footer row: `<dot><reset><leftRest>[<pad><right>]`. `leftRest` is the plain text
@@ -180,7 +172,7 @@ function middleTruncatePlain(s: string, maxLen: number): string {
  *  Width discipline (spec §4): budget is `columns - 2` (same safety margin as `truncatePlain`),
  *  minus 1 more for the dot itself. If `leftRest` + a 1-space minimum pad + `rightPlain` doesn't
  *  fit, the right part is DROPPED FIRST; only if `leftRest` alone still doesn't fit is it
- *  middle-truncated. Never wraps — always exactly one physical row. `columns` undefined/tiny (the
+ *  faded at the end. Never wraps — always exactly one physical row. `columns` undefined/tiny (the
  *  same threshold `truncatePlain` uses) skips truncation but still leaves a single-space pad
  *  between the two parts so the row stays readable when unbounded. */
 function footerRow(selected: boolean, focused: boolean, leftRest: string, rightPlain: string, columns?: number): string {
@@ -189,7 +181,7 @@ function footerRow(selected: boolean, focused: boolean, leftRest: string, rightP
   let right = rightPlain;
   if (budget !== undefined) {
     if (right && left.length + 1 + right.length > budget) right = ""; // drop right first
-    if (left.length > budget) left = middleTruncatePlain(left, budget); // then middle-truncate left
+    if (left.length > budget) left = fadeEnd(left.slice(0, budget).replace(/[\uD800-\uDBFF]$/, ""));
   }
   const pad = right ? (budget !== undefined ? " ".repeat(Math.max(1, budget - left.length - right.length)) : " ") : "";
   const rest = `${left}${pad}${right}`;
@@ -285,7 +277,7 @@ export function truncateStatusLine(line: string, columns?: number): string {
   const visible = line.slice(BLUE.length, line.length - RESET.length);
   const budget = columns - 2;
   if (visible.length <= budget) return line;
-  return `${BLUE}${visible.slice(0, budget - 1)}…${RESET}`;
+  return BLUE + fadeEnd(visible.slice(0, budget).replace(/[\uD800-\uDBFF]$/, ""));
 }
 
 /** Pure: the interactive mode bar (2e-iii-b §7) — `▶▶ <policy> mode (shift+tab to cycle) · esc to
@@ -302,7 +294,7 @@ export function renderModeBar(policy: string, columns?: number): string {
   const budget = columns - 2;
   const full = `${span1}${span2}`;
   if (full.length <= budget) return `${BLUE}${span1}${RESET}${DIM}${span2}${RESET}`;
-  const truncated = `${full.slice(0, budget - 1)}…`;
+  const truncated = full.slice(0, budget).replace(/[\uD800-\uDBFF]$/, "");
   if (truncated.length <= span1.length) return `${BLUE}${truncated}${RESET}`;
   return `${BLUE}${truncated.slice(0, span1.length)}${RESET}${DIM}${truncated.slice(span1.length)}${RESET}`;
 }

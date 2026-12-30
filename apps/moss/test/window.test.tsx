@@ -380,6 +380,7 @@ describe("MOSS's window", () => {
     try {
       const stopsBefore = stopped.length;
       expect([...r.container.querySelectorAll("[data-secret-saved] bdi")].map(el => el.textContent)).toEqual(["FIRST", "SECOND"]);
+      expect([...r.container.querySelectorAll("[data-secret-saved] bdi")].map(el => el.getAttribute("title"))).toEqual(["FIRST", "SECOND"]);
       let refused = false;
       window.moss!.submitSecret = async (id, value) => (refused = id === prompt.request && value === null);
       const field = r.container.querySelector('input[type="password"]') as HTMLInputElement;
@@ -448,6 +449,7 @@ describe("MOSS's window", () => {
       expect([dialog.hidden, line() === null]).toEqual([false, true]);
       await at("asking");
       expect(line()!.textContent).toBe("Kiteneeds youShow");
+      expect(line()!.querySelector('.cl-over-waits__who[dir="auto"]')?.getAttribute("title")).toBe("Kite");
       await settled(() => { fireEvent.click(line()!); });
       expect([dialog.hidden, shows("Kite")]).toEqual([true, true]);
       await at("idle");
@@ -1087,6 +1089,11 @@ describe("MOSS's window", () => {
     expect(r.container.querySelector("[data-card=card_a1b2c3] [data-card-said]")?.textContent).toBe("Computer use is acting right now.");
     await act(async () => { for (const f of saidTo) f("card_zzz", "<b>not this one</b>"); await new Promise((res) => setTimeout(res, 10)); });
     expect(r.container.querySelectorAll("[data-card-said]").length).toBe(1);
+    const reason = "The change was refused for " + "a".repeat(300) + " <b>until tomorrow</b>.";
+    await act(async () => { for (const f of saidTo) f("card_a1b2c3", reason); });
+    const said = r.container.querySelector("[data-card-said]")!;
+    expect(said.textContent).toBe(reason);
+    expect(said.querySelector("b")).toBeNull();
     r.unmount();
   });
 
@@ -1120,6 +1127,7 @@ describe("MOSS's window", () => {
     await act(async () => { r.container.querySelector<HTMLElement>(".notification__line")!.click(); await new Promise((res) => setTimeout(res, 10)); });
     expect([...r.container.querySelectorAll(".notification [data-card]")].map((c) => c.getAttribute("data-card"))).toEqual(["card_b2c3d4"]);
     const other = r.container.querySelector<HTMLButtonElement>('.notification__line[aria-label^="Kite:"]')!;
+    expect(other.querySelector(".notification__title")?.getAttribute("dir")).toBe("auto");
     await act(async () => { other.click(); other.focus(); });
     expect([...r.container.querySelectorAll(".notification [data-card]")].map((c) => c.getAttribute("data-card"))).toEqual(["card_d4e5f6"]);
     await act(async () => { fireEvent.keyDown(other, { key: "Escape" }); });
@@ -1215,6 +1223,7 @@ describe("MOSS's window", () => {
       expect(r.container.querySelector(".strip [data-card=card_s1]")).not.toBeNull();
       expect(r.container.querySelector("[data-card=card_s2]")).toBeNull();
       expect(items()[1]!.textContent).toContain("Kite needs you");
+      expect(items()[1]!.querySelector<HTMLElement>('strong[dir="auto"]')?.title).toBe("Kite");
       expect([...items()[1]!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Open", "Show what it asks"]);
       await act(async () => { (items()[1]!.querySelector("[data-open-card]") as HTMLButtonElement).click(); });
       expect(items().map((e) => e.hasAttribute("data-folded"))).toEqual([true, false]);
@@ -1227,6 +1236,26 @@ describe("MOSS's window", () => {
     } finally {
       Object.defineProperty(window, "innerHeight", { configurable: true, value: realHeight });
     }
+  });
+
+  test("over the window the newest question is the whole one; the person opens the one before it, and the next that comes is whole again", async () => {
+    const realHeight = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 820 });
+    heightTo = [];
+    try {
+      const { Strip } = await import("../src/window/cards/CardFrame");
+      (await draw(view(), { bot: "maple", hasMore: false, messages: [] })).unmount();
+      const strip = (...ids: string[]) => <Strip newest cards={ids.map((id) => ({ id, kind: "plugin-ok", mine: true as const, place: "strip" as const }))} botName={() => undefined} onOpen={() => {}} />;
+      const r = render(strip("card_n1", "card_n2"));
+      const whole = () => [...r.container.querySelectorAll(".strip__item:not([data-folded])")].map((e) => e.querySelector("[data-card]")?.getAttribute("data-card"));
+      await act(async () => { for (const f of heightTo) for (const id of ["card_n1", "card_n2", "card_n3"]) f(id, 450); });
+      expect(whole()).toEqual(["card_n2"]);
+      await act(async () => { r.container.querySelector<HTMLButtonElement>("[data-open-card]")!.click(); });
+      expect(whole()).toEqual(["card_n1"]);
+      await act(async () => { r.rerender(strip("card_n1", "card_n2", "card_n3")); });
+      expect(whole()).toEqual(["card_n3"]);
+      r.unmount();
+    } finally { Object.defineProperty(window, "innerHeight", { configurable: true, value: realHeight }); }
   });
 
   test("a plugin added in a terminal stands alone over the dimmed window, with no band and no heading; with Settings open it is asked there, and Settings stays", async () => {

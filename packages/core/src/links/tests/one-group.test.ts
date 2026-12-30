@@ -16,7 +16,7 @@ import { answerKeyStatement } from "../../devices/registry";
 import { brokerCardOpener } from "../../devices/rpc";
 import { generateEd25519, type Ed25519Key } from "../../identity/keys";
 import { HandshakeClient } from "../handshake";
-import { ALPN_LINK, WireOffline } from "../wire";
+import { ALPN_LINK, CLOSE_SUPERSEDED, WireOffline } from "../wire";
 import { startFakeHandshake, type FakeHandshake } from "../handshake-fake";
 import { MemoryNetwork } from "../memory-wire";
 import { slowDrive } from "../testing";
@@ -196,6 +196,68 @@ for (const service of [false, true]) {
       expect([a, b, c, d].flatMap((x) => x.broker.cards())).toEqual([]);
       if (hs) await waitFor(() => new Set([a, b, c, d].map((x) => x.links.registry.group()?.id)).size === 1, () => `one record at the handshake: ${JSON.stringify([a, b, c, d].map((x) => [x.name, x.links.registry.group(), x.links.registry.groupsLeftFor()]))}`);
     }, 40_000);
+
+    if (service) for (const stage of ["before", "after"] as const) {
+      test(`the two groups stay together when the link changes ${stage} the service takes the move`, async () => {
+        const { ds, hs } = await start("Studio", "Laptop", "Server", "Office");
+        const [a, b, c, d] = ds;
+        await pair(a, b);
+        await pair(c, d);
+        await Promise.all(ds.map((x) => x.links.pairing.settled()));
+        const host = b.links.registry.group()!.id;
+        const registry = c.links.registry, old = registry.group()!.id;
+        await waitFor(() => hs!.groups.get(host)?.members.size === 2 && hs!.groups.get(old)?.members.size === 2, "both starting groups");
+        const keys = ds.map((x) => x.links.registry.group()!.ownKey).sort();
+        // Only the two pairing computers are on. A previous size reading
+        // favours Server's departing group whatever the two random ids.
+        await a.off();
+        await d.off();
+        registry.groupRead(old, { size: 4, members: {} });
+        const prepare = registry.prepareGroupMove.bind(registry);
+        const resume = Promise.withResolvers<void>();
+        let held = false;
+        const hold = async () => { held = true; await resume.promise; };
+        registry.prepareGroupMove = async (next) => {
+          const finish = await prepare(next);
+          if (stage === "before") await hold();
+          return async (accepted) => {
+            if (stage === "after" && accepted) await hold();
+            await finish(accepted);
+          };
+        };
+        const pairing = pair(b, c);
+        try {
+          await waitFor(() => held && linked(b, c) && linked(c, b), "the ordinary link during the save");
+          await b.links.pairing.settled();
+          const transport = b.links.transport;
+          const link = transport.link(idOf(c));
+          const previous = await link.ready();
+          transport.networkChanged();
+          await waitFor(() => previous.retiring, "the newer connection to take over");
+          previous.close(CLOSE_SUPERSEDED, "replaced");
+          expect(await link.ready()).not.toBe(previous);
+          // A fresh exchange must not draw Laptop back into the old group.
+          // After acceptance a refresh sees Server missing from that record.
+          await b.links.groups!.exchange(idOf(c));
+          expect(b.links.registry.group()?.id).toBe(host);
+          await c.links.groups!.refresh();
+          expect(registry.group()?.id).toBe(old);
+          expect(hs!.groups.get(host)?.members.size).toBe(stage === "before" ? 2 : 3);
+        } finally {
+          resume.resolve();
+          registry.prepareGroupMove = prepare;
+          await pairing;
+        }
+        await c.links.pairing.settled();
+        expect(registry.group()?.id).toBe(host);
+        for (const mate of stage === "before" ? [a, d] : [d, a]) await mate.on();
+        await allList(ds, ds.map((x) => x.name));
+        await waitFor(() => ds.every((x) => x.links.registry.group()?.id === host) && hs!.groups.get(host)?.members.size === 4, "all four on the host's record");
+        expect([...hs!.groups.keys()]).toEqual([host]);
+        expect([...hs!.groups.get(host)!.members.keys()].sort()).toEqual(keys);
+        expect(ds.flatMap((x) => x.broker.cards())).toEqual([]);
+      }, 40_000);
+    }
 
     if (service) test("one whose join of a record never got through comes in with the others", async () => {
       const { ds: [a, b, c] } = await start("Studio", "Laptop", "Server");
@@ -402,7 +464,7 @@ for (const service of [false, true]) {
       expect([told, current.wanted, current.up]).toEqual([[], true, true]);
       expect(await b.links.transport.connect(idOf(a))).toBe(current);
       await remove(a, b);
-      await waitFor(() => b.asksToRestart, "Laptop to hear");
+      await waitFor(() => b.asksToRestart === true, "Laptop to hear");
       expect(listOf(b)).toEqual([]);
       const removed = idOf(b);
       expect(a.links.registry.get(removed)?.revokedAt).toBeDefined();

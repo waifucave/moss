@@ -69,8 +69,8 @@ describe("the banner's words: who and what happened, never what was said", () =>
     const long = "word ".repeat(200);
     const words = noticeWords(update("notification", { unseen: 1, notification: { title: "  Build\n  finished ", body: long }, sender: plugin("ci", "CI") }), undefined);
     expect(words.title).toBe("Plugin “CI”: Build finished");
-    expect(words.body!.length).toBe(400);
-    expect(words.body!.endsWith("…")).toBe(true);
+    expect(words.body!.length).toBe(399);
+    expect(words.body).toBe(long.slice(0, 400).trimEnd());
   });
 
   test("one banner per bot and kind; each plugin notification its own", () => {

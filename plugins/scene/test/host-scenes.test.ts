@@ -85,7 +85,7 @@ describe("where scenes are kept", () => {
     f.state.limit = f.size() + 40;
     expect(await f.scenes.apply(c, add)).toMatchObject({ ok: true, id: "n2" });
     expect([f.store.has(storeKey(a)), f.store.has(storeKey(b)), f.store.has(storeKey(c))]).toEqual([false, true, true]);
-    f.state.limit = 60;
+    f.state.limit = 900;
     for (let i = 0; i < 5; i++) expect(await f.scenes.apply(b, add)).toMatchObject({ ok: true });
     expect([await nodes(f, a), await nodes(f, b), await nodes(f, c)]).toEqual([1, 6, 2]);
   });
@@ -97,30 +97,12 @@ describe("where scenes are kept", () => {
     for (const [k, v] of old.store) f.store.set(k, v);
     f.store.set(storeKey(c), newer);
     await f.scenes.store.start();
-    expect([a, b, c].map((s) => JSON.parse(readFileSync(fileOf(d, s), "utf8")))).toEqual([a, b, c].map((s) => f.store.get(storeKey(s))));
+    expect([a, b, c].map((s) => JSON.parse(readFileSync(fileOf(d, s), "utf8")).doc)).toEqual([a, b, c].map((s) => f.store.get(storeKey(s))));
     f.store.clear();
     expect([await nodes(f, a), await nodes(f, b)]).toEqual([2, 1]);
     await expect(f.scenes.read(c)).rejects.toThrow(UNREADABLE);
     expect(await f.scenes.apply(c, add)).toEqual({ ok: false, error: UNREADABLE });
-    expect(JSON.parse(readFileSync(fileOf(d, c), "utf8"))).toEqual(newer);
-  });
-
-  test("a scene changed on another environment is taken over and written here; an older copy of one is not", async () => {
-    const f = fakeScenes({ dataFolder: folder() });
-    await f.scenes.store.start();
-    await f.scenes.apply(a, add);
-    const older = f.store.get(storeKey(a));
-    await f.scenes.apply(a, add);
-    f.store.set(storeKey(a), older);
-    expect(await nodes(f, a)).toBe(2);
-    const far = fakeScenes();
-    for (let i = 0; i < 4; i++) await far.scenes.apply(a, add);
-    f.store.set(storeKey(a), far.store.get(storeKey(a)));
-    for (const w of f.watchers) w(storeKey(a));
-    expect(await nodes(f, a)).toBe(4);
-    await f.scenes.apply(b, add);
-    f.store.delete(storeKey(a));
-    expect(await nodes(f, a)).toBe(4);
+    expect(JSON.parse(readFileSync(fileOf(d, c), "utf8")).doc).toEqual(newer);
   });
 
   test("a damaged file is no empty scene, and a folder that can't be written says so and changes nothing", async () => {

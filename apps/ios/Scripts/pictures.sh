@@ -630,7 +630,8 @@ for AP in light dark; do
   fi
   shoot $AP moss $MOSS pair-scan -screen pairScan
   shoot $AP moss $MOSS pair-words -screen pairWords
-  # The app opened by the phone's own Camera link (the same call as the system's open): the screen that asks first, then the other app's link.
+  shoot $AP moss $MOSS pair-words-largest -screen pairWords -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # The app opened by the phone's own Camera link (the same call as the system's open): the words, as after a scan, then the other app's link.
   shoot $AP moss $MOSS pair-link -screen pairWords -pairLink
   shoot $AP moss $MOSS pair-link-other -screen pairWords -pairLinkOther
   shoot $AP moss $MOSS settings -screen settings
@@ -851,6 +852,9 @@ for AP in light dark; do
   shoot $AP code $CODE settings-hosts -screen settings -scenario multiHost -settingsTab phone
   shoot $AP code $CODE settings-tab-appearance -screen settings -settingsTab appearance
   shoot $AP code $CODE settings-tab-levels -screen settings -settingsTab levels
+  shoot $AP code $CODE settings-tab-levels-largest -screen settings -settingsTab levels -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP moss $MOSS settings-tab-levels -screen settings -settingsTab levels
+  shoot $AP moss $MOSS settings-tab-levels-largest -screen settings -settingsTab levels -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE settings-tab-devices -screen settings -settingsTab devices
   shoot $AP code $CODE host-plugins -screen settings -scenario quiet -settingsTab 'plugins'
   shoot $AP code $CODE host-plugin -screen settings -scenario quiet -settingsTab 'plugins|weather'
@@ -929,8 +933,14 @@ for AP in light dark; do
   # Names longer than their rows fade out at their ends: the lists, a bot's conversation, a session's, and Edit bar.
   title_pictures "$SIM" phone "$AP"
   code_table_pictures "$SIM" phone "$AP"
+  shoot $AP moss $MOSS names-home-largest -screen home -scenario longNames -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS names-home -screen home -scenario longNames
   shoot $AP moss $MOSS names-conversation -screen conversation -scenario longNames -open longbot
+  if [ "$LABEL" = after ]; then
+    shoot $AP code $CODE arabic-title -screen session -scenario longNames -open ln-ar -scrollTop
+    shoot $AP code $CODE arabic-title-largest -screen session -scenario longNames -open ln-ar -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  fi
+  shoot $AP code $CODE names-sessions-largest -screen sessions -scenario longNames -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE names-sessions -screen sessions -scenario longNames
   shoot $AP code $CODE names-session -screen session -scenario longNames -open ln1
   shoot $AP code $CODE names-edit -screen barEdit -scenario longNames -open ln1
@@ -1324,6 +1334,27 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *bot-screen* ]]; then
       || { picture_failure=1; echo "@@FAIL a bot's screen on $device"; }
     grep -E "Test Case|error:|Executed" "$log" | cut -c1-600 | tail -40
     container="$(xcrun simctl get_app_container "$udid" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-bot-screen-"$device"-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL a bot's screen on $device: no pictures"; }
+  done
+  [ "$before" = "$SIM" ] || alone "$before" "$SIM"
+fi
+
+# The card of a computer in use (UITests/Shared/ComputerCardUITests.swift), in both apps, on the phone and on an iPad.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *computer-card* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  TABLET="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  before="$SIM"
+  for on in "iphone:$SIM" "ipad:$TABLET"; do
+    device="${on%%:*}"; udid="${on#*:}"
+    [ "$udid" = "$before" ] || { alone "$before" "$udid"; before="$udid"; }
+    xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+    for one in "MOSS:$MOSS" "MOSSCode:$CODE"; do
+      scheme="${one%%:*}"; log="$DD/computer-card-$device-$scheme.log"
+      TEST_RUNNER_MOSS_CARD_PICTURES=1 TEST_RUNNER_MOSS_CARD_DEVICE="$device" xcodebuild test -project MOSSPhone.xcodeproj -scheme "$scheme" -destination "id=$udid" \
+        -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO -only-testing:"${scheme}UITests/ComputerCardUITests" > "$log" 2>&1 \
+        || { picture_failure=1; echo "@@FAIL the computer card, $scheme on $device"; }
+      grep -E "Test Case|error:|Executed" "$log" | cut -c1-600 | tail -40
+      container="$(xcrun simctl get_app_container "$udid" "${one#*:}.uitests.xctrunner" data)" && cp "$container"/tmp/moss-computer-card-*-"$device"-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL the computer card, $scheme on $device: no pictures"; }
+    done
   done
   [ "$before" = "$SIM" ] || alone "$before" "$SIM"
 fi

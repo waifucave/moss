@@ -103,6 +103,89 @@ try {
     assert.equal(image.readUInt32BE(16), 2 * width);
     assert.equal(image.readUInt32BE(20), 2 * height);
     console.log(id, appearance, image.length, "bytes");
+    if (id === "photocraft") {
+      // Give the new picture a layered file, then use Photo's own Save.
+      // Only a named app.save answers the panel's request for bytes.
+      await page.evaluate(() => {
+        const canvas = document.querySelector("canvas");
+        canvas.addEventListener("photocraft:save", e => {
+          const bytes = new Uint8Array(e.detail.bytes);
+          canvas.dataset[e.detail.id === "asked" ? "asked" : "interactive"] =
+            String.fromCharCode(...bytes.slice(0, 4));
+        });
+      });
+      const ask = () => page.evaluate(() => window.photocraft.request("app.save", { path: "写真.psd" }));
+      const dirty = async () => {
+        const session = await run("session.inspect");
+        return session.documents[session.active].dirty;
+      };
+      await ask();
+      assert.equal(await page.locator("canvas").getAttribute("data-asked"), "8BPS");
+      await run("image.adjustments.invert");
+      assert.equal(await dirty(), true);
+      await page.locator("canvas").focus();
+      await page.keyboard.press("Control+s");
+      await page.waitForFunction(() => document.querySelector("canvas").dataset.interactive === "8BPS");
+      assert.equal(await dirty(), true, "the page did not store the interactive save");
+      // A copy the panel asks for: its bytes come as asked for, and the document is as unsaved as it was, under its own name.
+      const standing = async () => { const s = await run("session.inspect"), d = s.documents[s.active]; return [d.name, d.path, d.dirty]; };
+      const before = await standing();
+      const copied = await page.evaluate(async () => {
+        const canvas = document.querySelector("canvas");
+        delete canvas.dataset.asked;
+        const reply = await window.photocraft.request("file.saveCopy", { path: "控え.psd" });
+        return [canvas.dataset.asked, (reply.result ?? reply).path];
+      });
+      assert.deepEqual(copied, ["8BPS", "控え.psd"]);
+      assert.deepEqual(await standing(), before);
+      await ask();
+      assert.equal(await dirty(), false, "the panel can still collect the edited document");
+      console.log("Photo kept the interactive save unsaved until the panel collected it");
+    }
+    if (id === "gridcraft") {
+      // Office serializes the workbook, writes it, then sends :saved with the actual name.
+      // A refused write has no receipt. Changes can arrive before a successful one.
+      const active = () => page.evaluate(async () => {
+        const reply = await window.gridcraft.request("window.list", {});
+        const list = reply.result ?? reply;
+        return (list.windows ?? list).find(w => w.active);
+      });
+      const confirm = async name => {
+        await page.evaluate(name => document.querySelector("canvas").dispatchEvent(
+          new CustomEvent("gridcraft:saved", { detail: { name } })), name);
+        await paint();
+      };
+      await page.evaluate(() => {
+        const canvas = document.querySelector("canvas");
+        canvas.addEventListener("gridcraft:save", e => {
+          canvas.dataset.file = e.detail.name;
+          canvas.dataset.signature = String(new Uint8Array(e.detail.bytes).slice(0, 4));
+        });
+        canvas.addEventListener("gridcraft:dirty", e => { canvas.dataset.dirty = String(e.detail.dirty); });
+      });
+      await run("file.save");
+      await paint();
+      const file = await page.locator("canvas").getAttribute("data-file");
+      assert.match(file, /\.xlsx$/i);
+      assert.equal(await page.locator("canvas").getAttribute("data-signature"), "80,75,3,4");
+      assert.equal((await active()).dirty, true, "handing bytes to the page is not a disk write");
+      await run("cell.set", { cell: "C1", input: "73" });
+      await confirm("歩行.xlsx");
+      assert.equal((await active()).dirty, true, "the newer edit still needs saving");
+      assert.equal(await page.locator("canvas").getAttribute("data-dirty"), "true");
+      await run("edit.undo");
+      assert.equal((await active()).dirty, false, "Undo reached the version the page stored");
+      await run("edit.redo");
+      assert.equal((await active()).dirty, true);
+      await run("file.save");
+      await run("file.new");
+      await run("cell.set", { cell: "A1", input: "19" });
+      const other = await active();
+      await confirm("歩行.xlsx");
+      assert.deepEqual(await active(), other, "a receipt for the first workbook must leave the second alone");
+      assert.equal(other.dirty, true);
+      console.log("Sheets kept unsaved edits through a delayed write and a window change");
+    }
     await browser.close();
     browser = undefined;
   }

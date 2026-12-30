@@ -51,8 +51,6 @@
   min-width: 0;
   overflow: hidden;
   color: var(--moss-color-text);
-  animation: cl-over-waits-fade linear both;
-  animation-timeline: scroll(self inline);
 }
 
 .cl-over-waits__line > :not(.cl-over-waits__who) {
@@ -63,12 +61,4 @@
   margin-inline-start: 5px;
   color: var(--moss-color-text);
   font-weight: var(--moss-font-weight-medium);
-}
-
-@keyframes cl-over-waits-fade {
-  from,
-  to {
-    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - 24px), transparent);
-    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - 24px), transparent);
-  }
 }

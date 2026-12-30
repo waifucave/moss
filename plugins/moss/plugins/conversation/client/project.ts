@@ -315,6 +315,10 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         turn = { running: true, phase: "working" };
         break;
       }
+      // A code session's step says one thing: that the model MOSS runs itself is being loaded, and then that it is there.
+      case "turn_step":
+        if (options.coding && turn.running) turn = str(e.text) ? { running: true, phase: "loading" } : turn.phase === "loading" ? { running: true, phase: "thinking" } : turn;
+        break;
       // Old engines report retries live without a saved interruption. Never show provider text from a retry frame.
       case "provider_retry": {
         const attempt = num(e.attempt), maxRetries = num(e.maxRetries);
@@ -575,6 +579,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         }
         // No internet: the model MOSS runs itself answered, or the message waits. The runtime's other notices aren't shown here.
         const text = str(e.text)?.trim();
+        if (e.warning === "runtime_notice" && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text: saidWords(text), tone: "warning" });
         if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended" || e.warning === "project_rules_unfinished") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, notice: e.warning, tone: "info" });
         break;
       }
@@ -597,9 +602,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "hook_notice": {
         // The engine's word on why a turn failed (`agent_notice` in a code session's agent log) says it in the failed turn's own
         // line, never as a second one; it comes just before the turn's end, or just after it. Other notices aren't shown here.
-        // A provider's error can be pages long: the line keeps its first 300 characters.
-        const whole = str(e.text)?.trim();
-        const text = whole !== undefined && whole.length > 300 ? `${whole.slice(0, 300).trimEnd()}…` : whole;
+        // Keep the original for the tooltip. The note renders a bounded preview.
+        const text = str(e.text)?.trim();
         if (text === undefined || text === "" || e.level !== "notice") break;
         if (failedNote !== undefined && latestFailure(failedNote)) {
           failedNote.text = text;

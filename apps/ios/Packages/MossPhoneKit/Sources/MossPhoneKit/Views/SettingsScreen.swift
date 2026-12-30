@@ -260,7 +260,7 @@ public struct SettingsScreen: View {
         CardList {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 Section {
-                    tabLink(.phone, symbol: pad ? .tablet : .phone, title: thisDevice, line: model.computer == nil ? phoneText(model.phoneLine) : model.phoneLine, id: "settings-tab-phone")
+                    tabLink(.phone, symbol: pad ? .tablet : .phone, title: thisDevice, line: model.phoneLine, id: "settings-tab-phone")
                     if model.app == .code { shardRow }
                     if !model.olderMoss, model.environments.count > 1 { environmentPicker }
                 }
@@ -640,7 +640,7 @@ struct SettingEntryRow: View {
     /// The local model's download says where it stands in a sentence: under its label, whole.
     private var saysItsState: Bool { entry.id == "model.localFiles" }
     /// An address, and what stands over it: beside their labels a phone would cut both.
-    private var ownLine: Bool { entry.id == "browser.proxy" || entry.id == "browser.proxyAddress" }
+    private var ownLine: Bool { entry.id == "coding.startLevel" || entry.id == "browser.proxy" || entry.id == "browser.proxyAddress" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -700,7 +700,7 @@ struct SettingEntryRow: View {
                                     }
                                 }
                             )
-                        } else if saysItsState {
+                        } else if saysItsState || entry.id == "coding.startLevel" {
                             Text(current)
                                 .foregroundStyle(Theme.subtle)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -811,7 +811,7 @@ struct SettingEntryRow: View {
                 EmptyView()
             }
 
-            if entry.section == "telemetry", let help = entry.help {
+            if entry.helpInline, let help = entry.help {
                 Text(phoneText(help)).font(.footnote).foregroundStyle(Theme.subtle)
             }
             // The environment may already have registered another phone. This build
@@ -866,7 +866,7 @@ struct SettingEntryRow: View {
             Text(entry.id.hasPrefix("opensky:") ? entry.title : phoneText(SettingsModel.nameInTab(entry)))
                 .foregroundStyle(Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
-            if entry.help != nil && entry.section != "telemetry" {
+            if entry.help != nil && !entry.helpInline {
                 Button(action: onHelp) {
                     MossGlyph(.help, size: 20)
                         .font(.footnote)

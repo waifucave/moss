@@ -31,6 +31,9 @@
 #                                               sources changed since the merge-base, --all or not; --parked runs them whatever you changed.
 #                                               --only a,b     one run per item, each started as one --only run is.
 #                                               The phone apps (MOSS, MOSS Code) have workflows of their own, not ci.yml: lane start runs none of them.
+#                                               Beside the run, on the same head, it starts what your changes need of the workflows whose red is a fault a person
+#                                               meets (scripts/ci/lane-runs.ts COVERED: the local model, the phones' core, the screen's helpers, the packages'
+#                                               folders, ...). Both gates wait for those and are red with them.
 #                                               Any PUSH to a lane's branch ends the own run of the head before it (.github/workflows/push-ends-older.yml).
 #                                               --keep         this run goes on whatever is pushed or started after it (you want the result of this very head);
 #                                               the phones', pictures' and Windows workflows take it too: gh workflow run <file> --ref <branch> -f keep=true

@@ -704,7 +704,7 @@ daemon-log-file.ts | openSync | 2 | NOT YET JUDGED (LS)
 daemon-log-file.ts | readSync | 1 | kept sync: at shutdown only, compare the last append in the engine's own log
 daemon-log-file.ts | renameSync | 1 | NOT YET JUDGED (LS)
 daemon-log-file.ts | statSync | 1 | NOT YET JUDGED (LS)
-daemon-log-file.ts | writeSync | 1 | NOT YET JUDGED (LS)
+daemon-log-file.ts | writeSync | 2 | kept sync: at the process's end what still waits is written in place (the output only while its reader takes it); a log line is written in place only off Windows
 daemon-parts.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 daemon.ts | existsSync | 4 | NOT YET JUDGED (LS)
 daemon.ts | mkdirSync | 4 | NOT YET JUDGED (LS)

@@ -36,6 +36,8 @@ struct BotSideStrip: View {
     let drafts: HostDraftStore
     @Binding var entry: Entry?
     @Binding var file: File?
+    /// What the card in the chat showed as it was pressed: the screen is that computer's. Nil: the bot's, wherever it works.
+    @Binding var work: ScreenWork?
     @Binding var full: Bool
     let mustFill: Bool
     let settings: SettingsModel
@@ -95,7 +97,7 @@ struct BotSideStrip: View {
     private var rail: some View {
         VStack(alignment: .leading, spacing: entry == nil ? 4 : 12) {
             ForEach(Entry.allCases) { item in
-                Button { if entry == item { full = false }; file = nil; entry = entry == item ? nil : item } label: {
+                Button { if entry == item { full = false }; file = nil; work = nil; entry = entry == item ? nil : item } label: {
                     label(item.icon, item.title)
                         .background(entry == item ? Color(uiColor: .secondarySystemFill) : .clear, in: SignMark())
                 }
@@ -120,7 +122,7 @@ struct BotSideStrip: View {
         HStack(spacing: 12) {
             MossGlyph(icon, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap)
             if entry == nil {
-                Text(name).lineLimit(1).minimumScaleFactor(0.7).transition(.opacity)
+                Text(name).fadesWhenLong(alwaysFade: true).minimumScaleFactor(0.7).transition(.opacity)
                 Spacer(minLength: 0)
                 if leaves { MossGlyph(.arrowUpRight, size: 16).foregroundStyle(Theme.subtle).dynamicTypeSize(...ComposerMetrics.iconCap).transition(.opacity) }
             }
@@ -134,7 +136,8 @@ struct BotSideStrip: View {
     @ViewBuilder private func words(_ entry: Entry) -> some View {
         switch entry {
         case .screen:
-            BotScreenPage(bot: bot, client: client, strip: true, full: full) { looks = $0 }
+            let its = work?.worker == .bot(bot.id) ? work : nil
+            BotScreenPage(.bot(bot), at: its?.computer, tab: its?.tab, client: client, strip: true, full: full) { looks = $0 }.id([bot.id, its?.computer, its?.tab])
         case .files:
             if let file { SideFile(file: file, bot: bot, client: client, onEscape: { if full { full = false } else { self.file = nil } }).id(file.id) } else { LibraryView(client: client, strip: true, onFile: { file = .library($0) }) }
         case .agents:
@@ -178,7 +181,7 @@ private struct SideListRow<Mark: View>: View {
         HStack(spacing: 12) {
             mark().frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: name).font(.subheadline.weight(.medium)).lineLimit(2)
+                Text(verbatim: name).font(.subheadline.weight(.medium)).modifier(FadingLines(lines: 2))
                 Text(verbatim: line).font(.footnote).foregroundStyle(Theme.subtle)
             }
             .multilineTextAlignment(.leading)
@@ -392,7 +395,7 @@ struct SideAgents: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 BotFaceView(name: group.bot.name, face: group.bot.face, mood: (group.bot.state ?? .idle).faceMood, size: 28)
-                Text(group.bot.name).font(.body.weight(.semibold)).lineLimit(1)
+                Text(group.bot.name).font(.body.weight(.semibold)).fadesWhenLong(alwaysFade: true)
             }
             .padding(.horizontal, 4).padding(.bottom, 10)
             .accessibilityElement(children: .ignore).accessibilityLabel(group.bot.name).accessibilityAddTraits(.isHeader)

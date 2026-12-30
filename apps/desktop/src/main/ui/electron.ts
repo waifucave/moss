@@ -480,6 +480,7 @@ export interface IpcHooks {
     here(windowId: number, offer?: (root: string) => string): unknown;
     window(windowId: number, state: unknown): void;
     box(box: string, words: string, files: readonly string[], folder?: string | null): void;
+    sent?(windowId: number, session: string, words: string, files: readonly string[]): void;
     /** The word for a file the person attached: its place, or its grant's token with the plugin that holds it. */
     file(at: { path: string } | { token: string; pluginId: string }): string | undefined;
     files(box: string): unknown;
@@ -1143,7 +1144,11 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const by = keeper(event);
     const what = typeof a.what === "object" && a.what !== null ? (a.what as Record<string, unknown>) : {};
     if (by === undefined) return;
-    if (typeof what.box === "string") {
+    if (typeof what.sent === "string") {
+      if (typeof what.words === "string" && Array.isArray(what.files) && what.files.every((id) => typeof id === "string")) {
+        hooks.kept!.sent?.(by.windowId, what.sent, what.words, what.files);
+      }
+    } else if (typeof what.box === "string") {
       if (typeof what.words !== "string" || !Array.isArray(what.files)) return;
       const part = what.box === "new" && what.folder !== undefined ? startingPart(event, a.mount) : undefined;
       const folder = what.folder === null ? null : part === undefined ? undefined : pickTokens.draftRoot(what.folder, part) ?? null;
@@ -1464,6 +1469,38 @@ async function answers(frame: { processId: number; routingId: number }): Promise
   let timer: ReturnType<typeof setTimeout> | undefined;
   const quiet = new Promise<boolean>((r) => { timer = setTimeout(() => r(false), HANG_PING_MS); });
   return Promise.race([f.executeJavaScript("0").then(() => true, () => true), quiet]).finally(() => clearTimeout(timer));
+}
+
+/** After a window's page has ended, how long until the process MOSS's own parts run in is asked whether it answers. */
+const WEDGE_LOOK_MS = 1_000;
+
+/** A page that ends while a part of it is still loading can leave the process MOSS's own parts share, in every window, answering nothing (seen on Windows,
+ *  the pill's page ending while its part loaded): every window then stands still, the window whose page ended has only answering documents (its part never
+ *  got there), and the census looks only at parts that are starting, after a minute. So once a window's page has ended, those processes are asked, and one
+ *  that answers neither of two asks is ended at once: its parts load again, and so does a part that was waiting to get into it. Only MOSS's own: another
+ *  plugin's process may be busy with work that isn't saved. */
+export async function endWedgedParts(runtime: UiRuntime, watch: Pick<PageWatch, "stop" | "stopped">, log: (line: string) => void): Promise<void> {
+  const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  const silent = async (): Promise<number[]> => {
+    const documents = runtime.documents();
+    const others = new Set(documents.filter((d) => d.layer !== "moss").map((d) => d.frame.osPid));
+    const pids = [...new Set(documents.map((d) => d.frame.osPid))].filter((pid): pid is number => pid !== undefined && pid !== process.pid && !others.has(pid));
+    const said = await Promise.all(pids.map((pid) => Promise.all(documents.filter((d) => d.frame.osPid === pid).map((d) => answers(d.frame)))));
+    return pids.filter((_, i) => said[i]!.includes(false) && !said[i]!.includes(true));
+  };
+  await wait(WEDGE_LOOK_MS);
+  const first = await silent();
+  if (first.length === 0) return;
+  const second = new Set(await silent());
+  const ended = first.filter((pid) => second.has(pid) && !watch.stopped.has(pid));
+  if (ended.length === 0) return;
+  log("layers: MOSS's parts answered nothing after a page ended: their process is ended and they are loaded again");
+  // Parts that were still waiting to get into it, taken before it ends: those that lose their page with it are loaded again by the census.
+  const waiting = runtime.starting().filter((p) => p.frame === undefined && p.before !== undefined && ended.includes(p.before));
+  for (const pid of ended) watch.stop(pid);
+  await wait(WEDGE_LOOK_MS);
+  // One that was loaded again meanwhile is another load by now, and is left (`silent` looks at which).
+  for (const p of waiting) runtime.silent(p);
 }
 
 /** The census: which frames lost their page, every few seconds while windows exist and at once when a process Electron does tell of goes. S9: it raises

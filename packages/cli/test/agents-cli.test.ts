@@ -183,7 +183,7 @@ describe("cwd — declared on SessionSummary by the T9 amendment, so the roster 
     const long = `/Users/x/${"deep/".repeat(20)}project`;
     const cell = formatCwdColumn(long, "/Users/x");
     expect(cell.length).toBeLessThanOrEqual(28);
-    expect(cell.startsWith("…")).toBe(true);
+    expect(cell).toBe(long.slice(-28));
     expect(cell.endsWith("project")).toBe(true);
   });
 

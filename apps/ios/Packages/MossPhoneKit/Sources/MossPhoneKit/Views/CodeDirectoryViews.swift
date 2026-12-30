@@ -321,7 +321,7 @@ struct UsageList: View {
             async let page = try? client.usageRows(on: computer, from: since, to: until, cursor: nil)
             let (current, total, byModel, first) = await (p, t, m, page)
             guard !Task.isCancelled else { return }
-            plans = current; amounts = total; models = byModel; rows = first?.rows ?? []; cursor = first?.next
+            plans = current; amounts = total; models = group == .model ? total : byModel; rows = first?.rows ?? []; cursor = first?.next
             failed = total == nil || first == nil; loading = false
             if group == .session { names = Dictionary(sessions.rows.map { ($0.id, $0.title ?? $0.untitled) }, uniquingKeysWith: { a, _ in a }) }
             if let total, group == .bot || group == .session { await details(total, split: group) }

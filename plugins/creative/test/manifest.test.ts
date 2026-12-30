@@ -5,18 +5,16 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { validateManifest } from "@waifucave/moss-plugin-sdk";
 import { TOKENS, cssVar } from "../../../packages/plugin-sdk/src/catalogs/tokens";
-import { APPS, PHOTO, PHOTO_SIZES } from "../shared/apps";
+import { APPS, PHOTO } from "../shared/apps";
 import { LIBRARY, LIBRARY_OPENS } from "../shared/library";
 import { READ_ONLY_TOOLS, TOOLS } from "../host/tools";
 import * as client from "../client/index";
 import * as host from "../host/index";
-import { programPath } from "../host/photo";
 
 const ROOT = join(import.meta.dir, "..");
 const raw = readFileSync(join(ROOT, "moss.json"), "utf8");
 const m = JSON.parse(raw) as {
   id: string; name: string; description: string; capabilities: string[]; host: { entry: string; process?: string; programs?: unknown };
-  downloads: Record<string, { url: string; sha256: string; size: number; unpack: string; root: string; title: string }>;
   contributes: { ui: { spot: string; id: string; key: string; title?: string; icon?: string; component: string }[]; mcpServers: Record<string, { type: string; readOnly: string[]; instructions: string }> };
 };
 
@@ -72,39 +70,31 @@ describe("the Creative manifest", () => {
     expect(opens[2]!.extensions).not.toContain("json");
   });
 
-  test("the five editors are bundled with MOSS (MOSS's own builds), not downloaded: the manifest's only downloads are PhotoCraft's program", () => {
-    expect(Object.keys(m.downloads).filter((n) => !n.includes("-cli-"))).toEqual([]);
+  test("the five editors are bundled with MOSS (MOSS's own builds), not downloaded", () => {
     expect(APPS.map((a) => [a.id, a.bundled])).toEqual([["vectorcraft", "editors/vectorcraft-web"], ["pdfcraft", "editors/pdfcraft-web"], ["figcraft", "editors/figcraft-web"], ["photocraft", "editors/photocraft-web"]]);
     expect(LIBRARY.bundled).toBe("editors/lightcraft-web");
     expect(LIBRARY.version).toBe("0.22.0");
-    expect(JSON.parse(readFileSync(join(ROOT, "moss.placed.json"), "utf8")).placed).toEqual(["editors/figcraft-web", "editors/vectorcraft-web", "editors/pdfcraft-web", "editors/lightcraft-web", "editors/photocraft-web"]);
+    expect(JSON.parse(readFileSync(join(ROOT, "moss.placed.json"), "utf8")).placed).toEqual(["editors/figcraft-web", "editors/vectorcraft-web", "editors/pdfcraft-web", "editors/lightcraft-web", "editors/photocraft-web", "editors/photocraft-cli"]);
     const build = JSON.parse(readFileSync(join(ROOT, "moss.build.json"), "utf8")) as { fetch: { all: { into: string }[] } };
     expect(build.fetch.all.map((e) => e.into).sort()).toEqual(["editors/figcraft-web", "editors/lightcraft-web", "editors/pdfcraft-web", "editors/photocraft-web", "editors/vectorcraft-web"]);
   });
 
-  test("PhotoCraft's command-line program: one download per platform, the release's own asset pinned by size and sha256, a root folder, the platform named, under the cap; the card's sizes are the manifest's", () => {
-    const all = m.downloads as Record<string, { url: string; sha256: string; size: number; unpack: string; root: string; platform?: string }>;
-    const v = PHOTO.version;
-    const want: Record<string, [string, string, string, string]> = {
-      "darwin-arm64": ["zip", `photocraft-cli-${v}-macos-universal.zip`, `photocraft-cli-${v}-macos-universal`, "5550efeeae6c8998746de67816a5ad5d350a0ac9db20456f6da773810fbf530a"],
-      "linux-x64": ["tar.gz", `photocraft-${v}-linux-x86_64.tar.gz`, `photocraft-${v}-linux-x86_64`, "b4fe2594df1481a3c24348ecfaab2611e8594f757373b70975f5802635a27859"],
-      "linux-arm64": ["tar.gz", `photocraft-${v}-linux-aarch64.tar.gz`, `photocraft-${v}-linux-aarch64`, "329099cdee20a8bb7938d80e80cf1d19c0b70be1ba359d653aaeb598bad44e7f"],
-      "windows-x64": ["zip", `photocraft-${v}-windows-x64-portable.zip`, "", "1ea07afe59fc0e750f3d6bc529fce1834fe36f7985e214e160e84cbe6300b5eb"],
-    };
-    for (const [plat, [unpack, asset, root, sha]] of Object.entries(want)) {
-      const d = all[`photocraft-cli-${plat}`]!;
-      expect(d, plat).toBeDefined();
-      expect(d.url).toBe(`https://github.com/storytold/photocraft/releases/download/v${v}/${asset}`);
-      // The Windows portable zip holds its files at the archive's root (packaging/windows/package.ps1: Compress-Archive -Path <folder>\\*): no `root`.
-      expect([d.unpack, d.root ?? "", d.platform, d.sha256]).toEqual([unpack, root, plat, sha]);
-      expect(d.size).toBeLessThanOrEqual(256 * 1024 * 1024);
-      expect(PHOTO_SIZES[`photocraft-cli-${plat}`]).toBe(d.size);
+  test("Photo's command-line program: one for every system MOSS ships on, in a folder used in place, from MOSS's own build of it; nothing is downloaded later", () => {
+    expect("downloads" in m).toBe(false);
+    const build = JSON.parse(readFileSync(join(ROOT, "moss.build.json"), "utf8")) as { fetch: Record<string, { url?: string; source?: string; workflow?: string; artifact?: string; into: string; executables?: Record<string, unknown> }[]> };
+    const placed = (JSON.parse(readFileSync(join(ROOT, "moss.placed.json"), "utf8")) as { placed: string[] }).placed;
+    for (const app of [{ id: "photocraft", version: PHOTO.version }]) {
+      const into = `editors/${app.id}-cli`;
+      expect(placed).toContain(into);
+      for (const target of ["darwin-arm64", "linux-arm64", "linux-x64", "windows-x64"]) {
+        const e = build.fetch[target]!.filter((x) => x.into === into);
+        expect(e, `${app.id} ${target}`).toHaveLength(1);
+        expect(e[0]!.executables).toEqual({ [`${app.id}-cli${target === "windows-x64" ? ".exe" : ""}`]: { entitlements: [] } });
+        // From a moss-craft release; until that release is out, from a run of craft-build (which a release of MOSS refuses).
+        if (e[0]!.source === "ci-artifact") expect([e[0]!.workflow, e[0]!.artifact]).toEqual(["craft-build.yml", `craft-${app.id}-${target}`]);
+        else expect(e[0]!.url).toMatch(new RegExp(`^https://github\\.com/waifucave/moss-craft/releases/download/v\\d+\\.\\d+\\.\\d+/${app.id}-${app.version.replaceAll(".", "\\.")}-${target}\\.zip$`));
+      }
     }
-    expect(Object.keys(all).filter((n) => n.includes("-cli-")).sort()).toEqual(Object.keys(PHOTO_SIZES).sort());
-    expect(all["photocraft-cli-windows-x64"]!.size).toBe(216408913);
-    // The Windows layout: photocraft-cli.exe at the zip's own root (no top folder), which is where the program path says it is.
-    expect(Object.hasOwn(all["photocraft-cli-windows-x64"]!, "root")).toBe(false);
-    expect(programPath("win32")).toBe("photocraft-cli.exe");
   });
 
   test("its host runs in a process of its own that may run programs with the person's picks left to files.* (a Save as pick never replaces the process)", () => {
@@ -123,7 +113,7 @@ describe("the Creative manifest", () => {
     expect(typeof host.ui.open).toBe("function");
   });
 
-  test("it asks for files and the window's panels only: no network (the engine downloads)", () => {
+  test("it asks for files and the window's panels only: no network", () => {
     expect([...m.capabilities].sort()).toEqual(["files", "shell.control"]);
   });
 

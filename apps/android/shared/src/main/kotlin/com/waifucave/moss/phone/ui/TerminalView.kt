@@ -172,7 +172,7 @@ private fun TypedInTerminal(keys: TerminalKeys, focus: FocusRequester, focused: 
 private fun AskToPaste(text: String, close: () -> Unit, paste: (String) -> Unit) {
     val lines = text.trimEnd('\n').lines()
     AlertDialog(onDismissRequest = close, title = { Text(phoneText("Paste {0} lines?", lines.size)) },
-        text = { Text(lines.take(6).joinToString("\n"), style = MossType.footnote.copy(fontFamily = FontFamily.Monospace), maxLines = 8) },
+        text = { FadingText(lines.take(6).joinToString("\n"), style = MossType.footnote.copy(fontFamily = FontFamily.Monospace), color = androidx.compose.material3.LocalContentColor.current, maxLines = 8) },
         confirmButton = { TextButton({ close(); paste(text) }) { Text(phoneText("Paste")) } },
         dismissButton = { TextButton(close) { Text(phoneText("Cancel")) } })
 }
@@ -187,11 +187,11 @@ private fun TerminalKeyRow(keys: TerminalKeys, typing: Boolean, type: () -> Unit
     @Composable fun button(name: String, tag: String, label: String? = null, icon: MossIcon? = null, press: () -> Unit) = OutlinedButton(
         onClick = press, contentPadding = PaddingValues(horizontal = 12.dp),
         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("terminal-key-$tag").semantics { contentDescription = name },
-    ) { if (icon == null) Text(label ?: name, color = c.text, maxLines = 1) else Icon(icon.vector, null, modifier = Modifier.size(18.dp), tint = c.text) }
+    ) { if (icon == null) NameText(label ?: name, androidx.compose.material3.LocalTextStyle.current, c.text) else Icon(icon.vector, null, modifier = Modifier.size(18.dp), tint = c.text) }
     @Composable fun held(label: String, on: Boolean, change: (Boolean) -> Unit) = OutlinedIconToggleButton(checked = on, onCheckedChange = change,
         colors = IconButtonDefaults.outlinedIconToggleButtonColors(contentColor = c.text, checkedContainerColor = c.inverse, checkedContentColor = c.onInverse),
         border = ButtonDefaults.outlinedButtonBorder(), modifier = Modifier.width(60.dp).height(48.dp).testTag("terminal-key-$label"),
-    ) { Text(label, maxLines = 1) }
+    ) { NameText(label, androidx.compose.material3.LocalTextStyle.current, androidx.compose.material3.LocalContentColor.current) }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp).testTag("terminal-keys"),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

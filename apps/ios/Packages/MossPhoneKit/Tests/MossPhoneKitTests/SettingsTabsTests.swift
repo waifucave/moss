@@ -42,7 +42,9 @@ final class SettingsTabsTests: XCTestCase {
         XCTAssertEqual(moss.tabLine(keys), "Default model, Fireworks, Anthropic")
         let bot = moss.sections.first { $0.id == "bot:alpha" }!
         XCTAssertEqual(moss.tabLine(bot), "Name, Shape, Colour, Eyes, Temper, Speed, Effort, Material, Visual answers, Sets routines by itself, Local network", "a bot's tab doesn't repeat the bot's name")
-        XCTAssertEqual(moss.phoneLine, moss.computer?.name)
+        XCTAssertEqual(moss.phoneLine, "Paired with Studio")
+        let (_, pairedCode) = await make(app: .code)
+        XCTAssertEqual(pairedCode.phoneLine, "Paired with Studio")
     }
 
     func testASearchFindsASettingAndNamesItsTab() async {

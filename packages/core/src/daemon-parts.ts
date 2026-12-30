@@ -868,7 +868,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (main) closers.push(followMain(n, main, links));
       // Lane J's computers methods for the app (`computer.*`, `hold.list`), over the node's registry.
       Object.assign(input.handlers, laneMethodHandlers(computerMethods({
-        registry: n.registry, fromThere: (raw, from) => n.peers.levelAsked(raw, from),
+        registry: n.registry, approvals: input.approvals ?? lateApprovals, fromThere: (raw, from) => n.peers.levelAsked(raw, from),
         ...(winPeer === undefined ? {} : { peerFolders: winPeer.roots }),
         ...(winPeer === undefined || !input.notices ? {} : { review: { notices: input.notices, approvals: input.approvals ?? lateApprovals } }),
       })));
@@ -1038,7 +1038,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             // MOSS's sandbox is said not to be held to them (its OK card and a notice; fence/person-reads.ts).
             readRules: personReads,
             ...(input.notices === undefined ? {} : { readRulesGap: (backend: string) => { input.notices?.add({ kind: `read-rule.agent-unheld.${backend.toLowerCase().replace(/[^a-z0-9._-]/g, "-").slice(0, 60)}`, text: `Your read rules don't hold for the ${backend} agent: it runs outside MOSS's sandbox, so it can read a file you ruled out. Only MOSS's own agents are held to them.` }); } }),
-            registry: b.registry, levelOf: d.levelOf, plans: () => side?.questions, pause, userHome: input.userHome, peers,
+            registry: b.registry, levelOf: d.levelOf, codingStart: (computer) => n.peers.codingStart(computer), botLevelOf: (c) => n.peers.directory().get(c)?.botLevel, plans: () => side?.questions, pause, userHome: input.userHome, peers,
             // The harnesses' group (bridge/group.ts): the door for a session recorded as attached, and the one set of exec tools.
             group: { routing: routingFactory, exec },
             // The plugins' tool.before hooks see an agent's permission requests (best effort, the manager's header).
@@ -1095,6 +1095,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                   d.host.compacted(s, preTokens);
                 },
                 retrying: (s, retry) => d.host.retrying(s, retry),
+                warned: (s, text) => d.host.warned(s, text),
                 gone: (s) => d.host.tasksGone(s),
                 takeCut: (s) => d.host.takeCut(s),
               },
@@ -1194,7 +1195,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             return replyRefusal(replyWiring, replyCallerOf(sessionId, meta?.kind ?? "bot", meta?.bot), meta?.bot, realPath);
           },
         }),
-        ...(node ? { levelOf: (c: string) => node!.registry.get(c)?.level, onSessionEnded: (id: string) => { void node!.terminals.closeSession(id); agentTerminals?.closeSession(id); } } : {}),
+        ...(node ? { levelOf: (c: string) => node!.registry.get(c)?.level, botLevelOf: (c: string) => node!.peers.directory().get(c)?.botLevel, onSessionEnded: (id: string) => { void node!.terminals.closeSession(id); agentTerminals?.closeSession(id); } } : {}),
         // Lane M's gate (lane D's #246): the bot side's turns are its `bot-turns` source, and none starts while it's closed.
         ...(input.updateGate ? { updateGate: input.updateGate } : {}),
         ...(input.offline ? { offline: input.offline } : {}),

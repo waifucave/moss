@@ -38,7 +38,7 @@ export function Bell({ notices, cards, bots }: { notices?: MossView["notices"]; 
       <li key={id} className="notification" data-open={isOpen || undefined} data-tint={tint}>
         <button type="button" className="notification__line" aria-expanded={isOpen} aria-label={`${whose}: ${title}`} onClick={() => setLine(isOpen ? undefined : id)}>
           <span className="notification__sign" aria-hidden="true">{sign}</span>
-          <span className="notification__title">{title}</span>
+          <span className="notification__title" dir="auto">{title}</span>
           <MossIcon name="chevron-down" size={16} />
         </button>
         {isOpen ? <div className="notification__more"><div>{more()}</div></div> : null}

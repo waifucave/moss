@@ -1,0 +1,8 @@
+diff --git a/crates/ui-egui/build.rs b/crates/ui-egui/build.rs
+--- a/crates/ui-egui/build.rs
++++ b/crates/ui-egui/build.rs
+@@ -57,1 +57,4 @@
++    if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32") {
++        src.push_str(r#"    CraftFont { family: "Noto Sans JP", style: "Regular", scripts: &["Jpan", "Latn"], bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/moss-fonts/NotoSansJP.ttf")) },"#);
++    }
+     match std::env::var_os("CRAFT_FONTS_DIR").map(std::path::PathBuf::from) {

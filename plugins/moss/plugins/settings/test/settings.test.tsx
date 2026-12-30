@@ -290,13 +290,13 @@ describe("the settings window", () => {
     const h = setup({ section: "levels" });
     // One row an environment: the level in force on its button, the others in the list it opens.
     expect(screen.queryAllByRole("radiogroup")).toEqual([]);
-    const button = screen.getByRole("button", { name: "Studio's level: Ask before risky actions" });
+    const button = screen.getByRole("button", { name: "Studio's level: Ask if risky" });
     fireEvent.click(button);
     const studio = screen.getByRole("radiogroup", { name: "Studio's level" });
-    expect(within(studio).getByRole("radio", { checked: true }).textContent).toBe("Ask before risky actions");
+    expect(within(studio).getByRole("radio", { checked: true }).textContent).toBe("Ask if risky");
     fireEvent.click(within(studio).getByRole("radio", { name: "Fully automatic" }));
     expect(h.onRequestLevel).toHaveBeenCalledWith("Studio", "automatic");
-    expect([button.textContent, document.activeElement === button, screen.queryAllByRole("radiogroup")]).toEqual(["Ask before risky actions", true, []]);
+    expect([button.textContent, document.activeElement === button, screen.queryAllByRole("radiogroup")]).toEqual(["Ask if risky", true, []]);
     // Escape and a press elsewhere put the list away; Settings stays.
     fireEvent.click(button);
     fireEvent.keyDown(screen.getByRole("radiogroup", { name: "Studio's level" }), { key: "Escape" });
@@ -304,7 +304,7 @@ describe("the settings window", () => {
     fireEvent.click(button);
     fireEvent.mouseDown(screen.getByRole("group", { name: "Laptop" }));
     expect(screen.queryAllByRole("radiogroup")).toEqual([]);
-    expect(screen.getByRole("group", { name: "Laptop" }).textContent).toContain("Asked for: Ask before risky actions, edits allowed");
+    expect(screen.getByRole("group", { name: "Laptop" }).textContent).toContain("Asked for: Fully automatic");
   });
 
   test("a level that cannot be changed here is said, not a choice, one that can is a choice; in MOSS one option a line", () => {
@@ -318,7 +318,11 @@ describe("the settings window", () => {
     setup({ section: "levels", app: "moss", onRequestLevel: h.onRequestLevel });
     expect(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getAllByRole("radio").some((r) => (r as HTMLButtonElement).disabled)).toBe(false);
     expect(screen.queryByText(/open MOSS/)).toBeNull();
-    expect(screen.getByRole("radiogroup", { name: "Studio's level" }).classList.contains("cl-settings__segmented--list")).toBe(true);
+    const list = screen.getByRole("radiogroup", { name: "Studio's level" });
+    expect(list.classList.contains("cl-settings__segmented--list")).toBe(true);
+    for (const radio of within(list).getAllByRole("radio")) {
+      expect(radio.querySelector('[dir="auto"]')?.getAttribute("title")).toBe(radio.textContent);
+    }
   });
 
   test("nothing of the reference app's own features: no code page, no desktop page", () => {

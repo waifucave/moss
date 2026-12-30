@@ -19,9 +19,9 @@ import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { topPluginIdOf } from "@waifucave/moss-protocol";
 import { fencedCommand, fencedSpawn, pluginFenceAvailable, toolCacheEnv, type PluginFenceInput } from "../registry/plugin-fence";
 import { realPathSync } from "../real-path";
-import { stagedBundledDir } from "../registry/bundled-stage";
+import { placedViewOf, stagedBundledDir } from "../registry/bundled-stage";
 import { PluginHelpers, type HelperApp, type HelperLauncher, type HelperWorld, type PluginHelperAccess } from "../registry/plugin-helper";
-import { API_CALLS, reachesPublicNetwork, type ApiCallPath } from "@waifucave/moss-plugin-sdk";
+import { API_CALLS, parseStagedProgram, reachesPublicNetwork, type ApiCallPath } from "@waifucave/moss-plugin-sdk";
 import { hostAllowed, hostRules, startPluginProxy, type PluginProxy } from "./net-proxy";
 import { dirname, join, sep } from "node:path";
 import type { HostProcess, Platform } from "@waifucave/moss-protocol";
@@ -48,7 +48,7 @@ import { keysApi } from "./api/keys";
 import { logsApi } from "./api/logs";
 import { PreviewLifetime } from "./preview-lifetime";
 import { toolsApi } from "./api/tools";
-import { envValue, noUserHome, outsideApi, outsideOf, outsideReadFolders, outsideServersApi, outsideSpawnsApi, resolveOutsideProgramAsync, type StagedPrograms } from "./api/outside";
+import { envValue, noUserHome, outsideApi, outsideOf, outsideReadFolders, outsideServersApi, outsideSpawnsApi, resolveOutsideProgramAsync, resolveStagedProgramAsync, type StagedPrograms } from "./api/outside";
 import { PluginServers } from "./api/outside-servers";
 import { PluginSpawns } from "./api/outside-spawns";
 import { builtCopy } from "../approvals/bundled-tools";
@@ -58,6 +58,8 @@ import { filePluginSettings, PluginSettings, settingsApi } from "./api/settings"
 import { fileSyncedStores, storageApi, SyncedStores } from "./api/storage";
 import { assetPath, pluginDataFolder, pluginPath } from "./paths";
 import { CorePluginHost, type HostedRecord } from "./core-host";
+import { bringsModels } from "./socket-wire";
+import { withSettingHosts } from "../runtime-sdk/model-plugins/setting-hosts";
 import { declaredDownloadNames, downloadsApi, hostProgramsPicksViaFiles, hostRunsPrograms, PluginDownloads, programDownloadFolders } from "../plugin-downloads";
 import { thisPlatform } from "../registry/core";
 import type { VerifiedFiles } from "./runtime";
@@ -94,8 +96,8 @@ export function pluginTempFolder(home: string, key: string): string {
  *  reads, and its network. A process of one plugin's own that runs programs (`host.programs`, a top-level plugin's or a
  *  child of MOSS's own `moss` tree) gets any program and forks, the package managers' installs read-only, and the
  *  files the user picked for it, within the same walls; every other host runs only its Bun and starts no process.
- *  `downloadReads`: its own downloads' folders for this computer (`downloads.program`), read only, and only for a process
- *  that runs programs. */
+ *  `downloadReads`: its own downloads' folders for this computer and the folders MOSS's build keeps for it (`downloads.program`),
+ *  read only, and only for a process that runs programs. */
 export function hostProcessFence(o: {
   mossHome: string; userHome: string; tree: string; tmp: string; data: string; key: string;
   reads: readonly string[]; outsideReads: readonly string[]; helperReads: readonly string[]; helperSocket?: string;
@@ -420,6 +422,7 @@ export function hostedRecordOf(registry: Pick<PluginRegistry, "get">, home: stri
     self: { namespace: r.namespace ?? pluginId.split("/")[0]!, version: r.version ?? "0.0.0", ...(deviceIdFor(r, device) === undefined ? {} : { device: deviceIdFor(r, device)! }) },
     // A bundled plugin runs only the entry bytes its staging verified (S2); with no digest recorded, it doesn't run.
     ...(r.source === "bundled" ? { verified: verifiedTree(verified, top?.folder ?? r.folder) } : {}),
+    ...(bringsModels(r) ? { models: true as const } : {}),
   };
 }
 
@@ -478,7 +481,13 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   const runsPrograms = (pluginId: string): boolean => hostRunsPrograms(o.registry.get(pluginId)?.manifest);
   // Its own downloads' folders for this computer, which a process that runs programs reads (`downloads.program`): one
   // per name, so a new pin of a name is in it without a restart; a change of names restarts it (`fenceKey`).
-  const downloadReadsNow = (pluginId: string): string[] => programDownloadFolders(o.home, pluginId, o.registry.get(pluginId)?.manifest, thisPlatform());
+  // And, for a plugin of the build's copy, the folders of its own used where the build keeps them (`staged:` programs are there).
+  const downloadReadsNow = (pluginId: string): string[] => {
+    const r = o.registry.get(pluginId);
+    const placed = r !== undefined && hostRunsPrograms(r.manifest) && o.bundledStagedDir !== undefined && o.bundledInPlace !== undefined
+      ? placedViewOf(r, o.bundledStagedDir, o.bundledInPlace).map((f) => f.at) : [];
+    return [...programDownloadFolders(o.home, pluginId, r?.manifest, thisPlatform()), ...placed];
+  };
   // What an own process's fence holds of programs now: undefined for none, else its picks.
   // A host that declares `programs: { picks: "files" }` has none of the person's picks in its fence (they reach it through
   // `files.*`), so a pick never changes its fence key and never starts its process again.
@@ -812,7 +821,14 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
         return true;
       },
     }),
-    downloadsApi(downloads),
+    // A program of the plugin's own that MOSS's build staged runs in its host half's process, under that process's fence.
+    downloadsApi(downloads, staged === undefined ? {} : {
+      staged: (program, id) => {
+        const at = parseStagedProgram(program);
+        if (at === undefined) throw new ContractError("invalid", `${program} isn't a file the build staged: "staged:" and a plain path from the tree's top folder`);
+        return resolveStagedProgramAsync(program, at.path, id, staged);
+      },
+    }),
     ...(o.activity !== undefined ? [activityApi(o.activity)] : []),
     ...(o.pictures !== undefined && o.pictureSessions !== undefined ? [picturesApi({ pictures: o.pictures, hub: streams, sessions: o.pictureSessions, now: () => (o.clock ?? new SystemClock()).now() })] : []),
     ...(o.approvals !== undefined ? [confirmApi(o.approvals)] : []),
@@ -869,11 +885,11 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   };
   // `net.fetch` reaches the hosts the plugin's OK granted, read the way its process's proxy reads them (2g): an entry
   // without a port is 443 and 80, one with a port only that port (the router hands every call its URL's port, or its
-  // scheme's). A host named by a setting (`${setting:region}`) fails closed. A host outside the list passes only when
+  // scheme's). A host named by a setting (`${setting:region}`) fails closed, but for MOSS's own model plugins (setting-hosts.ts). A host outside the list passes only when
   // the GRANTED set holds `network:public` (any plugin's, after its OK card's warning line), on 443 or 80: that fetch is keyless,
   // through MOSS's web safeguards (runtime-sdk/model-plugins/public-fetch.ts, which allows https and the default port
   // only).
-  const gate = createApiRouter({ registry: o.registry, handlers, starting: path => o.areas?.starting?.(path), commandOwner: (name) => commandOwner(o.registry, name), allowNetwork: pluginNetworkAllowed, ...(o.pictures !== undefined ? { pictureKind: (id: string) => o.pictures!.kindOf(id) } : {}), ...(o.userEndpoint !== undefined ? { userEndpoint: o.userEndpoint } : {}) });
+  const gate = createApiRouter({ registry: o.registry, handlers, starting: path => o.areas?.starting?.(path), commandOwner: (name) => commandOwner(o.registry, name), allowNetwork: pluginNetworkAllowed, settingHosts: (record) => withSettingHosts(record, (id) => settings.valuesOf(id).account), ...(o.pictures !== undefined ? { pictureKind: (id: string) => o.pictures!.kindOf(id) } : {}), ...(o.userEndpoint !== undefined ? { userEndpoint: o.userEndpoint } : {}) });
   host.serveApi(guardApiRouter(gate, recordOf));
 
   // The registry's changes: a plugin removed or no longer startable (off, refused, its host code gone) is dropped, its

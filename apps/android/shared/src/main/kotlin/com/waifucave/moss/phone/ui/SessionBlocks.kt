@@ -136,7 +136,7 @@ internal fun SessionBlock(session: String, title: String?, known: SessionsListMo
             // Its place is kept while nothing is known yet. What the session is doing is always read whole: a long environment's name gives way.
             Row(if (line.isEmpty()) Modifier.clearAndSetSemantics { } else if (failed || missing) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier) {
                 FadingText(if (word != null) row!!.computer else line.ifEmpty { " " }, MossType.footnote, quiet, Modifier.weight(1f, fill = false))
-                if (word != null) Text((if (row!!.computer.isEmpty()) "" else " · ") + word, style = MossType.footnote, color = quiet, maxLines = 1, softWrap = false)
+                if (word != null) FadingText((if (row!!.computer.isEmpty()) "" else " · ") + word, style = MossType.footnote, color = quiet, maxLines = 1, softWrap = false)
             }
         }
         if (!missing && !task) Icon(MossIcon.Open.vector, null, Modifier.size(18.dp), tint = quiet)

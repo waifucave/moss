@@ -70,11 +70,15 @@
 "24 hours" = "24時間";
 "30 days" = "30日間";
 "7 days" = "7日間";
+"A Cloudflare API token that may use Workers AI. MOSS keeps it in your credential store and adds it to Cloudflare's requests itself." = "Workers AI を使える Cloudflare の API トークンです。MOSS が認証情報ストアに保管し、Cloudflare へのリクエストに自動で追加します。";
+"A Snowflake programmatic access token. MOSS keeps it in your credential store and adds it to Snowflake's requests itself." = "Snowflake のプログラムアクセストークンです。MOSS が認証情報ストアに保管し、Snowflake へのリクエストに自動で追加します。";
 "A bot" = "ボット";
 "A call or another app is using it. Tap the microphone again when it is free." = "通話または他のアプリがマイクを使用中です。使用が終わったら、もう一度マイクをタップしてください。";
 "A coding routine runs every five minutes at most." = "コーディングのルーチンは最短でも5分ごとの実行です。";
 "A coding session" = "コーディングセッション";
 "A conversation already running may keep it loaded until it ends." = "進行中の会話では、終了まで読み込まれたままになることがあります。";
+"A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own." = "会話はひとつの接続（WebSocket）を使い続け、新しい内容だけを送ります。手順の多い作業が速くなります。このプロバイダーの返答が止まったり失敗したりするときは、オフにしてください。各手順が個別のリクエストになります。";
+"A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own. A classic deployment (with an API version) never uses one." = "会話はひとつの接続（WebSocket）を使い続け、新しい内容だけを送ります。手順の多い作業が速くなります。このプロバイダーの返答が止まったり失敗したりするときは、オフにしてください。各手順が個別のリクエストになります。従来のデプロイ（APIバージョンを入力したもの）では使われません。";
 "A copy of another routine" = "他のルーチンのコピー";
 "A copy of it" = "ボットのコピー";
 "A folder and a branch of its own, from the last commit." = "最新のコミットから専用のフォルダとブランチを作ります。";
@@ -83,6 +87,7 @@
 "A name has letters, numbers, dots and dashes only." = "名前には英数字、ピリオド、ハイフンのみ使えます。";
 "A new session" = "新しいセッション";
 "A panel is opened from one of your phones." = "パネルは、あなたのスマートフォンから開きます。";
+"A phone needs the full pairing text. Scan the QR code or choose Copy pairing text beside it and paste it here." = "スマートフォンにはペアリング用テキストの全文が必要です。QRコードを読み取るか、「ペアリング用テキストをコピー」を選んでここに貼り付けてください。";
 "A picture that doesn't open ({0})" = "開けない画像（{0}）";
 "A picture that doesn't open (%@)" = "開けない画像（%1$@）";
 "A picture that doesn't open (%lld)" = "開けない画像（%1$lld）";
@@ -109,6 +114,8 @@
 "Accept the new key" = "新しいキーを承認";
 "Access" = "アクセス";
 "Account" = "アカウント";
+"Account ID" = "アカウント ID";
+"Account identifier" = "アカウント識別子";
 "Actions" = "操作";
 "Active" = "有効";
 "Activity" = "アクティビティ";
@@ -225,12 +232,17 @@
 "Always: %lld may %@" = "常に許可：%1$lldが%2$@ことを許可";
 "Always: %lld may %lld" = "常に許可：%1$lldが%2$lldことを許可";
 "Amount" = "数量";
+"Android phone" = "Androidスマートフォン";
 "Angle" = "角度";
 "Angle · {0}°" = "角度・{0}°";
 "Angle · %@°" = "角度・%1$@°";
 "Angle · %lld°" = "角度・%1$lld°";
 "Angry" = "怒り";
 "Another folder: type or paste a path" = "他のフォルダ：パスを入力または貼り付け";
+"Another of your devices has control of the browser" = "ほかのデバイスでブラウザを操作中です";
+"Another of your devices has control of {0}" = "ほかのデバイスで{0}を操作中です";
+"Another of your devices has control of %@" = "ほかのデバイスで%1$@を操作中です";
+"Another of your devices has control of %lld" = "ほかのデバイスで%1$lldを操作中です";
 "Another program has this key" = "他のプログラムがこのキーを使用中です";
 "Another question took its place: nothing was sent. Read it, then answer." = "別の質問に変わったため、回答を送信しませんでした。内容を確認してから回答してください。";
 "Another reaction" = "他のリアクション";
@@ -259,6 +271,7 @@
 "App icon %@" = "アプリアイコン%1$@";
 "App icon %lld" = "アプリアイコン%1$lld";
 "Appearance" = "外観";
+"Applies to new coding sessions on this environment. Existing sessions keep their own level." = "この環境で新しく始めるコーディングセッションに適用されます。既存のセッションのレベルは変わりません。";
 "Applies when this turn ends." = "このターンの終了時に適用します。";
 "Apply" = "適用";
 "Approval" = "承認";
@@ -292,6 +305,7 @@
 "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated." = "「確認」は環境の承認レベルに従います。「常にブロック」は毎回拒否し、ボットに伝えます。読み取り専用ツールは「確認」でもカードなしで実行される場合があります。コネクタのツールは「全自動」を除き毎回カードを表示します。「常に許可」のツールはルーチンでもプラグインの更新後も実行できます。";
 "Ask for it again" = "もう一度頼む";
 "Ask for update" = "最新情報を依頼";
+"Ask if risky" = "リスクがある場合に確認";
 "Ask once" = "一度だけ聞く";
 "Ask or tell me anything" = "何でも聞いてください";
 "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back." = "「確認」では全チャット共通のカードを1枚表示します。「使わない」ではメッセージを保留し、再接続後に送信します。";
@@ -521,6 +535,7 @@
 "Checks" = "チェック";
 "Checks " = "チェック：";
 "Choose" = "選択";
+"Choose Copy pairing text beside the QR code in your environment. Paste the full text here." = "環境側でQRコードの横にある「ペアリング用テキストをコピー」を選んで、全文をここに貼り付けてください。";
 "Choose New project in the session list to get started." = "セッション一覧で「新規プロジェクト」を選んで始めてください。";
 "Choose a bot" = "ボットを選択";
 "Choose a different AWS Region or change where Claude runs." = "別の AWS リージョンを選ぶか、Claude の実行場所を変更してください。";
@@ -644,6 +659,7 @@
 "Connecting voice" = "通話に接続中";
 "Connecting…" = "接続中…";
 "Connection lost" = "接続が切れました";
+"Connection lost during pairing. Check your environment and show a new code to try again." = "ペアリング中に接続が切れました。環境の状態を確認し、新しいコードを表示してやり直してください。";
 "Connection problem" = "接続の問題";
 "Connections" = "接続";
 "Connector" = "コネクタ";
@@ -658,7 +674,6 @@
 "Context" = "コンテキスト";
 "Context used" = "使用中のコンテキスト";
 "Continue" = "続ける";
-"Continue only if you opened the code in your own environment." = "自分の環境で表示したコードの場合のみ続けてください。";
 "Continue without asking" = "確認せずに続ける";
 "Control" = "Control";
 "Control is allowed on that Mac now." = "そのMacで操作が許可されました。";
@@ -689,6 +704,7 @@
 "Copying to %lld" = "%1$lldにコピー中";
 "Correct" = "正解";
 "Cost" = "費用";
+"Cost is incomplete. Usage by model couldn’t be loaded." = "モデル別の使用量を読み込めなかったため、費用は一部のみです。";
 "Cost per day" = "日別の費用";
 "Couldn't change the mode." = "モードを変更できませんでした。";
 "Couldn't change the page's size." = "ページのサイズを変更できませんでした。";
@@ -736,6 +752,7 @@
 "Couldn’t load the options" = "選択肢を読み込めませんでした";
 "Couldn’t load the recorded changes." = "記録された変更を読み込めませんでした。";
 "Couldn’t load the request. Try again." = "リクエストを読み込めませんでした。もう一度お試しください。";
+"Couldn’t load the rest of the files." = "残りのファイルを読み込めませんでした。";
 "Couldn’t load the simulators on {0}." = "{0}のシミュレータを読み込めませんでした。";
 "Couldn’t load the simulators on %@." = "%1$@のシミュレータを読み込めませんでした。";
 "Couldn’t load the simulators on %lld." = "%1$lldのシミュレータを読み込めませんでした。";
@@ -995,10 +1012,12 @@
 "Enter a value up to 8,192 characters." = "8,192文字以内で入力してください。";
 "Enter owner/repository to find another one." = "別のリポジトリは所有者名/リポジトリ名で検索できます。";
 "Enter privately" = "非公開で入力";
+"Enter the account ID from your Cloudflare dashboard." = "Cloudflare のダッシュボードに表示されるアカウント ID を入力してください。";
 "Enter the model ID enabled in this workspace." = "このワークスペースで有効なモデル ID を入力してください。";
 "Enter the pairing code" = "ペアリングコードを入力";
 "Enter the resource name, without the rest of the address." = "アドレス全体ではなく、リソース名だけを入力してください。";
 "Enter the workspace ID from your Virginia endpoint." = "バージニアのエンドポイントに含まれるワークスペース ID を入力してください。";
+"Enter your organization and account name with a hyphen between them, for example myorg-account1. Write any underscore as a hyphen." = "組織名とアカウント名をハイフンでつないで入力してください（例：myorg-account1）。アンダースコアはハイフンに置き換えてください。";
 "Enter {0}'s password first." = "先に{0}のパスワードを入力してください。";
 "Enter %@'s password first." = "先に%1$@のパスワードを入力してください。";
 "Enter %lld's password first." = "先に%1$lldのパスワードを入力してください。";
@@ -1210,7 +1229,6 @@
 "Go on" = "続ける";
 "Go on from here in a new session" = "ここから新しいセッションで続ける";
 "Go on from here in a session of its own" = "ここから別のセッションで続ける";
-"Go on only if this code is on your own environment's screen." = "自分の環境の画面にこのコードが表示されている場合のみ続けてください。";
 "Go on with a copy" = "コピーで続ける";
 "Go to chat" = "チャットを開く";
 "Go to message" = "メッセージに移動";
@@ -1424,6 +1442,7 @@
 "Japanese" = "日本語";
 "Join" = "参加";
 "Keep" = "残す";
+"Keep a connection open" = "接続を開いたままにする";
 "Keep awake" = "スリープを防ぐ";
 "Keep editing" = "編集を続ける";
 "Keep it" = "残す";
@@ -1756,6 +1775,7 @@
 "New branches start with" = "新しいブランチの接頭辞";
 "New chat" = "新しいチャット";
 "New coding session" = "新しいコーディングセッション";
+"New coding sessions start at" = "新しいコーディングセッションの開始レベル";
 "New file" = "新しいファイル";
 "New for {0}" = "{0}に新規作成";
 "New for %@" = "%1$@に新規作成";
@@ -2149,6 +2169,7 @@
 "Opening the tab" = "タブを開いています";
 "Opening your bots" = "ボットを開いています";
 "Opening…" = "開いています…";
+"Opens its screen, where you can take over" = "画面を開きます。そこで操作を引き継げます";
 "Opens the MOSS Code app" = "MOSS Codeアプリを開きます";
 "Opens the effort" = "思考の深さを開きます";
 "Opens the model, effort and speed" = "モデル、思考の深さ、速度を開きます";
@@ -2198,7 +2219,6 @@
 "Pair again" = "再ペアリング";
 "Pair another environment" = "別の環境をペアリング";
 "Pair this phone" = "このスマートフォンをペアリング";
-"Pair this phone with an environment?" = "このスマートフォンを環境とペアリングしますか？";
 "Pair with an environment" = "環境とペアリング";
 "Pair with your environment" = "自分の環境とペアリング";
 "Pair with your environment to follow your coding sessions from this phone." = "環境とペアリングすると、スマートフォンからコーディングセッションを確認できます。";
@@ -2213,6 +2233,7 @@
 "Paired with %lld" = "%1$lldとペアリング済み";
 "Pairing" = "ペアリング";
 "Pairing code" = "ペアリングコード";
+"Pairing was cancelled on the environment. Show a new code to try again." = "環境側でペアリングがキャンセルされました。新しいコードを表示してやり直してください。";
 "Pan" = "移動";
 "Panel" = "パネル";
 "Panels" = "パネル";
@@ -3072,8 +3093,7 @@
 "The connection is slow" = "接続が遅くなっています";
 "The connection to your environment was lost." = "環境との接続が切れました。";
 "The environment couldn’t retry this turn. Check the conversation before sending again." = "環境でこのターンを再試行できませんでした。もう一度送信する前に会話を確認してください。";
-"The environment declined or cancelled pairing. This phone wasn’t added." = "環境でペアリングが拒否またはキャンセルされ、この端末は追加されませんでした。";
-"The environment declined or ended pairing. Show a new code to try again." = "環境でペアリングが拒否または終了されました。新しいコードを表示してやり直してください。";
+"The environment declined pairing. This phone wasn’t added." = "環境側でペアリングが拒否されました。この端末は追加されませんでした。";
 "The environment didn’t confirm closing this chat." = "環境側でチャットが閉じたことを確認できませんでした。";
 "The environment didn’t confirm deletion." = "環境から削除の確認が届きませんでした。";
 "The environment didn’t confirm the change." = "環境側で変更を確認できませんでした。";
@@ -3139,6 +3159,7 @@
 "The pictures exceed the model's limit. Send fewer or smaller pictures." = "画像がモデルの上限を超えています。枚数を減らすか、サイズを小さくしてください。";
 "The plugin couldn’t be updated." = "プラグインを更新できませんでした。";
 "The preview ended. Check that Device Preview is available on the linked Mac." = "プレビューが終了しました。接続先のMacでデバイスプレビューを利用できるか確認してください。";
+"The previous level is no longer available for bots. They now use Ask if risky." = "以前の承認レベルはボットでは使えなくなりました。現在は「リスクがある場合に確認」が適用されています。";
 "The project environment is offline." = "プロジェクトの実行環境はオフラインです。";
 "The provider" = "プロバイダー";
 "The provider didn’t respond. MOSS tried the request again." = "プロバイダーから応答がなかったため、MOSSがリクエストを再試行しました。";
@@ -3535,7 +3556,6 @@
 "Waiting for approval" = "承認待ち";
 "Waiting for microphone access" = "マイクの許可を待っています";
 "Waiting for output" = "出力待ち";
-"Waiting for the local model. Loading it can take a few minutes." = "ローカルモデルの応答を待っています。読み込みには数分かかることがあります。";
 "Waiting for you" = "返答待ち";
 "Waiting for your answer" = "回答待ち";
 "Waiting for your answer below" = "下の回答を待っています";
@@ -3671,6 +3691,10 @@
 "You are using this tab on your environment." = "このタブは環境側で操作中です。";
 "You can watch this screen, but not control it from here right now." = "現在、この画面は表示できますが、ここから操作はできません。";
 "You declined this command." = "コマンドを拒否しました。";
+"You have control of the browser" = "ブラウザを操作中です";
+"You have control of {0}" = "{0}を操作中です";
+"You have control of %@" = "%1$@を操作中です";
+"You have control of %lld" = "%1$lldを操作中です";
 "You have reached {0}'s limit for now. Wait a moment, then try again." = "{0}の利用上限に達しました。少し待ってからもう一度お試しください。";
 "You have reached %@'s limit for now. Wait a moment, then try again." = "%1$@の利用上限に達しました。少し待ってからもう一度お試しください。";
 "You have reached %lld's limit for now. Wait a moment, then try again." = "%1$lldの利用上限に達しました。少し待ってからもう一度お試しください。";
@@ -3749,6 +3773,14 @@
 "Your reaction: %lld" = "自分のリアクション：%1$lld";
 "Your shard" = "自分のシャード";
 "Your system's own notification, while the session isn't in front of you. It says which session, never what was said. While MOSS Code is open and you are at this environment, your phone stays quiet about it." = "セッションが手前にないときにシステム通知を表示します。セッション名だけを表示し、会話の内容は表示しません。この環境でMOSS Codeを開いて作業中は、スマートフォンに通知しません。";
+"Your {0} has control of the browser" = "{0}でブラウザを操作中です";
+"Your %@ has control of the browser" = "%1$@でブラウザを操作中です";
+"Your %lld has control of the browser" = "%1$lldでブラウザを操作中です";
+"Your {0} has control of {1}" = "{0}で{1}を操作中です";
+"Your %@ has control of %@" = "%1$@で%2$@を操作中です";
+"Your %@ has control of %lld" = "%1$@で%2$lldを操作中です";
+"Your %lld has control of %@" = "%1$lldで%2$@を操作中です";
+"Your %lld has control of %lld" = "%1$lldで%2$lldを操作中です";
 "Yours" = "自分のもの";
 "Zoom in" = "拡大";
 "Zoom out" = "縮小";
@@ -4156,6 +4188,14 @@
 "%@ is used up for today. This waits until %lld, or goes on now with another model: the local model, an API key or a sign-in, in Settings." = "%1$@の今日の利用枠を使い切りました。このメッセージは%2$lldまで待ちます。別のモデル（ローカルモデル、または設定のAPIキーかサインイン）なら、今すぐ続けられます。";
 "%lld is used up for today. This waits until %@, or goes on now with another model: the local model, an API key or a sign-in, in Settings." = "%1$lldの今日の利用枠を使い切りました。このメッセージは%2$@まで待ちます。別のモデル（ローカルモデル、または設定のAPIキーかサインイン）なら、今すぐ続けられます。";
 "%lld is used up for today. This waits until %lld, or goes on now with another model: the local model, an API key or a sign-in, in Settings." = "%1$lldの今日の利用枠を使い切りました。このメッセージは%2$lldまで待ちます。別のモデル（ローカルモデル、または設定のAPIキーかサインイン）なら、今すぐ続けられます。";
+"{0} is using a browser" = "{0}がブラウザを使っています";
+"%@ is using a browser" = "%1$@がブラウザを使っています";
+"%lld is using a browser" = "%1$lldがブラウザを使っています";
+"{0} is using {1}" = "{0}が{1}を使っています";
+"%@ is using %@" = "%1$@が%2$@を使っています";
+"%@ is using %lld" = "%1$@が%2$lldを使っています";
+"%lld is using %@" = "%1$lldが%2$@を使っています";
+"%lld is using %lld" = "%1$lldが%2$lldを使っています";
 "{0} is waiting" = "{0}は待機中です";
 "%@ is waiting" = "%1$@は待機中です";
 "%lld is waiting" = "%1$lldは待機中です";
@@ -4357,6 +4397,9 @@
 "{0} unseen" = "未読{0}件";
 "%@ unseen" = "未読%1$@件";
 "%lld unseen" = "未読%1$lld件";
+"{0} waits until you give it back" = "操作を返すまで、{0}は待っています";
+"%@ waits until you give it back" = "操作を返すまで、%1$@は待っています";
+"%lld waits until you give it back" = "操作を返すまで、%1$lldは待っています";
 "{0} was changed on your environment in the meantime. Keep what you wrote, or use what is there now?" = "その間に、環境側で「{0}」が変更されました。自分で書いた内容を残しますか、今の内容を使いますか？";
 "%@ was changed on your environment in the meantime. Keep what you wrote, or use what is there now?" = "その間に、環境側で「%1$@」が変更されました。自分で書いた内容を残しますか、今の内容を使いますか？";
 "%lld was changed on your environment in the meantime. Keep what you wrote, or use what is there now?" = "その間に、環境側で「%1$lld」が変更されました。自分で書いた内容を残しますか、今の内容を使いますか？";

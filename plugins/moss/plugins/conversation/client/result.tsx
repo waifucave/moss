@@ -1,6 +1,7 @@
 import type { AgentLive } from "./context";
 import { useState, type ReactNode } from "react";
-import { clip, hostOf } from "./format";
+import { Preview } from "./Preview";
+import { hostOf } from "./format";
 import { colouredLines } from "@waifucave/moss-plugin-sdk/code-colours";
 import { Cut } from "./messages/Cut";
 import { opensFile } from "./Link";
@@ -232,9 +233,9 @@ function Lines({ lines, kind }: { lines: string[]; kind: string }) {
 /** A value as a short, plain string (objects as a count, never a dump). */
 function plain(v: unknown): string {
   if (v === null || v === undefined) return "";
-  if (typeof v === "string") return clip(v, 240);
+  if (typeof v === "string") return v;
   if (typeof v === "number" || typeof v === "boolean") return String(v);
-  if (Array.isArray(v)) return v.length === 0 ? "none" : v.every((x) => typeof x === "string" || typeof x === "number") ? clip(v.join(", "), 240) : S.resultItems(v.length);
+  if (Array.isArray(v)) return v.length === 0 ? "none" : v.every((x) => typeof x === "string" || typeof x === "number") ? v.join(", ") : S.resultItems(v.length);
   return S.resultFields(Object.keys(v as object).length);
 }
 
@@ -245,13 +246,13 @@ function KeyValueView({ data, raw }: { data: unknown; raw: string }) {
   return (
     <div className="cl-conv-result cl-conv-result--kv" data-result="kv">
       {showRaw ? (
-        <pre className="cl-conv-result__raw">{clip(raw, 4000)}</pre>
+        <pre className="cl-conv-result__raw"><Preview text={raw} max={4000} /></pre>
       ) : (
         <dl className="cl-conv-kv">
           {entries.slice(0, 16).map(([k, v]) => (
             <div key={k} className="cl-conv-kv__row">
               <dt className="cl-conv-kv__key">{k}</dt>
-              <dd className="cl-conv-kv__value">{plain(v)}</dd>
+              <dd className="cl-conv-kv__value"><Preview text={plain(v)} max={240} /></dd>
             </div>
           ))}
           {entries.length > 16 && <div className="cl-conv-result__more">{S.toolMore(entries.length - 16)}</div>}
@@ -286,7 +287,7 @@ function SearchChips({ call, data }: { call: ToolCall; data: unknown }) {
     <ul className="cl-conv-chips" data-result="search">
       {all.slice(0, 12).map((c) => (
         <li key={c.url} className="cl-conv-chips__chip" title={c.url}>
-          <span className="cl-conv-chips__title">{clip(c.title, 60)}</span>
+          <span className="cl-conv-chips__title"><Preview text={c.title} max={60} /></span>
           <span className="cl-conv-chips__host">{hostOf(c.url)}</span>
         </li>
       ))}
@@ -315,7 +316,7 @@ function FetchView({ call, data }: { call: ToolCall; data: unknown }) {
   const title = str(data, "title") ?? (url ? hostOf(url) : "");
   return (
     <div className="cl-conv-result cl-conv-result--fetch" data-result="fetch">
-      <div className="cl-conv-result__title">{clip(title, 100)}</div>
+      <div className="cl-conv-result__title"><Preview text={title} max={100} /></div>
       {url && <div className="cl-conv-result__host" title={url}>{hostOf(url)}</div>}
     </div>
   );
@@ -330,10 +331,10 @@ function AgentView({ call, data, agents }: { call: ToolCall; data: unknown; agen
     : call.status === "failed" ? S.toolFailed : call.status === "succeeded" ? S.toolSucceeded : call.status === "running" ? S.toolRunning : S.toolWaiting;
   return (
     <div className="cl-conv-result cl-conv-result--agent" data-result="agent" data-state={live?.status ?? call.status}>
-      <span className="cl-conv-result__title">{clip(who, 80)}</span>
+      <span className="cl-conv-result__title"><Preview text={who} max={80} /></span>
       {live?.backend && <span className="cl-conv-result__host">{live.backend}</span>}
       <span className="cl-conv-result__state">{state}</span>
-      {live?.line && <span className="cl-conv-result__line">{live.line}</span>}
+      {live?.line && <span className="cl-conv-result__line"><Preview text={live.line} max={140} /></span>}
     </div>
   );
 }
