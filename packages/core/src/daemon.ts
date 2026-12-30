@@ -3143,7 +3143,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     onTurnSettled: (sid) => { signals.onTurnSettled?.(sid); dispatchChildren?.onTurnSettled(sid); },
     onSupportedAgents: (sid, agents) => supportedAgentsCache.observe(sid, agents),
     onRateLimit: (sid, info) => codexWindows.noteRateLimit(sid, info, providerOf(sid)),
-    pluginSays: (sid, tool, input) => pluginMcp?.cardRows(tool, input, { kind: "session", sessionId: sid, sessionKind: "coding" } as Caller),
+    pluginSays: (sid, tool, input, callId) => pluginMcp?.cardRows(tool, input, { kind: "session", sessionId: sid, sessionKind: "coding" } as Caller, callId),
     onTurnUsage: (sid, u) => {
       let mode: string | undefined;
       try { mode = store.meta(sid).mode; } catch { mode = undefined; }
@@ -7226,7 +7226,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           },
           toolSetting: (_ctx, tool) => toolSettingFor(connectorPermissions, pluginMcp?.toolListing() ?? [], tool, (server, name) => toolSettings.availabilityOf(server, name)),
           seenUrl: (ctx, url) => seenUrls.seen(ctx.sessionId, url),
-          pluginSays: (ctx, tool, input) => pluginMcp?.cardRows(tool, input, ctx.caller),
+          pluginSays: (ctx, tool, input, callId) => pluginMcp?.cardRows(tool, input, ctx.caller, callId),
           pricing: (session, callId, on) => side()?.host.pricing(session, callId, on),
           fetchBudget: (ctx, url) => seenUrls.take(ctx.sessionId, url),
           // Where a message goes (lane D's one resolution): the bot's own sessions, or a level no wider than its own.

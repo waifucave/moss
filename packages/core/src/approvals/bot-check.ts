@@ -666,7 +666,7 @@ export function botApprovalCheck(
     [resultFiles]?: ReadonlySet<string>;
     resultTitle?: (command: string) => string | undefined;
     /** What a plugin says of a call of its own tool, for the card (`runtime-sdk/turn-loop/plugin-extras.ts`). */
-    pluginSays?: (ctx: BotSessionContext, tool: string, input: Record<string, unknown>) => MossApprovalRequest["says"];
+    pluginSays?: (ctx: BotSessionContext, tool: string, input: Record<string, unknown>, callId?: string) => MossApprovalRequest["says"];
     /** Told while the price of a call is asked for, before its card: the conversation says so meanwhile. */
     pricing?: (session: string, callId: string, on: boolean) => void;
     /** This computer's fence and its MOSS home: a path the fence refuses the bot (secrets, run/, writes to the
@@ -795,7 +795,7 @@ export function botApprovalCheck(
     const hostTools = new Set(opts.hostTools?.(ctx) ?? []);
     let known = await knownEffect(ctx, tool, input, hostTools, opts);
     // A plugin's tool that says it spends the person's money (`moss/costs`): a purchase, whatever else its plugin says of it.
-    const says = hostTools.has(tool) ? undefined : opts.pluginSays?.(ctx, tool, input);
+    const says = hostTools.has(tool) ? undefined : opts.pluginSays?.(ctx, tool, input, call.toolUseID);
     if (says?.costs === true) { const { contained: _c, ...rest } = known; known = { ...rest, effect: "purchase" }; }
     // The turn's origin, read once: it is fixed when the turn starts (the driver sets it from the input that starts
     // the turn), so text folded in mid-turn from a plugin or another bot never changes it — and that is accepted,

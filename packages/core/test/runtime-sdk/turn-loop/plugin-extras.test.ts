@@ -22,7 +22,7 @@ import { Listeners } from "../../../src/contracts/common";
 import { FakeClock } from "../../../src/contracts/fakes/clock";
 import type { McpChannel } from "../../../src/contracts/plugin-host";
 import type { Contribution, PluginRecord, RegistryChange } from "../../../src/contracts/plugin-registry";
-import { callKey, inputRefs, priceLine, readSpend, sendsLine, withInputPaths, type ToolSpend } from "../../../src/runtime-sdk/turn-loop/plugin-extras";
+import { inputRefs, priceLine, readSpend, sendsLine, withInputPaths, type ToolSpend } from "../../../src/runtime-sdk/turn-loop/plugin-extras";
 import { PluginMcp, type PluginMcpOptions } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
 import { copyInputPictures, INPUT_PICTURES_BYTES, type InputPicturesDeps } from "../../../src/sessions/input-pictures";
 import { hostOs } from "../../../src/tree/names";
@@ -87,7 +87,7 @@ function server(type: "host" | "stdio", answer: (call: { name: string; args: Msg
   };
   return { make, handed, calls, spent, tmp, out, cancelled };
 }
-const run = (mcp: PluginMcp, input: Msg = {}, signal?: AbortSignal) => mcp.call({ server: "acme-p", tool: "Draw", input, as: SESSION, session: "s1", ...(signal ? { signal } : {}) });
+const run = (mcp: PluginMcp, input: Msg = {}, signal?: AbortSignal, callId?: string) => mcp.call({ server: "acme-p", tool: "Draw", input, as: SESSION, session: "s1", ...(signal ? { signal } : {}), ...(callId ? { callId } : {}) });
 
 describe("a plugin tool's marks", () => {
   test("a file marked for the outputs goes there under the engine's own name, and the model gets a small copy", async () => {
@@ -181,19 +181,34 @@ describe("a plugin tool's marks", () => {
       : { content: [] }));
     const mcp = await s.make({ inputFiles: async ({ refs, into }) => ({ by: new Map(refs.map((r, i) => { writeFileSync(join(into, `${i}.png`), PNG); return [r, join(into, `${i}.png`)]; })) }) });
     const input = { prompt: "bluer", images: ["file_a", "file_b"] };
-    const rows = mcp.cardRows("mcp__acme-p__Draw", input, SESSION)!;
+    const rows = mcp.cardRows("mcp__acme-p__Draw", input, SESSION, "c1")!;
     expect(rows.first).toBe(true);
     expect(await rows.ask()).toEqual([
       { field: "host", label: "Leaves your environment", text: "Two of your pictures go to Google." },
       { field: "source", label: "Acme Pictures says", text: "Lite from Google · 1 picture · about $0.03" },
     ]);
-    await run(mcp, input);
+    await run(mcp, input, undefined, "c1");
     const made = s.calls.at(-1)!;
     expect(made.meta["moss/fixed"]).toEqual({ model: "m" });
     expect((made.args.images as string[]).every((p) => p.startsWith(join(s.tmp, "in-")))).toBe(true);
     expect((made.args.images as string[]).some((p) => existsSync(p))).toBe(false);
-    await run(mcp, input);
+    await run(mcp, input, undefined, "c1");
     expect(s.calls.at(-1)!.meta["moss/fixed"]).toBeUndefined();
+  });
+
+  test("each of two equal calls is made with what its own card said, and a refused card's word is used by no other", async () => {
+    let model = "first";
+    const s = server("host", ({ name }) => (name === "quote" ? { content: [{ type: "text", text: model }], _meta: { "moss/fixed": { model } } } : { content: [] }), { "moss/costs": true });
+    const mcp = await s.make(), input = { prompt: "a boat" };
+    const ask = (id: string) => mcp.cardRows("mcp__acme-p__Draw", input, SESSION, id)!.ask();
+    const drawn = async (id: string) => { await run(mcp, input, undefined, id); return s.calls.at(-1)!.meta["moss/fixed"]; };
+    await ask("a");
+    // The first card's model has gone when the second is asked.
+    model = "second";
+    await ask("b");
+    expect([await drawn("b"), await drawn("a")]).toEqual([{ model: "second" }, { model: "first" }]);
+    await ask("refused");
+    expect(await drawn("later")).toBeUndefined();
   });
 
   test("a tool that costs money has its price on the card, or that it isn't known; with nothing ready its plugin's word stands in for the card", async () => {
@@ -217,6 +232,20 @@ describe("a plugin tool's marks", () => {
     const mcp = await s.make({ inputFiles: async () => ({ refused: "Name a picture by its file_… id." }) });
     expect((await run(mcp, { images: ["/a.png"] })).content).toEqual([{ type: "text", text: "Name a picture by its file_… id." }]);
     expect(s.calls).toEqual([]);
+  });
+
+  test("pictures whose environment goes away while they are read are refused in plain words, and no copy stays", async () => {
+    const s = server("host", () => ({ content: [] }));
+    const mcp = await s.make({ inputFiles: async ({ into }) => { writeFileSync(join(into, "1.png"), PNG); throw new Error("Laptop: link closed at 10.0.0.4"); } });
+    expect(await run(mcp, { images: ["file_a", "file_b"] })).toEqual({ content: [{ type: "text", text: "That picture couldn't be read." }], isError: true });
+    expect([s.calls, readdirSync(s.tmp)]).toEqual([[], []]);
+  });
+
+  test("pictures there is no room to copy are refused in plain words, and no copy stays", async () => {
+    const s = server("host", () => ({ content: [] }));
+    const mcp = await s.make({ inputFiles: async ({ into }) => { throw Object.assign(new Error(`ENOSPC: no space left on device, open '${into}/1.png'`), { code: "ENOSPC" }); } });
+    expect(await run(mcp, { images: ["file_a"] })).toEqual({ content: [{ type: "text", text: "That picture couldn't be read." }], isError: true });
+    expect([s.calls, readdirSync(s.tmp)]).toEqual([[], []]);
   });
 
   test("a card shows the rows beside its own words, and without an answer comes without them", async () => {
@@ -246,13 +275,12 @@ describe("a plugin tool's marks", () => {
     expect(mcp.servers("agent")[0]!.tools.map((x) => Object.keys(x.inputSchema.properties ?? {}))).toEqual([[]]);
   });
 
-  test("the small rules: a sum that isn't sane is left out, and a call's key ignores where it was placed", () => {
+  test("the small rules: a sum that isn't sane is left out, and the pictures of a call are named and counted", () => {
     expect(readSpend({ provider: "openai", model: "flare", usd: -1 })).toEqual({ provider: "openai", model: "flare" });
     expect(readSpend({ provider: "openai", model: "flare", usd: 1e9 })).toEqual({ provider: "openai", model: "flare" });
     expect([readSpend({ none: true }), readSpend({ provider: "a b", model: "x" })]).toEqual([null, undefined]);
     expect(inputRefs({ images: ["a", ""], mask: "m" }, ["images", "mask"])).toEqual(["a", "m"]);
     expect(withInputPaths({ images: ["a"], mask: "m", p: 1 }, ["images", "mask"], (r) => `/t/${r}`)).toEqual({ images: ["/t/a"], mask: "/t/m", p: 1 });
-    expect(callKey("s", "p", "t", { a: 1, b: 2, saveTo: "x" })).toBe(callKey("s", "p", "t", { b: 2, a: 1 }));
     expect([sendsLine(1, "OpenAI"), sendsLine(12, "Google")]).toEqual(["One of your pictures goes to OpenAI.", "12 of your pictures go to Google."]);
   });
 });

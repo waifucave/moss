@@ -81,10 +81,3 @@ export function withInputPaths(input: Record<string, unknown>, fields: readonly 
 const COUNTED = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
 /** "Two of your pictures go to OpenAI." */
 export const sendsLine = (count: number, to: string): string => `${COUNTED[count - 1] ?? String(count)} of your pictures ${count === 1 ? "goes" : "go"} to ${to}.`;
-
-/** One call's key, to find again what its card fixed: the fields the placement adds are not part of it. */
-export function callKey(session: string, server: string, tool: string, input: Record<string, unknown>): string {
-  const { computer: _c, saveTo: _s, mossComputer: _mc, mossSaveTo: _ms, ...own } = input;
-  const sorted = JSON.stringify(own, (_k, v: unknown) => (obj(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
-  return `${session}\0${server}\0${tool}\0${sorted}`;
-}

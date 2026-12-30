@@ -111,7 +111,7 @@ export interface McpResult {
 }
 
 /** Calls a tool of a server running on this computer (lanes B and D's MCP host). */
-export type McpCaller = (call: { server: string; tool: string; input: Record<string, unknown>; as: Caller; session: string; signal?: AbortSignal; sessionLevel?: Level; descriptionShown?: string; /** Who asks can be shown a tool's page (`mcp-apps/window-words.ts`). */ pages?: boolean }) => Promise<McpResult>;
+export type McpCaller = (call: { server: string; tool: string; input: Record<string, unknown>; as: Caller; session: string; /** The call's own id, as its card had it (`moss/fixed`). */ callId?: string; signal?: AbortSignal; sessionLevel?: Level; descriptionShown?: string; /** Who asks can be shown a tool's page (`mcp-apps/window-words.ts`). */ pages?: boolean }) => Promise<McpResult>;
 
 /** Each server's tools with the fields this placement gives them, and the names it used. */
 export function placementFields(server: McpServerPlacement, tools: readonly McpToolDef[]): { tools: McpToolDef[]; fields: McpFields } {
@@ -619,7 +619,7 @@ export class McpRouter {
     if (!c.online) throw new ContractError("computer_offline", `${c.name} is offline`, { computer: c.name });
     if (c.name === self) {
       const sessionLevel = ctx.sessionLevel;
-      const result = await this.#o.call({ server, tool, input, as: ctx.as, session: ctx.session, ...(ctx.signal ? { signal: ctx.signal } : {}), ...(sessionLevel === undefined ? {} : { sessionLevel }), ...(ctx.descriptionShown ? { descriptionShown: ctx.descriptionShown } : {}), ...(ctx.pages === true ? { pages: true } : {}) });
+      const result = await this.#o.call({ server, tool, input, as: ctx.as, session: ctx.session, callId: ctx.callId, ...(ctx.signal ? { signal: ctx.signal } : {}), ...(sessionLevel === undefined ? {} : { sessionLevel }), ...(ctx.descriptionShown ? { descriptionShown: ctx.descriptionShown } : {}), ...(ctx.pages === true ? { pages: true } : {}) });
       return { result: await saveFiles(this.#o.holder, result, () => saveTo ?? this.#o.scratch(ctx.session), ctx.callId, ctx.as, ctx.here, saveTo === undefined, undefined, { inlineImages: ctx.inlineImages === true }), computer: c.name };
     }
     // Another computer: `tool.run`, at this computer's level for it; it saves the files on its own disk.
