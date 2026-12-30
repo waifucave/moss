@@ -1455,8 +1455,9 @@ export async function run(ctx: Ctx): Promise<void> {
       await until("the card over the window", 30_000, () => docWith(cdp, ".cl-settings__alone .cl-settings__cards iframe"));
       await sleep(1_500);
       await shoot(cdp, "05", `window-${name}`, undefined, ...LOOK);
-      if (session !== undefined) await openSession(session);
+      // (Answered first: it lies over the list the session is opened from.)
       await answerCard(rpc, cdp, card, "deny").catch((e: unknown) => say(`05: ${name} was not answered: ${why(e)}`));
+      if (session !== undefined) await openSession(session);
     };
     await pictured("suggest-card", await cardFor((c) => c.kind === "plugin-ok", 120_000), id);
     for (const [name, value] of [["connector-card", "https://mcp.notion.com/mcp"], ["unknown-connector-card", "https://mcp.tracker.example/mcp"]] as const) {

@@ -2253,7 +2253,14 @@ async function pressApproveThere(cdp: Cdp, card: Card, appLog: string, moved?: (
     // and taking either for ready pressed 250 to 430 ms after the page first showed (its own gate wants 500): "settling", the
     // press lost, the island's card folded 12 s after it came, and nothing left to press (runs 44815142351 and 44816507198).
     const readyWaitFrom = Date.now();
-    const readySeen = await waitSealedReady(async () => { const v = await cdp.evaluate(s, "document.body.dataset.ready ?? 'none'").then((x) => String(x), () => undefined); return v; }, { timeoutMs: scaled(10_000), noneForMs: 3_000 });
+    // The main window of a headless run is hidden, and draws only while something in it moves: a card that stands still there is never read as showing. It is
+    // made to draw, as a window on a screen does all the time, by a picture nobody keeps.
+    const root = place === "window" ? cdp.mainPage() : undefined;
+    const readySeen = await waitSealedReady(async () => {
+      const v = await cdp.evaluate(s, "document.body.dataset.ready ?? 'none'").then((x) => String(x), () => undefined);
+      if (root !== undefined && v !== "yes") await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 1 }, root).catch(() => undefined);
+      return v;
+    }, { timeoutMs: scaled(10_000), noneForMs: 3_000 });
     await sleep(readySeen === "none" ? 1_500 : 300);
     say(`${card.kind} card press: ${place} page ready=${readySeen} after ${Date.now() - readyWaitFrom} ms (${Date.now() - cardSeenAt} ms after the card was first looked for)`);
     const state = await cdp.evaluate(s, "JSON.stringify({answering:document.body.dataset.answering??null,answered:document.body.dataset.answered??null,ready:document.body.dataset.ready??null,state:(document.querySelector('.state')||{}).textContent??null,w:innerWidth,h:innerHeight})").catch((err: unknown) => {

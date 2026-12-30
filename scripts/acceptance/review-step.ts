@@ -56,7 +56,7 @@ async function wholePage(ctx: ExampleCtx, id: string): Promise<{ session: string
 /** A plugin that brings three others, turned on from its card in MOSS Code's window with the second one's box off. */
 async function boxesTurnedOn(ctx: ExampleCtx): Promise<string> {
   const { cdp, rpc } = ctx;
-  const folder = join(ctx.home, "..", "ticks-in-code");
+  const folder = join(ctx.home, "..", "ticks-in-code", "acceptance-ticks");
   cpSync(resolve(import.meta.dir, "fixtures", "acceptance-ticks"), folder, { recursive: true });
   const { id } = await rpc.request<{ id: string }>("plugin.install", { source: { from: "folder", path: folder } }, 60_000);
   try {

@@ -79,7 +79,7 @@ export async function notificationClickStep(x: NotificationClickCtx): Promise<st
     });
     // 2. MOSS runs, at another bot.
     // (A card of the engine's own, that this app's key was lost, may lie over the window: put aside first, as a person does.)
-    const away = async (): Promise<void> => { await moss.eval("document.querySelector('[data-dialog-cards=window]')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))"); await moss.click('[data-bot-row="alpha"]'); await moss.waitFor("MOSS at alpha", showsBot("alpha"), 20_000); };
+    const away = async (): Promise<void> => { await x.until("MOSS's window with no card over it", 10_000, async () => await moss.eval<boolean>("(() => { const over = document.querySelector('[data-dialog-cards=window]'); over?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); return over === null; })()") || undefined, 300); await moss.click('[data-bot-row="alpha"]'); await moss.waitFor("MOSS at alpha", showsBot("alpha"), 20_000); };
     await part(async () => {
       await away();
       await click(x.host.screen, x.host.log, "acc-bot-2", main);
