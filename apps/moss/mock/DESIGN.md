@@ -462,6 +462,15 @@ To build: the card must come from the start itself, whether or not the bot write
 - A fault of the real app, mended here: on the phone one finger's tap went to the computer as a right-click where the finger was, because the recogniser for a mouse's right button took fingers too (`ScreenTouchSurface`, `allowedTouchTypes`).
 - To build: the engine's own `screenNow` (picture, what it does in a few words, and the display that can be taken over), a watch of the bot's screen that stops the bot while the person holds it, and the bot's pointer in the picture. Android: nothing yet.
 
+## A bot's character, small (all devices, 2026-12-30)
+
+The owner, on MOSS Dev with a character for MOSS: "here on top the character face in the circle, the circle bg should be transparent. on the sidebar also and the caharcter should also animate there".
+
+- Nothing is drawn behind her, as nothing is behind a bot's own face: no grey circle at the top of the chat, none in the sidebar, nor wherever else her small picture stands (search, the bell, Settings, the menu bar). She is still cut to the round shape at its edge. In `apps/moss/src/window/window.css` of the character's branch: `background: var(--mark-fill)` goes from `.bot-head__character` and `.bot-portrait`; on the phones `Theme.softButton` from `InCircle` (`BotFigureView.swift`).
+- In the sidebar she moves as she does at the top of her chat: she breathes, blinks and shows what the bot is doing (thinking, working, asking), as the drawn faces beside her do. The still picture stands until she can be drawn, and where the person asked for less motion.
+
+To build (proposals): the bot whose chat is open is drawn once, and the sidebar shows that same drawing; any other bot with a character moves at a low rate and rests while the window is hidden or on low battery. Not drawn in the mockup, which has no characters.
+
 ## The card a bot asks for a secret with (all devices, 2026-12-29)
 
 The owner: "fix this card"; "also the saved card, make it look liek our actual cards"; "no the form should be a chat card not a composer card"; "no need the goes to your keychain text, maybe a litle question mark when clicked shows it"; "dont need the saved in your keychain text..."; "make the typing place in the shape of the question card option rows".
@@ -482,7 +491,7 @@ To build: `secretRefuse` in the phones' real client and native core (`secret.sub
 - The message's corners (24, continuous) and the rim. On top the picture from edge to edge in its own shape, a new one with each step; under it the bar on the bot's bubble grey, and the line between them has the card's curve: the picture has the card's corners at its foot too, with the rim, and the bar's grey comes up beside them ("give it that cornner curve on the subtitle bar to match the card top curve", then "no invert the bottom line rounded cornners"): "Ember is using Studio" in the messages' size (white; black on light), at its right OpenSky's logo (26, Mac 24). iPhone: as wide as the chat; iPad and Mac: 420.
 - The bar names the computer ("ok name the computer"); "your computer" only on that computer itself. A coding session's card names its agent ("MOSS Code is using Studio").
 - Its other states (`-use waiting|browser|held|other`; this session's proposals): not looked yet: the bar alone, the picture comes in over it; a browser of its own, no desktop: "Ember is using a browser"; taken over: "You have control of Studio", on the other devices "Your iPad has control of Studio".
-- On the computer the bot works on there is nothing to take over, the person is there: its Screen page has "Stop", which ends the turn, in Take over's place (proposed to the owner twice, not answered yet).
+- On the computer the bot works on there is nothing to take over, the person is there: its Screen page has no button at all ("no stop button", the owner, 2026-12-30).
 - A press opens "Ember's screen" with Take over: on the iPhone, and for a coding session, over the whole page with a cross; on the iPad and the Mac in the right sidebar.
 - The Mac's Screen page now has the iPad's form: headed "Luna's screen", no red "Live", no "From Browser, watch only"; under the picture what the bot does and OpenSky's logo, then "Take over", white with black words (the other way round on light), which becomes "Give back" while the person has it; the mockup shows "Stop", as Luna works on this Mac.
 - To build: the engine's pictures for the card and when a use begins and ends (asked of the controller), `screenNow` for a coding session, `take` on the Mac's take-over port (the bot waits before anything is pressed), MOSS Code on the Mac, Android; tests that look for "Live", "watch only" or "Click the page to take it over".
