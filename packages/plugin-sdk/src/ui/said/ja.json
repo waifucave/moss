@@ -1129,6 +1129,7 @@
     "moss.kit.said.downloadCantSave": "{folder}に保存できません。ディスクの状態とMOSSの書き込み権限を確認してください。",
     "moss.kit.said.theFileChangedWhileTheSave": "保存の承認を待つ間に、ファイルが変更されました",
     "moss.kit.said.theLocalModelIsOff": "ローカルモデルがオフになっています。先にオンにしてください。",
-    "moss.kit.said.sessionCantBeReadOnThis": "現在、この環境ではセッション{id}を読み取れません。しばらくしてからもう一度お試しください。"
+    "moss.kit.said.sessionCantBeReadOnThis": "現在、この環境ではセッション{id}を読み取れません。しばらくしてからもう一度お試しください。",
+    "moss.kit.said.providerFieldFirst": "先に、このプロバイダーの設定で「{field}」を入力してください。空欄か、アドレスに使えない値です。"
   }
 }

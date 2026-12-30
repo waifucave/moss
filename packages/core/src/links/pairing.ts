@@ -267,6 +267,15 @@ export class PairingService {
     return [...this.#pending.values()].some((p) => p.peer?.record.id === device && p.status === "confirmed");
   }
 
+  /** A confirmed merge has picked its destination, but the service and our
+   *  live record don't agree yet. The old record must not invite followers. */
+  movingGroup(): boolean {
+    if (this.#unsettled) return true;
+    const here = this.#o.registry.group()?.id;
+    return here !== undefined && [...this.#pending.values()].some((p) =>
+      p.status === "confirmed" && p.ownConfirm && p.peerConfirm && this.#groupExchange(p) && p.group !== here);
+  }
+
   /** Resolves once no pairing confirmed here is still being written down (its device is in the list a moment before its group is), or after `ms`. */
   async settled(ms = 10_000): Promise<void> {
     const going = [...this.#pending.values()].flatMap((p) => (p.done === undefined ? [] : [p.done]));

@@ -22,6 +22,12 @@
 - After the computer slept, a model's connection is not written to: the core (or the thread) ends it, and the next turn opens another.
 - Runtime 0.0.165 and 0.0.166 close an OpenAI or xAI connection after every step (`websocket-sessions.test.ts` has the row that turns red once that is mended). Codex and Azure aren't touched.
 
+## An address that takes a label from a setting
+
+- A `network:${setting:resource}…` entry of MOSS's own model plugins is filled with what the person typed (`model-plugins/setting-hosts.ts`), read at each call, and then allows that one host, in the router's gate and in the keyed fetch and socket behind it. An empty or malformed value allows nothing, and the refusal names the field. Another plugin's entry of this kind is never filled.
+- Only a plugin with host code asks through that gate (Azure OpenAI). Claude on Azure and Alibaba US have none: a session's own thread asks them, at the address `tenant.ts` makes of the same settings.
+- `azure-ai`, `oci` and `snowflake-cortex` have such an entry too and can't be used yet: `keychain.ts` keeps no slot for their key.
+
 ## Inventory (`packages/core/src/runtime-sdk/keychain.ts`)
 
 - `credentialInventory()` is DERIVED from the pinned catalog: every provider with `api-key` in `authKinds`, `risk.class` not `blocked`, no `requiresUserEndpoint` gets slot `<providerId>:default`. Four pinned rows first — `openai`, `codex-oauth`, `anthropic` (`anthropic:default`), `console` (`anthropic:console`); the order never selects a provider (it orders `credential.list` rows; the head is pinned by `keychain.test.ts`).

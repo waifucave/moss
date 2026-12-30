@@ -302,6 +302,15 @@ for (const which of ["codex", "azure"] as const) describe(`${which}: a conversat
 });
 
 describe("the person's own address", () => {
+  test("Azure at an address of the person's own, off the plugin's list of hosts, keeps its connection there with the key", async () => {
+    const own = "https://models.desk.example.test";
+    const w = world("azure", { userEndpoint: own, connection: { baseUrl: `${own}/openai/v1` } });
+    const first = await w.ask("s1", [says("hi")]);
+    expect([first.error, first.way]).toEqual([undefined, { over: "websocket" }]);
+    await w.ask("s1", [...first.messages, says("more")]);
+    expect([at.conns, over(), at.shakes.map((s) => s.key)]).toEqual([1, ["ws", "ws"], [KEY]]);
+  });
+
   test("Azure by its resource's name, a deployment of another name among them, keeps its connection; a classic API version stays on ordinary requests", async () => {
     const of = (fields: Record<string, string>) => world("azure", { userEndpoint: false, connection: tenantRoute("azure-openai", "gpt-5.6-sol", tenantProfile("azure-openai", { resource: "mine", deployments: "gpt-5.6-sol=desk", ...fields }))!.connection });
     const w = of({});
