@@ -4340,6 +4340,8 @@ function applyVisibility(s: Surface): void {
   if (show && invisible !== undefined && !s.win.isVisible()) showInvisible(s.win);
   else if (show && (!headless || visibleSurface(visibleXvfb.on, s.id)) && !s.win.isVisible()) s.win.showInactive();
   else if (!show && s.win.isVisible()) hideSurface(s);
+  // (Said here too: a Mac tells of a window shown or hidden only once its display has drawn it so.)
+  scheduleSurfacesReport();
   clickThrough(s);
 }
 

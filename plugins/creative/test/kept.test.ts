@@ -153,7 +153,7 @@ for (const [id, ext, make, own] of [["pdfcraft", "pdf", pdfFile, "file.save"], [
     expect([w.ctl.view.dirty, w.ctl.view.copied, (w.craft as FakePdf | FakePhoto).calls.includes(own)]).toEqual([true, undefined, false]);
     expect(await w.ctl.save()).toMatchObject({ saved: true });
     expect(held(w.fs.store.get(A)!)).toBe("first+edit");
-  });
+  }, 15_000); // (It waits four seconds for a copy that doesn't come: a Mac under load has no second left of bun's five.)
 });
 
 test("a PDF editor that doesn't answer at first whether it gives copies is asked again", async () => {

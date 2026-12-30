@@ -7991,7 +7991,6 @@ async function hostIdleRun(app: { exe: string; args: string[] }): Promise<void> 
       await until(`the host hearing "${command}"`, 10_000, () => ((hostText().match(/test: screen seam /g) ?? []).length >= k ? true : undefined), 100);
       await sleep(1_500);
     };
-    await play("display", housed(1512, 982, 33));
     // At rest a four-finger tap calls it, and it goes by itself a few seconds after it was left.
     const said = (what: string, re: RegExp, ms: number) => { const at = hostText().length; return until(what, ms, () => (re.test(hostText().slice(at)) ? true : undefined), 200); };
     const called = said("the pill called by a four-finger tap", /surface: pill summoned[^\n]* by the four-finger tap/, 20_000);
@@ -8000,8 +7999,11 @@ async function hostIdleRun(app: { exe: string; args: string[] }): Promise<void> 
     await called;
     await left;
     lines.push("at rest the pill came with a four-finger tap and went by itself");
+    const kept = readLog(d.log).length;
     await driver.request("plugin.settings.set", { id: "moss/pill", key: "keepOnScreen", value: true });
-    if (invisible) await until("the pill on the screen (invisible)", 60_000, () => (/\[host\] surfaces: [1-9]\d* on the screen \([^)]*pill/.test(readLog(d.log)) ? true : undefined), 500);
+    if (invisible) await until("the pill on the screen (invisible)", 60_000, () => (/\[host\] surfaces: [1-9]\d* on the screen \([^)]*pill/.test(readLog(d.log).slice(kept)) ? true : undefined), 500);
+    // (The MacBook's display comes after it: a Mac says that a window shows only where its own display has it, and the runner's may be smaller.)
+    await play("display", housed(1512, 982, 33));
     await until("the host's counters", 30_000, () => (/ipc: counters on/.test(hostText()) ? true : undefined), 300);
     const windows = () => hostText().split("\n").filter((l) => l.includes("ipc: ")).map((l) => ({ raw: l.replace(/^.*?ipc: /, ""), p: parseIpcLine(l) })).filter((w): w is { raw: string; p: NonNullable<ReturnType<typeof parseIpcLine>> } => w.p !== undefined);
     const next = async (count: number, what: string) => {
