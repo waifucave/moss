@@ -22,7 +22,7 @@ import { dirname, join, resolve } from "node:path";
 import { answerOf, callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, readPng, toCodingSession } from "./ui-steps";
 import { hasCommentAuthor } from "../craft/office-author";
-import { richDocx, richXlsx, titledPptx } from "./craft-fixtures";
+import { LINE, richDocx, richXlsx, titledPptx } from "./craft-fixtures";
 import { designRestJson, onePagePdf, paintedPng, smallSvg, solidPng, UNIT_FILE_PICKS } from "./creative-step";
 import { smallPng } from "./media-step";
 import { pluginDownloadsFolder } from "../../packages/core/src/plugin-downloads/paths";
@@ -609,6 +609,10 @@ async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: str
       }
       const opened = await tool(ctx, run, "CreativeOpen", { path: await treePath(ctx, FILE_OF[e.key]!), app: e.key, discard: true });
       if (!opened.text.startsWith("Opened")) fail(`CreativeOpen: ${opened.text.slice(0, 200)}`);
+      if (e.key === "photo") {
+        const text = await tool(ctx, run, "CreativeExecute", { app: "photo", command: "type.create", params: { text: LINE, x: 60, y: 120, size: 48 } }, true);
+        if (text.isError) photoProblems.push(`photo: no text was made: ${text.text.slice(0, 200)}`);
+      }
       if (e.key === "design") {
         // A person's new text straight on the default page, for the evidence the dark picture completes (no assertion).
         await addNote(ctx, run, facts);

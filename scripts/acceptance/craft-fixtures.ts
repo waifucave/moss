@@ -17,7 +17,7 @@ export function richDocx(): Uint8Array {
     para("Quarterly report", "Heading1"),
     para("Revenue grew in every region this quarter, led by the new subscription plans. Costs stayed flat while the team doubled its release cadence."),
     para("The next quarter focuses on reliability: fewer incidents, faster recovery and a calmer on-call rotation for everyone on the team."),
-    para("見積書　春の予定　カタカナ　😀🎉🚀"),
+    para(LINE),
     para("Highlights", "Heading2"),
     para("Subscriptions up 18 percent on the quarter."),
     para("Median support reply time under two hours."),
@@ -39,6 +39,8 @@ export function richDocx(): Uint8Array {
 /** A workbook with a styled header row, five typed rows (text, numbers, a date-like number), formulas with their results and a total, a styles part and shared strings. */
 /** The words of richXlsx's style samples (rows 9 to 12 of column A: regular, bold, italic, bold italic). */
 export const SAMPLE = "Weight sample";
+/** Japanese and emoji in the pictures of Documents, Slides and Photo: a face that is missing shows as a box. */
+export const LINE = "見積書　春の予定　カタカナ　😀🎉🚀";
 
 export function richXlsx(): Uint8Array {
   const S = `${NS}/spreadsheetml/2006/main`;
@@ -80,5 +82,5 @@ export function richXlsx(): Uint8Array {
 export function titledPptx(png: Uint8Array): Uint8Array {
   const text = (id: number, name: string, x: number, y: number, cx: number, cy: number, size: number, bold: boolean, t: string) =>
     `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr wrap="square"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="${size}" b="${bold ? 1 : 0}"><a:latin typeface="${FONT}"/><a:cs typeface="${FONT}"/></a:rPr><a:t>${esc(t)}</a:t></a:r></a:p></p:txBody></p:sp>`;
-  return pptxWithPicture(png, text(10, "Title", 457200, 228600, 8229600, 914400, 4400, true, "Quarterly review") + text(11, "Subtitle", 457200, 4114800, 8229600, 640080, 2000, false, "Growth, costs and the road ahead"));
+  return pptxWithPicture(png, text(10, "Title", 457200, 228600, 8229600, 914400, 4400, true, "Quarterly review") + text(11, "Subtitle", 457200, 4114800, 8229600, 640080, 2000, false, "Growth, costs and the road ahead") + text(12, "Line", 457200, 4846320, 8229600, 640080, 2000, false, LINE));
 }
