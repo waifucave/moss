@@ -70,6 +70,10 @@ Var mossCoreSelf
   WriteRegStr HKCU "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
   WriteRegStr HKCU "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}" "FriendlyAppName" "${PRODUCT_NAME}"
   WriteRegStr HKCU "Software\Classes\*\OpenWithList\${APP_EXECUTABLE_FILENAME}" "" ""
+  ; Where the other app is installed too, what both carry is kept once (engine one-copy).
+  ${If} ${FileExists} "$LOCALAPPDATA\Programs\@waifucavemoss-moss\resources\daemon\moss-core.exe"
+    !insertmacro mossCli "$INSTDIR\resources\daemon\moss-core.exe" `engine one-copy --other "$LOCALAPPDATA\Programs\@waifucavemoss-moss\resources\daemon\moss-core.exe"` "engine one-copy"
+  ${EndIf}
 !macroend
 
 !macro customUnInstall
