@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -274,7 +275,9 @@ internal fun ComputersPage(model: SettingsModel, nav: @Composable () -> Unit) {
 @Composable
 internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineClient, screen: BotScreenModel = remember(bot.id, client) { BotScreenModel(bot, client) }, /** The card that opened it, as it was pressed: its environment and its tab alone are shown. */ card: ScreenWork? = null, nav: @Composable () -> Unit) {
     if (inFront()) LaunchedEffect(screen) { screen.follow() }
-    var taken by remember(screen) { mutableStateOf<ScreenDisplaysModel?>(null) }
+    val kept = LocalOpenScreens.current
+    // In the person's hands as Android started the window again: it still is.
+    var taken by remember(screen) { mutableStateOf(kept?.held?.takeIf { it.of == bot.id }?.let { screen.takeOver(it.on) }) }
     // Looked at again while the page is open: the bot may begin or end with a tab.
     var cards by remember(model, card) { mutableStateOf<TabWatchModel?>(null) }
     if (inFront()) LaunchedEffect(model, card) {
@@ -306,7 +309,10 @@ internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineCli
     // The bot goes on however the page is left; the environment gives it back by itself if this phone is gone.
     taken?.let { displays ->
         Dialog(onDismissRequest = { taken = null }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-            DisposableEffect(displays) { onDispose { CoroutineScope(Dispatchers.Main).launch { displays.giveBack(); screen.look() } } }
+            val context = LocalContext.current
+            Stands(kept, displays, put = { held = OpenScreens.Held(bot.id, displays.on) }, gone = { held = null })
+            // (Not while the window starts again: the page that comes then takes it once more, and nobody is told to go on in between.)
+            DisposableEffect(displays) { onDispose { if (!context.startsAgain()) CoroutineScope(Dispatchers.Main).launch { displays.giveBack(); screen.look() } } }
             ScreenFlow(displays, bot.name, leave = phoneText("Give back")) { taken = null }
         }
     }

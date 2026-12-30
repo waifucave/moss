@@ -326,6 +326,9 @@ class ScreenOnEngineTest {
                 there(hasTestTag("screen-take-over") and hasClickAction(), 90_000)
                 there(hasTestTag("bot-screen-picture"))
                 keepDrawn("screen-on-engine-card-page")
+                press(hasContentDescription("Close") and hasClickAction())
+                there(card)
+                press(card)
                 // Taken over: the screen is in the person's hands, and the one that worked there has stopped.
                 val refused = runner("/screen/acts").getInt("refused")
                 press(hasTestTag("screen-take-over") and hasClickAction())

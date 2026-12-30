@@ -172,7 +172,7 @@ class BotScreenModel(/** Whose it is: the bot, or a coding session in its place,
     }
 
     /** The screen it works on, as the person takes it over. */
-    fun takeOver() = ScreenDisplaysModel(client, on, worker)
+    fun takeOver(on: String? = this.on) = ScreenDisplaysModel(client, on, worker)
 
     /** What it does, in one line; where the bot said none, what it uses; and while a device of the person has it, that. */
     val title: String get() {
