@@ -72,6 +72,9 @@ final class CodePageSelection {
     var panel: (String, CodePanel)?
     var work: (String, WorkBoard.Place)?
     var settings: [SettingsPage] = []
+    /// For pictures and tests (Debug, `-panels`): opened once the session's page is there.
+    @ObservationIgnored var opens: [String] = []
+    init(opens: [String] = []) { self.opens = opens }
 }
 
 extension EnvironmentValues {

@@ -423,6 +423,13 @@ for AP in light dark; do
       shoot $AP code $CODE "own-$1-ja" -screen settings -scenario work -settingsTab "$2" -moss.phone.language ja
       shoot $AP code $CODE "own-$1-largest" -screen settings -scenario work -settingsTab "$2" -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
     done
+    # The session's panels: several open side by side, one a plugin's; and their list.
+    for page in "plugin files,terminal,plugin" "files plugin,terminal,files" "list files,terminal,panels"; do
+      set -- $page
+      shoot $AP code $CODE "panels-$1" -screen session -open c3 -scenario work -panels "$2"
+      shoot $AP code $CODE "panels-$1-ja" -screen session -open c3 -scenario work -panels "$2" -moss.phone.language ja
+      shoot $AP code $CODE "panels-$1-largest" -screen session -open c3 -scenario work -panels "$2" -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+    done
   fi
   shoot $AP code $CODE shard-places -screen settings -settingsTab shard -scrollTo shard-places
   shoot $AP code $CODE layout-rest -screen session -open c1 -scenario codeLayout
@@ -1330,6 +1337,7 @@ if [[ "${PICTURES_ONLY:-}" == *code-ipad-ring* ]] || { [ "$LABEL" = after ] && [
   [[ "$PICTURES_ONLY" == *code-ipad-agents* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testAgents" "-only-testing:MOSSCodeUITests/CodePadPictures/testAgentSummary")
   [[ "$PICTURES_ONLY" == *code-ipad-usage* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testUsage")
   [[ "$PICTURES_ONLY" == *code-ipad-ring* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testPlanRing")
+  [[ "$PICTURES_ONLY" == *code-ipad-panels* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testPanelsBesideTheChat")
   [[ "$PICTURES_ONLY" == *code-ipad-rest* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodeRestUITests")
   [ "${#pad_tests[@]}" -gt 0 ] || pad_tests=("-only-testing:MOSSCodeUITests/CodePadPictures")
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true

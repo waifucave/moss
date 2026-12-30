@@ -104,6 +104,38 @@ final class CodePadPictures: XCTestCase {
         }
     }
 
+    /// Several panels in a column beside the chat, which stays in use; upright they come over it, as on an iPhone.
+    func testPanelsBesideTheChat() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        for look in ["light", "dark", "ja", "largest"] {
+            app.launchArguments = ["-screen", "session", "-open", "c3", "-scenario", "work", "-panels", "files,terminal,plugin", "-stillMotion", "-moss.phone.language", look == "ja" ? "ja" : "en"]
+                + (look == "dark" ? ["-dark"] : []) + (look == "largest" ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : [])
+            app.launch()
+            let tab = app.buttons["Task board"].firstMatch
+            XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: true, timeout: 40))
+            XCTAssertTrue(app.descendants(matching: .any)["tab-picture"].firstMatch.waitForExistence(timeout: 20))
+            Thread.sleep(forTimeInterval: 2)
+            try shot("panels", look)
+            guard look == "light" else { continue }
+            // The chat beside it is there to be used, and leaves the panel where it is.
+            XCTAssertTrue(app.buttons["session-more"].firstMatch.isHittable)
+            app.buttons["Files"].firstMatch.tap()
+            XCTAssertTrue(app.navigationBars["Files"].waitForExistence(timeout: 10))
+            Thread.sleep(forTimeInterval: 1)
+            try shot("panels-files", look)
+            app.buttons["Done"].firstMatch.tap()
+            XCTAssertTrue(tab.waitForNonExistence(timeout: 10))
+        }
+    }
+    private func shot(_ name: String, _ look: String) throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("code-ipad-\(name)-\(look).png")
+        try XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
+    }
+
     func testAgents() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
         try agentPictures(largest: false)

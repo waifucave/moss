@@ -169,6 +169,7 @@ public struct AppLaunch {
         l.moreOptions = args.contains("-moreOptions")
         if let i = args.firstIndex(of: "-open"), i + 1 < args.count { l.openID = args[i + 1] }
         if let i = args.firstIndex(of: "-settingsTab"), i + 1 < args.count { l.settingsTab = args[i + 1] }
+        if let i = args.firstIndex(of: "-panels"), i + 1 < args.count { l.panels = args[i + 1].split(separator: ",").map(String.init) }
         if let i = args.firstIndex(of: "-environmentScreen"), i + 1 < args.count { l.environmentScreen = args[i + 1] }
         if let i = args.firstIndex(of: "-draft"), i + 1 < args.count { l.composer.draft = args[i + 1] }
         l.pairLink = args.contains("-pairLink") || args.contains("-pairLinkOther")
@@ -202,6 +203,8 @@ public struct AppLaunch {
     public var scrollTop = false
     /// With `-screen settings`: the tab Settings opens at ("phone" or a section's id; pictures and tests).
     public var settingsTab: String?
+    /// The session's panels that are open, in their order; "plugin" is the first a plugin adds, "panels" their list.
+    var panels: [String] = []
     /// Open with the side panel out (MOSS Code: the sessions; MOSS: the host rail) (`-sidebar` or `-rail`; pictures and tests).
     public var sidebar = false
     /// MOSS Code, for the recording of the tab bar's glass: selects each session tab in turn, a moment apart.
@@ -886,6 +889,7 @@ public struct MossCodeRoot: View {
         if launch.screen == .canvas { _tab = State(initialValue: .canvas) }
         _sidebarOpen = State(initialValue: launch.screen == .sessions || launch.sidebar)
         _hostsRail = State(initialValue: HostsRailModel(client: c))
+        _pages = State(initialValue: CodePageSelection(opens: launch.panels))
         if [.session, .barIcons, .barEdit].contains(launch.screen), var s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) {
             #if DEBUG
             // As the list gives it: how far the person has seen it.

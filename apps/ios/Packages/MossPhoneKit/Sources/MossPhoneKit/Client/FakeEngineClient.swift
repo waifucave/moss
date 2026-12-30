@@ -2779,6 +2779,16 @@ public actor FakeEngineClient: EngineClient {
             return try request.answer(String(decoding: JSONSerialization.data(withJSONObject: reply), as: UTF8.self), visible: { $0 })
         }
         if ["routine.edit", "routine.create"].contains(request.method), request.params.contains(#""trigger""#) { while checksHeld { try await Task.sleep(for: .milliseconds(20)) } }
+        // A plugin's panel: a tab of the environment's own, with the sample page's pictures.
+        if request.method == "session.pluginPanels" {
+            return try request.answer(#"{"panels":[{"id":"mcp-board#board","title":"Task board","plugin":"mcp-board"},{"id":"mcp-notes#notes","title":"Notes","plugin":"mcp-notes"}]}"#, visible: { $0 })
+        }
+        if request.method == "session.openPluginPanel" {
+            let asked = (try? JSONSerialization.jsonObject(with: Data(request.params.utf8))) as? [String: Any]
+            let title = asked?["panel"] as? String == "mcp-notes#notes" ? "Notes" : "Task board"
+            openedTab = ViewableTab(id: "sample-panel-" + title, computer: "Studio", owner: .other, title: title, url: "")
+            return try request.answer(#"{"tab":{"id":"sample-panel-\#(title)","computer":"Studio","title":"\#(title)","viewport":{"width":\#(asked?["width"] ?? 390),"height":\#(asked?["height"] ?? 600)},"heldByUser":false}}"#, visible: { $0 })
+        }
         // These calls may name another environment, which answers them itself.
         let named = ["plugin.list", "plugin.setEnabled", "plugin.auth.list", "account.status", "account.signIn", "account.signOut", "settings.file", "settings.saveFile"].contains(request.method)
             ? ((try? JSONSerialization.jsonObject(with: Data(request.params.utf8))) as? [String: Any])?["computer"] as? String : nil

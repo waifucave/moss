@@ -82,6 +82,7 @@
 "A message that was taken back" = "A message that was taken back";
 "A name has letters, numbers, dots and dashes only." = "A name has letters, numbers, dots and dashes only.";
 "A new session" = "A new session";
+"A panel is opened from one of your phones." = "A panel is opened from one of your phones.";
 "A picture that doesn't open ({0})" = "A picture that doesn't open ({0})";
 "A picture that doesn't open (%@)" = "A picture that doesn't open (%1$@)";
 "A picture that doesn't open (%lld)" = "A picture that doesn't open (%1$lld)";
@@ -767,6 +768,7 @@
 "Couldn’t open this page on %@." = "Couldn’t open this page on %1$@.";
 "Couldn’t open this page on %lld." = "Couldn’t open this page on %1$lld.";
 "Couldn’t open this page." = "Couldn’t open this page.";
+"Couldn’t open this panel" = "Couldn’t open this panel";
 "Couldn’t open this plugin. Check whether it is still installed." = "Couldn’t open this plugin. Check whether it is still installed.";
 "Couldn’t open this repository on {0}." = "Couldn’t open this repository on {0}.";
 "Couldn’t open this repository on %@." = "Couldn’t open this repository on %1$@.";
@@ -1174,6 +1176,7 @@
 "From bots" = "From bots";
 "From current commit" = "From current commit";
 "From other agents" = "From other agents";
+"From plugins" = "From plugins";
 "From sessions" = "From sessions";
 "From this phone" = "From this phone";
 "From your bots" = "From your bots";
@@ -1387,6 +1390,7 @@
 "Its agent is asked first what it still needs on %@. Nothing is copied before you say so." = "Its agent is asked first what it still needs on %1$@. Nothing is copied before you say so.";
 "Its agent is asked first what it still needs on %lld. Nothing is copied before you say so." = "Its agent is asked first what it still needs on %1$lld. Nothing is copied before you say so.";
 "Its agent is asked now what it needs." = "Its agent is asked now what it needs.";
+"Its page couldn't be opened." = "Its page couldn't be opened.";
 "Its pages may open what is on your network, like a router or a printer, and this environment at its network address." = "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.";
 "Its provider names no successor, so MOSS chose {0}, which answers from now on." = "Its provider names no successor, so MOSS chose {0}, which answers from now on.";
 "Its provider names no successor, so MOSS chose %@, which answers from now on." = "Its provider names no successor, so MOSS chose %1$@, which answers from now on.";
@@ -1551,6 +1555,7 @@
 "MOSS Code isn’t on this iPad" = "MOSS Code isn’t on this iPad";
 "MOSS Code isn’t on this phone" = "MOSS Code isn’t on this phone";
 "MOSS Code settings" = "MOSS Code settings";
+"MOSS can't read the settings file there. Open it on that environment." = "MOSS can't read the settings file there. Open it on that environment.";
 "MOSS can't read this as its settings, so nothing was saved." = "MOSS can't read this as its settings, so nothing was saved.";
 "MOSS can't read when this should run." = "MOSS can't read when this should run.";
 "MOSS can't use a proxy with a name and password. Type an address without them." = "MOSS can't use a proxy with a name and password. Type an address without them.";
@@ -2996,6 +3001,7 @@
 "That may not have been saved. Pull down to see how it stands." = "That may not have been saved. Pull down to see how it stands.";
 "That message isn't waiting any more." = "That message isn't waiting any more.";
 "That name is too long." = "That name is too long.";
+"That panel isn't here any more." = "That panel isn't here any more.";
 "That picture couldn't be added." = "That picture couldn't be added.";
 "That picture is too large to send." = "That picture is too large to send.";
 "That question changed while you answered. Read it again." = "That question changed while you answered. Read it again.";
@@ -3118,6 +3124,7 @@
 "The session was created, but its permission mode couldn’t be set. Your message wasn’t sent." = "The session was created, but its permission mode couldn’t be set. Your message wasn’t sent.";
 "The sessions on your bar stay up to date for a few minutes. Open MOSS Code to see them." = "The sessions on your bar stay up to date for a few minutes. Open MOSS Code to see them.";
 "The settings file didn't open." = "The settings file didn't open.";
+"The settings file is too long to change here. Open it on that environment." = "The settings file is too long to change here. Open it on that environment.";
 "The sign-in ended" = "The sign-in ended";
 "The software of others in {0}, with its licences." = "The software of others in {0}, with its licences.";
 "The software of others in %@, with its licences." = "The software of others in %1$@, with its licences.";

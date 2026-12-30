@@ -168,6 +168,8 @@ describe("every place is a row", () => {
   /** Rows whose page draws them from its own values: how each is found. The rest carry the entry's id (`data-item`). */
   const OWN: Record<string, () => Element | null> = {
     "devices.main": () => screen.queryAllByText(/ · Main/)[0] ?? null,
+    // Its field stands under the relay's choice, with "Your own server" picked.
+    "links.relayAddress": () => document.querySelector("[data-item='links.relay']"),
     "sandbox.bash": () => document.querySelector("[data-item=sandbox], [data-sandbox]"),
     "key:*": () => document.querySelector("[data-key-row]"),
     "screen.permissions": () => document.querySelector("[data-item=screen]"),

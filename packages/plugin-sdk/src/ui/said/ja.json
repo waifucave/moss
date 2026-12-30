@@ -1112,6 +1112,11 @@
     "moss.kit.said.downloadCantSave": "{folder}に保存できません。ディスクの状態とMOSSの書き込み権限を確認してください。",
     "moss.kit.said.theFileChangedWhileTheSave": "保存の承認を待つ間に、ファイルが変更されました",
     "moss.kit.said.theLocalModelIsOff": "ローカルモデルがオフになっています。先にオンにしてください。",
-    "moss.kit.said.sessionCantBeReadOnThis": "現在、この環境ではセッション{id}を読み取れません。しばらくしてからもう一度お試しください。"
+    "moss.kit.said.sessionCantBeReadOnThis": "現在、この環境ではセッション{id}を読み取れません。しばらくしてからもう一度お試しください。",
+    "moss.kit.said.aPanelIsOpenedFromOneOf": "パネルは、あなたのスマートフォンから開きます。",
+    "moss.kit.said.thatPanelIsntHereAnyMore": "そのパネルはもうありません。",
+    "moss.kit.said.cantReadTheSettingsFileThere": "その環境の設定ファイルを読み取れません。その環境で直接開いてください。",
+    "moss.kit.said.theSettingsFileIsTooLong": "設定ファイルが長すぎるため、ここでは変更できません。その環境で直接開いてください。",
+    "moss.kit.said.itsPageCouldntBeOpened": "ログインページを開けませんでした。"
   }
 }
