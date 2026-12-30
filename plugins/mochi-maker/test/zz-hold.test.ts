@@ -1,6 +1,6 @@
 // Temporary: how long a save with a 40 MB file takes, and the longest time the engine's main thread is held in it.
 import { test } from "bun:test";
-import { closeSync, fsyncSync, mkdtempSync, openSync, rmSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, mkdtempSync, openSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { filesApiRoutes } from "../../../packages/core/src/computers/api";
@@ -54,6 +54,15 @@ test("hold", async () => {
       row(`${piece} MiB pieces: of it, taking one line off the link`, takes);
     }
     console.log("\n== one piece, the calls made in place (ms) ==");
+    const small: number[] = [];
+    for (let i = 0; i < ROUNDS; i++) {
+      const t = performance.now();
+      writeFileSync(join(folder, "rec.tmp"), "{}");
+      renameSync(join(folder, "rec.tmp"), join(folder, "rec"));
+      small.push(performance.now() - t);
+      await Bun.sleep(300);
+    }
+    row("a small record written and renamed over itself, in place", small);
     for (const piece of [1, 2, 4, 8]) {
       const data = new Uint8Array(piece * MB).fill(9), writes: number[] = [], flushes: number[] = [];
       for (let i = 0; i < ROUNDS; i++) {

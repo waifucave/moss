@@ -46,6 +46,16 @@ jobs:
           (cd packages/core && bun run typecheck) || rc=1
           for p in office creative media whiteboard scene-files; do (cd "plugins/$p" && bun test) || rc=1; done
           exit $rc
+      - name: The grant and pieced rows on the base, for what was red before this change
+        if: always() && runner.os == 'Windows'
+        run: |
+          git fetch --no-tags --depth=1 origin lane/ctl-check460
+          cp packages/core/src/fence/plugin-grants.ts "$RUNNER_TEMP/new-grants.ts"; cp packages/core/src/files-pieced/pieced.ts "$RUNNER_TEMP/new-pieced.ts"
+          git show FETCH_HEAD:packages/core/src/fence/plugin-grants.ts > packages/core/src/fence/plugin-grants.ts
+          git show FETCH_HEAD:packages/core/src/files-pieced/pieced.ts > packages/core/src/files-pieced/pieced.ts
+          echo "#### the base's writer"
+          (cd packages/core && bun test test/files-pieced/pieced.test.ts test/fence/plugin-grants.test.ts) || true
+          cp "$RUNNER_TEMP/new-grants.ts" packages/core/src/fence/plugin-grants.ts; cp "$RUNNER_TEMP/new-pieced.ts" packages/core/src/files-pieced/pieced.ts
       - name: Idle, then with other work beside
         if: always()
         run: |
