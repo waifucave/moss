@@ -5,19 +5,17 @@
 // * The focused and visible window of the product draws every pending card: in its conversation when it shows the card's
 //   session or bot, otherwise in its own strip, drawn by the core. A card with no session goes to that focused window's
 //   strip too, whichever window asked for it (the controller's ruling 1 of 2026-11-17).
-// * What the person started themselves (`own`) is never the island's (the owner, 2026-12-29): with no window focused it is placed in
-//   one that is open, the one that shows it already or was in front last, and with none open it waits, `elsewhere`.
-// * With no window focused, the island draws any other while something draws the island (the background host; until lane HS
-//   builds it, today's `code` window, which mounts the screen itself). With nothing, it is `elsewhere`: it waits for a
-//   device or the CLI, and every device still shows it (item 91).
+// * With no window focused it is placed in one that is open: the one it is in already, else the one that shows its session or bot,
+//   else the one in front last. Nothing of MOSS's stands over the app the person is in (the owner, 2026-12-30: the island is gone).
+// * With none open it waits, `elsewhere`, for a window, a device or the CLI, and every device still shows it (item 91).
 // * A report holds `PRESENCE_TTL_MS` or until its connection drops; a connection's new report replaces its last. Two
 //   reports that both claim a focused window (one is stale by a beat): the newest report wins.
 // * Any change places every pending card again, and `watch` hears each card that moved, with where it was.
-// * After an engine restart there are no reports: cards go to the island until one arrives.
+// * After an engine restart there are no reports: cards wait until one arrives.
 //
 // Presence decides only WHERE a card is drawn, never who may answer: a press still needs the sealed frame's own checks
-// (§5.5). `mayPress` follows the placement (`pressMatchesPlacement`): the island takes a press only for a card placed
-// there, a window only for one placed in it. Its `from` is the server's, from the connection (`ipc/moss.ts`), never
+// (§5.5). `mayPress` follows the placement (`pressMatchesPlacement`): a window takes a press only for a card placed
+// in it. Its `from` is the server's, from the connection (`ipc/moss.ts`), never
 // from what a call says.
 import { PRESENCE_TTL_MS, pressMatchesPlacement, type CardPlacement, type PresenceReport, type PressPlace, type RoutedCard, type WindowPresence, type WindowProgram } from "@waifucave/moss-protocol";
 import type { Clock, TimerHandle } from "../contracts/clock";
@@ -39,6 +37,12 @@ const samePlace = (a: CardPlacement | undefined, b: CardPlacement): boolean => {
   return true;
 };
 
+/** Whether the window shows the card's own session or bot. */
+const shows = (w: WindowPresence, card: RoutedCard): boolean => {
+  const s = w.showing;
+  return s !== null && ((s.kind === "session" && card.session !== undefined && s.id === card.session) || (s.kind === "bot" && card.bot !== undefined && s.id === card.bot));
+};
+
 export class EngineCardRouter implements CardRouter {
   readonly #clock: Clock;
   readonly #ttlMs: number;
@@ -47,12 +51,11 @@ export class EngineCardRouter implements CardRouter {
   readonly #listeners = new Listeners<PlacementChange>();
   #host: boolean;
   #seq = 0;
-  // lane HS: start. Whether a window of the product is focused and visible now: the host's island hides its strip line
-  // then, as a window's own island does (the owner's ruling: the island only when MOSS isn't in front).
+  // lane HS: start. Whether a window of the product is focused and visible now: what the host draws steps aside for it.
   readonly #fronts = new Listeners<boolean>();
   #front = false;
   // lane HS: end
-  /** The program whose window was in front last: where the person's own card waits while none is. */
+  /** The program whose window was in front last: where a card waits while none is. */
   #lastFront: WindowProgram | undefined;
   /** What the window in front shows changed (`watchSight`). */
   readonly #sights = new Listeners<void>();
@@ -113,27 +116,22 @@ export class EngineCardRouter implements CardRouter {
       const open = this.#pairingWindow();
       return open === undefined ? this.#waits() : { kind: "strip", program: open.program, window: open.w.window };
     }
-    const f = this.#focused() ?? (card.own === true ? this.#openWindow(was) : undefined);
-    if (f) {
-      const s = f.w.showing;
-      const shows = s !== null && ((s.kind === "session" && card.session !== undefined && s.id === card.session) || (s.kind === "bot" && card.bot !== undefined && s.id === card.bot));
-      return { kind: shows ? "conversation" : "strip", program: f.program, window: f.w.window };
-    }
-    return card.own === true ? this.#waits() : this.#host ? { kind: "island" } : { kind: "elsewhere" };
+    const f = this.#focused() ?? this.#openWindow(card, was);
+    return f === undefined ? this.#waits() : { kind: shows(f.w, card) ? "conversation" : "strip", program: f.program, window: f.w.window };
   }
 
-  /** What the person started, with no window open: it waits, and one program says so (a program reports while it runs, with its windows closed too). */
+  /** With no window open it waits, and one program says so, where the engine's own notices don't (a program reports while it runs, with its windows closed too). */
   #waits(): CardPlacement {
     const runs = new Set([...this.#reports.values()].map((r) => r.program));
     const tells = this.#host ? "host" as const : runs.has("moss") ? "moss" as const : runs.has("code") ? "code" as const : undefined;
     return { kind: "elsewhere", ...(tells === undefined ? {} : { tells }) };
   }
 
-  /** A window that is open and not in front, for a card the person started: the one it is in, else the last one in front, else MOSS's, else MOSS Code's. */
-  #openWindow(was: CardPlacement | undefined): { program: WindowProgram; w: WindowPresence } | undefined {
+  /** A window that is open and not in front: the one the card is in, else the one that shows its session or bot, else the last one in front, else MOSS's, else MOSS Code's. */
+  #openWindow(card: RoutedCard, was: CardPlacement | undefined): { program: WindowProgram; w: WindowPresence } | undefined {
     const open = [...this.#reports.values()].flatMap(({ program, report }) => report.windows.filter((w) => w.visible).map((w) => ({ program, w })));
     const main = (program: WindowProgram | undefined) => open.find((o) => o.program === program && o.w.window === "main");
-    return (was !== undefined && "window" in was ? open.find((o) => o.program === was.program && o.w.window === was.window) : undefined) ?? main(this.#lastFront) ?? main("moss") ?? main("code");
+    return (was !== undefined && "window" in was ? open.find((o) => o.program === was.program && o.w.window === was.window) : undefined) ?? open.find((o) => shows(o.w, card)) ?? main(this.#lastFront) ?? main("moss") ?? main("code");
   }
 
   /** Prefer MOSS's visible window, then Code's main window (Devices).
@@ -158,7 +156,7 @@ export class EngineCardRouter implements CardRouter {
       held.place = place;
       this.#listeners.emit({ card: id, place: { ...place }, before: { ...before } });
     }
-    // lane HS: start. After the cards' moves, so a card placed in the window is heard before the island is told the window is in front.
+    // lane HS: start. After the cards' moves, so a card placed in the window is heard before the host is told the window is in front.
     const front = this.#focused() !== undefined;
     if (front !== this.#front) { this.#front = front; this.#fronts.emit(front); }
     // lane HS: end
@@ -220,13 +218,7 @@ export class EngineCardRouter implements CardRouter {
 
   mayPress(id: string, from: PressPlace): boolean {
     const place = this.#cards.get(id)?.place;
-    if (place === undefined) return false;
-    // lane HS (the reviewer's B2, never nowhere): a card placed `elsewhere` (nothing draws the island: no host, or one the
-    // engine gave up on) is shown on MOSS Code's window's own fallback card, the one place left on this computer, so a press
-    // from that window is taken. MOSS draws no such card (it waits for MOSS to come forward), and the sealed frame's own
-    // press checks still judge the press.
-    if (place.kind === "elsewhere" && from.kind === "window" && from.program === "code") return true;
-    return pressMatchesPlacement(place, from);
+    return place !== undefined && pressMatchesPlacement(place, from);
   }
 
   watch(fn: (change: PlacementChange) => void): Unsubscribe {

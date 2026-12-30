@@ -5,7 +5,6 @@
 import { BUNDLED_ROOT_PLUGIN, NOT_AVAILABLE_YET, grantReadsBots, grantReadsSessions, type PluginClass, type PluginProvenance, type PluginSource, type PluginState, type ValidationIssue } from "@waifucave/moss-protocol";
 import { CORE_SPOTS, UNIQUE_ENTRY_FIELD, type Contribution, type PluginRecord, type RegisteredPoint, type RegistryChange } from "./plugin-registry";
 import type { CoreEntries, Manifest, PointDecl } from "./sdk-types";
-import { UNSHOWN_POINTS } from "@waifucave/moss-plugin-sdk";
 
 /** A plugin as the rules see it, in the synced list's order (a child after its parent). */
 export interface RegistryPlugin {
@@ -46,7 +45,7 @@ export interface RegistryPlugin {
 
 export interface RegistryRuleOptions {
   /** The catalog's declaration of a well-known name (the plugin SDK's `catalogPointDecl`). */
-  catalog: (name: string) => (PointDecl & { platform?: boolean }) | undefined;
+  catalog: (name: string) => (PointDecl & { platform?: boolean; unshown?: boolean }) | undefined;
   /** The user confirmed they are 18 or older (§5.7). */
   adultConfirmed: boolean;
   /** This computer's platform (`darwin-arm64`, …): a plugin whose `platforms` leaves it out is off here, with why.
@@ -248,7 +247,7 @@ export function computeRegistry(plugins: ReadonlyMap<string, RegistryPlugin>, op
   for (const c of all) {
     if (c.state !== "waiting") continue;
     // Nothing shows it any more, so there is nothing to wait for: the rest of its plugin runs as if it weren't there.
-    if (UNSHOWN_POINTS.has(needsPoint(c)!)) { c.state = "off"; c.reason = "nothing shows it any more"; } else c.reason = `waiting for \`${needsPoint(c)}\``;
+    if (opts.catalog(needsPoint(c)!)?.unshown === true) { c.state = "off"; c.reason = "nothing shows it any more"; } else c.reason = `waiting for \`${needsPoint(c)}\``;
   }
 
   const points: RegisteredPoint[] = [];

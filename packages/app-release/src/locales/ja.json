@@ -902,7 +902,6 @@
     "moss.card.p.floatingWindows": "フローティングウィンドウ",
     "moss.card.p.partsThatRunWithNoWindow": "ウィンドウなしで動作する部分",
     "moss.card.p.translations": "翻訳",
-    "moss.card.p.partsOfTheWindow": "ウィンドウの部品",
-    "moss.card.p.aLineInTheIsland": "アイランドの行"
+    "moss.card.p.partsOfTheWindow": "ウィンドウの部品"
   }
 }

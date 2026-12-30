@@ -1,6 +1,6 @@
 // The CardRouter conformance suite (spec revision 19, §3.5, ruling A). `runCardRouterConformance(make)` registers every
 // case against the implementation `make` builds; `tests/card-router.test.ts` runs it against FakeCardRouter, and lane RT
-// runs it against the engine's router. What it pins: conversation, strip, island, elsewhere; a report's expiry and drop;
+// runs it against the engine's router. What it pins: conversation, strip, elsewhere; a report's expiry and drop;
 // a moved card heard with where it was; and the press gate following the placement.
 import { describe, expect, test } from "bun:test";
 import { PRESENCE_TTL_MS, type PresenceReport } from "@waifucave/moss-protocol";
@@ -23,9 +23,9 @@ export function runCardRouterConformance(make: CardRouterFactory): void {
   }
 
   describe("CardRouter", () => {
-    test("no window reported (after an engine restart, too): the island draws it; with no host, it is elsewhere", () => {
+    test("no window reported (after an engine restart, too): it waits, and the host is named to say so; with no host, nobody is", () => {
       const { router } = setup();
-      expect(router.pending({ id: "card_aaaaaa", session: "s_1" })).toEqual({ kind: "island" });
+      expect(router.pending({ id: "card_aaaaaa", session: "s_1" })).toEqual({ kind: "elsewhere", tells: "host" });
       router.hostLive(false);
       expect(router.placementOf("card_aaaaaa")).toEqual({ kind: "elsewhere" });
     });
@@ -60,10 +60,18 @@ export function runCardRouterConformance(make: CardRouterFactory): void {
       expect(router.pending({ id: "card_bbbbbb", askedFrom: { program: "moss", window: "moss" } })).toEqual({ kind: "strip", program: "code", window: "b" });
     });
 
-    test("a window that is visible but not focused draws nothing: the island does", () => {
+    test("a window that is open but not focused has it, whoever asked: the one that shows its session or bot first; a hidden one has none", () => {
       const { router } = setup();
       router.report({ connId: 1, program: "code" }, codeShows("s_1", false));
-      expect(router.pending({ id: "card_aaaaaa", session: "s_1" })).toEqual({ kind: "island" });
+      expect(router.pending({ id: "card_aaaaaa", session: "s_1" })).toEqual({ kind: "conversation", program: "code", window: "main" });
+      expect(router.pending({ id: "card_bbbbbb", session: "s_2" })).toEqual({ kind: "strip", program: "code", window: "main" });
+      router.report({ connId: 2, program: "moss" }, mossShows("alpha", false));
+      expect(router.pending({ id: "card_cccccc", bot: "alpha" })).toEqual({ kind: "conversation", program: "moss", window: "moss" });
+      // It stays where it is while neither comes to the front.
+      expect(router.placementOf("card_bbbbbb")).toEqual({ kind: "strip", program: "code", window: "main" });
+      router.report({ connId: 1, program: "code" }, { windows: [{ window: "main", focused: false, visible: false, showing: null }] });
+      router.dropped(2);
+      expect(router.placementOf("card_aaaaaa")).toEqual({ kind: "elsewhere", tells: "host" });
     });
 
     test("a report expires after its ttl or when its connection drops, and the cards move, heard with where they were", () => {
@@ -79,11 +87,11 @@ export function runCardRouterConformance(make: CardRouterFactory): void {
       clock.advance(PRESENCE_TTL_MS - 1);
       expect(router.placementOf("card_aaaaaa")?.kind).toBe("conversation");
       clock.advance(1);
-      expect(router.placementOf("card_aaaaaa")).toEqual({ kind: "island" });
+      expect(router.placementOf("card_aaaaaa")).toEqual({ kind: "elsewhere", tells: "host" });
       router.report({ connId: 1, program: "code" }, codeShows("s_1"));
       router.dropped(1);
-      expect(router.placementOf("card_aaaaaa")).toEqual({ kind: "island" });
-      expect(moves.map((m) => [m.place.kind, m.before?.kind])).toEqual([["conversation", undefined], ["island", "conversation"], ["conversation", "island"], ["island", "conversation"]]);
+      expect(router.placementOf("card_aaaaaa")).toEqual({ kind: "elsewhere", tells: "host" });
+      expect(moves.map((m) => [m.place.kind, m.before?.kind])).toEqual([["conversation", undefined], ["elsewhere", "conversation"], ["conversation", "elsewhere"], ["elsewhere", "conversation"]]);
     });
 
     test("one place per card; an answered card leaves every place", () => {
@@ -100,10 +108,10 @@ export function runCardRouterConformance(make: CardRouterFactory): void {
       expect(router.list().map((c) => c.card)).toEqual(["card_bbbbbb"]);
     });
 
-    test("the press gate follows the placement: the island only for a card placed there, a window only for its own", () => {
+    test("the press gate follows the placement: a window only for its own, and nobody for a card that waits", () => {
       const { router } = setup();
       router.pending({ id: "card_aaaaaa", session: "s_1" });
-      expect(router.mayPress("card_aaaaaa", { kind: "island" })).toBe(true);
+      expect(router.mayPress("card_aaaaaa", { kind: "island" })).toBe(false);
       expect(router.mayPress("card_aaaaaa", { kind: "window", program: "code", window: "main" })).toBe(false);
       router.report({ connId: 1, program: "code" }, codeShows("s_1"));
       expect(router.mayPress("card_aaaaaa", { kind: "island" })).toBe(false);

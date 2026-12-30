@@ -82,7 +82,7 @@ export function okWords(o: { id: string; name: string; report: ManifestReport; p
     type: "rows", rows: [{ label: WANTED_BY, value: wanted.by, name: true }, ...(wanted.why === undefined ? [] : [{ label: "What for", value: wanted.why, name: true as const }])],
   };
   const by = wanted === undefined ? {} : { by: wanted.by };
-  const points = detail.flatMap((l) => /^It adds: (.+)\.$/.exec(l)?.[1]!.split(", ") ?? []);
+  const points = detail.flatMap((l) => /^It adds: (.+)\.$/.exec(l)?.[1]!.split(", ") ?? []).filter((p) => !UNSHOWN_POINTS.has(p));
   const adds = points.length > 0 && points.every((p) => Object.hasOwn(ADDS, p)) ? `, which adds ${listed([...new Set(points.map((p) => ADDS[p]!))])}` : "";
   const all = reason === undefined ? {} : { reason };
   if (service === undefined) {

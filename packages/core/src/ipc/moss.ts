@@ -235,7 +235,7 @@ export interface MossServerDeps {
   /** Lane HS: whether a background host owns the screen and the pages now (the supervisor's state), so a `code` window
    *  mounts only its own points (`host/mounts.ts`'s `hostOwnsScreen`). Absent: none ever does. */
   hostOwnsScreen?(): boolean;
-  /** lane HS: the engine gave up starting the host (`host_changed`'s `gaveUp`): no island anywhere. */
+  /** lane HS: the engine gave up starting the host (`host_changed`'s `gaveUp`): nothing of MOSS's stands on the screen beside its windows. */
   hostGaveUp?(): boolean;
   /** A window of MOSS or MOSS Code said hello (`isWindowConn`): this computer is a desktop for agents (`computers/environment-kind.ts`).
    *  Told after the connection is registered; it must not throw or wait. */
@@ -364,7 +364,7 @@ export interface MossServer {
    *  of it: the hook for a lane that keeps state per connection (lane HS's host). Gives back the undo. */
   onClosed(fn: (conn: MossConn) => void): () => void;
   // lane HS: start
-  /** The background host's state changed: the windows' mounts follow (the router's island with them), and the windows
+  /** The background host's state changed: the windows' mounts follow, and the windows
    *  leave the pair while a host owns the screen, or join it again when none does. */
   hostScreen(owns: boolean): void;
   // lane HS: end
@@ -385,17 +385,16 @@ export function createMossServer(deps: MossServerDeps): MossServer {
     tell: (id, params) => { conns.get(id)?.send("app.notify", params); },
     log: (line) => deps.log?.(line),
   });
-  // Lane RT: the hello's surface and program (the door) and where each pending card is drawn (the router). The island is
-  // live while a connection that draws it is (the host; until lane HS builds it, today's `code` window).
+  // Lane RT: the hello's surface and program (the door) and where each pending card is drawn (the router).
   // lane HS: start. A `code` window mounts the screen too only while no background host owns it (`host/mounts.ts`).
-  const door = new EngineSurfaceDoor({ legacy: () => !(deps.hostOwnsScreen?.() ?? false), noIsland: () => deps.hostGaveUp?.() ?? false });
+  const door = new EngineSurfaceDoor({ legacy: () => !(deps.hostOwnsScreen?.() ?? false), noSurfaces: () => deps.hostGaveUp?.() ?? false });
   /** The windows the pair took as its app (lane HS: none while a host owns the screen). */
   const pairApps = new Set<number>();
   /** Whether a background host owns the screen now (the last `hostScreen`): MOSS's Quit stops the engine only with none. */
   let hostOwns = false;
   // lane HS: end
   const router = new EngineCardRouter({ clock: deps.clock ?? new SystemClock(), hostLive: false });
-  const undoor = door.watch(() => router.hostLive(door.islandLive()));
+  const undoor = door.watch(() => router.hostLive(door.hostLive()));
   const closedHooks = new Set<(conn: MossConn) => void>();
   // Each card that moved, or was first placed, to the `app` connections subscribed to `surfaces` (`card_placed`).
   const unplaced = router.watch((c) => {
@@ -973,7 +972,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       // lane HS: only a window the pair took (above).
       if (pairApps.delete(conn.connId)) deps.pair?.appDisconnected(String(conn.connId));
       else if (conn.surface === "code" && conn.releaseDoor !== undefined) deps.pair?.appWaitingGone(String(conn.connId));
-      // Its presence goes at once, and the door lets its surface go (the island with it, if it drew one).
+      // Its presence goes at once, and the door lets its surface go (the host with it, if it was one).
       router.dropped(conn.connId);
       door.closed(conn.connId);
       for (const fn of closedHooks) { try { fn(conn); } catch { /* a hook's fault is its own */ } }
