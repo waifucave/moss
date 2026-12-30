@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
 class PrivateEntryTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private fun input(view: View): EditText? {
-        if (view is EditText && view.hint?.toString() == "Paste or type it here") return view
+        if (view is EditText && view.contentDescription?.toString()?.endsWith("Paste or type it here") == true) return view
         if (view is ViewGroup) for (i in 0 until view.childCount) input(view.getChildAt(i))?.let { return it }
         return null
     }

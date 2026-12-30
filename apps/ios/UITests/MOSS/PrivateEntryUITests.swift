@@ -2,6 +2,18 @@ import XCTest
 
 @MainActor
 final class PrivateEntryUITests: XCTestCase {
+    func testWhereTheKeyGoesIsBehindHelp() {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+        app.launchArguments = ["-screen", "conversation", "-scenario", "privateEntry", "-open", "alpha", "-stillMotion"]
+        app.launch()
+        let help = app.buttons["Where it is kept"]
+        XCTAssertTrue(help.waitForExistence(timeout: 40))
+        let words = app.staticTexts["Kept in your keychain, not in the chat."]
+        XCTAssertFalse(words.exists)
+        help.tap()
+        XCTAssertTrue(words.waitForExistence(timeout: 10))
+    }
+
     func testNotNowTakesTheCardAway() {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
         app.launchArguments = ["-screen", "conversation", "-scenario", "privateEntry", "-open", "alpha", "-stillMotion"]

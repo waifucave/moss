@@ -129,8 +129,15 @@ struct PrivateEntryCard: View {
                 }
                 Text(verbatim: prompt.purpose).font(.body).fixedSize(horizontal: false, vertical: true)
             }
-            PrivateEntryField(input: input, placeholder: phoneText("Paste or type it here"), onReturn: save)
-                .privacySensitive()
+            ZStack(alignment: .leading) {
+                Text(verbatim: phoneText("Paste or type it here"))
+                    .foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 8).opacity(input.filled ? 0 : 1)
+                    .accessibilityHidden(true).allowsHitTesting(false)
+                PrivateEntryField(input: input, onReturn: save)
+                    .accessibilityHint(phoneText("Paste or type it here"))
+                    .privacySensitive()
+            }
                 .padding(.horizontal, 15).frame(minHeight: 38)
                 // A question's row (`OptionStyle`): its height, its corners, its ground.
                 .background(Color(uiColor: .label).opacity(scheme == .dark ? 0.15 : 0.08), in: RoundedRectangle(cornerRadius: OptionStyle.radius, style: .continuous))

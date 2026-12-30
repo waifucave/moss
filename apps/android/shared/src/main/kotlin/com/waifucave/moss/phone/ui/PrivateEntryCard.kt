@@ -21,6 +21,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -179,18 +181,23 @@ internal fun PrivateEntryCard(prompt: SecretPrompt, accent: String?, client: Eng
         Text(prompt.purpose, style = MossType.chat, color = c.text)
         Box(Modifier.fillMaxWidth().heightIn(min = 42.dp).background(c.text.copy(alpha = optionFill(c.dark)), OPTION),
             contentAlignment = Alignment.CenterStart) {
+            // The hint can wrap at accessibility sizes. Keep its space when typing so the buttons stay put.
+            val hint = phoneText("Paste or type it here")
+            Text(hint, style = MossType.chat, color = c.secondary, modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = 15.dp, vertical = 8.dp).alpha(if (filled) 0f else 1f).clearAndSetSemantics {})
             if (active) AndroidView(factory = { context ->
-                PrivateField(context, phoneText("Paste or type it here")).also {
+                PrivateField(context, "").also {
                     slot.field = it
                     it.background = null
                     it.setPadding(0, 0, 0, 0)
                     it.textSize = 17f
-                    it.contentDescription = title
+                    it.typeface = android.graphics.Typeface.DEFAULT
                     it.doAfterTextChanged { text -> filled = !text.isNullOrEmpty() }
                 }
             }, modifier = Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 8.dp).testTag("private-field"),
                 onReset = null, onRelease = { it.wipe(); if (slot.field === it) slot.field = null },
                 update = { field ->
+                    field.contentDescription = "$title $hint"
                     field.isEnabled = !busy
                     field.setTextColor(c.text.toArgb())
                     field.setHintTextColor(c.secondary.toArgb())
