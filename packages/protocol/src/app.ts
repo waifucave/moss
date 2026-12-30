@@ -376,7 +376,7 @@ export const APP_METHODS = {
   pairQuit: defineMethod({
     name: "pair.quit", owner: "C", roles: ["app", "cli"], userOnly: true,
     chat: NOT_A_SETTING.programs,
-    params: z.object({ handOver: z.boolean() }), result: Ok,
+    params: z.object({ handOver: z.boolean(), /** Its last window was closed, which ends it here: not the person's Quit. */ closed: z.literal(true).optional() }), result: Ok,
     doc: "Quits the app and the daemon; with `handOver`, releases the lease first so another computer takes the bots.",
   }),
   pairExiting: defineMethod({

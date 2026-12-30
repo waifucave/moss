@@ -12,7 +12,7 @@
 //   reused pid for a live host. Windows and Linux have no lock-on-open flag: there the host relies on Electron's own
 //   single-instance lock, and the engine on the second-host refusal.
 // Pure apart from the files it is handed: no Electron import, so Bun tests it (test/host-program.test.ts).
-import { closeSync, constants, ftruncateSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
+import { closeSync, constants, existsSync, ftruncateSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { HOST_LOCK_FILE, HOST_START_FILE, HOST_START_FILE_TTL_MS, MOSS_ERR, PROGRAM_IDENTIFIERS, type MidWork, type MossHelloParams } from "@waifucave/moss-protocol";
 import { translate, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
@@ -36,6 +36,12 @@ export function desktopProgram(argv: readonly string[], execPath = ""): DesktopP
   return argv.includes(HOST_PROGRAM_ARG) ? "host" : "code";
 }
 
+
+/** Whether this is the dev helper that runs a checkout's build (scripts/host-helper.mjs `make-dev`: a two-file stub in the place of an asar), not one inside a
+ *  packaged dev app. */
+export function hostFromCheckout(execPath: string, resourcesPath: string, exists: (path: string) => boolean = existsSync): boolean {
+  return execPath.includes("/MOSS Host Dev.app/Contents/MacOS/") && !exists(join(resourcesPath, "app.asar")) && exists(join(resourcesPath, "app", "boot.js"));
+}
 
 /** The host's profile and home: the dev helper (`MOSS Host Dev.app`, which Launch Services starts with no environment
  *  unless the engine passes one) is always the dev profile, on `MOSS_HOME` or else `~/.moss-dev`, never the dist home;

@@ -11,8 +11,8 @@ import { useFigureControl, useVoiceSpeech } from "./figure-link";
 
 export function Live2dAvatarSpot({ props, tokens }: EntryProps<{ speech?: unknown; speaking?: boolean; mount?: string }>): ReactElement | null {
   setTranslator(useT());
-  const { feed, speaking } = useVoiceSpeech();
-  const p = props as { speech?: unknown; speaking?: boolean; mount?: string };
+  const p = props as { speech?: unknown; speaking?: boolean; mount?: string; bot?: string };
+  const { feed, speaking } = useVoiceSpeech(p.bot);
   const control = useFigureControl(p.mount);
   return <Live2dAvatarEntry props={{ ...p, speech: p.speech ?? feed, speaking: p.speaking ?? speaking, control } as never} tokens={tokens} />;
 }

@@ -4,7 +4,7 @@ import { MossIcon, noticeText, windowLanguage } from "@waifucave/moss-plugin-sdk
 import { cardWord } from "../../../../packages/app-release/src/card-language";
 import { bridge, shortTime } from "./bridge";
 import { CardFrame } from "./cards/CardFrame";
-import { Face } from "./faces/Face";
+import { BotIcon } from "./faces/BotIcon";
 import { ReviewFolder } from "./list/Notices";
 import { NOTICE_WORDS, type BotRow, type CardRow, type MossView } from "../shared/view";
 
@@ -57,7 +57,7 @@ export function Bell({ notices, cards, bots }: { notices?: MossView["notices"]; 
             {cards.map((c) => {
               const bot = bots.find((b) => b.id === c.bot), name = bot?.name ?? "MOSS";
               return row(`card-${c.id}`, name, c.title !== undefined ? cardWord(c.title, windowLanguage()) : windowText("moss.bots.dynamic.needsYou", { name }),
-                bot !== undefined ? <Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood="idle" size={28} surface="page" /> : <MossIcon name="hand" size={18} />,
+                bot !== undefined ? <BotIcon bot={bot} mood="idle" size={28} surface="page" /> : <MossIcon name="hand" size={18} />,
                 () => <CardFrame bare card={c} />);
             })}
             {items.map((n) => row(`notice-${n.id}`, "MOSS", noticeText(n.warning, n.text), <MossIcon name={n.warning === undefined ? "info" : "alert"} size={18} />, () => <>

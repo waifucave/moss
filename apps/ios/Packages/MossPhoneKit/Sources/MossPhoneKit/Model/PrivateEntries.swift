@@ -26,7 +26,8 @@ final class PrivateEntries {
     private(set) var prompts: [PrivatePrompt] = []
     private(set) var sending: Set<String> = []
     private(set) var failed: Set<String> = []
-    private(set) var saved: [String: String] = [:] // bot -> last confirmed request
+    /// Only ids. The actual saved blocks come from the conversation, including other devices' saves.
+    @ObservationIgnored private var answered: Set<String> = []
     @ObservationIgnored private let client: any EngineClient
     @ObservationIgnored private var revision = 0
     @ObservationIgnored private var refresh: Task<Void, Never>?
@@ -44,7 +45,7 @@ final class PrivateEntries {
         prompts = []
         sending = []
         failed = []
-        saved = [:]
+        answered = []
     }
 
     func load() async {
@@ -54,7 +55,7 @@ final class PrivateEntries {
         guard ticket == revision, !Task.isCancelled else { return }
         // The engine can announce removal before the submit response arrives.
         let inFlight = prompts.filter { sending.contains($0.id) }
-        prompts = next.filter { !sending.contains($0.id) && saved[$0.bot] != $0.id } + inFlight
+        prompts = next.filter { !sending.contains($0.id) && !answered.contains($0.id) } + inFlight
         failed.formIntersection(prompts.map(\.id))
     }
 
@@ -67,12 +68,24 @@ final class PrivateEntries {
         guard sending.remove(prompt.id) != nil else { return }
         if confirmed {
             prompts.removeAll { $0.id == prompt.id }
-            saved[prompt.bot] = prompt.id
+            answered.insert(prompt.id)
         } else {
             failed.insert(prompt.id)
         }
         reload()
     }
 
-    func dismissReceipt(for bot: String) { saved[bot] = nil }
+    /// "Not now": the bot is told, and the card goes.
+    func refuse(_ prompt: PrivatePrompt) async {
+        guard prompts.contains(prompt), !sending.contains(prompt.id) else { return }
+        sending.insert(prompt.id)
+        failed.remove(prompt.id)
+        let confirmed = (try? await client.secretRefuse(prompt)) == true
+        guard sending.remove(prompt.id) != nil else { return }
+        if confirmed {
+            answered.insert(prompt.id)
+            prompts.removeAll { $0.id == prompt.id }
+        } else { failed.insert(prompt.id) }
+        reload()
+    }
 }

@@ -1,5 +1,42 @@
 import SwiftUI
 
+extension SessionsListModel {
+    var availableLabels: [String] {
+        Set(rows.compactMap(\.label).filter { !$0.isEmpty }).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+}
+
+struct SessionOrganization: View {
+    let row: SessionRow
+    let labels: [String]
+    @Binding var label: String
+    let edit: (SessionEdit) -> Void
+    let markUnread: () -> Void
+    var body: some View {
+        Section("In the session list") {
+            if !labels.isEmpty {
+                DisclosureGroup("Labels") {
+                    ForEach(labels, id: \.self) { name in
+                        Button { label = name } label: { Text(verbatim: Sealed.visible(name)) }
+                    }
+                }
+            }
+            TextField("Label", text: $label).autocorrectionDisabled().accessibilityIdentifier("session-label")
+            let name = label.trimmingCharacters(in: .whitespacesAndNewlines)
+            if name != (row.label ?? "") {
+                Button(name.isEmpty ? phoneText("Remove label") : phoneText("Save label")) { edit(.label(name.isEmpty ? nil : name)) }
+                    .disabled(name.utf16.count > 40)
+            }
+            Picker("Transcript", selection: Binding(get: { row.transcript ?? (row.chat ? "short" : "standard") }, set: { edit(.transcript($0)) })) {
+                Text("Short").tag("short")
+                if !row.chat { Text("Standard").tag("standard") }
+                Text("Every step").tag("all")
+            }
+            Button("Mark unread", action: markUnread)
+        }
+    }
+}
+
 struct WorkSettings: View {
     let board: WorkBoard
     let controls: SessionControls
@@ -15,7 +52,15 @@ struct WorkSettings: View {
     var body: some View {
         Form {
             if let problem { Text(problem).foregroundStyle(Theme.subtle) }
-            if !board.features.isEmpty { organization }
+            if !board.features.isEmpty {
+                SessionOrganization(row: row, labels: sessions.availableLabels, label: $label, edit: edit) {
+                    run {
+                        try await sessions.organize(board.id, .unread)
+                        board.showing = nil
+                        controls.open()
+                    }
+                }
+            }
             if let choices = box?.work { agent(choices) }
             if usage?.used != nil || box?.used != nil || box?.compacts == true || box?.work?.compactAt != nil { context }
         }
@@ -24,29 +69,6 @@ struct WorkSettings: View {
         .task {
             label = row.label ?? ""
             usage = try? await board.client.context(board.id)
-        }
-    }
-
-    private var organization: some View {
-        Section("In the session list") {
-            TextField("Label", text: $label).autocorrectionDisabled().accessibilityIdentifier("session-label")
-            let name = label.trimmingCharacters(in: .whitespacesAndNewlines)
-            if name != (row.label ?? "") {
-                Button(name.isEmpty ? phoneText("Remove label") : phoneText("Save label")) { edit(.label(name.isEmpty ? nil : name)) }
-                    .disabled(name.utf16.count > 40)
-            }
-            Picker("Transcript", selection: Binding(get: { row.transcript ?? "standard" }, set: { edit(.transcript($0)) })) {
-                Text("Short").tag("short")
-                Text("Standard").tag("standard")
-                Text("Every step").tag("all")
-            }
-            Button("Mark unread") {
-                run {
-                    try await sessions.organize(board.id, .unread)
-                    board.showing = nil
-                    controls.open()
-                }
-            }
         }
     }
 

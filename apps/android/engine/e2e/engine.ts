@@ -15,7 +15,8 @@
 //
 // Control (GET, plain JSON answers; the QR goes only to the emulator that asked, never to a log):
 //   /pair                        begin a pairing; answers {pairingId, qr}. In the background the engine's person confirms
-//                                the four words the add card shows and approves the card.
+//                                the four words the add card shows and approves the card (`hold=1`: they never answer it).
+//   /adds                        how many add cards wait for an answer {waiting}
 //   /words?pairing=ID            the four words the engine's person read, once shown ("w1 w2 w3 w4")
 //   /bot                         the test bot {id, mainSession}   /coding  the test coding session {id}
 //   /agentcoding                 a coding session run by the engine's agent manager (a scripted agent): {id}; it has its own approval level
@@ -270,8 +271,9 @@ const decisions = new Map<string, Promise<unknown>>();
 let testBot: { id: string; mainSession: string } | undefined;
 let testCoding: string | undefined;
 
-async function pair(): Promise<{ pairingId: string; qr: string }> {
+async function pair(hold: boolean): Promise<{ pairingId: string; qr: string }> {
   const v = await ok<{ pairingId: string; qr: string }>("device.pair.begin", { ttlMs: 10 * 60_000 });
+  if (hold) return { pairingId: v.pairingId, qr: advertise(v.qr) };
   void (async () => {
     let w: string[] | undefined;
     await until("the phone's words", () => (w = newWords()) !== undefined, 10 * 60_000);
@@ -400,7 +402,8 @@ Bun.serve({
     const u = new URL(req.url);
     try {
       switch (u.pathname) {
-        case "/pair": return json(await pair());
+        case "/pair": return json(await pair(u.searchParams.get("hold") === "1"));
+        case "/adds": return json({ waiting: (broker()?.cards() ?? []).filter((c: { fields: unknown }) => ADD_WORDS.test(JSON.stringify(c.fields))).length });
         case "/words": {
           const id = u.searchParams.get("pairing") ?? "";
           await until("the words", () => words.has(id), 120_000);

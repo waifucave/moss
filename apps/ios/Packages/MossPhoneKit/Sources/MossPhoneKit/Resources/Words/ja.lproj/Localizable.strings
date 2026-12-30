@@ -82,6 +82,7 @@
 "A message that was taken back" = "取り消されたメッセージ";
 "A name has letters, numbers, dots and dashes only." = "名前には英数字、ピリオド、ハイフンのみ使えます。";
 "A new session" = "新しいセッション";
+"A phone needs the full pairing text. Scan the QR code or choose Copy pairing text beside it and paste it here." = "スマートフォンにはペアリング用テキストの全文が必要です。QRコードを読み取るか、「ペアリング用テキストをコピー」を選んでここに貼り付けてください。";
 "A picture that doesn't open ({0})" = "開けない画像（{0}）";
 "A picture that doesn't open (%@)" = "開けない画像（%1$@）";
 "A picture that doesn't open (%lld)" = "開けない画像（%1$lld）";
@@ -436,10 +437,17 @@
 "Can't reach {0}" = "{0}に接続できません";
 "Can't reach %@" = "%1$@に接続できません";
 "Can't reach %lld" = "%1$lldに接続できません";
+"Can't reach {0}. Is it on?" = "{0}に接続できません。電源は入っていますか。";
+"Can't reach %@. Is it on?" = "%1$@に接続できません。電源は入っていますか。";
+"Can't reach %lld. Is it on?" = "%1$lldに接続できません。電源は入っていますか。";
+"Can't reach {0}. Nothing was started." = "{0}に接続できません。何も開始していません。";
+"Can't reach %@. Nothing was started." = "%1$@に接続できません。何も開始していません。";
+"Can't reach %lld. Nothing was started." = "%1$lldに接続できません。何も開始していません。";
 "Cancel" = "キャンセル";
 "Cancel edit" = "編集をキャンセル";
 "Cancel reply" = "返信をキャンセル";
 "Cancelled" = "キャンセル済み";
+"Cancelling" = "停止中";
 "Canvas" = "キャンバス";
 "Can’t be found." = "見つかりません。";
 "Can’t be reached." = "接続できません。";
@@ -508,10 +516,14 @@
 "Checks" = "チェック";
 "Checks " = "チェック：";
 "Choose" = "選択";
+"Choose Copy pairing text beside the QR code in your environment. Paste the full text here." = "環境側でQRコードの横にある「ペアリング用テキストをコピー」を選んで、全文をここに貼り付けてください。";
 "Choose New project in the session list to get started." = "セッション一覧で「新規プロジェクト」を選んで始めてください。";
 "Choose a bot" = "ボットを選択";
 "Choose a different AWS Region or change where Claude runs." = "別の AWS リージョンを選ぶか、Claude の実行場所を変更してください。";
 "Choose a folder" = "フォルダを選択";
+"Choose a folder inside your home on {0}." = "{0}のホームフォルダ内にあるフォルダを選んでください。";
+"Choose a folder inside your home on %@." = "%1$@のホームフォルダ内にあるフォルダを選んでください。";
+"Choose a folder inside your home on %lld." = "%1$lldのホームフォルダ内にあるフォルダを選んでください。";
 "Choose a folder instead" = "代わりにフォルダを選択";
 "Choose a model." = "モデルを選んでください。";
 "Choose a part of the page, or drag over an area. It goes into your message." = "ページの一部を選ぶか、ドラッグして範囲を指定してください。メッセージに追加されます。";
@@ -626,6 +638,7 @@
 "Connecting voice" = "通話に接続中";
 "Connecting…" = "接続中…";
 "Connection lost" = "接続が切れました";
+"Connection lost during pairing. Check your environment and show a new code to try again." = "ペアリング中に接続が切れました。環境の状態を確認し、新しいコードを表示してやり直してください。";
 "Connection problem" = "接続の問題";
 "Connections" = "接続";
 "Connector" = "コネクタ";
@@ -640,7 +653,6 @@
 "Context" = "コンテキスト";
 "Context used" = "使用中のコンテキスト";
 "Continue" = "続ける";
-"Continue only if you opened the code in your own environment." = "自分の環境で表示したコードの場合のみ続けてください。";
 "Continue without asking" = "確認せずに続ける";
 "Control" = "Control";
 "Control is allowed on that Mac now." = "そのMacで操作が許可されました。";
@@ -696,6 +708,7 @@
 "Couldn’t confirm creation" = "作成を確認できませんでした";
 "Couldn’t confirm the chat was closed" = "チャットが閉じたことを確認できませんでした";
 "Couldn’t confirm the save. Check the environment before trying again." = "保存を確認できませんでした。再試行の前に環境を確認してください。";
+"Couldn’t confirm your answer. Try again." = "回答を確認できませんでした。もう一度お試しください。";
 "Couldn’t delete the session" = "セッションを削除できませんでした";
 "Couldn’t dismiss that reminder." = "リマインダーを閉じられませんでした。";
 "Couldn’t export the session." = "セッションを書き出せませんでした。";
@@ -873,6 +886,7 @@
 "Direct touch" = "直接タッチ";
 "Disabled" = "無効";
 "Disc" = "円";
+"Discard my changes" = "入力した内容を破棄";
 "Disconnected" = "切断済み";
 "Dismiss" = "閉じる";
 "Dismiss all" = "すべて閉じる";
@@ -1183,7 +1197,6 @@
 "Go on" = "続ける";
 "Go on from here in a new session" = "ここから新しいセッションで続ける";
 "Go on from here in a session of its own" = "ここから別のセッションで続ける";
-"Go on only if this code is on your own environment's screen." = "自分の環境の画面にこのコードが表示されている場合のみ続けてください。";
 "Go on with a copy" = "コピーで続ける";
 "Go to chat" = "チャットを開く";
 "Go to message" = "メッセージに移動";
@@ -1398,6 +1411,7 @@
 "Keeping sessions current" = "セッションを最新に保つ";
 "Keeps working longer on difficult tasks. This can cost more." = "難しい作業に時間をかけて取り組み続けます。費用が増えることがあります。";
 "Kept" = "保存済み";
+"Kept in your keychain, not in the chat." = "チャットには残らず、キーチェーンに保存されます。";
 "Kept planning" = "計画を続行しました";
 "Kept {0} days" = "{0}日間保存";
 "Kept %@ days" = "%1$@日間保存";
@@ -1760,6 +1774,9 @@
 "No conversations found." = "会話が見つかりませんでした。";
 "No default model was picked for you: the models your provider serves are not recommended as a default (each is marked weak, less reliable when it acts for you). You can still pick one as your default in Settings or the setup guide, or add another provider." = "既定のモデルは自動では選ばれていません。追加したプロバイダーのモデルはどれも性能が低く、操作を任せるには不安定なため、既定としてはおすすめしません。設定またはセットアップガイドでその中から選ぶか、別のプロバイダーを追加してください。";
 "No dictation in your language" = "この言語では音声入力を使えません";
+"No dictation in {0}" = "{0}の音声入力は使えません";
+"No dictation in %@" = "%1$@の音声入力は使えません";
+"No dictation in %lld" = "%1$lldの音声入力は使えません";
 "No earlier conversations" = "以前の会話はありません";
 "No environment can be reached right now." = "現在どの環境にも接続できません。";
 "No file by that name" = "その名前のファイルはありません";
@@ -2125,7 +2142,6 @@
 "Pair again" = "再ペアリング";
 "Pair another environment" = "別の環境をペアリング";
 "Pair this phone" = "このスマートフォンをペアリング";
-"Pair this phone with an environment?" = "このスマートフォンを環境とペアリングしますか？";
 "Pair with an environment" = "環境とペアリング";
 "Pair with your environment" = "自分の環境とペアリング";
 "Pair with your environment to follow your coding sessions from this phone." = "環境とペアリングすると、スマートフォンからコーディングセッションを確認できます。";
@@ -2140,6 +2156,7 @@
 "Paired with %lld" = "%1$lldとペアリング済み";
 "Pairing" = "ペアリング";
 "Pairing code" = "ペアリングコード";
+"Pairing was cancelled on the environment. Show a new code to try again." = "環境側でペアリングがキャンセルされました。新しいコードを表示してやり直してください。";
 "Pan" = "移動";
 "Panel" = "パネル";
 "Panels" = "パネル";
@@ -2158,6 +2175,7 @@
 "Paste a key" = "キーを貼り付ける";
 "Paste it first, up to 8,192 characters." = "先に8,192文字以内で貼り付けてください。";
 "Paste it here" = "ここに貼り付け";
+"Paste or type it here" = "ここに貼り付けるか入力してください";
 "Paste the new one" = "新しい値を貼り付け";
 "Paste {0} lines?" = "{0}行を貼り付けますか？";
 "Paste %@ lines?" = "%1$@行を貼り付けますか？";
@@ -2262,6 +2280,7 @@
 "Project lead" = "メインエージェント";
 "Project name" = "プロジェクト名";
 "Projects" = "プロジェクト";
+"Prompting" = "作業中";
 "Provider" = "プロバイダー";
 "Provides" = "提供する機能";
 "Proxy for MOSS's browser" = "MOSSのブラウザのプロキシ";
@@ -2382,6 +2401,9 @@
 "Replace {0}" = "{0}を置き換える";
 "Replace %@" = "%1$@を置き換える";
 "Replace %lld" = "%1$lldを置き換える";
+"Replace {0}?" = "{0}を置き換えますか？";
+"Replace %@?" = "%1$@を置き換えますか？";
+"Replace %lld?" = "%1$lldを置き換えますか？";
 "Reply" = "返信";
 "Reply to {0}. " = "{0}に返信。";
 "Reply to %@. " = "%1$@に返信。";
@@ -2511,6 +2533,9 @@
 "Save {0}" = "{0}を保存";
 "Save %@" = "%1$@を保存";
 "Save %lld" = "%1$lldを保存";
+"Save {0}?" = "{0}を保存しますか？";
+"Save %@?" = "%1$@を保存しますか？";
+"Save %lld?" = "%1$lldを保存しますか？";
 "Saved" = "保存済み";
 "Saved secrets" = "保存済みのシークレット";
 "Saved to your environment’s keychain. The value stays out of chat and isn’t sent to the model." = "環境のキーチェーンに保存しました。値はチャットにもモデルにも送信されません。";
@@ -2803,6 +2828,7 @@
 "Step" = "ステップ";
 "Steps" = "手順";
 "Still awake?" = "まだ起きていますか？";
+"Still open" = "オープン";
 "Still pictures: that environment can't make video" = "環境で動画を生成できないため静止画のみです";
 "Stop" = "停止";
 "Stop all" = "すべて停止";
@@ -2895,7 +2921,11 @@
 "Testing" = "テスト中";
 "Text" = "テキスト";
 "Text size" = "文字サイズ";
+"That agent isn't installed on {0}." = "そのエージェントは{0}にインストールされていません。";
+"That agent isn't installed on %@." = "そのエージェントは%1$@にインストールされていません。";
+"That agent isn't installed on %lld." = "そのエージェントは%1$lldにインストールされていません。";
 "That bot isn't there any more." = "ボットはもうありません。";
+"That bot's environment isn't paired with this phone any more." = "そのボットの環境は、このスマートフォンとのペアリングが解除されています。";
 "That code has expired. Show a new one on your environment." = "コードの期限が切れました。環境で新しいコードを表示してください。";
 "That code is for MOSS Code. Open MOSS Code on this phone to pair it." = "これはMOSS Codeのコードです。この端末でMOSS Codeを開いてペアリングしてください。";
 "That code is for MOSS. Open MOSS on this phone to pair it." = "これはMOSSのコードです。この端末でMOSSを開いてペアリングしてください。";
@@ -2915,7 +2945,9 @@
 "That file couldn't be read." = "ファイルを読み込めませんでした。";
 "That file is empty." = "このファイルは空です。";
 "That folder can't be used. Choose a folder outside the MOSS directory on your environment." = "このフォルダは使用できません。環境のMOSSディレクトリの外にあるフォルダを選んでください。";
+"That folder can't be used. Choose one of your own, not MOSS's." = "このフォルダは使用できません。MOSSのものではなく、自分のフォルダを選んでください。";
 "That isn't a MOSS pairing code. Scan the code your environment shows." = "MOSSのペアリングコードではありません。環境に表示されたコードを読み取ってください。";
+"That may not have been removed. Look before you try again." = "削除できていない可能性があります。結果を確認してから、もう一度お試しください。";
 "That may not have been saved. Close this and look before you try again." = "保存できていない可能性があります。画面を閉じて結果を確認してから、もう一度お試しください。";
 "That may not have been saved. Look before you try again." = "保存できていない可能性があります。結果を確認してから、もう一度お試しください。";
 "That may not have been saved. Pull down to see how it stands." = "保存できていない可能性があります。下に引いて状態を確認してください。";
@@ -2963,8 +2995,7 @@
 "The connection is slow" = "接続が遅くなっています";
 "The connection to your environment was lost." = "環境との接続が切れました。";
 "The environment couldn’t retry this turn. Check the conversation before sending again." = "環境でこのターンを再試行できませんでした。もう一度送信する前に会話を確認してください。";
-"The environment declined or cancelled pairing. This phone wasn’t added." = "環境でペアリングが拒否またはキャンセルされ、この端末は追加されませんでした。";
-"The environment declined or ended pairing. Show a new code to try again." = "環境でペアリングが拒否または終了されました。新しいコードを表示してやり直してください。";
+"The environment declined pairing. This phone wasn’t added." = "環境側でペアリングが拒否されました。この端末は追加されませんでした。";
 "The environment didn’t confirm closing this chat." = "環境側でチャットが閉じたことを確認できませんでした。";
 "The environment didn’t confirm deletion." = "環境から削除の確認が届きませんでした。";
 "The environment didn’t confirm the change." = "環境側で変更を確認できませんでした。";
@@ -2990,6 +3021,7 @@
 "The four words: {0}" = "照合する4単語：{0}";
 "The four words: %@" = "照合する4単語：%1$@";
 "The four words: %lld" = "照合する4単語：%1$lld";
+"The key may not have been saved. Look before you try again." = "キーを保存できていない可能性があります。結果を確認してから、もう一度お試しください。";
 "The key wasn't taken." = "キーを受け付けませんでした。";
 "The last turn failed." = "前のターンに失敗しました。";
 "The library can't be read now" = "現在ライブラリを読み込めません";
@@ -3034,6 +3066,7 @@
 "The pull request stays open on GitHub." = "プルリクエストはGitHubで開いたままです。";
 "The rule" = "ルール";
 "The run isn’t available in the session list yet." = "まだ実行履歴をセッション一覧で確認できません。";
+"The secret may not have been saved. Look before you try again." = "シークレットを保存できていない可能性があります。結果を確認してから、もう一度お試しください。";
 "The secret wasn't saved. Try again." = "シークレットを保存できませんでした。もう一度お試しください。";
 "The service needs the key too. Open this routine in MOSS on your environment and choose Copy with key." = "サービスにはキーも必要です。環境側のMOSSでこのルーチンを開き、キー付きでコピーしてください。";
 "The session list hasn’t refreshed yet." = "セッション一覧はまだ更新されていません。";
@@ -3064,6 +3097,7 @@
 "The %lld reads and changes the files in them. Removing one leaves the folder as it is." = "%1$lldがフォルダ内のファイルを読み書きします。一覧から外してもフォルダは残ります。";
 "Theme" = "テーマ";
 "Themes" = "テーマ";
+"There are no bots yet. Open MOSS to make one." = "ボットはまだありません。MOSSを開いて作ってください。";
 "There is a routine named {0} on {1} already." = "{1}には「{0}」という名前のルーチンがすでにあります。";
 "There is a routine named %@ on %@ already." = "%2$@には「%1$@」という名前のルーチンがすでにあります。";
 "There is a routine named %@ on %lld already." = "%2$lldには「%1$@」という名前のルーチンがすでにあります。";
@@ -3077,6 +3111,7 @@
 "There is no room for both. MOSS removes the local model on %@, then downloads it again (%lld)." = "2つ分の空き容量がありません。%2$@のローカルモデルを削除してから、もう一度ダウンロードします（%1$lld）。";
 "There is no room for both. MOSS removes the local model on %lld, then downloads it again (%lld)." = "2つ分の空き容量がありません。%2$lldのローカルモデルを削除してから、もう一度ダウンロードします（%1$lld）。";
 "There isn't enough free memory for the local model right now. Close something, then try again." = "現在、ローカルモデルに使える空きメモリが足りません。使っていないアプリを閉じてから、もう一度お試しください。";
+"There was nothing to send." = "送る内容がありませんでした。";
 "There's no model to answer with yet: add a model provider (a key or a sign-in), sign in again to your default model's provider, or pick a default model, in Settings or the setup guide." = "返信に使うモデルがまだありません。設定またはセットアップガイドで、モデルのプロバイダーを追加するか（キーまたはログイン）、既定のモデルのプロバイダーにもう一度ログインするか、既定のモデルを選んでください。";
 "They weren't saved. Try again." = "保存できませんでした。もう一度お試しください。";
 "Thinking" = "思考中";
@@ -3096,6 +3131,7 @@
 "This card can’t be approved. %lld" = "このカードを承認できません。%1$lld";
 "This card changed while it was shown. Read it again before you answer." = "表示中にカードが変更されました。回答前にもう一度読んでください。";
 "This card expired before it was answered." = "回答する前にカードの期限が切れました。";
+"This chat can't be given folders." = "このチャットにはフォルダを追加できません。";
 "This chat is still too long. Send just the details you need in a new chat." = "このチャットはまだ長すぎます。新しいチャットで必要な情報だけを送信してください。";
 "This chat is too long for the model. Shorten it to make room." = "このチャットはモデルが扱える長さを超えています。チャットを要約して空きを作ってください。";
 "This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it." = "このチャットではコネクタ、プラグイン、他のアプリを確認なしで使います。シークレットと非公開ファイルにはアクセスできません。";
@@ -3112,6 +3148,7 @@
 "This environment uses ordinary helpers." = "この環境では通常のヘルパーを使います。";
 "This file can’t be previewed here." = "このファイルはプレビューできません。";
 "This file changed since you opened it" = "開いた後にこのファイルが変更されました";
+"This file changed since you wrote this. Saving replaces it with your words." = "入力したあとにこのファイルが変更されました。保存すると、入力した内容で置き換わります。";
 "This file is too large to edit here." = "このファイルは大きすぎるため、ここでは編集できません。";
 "This file is too large to save from here." = "このファイルは大きすぎるため、ここからは保存できません。";
 "This file isn’t there any more" = "このファイルはなくなっています";
@@ -3154,6 +3191,7 @@
 "This phone isn't paired with {0} yet." = "このスマートフォンはまだ{0}とペアリングされていません。";
 "This phone isn't paired with %@ yet." = "このスマートフォンはまだ%1$@とペアリングされていません。";
 "This phone isn't paired with %lld yet." = "このスマートフォンはまだ%1$lldとペアリングされていません。";
+"This phone isn't paired yet. Open MOSS to pair it." = "このスマートフォンはまだペアリングされていません。MOSSを開いてペアリングしてください。";
 "This phone leaves all of your environments. To use it with them again, pair it with any one of them." = "すべての環境から離脱します。もう一度使うには、いずれかの環境とペアリングしてください。";
 "This phone leaves all of your environments. To use {0} here again, pair it with any one of them." = "すべての環境から離脱します。もう一度ここで{0}を使うには、いずれかの環境とペアリングしてください。";
 "This phone leaves all of your environments. To use %@ here again, pair it with any one of them." = "すべての環境から離脱します。もう一度ここで%1$@を使うには、いずれかの環境とペアリングしてください。";
@@ -3174,6 +3212,7 @@
 "This replaces the listed files and removes new ones. The conversation and commits stay." = "一覧のファイルを置き換え、新しいファイルを削除します。会話とコミットは残ります。";
 "This save waits for your answer." = "この保存はあなたの回答を待っています。";
 "This screen can't be watched right now." = "現在、この画面を表示できません。";
+"This session can't be given folders." = "このセッションにはフォルダを追加できません。";
 "This session is archived. Restore it first." = "このセッションはアーカイブ済みです。先に「復元」を選んでください。";
 "This session is too large to export on the phone." = "大きすぎるためスマートフォンではセッションを書き出せません。";
 "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to." = "このセッションは確認なしでコマンドを実行し、ファイルを変更します。すべてのフォルダ、ネットワーク、ログイン中のツールを使えます。";
@@ -3497,6 +3536,7 @@
 "When %@ uses a tool that shows its work, like the browser, you can watch it here." = "%1$@がブラウザなどの作業を表示できるツールを使うと、ここで確認できます。";
 "When %lld uses a tool that shows its work, like the browser, you can watch it here." = "%1$lldがブラウザなどの作業を表示できるツールを使うと、ここで確認できます。";
 "Where Claude runs" = "Claude の実行場所";
+"Where it is kept" = "保存先";
 "Where it runs" = "実行する場所";
 "Which environment becomes the main one?" = "どの環境をメインにしますか？";
 "White" = "白";
@@ -3580,7 +3620,9 @@
 "Your environment couldn't keep sharing its screen." = "環境で画面共有を続けられませんでした。";
 "Your environment couldn't keep showing this tab." = "環境でタブの共有を続けられませんでした。";
 "Your environment didn't answer, so the bot may have been made. Check your bots before trying again." = "環境から応答がありません。すでに作成されている可能性があるため、再度試す前にボット一覧を確認してください。";
+"Your environment didn't answer, so the chat may have started. Check your chats before trying again." = "環境から応答がありません。チャットはすでに開始している可能性があるため、再度試す前にチャットを確認してください。";
 "Your environment didn't answer, so the project may have started. Check Projects before trying again." = "環境から応答がありません。すでに開始している可能性があるため、再度試す前にプロジェクトを確認してください。";
+"Your environment didn't answer, so the session may have started. Check your sessions before trying again." = "環境から応答がありません。セッションはすでに開始している可能性があるため、再度試す前にセッションを確認してください。";
 "Your environment didn't hear that the tab was given back." = "タブの操作を返したことが環境に届きませんでした。";
 "Your environment didn't take that answer: {0}" = "環境がその回答を受け付けませんでした：{0}";
 "Your environment didn't take that answer: %@" = "環境がその回答を受け付けませんでした：%1$@";
@@ -3596,6 +3638,7 @@
 "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks or you use another app. Close this sheet to end it." = "接続先の環境から選択した音声プロバイダーに音声が送信され、話した内容がチャットのメッセージになります。画面をロックしたり、別のアプリを使ったりしても通話は続きます。この画面を閉じると通話が終了します。";
 "Your message has no room for this. Send it first." = "メッセージにこれ以上追加できません。先に送信してください。";
 "Your message wasn't sent. It is still here." = "送信できませんでした。メッセージはここに残っています。";
+"Your message wasn't sent. Try it in MOSS." = "メッセージは送信されませんでした。MOSSで試してください。";
 "Your messages wait until {0}, or go on now with another model: an API key or a sign-in, in Settings." = "メッセージは{0}まで待ちます。別のモデル（設定のAPIキーかサインイン）なら、今すぐ続けられます。";
 "Your messages wait until %@, or go on now with another model: an API key or a sign-in, in Settings." = "メッセージは%1$@まで待ちます。別のモデル（設定のAPIキーかサインイン）なら、今すぐ続けられます。";
 "Your messages wait until %lld, or go on now with another model: an API key or a sign-in, in Settings." = "メッセージは%1$lldまで待ちます。別のモデル（設定のAPIキーかサインイン）なら、今すぐ続けられます。";
@@ -3848,6 +3891,9 @@
 "{0} didn't answer. Check that it is running, then try again." = "{0}から応答がありません。起動しているか確認して、もう一度お試しください。";
 "%@ didn't answer. Check that it is running, then try again." = "%1$@から応答がありません。起動しているか確認して、もう一度お試しください。";
 "%lld didn't answer. Check that it is running, then try again." = "%1$lldから応答がありません。起動しているか確認して、もう一度お試しください。";
+"{0} didn't get your message. Try it in MOSS." = "{0}にメッセージが届きませんでした。MOSSで試してください。";
+"%@ didn't get your message. Try it in MOSS." = "%1$@にメッセージが届きませんでした。MOSSで試してください。";
+"%lld didn't get your message. Try it in MOSS." = "%1$lldにメッセージが届きませんでした。MOSSで試してください。";
 "{0} doesn't say which of its tools only read, so all of them start at Ask." = "{0}はどのツールが読み取り専用かを示していないため、すべて「確認」から始まります。";
 "%@ doesn't say which of its tools only read, so all of them start at Ask." = "%1$@はどのツールが読み取り専用かを示していないため、すべて「確認」から始まります。";
 "%lld doesn't say which of its tools only read, so all of them start at Ask." = "%1$lldはどのツールが読み取り専用かを示していないため、すべて「確認」から始まります。";
@@ -3886,6 +3932,9 @@
 "{0} finished" = "{0}件完了";
 "%@ finished" = "%1$@件完了";
 "%lld finished" = "%1$lld件完了";
+"{0} finished without an answer." = "{0}は返事をせずに終了しました。";
+"%@ finished without an answer." = "%1$@は返事をせずに終了しました。";
+"%lld finished without an answer." = "%1$lldは返事をせずに終了しました。";
 "{0} follows this from the next message." = "{0}は次のメッセージからこの指示に従います。";
 "%@ follows this from the next message." = "%1$@は次のメッセージからこの指示に従います。";
 "%lld follows this from the next message." = "%1$lldは次のメッセージからこの指示に従います。";
@@ -3979,6 +4028,9 @@
 "{0} is offline, so this session can’t be deleted now." = "{0}はオフラインのため、今はこのセッションを削除できません。";
 "%@ is offline, so this session can’t be deleted now." = "%1$@はオフラインのため、今はこのセッションを削除できません。";
 "%lld is offline, so this session can’t be deleted now." = "%1$lldはオフラインのため、今はこのセッションを削除できません。";
+"{0} is on it." = "{0}が取りかかっています。";
+"%@ is on it." = "%1$@が取りかかっています。";
+"%lld is on it." = "%1$lldが取りかかっています。";
 "{0} is unavailable through this provider. Pick another model for this session." = "このプロバイダーでは {0} を利用できません。このセッションに別のモデルを選んでください。";
 "%@ is unavailable through this provider. Pick another model for this session." = "このプロバイダーでは %1$@ を利用できません。このセッションに別のモデルを選んでください。";
 "%lld is unavailable through this provider. Pick another model for this session." = "このプロバイダーでは %1$lld を利用できません。このセッションに別のモデルを選んでください。";
@@ -4035,6 +4087,9 @@
 "%@ isn't available with “%lld”." = "「%2$lld」では %1$@ を利用できません。";
 "%lld isn't available with “%@”." = "「%2$@」では %1$lld を利用できません。";
 "%lld isn't available with “%lld”." = "「%2$lld」では %1$lld を利用できません。";
+"{0} isn't paired with this phone any more. Open MOSS to pair it again." = "{0}はこのスマートフォンとのペアリングが解除されています。MOSSを開いてもう一度ペアリングしてください。";
+"%@ isn't paired with this phone any more. Open MOSS to pair it again." = "%1$@はこのスマートフォンとのペアリングが解除されています。MOSSを開いてもう一度ペアリングしてください。";
+"%lld isn't paired with this phone any more. Open MOSS to pair it again." = "%1$lldはこのスマートフォンとのペアリングが解除されています。MOSSを開いてもう一度ペアリングしてください。";
 "{0} isn’t paired with this phone" = "{0}はこのスマートフォンとペアリングされていません";
 "%@ isn’t paired with this phone" = "%1$@はこのスマートフォンとペアリングされていません";
 "%lld isn’t paired with this phone" = "%1$lldはこのスマートフォンとペアリングされていません";
@@ -4091,6 +4146,9 @@
 "{0} need you" = "確認待ち{0}件";
 "%@ need you" = "確認待ち%1$@件";
 "%lld need you" = "確認待ち%1$lld件";
+"{0} needs you. Open MOSS." = "{0}があなたを待っています。MOSSを開いてください。";
+"%@ needs you. Open MOSS." = "%1$@があなたを待っています。MOSSを開いてください。";
+"%lld needs you. Open MOSS." = "%1$lldがあなたを待っています。MOSSを開いてください。";
 "{0} new replies" = "新しい返信{0}件";
 "%@ new replies" = "新しい返信%1$@件";
 "%lld new replies" = "新しい返信%1$lld件";
@@ -4264,6 +4322,9 @@
 "{0}, remove" = "{0}を外す";
 "%@, remove" = "%1$@を外す";
 "%lld, remove" = "%1$lldを外す";
+"{0}, saved" = "{0}を保存しました";
+"%@, saved" = "%1$@を保存しました";
+"%lld, saved" = "%1$lldを保存しました";
 "{0}, {1} added, {2} removed" = "{0}、{1}行追加、{2}行削除";
 "%@, %@ added, %@ removed" = "%1$@、%2$@行追加、%3$@行削除";
 "%@, %@ added, %lld removed" = "%1$@、%2$@行追加、%3$lld行削除";

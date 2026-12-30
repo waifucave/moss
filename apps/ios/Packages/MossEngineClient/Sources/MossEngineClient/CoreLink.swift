@@ -279,6 +279,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func features() -> [String]
     /// `settings.list`, `settings.choices` and `settings.set`.
     func secretPending() async throws -> [PrivatePrompt]
+    func secretRefuse(request: String) async throws -> Bool
     func secretSubmit(request: String, value: String) async throws -> Bool
     func unlockAbout(card: String) async throws -> UnlockAbout?
     func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String?
@@ -339,6 +340,7 @@ public extension ConnectionLink {
     /// A link that doesn't report features or settings reads as an older MOSS.
     func features() -> [String] { [] }
     func secretPending() async throws -> [PrivatePrompt] { [] }
+    func secretRefuse(request: String) async throws -> Bool { throw PrivateEntryUnavailable() }
     func secretSubmit(request: String, value: String) async throws -> Bool { throw PrivateEntryUnavailable() }
     func unlockAbout(card: String) async throws -> UnlockAbout? { nil }
     func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? { throw PrivateEntryUnavailable() }

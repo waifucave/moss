@@ -27,7 +27,7 @@ enum OverviewOrder {
         case "tasks": phoneText("Background tasks")
         case "pins": phoneText("Pinned answers")
         case "agents": phoneText("Agents")
-        default: key.capitalized
+        default: phoneText(key.capitalized)
         }
     }
 }
@@ -181,8 +181,8 @@ struct WorkOverview: View {
             ForEach(agents) { row in
                 Button { board.showing = nil; controls.openSession(row) } label: {
                     VStack(alignment: .leading) {
-                        Text(row.title ?? row.untitled).fadesWhenLong()
-                        if let word = row.word { Text(word).font(.caption).foregroundStyle(Theme.subtle) }
+                        Text(row.title ?? phoneText(row.untitled)).fadesWhenLong()
+                        if let word = row.word { Text(phoneText(word)).font(.caption).foregroundStyle(Theme.subtle) }
                     }.frame(minHeight: 44)
                 }
             }

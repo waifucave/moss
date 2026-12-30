@@ -396,14 +396,14 @@ export const DEVICES_METHODS = {
     name: "device.pair.join", owner: "H", roles: ["app", "cli"], userOnly: true,
     chat: { hand: "pairJoin" },
     params: z.object({ code: utf16(4096, 1) }), result: PairingView,
-    doc: "Joins by code or QR. The joining app shows the returned name and words while the host approves its card. A terminal still confirms the words.",
+    doc: "Joins by code or QR. The joining app or terminal shows the returned name and words, asks nothing, and follows the confirm made on the environment that shows the code.",
   }),
   devicePairConfirm: defineMethod({
     name: "device.pair.confirm", owner: "H", roles: ["app", "cli"], userOnly: true, change: "sensitive",
     chat: NOT_A_SETTING.answer,
     params: z.object({ pairingId: utf16(128, 1), words: z.array(utf16(32)).length(4) }),
     result: ChangeResult,
-    doc: "Confirms the four words typed by the user's own terminal (no card), or, from an app that holds them, asks for the sealed add card the engine raises anyway (once per pairing). The app's door does not offer this call to pages.",
+    doc: "On the environment that shows the code: confirms the four words typed by the user's own terminal (no card), or, from an app that holds them, asks for the sealed add card the engine raises anyway (once per pairing). The app's door does not offer this call to pages.",
   }),
   devicePairCancel: defineMethod({
     name: "device.pair.cancel", owner: "H", roles: ["app", "cli"], userOnly: true,

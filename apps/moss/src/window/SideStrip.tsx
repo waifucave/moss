@@ -12,7 +12,7 @@ import { usePreview } from "./previews";
 import { SessionBlock } from "./conversation/SessionBlock";
 import { endOf } from "./fileName";
 import { bridge } from "./bridge";
-import { Face } from "./faces/Face";
+import { BotIcon } from "./faces/BotIcon";
 import { ENVIRONMENT_SCREEN, Routines, SidePanel, type EnvironmentTab } from "./panel/SidePanel";
 import type { Attachment, BotRow, CodingSessionNow, PluginRow } from "../shared/view";
 
@@ -185,7 +185,7 @@ function Agents({ bots }: { bots: readonly BotRow[] }) {
   return <div className="side__cards" data-agents>{groups.map(({ bot, own }) => {
     const all = whole.has(bot.id) || own.length <= FIRST + 1, shown = all ? own : own.filter((a, i) => i < FIRST || going(a));
     return <section key={bot.id} className="agent-blocks">
-      <h3><Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={26} surface="page" /><span>{bot.name}</span></h3>
+      <h3><BotIcon bot={bot} mood={bot.mood} size={26} surface="page" /><span>{bot.name}</span></h3>
       <ul>{shown.map((a) => <li key={a.id}><SessionBlock now={a} session={{ id: a.id, title: a.title ?? (a.task ? windowText("moss.bots.session.fork") : typeof a.agent?.name === "string" ? a.agent.name : windowText("moss.bots.session.agent")) }} /></li>)}</ul>
       {all ? null : <button type="button" className="agent-blocks__more" onClick={() => setWhole((w) => new Set(w).add(bot.id))}>{windowText("moss.bots.showAdditional", { count: own.length - shown.length })}</button>}
     </section>;

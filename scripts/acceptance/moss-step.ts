@@ -53,10 +53,11 @@ export const MOSS_TICKS_STEP = "MOSS's plugin OK card with three boxes: the pers
 export const MOSS_STATUS_STEP = "MOSS: while MOSS's turn runs her conversation shows ONE plain status line (no tool name, no argument, not a control) and her list row says the same short phrase; when the turn ends the line is gone, and no tool row or \"Used …\" line was ever drawn";
 export const MOSS_SMALL_STEP = "MOSS's small window: while her turn works with the whole screen MOSS's window is 380 by 520 with her conversation, its box and Stop; Stop pressed there ends the turn at once, and the window is back at its own size (Linux and Windows runners: a Mac asks for a permission none has)";
 export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a vivid colour painted under the page shows through neither the strip of bots nor the conversation, in light and dark, each on its own solid ground; what scrolls under the conversation's head goes soft towards the window's edge and can't be read there, light and dark; the first message and the newest keep clear of the head; where the window has none, the strip is the same solid colour";
+export const MOSS_CHARACTER_STEP = "MOSS: a bot is given a character on its look page, from the ones the character plugins bring, and it stands at the top of the bot's chat in the place of its face, no lower than the face did; taken away there, the face is back";
 export const MOSS_BOTH_KEYS_STEP = "MOSS beside MOSS Code on one computer: with MOSS Code's own answer key registered too, MOSS still answers its card with its own key (program moss), and MOSS Code's connection can't answer a card MOSS draws, even signed with MOSS Code's own key";
 
 /** The unit's rows, in the order it runs them. */
-export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_SMALL_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_PAGE_STEP, MOSS_TOOLS_STEP, MOSS_SET_UP_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_QUESTION_KEPT_STEP, MOSS_EDITOR_STEP, MOSS_FAILED_TURN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
+export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_SMALL_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_PAGE_STEP, MOSS_TOOLS_STEP, MOSS_SET_UP_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_QUESTION_KEPT_STEP, MOSS_EDITOR_STEP, MOSS_FAILED_TURN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_CHARACTER_STEP, MOSS_BOTH_KEYS_STEP];
 
 /** The unit's daemon: the bots as engine data (lane MC1 makes it the default; until then the unit sets it). */
 export const MOSS_ENV: Readonly<Record<string, string>> = { MOSS_BOT_SOURCE: "records" };
@@ -182,6 +183,7 @@ export async function mossUnit(x: MossUnitCtx): Promise<void> {
     await row(MOSS_ROUTINE_FAIL_STEP, () => routineFailRow(s));
     await row(MOSS_DROP_STEP, () => dropRow(s));
     await row(MOSS_GLASS_STEP, () => glassRow(s));
+    await row(MOSS_CHARACTER_STEP, () => characterRow(s));
     // Last: it registers MOSS Code's key, so the home is no longer one where only MOSS has run.
     await row(MOSS_BOTH_KEYS_STEP, () => bothKeysRow(s));
   } catch (err) {
@@ -1765,6 +1767,34 @@ async function scrollMaterials(w: MossWindow): Promise<void> {
   } finally {
     await w.eval('document.querySelector(".conversation").setAttribute("data-floating", "")');
   }
+}
+
+/** A bot's character: picked on its look page, drawn at the top of its chat, and taken away again. */
+async function characterRow(s: UnitState): Promise<string> {
+  const { w, c, x } = s;
+  await openBot(s, "alpha", "MOSS");
+  const top = (): Promise<number> => w.eval<number>("Math.round(document.querySelector('.conversation__capsule').getBoundingClientRect().top)");
+  const before = await top();
+  const pick = async (label: string) => {
+    await openLook(s, "alpha");
+    const field = "[data-bot-setting=botFigure]";
+    await w.waitFor("the character's choices on the look page", `[...(document.querySelector("${field} select")?.options ?? [])].some((o) => o.textContent === ${JSON.stringify(label)})`, 20_000);
+    await w.eval(`(() => { const e = document.querySelector("${field} select"), o = [...e.options].find((x) => x.textContent === ${JSON.stringify(label)}); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(e, o.value); e.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    await w.click(`${field} button`);
+    await closeDialogs(s);
+  };
+  const kept = async (): Promise<unknown> => (await c.request<{ plugins: { pluginId: string; settings: { key: string; value?: unknown }[] }[] }>("bot.pluginSettings", { id: "alpha" })).plugins.find((p) => p.pluginId === "moss/character")?.settings.find((f) => f.key === "botFigure")?.value;
+  await pick("MOSS");
+  await w.waitFor("the character at the top of the chat, the face gone", "!!document.querySelector('.bot-head[data-character] iframe') && !document.querySelector('.bot-head .face')", 90_000);
+  const value = await kept(), after = await top();
+  const inList = `document.querySelector("[data-bot-row=alpha] img.bot-portrait")?.getAttribute("src")?.startsWith("data:image/webp;base64,")`;
+  await w.waitFor("its portrait in the list of bots, in the place of its face", `${inList} === true && !document.querySelector("[data-bot-row=alpha] .face")`, 60_000);
+  await w.waitFor("the drawing at the top of the chat, shown in the list too", "!!document.querySelector('[data-bot-row=alpha] .live-portrait[data-alive] canvas') && !document.querySelector('[data-bot-row=alpha] iframe')", 60_000);
+  if (value !== "pack:moss/alpha-figure#alpha") x.fail(`the engine keeps ${JSON.stringify(value)} as the bot's character`);
+  if (after !== before) x.fail(`the bot's name moved from ${before} to ${after}`);
+  await pick("None");
+  await w.waitFor("the face back at the top of the chat", "!!document.querySelector('.bot-head .face') && !document.querySelector('.bot-head iframe') && !document.querySelector('[data-bot-row=alpha] .bot-portrait')", 30_000);
+  return `MOSS's character picked on its look page (kept as ${String(value)}), drawn in the face's place with the name at ${after} as before, its portrait in the list and then the same drawing alive; None, and the face is back`;
 }
 
 async function glassRow(s: UnitState): Promise<string> {

@@ -2,17 +2,20 @@
 // itself runs only as a dry run, on a throwaway home, with the controller's variable set in that child's own environment.
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appIdentity } from "../apps/desktop/src/main/identity";
 import { locateDaemonBinary } from "../packages/app-release/src/engine-launch";
 import { mossIdentity } from "../apps/moss/src/main/identity";
+import { followInstalledHost as followInApps, lookForInstalledHost as lookInApps } from "../packages/app-release/src/dev-copy";
+import { devCopyHostBundle, followInstalledHost, lookForInstalledHost } from "../packages/core/src/dev-copy";
+import { hostHelperPath } from "../packages/core/src/host/world";
 import { helperSocketPath } from "../packages/core/src/computer-use/protocol";
 import { loginLabel } from "../packages/core/src/platform/login/render";
 import { resolveEndpoint } from "../packages/core/src/platform/transport";
 import { keychainService } from "../packages/core/src/profile";
-import { DEV_COPY_GATE_ENV, devCopyAppEnv, devCopyEngineEnv, devCopyLayout, devCopyMark, devCopyRefusal, LEFT_OUT, parseDevCopyArgs, parsePidRecords, parseStamps, pidsToStop, refPlan, STEP_INPUTS, stepKey, stepRuns, STRIPPED_ENV, TRANSITION_LINE, transitionNeeded, type PidRecord } from "./dev-copy-lib";
+import { DEV_COPY_GATE_ENV, devCopyAppEnv, devCopyEngineEnv, devCopyHostExe, devCopyHostToStop, devCopyLayout, devCopyMark, devCopyRefusal, devNativeSignSteps, LEFT_OUT, parseDevCopyArgs, parsePidRecords, parseStamps, pidsToStop, refPlan, STEP_INPUTS, stepKey, stepRuns, STRIPPED_ENV, TRANSITION_LINE, transitionNeeded, type PidRecord } from "./dev-copy-lib";
 
 const scratch = mkdtempSync(join(tmpdir(), "moss-dev-copy-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -44,7 +47,8 @@ describe("only the controller runs it", () => {
     expect(lines[1]).toContain("dry run: nothing is fetched, built, signed, stopped or started");
     expect(r.stdout).toContain(`home     ${join(scratch, "home")}`);
     expect(r.stdout).toContain("lane/x → origin/lane/x (branch lane/x)");
-    expect(r.stdout).toContain("no island in the dev copy (its cards show in the dev window)");
+    expect(r.stdout).toContain("MOSS Host Dev.app");
+    expect(r.stdout).toContain("no island and no pill while the installed MOSS runs");
   });
 
   test("a ref is a commit or a pushed branch", () => {
@@ -99,9 +103,9 @@ describe("the dev copy is not the installed apps", () => {
 });
 
 describe("what the dev copy leaves out", () => {
-  const base = { PATH: "/bin", MOSS_DAEMON_BIN: "/x/moss-core", MOSS_HOST_COMMAND: "[]", MOSS_USER_DATA: "/x", MOSS_APP_TOKEN: "t", MOSS_KEYCHAIN_SERVICE: "s", [DEV_COPY_GATE_ENV]: "1", MOSS_HOME: "/Users/u/.moss" };
+  const base = { PATH: "/bin", MOSS_DAEMON_BIN: "/x/moss-core", MOSS_HOST_COMMAND: "[]", MOSS_USER_DATA: "/x", MOSS_APP_TOKEN: "t", MOSS_KEYCHAIN_SERVICE: "s", MOSS_DEV_COPY_HOST: "/x/Other.app", [DEV_COPY_GATE_ENV]: "1", MOSS_HOME: "/Users/u/.moss" };
 
-  test("no login item and no host: the apps get no engine binary and no host command; the dev home and profile, as the dev copy", () => {
+  test("no login item: the apps get no engine binary, no host command and no host of their own to start; the dev home and profile, as the dev copy", () => {
     const env = devCopyAppEnv(base, "/Users/u/.moss-dev", "lane/x · abc1234");
     for (const k of STRIPPED_ENV) expect(env[k]).toBeUndefined();
     expect(env).toMatchObject({ PATH: "/bin", MOSS_HOME: "/Users/u/.moss-dev", MOSS_PROFILE: "dev", MOSS_DEV_COPY: "1", MOSS_DEV_COPY_MARK: "lane/x · abc1234" });
@@ -121,7 +125,8 @@ describe("what the dev copy leaves out", () => {
     expect(source).not.toContain("transitionDevKeychain");
     expect(source).not.toMatch(/Bun\.secrets|add-generic-password|NativeMessagingHosts|writeHostManifests|globalShortcut|setAsDefaultProtocolClient/);
     expect(source).not.toMatch(/pkill|killall/);
-    expect(LEFT_OUT).toContain("no island in the dev copy (its cards show in the dev window)");
+    expect(LEFT_OUT.join("\n")).toContain("no island and no pill while the installed MOSS runs");
+    expect(LEFT_OUT.join("\n")).toContain("no global shortcut");
     expect(LEFT_OUT.join("\n")).toContain("no login item");
     expect(LEFT_OUT.join("\n")).toContain("no update check");
     expect(LEFT_OUT.join("\n")).toContain("no browser native host");
@@ -137,6 +142,65 @@ describe("what the dev copy leaves out", () => {
     expect(transitionNeeded({ macos: true, defaultHome: false, unlocked: ask, bunOwnsItems: ask })).toBe(false);
     expect(asked).toBe(0);
   });
+});
+
+describe("the dev copy's background host", () => {
+  const CODE = "/w/dev-copy/dist/dev/app/MOSS Code Dev.app", EXE = `${CODE}/Contents/Frameworks/MOSS Host Dev.app/Contents/MacOS/MOSS Host Dev`;
+
+  test("the engine is told the app that carries it, of this build tree alone; it finds that helper, the dev one, and no other", () => {
+    const env = devCopyEngineEnv({ MOSS_DEV_COPY_HOST: "/x/Other.app" }, "/Users/u/.moss-dev", "abc1234", CODE);
+    expect(devCopyHostBundle(env, "dev", false)).toBe(CODE);
+    expect(devCopyHostExe(CODE)).toBe(EXE);
+    expect(EXE.startsWith(`${hostHelperPath(CODE, "dev")}/`)).toBe(true);
+    expect(hostHelperPath(CODE, "dist")).not.toBe(hostHelperPath(CODE, "dev"));
+    // Never for a release build, the dist profile, or an engine the command didn't start; the command hands the signed MOSS Code Dev.app it made with a host.
+    expect([devCopyHostBundle(env, "dev", true), devCopyHostBundle(env, "dist", false), devCopyHostBundle({ MOSS_DEV_COPY_HOST: CODE }, "dev", false)]).toEqual([undefined, undefined, undefined]);
+    expect(devCopyEngineEnv({ MOSS_DEV_COPY_HOST: "/x/Other.app" }, "/h", "abc1234").MOSS_DEV_COPY_HOST).toBeUndefined();
+    const source = readFileSync(SCRIPT, "utf8");
+    expect(source).toContain('host: program === "code"');
+    expect(source).toContain("join(tree, DEV_APP_BUNDLE)) as NodeJS.ProcessEnv");
+  });
+
+  test("replaced, the one left running is ended: by the dev home's lock, and only while it is this command's own helper; the installed host never", () => {
+    const at = "Tue 29 Dec 22:00:00 2026";
+    const ps = (command: string) => () => ({ started: at, command });
+    expect(devCopyHostToStop("4242\n", EXE, ps(EXE))).toEqual({ name: "MOSS Host Dev", pid: 4242, exe: EXE, started: at });
+    expect(devCopyHostToStop("4242\n", EXE, ps("/Applications/MOSS.app/Contents/Frameworks/MOSS Host.app/Contents/MacOS/MOSS Host"))).toBeUndefined();
+    expect(devCopyHostToStop("4242\n", EXE, ps(`${EXE}-other`))).toBeUndefined();
+    expect(devCopyHostToStop("4242\n", EXE, () => ({}))).toBeUndefined();
+    for (const none of [undefined, "", "1", "x"]) expect(devCopyHostToStop(none, EXE, ps(EXE))).toBeUndefined();
+  });
+
+  test("the installed MOSS's host is known by its own lock's pid and its program; the apps and the engine go by the same", async () => {
+    const user = join(scratch, "user");
+    const lock = join(user, ".moss", "run", "host.lock");
+    const dist = "/Applications/MOSS.app/Contents/Frameworks/MOSS Host.app/Contents/MacOS/MOSS Host";
+    for (const up of [lookForInstalledHost, lookInApps]) {
+      rmSync(user, { recursive: true, force: true });
+      expect(await up({ userHome: user, image: async () => dist, alive: () => true })).toBe(false);
+      mkdirSync(join(user, ".moss", "run"), { recursive: true });
+      writeFileSync(lock, "4242\n");
+      expect(await up({ userHome: user, image: async () => dist, alive: () => true })).toBe(true);
+      expect(await up({ userHome: user, image: async () => dist, alive: () => false })).toBe(false);
+      expect(await up({ userHome: user, image: async () => EXE, alive: () => true })).toBe(false);
+      expect(readFileSync(lock, "utf8")).toBe("4242\n");
+    }
+  });
+
+  test("it is looked for now and then, and said once and at each change", async () => {
+    for (const follow of [followInstalledHost, followInApps]) {
+      const answers = [true, true, false, false, true], heard: boolean[] = [];
+      const end = follow((up) => { heard.push(up); }, async () => answers.shift() ?? true, 2);
+      await Bun.sleep(60);
+      end();
+      expect(heard).toEqual([true, false, true]);
+    }
+  });
+});
+
+test("the apps' own add-ons are signed with the dev identity, which the hardened apps need to load them (the four-finger tap's touches)", () => {
+  expect(devNativeSignSteps(["/t/apps/desktop/out/main/native/touches.node"], "A".repeat(40))).toEqual([["codesign", "--force", "--sign", "A".repeat(40), "--options", "runtime", "--timestamp=none", "/t/apps/desktop/out/main/native/touches.node"]]);
+  expect(readFileSync(SCRIPT, "utf8")).toContain("devNativeSignSteps(nativeAddOns([desktopDir, mossDir]), identity.hash)");
 });
 
 describe("stopping the previous dev copy", () => {

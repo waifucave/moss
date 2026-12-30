@@ -47,7 +47,7 @@ const full: SettingsSources = {
       case "ui.settings": return { picks: [], lists: [] };
       case "plugin.settings.get": {
         const { id } = params as { id: string };
-        return { settings: Object.entries(manifests.find((m) => m.id === id)!.manifest.settings!).map(([key, f]) => ({ key, title: key, scope: "account", required: false, set: false, ...f })) };
+        return { settings: Object.entries(manifests.find((m) => m.id === id)!.manifest.settings!).map(([key, f]) => ({ key, title: key, scope: "account", required: false, set: false, ...f, ...(f.scope === "bot-device" ? { scope: "bot" } : {}) })) };
       }
       default: return {};
     }

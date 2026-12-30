@@ -358,13 +358,27 @@
             "enum": [
               "account",
               "device",
-              "bot"
+              "bot",
+              "bot-device"
             ]
           },
           "required": {
             "type": "boolean"
           },
           "hidden": {
+            "type": "boolean"
+          },
+          "about": {
+            "type": "string",
+            "enum": [
+              "look",
+              "portrait"
+            ]
+          },
+          "dependsOn": {
+            "$ref": "#/$defs/__schema27"
+          },
+          "userOnly": {
             "type": "boolean"
           }
         },
@@ -651,6 +665,11 @@
                     "on-demand"
                   ]
                 }
+              },
+              "preloadWith": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
               },
               "readOnly": {
                 "maxItems": 256,
@@ -2236,6 +2255,14 @@
               },
               "additionalProperties": {}
             },
+            "anySetting": {
+              "minItems": 1,
+              "maxItems": 8,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/__schema27"
+              }
+            },
             "session": {
               "anyOf": [
                 {
@@ -2341,6 +2368,21 @@
               "items": {
                 "$ref": "#/$defs/__schema73"
               }
+            },
+            "focus": {
+              "type": "string",
+              "enum": [
+                "never"
+              ]
+            },
+            "moves": {
+              "type": "boolean"
+            },
+            "with": {
+              "type": "string",
+              "enum": [
+                "apps"
+              ]
             }
           },
           "required": [

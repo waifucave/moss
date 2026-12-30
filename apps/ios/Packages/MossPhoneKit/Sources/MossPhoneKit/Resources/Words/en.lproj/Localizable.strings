@@ -82,6 +82,7 @@
 "A message that was taken back" = "A message that was taken back";
 "A name has letters, numbers, dots and dashes only." = "A name has letters, numbers, dots and dashes only.";
 "A new session" = "A new session";
+"A phone needs the full pairing text. Scan the QR code or choose Copy pairing text beside it and paste it here." = "A phone needs the full pairing text. Scan the QR code or choose Copy pairing text beside it and paste it here.";
 "A picture that doesn't open ({0})" = "A picture that doesn't open ({0})";
 "A picture that doesn't open (%@)" = "A picture that doesn't open (%1$@)";
 "A picture that doesn't open (%lld)" = "A picture that doesn't open (%1$lld)";
@@ -436,10 +437,17 @@
 "Can't reach {0}" = "Can't reach {0}";
 "Can't reach %@" = "Can't reach %1$@";
 "Can't reach %lld" = "Can't reach %1$lld";
+"Can't reach {0}. Is it on?" = "Can't reach {0}. Is it on?";
+"Can't reach %@. Is it on?" = "Can't reach %1$@. Is it on?";
+"Can't reach %lld. Is it on?" = "Can't reach %1$lld. Is it on?";
+"Can't reach {0}. Nothing was started." = "Can't reach {0}. Nothing was started.";
+"Can't reach %@. Nothing was started." = "Can't reach %1$@. Nothing was started.";
+"Can't reach %lld. Nothing was started." = "Can't reach %1$lld. Nothing was started.";
 "Cancel" = "Cancel";
 "Cancel edit" = "Cancel edit";
 "Cancel reply" = "Cancel reply";
 "Cancelled" = "Cancelled";
+"Cancelling" = "Cancelling";
 "Canvas" = "Canvas";
 "Can’t be found." = "Can’t be found.";
 "Can’t be reached." = "Can’t be reached.";
@@ -508,10 +516,14 @@
 "Checks" = "Checks";
 "Checks " = "Checks ";
 "Choose" = "Choose";
+"Choose Copy pairing text beside the QR code in your environment. Paste the full text here." = "Choose Copy pairing text beside the QR code in your environment. Paste the full text here.";
 "Choose New project in the session list to get started." = "Choose New project in the session list to get started.";
 "Choose a bot" = "Choose a bot";
 "Choose a different AWS Region or change where Claude runs." = "Choose a different AWS Region or change where Claude runs.";
 "Choose a folder" = "Choose a folder";
+"Choose a folder inside your home on {0}." = "Choose a folder inside your home on {0}.";
+"Choose a folder inside your home on %@." = "Choose a folder inside your home on %1$@.";
+"Choose a folder inside your home on %lld." = "Choose a folder inside your home on %1$lld.";
 "Choose a folder instead" = "Choose a folder instead";
 "Choose a model." = "Choose a model.";
 "Choose a part of the page, or drag over an area. It goes into your message." = "Choose a part of the page, or drag over an area. It goes into your message.";
@@ -626,6 +638,7 @@
 "Connecting voice" = "Connecting voice";
 "Connecting…" = "Connecting…";
 "Connection lost" = "Connection lost";
+"Connection lost during pairing. Check your environment and show a new code to try again." = "Connection lost during pairing. Check your environment and show a new code to try again.";
 "Connection problem" = "Connection problem";
 "Connections" = "Connections";
 "Connector" = "Connector";
@@ -640,7 +653,6 @@
 "Context" = "Context";
 "Context used" = "Context used";
 "Continue" = "Continue";
-"Continue only if you opened the code in your own environment." = "Continue only if you opened the code in your own environment.";
 "Continue without asking" = "Continue without asking";
 "Control" = "Control";
 "Control is allowed on that Mac now." = "Control is allowed on that Mac now.";
@@ -696,6 +708,7 @@
 "Couldn’t confirm creation" = "Couldn’t confirm creation";
 "Couldn’t confirm the chat was closed" = "Couldn’t confirm the chat was closed";
 "Couldn’t confirm the save. Check the environment before trying again." = "Couldn’t confirm the save. Check the environment before trying again.";
+"Couldn’t confirm your answer. Try again." = "Couldn’t confirm your answer. Try again.";
 "Couldn’t delete the session" = "Couldn’t delete the session";
 "Couldn’t dismiss that reminder." = "Couldn’t dismiss that reminder.";
 "Couldn’t export the session." = "Couldn’t export the session.";
@@ -873,6 +886,7 @@
 "Direct touch" = "Direct touch";
 "Disabled" = "Disabled";
 "Disc" = "Disc";
+"Discard my changes" = "Discard my changes";
 "Disconnected" = "Disconnected";
 "Dismiss" = "Dismiss";
 "Dismiss all" = "Dismiss all";
@@ -1183,7 +1197,6 @@
 "Go on" = "Go on";
 "Go on from here in a new session" = "Go on from here in a new session";
 "Go on from here in a session of its own" = "Go on from here in a session of its own";
-"Go on only if this code is on your own environment's screen." = "Go on only if this code is on your own environment's screen.";
 "Go on with a copy" = "Go on with a copy";
 "Go to chat" = "Go to chat";
 "Go to message" = "Go to message";
@@ -1398,6 +1411,7 @@
 "Keeping sessions current" = "Keeping sessions current";
 "Keeps working longer on difficult tasks. This can cost more." = "Keeps working longer on difficult tasks. This can cost more.";
 "Kept" = "Kept";
+"Kept in your keychain, not in the chat." = "Kept in your keychain, not in the chat.";
 "Kept planning" = "Kept planning";
 "Kept {0} days" = "Kept {0} days";
 "Kept %@ days" = "Kept %1$@ days";
@@ -1760,6 +1774,9 @@
 "No conversations found." = "No conversations found.";
 "No default model was picked for you: the models your provider serves are not recommended as a default (each is marked weak, less reliable when it acts for you). You can still pick one as your default in Settings or the setup guide, or add another provider." = "No default model was picked for you: the models your provider serves are not recommended as a default (each is marked weak, less reliable when it acts for you). You can still pick one as your default in Settings or the setup guide, or add another provider.";
 "No dictation in your language" = "No dictation in your language";
+"No dictation in {0}" = "No dictation in {0}";
+"No dictation in %@" = "No dictation in %1$@";
+"No dictation in %lld" = "No dictation in %1$lld";
 "No earlier conversations" = "No earlier conversations";
 "No environment can be reached right now." = "No environment can be reached right now.";
 "No file by that name" = "No file by that name";
@@ -2125,7 +2142,6 @@
 "Pair again" = "Pair again";
 "Pair another environment" = "Pair another environment";
 "Pair this phone" = "Pair this phone";
-"Pair this phone with an environment?" = "Pair this phone with an environment?";
 "Pair with an environment" = "Pair with an environment";
 "Pair with your environment" = "Pair with your environment";
 "Pair with your environment to follow your coding sessions from this phone." = "Pair with your environment to follow your coding sessions from this phone.";
@@ -2140,6 +2156,7 @@
 "Paired with %lld" = "Paired with %1$lld";
 "Pairing" = "Pairing";
 "Pairing code" = "Pairing code";
+"Pairing was cancelled on the environment. Show a new code to try again." = "Pairing was cancelled on the environment. Show a new code to try again.";
 "Pan" = "Pan";
 "Panel" = "Panel";
 "Panels" = "Panels";
@@ -2158,6 +2175,7 @@
 "Paste a key" = "Paste a key";
 "Paste it first, up to 8,192 characters." = "Paste it first, up to 8,192 characters.";
 "Paste it here" = "Paste it here";
+"Paste or type it here" = "Paste or type it here";
 "Paste the new one" = "Paste the new one";
 "Paste {0} lines?" = "Paste {0} lines?";
 "Paste %@ lines?" = "Paste %1$@ lines?";
@@ -2262,6 +2280,7 @@
 "Project lead" = "Project lead";
 "Project name" = "Project name";
 "Projects" = "Projects";
+"Prompting" = "Prompting";
 "Provider" = "Provider";
 "Provides" = "Provides";
 "Proxy for MOSS's browser" = "Proxy for MOSS's browser";
@@ -2382,6 +2401,9 @@
 "Replace {0}" = "Replace {0}";
 "Replace %@" = "Replace %1$@";
 "Replace %lld" = "Replace %1$lld";
+"Replace {0}?" = "Replace {0}?";
+"Replace %@?" = "Replace %1$@?";
+"Replace %lld?" = "Replace %1$lld?";
 "Reply" = "Reply";
 "Reply to {0}. " = "Reply to {0}. ";
 "Reply to %@. " = "Reply to %1$@. ";
@@ -2511,6 +2533,9 @@
 "Save {0}" = "Save {0}";
 "Save %@" = "Save %1$@";
 "Save %lld" = "Save %1$lld";
+"Save {0}?" = "Save {0}?";
+"Save %@?" = "Save %1$@?";
+"Save %lld?" = "Save %1$lld?";
 "Saved" = "Saved";
 "Saved secrets" = "Saved secrets";
 "Saved to your environment’s keychain. The value stays out of chat and isn’t sent to the model." = "Saved to your environment’s keychain. The value stays out of chat and isn’t sent to the model.";
@@ -2803,6 +2828,7 @@
 "Step" = "Step";
 "Steps" = "Steps";
 "Still awake?" = "Still awake?";
+"Still open" = "Still open";
 "Still pictures: that environment can't make video" = "Still pictures: that environment can't make video";
 "Stop" = "Stop";
 "Stop all" = "Stop all";
@@ -2895,7 +2921,11 @@
 "Testing" = "Testing";
 "Text" = "Text";
 "Text size" = "Text size";
+"That agent isn't installed on {0}." = "That agent isn't installed on {0}.";
+"That agent isn't installed on %@." = "That agent isn't installed on %1$@.";
+"That agent isn't installed on %lld." = "That agent isn't installed on %1$lld.";
 "That bot isn't there any more." = "That bot isn't there any more.";
+"That bot's environment isn't paired with this phone any more." = "That bot's environment isn't paired with this phone any more.";
 "That code has expired. Show a new one on your environment." = "That code has expired. Show a new one on your environment.";
 "That code is for MOSS Code. Open MOSS Code on this phone to pair it." = "That code is for MOSS Code. Open MOSS Code on this phone to pair it.";
 "That code is for MOSS. Open MOSS on this phone to pair it." = "That code is for MOSS. Open MOSS on this phone to pair it.";
@@ -2915,7 +2945,9 @@
 "That file couldn't be read." = "That file couldn't be read.";
 "That file is empty." = "That file is empty.";
 "That folder can't be used. Choose a folder outside the MOSS directory on your environment." = "That folder can't be used. Choose a folder outside the MOSS directory on your environment.";
+"That folder can't be used. Choose one of your own, not MOSS's." = "That folder can't be used. Choose one of your own, not MOSS's.";
 "That isn't a MOSS pairing code. Scan the code your environment shows." = "That isn't a MOSS pairing code. Scan the code your environment shows.";
+"That may not have been removed. Look before you try again." = "That may not have been removed. Look before you try again.";
 "That may not have been saved. Close this and look before you try again." = "That may not have been saved. Close this and look before you try again.";
 "That may not have been saved. Look before you try again." = "That may not have been saved. Look before you try again.";
 "That may not have been saved. Pull down to see how it stands." = "That may not have been saved. Pull down to see how it stands.";
@@ -2963,8 +2995,7 @@
 "The connection is slow" = "The connection is slow";
 "The connection to your environment was lost." = "The connection to your environment was lost.";
 "The environment couldn’t retry this turn. Check the conversation before sending again." = "The environment couldn’t retry this turn. Check the conversation before sending again.";
-"The environment declined or cancelled pairing. This phone wasn’t added." = "The environment declined or cancelled pairing. This phone wasn’t added.";
-"The environment declined or ended pairing. Show a new code to try again." = "The environment declined or ended pairing. Show a new code to try again.";
+"The environment declined pairing. This phone wasn’t added." = "The environment declined pairing. This phone wasn’t added.";
 "The environment didn’t confirm closing this chat." = "The environment didn’t confirm closing this chat.";
 "The environment didn’t confirm deletion." = "The environment didn’t confirm deletion.";
 "The environment didn’t confirm the change." = "The environment didn’t confirm the change.";
@@ -2990,6 +3021,7 @@
 "The four words: {0}" = "The four words: {0}";
 "The four words: %@" = "The four words: %1$@";
 "The four words: %lld" = "The four words: %1$lld";
+"The key may not have been saved. Look before you try again." = "The key may not have been saved. Look before you try again.";
 "The key wasn't taken." = "The key wasn't taken.";
 "The last turn failed." = "The last turn failed.";
 "The library can't be read now" = "The library can't be read now";
@@ -3034,6 +3066,7 @@
 "The pull request stays open on GitHub." = "The pull request stays open on GitHub.";
 "The rule" = "The rule";
 "The run isn’t available in the session list yet." = "The run isn’t available in the session list yet.";
+"The secret may not have been saved. Look before you try again." = "The secret may not have been saved. Look before you try again.";
 "The secret wasn't saved. Try again." = "The secret wasn't saved. Try again.";
 "The service needs the key too. Open this routine in MOSS on your environment and choose Copy with key." = "The service needs the key too. Open this routine in MOSS on your environment and choose Copy with key.";
 "The session list hasn’t refreshed yet." = "The session list hasn’t refreshed yet.";
@@ -3064,6 +3097,7 @@
 "The %lld reads and changes the files in them. Removing one leaves the folder as it is." = "The %1$lld reads and changes the files in them. Removing one leaves the folder as it is.";
 "Theme" = "Theme";
 "Themes" = "Themes";
+"There are no bots yet. Open MOSS to make one." = "There are no bots yet. Open MOSS to make one.";
 "There is a routine named {0} on {1} already." = "There is a routine named {0} on {1} already.";
 "There is a routine named %@ on %@ already." = "There is a routine named %1$@ on %2$@ already.";
 "There is a routine named %@ on %lld already." = "There is a routine named %1$@ on %2$lld already.";
@@ -3077,6 +3111,7 @@
 "There is no room for both. MOSS removes the local model on %@, then downloads it again (%lld)." = "There is no room for both. MOSS removes the local model on %2$@, then downloads it again (%1$lld).";
 "There is no room for both. MOSS removes the local model on %lld, then downloads it again (%lld)." = "There is no room for both. MOSS removes the local model on %2$lld, then downloads it again (%1$lld).";
 "There isn't enough free memory for the local model right now. Close something, then try again." = "There isn't enough free memory for the local model right now. Close something, then try again.";
+"There was nothing to send." = "There was nothing to send.";
 "There's no model to answer with yet: add a model provider (a key or a sign-in), sign in again to your default model's provider, or pick a default model, in Settings or the setup guide." = "There's no model to answer with yet: add a model provider (a key or a sign-in), sign in again to your default model's provider, or pick a default model, in Settings or the setup guide.";
 "They weren't saved. Try again." = "They weren't saved. Try again.";
 "Thinking" = "Thinking";
@@ -3096,6 +3131,7 @@
 "This card can’t be approved. %lld" = "This card can’t be approved. %1$lld";
 "This card changed while it was shown. Read it again before you answer." = "This card changed while it was shown. Read it again before you answer.";
 "This card expired before it was answered." = "This card expired before it was answered.";
+"This chat can't be given folders." = "This chat can't be given folders.";
 "This chat is still too long. Send just the details you need in a new chat." = "This chat is still too long. Send just the details you need in a new chat.";
 "This chat is too long for the model. Shorten it to make room." = "This chat is too long for the model. Shorten it to make room.";
 "This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it." = "This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it.";
@@ -3112,6 +3148,7 @@
 "This environment uses ordinary helpers." = "This environment uses ordinary helpers.";
 "This file can’t be previewed here." = "This file can’t be previewed here.";
 "This file changed since you opened it" = "This file changed since you opened it";
+"This file changed since you wrote this. Saving replaces it with your words." = "This file changed since you wrote this. Saving replaces it with your words.";
 "This file is too large to edit here." = "This file is too large to edit here.";
 "This file is too large to save from here." = "This file is too large to save from here.";
 "This file isn’t there any more" = "This file isn’t there any more";
@@ -3154,6 +3191,7 @@
 "This phone isn't paired with {0} yet." = "This phone isn't paired with {0} yet.";
 "This phone isn't paired with %@ yet." = "This phone isn't paired with %1$@ yet.";
 "This phone isn't paired with %lld yet." = "This phone isn't paired with %1$lld yet.";
+"This phone isn't paired yet. Open MOSS to pair it." = "This phone isn't paired yet. Open MOSS to pair it.";
 "This phone leaves all of your environments. To use it with them again, pair it with any one of them." = "This phone leaves all of your environments. To use it with them again, pair it with any one of them.";
 "This phone leaves all of your environments. To use {0} here again, pair it with any one of them." = "This phone leaves all of your environments. To use {0} here again, pair it with any one of them.";
 "This phone leaves all of your environments. To use %@ here again, pair it with any one of them." = "This phone leaves all of your environments. To use %1$@ here again, pair it with any one of them.";
@@ -3174,6 +3212,7 @@
 "This replaces the listed files and removes new ones. The conversation and commits stay." = "This replaces the listed files and removes new ones. The conversation and commits stay.";
 "This save waits for your answer." = "This save waits for your answer.";
 "This screen can't be watched right now." = "This screen can't be watched right now.";
+"This session can't be given folders." = "This session can't be given folders.";
 "This session is archived. Restore it first." = "This session is archived. Restore it first.";
 "This session is too large to export on the phone." = "This session is too large to export on the phone.";
 "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to." = "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to.";
@@ -3497,6 +3536,7 @@
 "When %@ uses a tool that shows its work, like the browser, you can watch it here." = "When %1$@ uses a tool that shows its work, like the browser, you can watch it here.";
 "When %lld uses a tool that shows its work, like the browser, you can watch it here." = "When %1$lld uses a tool that shows its work, like the browser, you can watch it here.";
 "Where Claude runs" = "Where Claude runs";
+"Where it is kept" = "Where it is kept";
 "Where it runs" = "Where it runs";
 "Which environment becomes the main one?" = "Which environment becomes the main one?";
 "White" = "White";
@@ -3580,7 +3620,9 @@
 "Your environment couldn't keep sharing its screen." = "Your environment couldn't keep sharing its screen.";
 "Your environment couldn't keep showing this tab." = "Your environment couldn't keep showing this tab.";
 "Your environment didn't answer, so the bot may have been made. Check your bots before trying again." = "Your environment didn't answer, so the bot may have been made. Check your bots before trying again.";
+"Your environment didn't answer, so the chat may have started. Check your chats before trying again." = "Your environment didn't answer, so the chat may have started. Check your chats before trying again.";
 "Your environment didn't answer, so the project may have started. Check Projects before trying again." = "Your environment didn't answer, so the project may have started. Check Projects before trying again.";
+"Your environment didn't answer, so the session may have started. Check your sessions before trying again." = "Your environment didn't answer, so the session may have started. Check your sessions before trying again.";
 "Your environment didn't hear that the tab was given back." = "Your environment didn't hear that the tab was given back.";
 "Your environment didn't take that answer: {0}" = "Your environment didn't take that answer: {0}";
 "Your environment didn't take that answer: %@" = "Your environment didn't take that answer: %1$@";
@@ -3596,6 +3638,7 @@
 "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks or you use another app. Close this sheet to end it." = "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks or you use another app. Close this sheet to end it.";
 "Your message has no room for this. Send it first." = "Your message has no room for this. Send it first.";
 "Your message wasn't sent. It is still here." = "Your message wasn't sent. It is still here.";
+"Your message wasn't sent. Try it in MOSS." = "Your message wasn't sent. Try it in MOSS.";
 "Your messages wait until {0}, or go on now with another model: an API key or a sign-in, in Settings." = "Your messages wait until {0}, or go on now with another model: an API key or a sign-in, in Settings.";
 "Your messages wait until %@, or go on now with another model: an API key or a sign-in, in Settings." = "Your messages wait until %1$@, or go on now with another model: an API key or a sign-in, in Settings.";
 "Your messages wait until %lld, or go on now with another model: an API key or a sign-in, in Settings." = "Your messages wait until %1$lld, or go on now with another model: an API key or a sign-in, in Settings.";
@@ -3848,6 +3891,9 @@
 "{0} didn't answer. Check that it is running, then try again." = "{0} didn't answer. Check that it is running, then try again.";
 "%@ didn't answer. Check that it is running, then try again." = "%1$@ didn't answer. Check that it is running, then try again.";
 "%lld didn't answer. Check that it is running, then try again." = "%1$lld didn't answer. Check that it is running, then try again.";
+"{0} didn't get your message. Try it in MOSS." = "{0} didn't get your message. Try it in MOSS.";
+"%@ didn't get your message. Try it in MOSS." = "%1$@ didn't get your message. Try it in MOSS.";
+"%lld didn't get your message. Try it in MOSS." = "%1$lld didn't get your message. Try it in MOSS.";
 "{0} doesn't say which of its tools only read, so all of them start at Ask." = "{0} doesn't say which of its tools only read, so all of them start at Ask.";
 "%@ doesn't say which of its tools only read, so all of them start at Ask." = "%1$@ doesn't say which of its tools only read, so all of them start at Ask.";
 "%lld doesn't say which of its tools only read, so all of them start at Ask." = "%1$lld doesn't say which of its tools only read, so all of them start at Ask.";
@@ -3886,6 +3932,9 @@
 "{0} finished" = "{0} finished";
 "%@ finished" = "%1$@ finished";
 "%lld finished" = "%1$lld finished";
+"{0} finished without an answer." = "{0} finished without an answer.";
+"%@ finished without an answer." = "%1$@ finished without an answer.";
+"%lld finished without an answer." = "%1$lld finished without an answer.";
 "{0} follows this from the next message." = "{0} follows this from the next message.";
 "%@ follows this from the next message." = "%1$@ follows this from the next message.";
 "%lld follows this from the next message." = "%1$lld follows this from the next message.";
@@ -3979,6 +4028,9 @@
 "{0} is offline, so this session can’t be deleted now." = "{0} is offline, so this session can’t be deleted now.";
 "%@ is offline, so this session can’t be deleted now." = "%1$@ is offline, so this session can’t be deleted now.";
 "%lld is offline, so this session can’t be deleted now." = "%1$lld is offline, so this session can’t be deleted now.";
+"{0} is on it." = "{0} is on it.";
+"%@ is on it." = "%1$@ is on it.";
+"%lld is on it." = "%1$lld is on it.";
 "{0} is unavailable through this provider. Pick another model for this session." = "{0} is unavailable through this provider. Pick another model for this session.";
 "%@ is unavailable through this provider. Pick another model for this session." = "%1$@ is unavailable through this provider. Pick another model for this session.";
 "%lld is unavailable through this provider. Pick another model for this session." = "%1$lld is unavailable through this provider. Pick another model for this session.";
@@ -4035,6 +4087,9 @@
 "%@ isn't available with “%lld”." = "%1$@ isn't available with “%2$lld”.";
 "%lld isn't available with “%@”." = "%1$lld isn't available with “%2$@”.";
 "%lld isn't available with “%lld”." = "%1$lld isn't available with “%2$lld”.";
+"{0} isn't paired with this phone any more. Open MOSS to pair it again." = "{0} isn't paired with this phone any more. Open MOSS to pair it again.";
+"%@ isn't paired with this phone any more. Open MOSS to pair it again." = "%1$@ isn't paired with this phone any more. Open MOSS to pair it again.";
+"%lld isn't paired with this phone any more. Open MOSS to pair it again." = "%1$lld isn't paired with this phone any more. Open MOSS to pair it again.";
 "{0} isn’t paired with this phone" = "{0} isn’t paired with this phone";
 "%@ isn’t paired with this phone" = "%1$@ isn’t paired with this phone";
 "%lld isn’t paired with this phone" = "%1$lld isn’t paired with this phone";
@@ -4091,6 +4146,9 @@
 "{0} need you" = "{0} need you";
 "%@ need you" = "%1$@ need you";
 "%lld need you" = "%1$lld need you";
+"{0} needs you. Open MOSS." = "{0} needs you. Open MOSS.";
+"%@ needs you. Open MOSS." = "%1$@ needs you. Open MOSS.";
+"%lld needs you. Open MOSS." = "%1$lld needs you. Open MOSS.";
 "{0} new replies" = "{0} new replies";
 "%@ new replies" = "%1$@ new replies";
 "%lld new replies" = "%1$lld new replies";
@@ -4264,6 +4322,9 @@
 "{0}, remove" = "{0}, remove";
 "%@, remove" = "%1$@, remove";
 "%lld, remove" = "%1$lld, remove";
+"{0}, saved" = "{0}, saved";
+"%@, saved" = "%1$@, saved";
+"%lld, saved" = "%1$lld, saved";
 "{0}, {1} added, {2} removed" = "{0}, {1} added, {2} removed";
 "%@, %@ added, %@ removed" = "%1$@, %2$@ added, %3$@ removed";
 "%@, %@ added, %lld removed" = "%1$@, %2$@ added, %3$lld removed";

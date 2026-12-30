@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LayerMessage } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { readUiEntry, readUiPlugins, type UiPlugin } from "../src/main/ui/model";
-import { MOUNT_TOKEN_TTL_MS, UiRuntime, type FrameRef } from "../src/main/ui/runtime";
+import { MOUNT_TOKEN_TTL_MS, surfaceSettingHolds, UiRuntime, type FrameRef } from "../src/main/ui/runtime";
 import { SealedFrames, type SealedCard } from "../src/main/sealed";
 import { FIXTURES, alphaView, mossViews, folderView } from "./fake-core/registry";
 
@@ -1383,6 +1383,14 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(setup(surface, { safeMode: true }).rt.surfaceEntries().map((e) => e.id).sort()).toEqual(["island", "on-screen", "pill"]);
   });
 
+  test("a surface that opens by one of several switches: closed while they are unread or all off", () => {
+    const character = JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins/moss/plugins/character/moss.json"), "utf8")) as { contributes: { ui: Record<string, unknown>[] } };
+    const [read] = readUiPlugins([{ ...folderView(join(FIXTURES, "fixture-surface")), ui: character.contributes.ui.filter((e) => e.spot === "app.surface") }] as never);
+    const surface = setup([read!]).rt.surfaceEntries().find((e) => e.pluginId === "fixture-surface")!;
+    const holds = (have: Record<string, unknown> | undefined) => surfaceSettingHolds(surface.setting, have === undefined ? undefined : new Map(Object.entries(have)), surface.anySetting);
+    expect([holds(undefined), holds({}), holds({ onScreen: false, botOnScreen: false }), holds({ onScreen: true, botOnScreen: false }), holds({ onScreen: false, botOnScreen: true })]).toEqual([undefined, false, false, true, true]);
+  });
+
   test("background parts: app.background components that may run, each in a window of its own whose root shows only it; audio only for a plugin holding it", () => {
     const bg = readUiPlugins([folderView(join(FIXTURES, "fixture-background"))] as never);
     const s = setup(bg);
@@ -1432,9 +1440,11 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(mine("copy-island")).toMatchObject({ floats: true, cards: true, stepsAside: true, tap: true });
     expect(mine("plain-island")).toMatchObject({ floats: false, cards: false, stepsAside: true, tap: true });
     // Tray lines need `tray`; a toggle names the plugin's own surface that is there; each plugin has a few lines.
-    expect(s.rt.trayEntries().filter((t) => t.pluginId !== "moss/pill").map((t) => [t.pluginId, t.title, t.surface ?? t.command])).toEqual([
+    expect(s.rt.trayEntries().filter((t) => !t.pluginId.startsWith("moss/")).map((t) => [t.pluginId, t.title, t.surface ?? t.command])).toEqual([
       ["copy-island", "Hide me", "copy-island#island"], ["copy-island", "Run it", "mine.run"],
     ]);
+    // The avatar plugin's, for the character on the screen.
+    expect(s.rt.trayEntries().find((t) => t.pluginId === "moss/character")).toMatchObject({ title: "Character on the Screen", surface: "moss/character#on-screen" });
     // The bundled pill's own line is read the same way (its manifest says so: a toggle of its own surface).
     expect(s.rt.trayEntries().find((t) => t.pluginId === "moss/pill")).toMatchObject({ title: "Dispatch Pill", surface: "moss/pill#pill" });
     const many = view("loud", ["tray"], { more: [1, 2, 3, 4].map((n) => ({ spot: "app.tray", id: `c${n}`, title: `C${n}`, command: `loud.c${n}` })) });

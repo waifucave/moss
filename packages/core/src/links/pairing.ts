@@ -18,7 +18,8 @@
 //   to or taken from a hello that was signed without it, fails the proof. A value that isn't one of the two, or any app on a
 //   device that is not a phone, refuses the pairing. It is taken here and nowhere else, and never changes after.
 //   joiner → host  ["reveal", {nonce}], the nonce `commit` committed to; both show the words only after it
-//   host after approval, then the joining app automatically (terminals still confirm): ["confirm", {pairSig, admit?}]
+//   host after approval, then the joining app or terminal automatically: ["confirm", {pairSig, admit?}]; a phone sends its
+//   own at once, and may still send ["cancel"] while the host's person hasn't answered
 // Each device adds the other once both confirms have crossed. The words and the pair secret cover both nonces
 // (identity/sas.ts).
 //
@@ -158,6 +159,7 @@ interface Pending {
   role: "host" | "joiner";
   appJoin?: boolean;
   appHost?: boolean;
+  releaseOwner?: () => void;
   companion?: PhoneIntroduction;
   secret: Bytes;
   expiresAt: number;
@@ -184,6 +186,8 @@ interface Pending {
   fresh?: boolean;
   stream?: WireStream;
   conn?: WireConn;
+  /** The other clock reached this code's expiry before ours did. */
+  peerExpired?: true;
   ownConfirm?: { pairSig: Bytes; admit?: Bytes };
   peerConfirm?: { pairSig: Bytes; admit?: Bytes };
   proof?: PairingProof;
@@ -281,7 +285,7 @@ export class PairingService {
   /** Shows a code and QR for another device to join (`device.pair.begin`). `ttlMs`: how long this one waits (a cloud
    *  computer's takes as long as the VM needs to boot, `computers/cloud-join.ts`); the service's own by default.
    *  `qrOnly`: no short code and no rendezvous slot, only the QR's text (nobody types it). */
-  async begin(opts: { ttlMs?: number; qrOnly?: boolean; appHost?: boolean } = {}): Promise<PairingView> {
+  async begin(opts: { ttlMs?: number; qrOnly?: boolean; appHost?: boolean; owner?: AbortSignal } = {}): Promise<PairingView> {
     if (this.#o.newKey?.due() === true) throw new ContractError("refused", PAIRING_NEW_KEY);
     const id = toBase64Url(randomBytes(16));
     const expiresAt = this.#o.clock.now() + (opts.ttlMs ?? this.#o.ttlMs ?? PAIRING_TTL_MS);
@@ -305,12 +309,13 @@ export class PairingService {
     const view: PairingView = { pairingId: id, qr, expiresAt, ...(code ? { code } : {}) };
     const p = this.#newPending(id, "host", secret, expiresAt, view, slot);
     p.appHost = opts.appHost === true;
+    this.#bindOwner(p, opts.owner);
     this.#emit(p);
     return { ...view };
   }
 
   /** Joins another device's pairing by its code or QR (`device.pair.join`): dials it, and both show the same words. */
-  async join(input: string, opts: { appJoin?: boolean } = {}): Promise<PairingView> {
+  async join(input: string, opts: { appJoin?: boolean; owner?: AbortSignal } = {}): Promise<PairingView> {
     if (this.#o.newKey?.due() === true) throw new ContractError("refused", PAIRING_NEW_KEY);
     const offer = await this.#parse(input.trim());
     if (offer.expiresAt <= this.#o.clock.now()) throw new ContractError("refused", "the pairing has expired");
@@ -319,10 +324,15 @@ export class PairingService {
     const view: PairingView = { pairingId: offer.id, expiresAt: offer.expiresAt };
     const p = this.#newPending(offer.id, "joiner", offer.secret, offer.expiresAt, view);
     p.appJoin = opts.appJoin === true;
+    this.#bindOwner(p, opts.owner);
     const conn = await this.#o.wire.dial({ key: offer.hostKey, ...(offer.relay ? { relay: offer.relay } : {}), direct: offer.direct, lan: offer.lan }, { alpn: ALPN_PAIR, timeoutMs: STEP_TIMEOUT_MS }).catch((err: unknown) => {
       this.#fail(p, "the other device can't be reached");
       throw new ContractError("offline", "the other device can't be reached", { cause: String(err) });
     });
+    if (opts.owner?.aborted) {
+      conn.close(CLOSE_NORMAL, "cancelled");
+      throw new ContractError("refused", "Pairing cancelled.");
+    }
     p.conn = conn;
     const stream = conn.openStream(WIRE_PRIORITY.control);
     this.#bind(p, stream);
@@ -453,26 +463,82 @@ export class PairingService {
     if (this.#groupExchange(p) && !this.#isNewcomer(p)) {
       if (p.fresh && mineIsHost) {
         try { await this.#foundGroup(p); } catch (err) {
-          // Not written down here: it ends, for both.
-          if (isContractError(err, "failed")) { this.#fail(p, err.message); p.conn?.close(CLOSE_NORMAL, "pairing failed"); }
-          throw err;
+          this.#fail(p, isContractError(err, "failed") ? err.message : "the pairing could not be completed");
+          p.conn?.close(CLOSE_NORMAL, "pairing failed");
+          const group = this.#o.registry.group();
+          if (group?.id === p.group && group?.ownKey === toBase64Url(p.groupKey.publicKey)) this.#o.registry.leaveGroup("left");
+          await this.#o.store.delete(groupKeyRef(p.group!)).catch(() => false);
+          throw new ContractError("failed", p.error ?? "the pairing could not be completed");
         }
+        // The other device cancelled, or the code ran out, while the group was being made.
+        if ((p.status as PairingStatus) === "failed" || (p.status as PairingStatus) === "cancelled") throw new ContractError("refused", p.error ?? "the pairing ended");
       }
       this.#o.registry.admits(p.peer!.record.id);
       admit = p.groupKey.sign(admitStatement(p.group!, toBase64Url(p.peer!.groupKey), p.t!));
     }
     p.ownConfirm = { pairSig: own(pairSig), ...(admit ? { admit } : {}) };
-    await this.#send(p, ["confirm", { pairSig, ...(admit ? { admit } : {}) }]);
+    await this.#send(p, ["confirm", { pairSig, ...(admit ? { admit } : {}) }]).catch((err: unknown) => {
+      this.#fail(p, "the other device went away");
+      throw err;
+    });
     this.#emit(p);
     if (p.peerConfirm) await this.#finish(p);
+  }
+
+  /** A terminal owns its offer or join until both confirmations have crossed.
+   *  Its socket may close even before the terminal learns the pairing id. */
+  #bindOwner(p: Pending, owner?: AbortSignal): void {
+    if (!owner) return;
+    const lost = () => {
+      if (p.ownConfirm && p.peerConfirm) return;
+      if (p.status === "cancelled" || p.status === "failed" || p.status === "paired") return;
+      this.#fail(p, "Pairing cancelled.");
+      p.conn?.close(CLOSE_NORMAL, "cancelled");
+      this.#remove(p);
+    };
+    if (owner.aborted) {
+      lost();
+      throw new ContractError("refused", "Pairing cancelled.");
+    }
+    owner.addEventListener("abort", lost, { once: true });
+    p.releaseOwner = () => owner.removeEventListener("abort", lost);
   }
 
   async cancel(pairingId: string): Promise<void> {
     const p = this.#pending.get(pairingId);
     if (!p) return;
+    // Both sides have confirmed: it is being written down on both, and ending it here alone would leave it paired on the other.
+    if (p.ownConfirm && p.peerConfirm && p.status === "confirmed") {
+      // Wait for the write itself. The last confirm may still be in transit,
+      // in which case #finish has not assigned its promise yet.
+      if (p.done !== undefined) {
+        try { await p.done; } catch { this.#remove(p); }
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        const off = this.watch((change) => {
+          if (change.type === "removed" ? change.pairingId !== pairingId :
+              change.pairing.view.pairingId !== pairingId || change.pairing.status === "confirmed") return;
+          off();
+          resolve();
+        });
+      });
+      if ((p.status as PairingStatus) === "failed") this.#remove(p);
+      return;
+    }
+    if (p.status === "failed") {
+      await p.done?.catch(() => undefined);
+      this.#remove(p);
+      return;
+    }
+    return this.#end(p);
+  }
+
+  async #end(p: Pending): Promise<void> {
     if (p.status !== "paired") {
-      await this.#send(p, ["cancel"]).catch(() => undefined);
       p.status = "cancelled";
+      if (p.slot) void this.#o.rendezvous?.remove(p.slot).catch(() => undefined);
+      await this.#send(p, ["cancel"]).catch(() => undefined);
       p.conn?.close(CLOSE_NORMAL, "cancelled");
     }
     this.#remove(p);
@@ -489,7 +555,7 @@ export class PairingService {
 
   async close(): Promise<void> {
     this.#off();
-    for (const p of [...this.#pending.values()]) await this.cancel(p.id);
+    for (const p of [...this.#pending.values()]) await this.#end(p);
   }
 
   // ---- the host's side ----
@@ -661,7 +727,9 @@ export class PairingService {
     const transcript = fullTranscript(joinerPart, sideForTranscript(mine, false), { t: p.t, group: p.group, nonce: p.nonce });
     p.peerCommit = own(h.commit as Uint8Array); // 32 bytes: `joinerPart` exists only then
     await this.#send(p, ["welcome", {
-      v: 1, ...(joiner.record.kind === "desktop" ? { hostCard: true } : {}), device: mine.record, ...this.#answerKeyProof(), pairKey: mine.pairKey, groupKey: mine.groupKey, group: p.group, fresh: p.fresh, t: p.t, account: mine.account,
+      // A hint for any joiner but a phone that this MOSS asks its own person alone (an app or a terminal that joins an older one stops and says to update).
+      // It authorizes nothing here or there and is outside the signed transcript: what is checked is the same with it and without.
+      v: 1, ...(joiner.record.kind !== "phone" ? { hostCard: true } : {}), device: mine.record, ...this.#answerKeyProof(), pairKey: mine.pairKey, groupKey: mine.groupKey, group: p.group, fresh: p.fresh, t: p.t, account: mine.account,
       ...says, ...(p.peerStay?.named === true ? { yours: p.peerStay.gen } : {}),
       nonce: p.nonce, proof: pairProof(p.secret, PAIR_PROOF_HOST, transcript),
     }]);
@@ -689,6 +757,7 @@ export class PairingService {
   // ---- both sides ----
 
   #agreed(p: Pending, transcript: Bytes): void {
+    if (p.status !== "waiting" || this.#pending.get(p.id) !== p) throw new ContractError("refused", "Pairing cancelled.");
     p.transcript = transcript;
     p.words = sasWords(p.secret, transcript);
     p.status = "words";
@@ -716,7 +785,7 @@ export class PairingService {
       try {
         m = await this.#next(p, p.expiresAt - this.#o.clock.now() + STEP_TIMEOUT_MS);
       } catch {
-        if (p.status !== "paired") this.#fail(p, p.error ?? "the other device went away");
+        if (p.status !== "paired") this.#fail(p, p.error ?? (p.peerExpired || p.expiresAt <= this.#o.clock.now() ? "expired" : "the other device went away"));
         return;
       }
       if (m[0] === "cancel") {
@@ -775,9 +844,24 @@ export class PairingService {
       }
       // This loop runs on its own (nobody awaits it): a pairing that could not be written down ends failed here, never as an
       // unhandled rejection. The confirm that awaits the same `p.done` is told why.
-      if (p.ownConfirm) await this.#finish(p).catch(() => this.#fail(p, p.error ?? "the pairing could not be written down"));
-      return;
+      if (p.ownConfirm) return void (await this.#finish(p).catch(() => this.#fail(p, p.error ?? "the pairing could not be written down")));
+      return this.#untilAnswered(p);
     }
+  }
+
+  /** The other device has confirmed and the person here hasn't answered yet: its cancel, or its going away, ends the pairing, and the
+   *  card for it with it. Once this side has confirmed too the pairing is decided, for both, and a cancel that comes after changes nothing. */
+  async #untilAnswered(p: Pending): Promise<void> {
+    let why = "the other device went away";
+    try {
+      const m = await this.#next(p, p.expiresAt - this.#o.clock.now() + STEP_TIMEOUT_MS);
+      why = m[0] === "cancel" ? "the other device cancelled" : "protocol";
+    } catch {
+      // Gone, or silent past the code's life.
+    }
+    if (p.ownConfirm) return;
+    this.#fail(p, p.peerExpired || p.expiresAt <= this.#o.clock.now() ? "expired" : why);
+    p.conn?.close(why === "protocol" ? CLOSE_PROTOCOL : CLOSE_NORMAL, why);
   }
 
   /** A phone has its side of a pairing a moment before this computer has written its own down, and the phone's other app may ask in that
@@ -792,6 +876,11 @@ export class PairingService {
   /** Both confirmed: add the device, keep the pair's credential and join the group. */
   async #finish(p: Pending): Promise<void> {
     if (p.done) return p.done;
+    // Track only this attempt's writes. A second pairing of an existing
+    // phone must leave its previous credentials alone if the new save fails.
+    let inserted = false, registered = false, joinedGroup = false;
+    let newPair: string | undefined, newGroup: string | undefined;
+    const items: SecretRef[] = [];
     p.done = (async () => {
       // Both sides confirmed in time: from here the pairing is being written down, and its expiry no longer ends it halfway.
       this.#stopExpiry(p);
@@ -806,10 +895,13 @@ export class PairingService {
         this.#o.registry.clearRemoved(peer.record.id);
         // The host admitted it with its confirm: its key belongs to this group from here.
         await this.#o.registry.add(peer.record, p.proof!, this.#groupExchange(p) && !this.#isNewcomer(p) ? toBase64Url(peer.groupKey) : undefined);
+        inserted = true;
       }
       if (this.#needsPair(p)) {
         const keys = this.#pairKeys(p);
         const written = [pairKeyRef(keys.pairId), pairSecretRef(keys.pairId)] as const;
+        newPair = keys.pairId;
+        items.push(...written);
         await this.#o.store.set(written[0], p.pairKey.seed(), { synced: false });
         await this.#o.store.set(written[1], toBase64(keys.secret), { synced: false });
         const sigs: [string, string] = p.role === "host"
@@ -819,9 +911,6 @@ export class PairingService {
         // removal may have landed meanwhile. The pair is recorded only for a device still paired, checked in the same step
         // as the record (no wait between them); a refusal of the record for a removed device ends the pairing the same way.
         if (this.#revokedNow(p)) await this.#endAsRevoked(p, written);
-        // Paired once more: the new credential takes the place of the one before it.
-        // Ended at the service, and its items here deleted, with the next refresh (`retryRevokes`).
-        if (p.again === true) for (const old of this.#o.registry.endPairs(peer.record.id)) this.#o.registry.addPendingRevoke({ device: old.pairId, steps: ["handshake-pair"], pair: old.pairId });
         try {
           this.#o.registry.addPair({
             pairId: keys.pairId, peer: peer.record.id, ownKey: toBase64Url(p.pairKey.publicKey), peerKey: toBase64Url(peer.pairKey),
@@ -847,6 +936,7 @@ export class PairingService {
             if (taken) await this.#o.handshake.endPair(keys.pairId, p.pairKey).catch(() => undefined);
             await this.#endAsRevoked(p, written);
           }
+          registered = taken;
           if (taken) this.#o.registry.markPairRegistered(keys.pairId);
         }
       }
@@ -857,6 +947,10 @@ export class PairingService {
           // takes its key along (`from`), and the service moves it out of the old group. It votes at once only if the
           // host's admit is the host group's quorum (a one-voter group's); a vote never carries across groups.
           const old = this.#o.registry.group();
+          if (old?.id !== p.group) {
+            newGroup = p.group!;
+            items.push(groupKeyRef(newGroup));
+          }
           await this.#o.store.set(groupKeyRef(p.group!), p.groupKey.seed(), { synced: false });
           // The group's key this device already held (the same group) is never taken away; only one written for this join.
           const joinWritten = old?.id === p.group ? [] : [groupKeyRef(p.group!)];
@@ -871,6 +965,7 @@ export class PairingService {
             try {
               await this.#o.handshake.joinGroup(p.group!, join);
               joined = true;
+              joinedGroup = true;
             } catch {
               // Kept below with its signatures: `retryRegistrations` sends it again.
             }
@@ -914,6 +1009,11 @@ export class PairingService {
       // Said to be paired, here and to the other device, once the drive holds all of it.
       await this.#o.registry.kept();
       if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
+      if (p.again && newPair) {
+        for (const old of this.#o.registry.endPairs(peer.record.id, newPair)) {
+          this.#o.registry.addPendingRevoke({ device: old.pairId, steps: ["handshake-pair"], pair: old.pairId });
+        }
+      }
       p.status = "paired";
       this.#say(`paired with a ${p.peer?.record.kind === "phone" ? "phone" : "device"}`);
       this.#emit(p);
@@ -921,17 +1021,23 @@ export class PairingService {
       setTimeout(() => p.conn?.close(CLOSE_NORMAL, "paired"), 100);
       setTimeout(() => this.#remove(p), 1000);
     })().catch(async (err: unknown) => {
-      // The drive refused what was written after the device came in: the person hears that it isn't paired, so it is out again.
-      if (isContractError(err, "failed")) {
-        this.#fail(p, err.message);
-        p.conn?.close(CLOSE_NORMAL, "pairing failed");
-        if (p.again !== true && !this.#revokedNow(p)) {
-          await this.#o.registry.revokeAlone(p.peer!.record.id, "the pairing couldn't be saved").catch(() => undefined);
-          // (Nobody removed it: the person can pair it once more as it is.)
-          this.#o.registry.clearRemoved(p.peer!.record.id);
-        }
+      if (p.status === "paired" || p.status === "failed") throw err;
+      const why = isContractError(err, "failed") ? err.message : "the pairing could not be completed";
+      this.#fail(p, why);
+      p.conn?.close(CLOSE_NORMAL, "pairing failed");
+      const registry = this.#o.registry, id = p.peer!.record.id;
+      if (newPair) registry.dropPair(newPair);
+      if (inserted && !this.#revokedNow(p)) {
+        await registry.revokeAlone(id, "the pairing couldn't be saved").catch(() => undefined);
+        // Nobody removed it. A later pairing can still use the same device.
+        registry.clearRemoved(id);
       }
-      throw err;
+      if (newGroup && registry.group()?.id === newGroup) registry.leaveGroup("left");
+      for (const ref of items) await this.#o.store.delete(ref).catch(() => false);
+      await registry.kept().catch(() => undefined);
+      if (registered && newPair) await this.#o.handshake?.endPair(newPair, p.pairKey).catch(() => undefined);
+      if (joinedGroup && newGroup) await this.#o.handshake?.removeGroupMember(newGroup, p.groupKey, toBase64Url(p.groupKey.publicKey)).catch(() => undefined);
+      throw new ContractError("failed", why);
     });
     return p.done;
   }
@@ -1149,6 +1255,9 @@ export class PairingService {
 
   #bind(p: Pending, stream: WireStream, reader = new FrameReader(64 * 1024), early: readonly Uint8Array[] = []): void {
     p.stream = stream;
+    void p.conn?.closed.then(({ local, reason }) => {
+      if (!local && reason === "expired") p.peerExpired = true;
+    });
     const queue: unknown[][] = [];
     const deliver = (m: unknown[]) => {
       const w = p.waiters.shift();
@@ -1217,6 +1326,7 @@ export class PairingService {
   }
 
   #remove(p: Pending): void {
+    p.releaseOwner?.();
     this.#stopExpiry(p);
     if (this.#pending.get(p.id) !== p) return;
     this.#pending.delete(p.id);
@@ -1233,6 +1343,7 @@ export class PairingService {
   }
 
   #emit(p: Pending): void {
+    if (p.status === "failed" || p.status === "paired") p.releaseOwner?.();
     if (p.companion) {
       if (p.status === "failed") this.#remove(p);
       return;

@@ -92,7 +92,24 @@ struct SessionChangesList: View {
 struct SessionOptionsList: View {
     let session: String
     @Environment(SessionsListModel.self) private var model
+    @Environment(\.sessionControls) private var controls
+    @Environment(\.dismiss) private var dismiss
+    @State private var label = ""
+    @State private var organizing = false
     @State private var options: SessionOptions?
+
+    private func organize(_ edit: SessionEdit) {
+        guard !organizing else { return }
+        organizing = true
+        Task {
+            defer { organizing = false }
+            do {
+                try await model.organize(session, edit)
+                await model.load()
+                if case .unread = edit { dismiss(); controls?.open() }
+            } catch { refused = true }
+        }
+    }
     @State private var failed = false
     @State private var refused = false
 
@@ -114,6 +131,17 @@ struct SessionOptionsList: View {
                     } footer: {
                         Text("The environment doesn’t go to sleep until you archive this session or turn this off.")
                     }
+                    if let chat = model.sessions.first(where: { $0.id == session && $0.chat && $0.sideOf == nil }) {
+                        SessionOrganization(row: chat, labels: model.availableLabels, label: $label, edit: organize) {
+                            organize(.unread)
+                        }
+                        .disabled(organizing)
+                        Section {
+                            NavigationLink("Export session") {
+                                SessionExport(client: model.pageClient, row: chat)
+                            }
+                        }
+                    }
                     if !options.connectors.isEmpty {
                         Section("Connectors") {
                             ForEach(options.connectors) { item in
@@ -130,6 +158,7 @@ struct SessionOptionsList: View {
             } else { ProgressView("Loading options") }
         }
         .task {
+            label = model.sessions.first { $0.id == session }?.label ?? ""
             do { options = try await model.options(session: session) }
             catch { failed = !Task.isCancelled }
         }

@@ -177,10 +177,10 @@ describe("points.*", () => {
   };
 
   test("the declarer reads its point's active entries, paths as asset URLs", async () => {
-    const { r } = setup();
+    const { r, reg } = setup(), version = reg.get("tarot")!.treeHash!;
     expect(await call(r, "luna", "points.entries", ["luna.cards"])).toEqual([
-      { pluginId: "tarot", entryId: "fool", value: { id: "fool", image: "moss-asset://tarot/img/fool.png", draw: "drawFool", title: "The Fool" } },
-      { pluginId: "tarot", entryId: "moon", value: { id: "moon", image: "moss-asset://tarot/img/moon.png", draw: "drawMoon", title: "The Moon" } },
+      { pluginId: "tarot", entryId: "fool", version, value: { id: "fool", image: "moss-asset://tarot/img/fool.png", draw: "drawFool", title: "The Fool" } },
+      { pluginId: "tarot", entryId: "moon", version, value: { id: "moon", image: "moss-asset://tarot/img/moon.png", draw: "drawMoon", title: "The Moon" } },
     ]);
   });
 

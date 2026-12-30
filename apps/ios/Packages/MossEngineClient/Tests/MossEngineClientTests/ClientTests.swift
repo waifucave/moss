@@ -360,6 +360,11 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         return SettingsEntry(id: id, section: "keys", title: "Token", kind: "secret", set: value != nil)
     }
     func secretPending() async throws -> [PrivatePrompt] { privateRequests }
+    func secretRefuse(request: String) async throws -> Bool {
+        guard privateRequests.contains(where: { $0.id == request }) else { return false }
+        privateRequests.removeAll { $0.id == request }
+        return true
+    }
     func secretSubmit(request: String, value: String) async throws -> Bool {
         privateWrites += 1
         return privateRequests.contains { $0.id == request } && !value.isEmpty
@@ -409,7 +414,14 @@ final class FakePairing: PairingLink, @unchecked Sendable {
         self.words = words
         self.onConfirm = onConfirm
     }
-    func confirm() async throws -> LinkComputer { onConfirm() }
+    /// The environment is asked until it answers: this phone's cancel ends that with an error, as the core does, unless `yes` came first.
+    var asks = false
+    var yes = false
+    func confirm() async throws -> LinkComputer {
+        while asks && !yes && !rejected { try? await Task.sleep(for: .milliseconds(10)) }
+        if rejected && !yes { throw LinkError.closed("the pairing was cancelled on this phone") }
+        return onConfirm()
+    }
     func reject() async { rejected = true }
 }
 
@@ -417,6 +429,8 @@ final class FakeCore: CoreLink, @unchecked Sendable {
     let conn: FakeConnection
     var computers: [LinkComputer]
     var nextPairingComputer: LinkComputer?
+    var asks = false
+    var pairing: FakePairing?
     var shutdowns = 0
     init(_ conn: FakeConnection, computers: [LinkComputer], nextPairingComputer: LinkComputer? = nil) {
         self.conn = conn
@@ -433,10 +447,13 @@ final class FakeCore: CoreLink, @unchecked Sendable {
     func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink {
         if let refuses { throw refuses }
         guard let next = nextPairingComputer else { throw LinkError.invalid("not a code") }
-        return FakePairing(computerName: next.name) { [weak self] in
+        let p = FakePairing(computerName: next.name) { [weak self] in
             self?.computers.append(next)
             return next
         }
+        p.asks = asks
+        pairing = p
+        return p
     }
     func pairAgain(qr: String, app: LinkApp) async throws -> PairingLink {
         again += 1
@@ -1559,6 +1576,20 @@ final class ClientTests: XCTestCase {
         XCTAssertFalse(conn.calls.contains { $0.1.contains(value) })
     }
 
+    func testNotNowConsumesOnlyTheRequestShownOnThisLink() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        let prompt = PrivatePrompt(request: UUID().uuidString, bot: "alpha", name: "Forecast", purpose: "Weather", replacing: false)
+        _ = await c.pairedComputer
+        conn.privateRequests = [prompt]
+        do { _ = try await c.secretRefuse(prompt); XCTFail("unseen request") } catch is PrivateEntryUnavailable {}
+        _ = try await c.secretPending()
+        let refused = try await c.secretRefuse(prompt)
+        XCTAssertTrue(refused && conn.privateRequests.isEmpty)
+        do { _ = try await c.secretRefuse(prompt); XCTFail("repeated request") } catch is PrivateEntryUnavailable {}
+        XCTAssertEqual(conn.privateWrites, 0)
+    }
+
     func testPrivateEntryRequiresTheShownRequestOnTheLiveLink() async throws {
         let conn = FakeConnection()
         let (c, _) = client(conn)
@@ -2012,6 +2043,27 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(Array(shelf.cores.keys), [""])
         XCTAssertEqual(studio.kept, [:], "it is the same key: nothing to say")
         XCTAssertEqual(studio.again, 2, "both times as the key it knows")
+    }
+
+    /// The person stops it while the environment is asked: it is told, and nothing of the pairing stays on the phone.
+    func testStoppedWhileTheEnvironmentIsAskedLeavesNothingUnlessItsYesCameFirst() async throws {
+        for yesFirst in [false, true] {
+            let new = FakeCore(FakeConnection(), computers: [], nextPairingComputer: LinkComputer(id: "c_studio", name: "Studio", app: .moss, pairedAt: 1))
+            new.asks = true
+            nonisolated(unsafe) var wiped = 0
+            let c = CoreEngineClient(factory: CoreFactory(make: { new }, wipeStore: { wiped += 1 }, visible: { $0 }), app: .moss)
+            let proposal = try await c.beginPairing(code: Self.code)
+            let asked = Task { try await c.confirmPairing(proposal) }
+            try await Task.sleep(for: .milliseconds(100))
+            if yesFirst { new.pairing?.yes = true }
+            await c.cancelPairing(proposal)
+            let ended = await asked.result
+            XCTAssertEqual(new.pairing?.rejected, true)
+            let hosts = await c.hosts()
+            XCTAssertEqual(hosts.map(\.name), yesFirst ? ["Studio"] : [])
+            XCTAssertEqual((try? ended.get()) != nil, yesFirst)
+            XCTAssertEqual(wiped, yesFirst ? 0 : 1)
+        }
     }
 
     /// The environment doesn't take the key the phone has: a new one is made, and takes the earlier one's place.

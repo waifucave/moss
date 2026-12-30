@@ -2,9 +2,10 @@ import SwiftUI
 
 /// Hands the pairing links the system opens to the pairing flow: a universal link from the phone's own Camera (the app's
 /// associated domain, `applinks:moss.waifucave.com`) arrives here as a URL, and a Debug build's pictures drive the same
-/// call. A link acts only where the in-app scanner would be on screen: once the check "is this phone paired" has answered,
-/// and only while it is not. A phone that is already paired is told to unpair first, so a link can never replace the paired
-/// computer; a link reaches no screen other than the pairing one, and what it carries is held in memory and logged nowhere.
+/// call. A link acts only where the in-app scanner would be on screen: once the check "is this phone paired" has answered
+/// (at the start, and each time the app comes to the front), and only while it is not. It goes on like a scan then. A phone
+/// that is already paired is told to unpair first, so a link can never replace the paired computer; a link reaches no screen
+/// other than the pairing one, and what it carries is held in memory and logged nowhere.
 struct PairingLinkOpening: ViewModifier {
     let pairing: PairingModel
     let appName: String
@@ -23,6 +24,7 @@ struct PairingLinkOpening: ViewModifier {
             }
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { if let u = $0.webpageURL { hold(u.absoluteString) } }
             .onChange(of: checked) { _, _ in drain() }
+            .onChange(of: pairing.restoring) { _, _ in drain() }
             .alert("Already paired", isPresented: $alreadyPaired) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -34,9 +36,14 @@ struct PairingLinkOpening: ViewModifier {
     private func hold(_ link: String) { waiting = link; drain() }
 
     private func drain() {
-        guard checked, let link = waiting else { return }
+        guard checked, !pairing.restoring, let link = waiting else { return }
         waiting = nil
-        if paired { alreadyPaired = true } else { Task { await pairing.opened(link) } }
+        if paired { alreadyPaired = true; return }
+        Task {
+            // The check began again in the meantime: the link waits for it.
+            if pairing.restoring { waiting = waiting ?? link; return }
+            if await !pairing.opened(link) { alreadyPaired = true }
+        }
     }
 }
 

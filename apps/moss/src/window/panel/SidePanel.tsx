@@ -8,7 +8,7 @@ import en from "../locales/en.json" with { type: "json" };
 // tab, which holds it, and "Give back" returns it. Every other picture stays watch only (a tool's screen, item 106). While the bot uses an app or a
 // screen, on this environment or another one, the Screen page is the one both apps have (`AgentScreen`), with the pictures the bot took itself.
 import { clockOf, dayName, onceAt, scheduleSent, scheduleShown, scheduleWords, specOf, tomorrow, WEEK, whenOf, zoneName, type When } from "./when";
-import { Face } from "../faces/Face";
+import { BotIcon } from "../faces/BotIcon";
 import { UltraThinMaterial, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { copyText, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
@@ -318,7 +318,7 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
   const q = props.query ?? "", rows = routines.filter((r) => q === "" || editing === r.id || r.name.toLowerCase().includes(q) || whenWords(r).toLowerCase().includes(q));
   if (q !== "" && rows.length === 0 && making === 0) return null;
   return <section className="agents" aria-label={windowText("moss.bots.named.routinesFor", { name })}>
-    <h3><Face name={name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={26} surface="page" /><span>{name}</span>
+    <h3><BotIcon bot={props.bot} mood={props.bot.mood} size={26} surface="page" /><span>{name}</span>
       <button type="button" className="agents__dots" data-routine-new aria-label={windowText("moss.bots.pages.newFor", { name })} title={windowText("moss.bots.pages.newRoutine")} aria-expanded={making !== 0} onClick={() => { setEditing(undefined); setSaid(undefined); setMaking(making === 0 ? ++last.current : 0); }}><MossIcon name="plus" size={20} /></button></h3>
     {making !== 0 ? <RoutineForm key={making} bot={id} name={name} starts={starts} onLook={look} onPlugin={props.onPlugin} onDone={(saved) => {
       if (saved) setRoutines((all) => Array.isArray(all) ? [...all.filter((row) => row.id !== saved.id), saved] : all);
