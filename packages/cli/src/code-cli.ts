@@ -10,8 +10,9 @@
 // user's OK for an agent with no sandbox MOSS counts on.
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { t, usage } from "./words";
 
-export const CODE_USAGE = "usage: moss code [folder] --backend <id> [--model <m>] [--effort <e>] [--computer <Name>] [-p <prompt>]";
+export const CODE_USAGE = usage("moss code [folder] --backend <id> [--model <m>] [--effort <e>] [--computer <Name>] [-p <prompt>]");
 
 export interface CodeArgs {
   folder?: string;
@@ -32,18 +33,18 @@ export function parseCodeArgs(argv: readonly string[]): { kind: "ok"; args: Code
     const key = flags[a];
     if (key) {
       const v = argv[i + 1];
-      if (v === undefined || v === "") return { kind: "usage", message: `${a} needs a value\n${CODE_USAGE}` };
+      if (v === undefined || v === "") return { kind: "usage", message: `${t("cli.needsValue", { flag: a })}\n${CODE_USAGE}` };
       out[key] = v;
       i++;
     } else if (a.startsWith("-")) {
-      return { kind: "usage", message: `unknown option ${a}\n${CODE_USAGE}` };
+      return { kind: "usage", message: `${t("cli.unknownOption", { flag: a })}\n${CODE_USAGE}` };
     } else if (out.folder === undefined) {
       out.folder = a;
     } else {
-      return { kind: "usage", message: `one folder only\n${CODE_USAGE}` };
+      return { kind: "usage", message: `${t("cli.code.oneFolder")}\n${CODE_USAGE}` };
     }
   }
-  if (!out.backend) return { kind: "usage", message: `name the agent with --backend, like moss-code\n${CODE_USAGE}` };
+  if (!out.backend) return { kind: "usage", message: `${t("cli.code.nameAgent")}\n${CODE_USAGE}` };
   return { kind: "ok", args: out as CodeArgs };
 }
 
@@ -53,11 +54,11 @@ export function treeRootOf(folder: string | undefined, o: { cwd: string; home: s
     const name = /^home\/([^/]+)/.exec(folder)?.[1];
     return { ok: true, root: folder.replace(/\/+$/, ""), ...(name ? { computer: name } : {}) };
   }
-  if (!o.computer) return { ok: false, message: "name this environment as the folder tree does, with --computer <Name> (or MOSS_COMPUTER)" };
-  if (!COMPUTER_NAME_RE.test(o.computer)) return { ok: false, message: `${o.computer} isn't an environment name (letters, digits and hyphens)` };
+  if (!o.computer) return { ok: false, message: t("cli.code.nameThis") };
+  if (!COMPUTER_NAME_RE.test(o.computer)) return { ok: false, message: t("cli.code.badName", { name: o.computer }) };
   const abs = resolve(o.cwd, folder ?? ".");
   const rel = relative(o.home, abs);
-  if (rel.startsWith("..") || isAbsolute(rel)) return { ok: false, message: `${abs} isn't inside your home folder, so it has no place in the folder tree` };
+  if (rel.startsWith("..") || isAbsolute(rel)) return { ok: false, message: t("cli.code.outside", { path: abs }) };
   const parts = rel === "" ? [] : rel.split(sep);
   return { ok: true, root: ["home", o.computer, ...parts].join("/"), computer: o.computer };
 }
@@ -78,7 +79,7 @@ export async function choices(message: string, call: (method: string, params?: u
   try {
     const { backends } = await call("agent.backends", {}) as { backends: { id: string; userStartable: boolean }[] };
     const names = backends.filter((b) => b.userStartable).map((b) => b.id);
-    return names.length > 0 ? `. Choose one of ${names.join(", ")}` : "";
+    return names.length > 0 ? t("cli.code.chooseOne", { names: names.join(", ") }) : "";
   } catch { return ""; }
 }
 
@@ -98,7 +99,7 @@ export async function runCodeCommand(argv: readonly string[], deps: CodeDeps): P
   }
   const on = computer ?? root.computer;
   if (!on) {
-    deps.error("name the environment to run on with --computer <Name>");
+    deps.error(t("cli.code.nameEnvironment"));
     return 1;
   }
   try {
@@ -106,7 +107,7 @@ export async function runCodeCommand(argv: readonly string[], deps: CodeDeps): P
       backend: a.backend, computer: on, root: root.root,
       ...(a.model ? { model: a.model } : {}), ...(a.effort ? { effort: a.effort } : {}), ...(a.prompt ? { prompt: a.prompt } : {}),
     })) as { session?: string };
-    deps.log(`Started coding session ${r.session ?? "?"} (${a.backend}) in ${root.root}.`);
+    deps.log(t("cli.code.started", { session: r.session ?? "?", backend: a.backend, root: root.root }));
     return 0;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

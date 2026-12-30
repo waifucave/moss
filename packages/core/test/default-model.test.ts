@@ -8,6 +8,11 @@ import { mapGoogleEffort } from "@waifucave/clover-provider-runtime";
 import { BUNDLED_CHILDREN_DIR, modelPluginFolder, modelPluginId } from "../src/runtime-sdk/model-plugins/bundled";
 
 const catalog = loadCatalog();
+
+test("the sentences of a turn with no model are the ones the windows know in other languages", async () => {
+  const { strings } = await import("../../plugin-sdk/src/ui/locales/en.json");
+  expect([strings["moss.kit.failure.no_default_model"], strings["moss.kit.failure.no_recommended_default"]]).toEqual([NO_DEFAULT_MODEL_REASON, NO_RECOMMENDED_DEFAULT_REASON]);
+});
 const rec = (p: string) => recommended(catalog, p);
 const recM = (p: string) => recommendedModel(catalog, p);
 

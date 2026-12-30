@@ -8,12 +8,51 @@ import { codeLibrary, codeRenderers } from "../client/openui/code/library";
 import { codeCatalog, codePrompt } from "../client/openui/code/catalog";
 import { openuiBlock } from "../gallery/fixtures";
 import { expression, trajectory } from "../client/openui/code/expression";
-import { ReplyPictures } from "../client/openui/block-context";
+import { ReplyPictures, SpeechTurns } from "../client/openui/block-context";
 import { fakeApi, fakeCore, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { ConversationEntry } from "../client/entry";
 import { SettingsFeed } from "../client/openui/code/connected";
 
 afterEach(cleanup);
+
+test("Listen waits for device speech, releases it at the end and stops on unmount", async () => {
+  const spoken: SpeechSynthesisUtterance[] = [];
+  const cancel = mock(() => {});
+  const done = mock(async () => {});
+  const grant = Promise.withResolvers<void>();
+  const take = mock(async (_name: string) => {
+    await grant.promise;
+    return { id: "sample", until: 10000, lost: new Promise<never>(() => {}), done, extend: async () => 0 };
+  });
+  const original = Object.getOwnPropertyDescriptor(window, "speechSynthesis");
+  const constructor = Object.getOwnPropertyDescriptor(globalThis, "SpeechSynthesisUtterance");
+  try {
+    Object.defineProperty(globalThis, "SpeechSynthesisUtterance", { configurable: true, value: class {} });
+    Object.defineProperty(window, "speechSynthesis", { configurable: true, value: {
+      getVoices: () => [{ localService: true, lang: "en" }], speak: (u: SpeechSynthesisUtterance) => spoken.push(u), cancel,
+    } });
+    const view = render(<SpeechTurns.Provider value={{ take }}><ReplyLibrary.Provider value={codeLibrary}>
+      <MarkdownText text={openuiBlock('root = Card([Pronounce("Lead pipe","en","led")])')} renderFence={openUIFence} />
+    </ReplyLibrary.Provider></SpeechTurns.Provider>);
+    press(screen.getByText("Listen"));
+    expect(take.mock.calls[0]?.[0]).toBe("device/speech");
+    expect(spoken).toHaveLength(0);
+    await act(async () => { grant.resolve(); await settle(); });
+    expect(spoken).toHaveLength(1);
+    expect(done).not.toHaveBeenCalled();
+    await act(async () => { spoken[0]!.onend?.call(spoken[0]!, {} as SpeechSynthesisEvent); await settle(); });
+    expect(done).toHaveBeenCalledTimes(1);
+    press(screen.getByText("Listen"));
+    await act(() => settle());
+    view.unmount();
+    expect(cancel).toHaveBeenCalledTimes(1);
+  } finally {
+    if (original) Object.defineProperty(window, "speechSynthesis", original);
+    else Reflect.deleteProperty(window, "speechSynthesis");
+    if (constructor) Object.defineProperty(globalThis, "SpeechSynthesisUtterance", constructor);
+    else Reflect.deleteProperty(globalThis, "SpeechSynthesisUtterance");
+  }
+});
 
 function draw(parts: string, onAction = mock((_text: string) => {})) {
   render(<ReplyLibrary.Provider value={codeLibrary}>

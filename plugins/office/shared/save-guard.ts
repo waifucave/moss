@@ -12,7 +12,7 @@
 // the module runs in the host half and in a panel alike and adds no dependency.
 
 import type { Changed } from "./last-saved";
-import { SAVE_REFUSED_LINE } from "./save";
+import { GONE_LINE, SAVE_REFUSED_LINE } from "./save";
 export { SAVE_REFUSED_LINE };
 
 /** The most one part may inflate to here: a part declared or found larger is not read. */
@@ -566,13 +566,14 @@ const REMOVED_START = "This save would remove content the original has";
 
 /** The refusal of a save: what it is, as `check` and the host half give it. `how` is absent for a document whose editor
  *  can't keep its content (the gate line); "removed" for a save, compared with the original, that drops content (the
- *  editor's round trip couldn't be made, so a deliberate removal is refused too); "unchecked" for one that couldn't be compared. */
-export interface Refused { kinds: string; how?: "removed" | "unchecked" | "changed"; /** With `changed`: who saved what the file holds now. */ by?: Changed }
+ *  editor's round trip couldn't be made, so a deliberate removal is refused too); "unchecked" for one that couldn't be compared; "gone" when the file isn't there any more. */
+export interface Refused { kinds: string; how?: "removed" | "unchecked" | "changed" | "gone"; /** With `changed`: who saved what the file holds now. */ by?: Changed }
 
 /** The refusal as one line, for the note under the panel's header. */
 export function refusalLine(r: Refused): string {
   if (r.how === "unchecked") return UNCHECKED_LINE;
   if (r.how === "changed") return CHANGED_LINE;
+  if (r.how === "gone") return GONE_LINE;
   if (r.how === "removed") return `${REMOVED_START} (${r.kinds}): if you removed it on purpose, use Save as`;
   return SAVE_REFUSED_LINE;
 }

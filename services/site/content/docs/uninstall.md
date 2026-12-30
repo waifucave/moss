@@ -55,6 +55,12 @@ If you answer No, or something can't be removed, the uninstaller says what is st
 
 If `~/.moss` is no longer there, install MOSS again, remove it, and answer **Yes**.
 
+MOSS uses only what its own setup left in `C:\ProgramData\MOSS Sandbox`. If that folder's owner was changed, the uninstaller says so and removes nothing. If you changed it yourself, give the folder back in a terminal opened as administrator, then remove the protected area as above:
+
+```sh
+takeown /a /r /skipsl /f "C:\ProgramData\MOSS Sandbox"
+```
+
 A silent uninstall shows no message; while `~/.moss` is there, it writes the same to `%USERPROFILE%\.moss\logs\installer-hooks.log`. Another Windows user's setup isn't touched. If an earlier version of MOSS made the setup, folders named `sandbox-runtime` in `C:\ProgramData` and `%LOCALAPPDATA%` can stay, because another program may use them; the log names them. **WinFsp**, if you had it installed for live folders, is a program of its own: remove it from **Settings**, **Apps**.
 
 ## Removing the apps without erasing

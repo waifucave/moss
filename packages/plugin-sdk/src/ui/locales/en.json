@@ -244,6 +244,8 @@
     "moss.kit.failure.server": "{provider} is busy or not working right now. Try again in a moment.",
     "moss.kit.failure.auth": "{provider} didn't accept your key or sign-in. Check it in Settings, then try again.",
     "moss.kit.failure.no_key": "MOSS has no working key or sign-in for {provider}. Add one in Settings, then try again.",
+    "moss.kit.failure.no_default_model": "There's no model to answer with yet: add a model provider (a key or a sign-in), sign in again to your default model's provider, or pick a default model, in Settings or the setup guide.",
+    "moss.kit.failure.no_recommended_default": "No default model was picked for you: the models your provider serves are not recommended as a default (each is marked weak, less reliable when it acts for you). You can still pick one as your default in Settings or the setup guide, or add another provider.",
     "moss.kit.failure.billing": "Your account with {provider} has no credit left or has reached its spending limit. Add credit there, or choose another model.",
     "moss.kit.failure.model_not_found": "{provider} couldn't find this model. Choose an available model.",
     "moss.kit.failure.access_denied": "{provider} denied access. Check which models your account can use.",

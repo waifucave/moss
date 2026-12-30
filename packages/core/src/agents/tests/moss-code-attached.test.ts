@@ -12,6 +12,7 @@ import { FakeFence } from "../../contracts/fakes/fence";
 import { MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
 import { agentRouting } from "../moss-code/routing";
 import { hostOs } from "../../tree/names";
+import { answersFor, makePhone } from "../../../test/tree/answer-support";
 import { Cluster, shellExecutor, until, type TestComputer } from "../../../test/tree/cluster-support";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-code-attached-")));
@@ -40,14 +41,14 @@ async function computers() {
 function tree(a: TestComputer) {
   const n = a.node;
   return {
-    directory: n.peers.directory(), resolve: (p: string, as: Parameters<typeof n.tree.resolve>[1]) => n.tree.resolve(p, as), names: () => n.registry.list().map((c) => c.name),
+    directory: n.peers.directory(), resolve: (p: string, as: Parameters<typeof n.tree.resolve>[1]) => n.tree.resolve(p, as), toTreePath: (computer: string, path: string) => n.tree.toTreePath(computer, path), names: () => n.registry.list().map((c) => c.name),
     tools: { run: (tool: string, input: unknown, rc: Parameters<typeof n.tools.run>[2]) => n.tools.run(tool, input, rc), transferFiles: (i: Parameters<typeof n.tools.transferFiles>[0], c: Parameters<typeof n.tools.transferFiles>[1]) => n.tools.transferFiles(i, c), checkFolder: (f: string, c: Parameters<typeof n.tools.checkFolder>[1]) => n.tools.checkFolder(f, c) },
     deviceOf: (name: string) => n.registry.get(name)?.device, nameOfDevice: (device: string) => n.registry.byDevice(device)?.name,
   };
 }
 
 /** The backend, opened as the manager opens a session, with the options its runtime was opened with. */
-async function started(a: TestComputer, routing: { shellMode?: string; attachedComputer?: string } | undefined, opts: { recorded?: string[]; root?: string; during?: () => AsyncIterable<unknown> } = {}) {
+async function started(a: TestComputer, routing: { shellMode?: string; attachedComputer?: string } | undefined, opts: { recorded?: string[]; root?: string; during?: () => AsyncIterable<unknown>; script?: true; cards?: [string, boolean][] } = {}) {
   const opened: { options: Options }[] = [];
   let turns = 0;
   const query = ((args: { prompt: AsyncIterable<string>; options: Options }) => {
@@ -60,12 +61,13 @@ async function started(a: TestComputer, routing: { shellMode?: string; attachedC
         yield { type: "result", subtype: "success", is_error: false, result: "ok", usage: { input_tokens: 1, output_tokens: 1 } };
       }
     }
-    return Object.assign(run(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [] });
+    return Object.assign(run(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [], setExecCard: async (id: string, open: boolean) => { opts.cards?.push([id, open]); } });
   }) as unknown as MossCodeDeps["query"];
   const fence = new FakeFence({ home: root, mossHome: join(root, ".moss") });
   const backend = new MossCodeBackend({
     home: join(root, ".moss"), clock: { now: () => Date.now() } as never, defaultModel: () => MODEL, sandboxReady: () => true, pause: { mayAct: () => true },
     baseOptions: (o) => ({ model: o.model, cwd: o.cwd, env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin" }, settingSources: [] }) as Options,
+    ...(opts.script === undefined ? {} : { execTool: () => true }),
     query, routing: agentRouting({ tree: tree(a), home: join(root, ".moss"), os: hostOs() }),
   });
   const s = await backend.start({
@@ -221,3 +223,108 @@ test("a recorded environment that is paired but off fails the call and stays; on
   expect(lost.tools.find(t => t.name === "attach_environment")!.description).toContain("Switch to an online environment");
   expect(lost.door.computerFor({ name: "Bash", input: { command: "ls" } })).toBe(alpha.node.registry.self().device);
 }, 60_000);
+
+test("scripts in an attached coding session: told MOSS's own tools; a call that names an environment in a field, and a patch for another disk, are refused", async () => {
+  if (process.platform === "win32") return;
+  const { alpha, beta, ran } = await computers();
+  const { s, options } = await started(alpha, { shellMode: "attached", attachedComputer: beta.node.registry.self().device }, { script: true });
+  try {
+    expect(options.execManualNote).toContain("attach_environment({environment_id})");
+    const why = async (tool: string, input: Record<string, unknown>, id: string) => ((await preTool(options, tool, input, id)).hookSpecificOutput as { permissionDecision?: string; permissionDecisionReason?: string });
+    expect(await why("Bash", { command: "cat proj/who", computer: "gamma" }, "f1")).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: "Nothing ran: no call names an environment in a field. Call attach_environment with Gamma first. Make the call without computer." });
+    expect((await why("Read", { file_path: "proj/who", environment_id: "Beta" }, "f2")).permissionDecisionReason).toContain("You are attached to Beta already.");
+    expect((await why("apply_patch", { patch: "*** Begin Patch\n*** End Patch" }, "f3")).permissionDecisionReason).toContain("apply_patch works only on Alpha");
+    expect(ran).toEqual([]);
+  } finally { await s.stop(); }
+  // A session with no other environment to go to: refused as well, with nothing to attach to.
+  const alone = await started(alpha, undefined, { script: true });
+  expect(alone.options.execManualNote).toStartWith("Environments: No call names an environment in a field.");
+  expect(alone.options.execManualNote).not.toContain("attach_environment");
+  expect(await preTool(alone.options, "Bash", { command: "ls", computer: "Beta" }, "f4")).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: "Nothing ran: no call names an environment in a field. Make the call without computer." } });
+  await alone.s.stop();
+});
+
+test("a script in an attached coding session: its runtime hears when the attached environment's card for a call opens and closes", async () => {
+  if (process.platform === "win32") return;
+  const phone = await makePhone();
+  cluster = new Cluster();
+  const alpha = await cluster.add("Alpha", { answers: () => answersFor(phone), askUser: () => phone.ask });
+  const beta = await cluster.add("Beta", { answers: () => answersFor(phone), askUser: () => phone.ask });
+  await cluster.join();
+  const routing = { shellMode: "attached", attachedComputer: beta.node.registry.self().device };
+  for (const script of [true, undefined] as const) {
+    const cards: [string, boolean][] = [];
+    const { s, options } = await started(alpha, routing, { cards, ...(script === undefined ? {} : { script }) });
+    expect(toolResult(await preTool(options, "Write", { file_path: "asked.txt", content: "yes" }, "w1"))?.isError).toBeFalsy();
+    expect(cards).toEqual(script === undefined ? [] : [["w1", true], ["w1", false]]);
+    await s.stop();
+  }
+  expect(await Bun.file(join(beta.home, "asked.txt")).text()).toBe("yes");
+});
+
+test("NotebookEdit in an attached coding session changes the notebook of the attached environment, as Edit does its file: there alone, with that environment's card, and refused by a path elsewhere", async () => {
+  if (process.platform === "win32") return;
+  const phone = await makePhone();
+  cluster = new Cluster();
+  const alpha = await cluster.add("Alpha", { answers: () => answersFor(phone), askUser: () => phone.ask });
+  const beta = await cluster.add("Beta", { answers: () => answersFor(phone), askUser: () => phone.ask });
+  await cluster.join();
+  const cells = [{ id: "a", cell_type: "markdown", metadata: {}, source: ["# One\n", "two"] }, { id: "b", cell_type: "code", metadata: { x: 1 }, source: "1", execution_count: 3, outputs: [{ y: 2 }] }];
+  const notebook = { cells, metadata: { kernelspec: { language: "python" } }, nbformat: 4, nbformat_minor: 5 };
+  for (const c of [alpha, beta]) writeFileSync(join(c.home, "n.ipynb"), JSON.stringify(notebook));
+  const of = async (c: TestComputer) => JSON.parse(await Bun.file(join(c.home, "n.ipynb")).text()) as typeof notebook;
+  const { s, options } = await started(alpha, { shellMode: "attached", attachedComputer: beta.node.registry.self().device }, { root: alpha.home });
+  try {
+    const edit = async (id: string, input: Record<string, unknown>) => preTool(options, "NotebookEdit", { new_source: "", ...input }, id);
+    expect(toolResult(await edit("n1", { notebook_path: "n.ipynb", cell_id: "b", new_source: "print(2)" }))).toMatchObject({ isError: false, content: "Edited home/Beta/n.ipynb (cell b replaced)" });
+    expect(phone.shown.map((n) => [n.computer, n.method])).toEqual([["Beta", "tree.write"]]);
+    expect(await of(beta)).toEqual({ ...notebook, cells: [cells[0]!, { ...cells[1]!, source: "print(2)" }] } as never);
+    // The path as that environment spells it, a new cell after the first, one deleted.
+    expect(toolResult(await edit("n2", { notebook_path: join(beta.home, "n.ipynb"), edit_mode: "insert", cell_type: "code", cell_id: "a", new_source: "new" }))?.isError).toBe(false);
+    expect(toolResult(await edit("n3", { notebook_path: "home/Beta/n.ipynb", edit_mode: "delete", cell_id: "b" }))?.isError).toBe(false);
+    expect((await of(beta)).cells.map((c) => c.source)).toEqual([cells[0]!.source, "new"]);
+    // What it can't do is an error in words, a no on the card a refusal, and neither changes anything.
+    expect(toolResult(await edit("n4", { notebook_path: "n.ipynb", cell_id: "gone" }))).toMatchObject({ isError: true, content: expect.stringContaining("no cell with the id gone") });
+    expect((await edit("n5", { notebook_path: "home/Alpha/n.ipynb", cell_id: "a" })).hookSpecificOutput).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("attach_environment with Alpha") });
+    phone.deny = true;
+    expect((await edit("n6", { notebook_path: "n.ipynb", cell_id: "a", new_source: "no" })).hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
+    expect((await of(beta)).cells.map((c) => c.source)).toEqual([cells[0]!.source, "new"]);
+    expect(await of(alpha)).toEqual(notebook);
+  } finally { await s.stop(); }
+});
+
+test("a file that changes while the environment's card for an Edit, a Write or a NotebookEdit waits keeps that change: the call says it changed since it was read, and the next one goes", async () => {
+  if (process.platform === "win32") return;
+  const phone = await makePhone();
+  /** What another program does while the card is up. */
+  let meanwhile: (() => void) | undefined;
+  const ask: typeof phone.ask = async (need, ctx) => { meanwhile?.(); return phone.ask(need, ctx); };
+  cluster = new Cluster();
+  const alpha = await cluster.add("Alpha", { answers: () => answersFor(phone), askUser: () => ask });
+  const beta = await cluster.add("Beta", { answers: () => answersFor(phone), askUser: () => ask });
+  await cluster.join();
+  const at = (name: string) => join(beta.home, name), read = (name: string) => Bun.file(at(name)).text();
+  const notebook = (source: string) => JSON.stringify({ cells: [{ id: "a", cell_type: "code", metadata: {}, source, execution_count: null, outputs: [] }], metadata: {}, nbformat: 4, nbformat_minor: 5 });
+  const { s, options } = await started(alpha, { shellMode: "attached", attachedComputer: beta.node.registry.self().device }, { root: alpha.home });
+  try {
+    for (const [id, name, before, theirs, tool, input] of [
+      ["c1", "e.txt", "one\ntwo\n", "one\ntwo\nthree\n", "Edit", { file_path: "e.txt", old_string: "one", new_string: "ONE" }],
+      ["c2", "w.txt", "old", "theirs", "Write", { file_path: "w.txt", content: "mine" }],
+      ["c3", "new.txt", undefined, "theirs", "Write", { file_path: "new.txt", content: "mine" }],
+      ["c4", "n.ipynb", notebook("1"), notebook("2"), "NotebookEdit", { notebook_path: "n.ipynb", cell_id: "a", new_source: "mine" }],
+    ] as const) {
+      if (before !== undefined) writeFileSync(at(name), before);
+      meanwhile = () => writeFileSync(at(name), theirs);
+      expect([name, toolResult(await preTool(options, tool, input, id))]).toMatchObject([name, { isError: true, content: expect.stringContaining("changed since it was read") }]);
+      expect(await read(name)).toBe(theirs);
+      meanwhile = undefined;
+      expect([name, toolResult(await preTool(options, tool, input, `${id}b`))?.isError]).toEqual([name, false]);
+      expect(await read(name)).toContain(tool === "Edit" ? "ONE\ntwo\nthree" : "mine");
+    }
+    // One that is gone meanwhile stays gone.
+    writeFileSync(at("gone.txt"), "one");
+    meanwhile = () => rmSync(at("gone.txt"));
+    expect(toolResult(await preTool(options, "Edit", { file_path: "gone.txt", old_string: "one", new_string: "ONE" }, "c5"))).toMatchObject({ isError: true, content: expect.stringContaining("changed since it was read") });
+    expect(await Bun.file(at("gone.txt")).exists()).toBe(false);
+  } finally { await s.stop(); }
+});

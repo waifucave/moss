@@ -206,6 +206,7 @@
         "spot": "file.view",
         "id": "view-vector",
         "extensions": [
+          "svg",
           "ai",
           "eps",
           "vectorcraft"
@@ -225,7 +226,15 @@
         "spot": "file.view",
         "id": "view-photo",
         "extensions": [
-          "psd"
+          "psd",
+          "png",
+          "jpg",
+          "jpeg",
+          "webp",
+          "tif",
+          "tiff",
+          "bmp",
+          "gif"
         ],
         "component": "PhotoView"
       },
@@ -258,7 +267,15 @@
         "id": "edit-photo",
         "title": "Photo",
         "extensions": [
-          "psd"
+          "psd",
+          "png",
+          "jpg",
+          "jpeg",
+          "webp",
+          "tif",
+          "tiff",
+          "bmp",
+          "gif"
         ],
         "component": "PhotoEdit"
       },

@@ -23,6 +23,7 @@ import { syncDir, syncFile } from "./durable";
 import { serverPluginBun, type PluginBunResult } from "./plugin-bun-install";
 import { badBinary, oldBinary } from "./self-update";
 import { serverPluginsDir, type PluginsResult } from "./plugins-install";
+import { t, usageOfCore } from "./words";
 
 export const SERVER_USAGE = "usage: moss-core server install [--channel latest|beta] | server uninstall";
 
@@ -31,7 +32,7 @@ export const SERVER_USAGE = "usage: moss-core server install [--channel latest|b
  * profile moved, or a session with another environment. Undefined when they are the same folder.
  */
 export function profileNote(profile: string, home: string = homedir()): string | undefined {
-  return profile.toLowerCase() === home.toLowerCase() ? undefined : `server install: this account logs on with its profile at ${profile}, not ${home}: the logon task uses ${profile}`;
+  return profile.toLowerCase() === home.toLowerCase() ? undefined : `server install: ${t("cli.server.profile", { profile, home })}`;
 }
 
 /** Where a server install keeps its binary: `<home>/bin/daemon/`, with plain Bun for plugins beside it and the bundled
@@ -55,13 +56,13 @@ export function insideApp(bin: string): boolean {
 export function parseServerArgs(argv: readonly string[]): { action: "install"; channel: InstallChannel } | { action: "uninstall" } {
   const [action, ...rest] = argv;
   if (action === "uninstall" && rest.length === 0) return { action };
-  if (action !== "install") throw new Error(SERVER_USAGE);
+  if (action !== "install") throw new Error(usageOfCore(SERVER_USAGE));
   let channel: InstallChannel = "latest";
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
     const v = a === "--channel" ? rest[++i] : a.startsWith("--channel=") ? a.slice("--channel=".length) : undefined;
     if (v === "latest" || v === "beta") channel = v;
-    else throw new Error(SERVER_USAGE);
+    else throw new Error(usageOfCore(SERVER_USAGE));
   }
   return { action, channel };
 }
@@ -105,12 +106,12 @@ export function writeServerRecord(home: string): void {
 export async function serverInstall(d: ServerDeps, channel: InstallChannel): Promise<number> {
   const { spec } = d;
   if (insideApp(spec.bin)) {
-    d.log("server install: this moss-core is the app's, which updates it; a server install takes the moss-core-<version>-<target> release file");
+    d.log(`server install: ${t("cli.server.appsOwn")}`);
     return 1;
   }
   const marker = d.readMarker(spec.home);
   if (marker !== undefined && marker.kind !== "server") {
-    d.log(`server install: this home belongs to ${marker.kind === "app" ? "the app" : "a package"} (${join(spec.home, "install.json")})`);
+    d.log(`server install: ${t(marker.kind === "app" ? "cli.server.homeApp" : "cli.server.homePackage", { path: join(spec.home, "install.json") })}`);
     return 1;
   }
   const bin = serverBinary(spec.home, spec.os);
@@ -118,7 +119,7 @@ export async function serverInstall(d: ServerDeps, channel: InstallChannel): Pro
   if (spec.os === "win32") {
     const problem = schtasksFallbackProblem(bin, oldBinary(bin), spec.homedir ?? homedir());
     if (problem !== undefined) {
-      d.log(`server install: the logon task can't be written: ${problem}; nothing was installed`);
+      d.log(`server install: ${t("cli.server.noTask", { reason: problem })}`);
       return 1;
     }
   }
@@ -139,13 +140,13 @@ export async function serverInstall(d: ServerDeps, channel: InstallChannel): Pro
   // own update is. A server that can't have it isn't installed.
   const bun = await d.pluginBun(serverPluginBun(spec.home, spec.os), channel);
   if (bun.kind === "refused") {
-    d.log(`server install: plain Bun for plugins could not be installed (${bun.why}); nothing was registered`);
+    d.log(`server install: ${t("cli.server.noBun", { reason: bun.why })}`);
     return 1;
   }
   // The bundled plugins this core's manifest names: from the release, checked, swapped in whole.
   const plugins = await d.plugins(serverPluginsDir(spec.home), channel);
   if (plugins.kind === "refused") {
-    d.log(`server install: the bundled plugins could not be installed (${plugins.why}); nothing was registered`);
+    d.log(`server install: ${t("cli.server.noPlugins", { reason: plugins.why })}`);
     return 1;
   }
   // The earlier layout's binaries go (this one, if it was one of them, keeps running and is removed by the OS's
@@ -158,7 +159,7 @@ export async function serverInstall(d: ServerDeps, channel: InstallChannel): Pro
     const shown = await d.run(["loginctl", "show-user", d.user, "--property=Linger", "--value"]);
     if (shown.out.trim() !== "yes") {
       const on = await d.run(["loginctl", "enable-linger", d.user]);
-      if (!on.ok) d.log(`server install: loginctl enable-linger failed, so the daemon runs only while ${d.user} is logged in: ${on.out.trim().slice(0, 200)}`);
+      if (!on.ok) d.log(`server install: ${t("cli.server.noLinger", { user: d.user, reason: on.out.trim().slice(0, 200) })}`);
       linger = on.ok;
     }
   }
@@ -168,10 +169,10 @@ export async function serverInstall(d: ServerDeps, channel: InstallChannel): Pro
   writeServerRecord(spec.home);
   const st = await d.loginEnable(served, d.os);
   if (!st.registered) {
-    d.log(`server install: the login start was written but the OS did not register it (${st.label})`);
+    d.log(`server install: ${t("cli.server.notRegistered", { label: st.label })}`);
     return 1;
   }
-  d.log(`server install: moss-core at ${bin} with plain Bun for plugins beside it and the bundled plugins in ${serverPluginsDir(spec.home)}, started by the OS (${st.label}), updating itself on ${channel}`);
+  d.log(`server install: ${t("cli.server.installed", { path: bin, plugins: serverPluginsDir(spec.home), label: st.label, channel })}`);
   return 0;
 }
 
@@ -179,7 +180,7 @@ export async function serverUninstall(d: ServerDeps): Promise<number> {
   const { spec } = d;
   const marker = d.readMarker(spec.home);
   if (marker?.kind !== "server") {
-    d.log(`server uninstall: this home has no server install${marker === undefined ? "" : ` (it is ${marker.kind === "app" ? "the app's" : "a package's"})`}`);
+    d.log(`server uninstall: ${t(marker === undefined ? "cli.server.none" : marker.kind === "app" ? "cli.server.noneApp" : "cli.server.nonePackage")}`);
     return 1;
   }
   const bin = serverBinary(spec.home, spec.os);
@@ -188,7 +189,7 @@ export async function serverUninstall(d: ServerDeps): Promise<number> {
   await d.loginRemove(served, d.os);
   if (spec.os === "linux" && marker.linger === true && d.user !== undefined) {
     const off = await d.run(["loginctl", "disable-linger", d.user]);
-    if (!off.ok) d.log(`server uninstall: loginctl disable-linger failed: ${off.out.trim().slice(0, 200)}`);
+    if (!off.ok) d.log(`server uninstall: ${t("cli.server.lingerStays", { reason: off.out.trim().slice(0, 200) })}`);
   }
   d.removeMarker(spec.home);
   rmSync(join(spec.home, SERVER_RECORD), { force: true });
@@ -214,7 +215,7 @@ export async function serverUninstall(d: ServerDeps): Promise<number> {
       kept = dir;
     }
   }
-  d.log(`server uninstall: the daemon ${stopped}; login start and the marker removed${kept === undefined ? "" : `; ${kept} is in use and stays (delete it once this process ends)`}`);
+  d.log(`server uninstall: ${t("cli.server.removed", { state: stopped })}${kept === undefined ? "" : t("cli.server.kept", { path: kept })}`);
   return 0;
 }
 

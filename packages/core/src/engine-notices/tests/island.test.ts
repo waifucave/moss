@@ -73,14 +73,14 @@ describe("the island's entry over the plugin API", () => {
     expect(await call()).toBeUndefined();
   });
 
-  test("a replaced island (another plugin that declares island.line) is not listed it and can't call it; a plugin that isn't the declarer is refused outright", async () => {
+  test("another declarer gets the notice line and a non-declarer does not", async () => {
     const r = rig();
     r.declare("island-pro");
     r.store.add({ kind: "two-relays", text: "Two relays are on." });
-    expect(r.run("points.entries", "island-pro", ["island.line"])).toEqual([]);
-    await expect(Promise.resolve().then(() => r.run("points.call", "island-pro", ["island.line", { ...NOTICE_LINE_ENTRY }, "handler"]))).rejects.toThrow();
-    // The call falls to the ordinary path, which finds no such entry among the plugins' own.
-    r.declare("moss/island");
+    expect(r.run("points.entries", "island-pro", ["island.line"])).toEqual([{ ...NOTICE_LINE_ENTRY, value: { id: "engine-notices", handler: "core" } }]);
+    expect(await r.run("points.call", "island-pro", ["island.line", { ...NOTICE_LINE_ENTRY }, "handler"])).toEqual({ text: ISLAND_LINES["two-relays"], icon: "info" });
+    expect(r.run("points.entries", "island-pro/helper", ["island.line"])).toEqual([]);
+    await expect(Promise.resolve().then(() => r.run("points.call", "island-pro/helper", ["island.line", { ...NOTICE_LINE_ENTRY }, "handler"]))).rejects.toThrow();
     expect(() => r.run("points.entries", "luna", ["island.line"])).toThrow();
     await expect(Promise.resolve().then(() => r.run("points.call", "luna", ["island.line", { ...NOTICE_LINE_ENTRY }, "handler"]))).rejects.toThrow();
   });
