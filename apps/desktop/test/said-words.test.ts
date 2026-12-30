@@ -3,7 +3,7 @@
 // is reworded there without its Japanese is reported here, and so is a new refusal written for a person.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Glob } from "bun";
 import ts from "typescript";
 import { fillsLine } from "@waifucave/moss-plugin-sdk";
@@ -86,6 +86,18 @@ function read(): { all: Set<string>; refusals: Refusal[]; cards: Refusal[] } {
     };
     visit(file);
     if (path.startsWith("packages/core/src/")) if (!/plugin-host\/own-tools|computers\/stdio-mcp/.test(path)) for (const [text, line] of forCards(file).filter(([t]) => !JAPANESE.test(t))) onCards.push({ text, code: "", at: `${path}:${line}` });
+  }
+  // What a maker's model answers a person is worded in the runtime's own package, as it is installed. Why it came to nothing is said with the maker's words after it.
+  const runtime = dirname(Bun.resolveSync("@waifucave/clover-provider-runtime", join(root, "packages/core")));
+  for (const found of new Glob("{image,speech}/**/*.{js,ts}").scanSync(runtime)) {
+    if (/\.d\.ts$|\.test\./.test(found)) continue;
+    const file = ts.createSourceFile(found, readFileSync(join(runtime, found), "utf8"), ts.ScriptTarget.Latest, true);
+    const visit = (n: ts.Node): void => {
+      if (ts.isStringLiteralLike(n) || ts.isTemplateExpression(n)) for (const t of says(n)) all.add(plain(t));
+      if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && ["why", "refused"].includes(n.expression.text) && n.arguments[0] !== undefined) for (const t of says(n.arguments[0])) if (/[a-z]{3}/.test(t)) all.add(plain(`${t}: {}`));
+      ts.forEachChild(n, visit);
+    };
+    visit(file);
   }
   for (const g of ["plugins/*/moss.json", "plugins/moss/plugins/*/moss.json"]) for (const path of new Glob(g).scanSync(root)) JSON.parse(readFileSync(join(root, path), "utf8"), (_, v: unknown) => { if (typeof v === "string") all.add(plain(v)); return v; });
   return { all, refusals, cards: onCards };

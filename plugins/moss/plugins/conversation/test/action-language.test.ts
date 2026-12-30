@@ -44,6 +44,14 @@ test("a picture call says what it does, that its price is being asked for, and i
   expect(saidOutput(call, drawn)).toBe("GPT Image 2.6 Flare（OpenAI）で作成しました。約$0.03。画像モデルが選ばれていないため、使える中で一番安いモデルを使いました。設定で変更できます。");
   expect(saidOutput(call, "No image model is ready. OpenAI isn't ready: set it up in Settings.")).toBe("使える画像モデルがありません。OpenAIはまだ使えません：設定で準備してください。");
   expect(saidOutput(call, "A file was made but couldn't be put in the outputs folder: it couldn't be moved (ENOSPC). It is kept at /a/b.png, and is moved to the outputs folder once there is room. Don't make it again.")).toContain("/a/b.pngに保管してあり");
+  // Why a maker made none: the reason in the window's language, what the maker itself wrote as it came.
+  expect(saidOutput(call, "Google refused to draw this: No people. Try a landscape.")).toBe("Googleがこの画像の作成を断りました：No people. Try a landscape。");
+  expect(saidOutput(call, "Google refused to draw this: it is against its rules.")).toBe("Googleの規約に反するため、この画像は作成を断られました。");
+  expect(saidOutput(call, "GPT Image 2.6 Flare makes 1 to 10 pictures at a time.")).toBe("GPT Image 2.6 Flareが一度に作れる画像は1〜10枚です。");
+  expect(saidOutput(call, "GPT Image 2.6 Flare takes at most 16 pictures.")).toBe("GPT Image 2.6 Flareに渡せる画像は16枚までです。");
+  expect(saidOutput(call, "GPT Image 2.6 Flare takes png, webp, jpeg pictures.")).toBe("GPT Image 2.6 Flareに渡せる画像はpng, webp, jpegだけです。");
+  expect(saidOutput(call, "OpenAI didn't finish the picture. It may still be billed, so it wasn't asked for again.")).toStartWith("OpenAIは画像を完成できませんでした。");
+  expect(saidOutput(call, "To draw, add your OpenAI key in Settings first.")).toBe("画像を作るには、先に設定でOpenAIのキーを追加してください。");
   expect(saidOutput(call, "Google's own words. As they came.")).toBe("Google's own words. As they came.");
   expect(saidOutput({ name: "Bash" }, "No image model is ready.")).toBe("No image model is ready.");
 });

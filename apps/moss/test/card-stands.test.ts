@@ -25,6 +25,20 @@ describe("the card's page in the message box", () => {
     expect(behind).toContain("<summary>Details</summary>");
     for (const word of ["The branch is ready.", "Good to know", "Bash", "Studio", "The sentence is Luna"]) { expect(behind).toContain(word); if (word !== "Studio") expect(first).not.toContain(word); }
   });
+  test("its words stand in a part that scrolls and its answers outside it, with what it costs beside them; the card in a window of its own keeps its one page", () => {
+    const costs = { ...fields, source: { type: "rows" as const, rows: [{ label: "Price", value: "About $0.134" }, { label: "MOSS Pictures says", value: "Lite" }] } };
+    for (const stands of ["box", "bell"]) {
+      const html = main(page({ stands, say: { ...say, acts: ["command", "source"] }, fields: costs })), foot = html.indexOf('<div class="own-foot">');
+      const words = html.slice(html.indexOf('<div class="own-read">'), foot), answers = html.slice(foot);
+      expect(words).toContain("git push");
+      expect(words).not.toContain("<button type=\"button\" class=\"seal-button");
+      expect(words.split("<div").length).toBe(words.split("</div>").length);
+      for (const label of ["Allow", "Always allow", "Deny"]) expect(answers).toContain(`>${label}<`);
+      expect(answers).toContain('<p class="foot-price"><span>Price</span> About $0.134</p>');
+    }
+    expect(main(page({ stands: "box", say }))).not.toContain("foot-price");
+    expect(main(page({ say, fields: costs }))).not.toContain("own-read");
+  });
   test("behind the bell the line over it has the question, so the page has the sentence alone", () => {
     const html = main(page({ stands: "bell", say }));
     expect(html).not.toContain("<h1");
