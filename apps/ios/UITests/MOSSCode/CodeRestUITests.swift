@@ -259,6 +259,51 @@ final class CodeRestUITests: XCTestCase {
         press("Fit"); says("Fit")
     }
 
+    func testProbeTool() throws { try probe("tool", byTool: true) }
+    func testProbeFinger() throws { try probe("finger", byTool: false) }
+    private func probe(_ kind: String, byTool: Bool) throws {
+        continueAfterFailure = true
+        watchPage([])
+        app.buttons["tab-take-over"].firstMatch.tap()
+        let device = app.buttons["page-device"].firstMatch
+        XCTAssertTrue(device.waitForExistence(timeout: 20))
+        for row in ["Phone", "Size"] {
+            device.tap()
+            let there = app.buttons[row].firstMatch
+            XCTAssertTrue(there.wait(for: \.isHittable, toEqual: true, timeout: 10), row)
+            there.tap()
+            _ = there.waitForNonExistence(timeout: 5)
+        }
+        let ask = app.alerts.firstMatch, width = ask.textFields.firstMatch
+        XCTAssertTrue(width.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        func note(_ step: String) {
+            try? shot("page-\(kind)-\(step)")
+            let there = ask.exists, keys = app.keyboards.firstMatch
+            print("IW SIZE \(kind) \(step): question \(there ? "\(ask.frame) width \(width.exists ? "\(width.value ?? "")" : "?")" : "none") device \(device.exists ? "\(device.value ?? "")" : "?") keyboard \(keys.exists ? "\(keys.frame)" : "none")")
+        }
+        func press(_ element: XCUIElement, _ what: String) {
+            guard ask.exists, element.exists else { print("IW SIZE \(kind) \(what) isn't there"); return }
+            let at = element.frame, from = ask.frame
+            ask.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at.midX - from.minX, dy: at.midY - from.minY)).tap()
+            Thread.sleep(forTimeInterval: 0.7)
+        }
+        note("0-open")
+        if byTool {
+            width.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "412")
+            note("1-typed")
+            app.buttons["Apply"].firstMatch.tap()
+        } else {
+            for (n, key) in ["delete", "delete", "delete", "4", "1", "2"].enumerated() {
+                press(app.keys.matching(NSPredicate(format: "label ==[c] %@", key)).firstMatch, key)
+                note("\(n + 1)-\(key)")
+            }
+            press(ask.buttons["Apply"].firstMatch, "Apply")
+        }
+        Thread.sleep(forTimeInterval: 1)
+        note("7-applied")
+    }
+
     /// A routine is set up with pickers: when it runs, its folder, and the agent with its model.
     func testARoutineIsSetUp() throws { try routine("light", []) }
     func testARoutineIsSetUpDark() throws { try routine("dark", ["-dark"]) }
