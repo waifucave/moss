@@ -665,6 +665,8 @@ export function botApprovalCheck(
     hostTools?: (ctx: BotSessionContext) => Iterable<string>; home?: string; localComputer?: string;
     [resultFiles]?: ReadonlySet<string>;
     resultTitle?: (command: string) => string | undefined;
+    /** What a plugin says of a call of its own tool, for the card (`runtime-sdk/turn-loop/plugin-extras.ts`). */
+    pluginSays?: (ctx: BotSessionContext, tool: string, input: Record<string, unknown>) => MossApprovalRequest["says"];
     /** This computer's fence and its MOSS home: a path the fence refuses the bot (secrets, run/, writes to the
      *  permission, trust, settings and plugin files) is refused with no card, and a read or write inside the home the
      *  fence lets the bot make (the owner's ruling: reads anywhere in the home, writes to any bot's scratch, as lane C's
@@ -1201,6 +1203,8 @@ export function botApprovalCheck(
       if (call.signal.aborted) return { behavior: "deny", message: `${tool} was refused: the turn was stopped.` };
       if (decision === undefined) return { behavior: "deny", message: deferred.ask(ctx, call.toolUseID, tool, input, req, levelNow) };
     }
+    const says = opts.pluginSays?.(ctx, tool, input);
+    if (says !== undefined) req.says = says;
     try {
       decision ??= await broker.request(req, { signal: call.signal });
     } finally {

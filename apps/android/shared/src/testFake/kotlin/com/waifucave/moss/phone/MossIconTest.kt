@@ -30,6 +30,7 @@ class MossIconTest {
         assertEquals(MossIcon.Preview, toolIcon("Simulator"))
         assertEquals(MossIcon.Preview, toolIcon("PreviewScreenshot"))
         assertEquals(MossIcon.Worktree, toolIcon("EnterWorktree"))
+        assertEquals(MossIcon.ImageCreate, toolIcon("mcp__pictures__GenerateImage"))
         assertEquals(MossIcon.Plugin, toolIcon("mcp__notes__Read"))
     }
 

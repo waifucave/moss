@@ -36,6 +36,7 @@ import { dirname, isAbsolute, join as joinPath, resolve as resolvePath, sep } fr
 import { fileURLToPath } from "node:url";
 import { FILE_EXT_BY_TYPE } from "@waifucave/moss-plugin-sdk";
 import { checkRoomToCopy, NoRoomToCopy } from "./copy-room";
+import { holdFile, putNew } from "./held-files";
 import type { HereJudge } from "../tree/here-judge";
 import { z } from "zod";
 import { FencingToken, Level, SessionId, SignedCardAnswer, type Caller, type TurnOrigin } from "@waifucave/moss-protocol";
@@ -56,6 +57,10 @@ export interface McpToolDef {
   name: string;
   description?: string;
   inputSchema: { type: "object"; properties?: Record<string, unknown>; required?: string[]; [k: string]: unknown };
+  /** A `host` server's tool: the tool of the same server that says what a call would do (`moss/cardLine`), and the input fields that hold the session's
+   *  files (`moss/inputFiles`); from a local listing only (`runtime-sdk/turn-loop/plugin-extras.ts`). */
+  cardLine?: string;
+  inputFiles?: readonly string[];
   /** MCP Apps (`mcp-apps/`): the tool's `_meta.ui` as the engine keeps it, from a local listing only (a remote computer's
    *  listing carries none): the page it names (`ui://`, checked) and who may call it. */
   ui?: ToolUi;
@@ -127,6 +132,8 @@ export function placementFields(server: McpServerPlacement, tools: readonly McpT
   return {
     fields: { saveTo: field },
     tools: tools.map((t) => {
+      // A plugin tool that says what a call would do, or is handed the session's files, stays with the session's environment: its own marks hold there alone.
+      if (t.cardLine !== undefined || t.inputFiles !== undefined) return structuredClone(t);
       const s = structuredClone(t.inputSchema);
       s.properties = { ...(s.properties ?? {}), [field]: { type: "string", description: "A folder in the tree (home/<Environment>/…) for the files this returns; the environment that holds it makes the call." } };
       return { ...structuredClone(t), inputSchema: s };
@@ -173,6 +180,44 @@ export function savedFileName(callId: string, i: number, c: McpContent): string 
   const dot = base.lastIndexOf(".");
   base = safe(dot > 0 ? base.slice(0, dot) : base, 60);
   return `${prefix}${base ? `-${base}` : ""}${ext}`;
+}
+
+/** Pictures that are shown to the model and already saved: the savers below leave them as they are. */
+const shownOnly = new WeakSet<object>();
+
+/** A handed file its tool marked `moss/output` (a `host` server's alone: the caller's to hold to), moved into the session's outputs folder. The engine names it
+ *  and picks a free name there, so nothing is written over and no path comes from the plugin. A picture is shown to the model too, as `preview` makes it
+ *  small; the file stays whole. One that can't be put there is kept and said so, never removed (`held-files.ts`). Any other item is returned as it is. */
+export async function keepOutputFiles(result: McpResult, dir: { real: string; tree?: string }, o: { session: string; callId: string; preview(path: string): Promise<string | undefined>; put?: typeof putNew }): Promise<McpResult> {
+  const marked = (c: McpContent): boolean => handed.has(c) && (c as { _meta?: Record<string, unknown> })._meta?.["moss/output"] === true;
+  if (!(result.content ?? []).some(marked)) return result;
+  const out: McpContent[] = [];
+  let i = 0;
+  for (const c of result.content ?? []) {
+    if (!marked(c)) {
+      out.push(c);
+      continue;
+    }
+    const link = handed.get(c)!;
+    const name = savedFileName(o.callId, i++, c);
+    let at: string, said: string;
+    try {
+      const saved = await (o.put ?? putNew)(link.path, dir.real, name);
+      at = joinPath(dir.real, saved);
+      said = `Saved a file to ${dir.tree === undefined ? at : `${dir.tree.replace(/\/+$/, "")}/${saved}`}`;
+    } catch (e) {
+      at = await holdFile(link.path, o.session, name);
+      said = `A file was made but couldn't be put in the outputs folder: ${moveFailure(e)}. It is kept at ${at}, and is moved to the outputs folder once there is room. Don't make it again.`;
+    }
+    const small = /\.(png|jpe?g|webp|gif)$/i.test(at) ? await o.preview(at).catch(() => undefined) : undefined;
+    if (small !== undefined) {
+      const picture = { type: "image", data: small, mimeType: "image/jpeg" } as McpContent;
+      shownOnly.add(picture);
+      out.push(picture);
+    }
+    out.push({ type: "text", text: said });
+  }
+  return { ...result, content: out };
 }
 
 /** The text that stands for a file link that was not taken. */
@@ -370,7 +415,7 @@ async function saveFilesInner(holder: LocalHolder, result: McpResult, folderOf: 
   // `inlineImages`: each picture also stays in the result as the picture (the model sees it, as a tool run with no node shows it),
   // within `INLINE_IMAGES_MAX_CHARS` in all.
   let inlineLeft = inlineImages ? INLINE_IMAGES_MAX_CHARS : 0;
-  const files = (result.content ?? []).filter((c) => c.type === "image" || handed.has(c) || (c.type === "resource" && (c as { resource?: { blob?: unknown; text?: unknown } }).resource !== undefined
+  const files = (result.content ?? []).filter((c) => (c.type === "image" && !shownOnly.has(c)) || handed.has(c) || (c.type === "resource" && (c as { resource?: { blob?: unknown; text?: unknown } }).resource !== undefined
     && ((c as { resource: { blob?: unknown; text?: unknown } }).resource.blob !== undefined || (c as { resource: { blob?: unknown; text?: unknown } }).resource.text !== undefined)));
   // The folder is named only when there is a file to save (a session's scratch folder may have no folder-tree name,
   // a MOSS home outside the user's home): a result of text alone never needs it.
@@ -419,6 +464,10 @@ async function saveFilesInner(holder: LocalHolder, result: McpResult, folderOf: 
     // A `file:` link nothing checked never goes on to the model.
     if (isFileLink(c)) {
       out.push(notSaved("this environment didn't take it from a plugin's own host half"));
+      continue;
+    }
+    if (shownOnly.has(c)) {
+      out.push(c);
       continue;
     }
     const file = c.type === "image" ? { data: (c as { data: string }).data, base64: true }

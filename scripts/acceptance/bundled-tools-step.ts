@@ -30,6 +30,7 @@ import { TOOLS as WHITEBOARD_TOOLS } from "../../plugins/whiteboard/host/tools";
 import { TOOLS as OFFICE_TOOLS } from "../../plugins/office/host/tools";
 import { tools as PREVIEW_TOOLS } from "../../plugins/preview/host/tools";
 import { TOOLS as MEDIA_TOOLS } from "../../plugins/media/host/tools";
+import { TOOLS as PICTURE_TOOLS } from "../../plugins/moss/plugins/pictures/host/index";
 import { bridgeShortName } from "../../packages/core/src/agents/plugin-reach";
 import { platformsOff } from "../../packages/core/src/contracts/plugin-registry-rules";
 import { thisPlatform } from "../../packages/core/src/registry/core";
@@ -55,6 +56,7 @@ const SERVERS: Record<string, readonly string[]> = {
   "whiteboard/whiteboard": WHITEBOARD_TOOLS.map((t) => t.name),
   "preview/preview": PREVIEW_TOOLS.map((t) => t.name),
   "media/media": MEDIA_TOOLS.map((t) => t.name),
+  "moss/pictures/pictures": PICTURE_TOOLS.map((t) => t.name),
   // Named so its tools are checked: never offered where its plugin isn't run, and offered but never called where it is (a
   // call would start its helper app; see `bundledServers` and `startsHelper`). It gets no entry in INPUTS.
   "moss/opensky/opensky": ["js", "js_reset"],
@@ -68,6 +70,8 @@ const BOTS_ONLY: ReadonlySet<string> = new Set(["alpha/stage"]);
 
 /** One harmless call per tool: it reads, or changes only a display (Alpha's room, the avatar), and undoes what it pins. */
 const INPUTS: Record<string, Record<string, unknown>> = {
+  // Refused before any image model is asked, so the smoke can never draw or spend.
+  GenerateImage: { prompt: "" },
   WhiteboardRead: {},
   WhiteboardEdit: { diagram: ["Draft -> Read"] },
   WhiteboardExport: { output: "acceptance-smoke.svg" },
@@ -166,6 +170,7 @@ const INPUTS: Record<string, Record<string, unknown>> = {
 /** The honest refusals a harmless call may get, by tool: the avatar plugin's tools (plugins/moss/plugins/character/server)
  *  say so when no avatar is shown for the session, or when the model shown has no such name. */
 const HONEST: Record<string, RegExp> = {
+  GenerateImage: /Say what the picture should show/,
   WhiteboardRead: /Open one whiteboard panel in this session/,
   WhiteboardEdit: /Open one whiteboard panel in this session/,
   WhiteboardExport: /Open one whiteboard panel in this session/,

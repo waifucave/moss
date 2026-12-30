@@ -64,6 +64,8 @@ export interface BridgedApprovalRequest {
 }
 
 export interface CanUseToolDeps {
+  /** What a plugin says of a call of its own tool, for the card (`turn-loop/plugin-extras.ts`). */
+  pluginSays?: (toolName: string, input: Record<string, unknown>) => { ask(signal?: AbortSignal): Promise<readonly { label: string; text: string }[]> } | undefined;
   /** The OWNING MOSS session — every event the bridge emits lands here. */
   sessionId: string;
   /** Defaults to `"main"`, matching `daemon.ts`'s `buildLeasePolicy`, the other non-engine
@@ -1009,6 +1011,10 @@ async function raiseCard(
   // whenever MOSS re-evaluates against a newer `policyVersion`, so it is the wrong key for a card
   // a human may already be looking at.
   const callId = ctx.toolUseID;
+  // Asked first: nothing below may wait between the check for a pending card and the new one.
+  const rows = deps.pluginSays?.(toolName, input);
+  const said = rows === undefined ? [] : await rows.ask(ctx.signal).catch(() => []);
+  if (ctx.signal.aborted) return { behavior: "deny", message: `${gateToolName} was not run: the turn was stopped.` };
 
   // A second request for the SAME toolUseID (MOSS re-asking after a policy-version bump) would
   // otherwise orphan the first promise inside the broker's Map — `wait()` overwrites the entry,
@@ -1047,7 +1053,7 @@ async function raiseCard(
   // "bash rm -rf x" today — approving a command they were never shown.
   //
   // Revisit only when a per-call semantic is observed on a live child, never on the field name.
-  const summary = `${env.summaryPrefix ?? ""}${approvalCardSummary({ name: gateToolName, argsJson })}`;
+  const summary = `${env.summaryPrefix ?? ""}${approvalCardSummary({ name: gateToolName, argsJson })}${said.map((r) => `\n${r.label}: ${r.text}`).join("")}`;
   // **A PRIVATE-ADDRESS CARD OFFERS ALLOW-ONCE AND NOTHING ELSE** (whole-branch review B1, and the
   // NIT beside it). Every rule-bearing option is dropped — which for `web_fetch` means exactly the
   // SDK's own suggestion, `WebFetch(domain:<host>)`, since `approvalOptionsFor` offers rules for

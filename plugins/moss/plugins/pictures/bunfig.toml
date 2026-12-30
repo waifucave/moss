@@ -1,0 +1,2 @@
+[test]
+# No preload: the tests run the host half over a stand-in for the plugin API, with no home, no secret store and no network.
