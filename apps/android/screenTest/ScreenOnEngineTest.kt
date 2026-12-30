@@ -239,6 +239,14 @@ class ScreenOnEngineTest {
         context.getSharedPreferences("moss.screen", 0).edit().clear().commit()
     }
 
+    /** A picture once the phone has drawn what is there: the app's screen goes on only while the test waits by its clock. */
+    private fun keepDrawn(name: String) {
+        val since = SystemClock.uptimeMillis()
+        compose.waitUntil(20_000) { SystemClock.uptimeMillis() - since > 1_500 }
+        SystemClock.sleep(300)
+        keep(name)
+    }
+
     /** MOSS: the test's bot, picked in the side panel. MOSS Code: the coding session of the list. */
     private fun openTheOneAtWork() {
         if (app == PhoneApp.code) return press(hasContentDescription("Phone test session.", substring = true) and hasClickAction())
@@ -271,16 +279,16 @@ class ScreenOnEngineTest {
                     throw AssertionError("the card has no picture", e)
                 }
                 Log.i("MossE2E", "computer card on $app: with its picture ${SystemClock.uptimeMillis() - began} ms after the work began")
-                keep("screen-on-engine-card")
+                keepDrawn("screen-on-engine-card")
                 compose.onNode(card).performSemanticsAction(SemanticsActions.OnClick)
                 there(hasTestTag("screen-take-over") and hasClickAction(), 90_000)
                 there(hasTestTag("bot-screen-picture"))
-                keep("screen-on-engine-card-page")
+                keepDrawn("screen-on-engine-card-page")
                 press(hasContentDescription("Close") and hasClickAction())
                 there(card)
             } finally { runner("/screen/done") }
             compose.waitUntil(60_000) { !isThere(card) }
-            keep("screen-on-engine-card-gone")
+            keepDrawn("screen-on-engine-card-gone")
             Log.i("MossE2E", "computer card on $app: it came, opened its page and went")
         }
     }
