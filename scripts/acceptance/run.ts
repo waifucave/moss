@@ -7995,9 +7995,13 @@ async function hostIdleRun(app: { exe: string; args: string[] }): Promise<void> 
     const said = (what: string, re: RegExp, ms: number) => { const at = hostText().length; return until(what, ms, () => (re.test(hostText().slice(at)) ? true : undefined), 200); };
     const called = said("the pill called by a four-finger tap", /surface: pill summoned[^\n]* by the four-finger tap/, 20_000);
     const left = said("the pill gone by itself after it was left", /surface: pill put away[^\n]* by itself/, 40_000);
+    const tapped = readLog(d.log).length;
+    /** Where the engine last heard the host's surfaces to be, since the tap. */
+    const heard = () => [...readLog(d.log).slice(tapped).matchAll(/\[host\] surfaces: \d+ on the screen \(([^)]*)\)/g)].map((m) => m[1]!.includes("pill"));
     await play("tap");
     await called;
     await left;
+    if (invisible) await until("the engine told that the pill was on the screen, and that it is gone", 20_000, () => (heard().includes(true) && heard().at(-1) === false ? true : undefined), 200);
     lines.push("at rest the pill came with a four-finger tap and went by itself");
     const kept = readLog(d.log).length;
     await driver.request("plugin.settings.set", { id: "moss/pill", key: "keepOnScreen", value: true });
@@ -8201,6 +8205,8 @@ async function hostGaveUpRun(app: { exe: string; args: string[] }): Promise<void
       try { return await Cdp.connect(appPort); } catch { return undefined; }
     }, 200);
     await until("the window's mount with the host given up", 60_000, () => (/mount: \{"mainWindow":true,"surfaces":false,"background":true/.test(readLog(proc.log)) ? true : undefined), 300);
+    // The window draws a card itself once its own shell stands; before that the app's own page of the card does.
+    await until("the window's own shell", 60_000, () => (/layers: moss\/shell's layer connected to the core/.test(readLog(proc.log)) ? true : undefined), 300);
     c = (await appDriver()).client;
     const fixture = join(import.meta.dir, "fixtures", "acceptance-command");
     const r = await c.request<{ id: string }>("plugin.install", { source: { from: "folder", path: fixture } }, 60_000);
