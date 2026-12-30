@@ -10,7 +10,6 @@ struct ComputerCard: View {
     let onOpen: () -> Void
     @State private var seen = false
     @Environment(\.scenePhase) private var scene
-    @Environment(\.dynamicTypeSize) private var letters
 
     /// One of a tall window stands in the middle of a room not much higher than it is wide, or it would fill the page.
     private static let tallest: CGFloat = 0.85
@@ -32,11 +31,7 @@ struct ComputerCard: View {
                         .clipShape(BubbleRim.shape).bubbleRim()
                 }
                 HStack(spacing: 12) {
-                    Group {
-                        // The computer's name is at the end of the sentence: with the largest letters it stands whole.
-                        if letters.isAccessibilitySize { Text(verbatim: words).fixedSize(horizontal: false, vertical: true) } else { BotScreenLine(words: words) }
-                    }
-                    .font(.body).foregroundStyle(.primary).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                    BotScreenLine(words: words, whole: true).font(.body).foregroundStyle(.primary).frame(maxWidth: .infinity, alignment: .leading)
                     Image("opensky", bundle: .module).resizable().scaledToFit().frame(width: 26, height: 26)
                 }
                 .padding(.leading, ChatRhythm.horizontal).padding(.trailing, 13).padding(.vertical, 11)

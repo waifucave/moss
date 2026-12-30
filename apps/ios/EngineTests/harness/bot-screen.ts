@@ -29,21 +29,26 @@ class ShownHelper extends FakeHelper {
 
 export class BotScreenHarness {
   readonly helper = new ShownHelper();
-  readonly #bots = new Map<string, string>();
+  readonly #bots = new Map<string, string | undefined>();
   readonly #picture = readFileSync(join(repo, "plugins/moss/plugins/opensky/assets/icon.png")).toString("base64");
   #acted = 0;
+  #finished = false;
   #refused = 0;
 
-  of(session: string, bot: string): void { this.#bots.set(session, bot); }
+  /** From here on this one works on the screen when it is told to: a bot in its conversation, or a coding session (no bot). */
+  of(session: string, bot?: string): void { this.#bots.set(session, bot); }
+  /** What it does there now is done: its turn ends by itself. */
+  finish(): void { this.#finished = true; }
   acts(): { acted: number; refused: number } { return { acted: this.#acted, refused: this.#refused }; }
 
   /** A turn of the bot's, when it is about the screen; false: it is another turn. */
   async turn(input: { from?: string; text?: string }, o: { session: string; screens: Screens; signal: AbortSignal; record(e: { type: string; text: string }): void }): Promise<boolean> {
     const bot = this.#bots.get(o.session), text = String(input.text ?? ""), again = text.includes(GOES_ON) && text.includes("back");
-    if (bot === undefined || (text.trim() !== WORK && !again)) return false;
-    for (let n = 0; n < 240 && !o.signal.aborted; n++) {
+    if (!this.#bots.has(o.session) || (text.trim() !== WORK && !again)) return false;
+    this.#finished = false;
+    for (let n = 0; n < 240 && !o.signal.aborted && !this.#finished; n++) {
       // As the engine does it for a real one: the call begins, its act is let through or refused, and what it saw is told.
-      if (o.screens.held(bot)) {
+      if (o.screens.held(bot, o.session)) {
         this.#refused += 1;
         o.record({ type: "assistant_message", text: "You have the screen now." });
         return true;

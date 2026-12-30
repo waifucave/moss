@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -58,7 +59,8 @@ internal fun ComputerCard(name: String, /** The bot's, for its pointer's colour.
             Box(Modifier.matchParentSize().bubbleRim())
         }
         Row(Modifier.fillMaxWidth().padding(start = BubbleSize.horizontal, end = 13.dp, top = 11.dp, bottom = 11.dp).clearAndSetSemantics {}, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            FadingText(words, MossType.chat, c.text, Modifier.weight(1f), maxLines = if (largeText()) 4 else 1)
+            // The computer's name is at its end: a long one goes on in the next line.
+            Text(words, Modifier.weight(1f), style = MossType.chat, color = c.text)
             // What it works the computer with.
             Image(painterResource(R.drawable.opensky), null, Modifier.size(26.dp))
         }
