@@ -45,6 +45,11 @@ enum AuditRunner {
             if check == .textClipped { return "The list row has a whole line each for Effort and Medium." }
             if check == .dynamicType { return "The segmented choices become a two-line list row in the largest body font." }
         }
+        // On a watched page at the largest text the audit counts one clipped text it can name no element for, neither while it runs nor after. What can be
+        // read there is whole: run 52798053881, audit-pageAsAPhones-largest, and further down in 52817517098, where it was scrolled into view.
+        if app == "com.waifucave.moss.code.ios", screen == "pageAsAPhones", size == largest, check == .textClipped, element == nil {
+            return "No element is named."
+        }
         // iOS 27 reports the sheet's labels as clipped while it changes detents. Both sizes in
         // run 52203768845 (audit-text-com.waifucave.moss.ios-unreachable-*) show all four complete.
         guard app == "com.waifucave.moss.ios", screen == "unreachable", check == .textClipped,
