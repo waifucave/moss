@@ -101,7 +101,7 @@ import { TurnTimes } from "../bots/turn-times";
 import { goesBackToABot, unaskedTurn } from "../bots/unasked";
 import { sentOffNow } from "../approvals/sent-off";
 import { MESSAGE_CHANGED_EVENT, MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT, messageIdOf, MessageLedger, messageOf, type BotMessage, type Party, type Untold } from "../bots/messages/ledger";
-import { endsAnswer, type LiveEvent } from "../sync/live-turns";
+import { endsAnswer, MODEL_LOADS_EVENT, type LiveEvent } from "../sync/live-turns";
 import { CONTEXT_EVENT, keepContext } from "./context-kept";
 import { afterFailedTurn } from "./failed-turn";
 import { copyEditLines, EDIT_LINES_EVENT, keepEditLines } from "../diffs/edit-lines";
@@ -2060,6 +2060,11 @@ export class DurableSessionHost implements SessionHost {
       this.#tryRecord(s, { type: "driver", event: { type: "continuity_warning", warning: "connection_problem", text: "The provider did not respond. MOSS tried the request again." } }, true);
     }
     this.#emitLive(s, { type: "provider_retry", threadId: "main", ...retry });
+  }
+
+  /** The model MOSS runs itself is being loaded for a session's turn (`local-model/loading.ts`), or it is there: live only, nothing is recorded. */
+  modelLoads(is: (id: string) => boolean, on: boolean): void {
+    for (const [id, s] of this.#sessions) if (s.running !== undefined && is(id)) this.#emitLive(s, { type: MODEL_LOADS_EVENT, threadId: "main", on });
   }
 
   taskEnded(id: string, task: string, failed = false, killed = false): void {

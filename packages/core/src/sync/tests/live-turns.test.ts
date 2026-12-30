@@ -80,6 +80,9 @@ describe("a bot followed through another computer", () => {
     await w.ask("a house by the sea?");
     w.driver.emit({ type: "thinking_delta", threadId: "main", blockId: "b", phase: "delta", title: "Comparing the houses" });
     await waitFor("the thought", () => w.heard.includes("step: Comparing the houses"));
+    w.laptop.modelLoads((id) => id === "b_alpha", true);
+    w.laptop.modelLoads((id) => id === "b_alpha", false);
+    await waitFor("that the model there was loaded", () => w.heard.at(-1) === "step: Thinking" && w.heard.length > 2);
     w.driver.emit({ type: "tool_call", threadId: "main", callId: "1", name: "WebSearch", argsJson: JSON.stringify({ query: "houses by the sea" }) });
     w.driver.emit({ type: "tool_result", threadId: "main", callId: "1", output: "", isError: false });
     await w.copied();
@@ -102,7 +105,7 @@ describe("a bot followed through another computer", () => {
     w.driver.emit({ type: "assistant_message", threadId: "main", text });
     await w.copied();
     expect(bubbles()).toEqual(ANSWER.slice(0, -1).map((b, i) => `${i === 0 ? "first" : "next"}: ${b.split("\n")[0]}`));
-    expect(w.heard.filter((h) => !/^(first|next):/.test(h))).toEqual(["step: Thinking", "step: Comparing the houses", "step: Searching for houses by the sea", "step: Writing", "answer", "step: null"]);
+    expect(w.heard.filter((h) => !/^(first|next):/.test(h))).toEqual(["step: Thinking", "step: Comparing the houses", "step: Loading the local model", "step: Thinking", "step: Searching for houses by the sea", "step: Writing", "answer", "step: null"]);
     expect(w.studio.replySoFar("b_alpha")).toBe("");
     // None of it is kept: both logs hold the same records.
     expect(w.studio.history("b_alpha").map((r) => r.type)).toEqual(w.laptop.history("b_alpha").map((r) => r.type));

@@ -84,7 +84,7 @@ await request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "ap
 export const failures: string[] = [];
 export const check = (what: string, ok: boolean, saw?: unknown): void => { console.log(`${ok ? "ok   " : "FAIL "} ${what}${ok ? "" : `: ${JSON.stringify(saw)?.slice(0, 400)}`}`); if (!ok) failures.push(what); };
 
-export interface Said { text: string; tools: string[]; notes: string[]; firstMs: number; ms: number; error?: string }
+export interface Said { text: string; tools: string[]; notes: string[]; /** How often its line said that the model is being loaded. */ loading: number; firstMs: number; ms: number; error?: string }
 /** One message, and all that came of it, as the app's events tell it. */
 export async function say(session: string, text: string, images?: { n: number; path: string }[]): Promise<Said> {
   const from = events.length, at = performance.now();
@@ -99,6 +99,7 @@ export async function say(session: string, text: string, images?: { n: number; p
     text: all.filter((e) => e.event.type === "assistant_message").map((e) => e.event.text).join("\n"),
     tools: all.filter((e) => e.event.type === "tool_call").map((e) => e.event.name),
     notes: all.filter((e) => e.event.type === "continuity_warning" && e.event.warning === "local_model").map((e) => e.event.text),
+    loading: all.filter((e) => e.event.type === "turn_step" && e.event.text === "Loading the local model").length,
     firstMs: Math.round((first?.at ?? performance.now()) - at), ms: Math.round(performance.now() - at),
     ...(error === undefined ? {} : { error }),
   };

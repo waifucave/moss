@@ -98,7 +98,7 @@ import { forkSaved } from "../../agents/saved-fork";
 import { mossSessions } from "../sessions";
 import { formatPageContext, formatTurnInput, ROUTINE_REPORT_FRAME, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
 import { besideMessage, BOT_TURN_LINE } from "../../bots/basic-replies";
-import { loadFailure, loadNotice, LOADING } from "../../local-model/load-status";
+import { loadFailure } from "../../local-model/load-status";
 import { cutOffLine, INTO_YOUR_THREAD, NEW_WAY, ONLY_SENT, personLine, reactionInput } from "../../bots/messages/lines";
 import { MESSAGE_TOOL, messageTools, pageLine, replyIdOf, TALKING_NAMES, TALKING_TOOLS, type PersonMessages } from "../../bots/messages/tools";
 import { inOwnThread, ROUTINE_REPORT_OWN } from "../../bots/messages/ways";
@@ -3666,23 +3666,7 @@ export class BotSessionDriver implements SessionDriver {
       this.#messageIn(this.#inputText(folded), ctl.signal, (text) => this.#foldIn(book, { text: this.#beside(folded, text), index }), () => book.closed);
     });
     try {
-      const first = this.#beside(input, await firstIn);
-      if (this.#ctx.kind !== "bot") return await this.#hostTurn(ctl, inc, book, notes, first, loading, silent);
-      const done = loadNotice(this.#ctx.current().model, () => {
-        if (!ctl.signal.aborted && !this.#stopped) ctl.record({ type: "continuity_warning", threadId: this.#ctx.sessionId, warning: "local_model", text: LOADING });
-      });
-      const seen: TurnControl = Object.create(ctl, {
-        alive: { value: () => { done(); ctl.alive?.(); } },
-        record: { value: (e: Parameters<TurnControl["record"]>[0]) => {
-          if (["assistant_delta", "assistant_message", "tool_call", "thinking", "thinking_delta", "agent_error"].includes(e.type)) done();
-          ctl.record(e);
-        } },
-      });
-      // Runtime frames go to the book’s control, including output kept inside
-      // the bot’s thread. A response there also ends the loading wait.
-      book.ctl = seen;
-      try { return await this.#hostTurn(seen, inc, book, notes, first, loading, silent); }
-      finally { done(); }
+      return await this.#hostTurn(ctl, inc, book, notes, this.#beside(input, await firstIn), loading, silent);
     } finally {
       book.closed = true;
       offFold();

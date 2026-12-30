@@ -599,6 +599,7 @@
       "talks_changed",
       "terminal_output",
       "tool_settings_changed",
+      "turn_step",
       "usage_changed"
     ],
     "daemonSends": []
