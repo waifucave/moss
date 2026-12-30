@@ -425,6 +425,11 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     ...(o.oneGroup === false ? {} : {
       group: {
         feature: LINK_FEATURE_ONE_GROUP,
+        replaced: (peer: string) => {
+          if (!transport.link(peer).view().features?.includes(LINK_FEATURE_ONE_GROUP)) return;
+          one?.replaced(peer);
+          void groups?.exchange(peer).catch(() => undefined);
+        },
         told: (peer: string) => registry.toldAtDoor(peer),
         atDoor: (peer: string, shows: unknown) => one!.door.atDoor(peer, shows),
         turnedAway: (peer: string, said: unknown) => one!.door.turnedAway(peer, said),
@@ -523,6 +528,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   const groups = o.handshake
     ? new GroupKeeper({
       registry, store: o.store, handshake: o.handshake, transport, clock: o.clock,
+      movingGroup: () => pairing.movingGroup(),
       signedIn: async () => (o.account ? (await o.account.accountId()) !== null : false),
       ...(o.openCard ? { openCard: o.openCard } : {}),
       ...(o.groupCardTimeoutMs !== undefined ? { cardTimeoutMs: o.groupCardTimeoutMs } : {}),
