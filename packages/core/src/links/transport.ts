@@ -86,6 +86,8 @@ export interface LinkTransportOptions {
   /** The person's devices as one group (links/one-group.ts): what a computer that is out hears at this door in place of a
    *  bare refusal, and what this one makes of it when it is told so elsewhere. A removed device gets no link either way. */
   group?: {
+    /** A new session took over an up link, without a new up event. */
+    replaced?(peer: string): void;
     /** The hello feature a computer names that takes such an answer. */
     feature: string;
     /** Whether that removed computer is told why. */
@@ -719,7 +721,8 @@ class PeerLink implements Link {
     this.sessions.add(s);
     this.#t.sessionAdopted();
     this.lastSeq = Math.max(this.lastSeq, s.seq);
-    const wasUp = this.#best !== undefined;
+    const previous = this.#best;
+    const wasUp = previous !== undefined;
     // The peer's engine started again while this side still held the link as up (it was gone and back before the silence
     // limit): its hello carries another start mark than the last one seen. Only the views are told: who is let in
     // is decided by the hello's checks and which connection is best by `rank`, never by a mark. A hello with no mark (a
@@ -746,6 +749,7 @@ class PeerLink implements Link {
     if (!wasUp || restarted) this.#since = this.#t.opts.clock.now();
     this.#changed();
     if (best) for (const w of [...this.#bestWaiters]) w(best);
+    if (previous && best && best !== previous && !restarted) this.#t.opts.group?.replaced?.(this.peer);
   }
 
   /** Whether the peer is known to use a connection that outranks `old`: it has sent something on it that only a side with its hello done sends. */

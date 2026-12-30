@@ -744,6 +744,13 @@ export class OneGroup {
     return true;
   }
 
+  /** A handoff can lose the last membership announcement without a down
+   *  event. Send the current set, never replay a pair request. */
+  replaced(peer: string): void {
+    this.#told.delete(peer);
+    this.#tell(peer);
+  }
+
   /** Sends a member everything this computer holds, unless it was sent just that on this link. */
   #tell(peer: string): void {
     if (this.#closed || !this.#isComputer(peer)) return;
