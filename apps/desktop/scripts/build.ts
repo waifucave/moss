@@ -1,3 +1,4 @@
+import { buildLayerModules } from "./layer-modules";
 import { copyReplyMath } from "../../../scripts/reply-math";
 // Builds the app into out/ (electron-builder packages out/main and out/renderer, electron-builder.yml):
 //
@@ -60,7 +61,6 @@ const out = join(root, "out");
 const layerOut = join(out, "renderer", "layer");
 const coreOut = join(out, "renderer", "core");
 for (const d of ["main", "renderer"]) rmSync(join(out, d), { recursive: true, force: true });
-mkdirSync(join(layerOut, "vendor"), { recursive: true });
 mkdirSync(coreOut, { recursive: true });
 
 async function build(config: Parameters<typeof Bun.build>[0], what: string): Promise<void> {
@@ -119,39 +119,8 @@ cpSync(join(root, "..", "moss", "src", "window", "window.css"), join(coreOut, "p
 await build({ ...browser, entrypoints: [join(root, "src", "core", "menu.ts")], outdir: coreOut }, "the Code menu");
 await build({ ...browser, entrypoints: [join(root, "src", "core", "float.ts")], outdir: coreOut }, "the floating picture");
 
-// ---- React, once per layer: one bundle, and a module per specifier with React's own export names ----
-const vendorTmp = join(out, "vendor-src");
-mkdirSync(vendorTmp, { recursive: true });
-writeFileSync(join(vendorTmp, "react-all.ts"), [
-  'import * as React from "react";',
-  'import * as JSX from "react/jsx-runtime";',
-  'import * as ReactDOM from "react-dom";',
-  'import * as Client from "react-dom/client";',
-  "export { React, JSX, ReactDOM, Client };",
-].join("\n"));
-await build({ ...browser, entrypoints: [join(vendorTmp, "react-all.ts")], outdir: join(layerOut, "vendor"), root: vendorTmp }, "React");
-const require = (await import("node:module")).createRequire(join(root, "package.json"));
-const VENDOR: Record<string, [string, string]> = {
-  "react.js": ["React", "react"],
-  "react-jsx-runtime.js": ["JSX", "react/jsx-runtime"],
-  "react-dom.js": ["ReactDOM", "react-dom"],
-  "react-dom-client.js": ["Client", "react-dom/client"],
-};
-for (const [file, [name, spec]] of Object.entries(VENDOR)) {
-  process.env.NODE_ENV = "production";
-  const keys = Object.keys(require(spec) as object).filter((k) => /^[A-Za-z_$][\w$]*$/.test(k) && k !== "default");
-  writeFileSync(join(layerOut, "vendor", file), [
-    `import { ${name} as M } from "./react-all.js";`,
-    "const R = M.default ?? M;",
-    "export default R;",
-    `export const { ${keys.join(", ")} } = R;`,
-  ].join("\n") + "\n");
-}
-rmSync(vendorTmp, { recursive: true, force: true });
-
-// ---- The UI API, the boot and the base styles ----
 const sdkUi = join(repo, "packages", "plugin-sdk", "src", "ui", "index.tsx");
-await build({ ...browser, entrypoints: [sdkUi], outdir: layerOut, naming: "sdk-ui.[ext]", external: LAYER_EXTERNALS.filter((n) => n !== "@waifucave/moss-plugin-sdk/ui") }, "the UI API");
+await buildLayerModules(root, out, layerOut, sdkUi, browser, LAYER_EXTERNALS, build);
 await build({ ...browser, entrypoints: [join(root, "src", "layer", "boot.tsx")], outdir: layerOut, external: LAYER_EXTERNALS }, "the layer boot");
 writeFileSync(join(layerOut, "layer.css"), [
   readFileSync(join(root, "src/layer/layer.css"), "utf8"),

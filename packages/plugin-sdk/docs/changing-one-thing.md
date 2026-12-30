@@ -102,7 +102,7 @@ plugin may fill:
 
 ```json
 "contributes": {
-  "moss.character.packs": [{ "id": "luna", "name": "Luna", "file": "assets/luna.model3.json", "format": "live2d" }]
+  "moss.character.packs": [{ "id": "luna", "name": "Luna", "file": "assets/luna.model3.json", "format": "live2d", "states": { "done": { "expression": "warm-smile", "motions": ["nod"] } } }]
 }
 ```
 

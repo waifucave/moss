@@ -38,6 +38,7 @@ import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.FolderResults
 import com.waifucave.moss.phone.ui.FolderSearch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -440,7 +441,7 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         val answer = kotlinx.coroutines.CompletableDeferred<Unit>()
         fake.saveWaits = answer
         compose.onNodeWithTag("edit-save").performClick()
-        compose.runOnIdle { fake.raise(saveCard("save", "home/Laptop/work/notes.md")) }
+        compose.runOnIdle { fake.raise(saveCard("save", "home/Studio/moss/notes.md")) }
         there("edit-answer")
         compose.waitForIdle()
         captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-file-waits-${if (dark) "dark" else "light"}.png")
@@ -498,7 +499,9 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         compose.setContent { Themed(dark, scale) { MossTheme(dark) { com.waifucave.moss.phone.ui.TabWatchScreen(model) { left = true } } } }
         fun picture(name: String) { compose.waitForIdle(); captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-page-$name-${if (dark) "dark" else "light"}.png") }
         compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Point at a part of the page").fetchSemanticsNodes().isNotEmpty() }
-        picture("live")
+        compose.onNodeWithTag("tab-take-over").assertIsDisplayed()
+        assertTrue("nothing is streamed for a tab that is only watched", fake.watches.isEmpty())
+        picture("pictures")
         compose.onNodeWithContentDescription("Point at a part of the page").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("page-pointer").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("point-add").assertIsNotEnabled()
@@ -512,6 +515,9 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         compose.waitUntil(10_000) { compose.waitForIdle(); left }
         assertEquals("Marked area", box.single().name)
         fake.code.onShowAs = { d -> d?.let { fake.watches.last().resize(it.width, it.height, SampleData.tabJPEG(217, "Quarterly report")) } }
+        compose.onNodeWithTag("tab-take-over").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("tab-give-back").fetchSemanticsNodes().isNotEmpty() }
+        picture("live")
         compose.onNodeWithContentDescription("Device").performClick()
         compose.onNodeWithTag("page-phone").performClick()
         compose.onNodeWithTag("page-width").performTextReplacement("120")

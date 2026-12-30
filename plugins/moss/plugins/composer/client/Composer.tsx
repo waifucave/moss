@@ -442,21 +442,21 @@ export function Composer(props: ComposerProps) {
           <span className="cl-composer__pill-label" data-drop-order="2">{place.computer.name}</span>
         </span>
       ))}
-      {place.branch !== undefined && (
-        branches === undefined ? (
+      {(place.branch !== undefined || branches !== undefined) && (
+        branches === undefined ? (place.branch !== undefined &&
           <span className="cl-composer__pill cl-composer__pill--static" data-place="branch" title={place.branch} aria-label={S.branch(place.branch)}>
             <IconBranch />
             <span className="cl-composer__pill-label" data-drop-order="2">{place.branch}</span>
           </span>
         ) : (
-          <button ref={branchPill} type="button" className="cl-composer__pill" data-place="branch" title={place.branch} aria-label={S.branch(place.branch)} aria-haspopup="menu" aria-expanded={menu === "branch"}
+          <button ref={branchPill} type="button" className="cl-composer__pill" data-place="branch" title={place.branch ?? S.noBranch} aria-label={place.branch === undefined ? S.noBranch : S.branch(place.branch)} aria-haspopup="menu" aria-expanded={menu === "branch"}
             onClick={() => {
               if (menu === "branch") return closeMenu();
               branches.read().then(setKnown, () => setKnown([]));
               setMenu("branch");
             }}>
             <IconBranch />
-            <span className="cl-composer__pill-label" data-drop-order="2">{place.branch}</span>
+            <span className="cl-composer__pill-label" data-drop-order="2">{place.branch ?? S.noBranch}</span>
           </button>
         )
       )}
@@ -623,8 +623,8 @@ export function Composer(props: ComposerProps) {
         ] },
         { items: folder.onTerminal ? [{ id: "terminal", label: S.openTerminal, action: true, onPick: folder.onTerminal }] : [] },
       ].filter((s) => s.items.length > 0)} />
-    ) : menu === "branch" && branches && place?.branch !== undefined ? (
-      <ChoiceMenu label={S.branch(place.branch)} side="start" opener={branchPill} onClose={closeMenu} sections={[{ items: [
+    ) : menu === "branch" && branches && place ? (
+      <ChoiceMenu label={place.branch === undefined ? S.noBranch : S.branch(place.branch)} side="start" opener={branchPill} onClose={closeMenu} sections={[{ items: [
         { id: "switch", label: S.switchBranch, submenu: {
           label: S.switchBranch, find: { label: S.findBranch, value: find, onChange: setFind },
           sections: [
@@ -632,7 +632,7 @@ export function Composer(props: ComposerProps) {
             ...(fresh ? [{ items: [{ id: "new", label: S.newBranch(word), action: true, onPick: () => branches.onSwitch(word, true) }] }] : found.length === 0 ? [{ items: [{ id: "none", label: S.noBranches, action: true, off: true }] }] : []),
           ],
         } },
-        { id: "copy", label: S.copyBranch, action: true, onPick: () => branches.onCopy(place.branch!) },
+        ...(place.branch === undefined ? [] : [{ id: "copy", label: S.copyBranch, action: true as const, onPick: () => branches.onCopy(place.branch!) }]),
       ] }]} />
     ) : menu === "context" && context ? (
       <ContextCard context={context} opener={contextPill} onClose={closeMenu} />
@@ -671,8 +671,8 @@ export function Composer(props: ComposerProps) {
     ...(slash?.entries ?? []),
   ].map((e: SlashEntry) => ({
     ...e,
-    // A command done is off the line, before it acts: what it puts there itself stays.
-    ...(e.run ? { run: (rest: string) => { onChange(""); e.run!(rest); } } : {}),
+    // A command done is off the line, before it acts: what it puts there itself stays. So do the words after one that reads none.
+    ...(e.run ? { run: (rest: string) => { onChange(e.takes !== undefined || e.reads || e.skill || e.agent ? "" : rest); e.run!(rest); } } : {}),
     ...(e.choices ? { choices: () => cleared(e.choices!()) } : {}),
   }));
   const cleared = (groups: SlashGroup[]): SlashGroup[] => groups.map((g) => ({ ...g, rows: g.rows.map((r) => ({ ...r, ...(r.pick ? { pick: () => { onChange(""); r.pick!(); } } : {}) })) }));

@@ -201,18 +201,18 @@ describe("a bot's conversation at rest", () => {
     expect(JSON.stringify((await nextOf(w, "What now?")).system)).toContain("After shortening");
   }, 120_000);
 
-  test("changed instructions, initiative and read rules each reach the first request after a rest", async () => {
+  test("changed instructions, the switch for its own routines and read rules each reach the first request after a rest", async () => {
     const { w, rest, side, bot } = await chat();
     const words = async (text: string) => JSON.stringify((await nextOf(w, text)).system);
-    expect(await words("Hello")).toContain("Look ahead by yourself");
+    expect(await words("Hello")).toContain("So set routines yourself");
     await rest();
     await side.bots.records!.edit(bot, { instructions: "Count each row." });
     expect(await words("One")).toContain("Count each row.");
     await rest();
     await side.bots.records!.edit(bot, { ownWork: false });
-    const changed = await words("Two");
-    expect(changed).not.toContain("Look ahead by yourself");
-    expect(changed).not.toContain("The user has read rules");
+    expect(await words("One more")).not.toContain("So set routines yourself");
+    await rest();
+    expect(await words("Two")).not.toContain("The user has read rules");
     await rest();
     mkdirSync(join(w.home, "sdk"), { recursive: true });
     writeFileSync(join(w.home, "sdk", "settings.json"), JSON.stringify({ permissions: { deny: ["Read(~/private-row.txt)"] } }));
@@ -285,6 +285,8 @@ describe("a run that knows the conversation", () => {
     const [made, changed] = w.results("Change row-one");
     expect([made!.startsWith("Created."), made!.includes(own), changed!.startsWith("Changed."), changed!.includes(own)]).toEqual([true, true, true, true]);
     expect(routines.get(id)!.triggers).toEqual([{ type: "schedule", summary: "every 2d" }]);
+    // The list says who made it and when, by the conversation as it stands.
+    expect(routines.get(id)!.made).toEqual({ by: "conversation", at: expect.any(Number) });
   }, 120_000);
 
   test("one that knows nothing of the conversation begins with its instructions and tools all the same, to the letter, also when the memory changed since, and with no word of what was said", async () => {
@@ -389,15 +391,15 @@ describe("a run that knows the conversation", () => {
     expect(JSON.stringify(all[0]!.messages)).toContain("User: Tell me about row-two");
   }, 120_000);
 
-  test("a bot whose switch \"Starts things by itself\" is off isn't told to make routines unasked, from its next turn on, and is again once it is on", async () => {
+  test("a bot whose switch \"Sets routines by itself\" is off is told so, from its next turn on, and is told to set them again once it is on", async () => {
     const w = await engine(), side = daemon!.mossParts.bots()!, bot = side.host.get(w.bot)!.bot!;
     // (A tool's changed words go at the conversation's end, so that what is cached before them stays: the newest ones hold.)
-    const told = async (): Promise<boolean[]> => { const b = await nextOf(w, "And now?"), words = JSON.stringify([b.tools, b.messages]); return [JSON.stringify(b.system).includes("Look ahead by yourself"), words.lastIndexOf("Make them unasked too") > words.lastIndexOf("they turned off that you start things by yourself")]; };
-    expect(await told()).toEqual([true, true]);
+    const told = async (): Promise<boolean[]> => { const b = await nextOf(w, "And now?"), words = JSON.stringify([b.tools, b.messages]), system = JSON.stringify(b.system); return [system.includes("So set routines yourself"), system.includes("turned off that you set routines on your own"), words.lastIndexOf("Make them unasked too") > words.lastIndexOf("they turned off that you set routines on your own")]; };
+    expect(await told()).toEqual([true, false, true]);
     await side.bots.records!.edit(bot, { ownWork: false });
-    expect(await told()).toEqual([false, false]);
+    expect(await told()).toEqual([false, true, false]);
     await side.bots.records!.edit(bot, { ownWork: true });
-    expect(await told()).toEqual([true, true]);
+    expect(await told()).toEqual([true, false, true]);
   }, 120_000);
 
   test("a run that ends with a sentence though all is well is asked in the run, and the conversation takes no turn on it, with the chat or without", async () => {

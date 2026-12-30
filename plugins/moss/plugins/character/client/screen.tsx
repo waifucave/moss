@@ -11,7 +11,7 @@
 // * The window is there only while the person's figure or a bot's is switched on here (`when.anySetting`), whichever part of MOSS woke first.
 import { useMenu, usePluginApi, useSurface, useSurfaceEnvironment, type MenuItem } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
-import { useSetting } from "./choice";
+import { useBotSettings, useSetting } from "./choice";
 import { Figure, useActivity, type OnScreen } from "./figure";
 import { shapeOfBox, type FigureBox } from "./figure-cues";
 import { followed, type ActivityView } from "./mood";
@@ -38,25 +38,16 @@ export function windowSize(box: FigureBox | undefined): { width: number; height:
 
 export interface ScreenBot { id: string; figure: string; stays: boolean }
 
-/** The bots the person gave a character that may stand on the screen. */
+/** The bots the person gave a character that may stand on the screen; undefined until all is read. */
 function useScreenBots(activity: readonly ActivityView[]): ScreenBot[] | undefined {
-  const api = usePluginApi();
-  const ids = useMemo(() => [...new Set(activity.filter((a) => a.subject.kind === "bots").map((a) => a.subject.id))].sort().join("\n"), [activity]);
-  const [bots, setBots] = useState<ScreenBot[] | undefined>(undefined);
-  useEffect(() => {
-    let live = true;
-    let turn = 0;
-    const of = <T,>(key: string, bot: string) => api.settings.get<T>(key, { bot }).catch(() => undefined);
-    const read = async () => {
-      const mine = ++turn;
-      const rows = await Promise.all((ids === "" ? [] : ids.split("\n")).map(async (id) => ({ id, figure: given(await of<string>("botFigure", id)), on: (await of<boolean>("botOnScreen", id)) === true, stays: (await of<boolean>("botStays", id)) === true })));
-      if (live && mine === turn) setBots((was) => { const now = rows.filter((r) => r.on && r.figure !== "").map(({ id, figure, stays }) => ({ id, figure, stays })); return JSON.stringify(was) === JSON.stringify(now) ? was : now; });
-    };
-    const stop = api.settings.watch(null, (key) => { if (key.startsWith("bot")) void read(); });
-    void read();
-    return () => { live = false; stop(); };
-  }, [api, ids]);
-  return bots;
+  const ids = useMemo(() => [...new Set(activity.filter((a) => a.subject.kind === "bots").map((a) => a.subject.id))].sort(), [activity]);
+  const read = useBotSettings(ids);
+  const now = read?.map((v, i) => ({ id: ids[i]!, figure: given(v.botFigure as string | undefined), on: v.botOnScreen === true, stays: v.botStays === true })).filter((r) => r.on && r.figure !== "").map(({ id, figure, stays }) => ({ id, figure, stays }));
+  // While one more bot's are read, those that stand here stay as they are.
+  const last = useRef<ScreenBot[] | undefined>(undefined);
+  const here = now ?? last.current?.filter((b) => ids.includes(b.id)), key = JSON.stringify(here);
+  last.current = here;
+  return useMemo(() => here, [key]);
 }
 
 /** The bot whose character stands on the screen: among those that always stay, else among all, the one last at work or in talk. One that
@@ -162,7 +153,7 @@ export function FigureOnScreen() {
   };
   if (!on) return null;
   return (
-    <div className="cl-figure-screen">
+    <div className="cl-figure-screen" data-shaped={now?.shape === undefined ? undefined : ""}>
       <Figure key={own?.id ?? ""} place="screen" screen={screen} />
       <div className="cl-figure-screen__hold" role="img" aria-label={S.onScreenLabel(now?.name ?? "")} onPointerDown={press} onContextMenu={(e) => void open(e)} />
     </div>

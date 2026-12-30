@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { faceAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
 import { BotIcon } from "../faces/BotIcon";
+import { LivePortrait } from "../faces/LivePortrait";
 import type { BotRow } from "../../shared/view";
 
 /** A face's longest side, and its canvas with a little room to move. */
@@ -34,7 +35,7 @@ export function RailFace(props: { bot: BotRow; waiting: boolean }) {
   const at = (top: boolean) => { const { x, y } = dotOn(b.portrait !== undefined ? "ball" : look.shape, top); return { transform: `translate(${x}px, ${y}px)` }; };
   return (
     <span className="rail-face" data-shape-drawn={look.shape}>
-      <BotIcon bot={b} mood={b.mood} size={CANVAS} body={FACE} />
+      {b.portrait !== undefined ? <LivePortrait bot={b} size={FACE} /> : <BotIcon bot={b} mood={b.mood} size={CANVAS} body={FACE} />}
       {props.waiting ? <span className="rail-dot rail-dot--waiting" data-needs-you style={at(true)} /> : null}
       {b.unread ? <span className="rail-dot rail-dot--unread" data-unread style={at(false)} /> : null}
     </span>

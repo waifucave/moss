@@ -42,6 +42,8 @@ const MOSS_TREE = "moss";
  *  door names: `app.settings` is a capability any plugin may hold behind its OK card, and the list reaches every setting
  *  (the level, keys, tools, the relay), so the list is the app's own Settings page's alone. */
 export const SETTINGS_PART = "moss/settings";
+/** A computer in use by a bot or a session: MOSS's own parts' alone, as the pictures are of the person's screen. */
+const WORK_CALLS: ReadonlySet<string> = new Set(["screen.works", "screen.work", "screen.take", "screen.giveBack"]);
 /** The one settings list's calls (G1): served to the settings part only. */
 export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.icon", "settings.set", "settings.openFile", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set", "others.look", "others.take"]);
 
@@ -374,6 +376,13 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "screen.remote.displays": read(SCREEN_REMOTE),
   "screen.remote.watch": press(SCREEN_REMOTE),
   "screen.remote.stop": read(SCREEN_REMOTE),
+  // Who uses a computer now, with the newest picture they took there, and that screen taken over through this window's own watch and given back: MOSS's own
+  // parts' alone (`WORK_CALLS`, routeCall). Taking is no second press: it goes through a watch, which only the person's own press
+  // began. Giving back is none either: the page going away does it too.
+  "screen.works": read(SCREEN_REMOTE),
+  "screen.work": read(SCREEN_REMOTE),
+  "screen.take": read(SCREEN_REMOTE),
+  "screen.giveBack": read(SCREEN_REMOTE),
   // The Settings row for the two macOS grants of MOSS Screen, the program that shares this computer's screen (role app and userOnly,
   // protocol/src/screen.ts): the state is a read that never raises a macOS prompt, and `screen.ask` is the person's own press on Allow…,
   // the one call that does. The settings part holds `app.settings`; no other capability opens either.
@@ -838,6 +847,11 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     if (!verdict.owned) return r.layer();
     r.log(`tree: ${part}: ${loggedMethod(r.method)} refused (${verdict.why})`);
     throw r.refuse(verdict.why);
+  }
+  if (WORK_CALLS.has(r.method) && !part.startsWith(MOSS_TREE + "/")) {
+    const why = "What bots and sessions do at a computer is shown by MOSS's own parts.";
+    r.log(`tree: ${part}: ${loggedMethod(r.method)} refused (${why})`);
+    throw r.refuse(why);
   }
   // The settings list is the app's own Settings page's: another holder of `app.settings` is refused, as before the list.
   // Entering the code now authorizes this end. Another plugin cannot supply a code of its own.

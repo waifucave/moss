@@ -127,6 +127,9 @@ describe("macOS: the dev app's signed copy (the daemon's app check takes only a 
     expect(devAppStale(JSON.stringify(want), want)).toBe(false);
     expect(devAppStale(JSON.stringify({ ...want, electron: "45.2.2" }), want)).toBe(true);
     expect(devAppStale(JSON.stringify({ ...want, identity: "B".repeat(40) }), want)).toBe(true);
+    // With the background host inside: its helper says the release it was made at, which the engine compares with its own.
+    const host = { ...want, host: 1, version: "0.124.0" };
+    expect([devAppStale(JSON.stringify(host), host), devAppStale(JSON.stringify({ ...host, version: "0.123.0" }), host), devAppStale(JSON.stringify(want), host)]).toEqual([false, true, true]);
   });
 });
 

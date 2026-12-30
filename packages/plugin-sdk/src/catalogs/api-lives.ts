@@ -5,7 +5,7 @@ import type { ApiCallPath } from "./api-calls";
 
 const HERE = "here";
 export const API_LIVES = {
-  confirm: HERE, confirmCard: HERE, t: HERE,
+  confirm: HERE, confirmCard: HERE, t: HERE, recordCost: HERE, bell: HERE,
   "points.entries": HERE, "points.watch": HERE, "points.call": HERE, "points.active": HERE, "points.onActive": HERE, "points.send": HERE, "points.onMessage": HERE, "points.stream": HERE,
   "commands.run": "command.run", "commands.list": "command.list", "host.call": HERE, "host.on": HERE,
   "outside.run": HERE, "outside.serve": HERE, "outside.stop": HERE, "outside.spawn": HERE, "ui.send": HERE,

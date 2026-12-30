@@ -223,6 +223,7 @@ public actor FakeEngineClient: EngineClient {
     private var nextHostSeq = 2
     private var sharedPhone: Bool
     private var paired: PairedComputer?
+    private var archivedBots: [String: (Bot, BotSummary?)] = [:]
     private var botList: [Bot]
     private var summaryList: [BotSummary]
     private var conversations: [String: [ChatMessage]] = [:]      // by session id
@@ -254,6 +255,8 @@ public actor FakeEngineClient: EngineClient {
     /// Settings calls made against this fake: tests read them.
     private var takesKeys = true
     public private(set) var settingsSetCalls: [(computer: String, id: String, value: SettingValue, confirmed: Bool)] = []
+    /// The lists that aren't all there is.
+    private var openLists: Set<String> = []
     public private(set) var settingsChoicesCalls: [(computer: String, list: String)] = []
     /// Settings' own pages: each host's state, the calls made (never a typed value) and how many typed values were taken.
     private var hostStates: [String: FakeHostSettings] = [:]
@@ -482,8 +485,8 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             privatePrompts = [PrivatePrompt(request: "dc17303e-9097-4657-b9b5-e428853bf249", bot: "alpha",
-                                            name: "Weather service key", purpose: "Check tomorrow’s forecast for your morning summary.", replacing: false)]
-            conversations["s_alpha"] = [ChatMessage(id: "weather", role: .user, text: "Add the forecast to my morning summary.", at: SampleData.ago(90))]
+                                            name: "Weather service key", purpose: "Alpha needs your weather key to add the forecast to your morning summary.", replacing: false)]
+            conversations["s_alpha"] = [.receipt(id: "calendar", name: "CALENDAR_KEY", at: SampleData.ago(100)), ChatMessage(id: "weather", role: .user, text: "Add the forecast to my morning summary.", at: SampleData.ago(90))]
         case .quiet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1212,12 +1215,6 @@ public actor FakeEngineClient: EngineClient {
         return RoutineListing(routines: withHost { $0.routines.filter { $0.bot == bot }.map(\.view) }, away: routinesAway)
     }
 
-    public func looks(session: String) async throws -> OwnWorkListing {
-        try await maybeFail()
-        let its = session == botList.first { $0.id == "alpha" }?.mainSession
-        return OwnWorkListing(looks: its ? SampleData.looks : [], next: its ? SampleData.now + 4 * 3_600_000 : nil)
-    }
-
     public func bots() async throws -> [Bot] { try await maybeFail(); return botList }
     public func botSummaries() async throws -> [BotSummary] { try await maybeFail(); return summaryList }
     /// A session's log as an engine keeps it, by its places: a message, or what the person isn't shown (`nil`). A page of it is so many of these.
@@ -1399,7 +1396,7 @@ public actor FakeEngineClient: EngineClient {
     private var privateChats: [String] = []
     private var schedules: [String: CodeSchedulePage] = [:]
     public func codeSchedules() async throws -> CodeSchedules {
-        guard scenario == .work else { throw SessionPanelUnavailable() }
+        guard scenario == .work || ProcessInfo.processInfo.arguments.contains("-everyPlace") else { throw SessionPanelUnavailable() }
         return CodeSchedules(routines: schedules.values.map(\.routine))
     }
     public func codeSchedule(_ row: CodeSchedule) async throws -> CodeSchedulePage {
@@ -1482,19 +1479,21 @@ public actor FakeEngineClient: EngineClient {
         guard scenario == .work || ProcessInfo.processInfo.arguments.contains("-everyPlace") else { throw SessionPanelUnavailable() }
         // What only some environments have: where every place is asked for.
         let rare = ProcessInfo.processInfo.arguments.contains("-everyPlace") ? ["simulator", "talk"] : []
-        return PhoneControls(features: rare + ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession"], privateChats: privateChats)
+        return PhoneControls(features: rare + ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession", "saveFile", "browserPoint", "browserDevice"], privateChats: privateChats)
     }
-    private var terminals: [String: String] = [:]
+    private var terminals: [String: FakeTerminal] = [:]
+    /// What reached a terminal, a piece for each call.
+    func terminalWrites(_ tab: String) -> [String] { terminals[tab]?.writes ?? [] }
     private var readers: [String: AsyncStream<TerminalText>.Continuation] = [:]
     public func openTerminal(_ id: String, on environment: String, cols: Int, rows: Int) async throws -> String {
         guard scenario == .work, id == "c3", environment == "Studio" else { throw SessionPanelUnavailable() }
         let tab = UUID().uuidString
-        terminals[tab] = "$ "
+        terminals[tab] = FakeTerminal()
         return tab
     }
     public func runCommand(_ id: String, command: ReplyCommand) async throws -> String {
         let tab = try await openTerminal(id, on: "Studio", cols: 80, rows: 24)
-        terminals[tab] = "$ " + command.line + "\n"
+        _ = terminals[tab]?.write(command.line + "\r")
         return tab
     }
     public func watchTerminal(_ id: String, tab: String) async throws -> (TerminalText, AsyncStream<TerminalText>) {
@@ -1502,15 +1501,13 @@ public actor FakeEngineClient: EngineClient {
         let (stream, reader) = AsyncStream<TerminalText>.makeStream()
         readers[tab]?.finish()
         readers[tab] = reader
-        return (TerminalText(kept), stream)
+        return (TerminalText(kept.kept), stream)
     }
     public func terminalAction(_ id: String, tab: String, _ action: TerminalAction) async throws {
         guard id == "c3", terminals[tab] != nil else { throw SessionPanelUnavailable() }
         switch action {
         case .write(let data, _):
-            let part = data + "\n$ "
-            terminals[tab]?.append(part)
-            readers[tab]?.yield(TerminalText(part))
+            if let part = terminals[tab]?.write(data) { readers[tab]?.yield(TerminalText(part)) }
         case .resize: break
         case .close:
             readers.removeValue(forKey: tab)?.finish()
@@ -1562,7 +1559,7 @@ public actor FakeEngineClient: EngineClient {
         }
         switch group {
         case "source": return UsageTotals(groups: [of("claude-code", 758_000, 74_000, nil), of("codex", 535_000, 41_000, nil), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04)])
-        case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 1_400_000, 151_000, 4.62), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
+        case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 2_275_000, 232_000, 5.45), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
         case "bot": return UsageTotals(groups: [of("-", 1_375_000, 129_000, 2.35), of("alpha", 1_200_000, 120_000, 3.1), of("luna", 90_000, 8000, 0)])
         case "computer": return UsageTotals(groups: [of("Laptop", 275_000, 28_000, 0.4), of("Studio", 2_300_000, 221_000, 5.05)])
         case "day":
@@ -1573,9 +1570,12 @@ public actor FakeEngineClient: EngineClient {
                 week[i % 7].map { .init(key: day.key, inputTokens: Int64(3_450_000 * $0.part), outputTokens: Int64(330_000 * $0.part), costUsd: $0.cost) }
             })
         case "session": return UsageTotals(groups: [of("-", 40_000, 3000, nil), of("c1", 1_200_000, 120_000, 3.1)])
-        case "kind" where bot == "alpha": return UsageTotals(groups: [of("-", 960_000, 100_000, 2.6), of("own", 240_000, 20_000, 0.5)])
+        case "kind" where bot == "alpha": return UsageTotals(groups: [of("-", 960_000, 100_000, 2.48), of("own", 240_000, 20_000, 0.5), of("service:Voice", 0, 0, 0.12)])
         default: return UsageTotals(groups: [])
         }
+    }
+    public func usageForSession(on computer: String?, from: Int64, to: Int64, session: String) async throws -> UsageTotals {
+        UsageTotals(groups: session == "c1" ? [.init(key: "unpriced:Voice", inputTokens: 0, outputTokens: 0, costUsd: nil)] : [])
     }
     public func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows {
         CodeUsageRows(rows: [.init(id: "row", computer: computer ?? "Studio", source: "MOSS Code", at: to - 60000,
@@ -1735,11 +1735,40 @@ public actor FakeEngineClient: EngineClient {
     public func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         try await maybeFail()
         if path == "Sources/Retry.swift" {
-            let bytes = Data("let delay = 4".utf8)
-            return SessionFilePage(entries: nil, data: bytes, size: bytes.count, modified: 1, next: nil)
+            guard let bytes = sample.data, offset <= bytes.count else { throw SessionPanelUnavailable() }
+            return SessionFilePage(entries: nil, data: bytes.dropFirst(offset), size: bytes.count, modified: sample.modified, next: nil)
         }
         let entry = SessionFilePage.Entry(name: path.isEmpty ? "Sources" : "Retry.swift", folder: path.isEmpty)
         return SessionFilePage(entries: [entry], data: nil, size: nil, modified: nil, next: nil)
+    }
+    /// The sample file as it stands, and what an agent does to it meanwhile (tests, and `-fileChanges` for the pictures).
+    private var sample: (data: Data?, modified: Int64) = (Data("let delay = 4".utf8), 1)
+    /// The folder's environment lets nothing be saved, and says why.
+    private var saveRefusal: String?
+    private var savesUnanswered = false
+    func answerNoSaves(_ on: Bool) { savesUnanswered = on }
+    func refuseSaves(_ words: String?) { saveRefusal = words }
+    func changeSample(_ text: String?) { sample = (text.map { Data($0.utf8) }, sample.modified + 1) }
+    public func saveFile(session: String, path: String, data: Data, was: FileStamp?) async throws -> FileSaved {
+        try await maybeFail()
+        guard path == "Sources/Retry.swift" else { throw SessionPanelUnavailable() }
+        if savesUnanswered { return .unanswered }
+        if let saveRefusal { throw EnvironmentRefused(words: saveRefusal) }
+        if ProcessInfo.processInfo.arguments.contains("-saveWaits") {
+            // The folder's environment asks first, in the session.
+            let card = Card(id: "card_save0001", kind: "tool", computer: "Laptop", session: session, issuedAt: clock(), expiresAt: Int64.max, hash: String(repeating: "5", count: 64),
+                            fields: ["title": .text("Change a file on Laptop?"), "paths": .list(["home/Laptop/shop/" + path])],
+                            options: [CardOption(id: "once", kind: .approve, label: "Allow once"), CardOption(id: "refuse", kind: .deny, label: "Refuse")])
+            raise(card)
+            while cardList.contains(where: { $0.id == card.id }) { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        if was != nil, sample.modified == 1, ProcessInfo.processInfo.arguments.contains("-fileChanges") { changeSample("let delay = 9") }
+        if let was {
+            guard let now = sample.data else { return .gone }
+            guard was == FileStamp(size: now.count, modified: sample.modified) else { return .changed }
+        }
+        sample = (data, sample.modified + 1)
+        return .saved(FileStamp(size: data.count, modified: sample.modified))
     }
     public func options(session: String) async throws -> SessionOptions {
         try await maybeFail()
@@ -1980,8 +2009,12 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var questionsAnswered: [(session: String, answers: [String: String])] = []
     private var answeredQuestions: Set<String> = []
 
+    /// An agent that takes words alone.
+    private var takesFiles = true
+    func setTakesFiles(_ on: Bool) { takesFiles = on }
     public func composerOffers(session: String, kind: ConversationKind) async throws -> ComposerOffers {
         try await maybeFail()
+        if !takesFiles { return ComposerOffers() }
         switch kind {
         case .bot:
             // A bot gets no model or effort row: the engine's offers for a bot carry neither.
@@ -2114,8 +2147,12 @@ public actor FakeEngineClient: EngineClient {
     private var libraryLooks = 0
     public func setLibraryLooks(_ n: Int) { libraryLooks = n }
     public func setLibrary(_ items: [LibraryItem]) { libraryItems = items }
+    /// Tests: the next page further back waits on its way.
+    private var beforeLibraryPage: (@Sendable () async -> Void)?
+    func holdNextLibraryPage(_ hold: @escaping @Sendable () async -> Void) { beforeLibraryPage = hold }
     public func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage {
         try await maybeFail()
+        if cursor != nil, let hold = beforeLibraryPage { beforeLibraryPage = nil; await hold() }
         if libraryLooks > 0 { libraryLooks -= 1; return LibraryPage(items: [], next: nil, asking: true) }
         let words = ask.words.lowercased().split(separator: " ")
         func by(_ i: LibraryItem) -> LibraryAsk.By { i.attached || i.own ? .person : i.session == nil && i.bot != nil ? .bots : .sessions }
@@ -2178,6 +2215,9 @@ public actor FakeEngineClient: EngineClient {
     /// The next watches refuse a take-over.
     private var takeRefused = false
     public func setTakeRefused(_ on: Bool) { takeRefused = on }
+    /// The next watches answer a take-over only once `releaseTake()` is called on them.
+    private var takeGated = false
+    public func setTakeGated(_ on: Bool) { takeGated = on }
     /// The watches started, in order: tests read what each was acknowledged with.
     public private(set) var watches: [FakeTabWatch] = []
     /// A computer that offers no watching (an older engine): the next `watchableTabs` throws.
@@ -2203,14 +2243,67 @@ public actor FakeEngineClient: EngineClient {
         if scenario == .work, let openedTab { return [openedTab] }
         return scenario == .browserTab ? [SampleData.alphaTab] : []
     }
+    /// The tab's newest picture, by its number; none at first where `setTabPicture(nil)`.
+    private var tabStill: TabPicture? = TabPicture(number: 1, jpeg: SampleData.tabJPEG(shade: 0.95, label: "Quarterly report"))
+    private var stills: UInt64 = 1
+    /// The agent takes a picture of its tab; nil: there is none of the page it is on.
+    public func setTabPicture(_ jpeg: Data?) { stills += 1; tabStill = jpeg.map { TabPicture(number: stills, jpeg: $0) } }
+    /// An older engine: no single pictures of a tab.
+    private var offersPictures = true
+    public func setOffersPictures(_ on: Bool) { offersPictures = on }
+    /// The next calls about the tab find it closed, or the environment out of reach.
+    private var tabProblem: (any Error)?
+    public func setTabProblem(_ error: (any Error)?) { tabProblem = error }
+    /// What each call for a picture said it had, in order.
+    public private(set) var pictureAsks: [UInt64?] = []
+    public func tabPicture(id: String, after: UInt64?, on: String?) async throws -> TabPicture? {
+        try reaches(on)
+        pictureAsks.append(after)
+        if let tabProblem { throw tabProblem }
+        guard offersPictures else { throw TabPicturesNotOffered() }
+        guard (scenario == .browserTab && id == SampleData.alphaTab.id) || (scenario == .work && id == openedTab?.id) else { throw Failure("no such tab") }
+        guard let tabStill else { throw TabPageLoading() }
+        return tabStill.number == after ? nil : tabStill
+    }
     public func watchTab(id: String, on: String?) async throws -> TabWatching {
         try reaches(on)
         try await maybeFail()
         guard (scenario == .browserTab && id == SampleData.alphaTab.id) || (scenario == .work && id == openedTab?.id) else { throw Failure("no such tab") }
         let w = FakeTabWatch(pieces: tabScript ?? SampleData.tabPieces, relayed: relayedWatches)
         w.refusesTake = takeRefused
+        if takeGated { w.gateTake() }
         watches.append(w)
         return w
+    }
+    /// What was pointed at, and what each page was asked to be shown as, in order.
+    public private(set) var pointedAt: [PageChoice] = []
+    public private(set) var shownAs: [PageDevice?] = []
+    /// The page isn't there to be read or resized.
+    private var pageAway = false
+    public func setPageAway(_ away: Bool) { pageAway = away }
+    /// The page went on since it was read.
+    private var pageChanged = false
+    public func setPageChanged(_ on: Bool) { pageChanged = on }
+    public func pointAt(tab: String, on: String?) async throws -> PageReading {
+        if pageAway { throw Failure("away") }
+        return PageReading(title: "Quarterly report", url: "https://example.com/reports/q3", size: CGSize(width: 640, height: 400), parts: [
+            PagePart(at: CGRect(x: 16, y: 24, width: 420, height: 72), kind: "heading", name: "Quarterly report"),
+            PagePart(at: CGRect(x: 16, y: 120, width: 600, height: 200), kind: "section", name: ""),
+            PagePart(at: CGRect(x: 40, y: 240, width: 160, height: 48), kind: "button", name: "Download"),
+        ], picture: SampleData.pageJPEG(CGSize(width: 640, height: 400)))
+    }
+    public func pointed(tab: String, at choice: PageChoice, on: String?) async throws -> PartWords {
+        if pageAway { throw Failure("away") }
+        if pageChanged { throw PageChanged() }
+        pointedAt.append(choice)
+        return PartWords(words: "Download\nas a table", place: "main > section")
+    }
+    public func showPage(tab: String, stream: String, as device: PageDevice?, on: String?) async throws {
+        guard !pageAway, let w = watches.last, w.stream == stream else { throw Failure("away") }
+        shownAs.append(device)
+        // The page lays out anew: the stream says its size, and a picture comes.
+        w.bring(.config(codec: .jpeg, width: device?.width ?? 640, height: device?.height ?? 400, codecString: "jpeg"))
+        w.bring(.frame(key: true, timestamp: 9_000 + Int64(shownAs.count), data: SampleData.pageJPEG(CGSize(width: device?.width ?? 640, height: device?.height ?? 400))))
     }
     // MARK: Watching the computer's screen
 
@@ -2594,7 +2687,10 @@ public actor FakeEngineClient: EngineClient {
 
     public func setOlderSettings(_ older: Bool) { olderSettings = older }
     public func setSettingsEnvironments(_ list: [SettingsComputerList]) { settingsEnvironments = list }
-    public func setSettingsChoices(_ list: String, _ choices: [SettingChoice]) { settingsChoicesByList[list] = choices }
+    public func setSettingsChoices(_ list: String, _ choices: [SettingChoice], more: Bool = false) {
+        settingsChoicesByList[list] = choices
+        if more { openLists.insert(list) } else { openLists.remove(list) }
+    }
     public func setNextSettingsRefusal(_ words: String?) { nextSettingsRefusal = words }
     public func secretPending() async throws -> [PrivatePrompt] { privatePrompts }
     public func setPrivatePrompts(_ prompts: [PrivatePrompt]) {
@@ -2602,7 +2698,15 @@ public actor FakeEngineClient: EngineClient {
         emit(.secretPromptsChanged)
     }
     public func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool {
-        guard privatePrompts.contains(prompt), !value.isEmpty, value.utf16.count <= 8192 else { return false }
+        guard privatePrompts.contains(prompt), !value.isEmpty, value.utf16.count <= 8192,
+              let session = botList.first(where: { $0.id == prompt.bot })?.mainSession else { return false }
+        let row = ChatMessage.receipt(id: prompt.id, name: prompt.name, at: SampleData.ago(0))
+        conversations[session, default: []].append(row)
+        emit(.message(subject: session, row))
+        setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
+        return true
+    }
+    public func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool {
         setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
         return true
     }
@@ -2670,6 +2774,28 @@ public actor FakeEngineClient: EngineClient {
         // `-instructionsLost`: the first read of a bot's instructions doesn't get through.
         if request.method == "bot.instructions.get", instructionsLost { instructionsLost = false; throw Failure("lost") }
         hostCalls.append((request.method, request.params))
+        if ["bot.remove", "bot.archived", "bot.restore"].contains(request.method) {
+            let params = try JSONSerialization.jsonObject(with: Data(request.params.utf8)) as? [String: Any]
+            let id = params?["id"] as? String ?? ""
+            let reply: [String: Any]
+            switch request.method {
+            case "bot.remove":
+                guard let index = botList.firstIndex(where: { $0.id == id }) else { throw NotSaved() }
+                archivedBots[id] = (botList.remove(at: index), summaryList.first { $0.id == id })
+                summaryList.removeAll { $0.id == id }
+                emit(.botRemoved(id: id))
+                reply = ["ok": true]
+            case "bot.restore":
+                guard let (bot, summary) = archivedBots.removeValue(forKey: id) else { throw NotSaved() }
+                botList.append(bot)
+                emit(.botChanged(bot))
+                if let summary { summaryList.append(summary); emit(.botSummaryChanged(summary)) }
+                reply = ["bot": ["id": id, "name": bot.name]]
+            default:
+                reply = ["bots": archivedBots.values.map { ["id": $0.0.id, "name": $0.0.name] }]
+            }
+            return try request.answer(String(decoding: JSONSerialization.data(withJSONObject: reply), as: UTF8.self), visible: { $0 })
+        }
         if ["routine.edit", "routine.create"].contains(request.method), request.params.contains(#""trigger""#) { while checksHeld { try await Task.sleep(for: .milliseconds(20)) } }
         // Three calls may name another environment, which answers them itself.
         let named = ["plugin.list", "plugin.setEnabled", "plugin.auth.list"].contains(request.method)
@@ -2733,7 +2859,7 @@ public actor FakeEngineClient: EngineClient {
         return settingsEnvironments
     }
 
-    public func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] {
+    public func settingsChoices(computer: String, list: String) async throws -> SettingChoices {
         try await maybeFail()
         if olderSettings { throw SettingsNotOffered() }
         settingsChoicesCalls.append((computer, list))
@@ -2742,7 +2868,7 @@ public actor FakeEngineClient: EngineClient {
             throw SettingsRefused(words: "\(computer) wasn't found")
         }
         guard env.online else { throw SettingsRefused(words: "\(computer) is offline") }
-        return settingsChoicesByList[list] ?? []
+        return SettingChoices(settingsChoicesByList[list] ?? [], more: openLists.contains(list))
     }
 
     public func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {
@@ -2979,6 +3105,9 @@ public final class FakeTabWatch: TabWatching, @unchecked Sendable {
     public var refusesTake = false
     /// Whether this scripted watch is over a slow relay.
     public let relayed: Bool
+    public let stream = "st_" + UUID().uuidString
+    /// Something more the watch brings.
+    func bring(_ piece: TabPiece) { continuation.yield(piece) }
 
     public init(pieces: [TabPiece], relayed: Bool = false) {
         self.relayed = relayed

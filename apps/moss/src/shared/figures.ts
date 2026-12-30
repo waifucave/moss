@@ -22,6 +22,8 @@ export interface FigureInfo {
   bot: string;
   /** Not to be shown: it only makes the bot's portrait. */
   still?: true;
+  /** Shown small in the sidebar, at a low rate. */
+  small?: true;
   head: FigurePart;
   /** What fills the spots the head declares. */
   parts: FigurePart[];

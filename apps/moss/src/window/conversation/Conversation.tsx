@@ -1,4 +1,4 @@
-import { turnFailureText, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { noticeText, turnFailureText, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "../window-text";
 // The middle column (spec §6.10): the selected bot's ONE conversation (item 106), its latest page first; scrolling up
 // reads the pages before it from the engine (`bot.conversation`'s `before`), keeping the message under the eye in place. The person's bubbles on the right,
@@ -50,18 +50,22 @@ import { useCardHold } from "../../../../../plugins/moss/plugins/conversation/cl
 import { faceMotion, STEADY_FPS } from "../faces/Face";
 import { BotIcon } from "../faces/BotIcon";
 import { BotHead } from "./BotHead";
-import { bridge, dividerTime, receiveFiles } from "../bridge";
+import { bridge, dividerTime, receiveFiles, workPort } from "../bridge";
 import { MAC } from "../keys";
 import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
+import type { SecretPrompt } from "@waifucave/moss-protocol";
+import { SavedSecret, SecretEntry } from "./SecretEntry";
 import type { Attached, Attachment, ShownFile, BotRow, CardRow, HeldBubble, Message, QuestionState, MossView } from "../../shared/view";
 import { MESSAGE_MAX, MOOD_WORDS } from "../../shared/view";
 import { statusPhrase } from "@waifucave/moss-protocol/status-line";
 import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { lineChanged, play, shoot, type Shot } from "./motion";
 import { ThinkingLine } from "./thinkingLine";
+import { ComputerCard } from "../../../../../plugins/moss/plugins/screen-view/client/work/ComputerCard";
+import { useWork, useWorkPicture } from "../../../../../plugins/moss/plugins/screen-view/client/work/work";
 import { BubblePace } from "./bubblePace";
-import { shine, writing, written, writtenWidth } from "./writtenStep";
+import { CHANGE, shine } from "./writtenStep";
 
 /** What stays where it is while someone is at it: an open question, and a card that waits for them. */
 const HELD = '[data-question-state="pending"], [data-card]';
@@ -109,7 +113,7 @@ function updateGlass(el: HTMLDivElement) {
   el.toggleAttribute("data-at-end", el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
 }
 
-export function Conversation(props: { /** Counts the changes of settings: what stands at the top reads the bot's character again. */ settingsRev?: number; /** While the window is small: where the message box puts its Stop, for the button at the window's top. */ smallStop?: { current: (() => void) | undefined }; /** Opens the page with the bot's look and its name. */ onCustomize?: () => void; /** What stands at the top right: the bell. */ corner?: ReactNode; /** A file is in front of it (its tab): only its message box shows, small. */ away?: boolean; /** That file. */ about?: ShownFile; /** Files dropped for this bot, on their way into the message box. */ brought?: { items: readonly Attached[]; why?: string }; onBrought?: () => void; pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; /** Why it doesn't answer yet: its files are still to come. */ localNotHere?: string; onNeedModel?: () => void; /** A message to stand at, found by the search; a new object asks again. */ seek?: { message: string }; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
+export function Conversation(props: { /** Counts the changes of settings: what stands at the top reads the bot's character again. */ settingsRev?: number; /** Opens the bot's screen beside the chat: a press on the card that shows it. */ onScreen?: () => void; /** While the window is small: where the message box puts its Stop, for the button at the window's top. */ secret?: SecretPrompt; smallStop?: { current: (() => void) | undefined }; /** Opens the page with the bot's look and its name. */ onCustomize?: () => void; /** What stands at the top right: the bell. */ corner?: ReactNode; /** A file is in front of it (its tab): only its message box shows, small. */ away?: boolean; /** That file. */ about?: ShownFile; /** Files dropped for this bot, on their way into the message box. */ brought?: { items: readonly Attached[]; why?: string }; onBrought?: () => void; pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; /** Why it doesn't answer yet: its files are still to come. */ localNotHere?: string; onNeedModel?: () => void; /** A message to stand at, found by the search; a new object asks again. */ seek?: { message: string }; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
   const beside = useContext(BesideEditor);
   const away = props.away && !beside;
   const [pageBot, setPageBot] = useState(props.bot.id);
@@ -541,6 +545,10 @@ export function Conversation(props: { /** Counts the changes of settings: what s
   // The person's own bubbles wear the bot's colour, as on the iPhone and the iPad; a black bot's flip with the look.
   const appearance = useMemo(() => makeBot(props.bot.name, (face ?? {}) as Parameters<typeof makeBot>[1]), [props.bot.name, face?.shape, face?.color, face?.eyes, face?.temper, face?.seed]);
   const accent = faceAccent(appearance);
+  const shows = props.compact !== true && props.onScreen !== undefined, worker = useMemo(() => (shows ? { bot: bot.id } : undefined), [shows, bot.id]);
+  const workDoor = shows ? workPort() : undefined, work = useWork(workDoor, worker), still = useWorkPicture(workDoor, work);
+  // (It is as tall as its picture, which comes in over the bar.)
+  useLayoutEffect(followEnd, [work === undefined, still === undefined, still && still.height / still.width, followEnd]);
   const pairing = props.compact ? undefined : props.pairing;
   // The host's comparison is the next stage of this turn, not an additional
   // request. Keep the same transcript slot and let CardFrame own every action.
@@ -548,8 +556,9 @@ export function Conversation(props: { /** Counts the changes of settings: what s
   useLayoutEffect(followEnd, [pairing?.startedAt, pairing?.checking, pairing?.ended, comparison?.id, followEnd]);
   // Keep the pairing's result with the turn that requested it as later turns arrive.
   const pairAt = pairing ? shown.findIndex(m => m.from === "user" && m.at > (pairing.startedAt ?? Infinity)) : -1;
+  useLayoutEffect(followEnd, [props.secret?.request, followEnd]);
   const blocks = useRef<readonly RowBlock<Shown>[]>([]);
-  blocks.current = rowBlocks(shown, blocks.current, pairAt < 0 ? undefined : pairAt);
+  blocks.current = rowBlocks(shown, blocks.current, pairAt >= 0 ? pairAt : undefined);
   const timeline: ReactNode[] = blocks.current.map((block, i) => <Rows key={block.key} block={block} asker={props.bot.id} askerName={props.bot.name} live={turnLive && block.draws} accent={accent} onAction={pressSend} last={i === blocks.current.length - 1} />);
   if (pairing) {
     timeline.splice(pairAt < 0 ? timeline.length : blocks.current.findIndex((b) => b.at === pairAt), 0,
@@ -600,9 +609,12 @@ export function Conversation(props: { /** Counts the changes of settings: what s
           {props.localNotHere !== undefined ? <> <span data-setup-local-coming>{props.localNotHere}</span></> : null}
         </p> : state === "ready" && messages.length === 0 ? <p className="messages__note">{windowText("moss.bots.pages.hello", { name: props.bot.name })}</p> : null}
         <OpenThread.Provider value={inThreads ? openThread : undefined}><RepeatedSessions.Provider value={repeated}><PageGrew.Provider value={pageGrew}><Before take={take}>{timeline}</Before></PageGrew.Provider></RepeatedSessions.Provider></OpenThread.Provider>
+        {props.secret !== undefined && !props.compact && !away ? <SecretEntry key={props.secret.request} prompt={props.secret} {...(accent !== undefined ? { accent } : {})} /> : null}
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.compact ? props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />) : null}
         {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
+        {/* The last thing in the chat for as long as it is there: what is said meanwhile comes in over it. */}
+        {work !== undefined && props.onScreen !== undefined ? <ComputerCard name={bot.name} work={work} picture={still} onOpen={props.onScreen} /> : null}
         <div />
       </div>
       {!props.compact && <><SoftEdge at="top" /><SoftEdge at="foot" /><ConversationEdge /></>}
@@ -613,7 +625,8 @@ export function Conversation(props: { /** Counts the changes of settings: what s
         earlier={whole?.of === thread && whole?.before !== undefined ? <button type="button" className="text-button" disabled={whole.reading} onClick={() => void earlier()}>{whole.reading ? windowText("moss.bots.pages.loadingReplies") : whole.failed ? windowText("moss.bots.pages.repliesFailed") : windowText("moss.bots.pages.earlierReplies")}</button> : null}
         onClose={() => { lift.current = undefined; setThread(undefined); setAnswering(undefined); setThreadGoes(false); dock.current?.querySelector("textarea")?.focus({ preventScroll: true }); }} /> : null}
       {right.held !== undefined ? <MessageMenu key={right.held.key} held={right.held} bot={props.bot.id} kept={bridge().react !== undefined && byRow.get(right.held.message)?.message !== undefined} {...(reactions[right.held.key] !== undefined ? { chosen: reactions[right.held.key]! } : {})} onReact={(e) => react(right.held!.key, reactions[right.held!.key] === e ? null : e, right.held!.says)}
-        onReply={(by) => { const { message, on } = right.held!; if (!inThread) { lift.current = { id: message, by }; openThread(message); } setAnswering({ id: message, ...(on !== undefined ? { on } : {}) }); requestAnimationFrame(() => dock.current?.querySelector("textarea")?.focus({ preventScroll: true })); }} onClose={right.let} /> : null}
+        onReply={(by) => { const { message, on } = right.held!; if (!inThread) { lift.current = { id: message, by }; openThread(message); } setAnswering({ id: message, ...(on !== undefined ? { on } : {}) }); requestAnimationFrame(() => dock.current?.querySelector("textarea")?.focus({ preventScroll: true })); }} onCopied={setPressWhy}
+        onClose={right.let} /> : null}
       <Composer {...(props.smallStop !== undefined ? { smallStop: props.smallStop } : {})} {...(waitingCard !== undefined && !props.compact ? { card: waitingCard } : {})} small={away === true} {...(inThread !== undefined ? { answers: permanent(answering?.id ?? (inThread.findLast((m) => isKept(m) && m.takenBack !== true) ?? inThread.at(-1)!).id), ...(answering?.on !== undefined ? { on: answering.on } : {}), onAnswered: () => setAnswering(undefined) } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
       </OwnReactions.Provider>
       </TranscriptLanguage.Provider>
@@ -842,8 +855,9 @@ function DrawBubble(props: BubbleProps) {
   const files = m.from === "bot" && m.files !== undefined && photoBlocks(m.text).length > 0 ? m.files.filter((f) => f.kind !== "image") : m.files;
   if (m.takenBack === true) return <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id}><div className="bubble-gone">{m.from === "user" ? windowText("moss.bots.you") : props.askerName} {windowText("moss.bots.tookThisMessageBack")}</div></div>;
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
+  if (m.from === "note" && m.savedSecret !== undefined) return <SavedSecret name={m.savedSecret} />;
   if (m.from === "note" && (m.failed || m.why)) return <FailedNote text={turnFailureText(m.failureCode, m.text)} detail={m.failureDetail} bot={m.recovery === "none" ? undefined : props.bot} shorten={m.recovery === "shorten"} />;
-  if (m.warning !== undefined) return <WarningCard text={m.text} red={m.warning === "model_ended"} />;
+  if (m.warning !== undefined) return <WarningCard text={noticeText(m.warning, m.text)} red={m.warning === "model_ended"} />;
   if (m.from === "note") return <p className="note" data-bubble="note">{m.text}<DeliveryMark delivery={m.delivery} /></p>;
   return (<>
     {props.begins !== undefined ? <p className="messages__time">{props.begins}</p> : null}
@@ -911,44 +925,24 @@ function BotQuestion(props: { m: Message; bot: string; name: string }) {
   );
 }
 
-/** Where a step's words are: what they were, how many letters stand and how wide the bubble is drawn, for the step that follows. */
-interface Words { words: string; there: string; widths: number[]; wide: number }
-
-/** The step's words: written once in place of the ones before, with the bubble's edge (writtenStep.ts), then a light runs through them.
- *  The whole words keep the place; the letters, and the light, are drawn over them in a box of their own, so nothing is laid out for
+/** The step's words. New ones take the place of the ones before in a blur, and the bubble's edge goes with them (writtenStep.ts); then a
+ *  light runs through them. The light, and the words that go, are drawn over them in boxes of their own, so nothing is laid out for
  *  either. Out of sight, and with less motion, they simply stand. */
 function WrittenStep({ words }: { words: string }) {
-  const bubble = useRef<HTMLDivElement>(null), over = useRef<HTMLSpanElement>(null);
-  const seen = useRef(true), now = useRef<Words>({ words: "", there: "", widths: [0], wide: 0 });
+  const bubble = useRef<HTMLDivElement>(null), over = useRef<HTMLSpanElement>(null), gone = useRef<HTMLSpanElement>(null);
+  const seen = useRef(true), stood = useRef<{ words: string; wide: number }>({ words: "", wide: 0 });
   const run = useRef<() => void>(() => undefined);
   useLayoutEffect(() => {
-    const el = bubble.current, box = over.current;
-    if (el === null || box === null || typeof IntersectionObserver !== "function") return;
-    const text = box.firstChild as Text, line = el.querySelector<HTMLElement>("[data-step]")!;
-    let timer: ReturnType<typeof setTimeout> | undefined, frame = 0;
-    const show = (letters: string): void => { if (letters !== text.data) text.data = letters; };
-    const lettersOf = (s: string): string[] => [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)].map((x) => x.segment);
-    /** How wide the first letters are. What is cut at the bubble's edge is not written: nobody would see it. */
-    const measure = (letters: string[]): number[] => {
-      const node = line.firstChild!, range = document.createRange(), widths = [0];
-      let end = 0;
-      range.setStart(node, 0);
-      for (const letter of letters) {
-        range.setEnd(node, end += letter.length);
-        const width = range.getBoundingClientRect().width;
-        if (width > line.clientWidth + 1) { widths.push(line.clientWidth); break; }
-        widths.push(width);
-      }
-      return widths;
-    };
-    const stop = (): void => { clearTimeout(timer); cancelAnimationFrame(frame); };
+    const el = bubble.current, box = over.current, old = gone.current;
+    if (el === null || box === null || old === null || typeof IntersectionObserver !== "function") return;
+    let timer: ReturnType<typeof setTimeout> | undefined, frame = 0, moves: Animation[] = [];
+    const stop = (): void => { clearTimeout(timer); cancelAnimationFrame(frame); for (const m of moves) m.cancel(); moves = []; };
     const stand = (): void => {
       el.removeAttribute("data-written");
-      el.style.clipPath = el.style.minWidth = "";
-      show(words);
-      now.current = { words, there: words, widths: now.current.words === words ? now.current.widths : [], wide: el.offsetWidth };
+      el.style.minWidth = old.textContent = "";
+      stood.current = { words, wide: el.offsetWidth };
     };
-    const calm = (): boolean => (faceMotion.calm ?? matchMedia("(prefers-reduced-motion: reduce)").matches) || !seen.current || document.visibilityState === "hidden";
+    const calm = (): boolean => (faceMotion.calm ?? matchMedia("(prefers-reduced-motion: reduce)").matches) || !seen.current || document.visibilityState === "hidden" || typeof el.animate !== "function";
     /** The light is drawn in the pictures a bot at work is drawn in (`faceMotion.steadyFps`, the same display frames), and there is none while it is away:
      *  each picture of its own had the soft edges and the glass drawn once more. */
     const light = (): void => {
@@ -965,35 +959,26 @@ function WrittenStep({ words }: { words: string }) {
       el.setAttribute("data-shines", "");
       frame = requestAnimationFrame(next);
     };
-    const write = (was: Words): void => {
-      const style = getComputedStyle(el), sides = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight), least = el.offsetHeight, round = style.borderRadius;
-      const full = el.offsetWidth, letters = lettersOf(words), widths = measure(letters), to = widths.length - 1;
-      const before = lettersOf(was.there), all = before.length;
-      const had = was.widths.length > all ? was.widths.slice(0, all + 1) : Array.from({ length: all + 1 }, (_, n) => (was.wide - sides) * n / Math.max(1, all));
-      const from = had.length - 1;
-      const start = all === 0 ? 0 : was.wide - sides, over = writing(from, to), since = performance.now();
+    const change = (was: { words: string; wide: number }): void => {
+      const round = getComputedStyle(el).borderRadius, wide = el.offsetWidth, room = Math.max(wide, was.wide);
       // Wide enough for the old words while they go; it stands at the conversation's edge, so nothing else moves.
-      const room = Math.max(full, (had[from] ?? 0) + sides);
-      if (room > full) el.style.minWidth = `${room}px`;
+      if (room > wide) el.style.minWidth = `${room}px`;
+      old.textContent = was.words;
       el.setAttribute("data-written", "");
-      const step = (): void => {
-        const t = performance.now() - since;
-        if (t >= over) { stand(); now.current.widths = widths; light(); return; }
-        const w = written(t, from, to), wide = Math.min(room, Math.max(least, writtenWidth(t, had, widths, start) + sides));
-        const there = w.old ? before.slice(0, w.letters).join("") : w.letters >= to ? words : letters.slice(0, w.letters).join("");
-        show(there);
-        el.style.clipPath = `inset(0px ${(room - wide).toFixed(2)}px 0px 0px round ${round})`;
-        now.current = w.old ? { words: was.words, there, widths: had, wide } : { words, there, widths, wide };
-        frame = requestAnimationFrame(step);
-      };
-      step();
+      const how = { duration: CHANGE.ms, easing: CHANGE.curve, fill: "both" as const }, edge = (at: number): string => `inset(0px ${room - at}px 0px 0px round ${round})`;
+      const away = { opacity: 0, filter: `blur(${CHANGE.blur}px)` }, there = { opacity: 1, filter: "blur(0px)" };
+      moves = [el.animate([{ clipPath: edge(was.wide) }, { clipPath: edge(wide) }], how), old.animate([there, away], how), el.querySelector("[data-step]")!.animate([away, there], how)];
+      // (One that is cut short by the next words, or by the answer, is no fault.)
+      for (const m of moves) m.finished?.catch(() => undefined);
+      stood.current = { words, wide };
+      timer = setTimeout(() => { stop(); stand(); light(); }, CHANGE.ms);
     };
     run.current = () => {
       stop();
       el.removeAttribute("data-shines");
-      const was = now.current;
+      const was = stood.current;
       if (calm()) { stand(); return; }
-      if (was.words === words && was.there === words) { stand(); light(); } else write(was);
+      if (was.words === words || was.words === "") { stand(); light(); } else change(was);
     };
     run.current();
     return () => { stop(); el.removeAttribute("data-shines"); el.style.minWidth = ""; };
@@ -1012,7 +997,8 @@ function WrittenStep({ words }: { words: string }) {
   return (
     <div className="bubble bubble--bot" ref={bubble}>
       <span className="step" aria-hidden="true" data-step>{words}</span>
-      <span className="step step__letters" aria-hidden="true" ref={over}>{" "}</span>
+      <span className="step step__gone" aria-hidden="true" ref={gone} />
+      <span className="step step__letters" aria-hidden="true" ref={over}>{words}</span>
     </div>
   );
 }

@@ -95,7 +95,7 @@ describe("a harness's transfer from this environment's disk is judged as its own
     const cls = secretPlaceOf(credentials, { userHome: t.studio.home, os: hostOs(), cwd: t.studio.home });
     expect(cls).toBeDefined();
     expect(t.textOf(secret)).toContain(secretReadRefusal("Read", credentials, cls!));
-    expect(t.textOf(secret)).toContain(`Read was not run: ${credentials} is in a place that holds ${cls}, which bots never read or change on this computer.`);
+    expect(t.textOf(secret)).toContain(`Read was not run: ${credentials} is in a place that holds ${cls}, which bots never read or change on this environment.`);
     expect(existsSync(join(t.beta.home, "proj", "credentials"))).toBe(false);
   }, 60_000);
 

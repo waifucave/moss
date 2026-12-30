@@ -86,7 +86,7 @@ export function botRecordMethods(deps: BotRecordMethodsDeps): Record<string, Met
       return { applied: true };
     }),
     [M.botRemove.name]: handler(M.botRemove, async ({ id }, ctx) => {
-      requireUser(ctx, "remove a bot");
+      requirePairedPhone(requireUser(ctx, "remove a bot"), deps.phoneMay, "archive a bot");
       await bots.archiveBot(id);
       return { ok: true as const };
     }),
@@ -116,9 +116,12 @@ export function botRecordMethods(deps: BotRecordMethodsDeps): Record<string, Met
       if (deps.figures === undefined) throw new ContractError("not_found", "that isn't a file of this bot's character");
       return deps.figures.read(bot, sha256, offset);
     }),
-    [M.botArchived.name]: handler(M.botArchived, async () => ({ bots: bots.archivedBots() })),
+    [M.botArchived.name]: handler(M.botArchived, async (_, ctx) => {
+      if (isPhoneCaller(ctx.caller)) requirePairedPhone(ctx.caller, deps.phoneMay, "list archived bots");
+      return { bots: bots.archivedBots() };
+    }),
     [M.botRestore.name]: handler(M.botRestore, async ({ id }, ctx) => {
-      requireUser(ctx, "bring a bot back");
+      requirePairedPhone(requireUser(ctx, "bring a bot back"), deps.phoneMay, "bring a bot back");
       return { bot: await bots.restoreBot(id) };
     }),
     // One page of a bot's one conversation, newest last: its main session's history, read back from `before` until the

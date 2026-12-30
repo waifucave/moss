@@ -122,8 +122,8 @@ export const BotRecord = z.looseObject({
   /** The "visual answers" switch: the bot's instructions carry the catalogue of buttons, charts and forms it may draw in
    *  a reply. Absent reads as on; only an explicit `false` turns it off. */
   visualAnswers: z.boolean().optional(),
-  /** Whether it does things by itself: its own first words, and a look a few times a day for something useful to do. Absent reads as on; only an explicit
-   *  `false` turns it off. */
+  /** "Sets routines by itself": whether it makes routines without being asked. Off, those it made by itself stand paused. Absent reads as on; only an explicit
+   *  `false` turns it off. (Until 2026-12-29 the same switch was "Starts things by itself", and a saved `false` still holds.) */
   ownWork: z.boolean().optional(),
   greeting: utf16(20_000).optional(),
   face: BotFace.optional(),
@@ -163,15 +163,6 @@ export const BotPatch = z.object({
   face: BotFaceInput.nullable().optional(),
 });
 export type BotPatch = z.infer<typeof BotPatch>;
-
-/** One of a bot's looks for something to do by itself, and what came of it: `nothing` worth doing (the usual), something it `did`, `stopped` at its limit,
- *  `failed`, or still `running`. `found`: what it found to do. `said`: how what it then wrote to the person begins; absent when it wrote nothing. */
-export const BotLook = z.object({
-  at: Timestamp, endedAt: Timestamp.optional(),
-  outcome: z.enum(["running", "nothing", "did", "stopped", "failed"]),
-  found: utf16(400).optional(), said: utf16(400).optional(),
-});
-export type BotLook = z.infer<typeof BotLook>;
 
 /** The core tool a bot makes a bot with (the controller's ruling of 2026-11-17): its input, and what the bot is told. The
  *  new bot exists only after the person's yes on the OK card, which names the maker; `model` must be one the person has
@@ -283,7 +274,7 @@ export const BOTS_METHODS = {
     chat: { action: "bot.create" },
     params: z.object({ name: Text, instructions: utf16(200_000).optional(), model: utf16(200).optional(), effort: utf16(32).optional(), face: BotFaceInput.optional() }),
     result: z.object({ bot: BotRecordView }),
-    doc: "Makes a bot: a folder under the home's bots/ with its record and instructions file; its id comes from its name. From a paired phone it is the same call with the same checks, and takes the name, the model and the instructions: a call that also carries an effort or a face is refused, so the app learns. It works only while the phone is paired with an answer key, and each device makes at most " + PHONE_BOT_CREATES_PER_DAY + " bots in any 24 hours (the desktop's own create has no such cap). The phone archives, restores or removes no bot and sets no user layer.",
+    doc: "Makes a bot: a folder under the home's bots/ with its record and instructions file; its id comes from its name. From a paired phone it is the same call with the same checks, and takes the name, the model and the instructions: a call that also carries an effort or a face is refused, so the app learns. It works only while the phone is paired with an answer key, and each device makes at most " + PHONE_BOT_CREATES_PER_DAY + " bots in any 24 hours (the desktop's own create has no such cap). The phone can archive and restore bots. Permanent deletion and user layers stay on the desktop.",
   }),
   botEdit: defineMethod({
     /** The app's and the user's terminal; a plugin's door to it (`bots.edit`, through the app's door for parts) is lane
@@ -295,7 +286,7 @@ export const BOTS_METHODS = {
     doc: "Changes a bot's record or instructions for the user; the next turn uses it.",
   }),
   botRemove: defineMethod({
-    name: "bot.remove", owner: "BT", roles: ["app", "cli"], userOnly: true,
+    name: "bot.remove", owner: "BT", roles: ["app", "cli", "remote"], userOnly: true,
     chat: { action: "bot.remove" },
     params: z.object({ id: BotId }),
     result: Ok,
@@ -312,24 +303,17 @@ export const BOTS_METHODS = {
     doc: "Deletes a bot for good, listed or archived: its record, instructions, conversation and side threads, memory, scratch files, agents' transcripts, routines, the user's changes to it, its plugin settings' values and the rules saved for it. Archive (`bot.remove`) keeps it instead.",
   }),
   botArchived: defineMethod({
-    name: "bot.archived", owner: "BT", roles: ["app", "cli"],
+    name: "bot.archived", owner: "BT", roles: ["app", "cli", "remote"],
     params: z.object({}),
     result: z.object({ bots: z.array(ArchivedBot).max(1024) }),
     doc: "The archived bots the person can bring back.",
   }),
   botRestore: defineMethod({
-    name: "bot.restore", owner: "BT", roles: ["app", "cli"], userOnly: true,
+    name: "bot.restore", owner: "BT", roles: ["app", "cli", "remote"], userOnly: true,
     chat: { action: "bot.restore" },
     params: z.object({ id: BotId }),
     result: z.object({ bot: BotRecordView }),
     doc: "Brings an archived bot back as it was; refused while another bot has its id.",
-  }),
-  botLooks: defineMethod({
-    name: "bot.looks", owner: "BT", roles: ["app", "cli", "remote"], userOnly: true, chat: "reads",
-    /** `id`: the bot's conversation. */
-    params: z.object({ id: SessionId }),
-    result: z.object({ looks: z.array(BotLook).max(300), /** When it looks next. */ next: Timestamp.optional() }),
-    doc: "A bot's looks for something to do by itself over the last 30 days, the newest first, and when it looks next. The environment that runs the bots has them.",
   }),
   botFigure: defineMethod({
     name: "bot.figure", owner: "BT", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.noControl,

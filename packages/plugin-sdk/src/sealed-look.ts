@@ -193,6 +193,9 @@ body {
   color: var(--moss-card-text, var(--seal-text));
   padding: 0;
   overflow-wrap: anywhere;
+  /* The words' own margins count in the height the page tells its frame (SIZE_SCRIPT). Left out, the frame was 4 or 8 pixels short and drew a scroll
+     bar; the bar took width, a line that just fitted wrapped, the frame grew, the bar went, the line fitted again: the card jumped without end. */
+  display: flow-root;
 }
 .text { margin: 0 }
 .code { margin: 0; overflow: auto; white-space: pre-wrap; font-family: var(--seal-mono); font-size: 0.93em }
@@ -286,6 +289,9 @@ body:has(.seal-button.glyph) .state { display: none }
 .seal-own body, body:has(.own) { background: transparent }
 .own { box-sizing: border-box; min-height: 100vh; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 0; background: var(--seal-surface); border: 1px solid var(--seal-hairline); border-radius: 18px; overflow: clip }
 .own-head { -webkit-app-region: drag }
+/* Placed in MOSS Code's window it is the inside of the card that holds it: that one has the rim, and nothing moves it. */
+.seal-own[data-framed] .own { min-height: 0; border: 0; border-radius: 0 }
+.seal-own[data-framed] .own-head { -webkit-app-region: no-drag }
 .own-head { display: flex; gap: 10px; align-items: flex-start }
 .own-head .shield { flex: none; margin-top: 2px; color: #C27C00 }
 @media (prefers-color-scheme: dark) { :root:not([data-scheme]) .own-head .shield { color: #ECD575 } }

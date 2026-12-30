@@ -6,6 +6,7 @@ import type { ApprovalRequest } from "../contracts/approval-broker";
 /** Who wanted it, by the name the person knows it by; why, in its own words; what is known of the thing wanted (a plugin's record keeps them:
  *  `PluginProvenance.wanted`). `asked`: the person told them to. */
 export interface Wish { by: string; why?: string; about?: string[]; asked?: true;
+  /** Nobody's message to them began it: a routine, a report, a word of their own. */ wantedByOther?: true;
   /** The conversation it comes from, for a card that belongs there. */ session?: string; bot?: string }
 const wanted = new AsyncLocalStorage<Wish>();
 export const underWish = <T>(who: string | Wish | undefined, run: () => T): T => (who === undefined ? run() : wanted.run(typeof who === "string" ? { by: who } : who, run));
@@ -17,6 +18,20 @@ export function keptWish(w: Wish): Wish {
 }
 /** The wish this runs under. */
 export const wishNow = (): Wish | undefined => wanted.getStore();
+
+/** Whether what a session does now was begun by somebody else than the person: no message of theirs waits in it, and the turn that runs, or that waits to
+ *  run, isn't one of theirs. */
+export function beganByOther(host: { userWaits(id: string): boolean; turnOrigin(id: string): string | undefined; waiting(id: string): number }, session: string): boolean {
+  if (host.userWaits(session)) return false;
+  const origin = host.turnOrigin(session);
+  return origin === undefined ? host.waiting(session) > 0 : origin !== "user";
+}
+
+/** What a conversation proposes itself: its card names it, and one no message of the person's began isn't theirs. */
+export function conversationWish(host: (Parameters<typeof beganByOther>[0] & { get(id: string): { bot?: string } | undefined }) | undefined, session: string, by: string, wish: Pick<Wish, "why" | "about">): Wish {
+  const bot = host?.get(session)?.bot;
+  return { by, session, ...(bot === undefined ? {} : { bot }), ...(host !== undefined && beganByOther(host, session) ? { wantedByOther: true as const } : {}), ...wish };
+}
 
 export const WANTED_BY = "Wanted by";
 /** The request saying who wanted it: a row of its own in `reason`, which every screen shows at first look (the rest of a card can sit behind

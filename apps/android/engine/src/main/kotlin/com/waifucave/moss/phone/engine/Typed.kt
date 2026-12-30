@@ -185,6 +185,7 @@ object Typed {
             // A plugin's words, those of a connector's page with them: plain, and only the bot is told.
             is ItemKind.FromPlugin -> note(k.text)?.copy(forBot = true)
             // A command that waited for the person carries its outcome, which the screen says in the person's words. A note is its words, without the engine's label.
+            is ItemKind.SavedSecret -> ChatMessage(i.id, MessageRole.note, k.name, i.at, savedSecret = k.name)
             is ItemKind.Note -> {
                 k.approval?.let { ChatMessage(i.id, MessageRole.note, k.text, i.at, approval = approval(it)) } ?: note(k.text)?.copy(reportOf = i.reportOf)?.let {
                     // An older engine still sends the person two that only its bot needs.
@@ -192,7 +193,7 @@ object Typed {
                 }
             }
             // A card in a bot's chat; a coding session keeps its line.
-            is ItemKind.Warning -> note(k.text)?.let { if (bot) it.copy(warning = warning(k.warning)) else it }
+            is ItemKind.Warning -> note(k.text)?.let { if (bot) it.copy(warning = warning(k.warning)) else it.copy(lineWarning = warning(k.warning)) }
             // A coding session's quiet lines, and what they go by (`QuietLines`). A bot's conversation has none.
             is ItemKind.TurnStarted -> quiet(QuietLine.Began)
             is ItemKind.ConnectionProblem -> quiet(QuietLine.Connection)

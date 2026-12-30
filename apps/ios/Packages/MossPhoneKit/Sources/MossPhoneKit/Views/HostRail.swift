@@ -405,7 +405,7 @@ struct HostRail: View {
                             .safeAreaBar(edge: .bottom, spacing: 0) {
                                 // At the panel's foot, level with the tab bar beside it.
                                 VStack(spacing: 4) {
-                                    Button(action: onSearch) { MossGlyph(.search, size: 22) }
+                                    Button(action: onSearch) { MossGlyph(.search, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap) }
                                         .buttonStyle(.plain)
                                         .railButton(phoneText("Search bots and messages"), id: "bot-search")
                                     Button(action: onSettings) { ProfileMark() }

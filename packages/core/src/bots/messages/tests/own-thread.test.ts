@@ -222,18 +222,19 @@ describe("a bot's own thread", () => {
   test("its paragraphs and line breaks arrive as written: past a plugin's hook, with a files block taken out, and in a correction", async () => {
     const heard: string[] = [];
     const t = await talk({ deps: { hooks: { ...NO_HOOKS, rewritesReplies: () => true, messageOut: async (_s, text) => { heard.push(text); return text.replace("Porto", "Lisbon"); } } } });
-    await t.tell("the trip?");
-    await until("the bot to have it", () => t.model.seen.length === 1);
-    const plan = '```moss-bot\n{"type":"files","items":["/nowhere/plan.pdf"]}\n```';
-    const id = /message (m\d+-\w{5})/.exec((await t.model.call("MessagePerson", { body: `The train to Porto is full.\n\nThere are two others:\nat 9:14\nat 11:40\n\n${plan}\n\nWhich one do you want?` })).text)![1]!;
-    const text = "The train to Lisbon is full.\n\nThere are two others:\nat 9:14\nat 11:40\n\nWhich one do you want?";
-    expect(heard).toEqual([text.replace("Lisbon", "Porto")]);
-    expect(said(t)).toEqual(["person: the trip?", `bot: ${text}`]);
-    await t.model.call("EditMessage", { message: id, body: "The train to Porto is full.\n\nOne is left:\nat 11:40\n\nShall I take it?" });
-    expect(said(t)).toEqual(["person: the trip?", "bot: The train to Lisbon is full.\n\nOne is left:\nat 11:40\n\nShall I take it?"]);
-    t.model.ends();
-    await t.turnOver(1);
-    await t.close();
+    try {
+      await t.tell("the trip?");
+      await until("the bot to have it", () => t.model.seen.length === 1);
+      const plan = '```moss-bot\n{"type":"files","items":["file_0123456789abcdef0123456789abcdef"]}\n```';
+      const id = /message (m\d+-\w{5})/.exec((await t.model.call("MessagePerson", { body: `The train to Porto is full.\n\nThere are two others:\nat 9:14\nat 11:40\n\n${plan}\n\nWhich one do you want?` })).text)![1]!;
+      const text = "The train to Lisbon is full.\n\nThere are two others:\nat 9:14\nat 11:40\n\nWhich one do you want?";
+      expect(heard).toEqual([text.replace("Lisbon", "Porto")]);
+      expect(said(t)).toEqual(["person: the trip?", `bot: ${text}`]);
+      await t.model.call("EditMessage", { message: id, body: "The train to Porto is full.\n\nOne is left:\nat 11:40\n\nShall I take it?" });
+      expect(said(t)).toEqual(["person: the trip?", "bot: The train to Lisbon is full.\n\nOne is left:\nat 11:40\n\nShall I take it?"]);
+      t.model.ends();
+      await t.turnOver(1);
+    } finally { await t.close(); }
   });
 
   test("a message that comes in one piece still comes at a person's pace for whoever follows", async () => {
@@ -383,12 +384,12 @@ describe("a bot's own thread", () => {
 
   test("what it does by itself comes in the engine's own words, not as a routine's report", async () => {
     const t = await talk();
-    t.side.host.deliver(LUNA, { from: "routine", routine: "own:look", name: "Something to do", sideThread: "s_1", text: "You found this: tidy the notes.", notify: true, own: "look" });
+    t.side.host.deliver(LUNA, { from: "routine", routine: "own:begin", name: "Its first words", sideThread: "s_1", text: "You found this: tidy the notes.", notify: true, own: "begin" });
     await until("the bot to have it", () => t.model.seen.length === 1);
     expect(t.model.seen[0]).toContain("You found this: tidy the notes.");
     expect(t.model.seen[0]).toContain("MessagePerson");
     expect(t.model.seen[0]).not.toContain("This came into your own thread");
-    expect(t.model.seen[0]).not.toContain("Something to do");
+    expect(t.model.seen[0]).not.toContain("Its first words");
     t.model.ends("");
     await t.turnOver(1);
     expect(said(t)).toEqual([]);

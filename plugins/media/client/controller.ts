@@ -8,7 +8,7 @@
 // own report confirmed it; the media a project records are loaded only through the host half's fence (files in the project's own
 // folder or below it, by the name recorded) and never written; the panel's unsaved state is the shown project's own report, minus
 // what the panel itself loaded for it.
-import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
+import { openChannel, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, OPEN_MAX, type MediaApp } from "../shared/apps";
 import { classifyMedia, findRecorded } from "../shared/fence";
@@ -19,6 +19,10 @@ import { glueLoaderOf, type EditorLike, type HeldFile } from "./editor";
 import type { Bundled } from "../../../vendor/craft/bundle";
 import { onSaveKey, pickRefused, savesInPage } from "../../../vendor/craft/save-key";
 import { renamedPath } from "../../creative/shared/rename";
+import { readFromPage } from "../../creative/client/large";
+import { KeptWork, keptNot, type KeptCopy, type KeptOffer } from "../../office/client/kept";
+import { keptBack } from "../../office/client/kept-offer";
+import { inWords } from "../../office/client/said";
 
 export interface MissingMedia { name: string; recorded: string; why: string }
 
@@ -41,12 +45,18 @@ export interface PanelView {
   held?: HeldFile;
   /** The media the open project records that weren't loaded, and why. */
   missing: MissingMedia[];
+  /** A copy of unsaved work of the project that was opened: the person keeps or discards it (plugins/office/client/kept.ts). `why`: "Keep" didn't work. */
+  offer?: KeptOffer & { why?: string };
+  /** The unsaved changes have a copy: as they stand now, as they were a moment ago, or as they were longer ago. */
+  kept?: "current" | "behind" | "older";
 }
 
 type Api = Pick<PluginApi, "downloads" | "host" | "streams"> & { readonly files?: PluginApi["files"] };
 
 export interface ControllerOptions {
   documentId?: string;
+  /** A project of the person's own, in no session (MOSS's file tabs): its copies are found by its file, or as a new one's. `awaits`: a file is on its way to it. */
+  aside?: { awaits: boolean };
   /** A clip opened as its own file tab starts a sequence. Ordinary project imports stay in the bin. */
   sequenceFrom?: string;
   api: Api;
@@ -104,6 +114,10 @@ export class PanelController {
   #openedFootage = false;
   /** The files loaded for the open project: the editor's virtual path and the tree path they were read from. */
   #loaded: LoadedMedia[] = [];
+  /** The copy of what isn't saved: the project alone, never its media. */
+  readonly #work: KeptWork;
+  /** Files the host half sent that the editor hasn't shown yet. */
+  #arriving = 0;
   readonly #undo: (() => void)[] = [];
 
   constructor(o: ControllerOptions) {
@@ -111,6 +125,7 @@ export class PanelController {
     this.#session = o.session;
     this.#activeAt = (o.now ?? Date.now)();
     this.view = { fetched: "checking", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty, missing: [] };
+    this.#work = this.#keeping();
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
     if (o.editor.onHeld !== undefined) this.#undo.push(o.editor.onHeld((held) => this.#update({ held })));
     // The editor's own Save writes nothing: the panel's Save is what the person meant (a bot has MediaSave for it).
@@ -136,6 +151,119 @@ export class PanelController {
     }));
   }
 
+  #keeping(): KeptWork {
+    const o = this.#o, a = o.app;
+    const doc = o.doc ?? (typeof document === "undefined" ? undefined : document);
+    return new KeptWork({
+      app: a.id, ...(doc !== undefined ? { doc } : {}), ...(o.now !== undefined ? { now: o.now } : {}),
+      unsaved: () => this.view.dirty,
+      empty: () => o.aside?.awaits !== true && this.#arriving === 0 && this.view.target === undefined && this.view.name === undefined && !this.view.dirty,
+      ready: () => this.view.editor === "ready" && this.view.busy === undefined && this.view.sheet === undefined && this.#relaying === 0 && this.#arriving === 0,
+      take: () => this.#serial(async () => {
+        if (!this.view.dirty) return undefined;
+        const format = a.copies[0]!, target = this.view.target, name = `${baseName(this.view.name ?? a.untitled).replace(/\.[^.]*$/, "")}.${format}`;
+        // An editor may take a project it gave a copy of for saved.
+        this.#stale = true;
+        const began = Date.now();
+        const r = await o.editor.copy(name, true);
+        const tookMs = Date.now() - began;
+        this.#fromEditor();
+        if (!looksLike(format, r.bytes)) throw new Error(`the editor's copy isn't a .${format} file`);
+        const file = target?.kind === "path" ? target.path : target?.token;
+        return {
+          name, bytes: relocateMedia(r.bytes, this.#loaded).bytes, tookMs, ...(file !== undefined ? { file } : {}), ...(this.#was !== undefined ? { was: this.#was } : {}),
+          target: { to: target, footage: this.#openedFootage, media: this.#loaded.map((m) => m.tree), picked: this.#picked },
+        };
+      }),
+      restore: (copy) => this.#serial(() => this.#restore(copy)),
+      ask: (m, bytes) => (this.#channel === undefined ? Promise.reject(new Error("the Media plugin isn't connected; try again in a moment")) : this.#channel.request(m, bytes, { timeoutMs: WRITE_MS })),
+      changed: () => {
+        const w = this.#work;
+        this.#update({ offer: w.offer, kept: w.state });
+      },
+      large: () => this.#update({ note: { text: keptNot(this.view.name ?? a.untitled) } }),
+    });
+  }
+
+  /** Media picked with Import… since the project was opened: where they lie is known to MOSS alone, which gives them again to this permission while it lasts. */
+  #picked: { name: string; token: string }[] = [];
+  /** Those of them that a project that came back couldn't get again. */
+  #lost: string[] = [];
+
+  /** The copy is the project from now on, unsaved, with the file it is of as its own. Its media are read again from where they are: those beside the
+   *  project, those that were brought in from MOSS's folders, and those picked with Import… while their permission lasts. One that can't be read is named. */
+  async #restore(copy: KeptCopy): Promise<string | undefined> {
+    if (this.view.offer === undefined && this.view.name !== undefined) return "another project was opened";
+    if (this.view.dirty) return "something here isn't saved";
+    const said = (copy.target ?? {}) as { to?: Target; footage?: boolean; media?: string[]; picked?: { name: string; token: string }[] };
+    const r = await this.#o.editor.open(copy.name, copy.bytes, false);
+    if (!r.opened) return r.reason;
+    this.#openedAt = (this.#o.now ?? Date.now)();
+    this.#openedFootage = said.footage === true;
+    this.#stale = true;
+    this.#loaded = [];
+    this.#steps = [];
+    this.#was = copy.was;
+    this.#update({ name: copy.name, target: said.to, dirty: true, missing: [], note: undefined });
+    const beside = said.to?.kind === "path" ? said.to.path : undefined;
+    await this.#loadMedia(beside, new TextDecoder().decode(copy.bytes)).catch((e: unknown) => this.#step(`media: ${message(e)}`));
+    const files = this.#o.api.files, e = this.#o.editor, called = (path: string) => baseName(path).toLowerCase();
+    this.#picked = said.picked ?? [];
+    const again = [
+      ...(said.media ?? []).map((tree) => ({ name: baseName(tree), tree, read: () => readFromPage(files!, tree) })),
+      ...this.#picked.map((p) => ({ name: p.name, tree: undefined, read: () => this.#readPicked(p) })),
+    ];
+    if (this.#o.app.relinks && files !== undefined && this.view.missing.length > 0) for (const { name, tree, read } of again) {
+      try {
+        const row = (await e.mediaRows()).find((x) => x.status !== "online" && x.status !== "generated" && called(x.path || x.name) === called(name));
+        if (row === undefined) continue;
+        const imp = await e.importMedia(name, await read());
+        if (!(await e.relink(row.item, imp.path)).online) continue;
+        await e.dropImported(imp.items.filter((id) => id !== row.item)).catch(() => undefined);
+        if (tree !== undefined) this.#loaded = [...this.#loaded, { virtual: imp.path, tree }];
+        this.#update({ missing: this.view.missing.filter((x) => called(x.recorded || x.name) !== called(name)) });
+      } catch (err) {
+        this.#step(`${tree ?? name}: ${message(err)}`);
+      }
+    }
+    const from = new Set(this.#picked.map((p) => called(p.name)));
+    this.#lost = this.view.missing.filter((x) => from.has(called(x.recorded || x.name))).map((x) => x.name);
+    if (this.#lost.length > 0) this.#update({ missing: this.view.missing.map((x) => (from.has(called(x.recorded || x.name)) ? { ...x, why: "it was picked with Import… and can't be read any more" } : x)), note: { text: this.#pickAgain(), error: true } });
+    this.#fromEditor();
+    return undefined;
+  }
+
+  /** What a project that came back says of the media it couldn't get again. */
+  #pickAgain(): string { return `${this.#lost.join(", ")} came from your own files and can't be read any more: pick it again with Import…`; }
+
+  async #readPicked(p: { name: string; token: string }): Promise<Uint8Array> {
+    const url = this.#o.api.files?.url;
+    if (url === undefined) throw new Error("no way to read it");
+    const res = await fetch(url(p.token));
+    if (!res.ok) throw new Error(`reading ${p.name} failed (${res.status})`);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
+  /** The editor is up and the host half answers: work that wasn't saved in this tab comes back. */
+  #back(): void {
+    if (this.#channel === undefined || this.view.editor !== "ready") return;
+    void this.#work.connected().then((at) => { if (at !== undefined) this.#update({ note: this.#lost.length > 0 ? { text: [keptBack(at), inWords(this.#pickAgain())].join(windowLanguage().startsWith("ja") ? "" : " "), error: true } : { text: keptBack(at) } }); }, () => undefined);
+  }
+
+  /** Which tab the panel is in, and whether its chat is a private one (not known: it is taken for one). */
+  setPlace(tab: string | undefined, privateChat: boolean | undefined): void {
+    if (this.#o.aside !== undefined) return this.#work.place(undefined, true);
+    this.#work.place(tab ?? [this.#session, this.#o.documentId ?? this.#o.app.id].join("/"), privateChat === false);
+  }
+
+  async keepOffer(): Promise<void> {
+    const why = await this.#work.keep(), offer = this.#work.offer;
+    if (why !== undefined && offer !== undefined) this.#update({ offer: { ...offer, why } });
+  }
+  discardOffer(): void { this.#work.discard(); }
+  /** The person closes the panel with its changes: their copy goes too. */
+  async forget(): Promise<void> { await this.#work.forget(); }
+
   /** The content version acknowledged by this panel's own host, for an outside-change indicator. */
   get savedVersion(): string | undefined { return this.#was; }
 
@@ -154,6 +282,7 @@ export class PanelController {
     this.view = { ...this.view, ...patch };
     for (const fn of [...this.#listeners]) fn();
     this.#push();
+    this.#work.look();
   }
 
   /** The document is not in a file as it stands: a save that did not end in one leaves it unsaved, whatever its editor says. */
@@ -164,8 +293,9 @@ export class PanelController {
   }
 
   #fromEditor(): void {
-    const e = this.#o.editor;
+    const e = this.#o.editor, was = this.view.editor;
     this.#update({ editor: e.status, ...(e.error !== undefined ? { editorError: e.error } : {}), dirty: e.dirty || this.#stale, ...(e.name !== undefined ? { name: e.name } : {}) });
+    if (was !== "ready" && e.status === "ready") this.#back();
   }
 
   state(): PanelState {
@@ -259,6 +389,7 @@ export class PanelController {
           if (!this.#disposed) setTimeout(() => void this.#connect(), this.#o.reconnectMs ?? 2000);
         });
         this.#push();
+        this.#back();
         return;
       } catch {
         await new Promise((r) => setTimeout(r, this.#o.reconnectMs ?? 2000));
@@ -269,24 +400,31 @@ export class PanelController {
   async #serve(m: ToPanel, bytes: Uint8Array | undefined, reply: ((msg: unknown, bytes?: Uint8Array) => Promise<void>) & { fail?(t: string): Promise<void> } | undefined): Promise<void> {
     if (reply === undefined) return;
     const e = this.#o.editor;
+    if (this.view.offer !== undefined && m.op !== "open") throw new Error(KeptWork.ASKING);
     switch (m.op) {
       case "open": {
         if (bytes === undefined) throw new Error("no file came with the open");
         const file = bytes;
+        this.#arriving++;
         const answer = await this.#serial(async (): Promise<OpenAnswer> => {
           // Unsaved work is never replaced unasked, and a waiting open never replaces a project opened after it was asked for.
           if (this.view.dirty && m.discard !== true) return { opened: false, reason: unsavedReason(this.view.name ?? "the open project"), unsaved: true };
           if (m.at !== undefined && this.#openedAt > m.at) return { opened: false, reason: `${this.view.name ?? "another project"} was opened since` };
           return this.#openBytes(m.name, file, m.path !== undefined ? { kind: "path", path: m.path } : undefined, m.discard === true, m.was);
-        });
+        }).finally(() => void this.#arriving--);
         await reply(answer);
         // The host holds the file for the frame that comes back once it has this answer; the editor restarts only after it.
-        if (!answer.opened && answer.restarting === true) e.restart();
+        if (!answer.opened && answer.restarting === true) {
+          await this.forget();
+          e.restart();
+        }
         return;
       }
       case "import": {
         if (bytes === undefined) throw new Error("no file came with the import");
         const file = bytes;
+        this.#arriving++;
+        this.#work.touched();
         const answer = await this.#serial(async (): Promise<OpenAnswer> => {
           try {
             const r = await this.#importOne(m.name, file, m.path);
@@ -294,12 +432,13 @@ export class PanelController {
           } catch (err) {
             return { opened: false, reason: message(err) };
           }
-        });
+        }).finally(() => void this.#arriving--);
         return reply(answer);
       }
       case "call": {
         const wasDirty = this.view.dirty;
         this.#relaying++;
+        this.#work.touched();
         const result = await this.#call(m.method, m.args).finally(() => void this.#relaying--);
         // What a bot has the editor itself save stays in the page: no file holds it.
         if (savesInPage(m.method, m.args)) this.#stillUnsaved(wasDirty);
@@ -369,9 +508,12 @@ export class PanelController {
     this.#openedFootage = this.#o.app.saveGuard?.recordsFootage(bytes) === true;
     this.#stale = false;
     this.#loaded = [];
+    this.#picked = [];
+    this.#lost = [];
     this.#steps = [];
     this.#was = was;
     this.#update({ name, dirty: this.#o.editor.dirty, missing: [], note: { text: `Opened ${name}.` }, ...(target !== undefined ? { target } : { target: undefined }) });
+    void this.#work.opened(target?.kind === "path" ? target.path : target?.token);
     const summary = await this.#loadMedia(target?.kind === "path" ? target.path : undefined, new TextDecoder().decode(bytes)).catch((e) => `its media couldn't be checked: ${message(e)}`);
     this.#update({ note: { text: `Opened ${name}.${summary !== "" ? ` ${summary}` : ""}`, ...(this.view.missing.length > 0 ? { error: true } : {}) } });
     return { opened: true, ...(summary !== "" ? { note: summary } : {}) };
@@ -508,6 +650,7 @@ export class PanelController {
               await this.#channel!.request({ op: "keep", name: g.name, at: (this.#o.now ?? Date.now)() }, bytes);
               this.#update({ note: { text: `Opening ${g.name} in a restarted editor…` } });
               // Only now, with the host holding the file, does the editor restart.
+              await this.forget();
               this.#o.editor.restart(100);
             } catch (e) {
               this.#update({ note: { text: `${g.name} wasn't opened, and the unsaved changes are kept: ${message(e)}`, error: true } });
@@ -537,10 +680,11 @@ export class PanelController {
           continue;
         }
         this.#update({ busy: `Importing ${g.name}…` });
-        const res = await fetch(files.url(g.token));
-        if (!res.ok) throw new Error(`reading ${g.name} failed (${res.status})`);
-        const bytes = new Uint8Array(await res.arrayBuffer());
-        await this.#serial(() => this.#importOne(g.name, bytes));
+        const bytes = await this.#readPicked(g);
+        await this.#serial(async () => {
+          await this.#importOne(g.name, bytes);
+          this.#picked = [...this.#picked.filter((p) => p.name !== g.name), { name: g.name, token: g.token }];
+        });
       }
     } catch (e) {
       this.#update({ note: { text: message(e), error: true } });
@@ -580,6 +724,7 @@ export class PanelController {
         await ch.request({ op: "rename", from: t.path, to }, undefined, { timeoutMs: 30_000 });
         this.#o.editor.renamed(baseName(to));
         this.#update({ target: { kind: "path", path: to }, name: baseName(to), note: { text: `Renamed to ${baseName(to)}.` } });
+        this.#work.touched();
         return true;
       } catch (e) {
         this.#update({ note: { text: `Not renamed: ${message(e)}`, error: true } });
@@ -740,6 +885,7 @@ export class PanelController {
 
   dispose(): void {
     this.#disposed = true;
+    this.#work.dispose();
     this.#sheet?.(false);
     for (const u of this.#undo.splice(0)) u();
     void this.#channel?.close("the panel closed").catch(() => undefined);

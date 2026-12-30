@@ -1,4 +1,6 @@
 import type { CoworkWorkspaceEvents } from "../cowork/workspace-events";
+import { uiLanguage } from "../plugin-host/ui-settings";
+import { claudeInstallCard } from "../registry/ok-cards";
 import { widenSendBuffer } from "../platform/send-buffer";
 import { COWORK_RPC, COWORK_REMOTE_METHODS, type CoworkMethod } from "@waifucave/moss-protocol";
 import { nonHostDirectoryFields } from "./host-paths";
@@ -149,7 +151,7 @@ import { withProblemsForRoles, type RoleHealthRegistry } from "../providers/role
 import type { InternalRouter } from "../providers/internal-router";
 import { internalRoleProblemsFor } from "../providers/internal-role-problems";
 import { catalogRoleProblemsFor } from "../providers/catalog-role-problems";
-import { usageTrackingFrom, pinsFor, addLocalDir, effortRefusalFor, loadSettings, saveSettings, setAdvisorModel, Settings, modelRolesFor, setModelRole, setSkillDenied, skillDenyRule, setMcpServerDisabled, setConnectorToolPermission, connectorPermissionTable, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, stripCredentialShapedMcpHeaders, sdkDenyRules, sdkUserMcpServers, liveSettingsView, computerUseMirrorFrom, type McpServerSettingsEntry } from "../settings";
+import { usageTrackingFrom, pinsFor, addLocalDir, ProjectSettingsRefused, effortRefusalFor, loadSettings, saveSettings, setAdvisorModel, Settings, modelRolesFor, setModelRole, setSkillDenied, skillDenyRule, setMcpServerDisabled, setConnectorToolPermission, connectorPermissionTable, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, stripCredentialShapedMcpHeaders, sdkDenyRules, sdkUserMcpServers, liveSettingsView, computerUseMirrorFrom, type McpServerSettingsEntry } from "../settings";
 import { addMcpServerInScope, mcpServerInScope, McpRenameRefusal, removeMcpServerForgettingPermissions, renameMcpServerCarryingSettings, type McpScope, type McpScopeTarget } from "../agent/mcp/mcp-write";
 import { saveAnswerEverywhere, saveAnswerInProject, SavedAnswerRefused } from "../agent/saved-answers";
 import { localScopeKeyFor, projectScopeRootFor, projectScopeTrusted } from "../runtime-sdk/run-home-input";
@@ -550,6 +552,7 @@ export interface IpcServerOptions {
   // `{ok:true}` no-op (same precedent as `mcp`/`plans`/`tasks` above).
   registry?: ToolRegistry;
   supervisor?: PluginSupervisor;
+  pluginApprovals?: Pick<import("../contracts/approval-broker").ApprovalBroker, "request">;
   contrib?: PluginContribRegistry;
   // Phase 4f Task 2: the SAME HookRegistry instance daemon.ts builds and wires into the engine's
   // `cfg.hooks` facade — the plugin-lifecycle RPCs below (plugin.enable/disable/remove/setConsent)
@@ -3568,8 +3571,19 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
       case METHODS.pluginInstall: {
         const p = parseParams(PluginInstallParams, params);
         if (!opts.mossHome) throw new RpcFailure(ERR.INTERNAL, "plugin.install is not available on this server (no mossHome configured)");
+        const language = await uiLanguage(opts.mossHome);
+        const options = pluginManagerOptionsFor(opts.mossHome, p.cwd);
+        const marketplace = p.spec.slice(p.spec.lastIndexOf("@") + 1);
+        const source = (await listMarketplaces(options)).find(m => m.name === marketplace)?.source;
+        if (!source) throw new RpcFailure(ERR.INVALID_PARAMS, language.startsWith("ja")
+          ? "マーケットプレイスが見つかりません。" : "Marketplace not found.");
+        const decision = await opts.pluginApprovals?.request(claudeInstallCard(p.spec, source, p.scope, p.cwd, language));
+        if (decision?.by !== "card" || !decision.allowed) {
+          throw new RpcFailure(ERR.UNAUTHORIZED, language.startsWith("ja")
+            ? "インストールは承認されませんでした。" : "Installation was not approved.");
+        }
         try {
-          const plugin = await installPlugin(pluginManagerOptionsFor(opts.mossHome, p.cwd), p.spec, p.scope);
+          const plugin = await installPlugin(options, p.spec, p.scope);
           invalidateLivePluginsCache();
           return { ok: true, plugin };
         } catch (err) {
@@ -4636,8 +4650,15 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
         if (!added.ok) {
           throw new RpcFailure(added.kind === "not_found" ? ERR.NOT_FOUND : ERR.INVALID_PARAMS, added.error);
         }
-        const persisted = p.persist && meta.cwd !== null;
-        if (persisted) addLocalDir(meta.cwd!, p.path, opts.mossHome);
+        let persisted = p.persist && meta.cwd !== null;
+        if (persisted) {
+          // (The folder is the session's already: a project file that can't be saved leaves only "for this project" undone.)
+          try { addLocalDir(meta.cwd!, p.path, opts.mossHome); } catch (err) {
+            if (!(err instanceof ProjectSettingsRefused)) throw err;
+            persisted = false;
+            console.error(`${meta.cwd}: the folder wasn't saved for the project: ${(err as Error).message}`);
+          }
+        }
         hub.append(p.sessionId, { type: "directory_added", sessionId: p.sessionId, threadId: "main", path: p.path, persisted });
         return { ok: true, roots: opts.dirs?.roots(p.sessionId) ?? [] };
       }

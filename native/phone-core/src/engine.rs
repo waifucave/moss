@@ -660,6 +660,7 @@ pub enum ItemKind {
     AgentFinished { agent: Option<String>, backend: Option<String>, end: AgentEnd, text: String },
     /// A note (`note`). `approval` is the structured outcome of a bot's command that waited for the person (the core's
     /// "Command approval" note): the apps draw it in their own words and ignore `label` and `text` then.
+    SavedSecret { name: String },
     Note { label: Option<String>, text: String, approval: Option<CommandApproval> },
     /// `continuity_warning` of a kind the person should know, or the engine's note about their plan: a card in a bot's conversation, a line in a coding session.
     Warning { warning: WarningKind, text: String },
@@ -1564,6 +1565,9 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             end: agent_end(raw_str(v, "stopReason")),
             text: msg("text").unwrap_or_default(),
         },
+        "note" if raw_str(v, "label") == Some("Saved secret")
+            && get(v, "from").and_then(|f| raw_str(f, "kind")) == Some("core")
+            && raw_str(v, "text").is_some_and(secret_name) => ItemKind::SavedSecret { name: raw_str(v, "text")?.to_owned() },
         "note" if is_plan_note(v) => ItemKind::Warning { warning: WarningKind::Plan, text: msg("text")? },
         "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v) },
         "continuity_warning" if warning_kind(v).is_some() => ItemKind::Warning { warning: warning_kind(v)?, text: msg("text")? },
@@ -3120,6 +3124,13 @@ pub struct SettingChoice {
     pub off: Option<String>,
 }
 
+/// A long choice list. `more`: it isn't all there is, and a value that isn't on it may be set too.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SettingChoices {
+    pub choices: Vec<SettingChoice>,
+    pub more: bool,
+}
+
 /// What this caller may do to a setting (`SettingChange`). An unknown value reads as `No`.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum SettingChange {
@@ -3299,9 +3310,14 @@ pub fn settings_list_of(v: &Value) -> Result<Vec<SettingsComputerList>, CoreErro
     Ok(arr(v, "computers").iter().filter_map(settings_computer).take(64).collect())
 }
 
-pub fn settings_choices_of(v: &Value) -> Result<Vec<SettingChoice>, CoreError> {
+pub fn settings_choices_of(v: &Value) -> Result<SettingChoices, CoreError> {
     answer_of(v, "settings.choices")?;
-    Ok(arr(v, "choices").iter().filter_map(setting_choice).take(10_000).collect())
+    let mut choices: Vec<_> = arr(v, "choices").iter().filter_map(setting_choice).take(10_000).collect();
+    // Only an explicit offer can create this action. Ordinary choices still require a nonempty value.
+    if boolean(v, "reset") == Some(true) {
+        choices.insert(0, SettingChoice { value: SettingValue::Null, title: "Default".into(), confirm: false, detail: None, off: None });
+    }
+    Ok(SettingChoices { choices, more: boolean(v, "more") == Some(true) })
 }
 
 pub fn settings_set_of(v: &Value) -> Result<SettingsEntry, CoreError> {
@@ -3360,7 +3376,7 @@ pub async fn settings_list(c: &impl Caller, computer: Option<String>) -> Result<
 }
 
 /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
-pub async fn settings_choices(c: &impl Caller, computer: &str, list: &str) -> Result<Vec<SettingChoice>, CoreError> {
+pub async fn settings_choices(c: &impl Caller, computer: &str, list: &str) -> Result<SettingChoices, CoreError> {
     need_computer(computer)?;
     need_choice_list(list)?;
     let r = c.call_json("settings.choices", json!({ "computer": computer, "list": list })).await?;
@@ -3504,6 +3520,7 @@ impl SessionItem {
             ItemKind::AgentFinished { agent, backend, end, text } =>
                 opt(agent) + opt(backend) + text.len() + if let AgentEnd::Other { value } = end { value.len() } else { 0 },
             ItemKind::FromBot { bot, text } => opt(bot) + text.len(),
+            ItemKind::SavedSecret { name } => name.len(),
             ItemKind::Note { label, text, approval } => opt(label) + text.len() + approval.as_ref().map_or(0, CommandApproval::size),
             ItemKind::TurnEnded { reason } => reason.len(),
             ItemKind::QuestionAsked { question } => question.size(),
@@ -3571,6 +3588,18 @@ pub fn secret_pending_of(r: &Value) -> Result<Vec<SecretPrompt>, CoreError> {
 
 pub async fn secret_pending(c: &impl Caller) -> Result<Vec<SecretPrompt>, CoreError> {
     secret_pending_of(&c.call_json("secret.pending", json!({})).await?)
+}
+
+/// Null ends the request on every device. A normal reply confirms that no save was made,
+/// including when another device already answered. No retry on another connection.
+pub async fn secret_refuse(c: &impl Caller, request: &str) -> Result<bool, CoreError> {
+    if !request_uuid(request) { return Err(CoreError::invalid("invalid private entry")); }
+    let r = c.call_json("secret.submit", json!({"request": request, "value": null})).await
+        .map_err(|_| CoreError::refused("private entry not confirmed"))?;
+    match boolean(&r, "saved") {
+        Some(false) => Ok(true),
+        _ => Err(CoreError::protocol("invalid secret.submit response")),
+    }
 }
 
 pub async fn secret_submit(c: &impl Caller, request: &str, value: String) -> Result<bool, CoreError> {

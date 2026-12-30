@@ -36,8 +36,8 @@ struct WarningCard: View {
     let red: Bool
     var body: some View {
         AlertCard(tint: CardTint(red: red)) {
-            Text(verbatim: words).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel(phoneText("Warning. ") + words).accessibilityIdentifier(red ? "warning-red" : "warning-orange")
+            Text(verbatim: phoneText(words)).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(phoneText("Warning. ") + phoneText(words)).accessibilityIdentifier(red ? "warning-red" : "warning-orange")
         }
     }
 }

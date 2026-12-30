@@ -1,6 +1,7 @@
 // A session the agent proposes: a card with its name, the whole task and where it would work. Start begins it as the person's own, Not now sets it aside;
 // the agent goes on meanwhile either way. Decided, here or on another device, the same place says what became of it: the session, which a press opens, or
 // one quiet line.
+import { errorWords } from "@waifucave/moss-plugin-sdk/ui";
 import { Answer, Answers } from "@waifucave/moss-plugin-sdk/answers";
 import { useId, useState } from "react";
 import type { MessageContext } from "../context";
@@ -26,7 +27,7 @@ export function ProposedSession({ item, ctx }: { item: ProposalItem; ctx: Messag
     setGoing(start ? "start" : "aside");
     setFailed(undefined);
     // (The card changes when the record comes; until then it waits.)
-    answer?.(item.proposal, start).catch((err: unknown) => { setGoing(undefined); setFailed(err instanceof Error && err.message !== "" ? err.message : S.proposalFailed); });
+    answer?.(item.proposal, start).catch((err: unknown) => { setGoing(undefined); setFailed(err instanceof Error && err.message !== "" ? errorWords(err) : S.proposalFailed); });
   };
   const at = item.root === undefined ? undefined : placeOf(item.root);
   return (

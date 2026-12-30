@@ -93,7 +93,7 @@ const LINES: Lines = [
   [{ of: "here" }, "user.send"],
   // (A bot's conversation alone has reactions; the log is written where the bots run.)
   [{ of: "session", key: "id", bot: true }, "session.react"],
-  [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread bot.looks"],
+  [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread"],
   // (A tool's page, shown in the window here: its connector and its approvals are where the session is kept.)
   [{ of: "session", key: "session", chats: true }, "mcpApp.open mcpApp.request"],
   // (The page itself, of a connector that runs on another environment than the session.)
@@ -174,8 +174,11 @@ const LINES: Lines = [
   [{ of: "bot", key: "bot" }, "routine.starts"],
   [{ of: "bot", key: "bot", paired: "make a routine", writes: true }, "routine.create"],
   // ---- bots ----
-  [{ of: "bot", key: "id", by: "told" }, "bot.get bot.edit bot.remove bot.delete bot.restore bot.instructions.get bot.instructions.set bot.markRead bot.pluginSettings bot.setUserLayer"],
-  [{ of: "bot", by: "told" }, "bot.list bot.records bot.create bot.archived bot.summaries bot.order bot.setOrder bot.home bot.file bot.move.status"],
+  [{ of: "bot", key: "id", by: "told", paired: "archive a bot", writes: true }, "bot.remove"],
+  [{ of: "bot", key: "id", by: "told", paired: "bring a bot back", writes: true }, "bot.restore"],
+  [{ of: "bot", by: "told", paired: "list archived bots" }, "bot.archived"],
+  [{ of: "bot", key: "id", by: "told" }, "bot.get bot.edit bot.delete bot.instructions.get bot.instructions.set bot.markRead bot.pluginSettings bot.setUserLayer"],
+  [{ of: "bot", by: "told" }, "bot.list bot.records bot.create bot.summaries bot.order bot.setOrder bot.home bot.file bot.move.status"],
   [{ of: "bot", key: "bot", by: "told", paired: "read a bot's memory" }, "memory.list memory.read"],
   [{ of: "bot", key: "bot", by: "told", paired: "see a bot's character" }, "bot.figure bot.figureRead"],
   [{ of: "bot", key: "id", by: "copy" }, "bot.conversation"],
@@ -210,7 +213,9 @@ const LINES: Lines = [
   // (Each environment answers for its own pages and screens. The engine at the person's place asks the other one for its own window, links/as-person.ts,
   // and carries a phone's call there; the picture and the input are link streams, passed on to the phone by links/through-here.ts.)
   [{ of: "environment", key: "computer", older: "live" }, "browser.take browser.giveBack browser.watchable browser.stream screen.displays screen.watch screen.stop"],
-  [{ of: "environment", key: "computer" }, "screen.bot screen.take screen.giveBack browser.point browser.device"],
+  [{ of: "environment", key: "computer" }, "screen.bot screen.work screen.take screen.giveBack browser.point browser.device browser.picture"],
+  // (Each environment tells the others what is at work on it.)
+  [{ of: "environment", by: "told" }, "screen.works"],
   // (This app's own view of them, drawn here.)
   [{ of: "here" }, "screen.remote.displays screen.remote.watch screen.remote.stop"],
   [{ of: "environment", by: "page" }, "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp"],

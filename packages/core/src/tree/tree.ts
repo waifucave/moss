@@ -12,7 +12,7 @@
 // * A move between two computers, and any copy, takes the direct path (`transfer.ts`; edit J8, review S1): the
 //   destination's holder takes the files straight from the source's, each judging the whole operation once, and for a
 //   move the source lets go of what it sent only once the files are in place.
-import type { Caller, FileStat, Level, Os } from "@waifucave/moss-protocol";
+import type { Caller, FileStat, Level, Os, TreePatchChange, TreeWas } from "@waifucave/moss-protocol";
 import { DEFAULT_LEVEL, pluginIdFromSegment, pluginIdToSegment } from "@waifucave/moss-protocol";
 import { strictestLevel } from "../contracts/approval-broker";
 import { ContractError, type Unsubscribe } from "../contracts/common";
@@ -206,9 +206,19 @@ export class CoreTree implements Tree {
     return holder.read(path, { ...call, ...(opts.encoding === undefined ? {} : { encoding: opts.encoding }), ...(opts.noFollow ? { noFollow: true } : {}) });
   }
 
-  async write(path: string, data: TreeData, opts: TreeCallOptions & { executable?: boolean }): Promise<void> {
+  async write(path: string, data: TreeData, opts: TreeCallOptions & { executable?: boolean; was?: TreeWas }): Promise<void> {
     const { holder, call } = this.#reach([path], opts);
-    await holder.write(path, data, { ...call, ...(opts.executable === undefined ? {} : { executable: opts.executable }) });
+    await holder.write(path, data, { ...call, ...(opts.executable === undefined ? {} : { executable: opts.executable }), ...(opts.was === undefined ? {} : { was: opts.was }) });
+  }
+
+  /** Several files of one environment changed together, all of them or none (tree 1.5): `unsupported` where that isn't known. */
+  async patch(changes: readonly TreePatchChange[], opts: TreeCallOptions): Promise<{ already: boolean }> {
+    const paths = changes.flatMap((c) => (c.from === undefined ? [c.path] : [c.path, c.from.path]));
+    const computers = this.computersFor(paths);
+    if (computers.length !== 1) throw new ContractError("invalid", `a patch changes the files of one environment, and these are on ${computers.join(" and ")}`);
+    const { holder, call } = this.#reach(paths, opts);
+    if (holder.patch === undefined) throw new ContractError("unsupported", `${computers[0]} takes its files one by one`, { computer: computers[0] });
+    return holder.patch(changes, call);
   }
 
   async list(path: string, opts: TreeCallOptions): Promise<FileStat[]> {

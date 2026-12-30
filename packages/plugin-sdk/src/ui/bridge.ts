@@ -13,6 +13,7 @@ import type { TokenValue } from "../catalogs/tokens";
 import type { StringTable } from "./strings";
 
 export * from "./strings";
+export { errorWords, saidBy, saidWords } from "./said-words";
 export { windowBackdrops } from "./window-material";
 
 /** Where a part is, as the runtime tells it: the tab (its bot), the surface, the session's kind, the OS, the window's
@@ -222,6 +223,8 @@ export type LayerMessage =
   | { type: "core-notices" }
   /** Root only. Even a corner overlay can invalidate visibility of a sealed frame. */
   | { type: "core-notices-placement"; floating: boolean }
+  /** The core root only: the person's own card stands over this window, which is dimmed under it. */
+  | { type: "core-dim"; on: boolean }
   /** The core root only: a key's origin or a sign-in changed (key sync): the setup guide's rows read again. */
   | { type: "core-keys" }
   /** The core root only: a card waits in this window (or the old home's copy does): the core's page steps aside, kept as
@@ -247,8 +250,8 @@ export type LayerMessage =
   | { type: "leaving" }
   /** A child frame holds unsaved work (`useHoldAwake`), or has none now: while it holds, or a frame under it does, the parent
    *  doesn't put it to sleep (§5.5). `survivesQuit`: every hold at or under it is one whose work comes back by itself, so
-   *  nothing is asked before it closes. */
-  | { type: "child-hold"; child: string; held: boolean; survivesQuit?: true }
+   *  nothing is asked before it closes. `kept`: all it would ask about has a copy on this environment; `"older"`: some of it has, or one that is behind it. */
+  | { type: "child-hold"; child: string; held: boolean; survivesQuit?: true; kept?: true | "older" }
   /** An act of the window a bot's own frame asked for through `shell.*` (main checked the capability, the user's press and whose tab shows), to the main
    *  window's `moss` shell only. */
   | { type: "shell-act"; act: ShellAct }
@@ -262,7 +265,9 @@ export type LayerMessage =
   /** The window's shell only: whether the engine has notices for the person. The app draws their bell itself; the shell only leaves it room.
    *  `waiting`: while an approval card waits anywhere the app draws nothing over the shell's frame, its bell neither, so MOSS's own shell
    *  draws the bell at that same place, with the sessions that wait for the person. */
-  | { type: "notices"; any: boolean; /** One of them hasn't been seen. */ unseen?: true; waiting?: readonly WaitingSession[] }
+  | { type: "notices"; any: boolean; /** One of them hasn't been seen. */ unseen?: true; waiting?: readonly WaitingSession[];
+      /** What the person started and has to confirm, placed in this very window: its shell draws them over itself (their cards' ids). */ own?: readonly string[];
+      /** Every card of the person's placed in this very window, those of its conversation and a device's too: Settings asks these alone. */ placed?: readonly string[] }
   /** Where the window is now (`ShellState`), to the frames of the plugin whose bot's tab shows that hold `shell.read`. */
   | { type: "shell-state"; state: ShellState }
   /** Which essential handles the shown bot's own controls offer (`shell.provide`), to the `moss` shell only. */
@@ -287,7 +292,7 @@ export type PanelFloat =
   | { kind: "screen"; computer: string; display: { id: number; width: number; height: number; os?: "macos" | "windows" | "linux" } };
 
 /** What the app kept of this window (its shell's own data), and of every box: the words, and how many files stood by them. */
-export interface KeptHere { window?: unknown; boxes: Record<string, { words: string; files: number; start?: { computer: string; token: string } | null }> }
+export interface KeptHere { window?: unknown; boxes: Record<string, { words: string; files: number; fileIds?: readonly string[]; start?: { computer: string; token: string } | null }> }
 
 /** What a window's shell asks of the app about a session in a window of its own: open it there (a shift-click, a menu's item),
  *  a tab let go after a drag (`outside`: the page saw it end outside its window), bring its window forward, move it back to the
@@ -444,8 +449,9 @@ export interface LayerBridge {
   reportDrawn?(): void;
   /** This frame holds unsaved work (`useHoldAwake`) or doesn't any more: while it does, its parent doesn't put it to
    *  sleep. `survivesQuit`: the work is on disk and comes back by itself the next time the panel opens, without the person doing anything, so the hold is nothing to ask about before a quit, a restart or a close.
+   *  `kept`: it is asked about, but a copy of the work is on this environment and comes back when the page stops, so that isn't told as lost (`"older"`: one that is behind it, which is).
    *  Only the frame's own say, never a child's; absent in a bridge that has no frames of its own. */
-  holdAwake?(held: boolean, opts?: { survivesQuit?: true }): void;
+  holdAwake?(held: boolean, opts?: { survivesQuit?: true; kept?: true | "older" }): void;
   /** Somebody is typing in this document, or isn't any more (typing.ts): the window isn't loaded anew under them. */
   typing?(on: boolean): void;
   /** Parts no longer shown: their mounts, and everything under them, are dropped. */
@@ -521,7 +527,7 @@ export interface LayerBridge {
    *  with the `approvals` capability places its `<Card>`'s fields and buttons inside iframes from the app's sealed
    *  scheme, which the part can position and style but never read. `option` names the option a button answers;
    *  undefined for a field. */
-  sealedFrame(mount: string, cardId: string, element: `field:${string}` | `button:${string}`, look?: SealedLook, tokens?: Readonly<Record<string, TokenValue>>): Promise<string | undefined>;
+  sealedFrame(mount: string, cardId: string, element: `field:${string}` | `button:${string}` | "own", look?: SealedLook, tokens?: Readonly<Record<string, TokenValue>>): Promise<string | undefined>;
   /** The person pressed the key that allows a card (Command or Ctrl with Return): asks the app to press that card's `key` button. The app
    *  goes by the press it saw itself come to this frame, and the button by its own checks; a call without one does nothing. */
   cardKey?(mount: string, cardId: string): Promise<boolean>;

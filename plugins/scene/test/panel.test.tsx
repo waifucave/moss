@@ -138,15 +138,39 @@ describe("the 3D panel", () => {
     expect(notes()).toContain("can't read this scene");
   });
 
-  test("a change that made another scene go says so", async () => {
+  test("what a remove or a clear took away comes back with Undo, offered until the next change", async () => {
     const f = fakes();
-    const call = f.api.host.call;
-    f.api.host.call = async (name: string, args: unknown) => { const r = await call(name, args); return (name === "apply" ? { ...(r as object), dropped: 1 } : r) as never; };
     mount(f);
     await flush();
-    fireEvent.change(screen.getByLabelText("Add"), { target: { value: "box" } });
+    const add = async (shape: string) => { fireEvent.change(screen.getByLabelText("Add"), { target: { value: shape } }); await flush(); };
+    const press = async (name: string) => { fireEvent.click(screen.getByRole("button", { name })); await flush(); };
+    await add("box");
+    await add("cone");
+    const two = f.doc.nodes;
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    await press("Clear scene");
+    expect([f.doc.nodes, notes().includes("Removed 2 items.")]).toEqual([[], true]);
+    await press("Undo");
+    expect([f.doc.nodes, screen.queryByRole("button", { name: "Undo" })]).toEqual([two, null]);
+    await press("Remove box");
+    expect(notes()).toContain("Removed box.");
+    await add("sphere");
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  test("what a bot removed is said and comes back too; a scene that changed since is left as it is", async () => {
+    const first = applyOp(emptyDoc(), { op: "add", name: "crate", kind: { type: "primitive", shape: "box" } });
+    if ("error" in first) throw new Error(first.error);
+    const f = fakes(first.doc);
+    mount(f);
     await flush();
-    expect(notes()).toContain("was removed");
+    await f.api.host.call("apply", { op: { op: "clear" } });
+    await f.emit("scene-changed", { scope: { session: "s1" }, doc: f.doc });
+    expect(notes()).toContain("Removed crate.");
+    await f.api.host.call("apply", { op: { op: "add", kind: { type: "group" } } });
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await flush();
+    expect([f.doc.nodes.map((n) => n.name), notes().includes("changed since")]).toEqual([["group"], true]);
   });
 
   test("with no session or bot it says to open a session and calls nothing", async () => {

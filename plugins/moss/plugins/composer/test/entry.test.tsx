@@ -179,7 +179,7 @@ describe("the composer entry", () => {
   });
 
   test("a refused send keeps the draft and says why, in a few words, by the composer", async () => {
-    for (const [refuse, said] of [["the user's words go only right after their own key press or click", "press Send, or Enter, again"], ["MOSS isn't running", "MOSS isn't running"], ["bad request", "wasn't sent"]] as const) {
+    for (const [refuse, said] of [["the user's words go only right after their own key press or click", "press Send, or Enter, again"], ["MOSS isn't running", "MOSS isn't running"], ["bad request", "wasn't sent"], ["the engine said: This session is archived. Restore it first.", "Put back"]] as const) {
       cleanup();
       await mount(session({}), { refuse });
       const box = screen.getByRole("textbox", { name: "Message to Alpha" }) as HTMLTextAreaElement;
@@ -723,6 +723,20 @@ describe("the composer entry", () => {
     await act(() => settle());
     expect(asked()).toEqual([{ id: "code-1", branch: "fix-tabs" }, { id: "code-1", branch: "new-one", create: true }]);
     expect(screen.getByText("An agent works in that folder.")).toBeTruthy();
+  });
+
+  test("a folder on a commit alone: the pill says so, and its menu makes a branch from here", async () => {
+    const { core } = await mount({ ...CODING, branch: undefined, repository: "acme/moss" } as SessionView, { calls: {
+      "session.context": () => null, "session.branches": () => ({ branches: [{ name: "main" }] }), "session.switchBranch": ({ branch }: { branch: string }) => ({ branch }),
+    } as never });
+    fireEvent.click(screen.getByRole("button", { name: "No branch" }));
+    await act(() => settle());
+    expect(screen.queryByRole("menuitem", { name: "Copy branch name" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Switch branch" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Find or name a branch" }), { target: { value: "keep-it" } });
+    fireEvent.click(screen.getByRole("menuitem", { name: "New branch keep-it" }));
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "session.switchBranch").map((c) => c.params)).toEqual([{ id: "code-1", branch: "keep-it", create: true }]);
   });
 
   describe("the slash menu", () => {
@@ -1343,6 +1357,47 @@ describe("the composer entry", () => {
       expect(sends).toEqual([]);
     });
 
+    test("words after a command that takes none stay in the box; rename with no name keeps its line and says what it needs", async () => {
+      const did: unknown[] = [];
+      const note = (m: string) => (p: unknown) => { did.push([m, p]); return { ok: true }; };
+      await mount(CODING, { commands: [], calls: calls({}, { "session.organize": note("organize"), "session.startOver": note("startOver") }) });
+      const box = () => (screen.queryByRole("combobox") ?? document.querySelector("textarea")) as HTMLTextAreaElement;
+      await type("/clear このメモは残してください");
+      await enter();
+      expect([did.map((d) => (d as unknown[])[0]), box().value]).toEqual([["startOver"], "このメモは残してください"]);
+      await type("/rename");
+      await enter();
+      expect([did.length, box().value]).toEqual([1, "/rename "]);
+      expect(screen.getByText("Write the new name after /rename.")).toBeTruthy();
+      await type("/rename " + "a".repeat(199) + "🎉");
+      await enter();
+      // The name is cut between characters, never through one.
+      expect(did[1]).toEqual(["organize", { id: "code-1", edit: { title: "a".repeat(199) } }]);
+    });
+
+    test("every command given words it doesn't take, in Japanese, sends nothing and loses none of them", async () => {
+      const ok = () => ({ ok: true });
+      const { sends } = await mount({ ...CODING, model: "openai/gpt-6", effort: "high", backend: "moss-code" }, {
+        commands: [], onOpenMemory: () => undefined, onOpenPlugins: () => undefined, models: [{ id: "openai/gpt-6", name: "GPT-6", providerName: "OpenAI", efforts: ["low", "high"] }],
+        calls: calls({ compacts: true, style: { now: "Default", list: [{ name: "Default" }, { name: "Short" }] }, folders: [] }, { "session.compact": ok, "session.startOver": ok, "session.export": ok, "session.organize": ok, "session.addFolder": ok,
+          "session.points": () => ({ git: true, points: [{ id: "p1", at: 1, text: "before" }] }) }),
+      });
+      const box = () => (screen.queryByRole("combobox") ?? document.querySelector("textarea")) as HTMLTextAreaElement;
+      const tried: string[] = [], lost: string[] = [];
+      for (const name of ["model", "permissions", "environment", "plugins", "effort", "plan", "context", "mcp", "compact", "output-style", "rewind", "add-dir", "memory", "clear", "copy", "export", "help"]) {
+        for (const line of [`/${name} これは違う`, `/${name}`]) {
+          await type("");
+          await type(line);
+          if (screen.queryAllByRole("option").length === 0 && line === `/${name}`) continue;
+          tried.push(line);
+          if (screen.queryByRole("combobox") !== null) await enter();
+          if (line !== `/${name}` && !box().value.includes("これは違う")) lost.push(name);
+        }
+      }
+      expect(tried.length).toBeGreaterThan(20);
+      expect([lost, sends]).toEqual([[], []]);
+    });
+
     test("rename and export act on the session", async () => {
       const did: unknown[] = [];
       const note = (m: string) => (p: unknown) => { did.push([m, p]); return { ok: true }; };
@@ -1827,6 +1882,47 @@ describe("what stood in the box when the window closed", () => {
     expect(sends.length).toBe(1);
     await later();
     expect(told.at(-1)).toEqual({ box: "s_code", words: "", files: [] });
+  });
+
+  test("a replacement file in another window comes back with the unchanged words", async () => {
+    const boxes = { s_code: { words: "Read this", files: 1, fileIds: ["a"] } };
+    const file = (id: string) => ({ id, file: { name: id + ".csv", data: new Uint8Array([97]) } });
+    const files = { s_code: [file("a")] };
+    const { stands, told } = store(boxes, files);
+    await mount(CODE, { stands });
+    await later();
+    expect(told.at(-1)?.files).toEqual(["a"]);
+    cleanup();
+    files.s_code = [file("b")];
+    boxes.s_code.fileIds = ["b"];
+    told.length = 0;
+    const { sends } = await mount(CODE, { stands });
+    await later();
+    expect(screen.queryByText("a.csv")).toBeNull();
+    expect(screen.getByText("b.csv")).toBeTruthy();
+    expect(told.map((k) => k.files)).toEqual([["b"]]);
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await later();
+    expect(sends).toMatchObject([{ message: { text: "Read this", files: [{ name: "b.csv" }] } }]);
+  });
+
+  test("written on or sent in another window, this window shows that, not the words it had", async () => {
+    const boxes: Record<string, { words: string; files: number }> = {};
+    const { stands } = store(boxes);
+    const app = { ...stands, keep: (w: unknown) => { const k = w as Kept; if ("box" in k) boxes[k.box] = { words: k.words, files: k.files.length }; } };
+    await mount(CODE, { stands: app });
+    fireEvent.change(box(), { target: { value: "first half" } });
+    await later();
+    cleanup(); // the session goes to a window of its own, where more is written
+    boxes.s_code = { words: "first half, and the second", files: 0 };
+    await mount(CODE, { stands: app });
+    await later();
+    expect([box().value, boxes.s_code!.words]).toEqual(["first half, and the second", "first half, and the second"]);
+    cleanup(); // and there it is sent
+    delete boxes.s_code;
+    await mount(CODE, { stands: app });
+    expect(box().value).toBe("");
+    await later();
   });
 
   test("a private chat's words are told to nobody", async () => {

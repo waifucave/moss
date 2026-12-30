@@ -5,8 +5,8 @@
 // * It has no level, model or effort of its own: it runs as its bot does. One made from inside a run that works lower than its environment is held to that
 //   run's level all the same (what an agent makes goes by its session's level, never above it), and such a run changes nothing that works above it.
 // * The bot changes and deletes any of its routines, also one the person asked for, in every kind of turn (the owner, 2026-12-27).
-// * What it makes in a turn nobody asked for is marked by the engine (`byItself`): five at a time, a quarter of an hour apart at the closest, and none while the
-//   person has "Starts things by itself" off for it.
+// * What it makes in a turn nobody asked for is marked by the engine (`byItself`): twenty at a time, a quarter of an hour apart at the closest, and none while the
+//   person has "Sets routines by itself" off for it.
 import { namedFields } from "./file";
 import { levelAbove, ROUTINE_THREADS, type Level, type RoutineThread, type RoutineView } from "@waifucave/moss-protocol";
 import type { CoreToolDef } from "../bots/tools";
@@ -18,10 +18,11 @@ import { ROUTINE_AGAIN, ROUTINE_ID, ROUTINE_LEARNS, ROUTINE_LIST, ROUTINE_LOOKS,
 import { firesBetween } from "./zone";
 
 export interface RoutineToolDeps {
-  routines: Pick<RoutineEngine, "create" | "webhook" | "webhooksAvailable" | "list" | "read" | "didntRun" | "edit" | "runs" | "remove" | "running" | "file" | "lately" | "done" | "fixed" | "triggersOffered" | "checkTrigger">;
+  timeZone?(): string;
+  routines: Pick<RoutineEngine, "create" | "webhook" | "webhooksAvailable" | "list" | "read" | "didntRun" | "edit" | "runs" | "remove" | "running" | "file" | "lately" | "done" | "fixed" | "heldBySwitch" | "triggersOffered" | "checkTrigger">;
   /** The level of this environment, which the bot's routines have. */
   level(): Level;
-  /** Whether the bot may make routines by itself: its switch "Starts things by itself". */
+  /** Whether the bot may make routines by itself: its switch "Sets routines by itself". */
   mayOwn?(bot: string): boolean;
   /** The bot's routines that run on another environment (`hand-over.ts`: a service calls them there, or MOSS there is older). */
   elsewhere?(bot: string): Promise<{ id: string; name: string; computer: string; webhook: boolean }[]>;
@@ -39,11 +40,14 @@ export interface RoutineCaller {
 }
 
 /** The most routines a bot has that it made by itself, and how close together their runs may be. */
-export const OWN_MOST = 5;
+export const OWN_MOST = 20;
 export const OWN_EVERY_MS = 15 * 60_000;
 
 /** Said to a bot that names a model or an effort: the call holds all the same. */
 const OWN_MODEL = "A routine always runs on your own model and effort.";
+
+/** Why one a bot made on its own time waits, as the bot reads it. */
+const HELD = "the person turned off that you set routines on your own, so those you made on your own time wait.";
 
 type Said = { text: string; isError: boolean };
 const no = (text: string): Said => ({ text, isError: true }), yes = (...lines: (string | undefined)[]): Said => ({ text: lines.filter((l) => l !== undefined).join("\n"), isError: false });
@@ -52,11 +56,11 @@ const quoted = (text: string, max: number) => JSON.stringify(text.length > max ?
 function lineOf(r: RoutineView, { routines }: RoutineToolDeps): string {
   const last = routines.runs(r.id, { limit: 1 }).runs[0], did = routines.lately(r.id), file = routines.file(r.id), didnt = routines.didntRun(r.id);
   return `- ${[
-    r.id, quoted(r.name, 200), ...r.triggers.map((t) => (t.type === "schedule" && r.zone !== undefined ? `${t.summary} (${r.zone} time)` : t.summary)), didnt === undefined ? r.once && r.pausedWhy ? `${r.state} · ${r.pausedWhy}` : r.state : `didn't run at ${timeWords(didnt.at)}: ${didnt.why}`, `thread ${r.thread ?? "new"}`,
+    r.id, quoted(r.name, 200), ...r.triggers.map((t) => (t.type === "schedule" && r.zone !== undefined ? `${t.summary} (${r.zone} time)` : t.summary)), didnt === undefined ? r.state === "paused" && r.pausedWhy ? `${r.state} · ${r.pausedWhy}` : r.state : `didn't run at ${timeWords(didnt.at, r.zone)}: ${didnt.why}`, `thread ${r.thread ?? "new"}`,
     ...(file?.level !== undefined && file.level === r.level ? [`works at ${r.level}, below you, until it is changed`] : []),
     ...(file?.byItself === true ? ["you made it by yourself"] : []), ...(routines.running(r.id) ? ["running now"] : []),
     ...(did.runs === 0 || r.once === true ? [] : [`${did.brought} of its last ${did.runs} runs brought something`]),
-    ...(r.nextRunAt === undefined ? [] : [`next ${timeWords(r.nextRunAt)}`]), ...(last === undefined ? [] : [`last ${timeWords(last.startedAt)}, ${outcomeWord(last.outcome)}`]),
+    ...(r.nextRunAt === undefined ? [] : [`next ${timeWords(r.nextRunAt, r.zone)}`]), ...(last === undefined ? [] : [`last ${timeWords(last.startedAt, r.zone)}, ${outcomeWord(last.outcome)}`]),
   ].join(" · ")}`;
 }
 
@@ -131,9 +135,9 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
       "- `new`: beside your conversation, knowing nothing but the instructions. For frequent checks that mostly find nothing: they cost a fraction.",
       "A run on `fork` or `new` can't message the person. It reports to you alone, and you tell them what matters; a run with nothing to say isn't reported.",
       deps.mayOwn?.(caller.bot) === false
-        ? "Make one only when the person asks for it: they turned off that you start things by yourself."
-        : `Make them unasked too, wherever something recurs or is worth another look (a price, a delivery, a date, something the person said they would do), and say so in half a sentence. At most ${OWN_MOST} of these at a time, every ${OWN_EVERY_MS / 60_000} minutes at the closest. None for a command or an agent that is running: its end wakes you anyway.`,
-      "It runs on the main environment, and attaches others by itself when it needs them. A run that can't happen (the computer was off, no internet) is skipped, and you are told.",
+        ? "In every turn, also while you talk with the person, make one only when they ask for it: they turned off that you set routines on your own."
+        : `Make them unasked too, for what is worth watching or doing again. At most ${OWN_MOST} of these at a time, every ${OWN_EVERY_MS / 60_000} minutes at the closest. None for a command or an agent that is running: its end wakes you anyway.`,
+      "It runs on the main environment, and attaches others by itself when it needs them. A run that can't happen (the environment was off, no internet) is skipped, and you are told.",
     ].join("\n"), given, ["name", "instructions", "thread"], async (i, words) => {
       const name = words("name"), instructions = words("instructions"), schedule = words("schedule"), thread = threadOf(i), unasked = caller.unasked?.() === true;
       if (name === "" || name.length > 200) return no("Give it a name of at most 200 characters.");
@@ -142,7 +146,7 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
       if (schedule !== "" && i["trigger"] !== undefined) return no(oneStart);
       if (schedule === "" && i["trigger"] === undefined) return no("Say when it runs: a schedule or a trigger.");
       if (unasked) {
-        if (deps.mayOwn?.(caller.bot) === false) return no("The person has turned off that you start things by yourself, so make this one only if they ask for it.");
+        if (deps.mayOwn?.(caller.bot) === false) return no("The person turned off that you set routines on your own, so make this one only if they ask for it.");
         if (routines.list(caller.bot).filter((r) => r.state !== "paused" && routines.file(r.id)?.byItself === true).length >= OWN_MOST) return no(`You have ${OWN_MOST} routines you made by yourself, which is the most. Delete one nobody needs any more first.`);
         const often = schedule === "" ? undefined : tooOften(schedule, deps);
         if (often !== undefined) return no(often);
@@ -163,6 +167,9 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
         if (schedule !== "" && i["trigger"] !== undefined) return no(oneStart);
         // A run that works at a lower level than the routine changes nothing of what the routine does at its own.
         if (mine !== undefined && levelAbove(routine.level as Level, mine)) return no(`Not changed: the routine works at ${routine.level}, above the level you work at now (${mine}).`);
+        // Held by the switch: the person's word in the chat takes it on, as their own press does. By itself the bot can't.
+        const held = i["paused"] === false ? routines.heldBySwitch(id) : undefined;
+        if (held !== undefined && unasked) return no(`Not resumed: ${HELD} It runs again when they turn that on, or when they ask for this one.`);
         const often = unasked && schedule !== "" ? tooOften(schedule, deps) : undefined;
         if (often !== undefined) return no(often);
         const start = await triggerOf(i);
@@ -171,7 +178,7 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
         const starts = schedule !== "" && (routines.file(id)?.triggers ?? []).filter((t) => t.type !== "schedule").length > 0 ? { type: "schedule", fields: { spec: routines.fixed(schedule) } } : start.trigger;
         const patch = {
           ...(words("name") === "" ? {} : { name: words("name") }), ...(words("instructions") === "" ? {} : { instructions: words("instructions") }), ...(schedule === "" || starts !== undefined ? {} : { schedule }),
-          ...(starts === undefined ? {} : { trigger: starts }), ...(thread === undefined ? {} : { thread }), ...(typeof i["paused"] === "boolean" ? { paused: i["paused"] } : {}),
+          ...(starts === undefined ? {} : { trigger: starts }), ...(thread === undefined ? {} : { thread }), ...(typeof i["paused"] === "boolean" ? { paused: i["paused"] } : {}), ...(held === undefined ? {} : { byItself: null }),
         };
         if (Object.keys(patch).length === 0) return ownModel(i) === undefined ? no("Name what changes: name, instructions, schedule, trigger, thread or paused.") : yes(`Nothing changed. ${OWN_MODEL}`, lineOf(routine, deps));
         const changed = await routines.edit(id, caller.bot, { ...patch, ...(unasked ? { unasked: true as const } : {}), ...(mine !== undefined && levelAbove(deps.level(), mine) ? { heldAt: mine } : {}) });
@@ -186,13 +193,13 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
         const past = done.map((d) => {
           const last = routines.runs(d.id, { limit: 1 }).runs[0];
           const name = `${d.id} ${quoted(d.name, 100)}`;
-          if (last?.outcome === "done") return `Ran once, and gone: ${name} at ${timeWords(last.startedAt)}`;
+          if (last?.outcome === "done") return `Ran once, and gone: ${name} at ${timeWords(last.startedAt, deps.timeZone?.())}`;
           return `No longer scheduled: ${name} · ${last === undefined ? "no run recorded" : outcomeWord(last.outcome)}`;
         });
         return yes(...(mine.length === 0 ? ["You have no routine."] : mine.map((r) => lineOf(r, deps))), ...past,
           there.length === 0 ? undefined : `On other environments, where they run and where only the person changes them:\n${there.map((r) => `- ${r.id} · ${quoted(r.name, 100)} · on ${r.computer} · ${r.webhook ? "it stays there: the service that calls it has that environment's address and key" : "the main environment hasn't taken it yet: MOSS on one of the two is older, or it can't run what starts it"}`).join("\n")}`);
       }
-      const runLines = (runs: ReturnType<typeof routines.runs>["runs"]) => runs.map((r) => `- ${timeWords(r.startedAt)} · ${outcomeWord(r.outcome)} · session ${r.session}${r.summary === undefined ? "" : ` · ${quoted(r.summary, 300)}`}`).join("\n");
+      const runLines = (runs: ReturnType<typeof routines.runs>["runs"]) => runs.map((r) => `- ${timeWords(r.startedAt, deps.timeZone?.())} · ${outcomeWord(r.outcome)} · session ${r.session}${r.summary === undefined ? "" : ` · ${quoted(r.summary, 300)}`}`).join("\n");
       const gone = routines.done(caller.bot).find((d) => d.id === id);
       if (gone !== undefined) {
         const { runs } = routines.runs(id, { limit: 10 });

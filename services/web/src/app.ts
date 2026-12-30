@@ -182,33 +182,38 @@ export class Companion {
         if (event.type !== "message" || event.kind !== "signal" || !isPairingMessage(event.value)) return;
         const message = event.value as PairingMessage;
         chain = chain.then(async () => {
-          if (message.type === "pair-words") {
-            const result = await pairingResult(
-              x25519.privateKey,
-              message.x25519,
-              { invitePair: invite.pair, pair, computerKey: invite.computerKey, browserKey: signer.key, computerX25519: message.x25519, browserX25519: x25519.publicKey, code: invite.code },
-              invite.secret,
-            );
-            secret = result.secret;
-            handlers.onWords(result.words, computer);
-          } else if (message.type === "paired") {
-            if (!secret || message.pair !== pair) return settle(() => reject(new PairingError("failed", "the computer answered for another pairing")));
-            const record: PairRecord = {
-              pair,
-              computerKey: invite.computerKey,
-              computerName: message.name || computer,
-              device: message.device,
-              signer: keyPair,
-              boxKey: await pairBoxKey(secret, pair),
-              handshake: origin,
-              pairedAt: Date.now(),
-            };
-            secret.fill(0);
-            await this.options.store.put(record);
-            settle(() => resolve(record));
-          } else if (message.type === "pair-refused") {
-            const code = message.reason === "expired" ? "expired" : message.reason === "code" ? "code" : "refused";
-            settle(() => reject(new PairingError(code, message.reason === "denied" ? "pairing was declined on the computer" : `the computer refused: ${message.reason}`)));
+          try {
+            if (message.type === "pair-words") {
+              const result = await pairingResult(
+                x25519.privateKey,
+                message.x25519,
+                { invitePair: invite.pair, pair, computerKey: invite.computerKey, browserKey: signer.key, computerX25519: message.x25519, browserX25519: x25519.publicKey, code: invite.code },
+                invite.secret,
+              );
+              secret = result.secret;
+              handlers.onWords(result.words, computer);
+            } else if (message.type === "paired") {
+              if (!secret || message.pair !== pair) return settle(() => reject(new PairingError("failed", "the computer answered for another pairing")));
+              const record: PairRecord = {
+                pair,
+                computerKey: invite.computerKey,
+                computerName: message.name || computer,
+                device: message.device,
+                signer: keyPair,
+                boxKey: await pairBoxKey(secret, pair),
+                handshake: origin,
+                pairedAt: Date.now(),
+              };
+              secret.fill(0);
+              await this.options.store.put(record);
+              settle(() => resolve(record));
+            } else if (message.type === "pair-refused") {
+              const code = message.reason === "expired" ? "expired" : message.reason === "code" ? "code" : "refused";
+              settle(() => reject(new PairingError(code, message.reason === "denied" ? "pairing was declined on the computer" : `the computer refused: ${message.reason}`)));
+            }
+          } catch {
+            // Keys that don't fit, or a record this browser can't keep: the pairing ends here, not at the invite's end.
+            settle(() => reject(new PairingError("failed", message.type === "paired" ? "this browser couldn't save the pairing" : "the computer's answer couldn't be read")));
           }
         });
       };

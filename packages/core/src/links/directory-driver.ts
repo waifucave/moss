@@ -14,6 +14,7 @@ import type { Unsubscribe } from "../contracts/common";
 import type { FileDeviceRegistry } from "../devices/registry";
 import type { AccountDirectory } from "./account-directory";
 import type { HandshakeDirectory } from "./handshake-directory";
+import { keepSocket } from "./kept-socket";
 
 export interface DirectoryDriverOptions {
   registry: FileDeviceRegistry;
@@ -30,6 +31,8 @@ export interface DirectoryDriverOptions {
   log?(line: string): void;
   /** For tests: a WebSocket constructor. */
   WebSocket?: typeof WebSocket;
+  /** How often the account's socket pings, for tests. */
+  pingMs?: number;
 }
 
 export class DirectoryDriver {
@@ -177,8 +180,6 @@ export class DirectoryDriver {
       if (this.#closed) return;
       const ws = new Ws(url);
       entry.ws = ws;
-      const ping = setInterval(() => ws.readyState === Ws.OPEN && ws.send("ping"), 30_000);
-      (ping as { unref?: () => void }).unref?.();
       ws.addEventListener("open", () => (entry.attempt = 0));
       ws.addEventListener("message", (ev) => {
         if (typeof ev.data !== "string" || ev.data === "pong") return;
@@ -192,15 +193,14 @@ export class DirectoryDriver {
         // A device the registry doesn't know yet came online: take the account's list again.
         if (f.t === "presence" && typeof f.device === "string" && !this.#o.registry.get(f.device)) void this.#o.syncAccount?.().catch(() => undefined);
       });
-      ws.addEventListener("close", (ev) => {
-        clearInterval(ping);
+      keepSocket(ws, (code) => {
         entry.ws = undefined;
         if (this.#closed || this.#accountSocket !== entry) return;
         // 4010: the token's 24 hours are up; open a new one with a fresh token at once.
-        const wait = ev.code === 4010 ? 0 : this.#backoff(entry.attempt++);
+        const wait = code === 4010 ? 0 : this.#backoff(entry.attempt++);
         entry.timer = setTimeout(() => this.#openAccount(), wait);
         (entry.timer as { unref?: () => void }).unref?.();
-      });
+      }, this.#o.pingMs);
     }, () => {
       if (this.#closed) return;
       entry.timer = setTimeout(() => this.#openAccount(), this.#backoff(entry.attempt++));

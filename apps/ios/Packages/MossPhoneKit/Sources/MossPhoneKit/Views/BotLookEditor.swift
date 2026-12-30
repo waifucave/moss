@@ -30,10 +30,10 @@ struct BotLookEditor: View {
     @State private var tab = ""
     @State private var instructions: BotInstructionsModel?
     @State private var asking = false
+    @State private var archiving = false
     @State private var draft = ""
     @State private var pending: (key: String, value: String)?
     @State private var failure: String?
-    @State private var looks: OwnWorkListing?
     @FocusState private var naming: Bool
 
     private var tabs: [SettingsSectionGroup] { model.botTabs(bot.id).filter { $0.id != "look" } }
@@ -106,9 +106,21 @@ struct BotLookEditor: View {
                     ForEach(group.entries) { entry in
                         SettingEntryRow(model: model, entry: entry, onHelp: { onHelp(entry) })
                     }
-                    if group.id == "conversation" { OwnWorkLooks(bot: bot, model: model, listing: looks) }
+                    if group.id == "conversation" {
+                        Section {
+                            Button(phoneText("Archive")) { archiving = true }
+                                .accessibilityIdentifier("archive-bot")
+                                .disabled(instructions?.changed == true || model.host.busy.contains("archive:" + bot.id))
+                                .confirmationDialog(phoneText("Archive {0}?", name), isPresented: $archiving, titleVisibility: .visible) {
+                                    Button(phoneText("Archive")) {
+                                        Task { if await model.host.archive(bot) { onDone() } }
+                                    }
+                                    Button("Cancel", role: .cancel) {}
+                                } message: { Text(phoneText("Bring it back with its conversation, memory and routines in Settings.")) }
+                            if let note = model.host.notes["archive:" + bot.id] { Text(phoneText(note)).cardNote() }
+                        }
+                    }
                 }
-                .task(id: bot.id + group.id) { if group.id == "conversation" { await OwnWorkLooks.follow(bot, model) { looks = $0 } } }
             }
         }
         .background(Color.cardsPage)

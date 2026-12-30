@@ -184,6 +184,8 @@ export interface AgentsOptions {
   panel?: AgentManagerOptions["panel"];
   /** What `Sessions` asks the engine for (the manager's `sessionCalls`). */
   sessionCalls?: AgentManagerOptions["sessionCalls"];
+  /** What `Sessions` is told of a session another environment keeps (the manager's `sessionCopy`). */
+  sessionCopy?: AgentManagerOptions["sessionCopy"];
   /** And its start of one (the manager's `sessionStart`). */
   sessionStart?: AgentManagerOptions["sessionStart"];
   proposals?: AgentManagerOptions["proposals"];
@@ -194,8 +196,6 @@ export interface AgentsOptions {
   /** `Suggest`, for the same sessions. */
   suggest?: AgentManagerOptions["suggest"];
   getFile?: AgentManagerOptions["getFile"];
-  /** The host's exchange depths, shared with the bots' `SendMessage` (`DurableSessionHost.depths`). */
-  depths?: AgentManagerOptions["depths"];
   log?: (line: string) => void;
 }
 
@@ -298,7 +298,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.deviceLine ? { deviceLine: o.deviceLine } : {}),
     ...(o.pageContext ? { pageContext: o.pageContext } : {}),
     ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}),
-    ...(o.sessionCalls ? { sessionCalls: o.sessionCalls } : {}),
+    ...(o.sessionCalls ? { sessionCalls: o.sessionCalls } : {}), ...(o.sessionCopy ? { sessionCopy: o.sessionCopy } : {}),
     ...(o.sessionStart ? { sessionStart: o.sessionStart } : {}),
     ...(o.proposals ? { proposals: o.proposals } : {}),
     ...(o.workspace ? { workspace: o.workspace } : {}),
@@ -308,7 +308,6 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.panel ? { panel: o.panel } : {}),
     ...(o.suggest ? { suggest: o.suggest } : {}),
     ...(o.getFile ? { getFile: o.getFile } : {}),
-    ...(o.depths ? { depths: o.depths } : {}),
     ...(o.log ? { log: o.log } : {}),
     modelsReported: (b, s) => {
       if (b instanceof AcpAgentBackend) lists.noteSession(b.id, reportedModels(s.configOptions?.(), b.quirks.config), s.ownModel?.());

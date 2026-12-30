@@ -14,6 +14,12 @@
   #loading::after { content: ""; position: absolute; top: 0; bottom: 0; width: 30%; background: rgba(128, 128, 128, 0.85); animation: loading-run 1.2s ease-in-out infinite; }
   @keyframes loading-run { from { left: -30%; } to { left: 100%; } }
   #frame { position: absolute; left: 0; top: 0; display: block; }
+  /* A page of another environment is watched in pictures: this takes it over. As the phones' button: ink on paper, the other way round in the dark. */
+  #take { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 32px); min-width: 160px; min-height: 40px; padding: 8px 24px; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 999px; font: 500 14px system-ui, sans-serif; color: #fff; background: #1b1b1b; cursor: default; }
+  #take[hidden] { display: none; }
+  #take:hover { background: #333; }
+  #take:focus-visible { outline: 2px solid #888; outline-offset: 2px; }
+  @media (prefers-color-scheme: dark) { #take { color: #111; background: #f2f2f2; border-color: rgba(0, 0, 0, 0.35); } #take:hover { background: #fff; } }
   /* The keyboard's, the IME's and paste's target: kept focused while the person uses the tab, never seen. */
   #keys { position: absolute; left: 0; top: 0; width: 2px; height: 20px; opacity: 0; border: 0; padding: 0; resize: none; outline: none; }
 </style>
@@ -21,6 +27,7 @@
 <body>
 <div id="loading" hidden aria-hidden="true"></div>
 <canvas id="frame" width="1" height="1" aria-hidden="true"></canvas>
+<button id="take" type="button" hidden></button>
 <textarea id="keys" aria-label="The page" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
 </body>
 </html>

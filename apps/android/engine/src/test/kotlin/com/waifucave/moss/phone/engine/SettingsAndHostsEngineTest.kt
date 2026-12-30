@@ -272,4 +272,21 @@ class SettingsAndHostsEngineTest {
         assertEquals(0, store.itemCount())
         assertFalse(store.hasKey())
     }
+
+    @Test
+    fun aRemovedEnvironmentStaysRemovedWhenItsListWasNeverWritten() {
+        val store = MemoryHostStore()
+        val first = HostIndex.prefixFor("h1")
+        val second = HostIndex.prefixFor("h2")
+        PrefixedSecretStorage(store, first).save("computers", byteArrayOf(1))
+        PrefixedSecretStorage(store, second).save("computers", byteArrayOf(2))
+        HostIndex.save(store, HostIndex(listOf(HostSlot("h1", first, "Studio", "Pixel"), HostSlot("h2", second, "Workstation", "Pixel")), "h2"))
+
+        // What removing the one in use does before it writes the shorter list; that write never lands.
+        store.deletePrefix(second)
+
+        val after = HostIndex.load(store)!!
+        assertEquals(listOf("h1"), after.slots.map { it.id })
+        assertEquals("h1", after.activeId)
+    }
 }

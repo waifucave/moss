@@ -35,6 +35,7 @@ import { verifyFeed, MOSS_APP_FEED_PREFIX, SIGNATURE_SUFFIX, type FeedVerdict } 
 
 export { INSTALL_QUIT_MS, MOSS_APP_FEED_PREFIX };
 export { InstallAttempts } from "./install-attempts";
+export { updateNotice, WentBack } from "./went-back";
 
 /** Whose update files an updater reads: MOSS Code's (no prefix) or MOSS's (`MOSS_APP_FEED_PREFIX`). */
 export type FeedPrefix = "" | typeof MOSS_APP_FEED_PREFIX;
@@ -264,7 +265,7 @@ export const AWAY_INSTALL_MS = 30 * 60_000;
 
 /** Where a downloaded update stands. `waiting`: the person pressed, and `busy` still runs (as `update.status` names it; empty when the engine
  *  can't be asked). */
-export type UpdateStand = { kind: "none" } | { kind: "ready" } | { kind: "waiting"; busy: readonly string[] } | { kind: "installing" };
+export type UpdateStand = { kind: "none" } | { kind: "ready"; /** It waits for a press alone: the person went back from it. */ back?: true } | { kind: "waiting"; busy: readonly string[] } | { kind: "installing" };
 
 const unsavedOnly = (busy: readonly string[]): boolean => busy.length > 0 && busy.every((b) => b.startsWith("unsaved:"));
 
@@ -293,8 +294,9 @@ export interface InstallGateDeps {
   /** Whether nobody uses this computer now (`AWAY_INSTALL_MS`). An app that says so installs by itself only then; one that doesn't
    *  installs at the first idle moment. */
   away?(): boolean;
-  /** The one question before a pressed update ends work that isn't saved. True: go on, and `status` no longer counts it. */
-  unsavedMayGo?(): Promise<boolean>;
+  /** The one question before a pressed update ends work that isn't saved. True: go on, and `status` no longer counts it. `saidYes`: they said yes
+   *  to it for this press already, so it isn't asked again (unless more is unsaved since). */
+  unsavedMayGo?(saidYes: boolean): Promise<boolean>;
   /** That yes wasn't used (other work started meanwhile): what isn't saved is held again. */
   unsavedHeldAgain?(): void;
   /** `stand` changed. */
@@ -302,8 +304,12 @@ export interface InstallGateDeps {
   /** Whether the app may install this version without being asked: false for a while after an install of it that came to nothing
    *  (`InstallAttempts`). The person's own press always may. */
   mayTry?(version: string): boolean;
-  /** An install of this version starts now. */
-  began?(version: string): void;
+  /** Whether the person went back from this version, or from a newer one (`WentBack`): then only their press installs it. */
+  heldBack?(version: string): boolean;
+  /** An install of this version starts now. False: it couldn't be noted, and then the app installs only when the person asked. */
+  began?(version: string): boolean;
+  /** It was called off before anything stopped. */
+  withdrawn?(): void;
   /** Whether no engine runs (nothing answers, its process has ended): then no work of its can be cut off, and the update may be the one that mends
    *  an engine which doesn't start. Asked only after it couldn't be asked for a while. */
   engineDown?(): Promise<boolean>;
@@ -328,6 +334,10 @@ export class InstallGate {
   /** Said once, not every minute. */
   #saidUsed = false;
   #saidFailed = false;
+  #saidUnnoted = false;
+  #saidBack = false;
+  /** They said yes to losing what isn't saved for this press, and an engine that keeps crashing was just alive: the yes stands until it is used. */
+  #yes = false;
   /** How often in a row the engine gave no answer. */
   #unanswered = 0;
 
@@ -335,6 +345,15 @@ export class InstallGate {
 
   get stand(): UpdateStand {
     return this.#stand;
+  }
+
+  /** Downloaded and offered. */
+  #offers(): void {
+    this.#stands({ kind: "ready", ...(this.#heldBack() ? { back: true as const } : {}) });
+  }
+
+  #heldBack(): boolean {
+    return !this.#pressed && this.#ready !== undefined && this.d.heldBack?.(this.#ready) === true;
   }
 
   #stands(next: UpdateStand): void {
@@ -360,7 +379,7 @@ export class InstallGate {
       this.#unpress();
     }
     this.#ready = version;
-    if (!this.#pressed) this.#stands({ kind: "ready" });
+    if (!this.#pressed) this.#offers();
     this.#stopPolling ??= this.d.every(this.pollMs, () => void this.check());
     return this.check();
   }
@@ -397,6 +416,8 @@ export class InstallGate {
 
   #unpress(): void {
     this.#pressed = false;
+    if (this.#yes) this.d.unsavedHeldAgain?.();
+    this.#yes = false;
     this.#stopQuick?.();
     this.#stopQuick = undefined;
   }
@@ -404,6 +425,11 @@ export class InstallGate {
   /** One poll: installs if the daemon is idle and agrees. */
   async check(): Promise<void> {
     if (this.#stopped || this.#ready === undefined || this.#installing || this.#checking) return;
+    if (this.#heldBack()) {
+      if (!this.#saidBack) this.d.log(`updater: the person went back from ${this.#ready}; it waits for their press`);
+      this.#saidBack = true;
+      return;
+    }
     if (!this.#pressed && this.d.mayTry?.(this.#ready) === false) {
       if (!this.#saidFailed) this.d.log(`updater: an install of ${this.#ready} came to nothing; it isn't tried again by itself yet`);
       this.#saidFailed = true;
@@ -418,17 +444,17 @@ export class InstallGate {
     // A check can outlive its download, the person's Quit, or the window itself.
     const generation = this.#generation;
     const stale = () => this.#stopped || this.#installing || generation !== this.#generation;
-    let asked = false;
+    let asked = false, keeps = false;
     try {
       const ask = () => this.d.status().catch(() => undefined);
       let status = await ask();
       if (stale()) return;
       if (this.#pressed && status?.idle === false && unsavedOnly(status.busy) && this.d.unsavedMayGo !== undefined) {
-        asked = await this.d.unsavedMayGo();
+        asked = await this.d.unsavedMayGo(this.#yes);
         if (stale()) return;
         if (!asked) {
           this.#unpress();
-          this.#stands({ kind: "ready" });
+          this.#offers();
           return this.d.log("updater: the person kept the app open; the update waits");
         }
         status = await ask();
@@ -437,40 +463,73 @@ export class InstallGate {
       if (this.#pressed && status?.idle !== true) this.#stands({ kind: "waiting", busy: status?.busy ?? [] });
       this.#unanswered = status === undefined ? this.#unanswered + 1 : 0;
       if (status === undefined) {
+        keeps = this.#yes;
         const down = this.#unanswered >= (this.#pressed ? NO_ANSWER_PRESSED_POLLS : NO_ANSWER_POLLS) && await this.d.engineDown?.().catch(() => false) === true;
         if (stale()) return;
         if (!down) return this.d.log("updater: the daemon can't be asked whether it is idle; the update waits");
         if (this.d.unsavedHere?.() === true) {
           // By itself it never goes over that; after a press it is the one question, as when the engine names it.
           if (!this.#pressed || this.d.unsavedMayGo === undefined) return;
-          asked = await this.d.unsavedMayGo();
+          asked = await this.d.unsavedMayGo(this.#yes);
           if (stale()) return;
           if (!asked) {
             this.#unpress();
-            this.#stands({ kind: "ready" });
+            this.#offers();
             return this.d.log("updater: the person kept the app open; the update waits");
           }
+          // They may have thought about it for a while: an engine that came up meanwhile is asked as ever. One that crashes at each start may
+          // only be alive just now: their yes stands, and the next poll goes on with it.
+          this.#yes = keeps = true;
+          status = await ask();
+          if (stale()) return;
+          if (status === undefined && await this.d.engineDown?.().catch(() => false) !== true) return;
+          if (stale()) return;
         }
-        this.d.log("updater: no engine runs, so nothing can be cut off");
-        await this.#install(true, false);
+        if (status === undefined) {
+          if (!this.#noted()) return;
+          this.d.log("updater: no engine runs, so nothing can be cut off");
+          await this.#install(true, false);
+          return;
+        }
+        this.#unanswered = 0;
+      }
+      keeps = this.#yes && unsavedOnly(status.busy);
+      if (!status.idle) return this.d.log(`updater: ${this.#ready} waits for an idle moment (${status.busy.join(", ") || "busy"})`);
+      // Noted before the engine is asked: once it makes ready it takes no new turn for a while.
+      if (!this.#noted()) return;
+      const at = await this.d.apply().catch(() => undefined);
+      if (stale()) {
+        if (!this.#installing) this.d.withdrawn?.();
         return;
       }
-      if (!status.idle) return this.d.log(`updater: ${this.#ready} waits for an idle moment (${status.busy.join(", ") || "busy"})`);
-      const at = await this.d.apply().catch(() => undefined);
-      if (stale()) return;
+      // No answer: the engine went again just now, and the yes still stands.
+      if (at === undefined) keeps = this.#yes;
+      if (at !== "now") this.d.withdrawn?.();
       if (at !== "now") return this.d.log(`updater: the daemon isn't ready for the restart yet (${at ?? "no answer"})`);
       await this.#install(true);
     } finally {
       this.#checking = false;
-      if (asked && !this.#installing) this.d.unsavedHeldAgain?.();
+      if (!keeps && !this.#installing) {
+        if (asked || this.#yes) this.d.unsavedHeldAgain?.();
+        this.#yes = false;
+      }
     }
+  }
+
+  /** Notes the install that starts now; false when it can't be noted and nobody asked for it. */
+  #noted(): boolean {
+    if (this.d.began?.(this.#ready!) !== false || this.#pressed) return true;
+    if (!this.#saidUnnoted) this.d.log("updater: the try can't be noted; nothing installs by itself until it can");
+    this.#saidUnnoted = true;
+    return false;
   }
 
   /** The user's Quit, after `pair.quit` stopped the pair: installs (without starting the app again) and owns the exit.
    *  False when there is nothing to install, and the caller exits as usual. */
   async quitting(): Promise<boolean> {
-    if (this.#stopped || this.#ready === undefined || this.#installing || this.d.mayTry?.(this.#ready) === false) return false;
+    if (this.#stopped || this.#ready === undefined || this.#installing || this.#heldBack() || this.d.mayTry?.(this.#ready) === false) return false;
     this.d.log(`updater: installing ${this.#ready} at the user's Quit`);
+    this.d.began?.(this.#ready);
     await this.#install(false, false);
     return true;
   }
@@ -480,10 +539,10 @@ export class InstallGate {
     if (tellDaemon && !(await this.d.exiting())) {
       // The daemon wasn't idle by the time the app said it was leaving (or didn't answer): stay, and ask again later.
       this.#installing = false;
+      this.d.withdrawn?.();
       this.d.log(`updater: the daemon refused the update's exit; ${this.#ready} waits for the next idle moment`);
       return;
     }
-    this.d.began?.(this.#ready!);
     this.stop();
     this.#stands({ kind: "installing" });
     this.d.log(`updater: installing ${this.#ready}${relaunch ? " now the daemon is idle" : ""}`);

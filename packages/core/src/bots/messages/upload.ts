@@ -11,9 +11,11 @@ const MOST = 4 * REPLY_FILE_SEND_TOOL_MAX;
 
 /** What an upload brought, one line a file. */
 export function uploadLines(done: readonly SentFileOutcome[]): string[] {
+  const ja = (globalThis.navigator?.language ?? "en").startsWith("ja");
   return done.map((o) => {
     if (o.entry?.file !== undefined) return `${o.entry.file} · ${o.entry.name} · ${libraryKind(o.entry.name)}${o.entry.size === undefined ? "" : ` · ${bytesText(o.entry.size)}`}`;
-    if (o.notKept !== undefined) return `${o.given} is ${o.notKept === "large" ? "too large for the library (1 GB at most)" : "not in the library, the disk has no room for it"}: attach it by its path, which shows it from where it lies, or bring it to another environment with transfer_files.`;
+    if (o.notKept !== undefined && ja) return `${o.given} は${o.notKept === "large" ? "1 GB を超えています" : "ディスクの空き容量が足りません"}。ライブラリ ID がないため添付できません。別の環境に送るには transfer_files を使ってください。`;
+    if (o.notKept !== undefined) return `${o.given} is ${o.notKept === "large" ? "too large for the library (1 GB at most)" : "not in the library, the disk has no room for it"}. There is no library id to attach. Use transfer_files to send it to another environment.`;
     return `Not uploaded: ${o.given}: ${o.refused ?? o.entry?.reason ?? "it couldn't be copied now, try again"}`;
   });
 }
@@ -34,10 +36,12 @@ export function uploadTool(upload: (paths: readonly string[]) => Promise<readonl
       const paths = Array.isArray(listed) && listed.every((p) => typeof p === "string") ? [...new Set((listed as string[]).map((p) => p.trim()).filter((p) => p !== ""))] : [];
       if (paths.length === 0 || paths.length > MOST) return { text: `paths is a list of 1 to ${MOST} file paths.`, isError: true };
       const done = await upload(paths);
-      if (done === undefined) return { text: "This conversation keeps nothing in the library. Attach a file by its path.", isError: true };
+      if (done === undefined) return { text: (globalThis.navigator?.language ?? "en").startsWith("ja")
+        ? "この会話ではライブラリに保存されません。添付に必要なライブラリ ID を取得できません。"
+        : "This conversation keeps nothing in the library. There is no library id to attach.", isError: true };
       const kept = done.filter((o) => o.entry?.file !== undefined);
       return {
-        text: uploadLines(done).join("\n"), isError: kept.length === 0 && done.every((o) => o.notKept === undefined),
+        text: uploadLines(done).join("\n"), isError: kept.length === 0,
         fields: { files: kept.map((o) => ({ id: o.entry!.file!, name: o.entry!.name, kind: libraryKind(o.entry!.name), size: o.entry!.size, path: o.given })) },
       };
     },

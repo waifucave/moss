@@ -7,6 +7,7 @@ import { mossUsageDbPath, toolCallsDoctorLine, UsageLedger } from "../ledger";
 import { sessionToolCount, ToolCalls } from "../tool-calls";
 import { reportingContext } from "../../agents/moss-code/backend";
 import { bridgeMossParts } from "../../agents/bridge/handlers";
+import { isMossBridgeTool } from "../../agents/bridge/own-tools";
 
 test("doctor reads only local tool totals across restarts, outside usage rows, summaries and watches", async () => {
   const home = mkdtempSync(join(tmpdir(), "tool-counts-"));
@@ -88,4 +89,19 @@ test("external agents' bridge calls report tool names and invalid arguments", as
   await h.handlers["bridge.call"]!(conn, { tool: "Sessions", input: {}, callId: "one" });
   await h.handlers["glossary.query"]!(conn, { query: "example" });
   expect(counted).toEqual(["Sessions calls", "Sessions invalid", "Glossary calls"]);
+});
+
+test("MOSS's own tools are told by their names, a plugin's and a connector's never", async () => {
+  const told: string[] = [];
+  const calls = new ToolCalls(() => {}, undefined, (name, failed) => told.push(`${name} ${failed ? "failed" : "ok"}`), isMossBridgeTool);
+  const names = ["mcp__moss_core__Sessions", "mcp__moss_core__Glossary", "mcp__moss_0123456789abcdef__SendMessage", "Read", "mcp__moss_0123456789abcdef__garden__water", "mcp__moss_0123456789abcdef__garden_plants_wa_12ab34", "mcp__garden__water"];
+  names.forEach((name, n) => { calls.start(`c${n}`, name); calls.end(`c${n}`, n === 1, "done"); });
+  expect(told).toEqual(["Sessions ok", "Glossary failed", "SendMessage ok", "Read ok", "other ok", "other ok", "other ok"]);
+
+  const bridged: string[] = [];
+  const count = Object.assign(() => {}, { result: (_: string, name: string) => { bridged.push(name); } });
+  const h = bridgeMossParts({ isLive: () => true } as never, { call: async () => ({ content: [], isError: false }) } as never, count);
+  const conn = { caller: { kind: "session", sessionId: "s1" }, bridgeConnection: 1 } as never;
+  for (const tool of ["Sessions", "garden__water", "garden_plants_wa_12ab34"]) await h.handlers["bridge.call"]!(conn, { tool, input: {}, callId: tool });
+  expect(bridged).toEqual(["Sessions", "other", "other"]);
 });

@@ -1451,11 +1451,13 @@ export async function run(ctx: Ctx): Promise<void> {
       await shoot(cdp, "05", name);
       // A session's card stands in its conversation; the window's own card has it once the window shows anything else.
       if (session !== undefined) { await press(cdp, "the sidebar's New session", ".cl-sidebar__action", "New session", 30_000); await sleep(2_500); }
-      // The window's own card is a page of its own over the window, so it is pictured as itself.
-      await shootSurface(cdp, "05", `window-${name}`, "own card", card.id);
-      if (session !== undefined) await openSession(session);
-      await islandWith("06", `island-${name}`, card.id);
+      // The window draws it itself, over all it shows.
+      await until("the card over the window", 30_000, () => docWith(cdp, ".cl-settings__alone .cl-settings__cards iframe"));
+      await sleep(1_500);
+      await shoot(cdp, "05", `window-${name}`, undefined, ...LOOK);
+      // (Answered first: it lies over the list the session is opened from.)
       await answerCard(rpc, cdp, card, "deny").catch((e: unknown) => say(`05: ${name} was not answered: ${why(e)}`));
+      if (session !== undefined) await openSession(session);
     };
     await pictured("suggest-card", await cardFor((c) => c.kind === "plugin-ok", 120_000), id);
     for (const [name, value] of [["connector-card", "https://mcp.notion.com/mcp"], ["unknown-connector-card", "https://mcp.tracker.example/mcp"]] as const) {
@@ -1472,19 +1474,37 @@ export async function run(ctx: Ctx): Promise<void> {
   await scene(cdp, "05", "a plugin's OK card", 4 * 60_000, async () => {
     await press(cdp, "the sidebar's New session", ".cl-sidebar__action", "New session", 30_000).catch((e: unknown) => say(`05: ${why(e)}`));
     await sleep(1_500);
-    const folder = join(ctx.root, "plugin-src", "word-count");
-    mkdirSync(join(folder, "host"), { recursive: true });
-    writeFileSync(join(folder, "moss.json"), `${J({ manifest: 1, id: "word-count", name: "Word count", description: "Counts the words in the files of a session's folder.", version: "1.0.0", engines: { moss: "^1.0.0" }, host: { entry: "host/index.ts", runtime: "bun", start: "each" } }, null, 2)}\n`);
-    writeFileSync(join(folder, "host", "index.ts"), "export async function start(): Promise<void> {}\nexport async function stop(): Promise<void> {}\n");
-    const installed = await rpc.request<{ id: string; card?: string }>("plugin.install", { source: { from: "folder", path: folder } }, 60_000);
-    const card = await cardFor((c) => (installed.card !== undefined && c.id === installed.card) || c.pluginId === installed.id, 30_000);
+    // It is the person's own (they added it, in a terminal say): it stands over the window, or over Settings while that is open, and never on the island.
+    const add = async (id: string, name: string) => {
+      const folder = join(ctx.root, "plugin-src", id);
+      mkdirSync(join(folder, "host"), { recursive: true });
+      writeFileSync(join(folder, "moss.json"), `${J({ manifest: 1, id, name, description: "Counts the words in the files of a session's folder.", version: "1.0.0", engines: { moss: "^1.0.0" }, host: { entry: "host/index.ts", runtime: "bun", start: "each" } }, null, 2)}\n`);
+      writeFileSync(join(folder, "host", "index.ts"), "export async function start(): Promise<void> {}\nexport async function stop(): Promise<void> {}\n");
+      const installed = await rpc.request<{ id: string; card?: string }>("plugin.install", { source: { from: "folder", path: folder } }, 60_000);
+      return cardFor((c) => (installed.card !== undefined && c.id === installed.card) || c.pluginId === installed.id, 30_000);
+    };
+    const first = await add("line-count", "Line count");
+    await until("the person's card over the window", 30_000, () => docWith(cdp, ".cl-settings__alone .cl-settings__cards iframe"));
+    await sleep(2_500);
+    await shoot(cdp, "05", "own-card-window", undefined, ...LOOK);
+    await answerCard(rpc, cdp, first);
+    await until("the window clear again", 15_000, async () => ((await docWith(cdp, ".cl-settings__alone")) === undefined ? true : undefined));
+    await press(cdp, "the Settings button", "button[aria-label=Settings]", undefined, 10_000);
+    await until("the Settings dialog", 30_000, () => docWith(cdp, ".cl-settings button.cl-settings__section"));
+    const card = await add("word-count", "Word count");
+    await until("the plugin's card over Settings", 30_000, () => docWith(cdp, ".cl-settings__cards"));
     await sleep(2_500);
     const frames = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
     say(`05: the OK card's sealed frames: ${frames.length}; in: ${(await Promise.all(frames.map(async (f) => (await cdp.ancestry(f.session)).slice(-1)[0] ?? "?"))).join(" | ")}`);
-    await shoot(cdp, "05", "plugin-ok-card");
-    await shootSurface(cdp, "05", "window-plugin-ok-card", "own card", card.id);
-    await islandWith("06", "island-plugin-ok-card", card.id);
+    await shoot(cdp, "05", "own-card-settings", undefined, ...LOOK);
+    if (FRONT !== undefined) writeFileSync(FRONT, "back");
+    await sleep(4_000);
+    if (await islandHolds(card.id)) throw new Error("a plugin the person added is on the island");
+    if (FRONT !== undefined) writeFileSync(FRONT, "front");
+    await sleep(1_000);
     await answerCard(rpc, cdp, card).catch((e: unknown) => say(`05: the OK card was not answered: ${why(e)}`));
+    await sleep(1_500);
+    await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 10_000).catch(() => escape(cdp));
   });
 
   // Last: it leaves seven tabs in that session's panel.

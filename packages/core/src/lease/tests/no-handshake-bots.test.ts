@@ -97,7 +97,7 @@ async function uneven() {
   studio.host.ingest(laptop.host.get("c_tide")!, laptop.host.history("c_tide"), { from: laptop.dev.id, late: false });
   return { ...w, studio, laptop };
 }
-const fromAlpha = (text: string): DeliveredInput => ({ from: "session", session: "b_alpha", text, depth: 1 });
+const fromAlpha = (text: string): DeliveredInput => ({ from: "session", session: "b_alpha", text });
 const heard = (s: Side): string[] => s.host.history("c_tide").flatMap((r) => (r.type === "input" ? [(r.input as { text: string }).text] : []));
 
 test("the bots' message reaches the other environment whatever the two have counted", async () => {

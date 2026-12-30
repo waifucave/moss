@@ -20,6 +20,14 @@ class UsageLinesTest {
         assertEquals("computer", UsageSplit.Environment.key)
     }
 
+    @Test fun voiceUnderABotAndSession() {
+        for (split in listOf(UsageSplit.Bot, UsageSplit.Session)) {
+            val lines = listOf(of("alpha", 1, 0, 0.12)).lines(split, services = mapOf("alpha" to listOf(of("service:Voice", 0, 0, 0.12), of("unpriced:Voice", 0, 0, null))))
+            assertEquals(listOf("Voice"), lines.drop(1).map { it.title })
+            assertEquals(listOf("$0.12 + ?"), lines.drop(1).map { it.words })
+        }
+    }
+
     @Test fun theLargestFirstByNameAndABotsOwnPartUnderIt() {
         val lines = listOf(of("-", 1000, 0, null), of("alpha", 1_200_000, 34_000, 3.1), of("luna", 950, 0, 0.0))
             .lines(UsageSplit.Bot, names = mapOf("alpha" to "Alpha"), own = mapOf("alpha" to of("own", 1500, 20, 0.004)))
@@ -59,11 +67,24 @@ class UsageLinesTest {
         assertEquals(Triple("400 tokens", "400 in · 0 out · $4.00", null), paid.headline(UsageMeasure.Tokens))
     }
 
+    /** One source's own sum holds only what has a price: the models say that some of it has none. */
+    @Test fun theSumSaysWhatIsNotPricedHoweverItIsGrouped() {
+        val sources = listOf(of("moss", 1000, 100, 3.0)); val models = listOf(of("a", 600, 60, 3.0), of("b", 400, 40, null))
+        assertEquals(null, sources.headline(UsageMeasure.Cost).third)
+        assertEquals(Triple("$3.00", "1k in · 100 out", "Some of it is not priced: the cost is at least this"), sources.headline(UsageMeasure.Cost, models))
+        assertEquals("Some of it is not priced: the cost is at least this", sources.headline(UsageMeasure.Tokens, models).third)
+        // A day of free use and use without a price is not told as free.
+        val day = listOf(of("2026-11-05", 1000, 100, null)); val mixed = listOf(of("a", 600, 60, 0.0), of("b", 400, 40, null))
+        assertEquals("Not priced", day.headline(UsageMeasure.Cost, mixed).first)
+        assertEquals(UsageMeasure.Cost, day.drawn(UsageMeasure.Cost, mixed))
+    }
+
     @Test fun everyDayHasItsPlaceAlsoOneWithoutUse() {
         val day = 86_400_000L
         val to = java.time.Instant.parse("2026-11-05T12:00:00Z").toEpochMilli()
         val used = listOf(of("2026-11-05", 1000, 500, 1.2), of("2026-11-03", 10, 0, null), of("2026-11-02", 10, 0, 0.0))
         fun days(from: Long, by: UsageMeasure) = used.days(from, to, by, java.time.ZoneOffset.UTC)
+        assertEquals("Not priced", listOf(of("2026-11-05", 0, 0, null)).days(to, to, UsageMeasure.Cost, java.time.ZoneOffset.UTC).single().amount)
         assertEquals(listOf("Nov 2: Free of charge", "Nov 3: Not priced", "Nov 4: $0", "Nov 5: $1.20"), days(to - 3 * day, UsageMeasure.Cost).map { it.words })
         assertEquals(listOf(10.0, 10.0, 0.0, 1500.0), days(to - 3 * day, UsageMeasure.Tokens).map { it.value })
         assertEquals("Nov 5: 1.5k tokens", days(to, UsageMeasure.Tokens).single().words)

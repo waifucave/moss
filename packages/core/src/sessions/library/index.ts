@@ -8,10 +8,12 @@
 // * Names, sizes and times only: no file is copied to make the list, and one on an environment that is off stays listed.
 // * What was sent is kept on the main environment (`kept-files/`): such a file opens wherever it came from, and stays listed when its
 //   conversation is deleted, until the person deletes it here.
+import type { TellsMissing } from "../missing";
 import { open, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { KeptFileId, ReplyFile, SessionId, type LibraryBy, type LibraryItem, type LibraryKind, type SessionView } from "@waifucave/moss-protocol";
+import { plainWords, searchWords } from "@waifucave/moss-plugin-sdk/plain";
 import { sessionLogPath } from "../ids";
 import type { Kept } from "../kept-files";
 import { KEPT, OWN, placesOf, type Moved, type Named } from "../named-files";
@@ -42,7 +44,7 @@ const CHUNK = 256 * 1024;
 export interface LibraryDeps {
   home: string;
   self(): string;
-  host: { list(): SessionView[]; movedOf(id: string): readonly Moved[] | undefined; runsElsewhere(id: string): boolean };
+  host: { list(): SessionView[]; movedOf(id: string): readonly Moved[] | undefined; runsElsewhere(id: string): boolean } & TellsMissing;
   /** The folder of the person's own files here, and a file's tree path. */
   own?: { dir: string; said: string; pathOf(name: string): string | undefined };
   /** The files the library keeps. */
@@ -61,7 +63,7 @@ export interface LibraryDeps {
   waits?: { againMs?: number; askMs?: number; saveMs?: number; answerMs?: number };
 }
 
-interface Row { id: string; /** Absent: the person's own, on this environment. */ session?: string; on?: string; name: string; low: string; kind: LibraryKind; at: number; size?: number; shown?: Shown; kept?: { ids: string[]; attached: boolean }; /** The bot it is of, by its id and its name now. */ bot?: { id: string; name: string } }
+interface Row { id: string; /** Absent: the person's own, on this environment. */ session?: string; on?: string; name: string; low: string; /** The name as a search compares it, once it was asked for. */ plain?: string; kind: LibraryKind; at: number; size?: number; shown?: Shown; kept?: { ids: string[]; attached: boolean }; /** The bot it is of, by its id and its name now. */ bot?: { id: string; name: string } }
 type Sort = "newest" | "oldest" | "name";
 export interface ListAsk { query?: string; kinds?: LibraryKind[]; from?: "sessions" | "own"; by?: LibraryBy; bot?: string; sort?: Sort; session?: string; project?: string; computer?: string; limit?: number; cursor?: string }
 
@@ -125,6 +127,8 @@ export class Library {
   /** What the library keeps, and the environment it lies on. */
   #kept: { files: Kept[]; on: string; away?: true } | undefined;
   #keptAt = -Infinity;
+  /** The names answers ended with: such a file may be gone when the next page is asked for. */
+  readonly #ends = new Map<string, string>();
   #rows: Row[] | undefined;
   #busy: Promise<void> | undefined;
   #at = -Infinity;
@@ -137,12 +141,16 @@ export class Library {
     await this.#loaded;
     void this.refresh();
     const views = new Map(this.o.host.list().map((v) => [v.id, v]));
-    const words = (q.query ?? "").toLowerCase().split(/\s+/).filter((w) => w !== "");
+    const words = searchWords(q.query ?? ""), fits = (r: Row): boolean => {
+      if (words.length === 0) return true;
+      const name = r.plain ??= plainWords(r.name), bot = r.bot === undefined ? "" : plainWords(r.bot.name);
+      return words.every((w) => name.includes(w) || bot.includes(w));
+    };
     const kinds = q.kinds === undefined || q.kinds.length === 0 ? undefined : new Set(q.kinds);
     const after = q.cursor === undefined ? undefined : /^(-?[\d.e+]+) (.+)$/s.exec(q.cursor);
     const by = ORDERS[q.sort ?? "newest"], rows = q.sort === undefined || q.sort === "newest" ? this.#sorted(views) : [...this.#sorted(views)].sort(by);
-    // Where the last answer ended; by name, that file's name as it is listed now.
-    const from = after == null ? undefined : { at: Number(after[1]), id: after[2]!, low: q.sort === "name" ? rows.find((r) => r.id === after[2])?.low ?? "" : "" };
+    // Where the last answer ended; by name, that file's name as it is listed now, or as it was when it is listed no more.
+    const from = after == null ? undefined : { at: Number(after[1]), id: after[2]!, low: q.sort === "name" ? rows.find((r) => r.id === after[2])?.low ?? this.#ends.get(after[2]!) ?? "" : "" };
     const limit = q.limit ?? 60, items: LibraryItem[] = [];
     let more = false, last: Row | undefined;
     for (const r of rows) {
@@ -152,7 +160,7 @@ export class Library {
       if (r.session === undefined ? q.session !== undefined || q.project !== undefined : v === undefined) continue;
       if (q.from !== undefined && (q.from === "own") !== (r.session === undefined && r.kept === undefined)) continue;
       if ((kinds !== undefined && !kinds.has(r.kind)) || (q.session !== undefined && r.session !== q.session) || (q.project !== undefined && v?.project?.id !== q.project)) continue;
-      if (!words.every((w) => r.low.includes(w) || r.bot?.name.toLowerCase().includes(w) === true) || (from !== undefined && by(r, from) <= 0)) continue;
+      if (!fits(r) || (from !== undefined && by(r, from) <= 0)) continue;
       if ((q.by !== undefined && whose(r, v) !== q.by) || (q.bot !== undefined && r.bot?.id !== q.bot)) continue;
       const places = [...(r.kept === undefined || this.#kept === undefined ? [] : [this.#kept.on]), ...(v === undefined ? (r.on === undefined ? [] : [r.on]) : r.kept?.attached === true ? [] : this.#places(v, r))];
       const reached = places.find((c) => same(c, this.o.self()) || this.o.up(c)), computer = reached ?? places[0]!;
@@ -165,6 +173,11 @@ export class Library {
         ...(r.kept === undefined ? {} : { kept: { files: r.kept.ids, ...(r.kept.attached ? { attached: true as const } : {}), ...(r.bot === undefined || (v !== undefined && hasPage(v)) ? {} : { bot: r.bot.name }) } }),
         ...(v !== undefined && !hasPage(v) ? (r.bot === undefined ? {} : { title: r.bot.name }) : v?.title?.trim() ? { title: v.title.trim().slice(0, 400) } : {}), ...(v?.chat === undefined ? {} : { chat: true as const }), ...(v?.project === undefined ? {} : { project: { id: v.project.id, name: v.project.name } }), ...(off ? { off: true as const } : {}),
       });
+    }
+    if (more && last !== undefined) {
+      this.#ends.delete(last.id);
+      this.#ends.set(last.id, last.low);
+      if (this.#ends.size > 200) this.#ends.delete(this.#ends.keys().next().value!);
     }
     return { items, more, ...(more && last !== undefined ? { cursor: `${last.at} ${last.id}` } : {}), asking: this.#busy !== undefined };
   }
@@ -217,7 +230,7 @@ export class Library {
     await this.#loaded;
     const views = this.o.host.list();
     const there = new Set(views.map((v) => v.id));
-    for (const id of [...this.#known.keys()]) if (!there.has(id)) this.forget(id);
+    for (const id of [...this.#known.keys()]) if (!there.has(id) && this.o.host.unsure?.(id) !== true) this.forget(id);
     // The main environment may be away. Publish the local folders as they arrive,
     // and keep asking true until every source has had its say.
     const reads = await Promise.allSettled([this.#sessionFiles(views), this.#keptFiles(),

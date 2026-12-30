@@ -1,9 +1,9 @@
 // The model's files (`src/local-model/files.ts`): fetched once into the home, from a server on this computer that stands in for the release.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeLocalEngineManifest } from "@waifucave/clover-provider-runtime";
-import { ModelFiles, noRoomText, UNREACHABLE_TEXT, WRONG_FILE_TEXT, type ModelFilesOptions } from "../../src/local-model/files";
+import { cantSaveText, ModelFiles, NO_ROOM_FOR_BOTH_TEXT, noRoomText, NOT_BY_PROXY_TEXT, UNREACHABLE_TEXT, WRONG_FILE_TEXT, type ModelFilesOptions } from "../../src/local-model/files";
 import type { ModelFilesChoice } from "../../src/local-model/files-choice";
 import { modelFolder, modelsRoot } from "../../src/local-model/where";
 import { cleanUp, cleanUpWith, fileServer, madeUp, madeUpModel, temp, until, type FileServer } from "./helpers";
@@ -19,7 +19,7 @@ function make(s: FileServer, o: Partial<ModelFilesOptions> & { home?: string } =
   const now: { choice?: ModelFilesChoice; said: string[] } = { said: [] };
   const home = o.home ?? temp();
   const files: ModelFiles = new ModelFiles({
-    home, model, wanted: () => true, choice: () => now.choice, others: () => [], busy: () => false, conditions: async () => undefined, free: async () => 100 * GIB,
+    home, model, wanted: () => true, choice: () => now.choice, others: () => [], busy: () => false, conditions: async () => undefined, free: async () => 100 * GIB, env: {},
     fetch: s.fetch, changed: () => { now.said.push(files.state().at); }, waits: { firstMs: 1, againMs: 10, brokeMs: 1, lookMs: 1 }, ...o,
   });
   cleanUpWith(() => files.close());
@@ -81,6 +81,78 @@ describe("the model's files", () => {
     await here(m);
     expect(s.asked).toEqual(["small.gguf", "small.gguf", "eyes.gguf"]);
     expect(readFileSync(join(m.dir, "small.gguf")).equals(WEIGHTS)).toBe(true);
+  });
+
+  test("downloaded again: the copy that is here stays until the new one is whole and checked, a restart in between included", async () => {
+    const s = await server();
+    const m = make(s, { waits: { firstMs: 1, brokeMs: 60_000, lookMs: 1 } });
+    await m.files.whole();
+    m.files.follow();
+    await here(m);
+    const first = statSync(join(m.dir, "small.gguf")).ino;
+    s.breakAfter(100_000);
+    expect(await m.files.again(false)).toBe("beside");
+    m.files.follow(true);
+    await until(() => (m.files.state() as { why?: string }).why !== undefined);
+    expect(m.files.state()).toMatchObject({ at: "waiting", beside: true });
+    expect(await m.files.whole()).toMatchObject({ dir: m.dir });
+    expect(kept(m.dir)).toEqual(["eyes.gguf", "model.json", "small.gguf"]);
+    await m.files.close();
+
+    const next = make(s, { home: m.home });
+    const old = await next.files.whole();
+    expect([old?.dir, next.files.state()]).toMatchObject([m.dir, { beside: true }]);
+    next.files.follow();
+    await here(next);
+    expect(s.asked.at(-2)).toMatch(/^small\.gguf from \d+$/);
+    // Whole beside the other: what runs is the old one until the engine lets go of it.
+    expect(next.files.runs(old!)).toBe(false);
+    const now = await next.files.whole();
+    expect([now?.dir, next.files.runs(now!), kept(modelsRoot(m.home)).length]).toEqual([m.dir, true, 1]);
+    expect(statSync(join(m.dir, "small.gguf")).ino).not.toBe(first);
+  });
+
+  test("downloaded again with no room for two: said, and the one here goes first only on his yes; none at all where even that is too little", async () => {
+    const s = await server();
+    let free = 100 * GIB;
+    const m = make(s, { free: async () => free });
+    await m.files.whole();
+    m.files.follow();
+    await here(m);
+    free = 3 * GIB - 100_000;
+    expect(await m.files.again(false)).toEqual({ why: NO_ROOM_FOR_BOTH_TEXT });
+    expect(m.files.state()).toEqual({ at: "here", total: 350_000, tight: true });
+    expect(await m.files.again(true)).toBe("first");
+    free = GIB;
+    expect(await m.files.again(true)).toEqual({ why: noRoomText(GIB) });
+    expect(kept(m.dir)).toEqual(["eyes.gguf", "model.json", "small.gguf"]);
+  });
+
+  test("a new copy that isn't the right file is thrown away, and he keeps the one that is here", async () => {
+    const s = await server();
+    const m = make(s);
+    await m.files.whole();
+    m.files.follow();
+    await here(m);
+    s.put("small.gguf", madeUp("another.gguf", 300_000));
+    await m.files.again(false);
+    m.files.follow(true);
+    await m.at("stopped");
+    expect(m.files.state()).toMatchObject({ why: WRONG_FILE_TEXT, beside: true });
+    await m.files.keep();
+    await here(m);
+    expect([readFileSync(join(m.dir, "small.gguf")).equals(WEIGHTS), kept(modelsRoot(m.home)).length]).toEqual([true, 1]);
+  });
+
+  test("behind a proxy, with no way out beside it, the line says that MOSS's downloads don't go through it, not that GitHub is away", async () => {
+    const s = await server();
+    s.status = 503;
+    for (const [env, says] of [[{ HTTPS_PROXY: "http://proxy.test:3128" }, NOT_BY_PROXY_TEXT], [{}, UNREACHABLE_TEXT]] as const) {
+      const m = make(s, { env });
+      m.files.follow();
+      await until(() => (m.files.state() as { why?: string }).why !== undefined);
+      expect(m.files.state()).toMatchObject({ at: "waiting", why: says });
+    }
   });
 
   test("a file that isn't the right one is thrown away and never run, said once, and asked for again only by the person", async () => {
@@ -182,6 +254,49 @@ describe("the model's files", () => {
     turn = false;
     await here(m);
     expect(new Set(m.now.said)).toEqual(new Set(["coming", "here"]));
+  });
+
+  test("a turn that is already going when the download is due holds it without the disk being gone through again and again", async () => {
+    const s = await server();
+    let turn = true, tries = 0;
+    const m = make(s, { busy: () => turn, free: async () => { tries++; return 100 * GIB; } });
+    mkdirSync(m.dir, { recursive: true });
+    writeFileSync(join(m.dir, "small.gguf.part"), WEIGHTS.subarray(0, 200_000));
+    await m.files.whole();
+    m.files.follow();
+    await Bun.sleep(100);
+    expect([tries, s.asked, m.files.state().at]).toEqual([0, [], "coming"]);
+    turn = false;
+    await here(m);
+    expect(s.asked).toEqual(["small.gguf from 200000", "eyes.gguf"]);
+  });
+
+  test.skipIf(process.platform === "win32")("a copy in an app here that can't be read is fetched like any other", async () => {
+    const s = await server();
+    const app = temp();
+    mkdirSync(join(app, "model"));
+    writeFileSync(join(app, "model", "small.gguf"), WEIGHTS);
+    writeFileSync(join(app, "model", "eyes.gguf"), EYES);
+    writeLocalEngineManifest(app, model);
+    chmodSync(join(app, "model", "small.gguf"), 0);
+    const m = make(s, { others: () => [app] });
+    m.files.follow();
+    await here(m);
+    expect(s.asked).toEqual(["small.gguf"]);
+  });
+
+  test("a folder that can't be written to is said as that, not as GitHub's; it goes on once it can be", async () => {
+    const s = await server();
+    const m = make(s);
+    writeFileSync(join(m.home, "run"), "in the way");
+    m.files.follow();
+    await until(() => (m.files.state() as { why?: string }).why !== undefined);
+    expect(m.files.state()).toMatchObject({ at: "stopped", why: cantSaveText(m.dir) });
+    expect(s.asked).toEqual([]);
+    // One line of the settings list, whatever the folder's name.
+    expect(cantSaveText(`/home/${"long/".repeat(60)}run`).length).toBeLessThanOrEqual(200);
+    rmSync(join(m.home, "run"));
+    await here(m);
   });
 
   test("paused, it stops and keeps what came; removed, nothing of it stays and nothing is fetched until the person asks", async () => {

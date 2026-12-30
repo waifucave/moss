@@ -397,10 +397,10 @@ function banners(props: SidebarProps): Banner[] {
 
 /** A downloaded update: pressed, MOSS Code installs it and opens again, or says what it waits for first. */
 function UpdateRow({ update, onPress }: { update: AppUpdate; onPress?: () => void }) {
-  const ready = update.state === "ready";
+  const ready = update.state === "ready", back = update.state === "ready" && update.back === true;
   return (
-    <button type="button" className="cl-sidebar__update" data-state={update.state} aria-disabled={ready ? undefined : true} onClick={ready ? onPress : undefined}>
-      <span className="cl-sidebar__update-words" role="status"><Fade className="cl-sidebar__title">{ready ? S.relaunch : update.state === "waiting" ? S.relaunchWaits(update) : S.relaunching}</Fade></span>
+    <button type="button" className="cl-sidebar__update" data-state={update.state} data-back={back || undefined} aria-disabled={ready ? undefined : true} onClick={ready ? onPress : undefined}>
+      <span className="cl-sidebar__update-words" role="status"><Fade className="cl-sidebar__title">{ready ? S.relaunch : update.state === "waiting" ? S.relaunchWaits(update) : S.relaunching}</Fade>{back && <Fade className="cl-sidebar__update-why">{S.relaunchBack}</Fade>}</span>
       {ready && <IconRelaunch />}
     </button>
   );

@@ -132,10 +132,31 @@ async fn settings_choices_sends_params_and_decodes_options() {
     }));
     let list = engine::settings_choices(&m, "Studio", "models").await.unwrap();
     assert_eq!(m.calls(), vec![("settings.choices".to_string(), json!({ "computer": "Studio", "list": "models" }))]);
-    assert_eq!(list.len(), 2);
-    assert_eq!(list[0].value, SettingValue::Text { value: "m1".into() });
-    assert!(!list[0].confirm);
-    assert!(list[1].confirm);
+    assert_eq!(list.choices.len(), 2);
+    assert_eq!(list.choices[0].value, SettingValue::Text { value: "m1".into() });
+    assert!(!list.choices[0].confirm);
+    assert!(list.choices[1].confirm);
+    assert!(!list.more);
+}
+
+#[tokio::test]
+async fn a_reset_is_separate_from_a_voice_named_default() {
+    for reset in [json!(true), json!(false), json!("yes")] {
+        let m = Mock::new(json!({ "choices": [{ "value": "default", "title": "Recording" }], "reset": reset }));
+        let list = engine::settings_choices(&m, "Studio", "plugin:moss/voice.voice@alpha").await.unwrap();
+        let mut values = vec![SettingValue::Text { value: "default".into() }];
+        if reset == json!(true) { values.insert(0, SettingValue::Null); }
+        assert_eq!(list.choices.into_iter().map(|c| c.value).collect::<Vec<_>>(), values);
+    }
+}
+
+#[tokio::test]
+async fn a_list_that_is_not_complete_says_so() {
+    for (said, more) in [(json!(true), true), (json!(false), false), (json!("yes"), false)] {
+        let m = Mock::new(json!({ "choices": [{ "value": "clara", "title": "Clara" }], "more": said }));
+        let list = engine::settings_choices(&m, "Studio", "plugin:moss/voice.voice@alpha").await.unwrap();
+        assert_eq!((list.choices.len(), list.more), (1, more));
+    }
 }
 
 #[tokio::test]

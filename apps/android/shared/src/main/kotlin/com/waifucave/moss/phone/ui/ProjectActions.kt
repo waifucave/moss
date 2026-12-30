@@ -82,7 +82,7 @@ internal fun ProjectFields(model: NewSessionModel) {
                     }
                 }
             }
-            Text(model.leadHint, style = MossType.footnote, color = c.secondary)
+            Text(phoneText(model.leadHint), style = MossType.footnote, color = c.secondary)
         }
     }
 }

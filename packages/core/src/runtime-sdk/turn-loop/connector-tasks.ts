@@ -41,7 +41,7 @@ export interface HeldTask { session: string; plugin: string; server: string; tas
 export interface ConnectorTasksDeps {
   file: string;
   now(): number;
-  host(): Pick<DurableSessionHost, "get" | "list" | "deliver" | "recordCore" | "openQuestions" | "taskStarted" | "taskEnded" | "runsNowHere" | "watch"> & Partial<Pick<DurableSessionHost, "settled">> | undefined;
+  host(): Pick<DurableSessionHost, "get" | "list" | "deliver" | "recordCore" | "openQuestions" | "taskStarted" | "taskEnded" | "runsNowHere" | "watch"> & Partial<Pick<DurableSessionHost, "settled" | "unsure" | "whenRead">> | undefined;
   /** One request to the connector for this session. */
   ask(o: { plugin: string; server: string; session: string; method: string; params: Record<string, unknown> }): Promise<unknown>;
   nameOf(plugin: string): string;
@@ -134,6 +134,9 @@ export class ConnectorTasks {
       : `${name} works on this in the background as task ${h.id}. You'll be told when it ends. Don't call it again for this. Carry on with what doesn't depend on it, or end your turn.` }] };
   }
 
+  /** The tasks of sessions that can't be read now: kept on the drive. */
+  readonly #unread = new Map<string, Held>();
+
   /** After a start, once the sessions are up: the tasks that ran go on, and a question nothing waits for any more is closed. */
   restore(): void {
     const host = this.#o.host();
@@ -146,9 +149,15 @@ export class ConnectorTasks {
       const kept = t as unknown as HeldTask;
       const h: Held = { session: kept.session, plugin: kept.plugin, server: kept.server, task: kept.task, startedAt: kept.startedAt, id: nameFor(kept.plugin, kept.server, kept.task), pollMs: POLL_MS, tries: 0, asked: new Map(), answered: new Set(), responses: {} };
       if (this.#held.has(h.id)) continue;
-      if (host.get(h.session) === undefined) { void this.#cancelThere(h); continue; }
-      this.#begin(h);
-      this.#later(h, POLL_MIN_MS);
+      const begin = (): void => {
+        if (this.#closed) return;
+        this.#unread.delete(h.id);
+        if (host.get(h.session) === undefined) { void this.#cancelThere(h); return; }
+        this.#begin(h);
+        this.#later(h, POLL_MIN_MS);
+      };
+      // (Its session can't be read now: the task goes on where it runs, and is taken up again with the session.)
+      if (host.unsure?.(h.session) === true && host.whenRead !== undefined) { this.#unread.set(h.id, h); host.whenRead(h.session, () => { begin(); this.#save(); }); } else begin();
     }
     this.#save();
     for (const v of host.list()) {
@@ -167,7 +176,7 @@ export class ConnectorTasks {
   }
 
   #save(): void {
-    const tasks = [...this.#held.values()].filter((h) => h.task !== "").map(({ session, plugin, server, task, startedAt }): HeldTask => ({ session, plugin, server, task, startedAt }));
+    const tasks = [...this.#held.values(), ...this.#unread.values()].filter((h) => h.task !== "").map(({ session, plugin, server, task, startedAt }): HeldTask => ({ session, plugin, server, task, startedAt }));
     try {
       writeJsonAtomic(this.#o.file, { v: 1, tasks }, { mode: 0o600 });
     } catch (err) {

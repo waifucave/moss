@@ -44,6 +44,8 @@ public final class SettingsModel {
     /// Editable drafts for `number` and `text` fields only; secrets are never stored in this model.
     public var drafts: [String: String] = [:]
     public private(set) var remoteChoices: [String: [SettingChoice]] = [:]
+    /// The lists that aren't all there is.
+    private var openLists: Set<String> = []
     public private(set) var loadingChoices: Set<String> = []
     public private(set) var choicesErrors: [String: String] = [:]
     public var confirmingUnpair = false
@@ -76,9 +78,6 @@ public final class SettingsModel {
         host = HostSettingsModel(client: client, app: app, there: there)
         icons = AppIcons(client: client)
     }
-
-    /// The bot's last looks for something to do by itself; nil where its environment doesn't offer them, or can't be asked now.
-    func looks(of bot: Bot) async -> OwnWorkListing? { try? await client.looks(session: bot.mainSession) }
 
     /// What one bot should do, for the Instructions tab of its settings.
     func instructions(of bot: String) -> BotInstructionsModel { BotInstructionsModel(bot: bot, client: client) }
@@ -347,6 +346,14 @@ public final class SettingsModel {
         return []
     }
 
+    /// What the person typed, where it may be set as it stands: the list isn't all there is, and nothing on it is called that.
+    public func typedChoice(_ text: String, for entry: SettingsEntry) -> String? {
+        guard let list = entry.choicesFrom, let env = selectedList?.computer, openLists.contains(choicesKey(computer: env, list: list)) else { return nil }
+        let own = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !own.isEmpty, !choices(for: entry).contains(where: { $0.value == .text(own) || $0.title == own }) else { return nil }
+        return own
+    }
+
     public func isLoadingChoices(for entry: SettingsEntry) -> Bool {
         guard let list = entry.choicesFrom, let env = selectedList?.computer else { return false }
         return loadingChoices.contains(choicesKey(computer: env, list: list))
@@ -357,11 +364,16 @@ public final class SettingsModel {
         return choicesErrors[choicesKey(computer: env, list: list)]
     }
 
+    public func isCurrent(_ choice: SettingChoice, for entry: SettingsEntry) -> Bool {
+        if choice.value == .null { return (entry.value?.editableText ?? "").isEmpty }
+        return choice.value == entry.value
+    }
+
     public func displayTitle(forChoice entry: SettingsEntry) -> String {
-        guard let current = entry.value, current != .null else { return "None" }
-        if let match = choices(for: entry).first(where: { $0.value == current }) {
-            return match.title
+        if let match = choices(for: entry).first(where: { isCurrent($0, for: entry) }) {
+            return match.value == .null ? phoneText("Default") : match.title
         }
+        guard let current = entry.value, current != .null else { return "None" }
         return current.displayText
     }
 
@@ -372,7 +384,9 @@ public final class SettingsModel {
         choicesErrors[key] = nil
         defer { loadingChoices.remove(key) }
         do {
-            remoteChoices[key] = try await client.settingsChoices(computer: env, list: list)
+            let loaded = try await client.settingsChoices(computer: env, list: list)
+            remoteChoices[key] = loaded.choices
+            if loaded.more { openLists.insert(key) } else { openLists.remove(key) }
         } catch let refused as SettingsRefused {
             choicesErrors[key] = refused.words
         } catch {

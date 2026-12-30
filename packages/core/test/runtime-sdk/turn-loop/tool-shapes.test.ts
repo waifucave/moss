@@ -137,7 +137,7 @@ describe("the house rule for answers", () => {
     const at = (computer: string) => ({ computer, self: computer === "Studio", online: true, entries: [entry] });
     const list = {
       list: async (_c: unknown, computer?: string) => { seen.push(["list", computer]); return computer === undefined ? [at("Studio"), at("Laptop")] : ["Studio", "Laptop"].includes(computer) ? [at(computer)] : []; },
-      set: async (_c: unknown, p: { computer: string }) => { seen.push(["set", p.computer]); return { ...entry, value: "dark" }; }, choices: async () => [],
+      set: async (_c: unknown, p: { computer: string }) => { seen.push(["set", p.computer]); return { ...entry, value: "dark" }; }, choiceList: async () => ({ choices: [] }),
     };
     const [search, get, set] = ["SettingsSearch", "SettingsGet", "SettingsSet"].map((n) => settingsTools({ list, granted: () => true, origin: () => "user", request: async () => true, environments: names, step: async () => ({}), dispatch: async () => ({}), routines: () => undefined } as never).find((t) => t.name === n)!);
     for (const where of [{ environment_id: "bbbbbbbb" }, { environment_id: "Laptop (bbbbbbbb)" }, { environment: "laptop" }]) {
@@ -173,7 +173,7 @@ describe("the house rule for answers", () => {
     };
     const o = { self: "c_2", readOnly: false, ask };
     expect((await sessionsCall({ do: "read", session: "c_1" }, o)).text).toEndWith("(cut at 4000 of 5000 characters; read it whole with message 7)");
-    expect((await sessionsCall({ do: "read", session: "c_1", message: 7 }, o)).text).toEndWith(`[7] The agent:\n${long}`);
+    expect((await sessionsCall({ do: "read", session: "c_1", message: 7 }, o)).text).toEndWith(`[7] The agent:\n    ${long}`);
     expect(asked.at(-1)).toEqual({ id: "c_1", limit: 1, before: 8 });
   });
 

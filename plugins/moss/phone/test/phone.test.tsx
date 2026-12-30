@@ -52,6 +52,12 @@ describe("the phones' page", () => {
     await p.tell({ ...START, about: { format: "live2d", face } });
     expect(p.seen.props.at(-1)).toMatchObject({ face });
   });
+  test("wears what her pack says for a state", async () => {
+    const p = page();
+    await p.tell({ ...START, about: { format: "live2d", states: { working: { expression: "happy" } } } });
+    await p.tell({ type: "mood", mood: "working" });
+    expect(p.seen.cues).toContainEqual({ type: "expression", name: "happy" });
+  });
   test("does what the bot does: the mood of its face plays the expression the model has for it", async () => {
     const p = page();
     await p.tell(START);

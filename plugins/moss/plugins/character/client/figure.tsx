@@ -16,8 +16,8 @@ import { Spot, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FIGURE_POINT, RENDERER_SPOT, useFigure, useSetting, type FigureChoice, type FormatDecl } from "./choice";
 import { boxOrDefault, catalogueOf, cleanFigureBox, cleanFigureCue, cleanFigureNames, cleanFigureShape, judgeCue, type FigureBox, type FigureCue, type FigureCueResult, type FigureNames, type FigureReport, type FigureShape } from "./figure-cues";
-import { cuesFor, followed, merge, type ActivityView } from "./mood";
-import { failureOf } from "../shared/none";
+import { cuesFor, followed, merge, type ActivityView, expressionOf, HOLD_MS, RESTING_MORE_MS, RESTING_MS, restingMotion } from "./mood";
+import { abilities, failureOf } from "../shared/none";
 import { BotPortrait } from "./portrait";
 import { S } from "./strings";
 
@@ -95,6 +95,8 @@ export function figureTakesCall(at: { place: "panel" | "screen" | "head"; sessio
 /** (A credit its licence asks for has no room there: the character's own licence stands beside its name where it is picked.)
  *  The pictures a second of a small figure beside a conversation: enough for its size, and never under 10 while it moves. */
 const HEAD_FPS = { quiet: 30, typing: 20, calm: 15, speaking: 30 };
+/** And of one in the sidebar, a face among others. */
+const SMALL_FPS = { quiet: 12, typing: 12, calm: 12, speaking: 15 };
 
 /** What a small figure's textures may take of the graphics memory, in MiB. */
 export const SMALL_TEXTURES = 96;
@@ -157,12 +159,16 @@ export interface OnScreen {
   /** The bot whose figure it is (its own pick of figure, its own activity); none: the person's figure, which follows what `followBots` says. */
   bot?: string;
   figure?: string;
+  /** One of several in the sidebar: few pictures a second. */
+  small?: boolean;
   heard(now: { id: string | undefined; name: string | undefined; /** Its drawing is whole: it may stand anywhere on the screen. */ whole: boolean; box: FigureBox | undefined; shape: FigureShape | undefined; names: FigureNames | undefined; /** Its model can't be shown, and why: it stands nowhere then. */ failed: string | undefined; /** There is no figure to draw, or nothing that draws it. */ nothing: boolean; play(cue: FigureCue): void }): void;
 }
 
 export function Figure({ place, session, screen }: { place: "panel" | "screen" | "head"; session?: string; screen?: OnScreen }) {
   const api = usePluginApi();
-  const { shown, formats, ready } = useFigure(screen?.figure);
+  const { shown: found, formats, ready } = useFigure(screen?.figure);
+  // A bot whose character is gone (its plugin or its file removed) shows none, never another's, and nothing stays where it stood.
+  const shown = screen?.figure !== undefined && screen.figure !== "" && found?.id !== screen.figure ? undefined : found;
   const format = shown === undefined ? undefined : formats.find((f) => f.format === shown.format);
   const mount = useMemo(() => `${place}-${Math.random().toString(36).slice(2, 10)}`, [place]);
   const link = useRendererLink(mount, format);
@@ -187,6 +193,10 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
     if (marked()) setLastCue(JSON.stringify(c));
   };
 
+  /** The wait while an expression that was chosen stands; whether any expression is on; and the state's own put on again. */
+  const held = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), worn = useRef(false), wear = useRef<() => void>(() => {});
+  useEffect(() => () => clearTimeout(held.current), []);
+
   /** A cue, judged against the renderer's word and played: the plain answer (a controller's and this plugin's own tools'). */
   const play = (raw: unknown): FigureCueResult => {
     const cue = cleanFigureCue(raw);
@@ -194,6 +204,12 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
     const no = judgeCue(reportRef.current, cue);
     if (no !== undefined) return no;
     send(cue);
+    // One that was chosen stands for a while, whatever the state does meanwhile (or until the next); then the state's own is back.
+    if (cue.type === "expression") {
+      worn.current = true;
+      clearTimeout(held.current);
+      held.current = setTimeout(() => { held.current = undefined; wear.current(); }, HOLD_MS);
+    }
     return { ok: true };
   };
   const playRef = useRef(play);
@@ -224,7 +240,7 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
   }, [api, catalogue]);
 
   // The activity feed: the session beside it, or on the screen the latest change (bots too, when the person allows).
-  const followBots = (useSetting<boolean>("followBots") !== false || bot !== undefined) && place !== "panel";
+  const followBots = (followBotsSetting || bot !== undefined) && place !== "panel";
   const activity = useActivity(followBots);
   const now = bot !== undefined ? activity.find((a) => a.subject.kind === "bots" && a.subject.id === bot) : followed(activity, place === "panel" ? session : undefined);
   const state = now?.state;
@@ -238,11 +254,36 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
   // changing to another renderer's format never took).
   const formatName = format?.format;
   const hasFormat = format !== undefined;
+  const states = shown?.states, packSays = JSON.stringify(states);
+  wear.current = () => {
+    const own = state === undefined ? undefined : expressionOf(state, names, states);
+    if (own !== undefined) send({ type: "expression", name: own });
+    else if (worn.current) send({ type: "rest" });
+    worn.current = own !== undefined;
+  };
   useEffect(() => {
     if (state === undefined || !hasFormat) return;
-    for (const c of cuesFor(state, names, canPace)) send(c);
+    for (const c of cuesFor(state, names, canPace, states)) if (c.type !== "expression") send(c);
+    if (held.current === undefined) wear.current();
     // A new state (or a model that loaded) plays its cues once.
-  }, [state, end, names, canPace, formatName, hasFormat]);
+  }, [state, end, names, canPace, formatName, hasFormat, packSays]);
+  // At rest it does one of its small movements now and then, where its pack names some for that.
+  useEffect(() => {
+    if (state !== "idle" || restingMotion(names, states) === undefined) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const next = (): void => { timer = setTimeout(() => { const name = document.hidden ? undefined : restingMotion(names, states); if (name !== undefined) send({ type: "motion", name }); next(); }, RESTING_MS + Math.random() * RESTING_MORE_MS); };
+    next();
+    return () => clearTimeout(timer);
+  }, [state, names, packSays]);
+  // What a bot's own character can do is kept for the bot, who is told of it (the host half's `body`): said once by each figure, so two environments with
+  // another version of a model don't answer each other.
+  const saidCan = useRef<string | undefined>(undefined);
+  const canDo = names === undefined || shown === undefined ? undefined : abilities(shown.id, names), keptCan = useSetting<string>("botFigureHas", bot);
+  useEffect(() => {
+    if (bot === undefined || keptCan === undefined || canDo === undefined || canDo === saidCan.current || shown?.id !== screen?.figure) return;
+    saidCan.current = canDo;
+    if (canDo !== keptCan) void api.settings.set("botFigureHas", canDo, { bot }).catch(() => undefined);
+  }, [api, bot, canDo, keptCan, shown?.id, screen?.figure]);
 
   // Its window on the screen fits itself around it and offers its parts.
   const heard = useRef(screen?.heard);
@@ -267,16 +308,15 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
   }, [api, bot, word, kept, shown?.id, screen?.figure, failed, names === undefined]);
 
   if (!ready) return null;
-  // A bot whose character is gone (its plugin removed) shows none, never another's.
-  if (screen?.figure !== undefined && screen.figure !== "" && shown?.id !== screen.figure) return null;
+  if (shown === undefined && screen?.figure !== undefined && screen.figure !== "") return null;
   const portrait = shown?.portrait === undefined ? undefined : <img className="cl-figure__portrait" src={shown.portrait} alt="" />;
   return (
     <div ref={setEl} className="cl-figure" data-place={place} data-stands={place === "screen" && shown?.whole !== true ? "" : undefined} data-format={shown?.format} data-figure={marked() ? shown?.id : undefined} data-activity={marked() ? (state ?? "") : undefined} data-figure-cue={marked() ? lastCue : undefined}>
       {/* On the screen only the figure itself stands: never a word that floats there. */}
       {shown === undefined
         ? place === "screen" ? null : <p className="cl-figure__empty" role="status">{S.noFigure}</p>
-        : late !== undefined && late === loading ? null
-        : <Spot name={RENDERER_SPOT} spotKey={shown.format} props={{ ...figureProps(mount, shown, framing), ...(place === "screen" ? { shape: true } : {}), ...(place === "head" ? { maxFps: HEAD_FPS, credit: "never", textureBudget: SMALL_TEXTURES } : {}), ...(bot !== undefined ? { bot } : {}) }} fallback={portrait ?? (place === "screen" ? null : <p className="cl-figure__empty" role="status">{S.noRenderer(shown.format)}</p>)} fill />}
+        : late !== undefined && late === loading ? (place === "panel" ? <p className="cl-figure__empty" role="status">{S.tookTooLong}</p> : null)
+        : <Spot name={RENDERER_SPOT} spotKey={shown.format} props={{ ...figureProps(mount, shown, framing), ...(place === "screen" ? { shape: true } : {}), ...(place === "head" ? { maxFps: screen?.small === true ? SMALL_FPS : HEAD_FPS, credit: "never", textureBudget: screen?.small === true ? SMALL_TEXTURES / 2 : SMALL_TEXTURES } : {}), ...(bot !== undefined ? { bot } : {}) }} fallback={portrait ?? (place === "screen" ? null : <p className="cl-figure__empty" role="status">{S.noRenderer(shown.format)}</p>)} fill />}
       {bot !== undefined && shown !== undefined && format !== undefined && names !== undefined ? <BotPortrait bot={bot} choice={shown} renderer={format.renderer} /> : null}
     </div>
   );

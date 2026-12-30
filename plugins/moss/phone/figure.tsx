@@ -12,7 +12,7 @@ const PART = "BotFigure", SPOT = "moss.character.renderer", MOUNT = "phone";
 
 /** What the app says, one JSON object each. */
 export type Told =
-  | { type: "start"; bot: string; name: string; src: string; about?: { format?: unknown; face?: unknown }; language?: string; dark?: boolean; mood?: string; paused?: boolean }
+  | { type: "start"; bot: string; name: string; src: string; about?: { format?: unknown; face?: unknown; states?: unknown }; language?: string; dark?: boolean; mood?: string; paused?: boolean }
   | { type: "mood"; mood: string }
   | { type: "speech"; frames?: unknown; cut?: boolean }
   | { type: "paused"; paused: boolean }
@@ -111,7 +111,8 @@ export class FigurePage {
     const stands = (now: boolean) => { loaded = now; if (now) look(); else say(false); };
     const format = m.about?.format;
     if (this.#root !== undefined || typeof format !== "string" || !RENDERERS.some((r) => r.format.format === format)) return stands(false);
-    const engine = this.#engine = new PhoneEngine({ bot: m.bot, name: m.name, format, src: m.src, ...(typeof m.about?.face === "object" && m.about.face !== null ? { face: m.about.face as Record<string, unknown> } : {}) }, (pluginId, method, params) => queueMicrotask(() => this.#receive({ type: "api-event", pluginId, method, params })), (now) => { drawn = now === "drawn"; if (drawn) look(); else say(false); });
+    const engine = this.#engine = new PhoneEngine({ bot: m.bot, name: m.name, format, src: m.src, ...(typeof m.about?.face === "object" && m.about.face !== null ? { face: m.about.face as Record<string, unknown> } : {}),
+      ...(typeof m.about?.states === "object" && m.about.states !== null ? { states: m.about.states as Record<string, unknown> } : {}) }, (pluginId, method, params) => queueMicrotask(() => this.#receive({ type: "api-event", pluginId, method, params })), (now) => { drawn = now === "drawn"; if (drawn) look(); else say(false); });
     engine.mood(moodOf(m.mood));
     pause(m.paused === true);
     document.documentElement.style.colorScheme = m.dark === true ? "dark" : "light";

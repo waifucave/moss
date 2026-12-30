@@ -1,4 +1,5 @@
 import { METHODS } from "@waifucave/moss-protocol";
+import { t } from "./words";
 
 // WS-27: an MCP server's URL-mode elicitation ("open this link") on the terminal. The card carries the
 // link's host only — the url may carry a one-time code, so it is fetched (`elicitation.url`) only when
@@ -17,7 +18,7 @@ export function elicitationUrlToOpen(raw: unknown, host: string): string | undef
 
 /** The one line `moss -p` (and the plain, non-TUI shell) prints when it declines a card (it never opens links). Host only. */
 export function elicitationDeclinedLine(serverName: string, host: string): string {
-  return `link request from ${serverName} (${host}) declined — this shell never opens links (use the MOSS app or the interactive moss)`;
+  return t("cli.link.declined", { server: serverName, host });
 }
 
 /** `moss -p`'s whole handling of a card: print the one line, answer `decline` at once. `request`
@@ -122,9 +123,9 @@ export function elicitationAnswerNote(answer: ElicitationAnswer, host: string): 
   switch (answer) {
     case "opened": return undefined; // the daemon's elicitation_resolved note says it
     case "declined": return undefined;
-    case "inactive": return `link request (${host}) is no longer active`;
-    case "mismatch": return `link request (${host}): the link did not match ${host} — not opened`;
-    case "open-failed": return `link request (${host}): couldn't open the browser — try again`;
-    case "send-failed": return `link request (${host}): couldn't send the answer — try again`;
+    case "inactive": return t("cli.link.inactive", { host });
+    case "mismatch": return t("cli.link.mismatch", { host });
+    case "open-failed": return t("cli.link.openFailed", { host });
+    case "send-failed": return t("cli.link.sendFailed", { host });
   }
 }

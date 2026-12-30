@@ -377,6 +377,9 @@ data class PendingSettingConfirmation(
 )
 
 /** Result of confirming a host removal in Settings. */
+/** A listed environment as the one in use, where it can't be asked for itself. */
+internal fun PairedHost.asComputer() = PairedComputer(name, deviceName, lastSeen, id = id)
+
 data class HostRemovalResult(
     val removedID: String,
     val nextActive: PairedComputer?,
@@ -422,6 +425,8 @@ class SettingsModel(
         private set
     var remoteChoices by mutableStateOf<Map<String, List<SettingChoice>>>(emptyMap())
         private set
+    /** The lists that aren't all there is. */
+    private var openLists by mutableStateOf<Set<String>>(emptySet())
     var loadingChoices by mutableStateOf<Set<String>>(emptySet())
         private set
     var choicesErrors by mutableStateOf<Map<String, String>>(emptyMap())
@@ -432,12 +437,13 @@ class SettingsModel(
         private set
     var hostError by mutableStateOf<String?>(null)
         private set
+    /** [hostError] is Unpair's: it stands at the foot of a long page, so the words are said over the page, not up by the list. */
+    var unpairFailed by mutableStateOf(false)
+        private set
+    fun unpairFailureRead() { unpairFailed = false; hostError = null }
 
     /** What the bot should do, for the Instructions tab of its settings. */
-    /** The bot's last looks for something to do by itself; null where its environment doesn't offer them, or can't be asked now. */
-    suspend fun looks(bot: Bot): com.waifucave.moss.phone.model.OwnWorkListing? =
-        try { client.looks(bot.mainSession) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-    val instructions = editingBot?.let { BotInstructionsModel(it.id, client) }
+    val instructions = editingBot?.let { BotInstructionsModel(it.id, client, it.computer) }
     private val listener = Listener()
     /** The paired environment's own pages beside the list; [hostRevision] moves when they are to be read again. */
     val host = HostSettingsModel(client, app, there)
@@ -686,7 +692,14 @@ class SettingsModel(
         confirmingRemoveHost = null
         hostError = null
         val wasActive = target.isActive
-        val next = client.removeHost(target.id)
+        val next = try { client.removeHost(target.id) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                // It may be gone all the same: what is so now is read, and gone on from.
+                val left = knownHosts()
+                if (left == null || left.any { it.id == target.id }) { load(); hostError = REMOVE_FAILED; return null }
+                left.firstOrNull { it.isActive }?.asComputer()
+            }
         if (wasActive) resetHostSettings()
         load()
         return HostRemovalResult(target.id, next, wasActive)
@@ -728,6 +741,15 @@ class SettingsModel(
         return remoteChoices[choicesKey(env, list)] ?: emptyList()
     }
 
+    /** What the person typed, where it may be set as it stands: the list isn't all there is, and nothing on it is called that. */
+    fun typedChoice(text: String, entry: SettingsEntry): String? {
+        val list = entry.choicesFrom ?: return null
+        val env = selectedList?.computer ?: return null
+        val own = text.trim()
+        if (own.isEmpty() || choicesKey(env, list) !in openLists || choices(entry).any { it.value == SettingValue.Text(own) || it.title == own }) return null
+        return own
+    }
+
     fun isLoadingChoices(entry: SettingsEntry): Boolean {
         val list = entry.choicesFrom ?: return false
         val env = selectedList?.computer ?: return false
@@ -740,10 +762,13 @@ class SettingsModel(
         return choicesErrors[choicesKey(env, list)]
     }
 
+    fun isCurrent(choice: SettingChoice, entry: SettingsEntry): Boolean =
+        if (choice.value == SettingValue.Null) entry.value?.editableText.isNullOrEmpty() else choice.value == entry.value
+
     fun displayTitle(entry: SettingsEntry): String {
+        choices(entry).firstOrNull { isCurrent(it, entry) }?.let { return if (it.value == SettingValue.Null) phoneText("Default") else it.title }
         val current = entry.value ?: return "None"
         if (current is SettingValue.Null) return "None"
-        choices(entry).firstOrNull { it.value == current }?.let { return it.title }
         return current.displayText
     }
 
@@ -755,7 +780,8 @@ class SettingsModel(
         choicesErrors = choicesErrors - key
         try {
             val loaded = client.settingsChoices(env, list)
-            remoteChoices = remoteChoices + (key to loaded)
+            remoteChoices = remoteChoices + (key to loaded.choices)
+            openLists = if (loaded.more) openLists + key else openLists - key
         } catch (e: SettingsRefused) {
             choicesErrors = choicesErrors + (key to e.words)
         } catch (e: CancellationException) {
@@ -946,16 +972,51 @@ class SettingsModel(
         if (up && me != null) host.leave(me) else confirmingUnpair = true
     }
 
-    /** The person confirmed. Forgets the active host; switches to another if one remains, or back to the pairing screen. */
-    suspend fun unpair() {
-        client.unpair()
-        resetHostSettings()
-        load()
-        confirmingUnpair = false
+    /** The environments as the phone has them now; `null` where they can't be read. */
+    private suspend fun knownHosts(): List<PairedHost>? =
+        try { client.hosts() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+
+    private var unpairing = false
+
+    /**
+     * The person confirmed, on the environment [pressed]. Forgets it; switches to another if one remains, or back to the pairing screen.
+     * `false`: it is still here, which [hostError] says, and nothing of it is to be cleared away.
+     */
+    suspend fun unpair(pressed: String? = computer?.id): Boolean {
+        // (A second press while the first is under way asks for nothing more.)
+        if (unpairing) return false
+        unpairing = true
+        try {
+            hostError = null
+            unpairFailed = false
+            // Which one can't be read: nothing is taken, and it is said. (Asked without one, the phone would forget whichever is in use.)
+            if (pressed.isNullOrEmpty()) {
+                hostError = REMOVE_FAILED
+                unpairFailed = true
+                confirmingUnpair = false
+                return false
+            }
+            val failed = try { client.unpair(pressed); false } catch (e: CancellationException) { throw e } catch (_: Exception) { true }
+            // What is so now is what is shown and gone on from: it is still here where the phone failed, or where another was in use by then.
+            val left = knownHosts()
+            if (left?.any { it.id == pressed } == true || left == null && failed) {
+                load()
+                hostError = if (failed) REMOVE_FAILED else IN_USE_CHANGED
+                unpairFailed = true
+                confirmingUnpair = false
+                return false
+            }
+            resetHostSettings()
+            load()
+            confirmingUnpair = false
+            return true
+        } finally { unpairing = false }
     }
 
     companion object {
         /** Plugins with a page of settings of their own on the desktop too; every other plugin's fields are on its page under Plugins. */
+        private const val REMOVE_FAILED = "Couldn't remove this environment. Try again."
+        private const val IN_USE_CHANGED = "The environment in use changed, so nothing was removed."
         private val ownPages = setOf("plugin:moss/voice", "plugin:moss/character")
         private val hostOrder = listOf("account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "opensky", "privacy", "telemetry", "levels")
 

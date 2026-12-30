@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EntryProps, OpenTalk } from "@waifucave/moss-plugin-sdk";
 import { MossIcon, useOpen, usePluginApi, useTalk } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { S } from "./strings";
 
 /** How the app marks a refusal of the engine's that is a sentence for the person. */
@@ -41,7 +42,7 @@ export interface WaveProps {
 
 const said = (err: unknown): string => {
   const text = err instanceof Error ? err.message : String(err), at = text.indexOf(ENGINE_SAID);
-  return at < 0 ? S.talkNotOpened : text.slice(at + ENGINE_SAID.length).trim();
+  return at < 0 ? S.talkNotOpened : saidWords(text.slice(at + ENGINE_SAID.length).trim());
 };
 
 export function WaveButton({ props: { session, talk } }: EntryProps<WaveProps>) {
@@ -51,17 +52,30 @@ export function WaveButton({ props: { session, talk } }: EntryProps<WaveProps>) 
   const [state, setState] = useState<Record<string, unknown> | undefined>(undefined);
   const [refused, setRefused] = useState<string | undefined>(undefined);
   const [opening, setOpening] = useState(false);
+  /** A press on the microphone its host half hasn't taken: it was away. */
+  const owed = useRef<{ talk: unknown; on: boolean } | undefined>(undefined);
+  const microphone = useCallback((talk: unknown, on: boolean): void => {
+    const mine = { talk, on };
+    owed.current = mine;
+    const settle = (): void => { if (owed.current === mine) owed.current = undefined; };
+    void Promise.resolve(api.host.call("talkMicrophone", mine)).then(settle, () => undefined);
+  }, [api]);
   useEffect(() => {
     let live = true, heard = false;
     const take = (s: unknown): void => {
       const now = s as Record<string, unknown> | null | undefined;
+      const due = owed.current;
+      if (due !== undefined && now?.talk !== undefined) {
+        if (now.talk !== due.talk || now.phase === "over") owed.current = undefined;
+        else if (now.unsure === true || (now.muted === true) === due.on) microphone(due.talk, due.on);
+      }
       if (live) setState(now === null || now === undefined || now.gone === true ? undefined : now);
     };
     // Heard first, then asked: a change between the two isn't lost.
     const off = api.host.on("talk", (s) => { heard = true; take(s); });
     void Promise.resolve(api.host.call("talkNow", {})).then((s) => { if (!heard) take(s); }, () => undefined);
     return () => { live = false; off(); };
-  }, [api]);
+  }, [api, microphone]);
 
   // Whether there is somebody to talk through, asked before the press: the press itself opens the talk or Settings, whichever it is, and counts only a moment.
   const unset = useRef(false), offered = talk !== undefined;
@@ -84,11 +98,11 @@ export function WaveButton({ props: { session, talk } }: EntryProps<WaveProps>) 
     const call = (name: string, more: Record<string, unknown> = {}): void => void Promise.resolve(api.host.call(name, { talk: id, ...more })).catch(() => undefined);
     tell.current?.(state === undefined && refused === undefined ? undefined : {
       ...(state as TalkTold | undefined), ...(refused !== undefined ? { refused } : {}),
-      onMicrophone: (on) => call("talkMicrophone", { on }), onHush: () => call("talkHush"),
+      onMicrophone: (on) => microphone(id, on), onHush: () => call("talkHush"),
       ...(state?.setUp === true ? { onSettings: settings } : {}),
       onAway: () => { if (refused !== undefined) setRefused(undefined); else call("talkAway"); },
     });
-  }, [api, has, settings, state, refused]);
+  }, [api, has, microphone, settings, state, refused]);
   useEffect(() => () => tell.current?.(undefined), []);
 
   const here = talk?.open !== undefined && talk.open.session === session;

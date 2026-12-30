@@ -59,10 +59,12 @@ describe("sealedEscape: one rule for every sealed value", () => {
     expect(sealedEscape("rm \u3164-rf ~/x")).toBe("rm U+3164-rf ~/x");
     expect(sealedEscape("line one\n\tline two\r\n")).toBe("line one\n\tline two\r\n");
   });
-  test("a joiner stays as written only in a name, between two non-ASCII characters; the rest of a name escapes as everywhere", () => {
+  test("a joiner stays as written inside an emoji, and else only in a name, between two non-ASCII characters; the rest of a name escapes as everywhere", () => {
     const family = "MacBook \u{1F468}\u200D\u{1F469}";
     expect(sealedEscape(family, true)).toBe(family);
-    expect(sealedEscape(family)).toBe("MacBook \u{1F468}U+200D\u{1F469}");
+    expect(sealedEscape(family)).toBe("MacBook \u{1F468}U+200D\u{1F469}"); // (two people are no emoji of Unicode's list)
+    for (const emoji of ["\u{1F468}\u200D\u{1F469}\u200D\u{1F467}", "\u{1F3F3}\uFE0F\u200D\u{1F308}", "\u{1F469}\u{1F3FD}\u200D\u{1F4BB}"]) expect(sealedEscape(`cat ${emoji}.md\u200D`)).toBe(`cat ${emoji}.mdU+200D`);
+    expect(sealedEscape("\u0645\u06CC\u200C\u062E")).toBe("\u0645\u06CCU+200C\u062E");
     expect(sealedEscape("a\u200Db\u2064", true)).toBe("aU+200DbU+2064");
     expect(sealedEscape("Hebrew \u05E9\u05DC\u05D5\u05DD \u2014 \u201Cquoted\u201D \u2026")).toBe("Hebrew \u05E9\u05DC\u05D5\u05DD \u2014 \u201Cquoted\u201D \u2026");
   });

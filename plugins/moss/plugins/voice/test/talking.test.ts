@@ -6,19 +6,19 @@ import { Talking, type AnswerPiece, type Said, type TalkState } from "../src/tal
 
 const until = async (what: () => boolean): Promise<void> => { for (let i = 0; i < 400; i++) { if (what()) return; await Bun.sleep(5); } throw new Error(`it never came: ${what}`); };
 
-function talk(o: { words?: "agent" | "itself"; say?: (s: Said) => Promise<unknown>; now?: () => number; renewMs?: number; gone?: true } = {}) {
+function talk(o: { words?: "agent" | "itself"; say?: (s: Said) => Promise<unknown>; now?: () => number; renewMs?: number; gone?: true; takenUp?: true; stop?: (n: number) => Promise<unknown>; lastWordMs?: number } = {}) {
   const t = {
-    opened: [] as [string, boolean][], pieces: [] as (AnswerPiece & { of: string })[], heard: [] as number[], stopped: [] as string[], hushed: 0, said: [] as Said[], states: [] as TalkState[], sound: [] as Uint8Array[], over: [] as (string | undefined)[], log: [] as string[],
+    opened: [] as [string, boolean][], pieces: [] as (AnswerPiece & { of: string })[], heard: [] as number[], stopped: [] as string[], left: 0, hushed: 0, said: [] as Said[], states: [] as TalkState[], sound: [] as Uint8Array[], over: [] as (string | undefined)[], log: [] as string[],
     out: undefined as unknown as ReadableStreamDefaultController<Uint8Array>, session: (_: Record<string, unknown>): void => {}, hold: undefined as Promise<void> | undefined,
   };
   const event = (e: Record<string, unknown>): void => t.out.enqueue(frame(0, new TextEncoder().encode(JSON.stringify(e))));
   const talking = new Talking({
     provider: {
-      open: async (name, again) => { t.opened.push([name, again]); if (o.gone === true && again) return new ReadableStream<Uint8Array>({ start(c) { c.error(new Error("limit")); } }); const s = new ReadableStream<Uint8Array>({ start(c) { t.out = c; } }); if (!again) event({ type: "ready", words: o.words ?? "agent" }); return s; },
-      hear: async (_n, audio) => { t.heard.push(audio.length); await t.hold; }, answer: async (of, p) => { t.pieces.push({ ...p, of }); }, stop: async (n) => { t.stopped.push(n); }, hush: async () => { t.hushed++; },
+      open: async (name, again) => { t.opened.push([name, again]); if (o.gone === true && again) return new ReadableStream<Uint8Array>({ start(c) { c.error(new Error("limit")); } }); const s = new ReadableStream<Uint8Array>({ start(c) { t.out = c; }, cancel() { t.left++; } }); if (!again) event({ type: "ready", words: o.words ?? "agent" }); return s; },
+      hear: async (_n, audio) => { t.heard.push(audio.length); await t.hold; }, answer: async (of, p) => { t.pieces.push({ ...p, of }); }, stop: async (n) => { t.stopped.push(n); await o.stop?.(t.stopped.length); }, hush: async () => { t.hushed++; },
     },
     sound: (f) => t.sound.push(f), say: async (s) => { t.said.push(s); await o.say?.(s); }, state: (s) => t.states.push(s), over: (why) => t.over.push(why), language: "en", log: (l) => t.log.push(l),
-    follow: (l) => { t.session = l; return () => { t.session = () => {}; }; }, ...(o.now !== undefined ? { now: o.now } : {}), ...(o.renewMs !== undefined ? { renewMs: o.renewMs } : {}),
+    follow: (l) => { t.session = l; return () => { t.session = () => {}; }; }, ...(o.now !== undefined ? { now: o.now } : {}), ...(o.renewMs !== undefined ? { renewMs: o.renewMs } : {}), ...(o.takenUp ? { takenUp: true as const } : {}), ...(o.lastWordMs !== undefined ? { lastWordMs: o.lastWordMs } : {}), againMs: 5,
   });
   const done = talking.run();
   /** What an agent does with a message: it stands in the session, a turn begins, it writes, the turn ends. */
@@ -331,5 +331,98 @@ describe("around the opening of a conversation", () => {
       t.event({ type: "end", why: "stopped" });
       await t.done;
     } finally { Date.now = real; }
+  });
+});
+
+describe("a microphone that is off", () => {
+  test("a talk taken up again begins with it off, and hears once it is known that it was on, or by a press", async () => {
+    for (const how of ["stays", "press"]) {
+      const t = talk({ takenUp: true });
+      await t.ready();
+      expect(t.states.every((s) => s.muted === true && s.unsure === true)).toBe(true);
+      t.talking.hear(new Uint8Array(480));
+      await Bun.sleep(5);
+      expect(t.heard).toEqual([]);
+      if (how === "stays") t.talking.stays(); else t.talking.mute(false);
+      expect([t.states.at(-1)!.muted, t.states.at(-1)!.unsure]).toEqual([undefined, undefined]);
+      t.talking.hear(new Uint8Array(960));
+      await until(() => t.heard.length === 1);
+      expect(t.heard).toEqual([960]);
+      t.talking.stop();
+    }
+  });
+
+  test("his press counts before what was: switched off meanwhile, it stays off", async () => {
+    const t = talk({ takenUp: true });
+    await t.ready();
+    t.talking.mute(true);
+    expect([t.states.at(-1)!.muted, t.states.at(-1)!.unsure]).toEqual([true, undefined]);
+    t.talking.stays();
+    expect(t.states.at(-1)!.muted).toBe(true);
+    t.talking.stop();
+  });
+
+  test("what was kept and not sent yet is forgotten when he switches it off", async () => {
+    const t = talk();
+    await t.ready();
+    let go!: () => void;
+    t.hold = new Promise((r) => { go = r; });
+    t.talking.hear(new Uint8Array(480));
+    await until(() => t.heard.length === 1);
+    t.talking.hear(new Uint8Array(960));
+    t.talking.mute(true);
+    go();
+    await Bun.sleep(10);
+    expect(t.heard).toEqual([480]);
+    t.talking.stop();
+  });
+});
+
+describe("a talk that is over is over at its provider", () => {
+  test("a session that can't be read any more: the provider is told", async () => {
+    const t = talk();
+    await t.ready();
+    t.agent({ type: "follow_ended" });
+    await until(() => t.stopped.length === 1);
+    expect(t.over).toEqual(["This session can't be read any more."]);
+  });
+
+  test("one that isn't told at once is told again", async () => {
+    const t = talk({ stop: async (n) => { if (n < 3) throw new Error("it didn't answer"); } });
+    await t.ready();
+    t.talking.stop();
+    await until(() => t.stopped.length === 3);
+    await Bun.sleep(20);
+    expect(t.stopped).toHaveLength(3);
+  });
+
+  test("its last word is waited for a moment, then nobody reads it any more, and it isn't taken up again", async () => {
+    const t = talk({ lastWordMs: 20, renewMs: 40, stop: () => new Promise(() => {}) });
+    await t.ready();
+    t.talking.stop();
+    await t.done;
+    expect(t.left).toBe(1);
+    await Bun.sleep(60);
+    expect(t.opened).toHaveLength(1);
+  });
+
+  test("the provider ends the original stream while a replacement is opening: both are released", async () => {
+    const t = talk({ renewMs: 20 });
+    const first = t.out;
+    await until(() => t.opened.length === 2);
+    first.enqueue(frame(0, new TextEncoder().encode(JSON.stringify({ type: "end", why: "done" }))));
+    await t.done;
+    await Bun.sleep(0);
+    expect(t.left).toBe(2);
+    expect(t.opened).toHaveLength(2);
+  });
+
+  test("one that is taken up anew as it ends is let go too", async () => {
+    const t = talk({ lastWordMs: 5, renewMs: 5 });
+    await t.ready();
+    await until(() => t.opened.length === 2);
+    t.talking.stop();
+    await t.done;
+    await until(() => t.left >= 1);
   });
 });

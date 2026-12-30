@@ -31,6 +31,7 @@ import { WAITING_NOTE, WAITING_TEXT } from "../../local-model/offline";
 import { isLocalModel, localAddress, localModelGone, LOCAL_PROVIDER_ID, localModel, type LocalModelPresence } from "../../local-model/address";
 import { ALLOWANCE_NOTE, ledBy, type AllowanceWait } from "../../allowance-wait";
 import { DATA_RETENTION_TEXT, DATA_SHARING_TEXT, isDataRetentionRefusal, isDataSharingRefusal, type RetentionOffer } from "../../model-retention";
+import { loadFailure, loadNotice, LOADING } from "../../local-model/load-status";
 import { alreadySaid, endedRefusalText, isModelRefusal, MODEL_ENDED_NOTE, movedOn, movedText, saidEnded, type EndedModelDeps } from "../../model-ended";
 import { LOCAL_MODEL_NOTE, localModelNoteText } from "../../local-model/bot-driver";
 import { caughtUp, type Meanwhile } from "../../local-model/meanwhile";
@@ -64,8 +65,9 @@ import { chatDeleteTool, chatEnv, chatFileRefusal, chatHasCommands, chatRoots, c
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { inProcessSandboxReady, notAvailableHere, sandboxMissing } from "../sandbox/in-process";
 import { NOT_FOR_A_HELPER, SESSIONS, beginsSession } from "../bridge/sessions";
+import { isMossBridgeTool } from "../bridge/own-tools";
 import { GLOSSARY } from "../bridge/tools";
-import { failureWords } from "../../projector/failure-words";
+import { chatTooLong, failureWords } from "../../projector/failure-words";
 import { mayHave } from "../held-tools";
 import { helpersOf } from "./helpers";
 import { HelperLimit } from "./helper-limit";
@@ -81,6 +83,9 @@ import { EditWatch } from "../edits";
 import { mergedHooks } from "../../runtime-sdk/turn-loop/hook-merge";
 import { personReadHook, personSearchHook } from "../../fence/person-hook";
 import { personReadFileRefusal, type PersonReadRules } from "../../fence/person-reads";
+import { withCardWaits } from "../../approvals/card-waits";
+import { environmentFieldRefusal } from "../../tree/attach-first";
+import { scriptWords } from "../../runtime-sdk/script-words";
 import { coreToolsServer, toolUseIdOf, type CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
 import { sentOffServer, underSentOff } from "../../approvals/sent-off";
 import { ASK_USER_QUESTION_TOOL } from "../../runtime-sdk/question-bridge";
@@ -391,12 +396,12 @@ export class MossCodeBackend implements AgentBackend {
     this.#selections = deps.selections ?? new UserSelections();
   }
 
-  #sandboxReady(): boolean { return (this.#deps.sandboxReady ?? inProcessSandboxReady)(); }
+  async #sandboxReady(): Promise<boolean> { return (this.#deps.sandboxReady ?? inProcessSandboxReady)(); }
 
   async detect(): Promise<AgentDetection> {
     // Part of the daemon, at the SDK's version; its sandbox is the embedded runtime's, which every in-process session
     // runs in, and which only macOS has for now.
-    if (this.#deps.openHere?.() !== true && !this.#sandboxReady()) return notAvailableHere(MOSS_CODE_ID, SDK_VERSION);
+    if (this.#deps.openHere?.() !== true && !(await this.#sandboxReady())) return notAvailableHere(MOSS_CODE_ID, SDK_VERSION);
     return { installed: true, version: SDK_VERSION, identityOk: true, versionOk: true, sandboxed: true };
   }
 
@@ -479,10 +484,13 @@ export class MossCodeBackend implements AgentBackend {
       // Only between turns: a turn that is running is the session's own to refuse (a conflict), and goes on.
       const idle = state !== "prompting" && state !== "cancelling" && state !== "stopped";
       // Lowered since to a level that needs the sandbox, with none here: said, and nothing is started again, so the session goes on once either is put right.
-      const missing = idle && openThen ? sandboxMissing(MOSS_CODE_ID, { open: opensAt(level), ready: this.#sandboxReady() }) : undefined;
+      const missing = idle && openThen ? sandboxMissing(MOSS_CODE_ID, { open: opensAt(level), ready: opensAt(level) || await this.#sandboxReady() }) : undefined;
       if (missing !== undefined) return { stopReason: "error", text: missing, said: missing };
+      const unavailable = this.#deps.ended && !moved()
+        ? endedRefusalText(this.#deps.ended.catalog(), model ?? this.#deps.defaultModel(), undefined, "session") : undefined;
+      if (idle && unavailable) return { stopReason: "error", text: unavailable, said: unavailable };
       let away = false;
-      if (idle && own !== undefined && !isLocal() && own.now() !== undefined) {
+      if (idle && own !== undefined && !isLocal()) {
         const without = await own.withoutInternet(model ?? this.#deps.defaultModel(), { session: spec.sessionId, asks: input.byUser === true });
         if (without === "wait") {
           for (const fn of listeners) fn({ type: "notice", warning: WAITING_NOTE, text: WAITING_TEXT });
@@ -500,6 +508,16 @@ export class MossCodeBackend implements AgentBackend {
       const stoppedNow = input.late === true || input.text.trimStart().startsWith("/") ? undefined : this.#deps.tasks?.takeCut?.(spec.sessionId);
       const asked = stoppedNow === undefined ? input : { ...input, text: `${stoppedNow}\n\n${input.text}` };
       /** A turn on its own model, with a refusal for want of data retention said in plain words, or offered another model when it only runs on the default. */
+      const whileLoading = async (tag: string, turn: Parameters<AcpAgentSession["prompt"]>[0]) => {
+        const done = loadNotice(tag, () => {
+          if (!stopped) for (const fn of listeners) fn({ type: "notice", warning: LOCAL_MODEL_NOTE, text: LOADING });
+        });
+        const off = current.onEvent(e => {
+          if (e.type === "text" || e.type === "thought" || e.type === "tool_call" || e.type === "written") done();
+        });
+        try { return await current.prompt(turn); }
+        finally { off(); done(); }
+      };
       const onOwn = async (turn: Parameters<AcpAgentSession["prompt"]>[0]): ReturnType<AcpAgentSession["prompt"]> => {
         if (stopped) return { stopReason: "cancelled", text: "" };
         const ended = this.#deps.ended, to = moved();
@@ -519,12 +537,15 @@ export class MossCodeBackend implements AgentBackend {
         const led = ledBy(turn, wait?.goesOn(spec.sessionId));
         let worked = led !== turn;
         const heard = free ? current.onEvent((e) => { if (e.type === "text" || e.type === "tool_call") worked = true; }) : undefined;
-        const end = await current.prompt(led).finally(() => heard?.());
+        const end = await whileLoading(asks, led).finally(() => heard?.());
         if (free && end.stopReason === "error" && wait!.heard(asks, end.error ?? end.text)) return waits(worked);
         if (ended !== undefined && end.stopReason === "error" && isModelRefusal(end.text)) {
           const asked = to?.model ?? model ?? this.#deps.defaultModel();
           const why = endedRefusalText(ended.catalog(), asked, to?.from ?? saidEnded(ended, spec.sessionId, asked), "session");
-          if (why !== undefined) return { ...end, text: why, said: why };
+          if (why !== undefined) {
+            const { failureDetail: _detail, ...rest } = end;
+            return { ...rest, text: why, said: why, failureCode: "model_not_found" };
+          }
         }
         if (end.stopReason !== "error" || !isDataRetentionRefusal(end.text)) return end;
         if (model !== undefined || this.#deps.retention?.waits({ session: spec.sessionId, model: () => model ?? this.#deps.defaultModel(), asks: input.byUser === true }) !== true) return { ...end, text: isDataSharingRefusal(end.text) ? DATA_SHARING_TEXT : DATA_RETENTION_TEXT, said: failureWords("data_retention", end.text) };
@@ -545,8 +566,8 @@ export class MossCodeBackend implements AgentBackend {
         return end;
       }
       if (away) for (const fn of listeners) fn({ type: "notice", warning: LOCAL_MODEL_NOTE, text: localModelNoteText(own.now()!.name) });
-      const end = await current.prompt(asked);
-      full = (end.contextTokens ?? 0) > RENEW_AT_TOKENS;
+      const end = await whileLoading(LOCAL_PROVIDER_ID, asked);
+      full = (end.contextTokens ?? 0) > RENEW_AT_TOKENS || (end.stopReason === "error" && chatTooLong(end.error ?? end.text));
       // Only what was asked of the session's own model is told to it later: what was written to the local model itself stays here.
       if (away && end.stopReason === "end_turn") kept.add({ asked: input.text, answered: end.text });
       return end;
@@ -615,7 +636,8 @@ export class MossCodeBackend implements AgentBackend {
     const to = this.#moved(asked.model, asked.effort);
     const { effort: _was, ...others } = asked;
     const spec: AcpStartSpec = to === undefined ? asked : { ...others, model: to.model, ...(to.effort === undefined ? {} : { effort: to.effort }) };
-    const missing = sandboxMissing(MOSS_CODE_ID, { open: spec.chat === undefined && opensAt(spec.level), ready: this.#sandboxReady(), always: spec.chat !== undefined });
+    const open = spec.chat === undefined && opensAt(spec.level);
+    const missing = sandboxMissing(MOSS_CODE_ID, { open, ready: open || await this.#sandboxReady(), always: spec.chat !== undefined });
     if (missing !== undefined) throw new ContractError("not_installed", missing);
     const bridge = spec.inProcessBridge;
     if (!bridge) throw new ContractError("refused", "MOSS's coding agent needs its in-process bridge");
@@ -666,12 +688,19 @@ export class MossCodeBackend implements AgentBackend {
     }, scripts, edits, usage.spent);
     const files = await this.#instructionFiles(spec);
     const wire = deps.wire?.(spec.sessionId) ?? {};
+    // ACP carries the message but drops the provider code. Keep only the known
+    // local failure sentence until this prompt settles.
+    let localFailure: string | undefined;
     const agent = inMemoryAgent((write) => serveAcpAgent({
       query: (args) => {
         firstTurn.once("the runtime asked for");
         return midTurn.watch(query({ ...args, prompt: firstTurn.prompts(midTurn.prompts(args.prompt) as AsyncIterable<unknown>) } as typeof args), (m) => {
           const frame = m as { type?: string; subtype?: string };
           if (opening && !(frame?.type === "system" && frame.subtype === "init")) worked();
+          if (frame?.type === "result") {
+            const result = m as { provider_error_code?: string; parent_tool_use_id?: string };
+            if (!result.parent_tool_use_id) localFailure = loadFailure(result.provider_error_code);
+          }
           firstTurn.frame(m);
         });
       },
@@ -731,6 +760,14 @@ export class MossCodeBackend implements AgentBackend {
     // `waitingOnUser`): never a stall. Its question goes to the bridge, not over ACP, so the client's own count misses it.
     opening = undefined;
     activeSession = session;
+    const prompt = session.prompt.bind(session);
+    session.prompt = async (...args) => {
+      localFailure = undefined;
+      const end = await prompt(...args);
+      if (!localFailure || end.stopReason !== "error") return end;
+      const { failureCode: _code, failureDetail: _detail, ...rest } = end;
+      return { ...rest, text: localFailure, said: localFailure };
+    };
     spec.began?.(session.agentSessionId);
     const own = session.waitingOnUser.bind(session);
     Object.defineProperty(session, "waitingOnUser", { value: () => own() || asking(), configurable: true });
@@ -914,7 +951,9 @@ export class MossCodeBackend implements AgentBackend {
     const escapeHook: HookCallbackMatcher[] = [{
       failClosed: true,
       hooks: [async (input) => {
-        const why = open ? undefined : outsideSandboxRefusal(input as { tool_name?: unknown; tool_input?: unknown });
+        const call = input as { tool_name?: unknown; tool_input?: unknown };
+        // (An attached session's calls hear it from the router, with the environment to attach to.)
+        const why = environmentFieldRefusal(String(call.tool_name), call.tool_input) ?? (open ? undefined : outsideSandboxRefusal(call));
         return why === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
       }],
     }];
@@ -1002,7 +1041,7 @@ export class MossCodeBackend implements AgentBackend {
         toolSearchEnabled: false, toolDescriptions: { ...SMALL_TOOL_WORDS }, autoMemory: { enabled: false },
         systemPrompt: smallPrompt({ name: "MOSS", userHome: homedir(), cwd: spec.root, os: denyOs, coding: true, ...(earlier === undefined ? {} : { earlier }) }),
       } : script
-        ? { execTool: true, toolSearchEnabled: false }
+        ? { execTool: true, toolSearchEnabled: false, execManualNote: scriptWords(routing === undefined ? undefined : "attached", sr?.computer ?? "") }
         : { toolSearchEnabled: true, hostToolSearch: GLOSSARY.name, ...(asksPerson && spec.personQuestions === "on-demand" ? { deferTools: [ASK_USER_QUESTION_TOOL] } : {}) }),
       // With no folder it can reach, the runtime isn't told to keep a memory. A bot's agent is as it was.
       ...(small || deps.home === undefined || spec.bot !== undefined ? {} : { autoMemory: memory === undefined ? { enabled: false } : { enabled: true, directory: memory } }),
@@ -1149,12 +1188,15 @@ export class MossCodeBackend implements AgentBackend {
           },
         });
       }
-      const q = run({ prompt: args.prompt, options: { ...opened(o, spec.begunAnew), ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
+      const given: Options = { ...opened(o, spec.begunAnew), ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool };
+      // A script's clock stands still while a card for one of its calls waits, whoever raised it.
+      const started: ReturnType<typeof run> = run({ prompt: args.prompt, options: script ? withCardWaits(given, toolUseIdOf, (callId, waits) => { void started.setExecCard?.(callId, waits).catch(() => { /* the runtime ended */ }); }) : given });
+      const q = started as unknown as AcpQuery;
       const watched = stoppingTasksWhilePaused(q, gate, abort.signal, deps.log);
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log, undefined, places);
       const count = deps.countTool;
       const calls = count && !spec.served ? new ToolCalls((name, field) => count(spec.shellSession, name, field), spec.bridgeSchemas,
-        (name, failed) => count.result?.(spec.shellSession, spec.bridgeFull?.[name] ? "other" : name, failed)) : undefined;
+        (name, failed) => count.result?.(spec.shellSession, spec.bridgeFull?.[name] ? "other" : name, failed), isMossBridgeTool) : undefined;
       return onContext === undefined ? told : reportingContext(told, onContext, scripts, onSpent, calls);
     };
     return { query, options, abort, bridgeCalls, asking: () => asked > 0, routing };

@@ -12,20 +12,23 @@
 // The notice is data (`ReleaseNotice`); the root draws it (core/root.ts) from `registry.state`.
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
+import type { Unnoted } from "./install-attempts";
 import { AppInstallRecord, compareReleases, MOSS_ERR, SemverVersion, type Program } from "@waifucave/moss-protocol";
 
 export type ReleaseNotice =
   | { kind: "updating"; phase: "checking" | "downloading" | "installing"; needs: string }
   | { kind: "offline"; needs: string }
-  | { kind: "cannot"; needs: string; command?: string; way?: UpdateWay }
+  | { kind: "cannot"; needs: string; command?: string; way?: UpdateWay; /** `back`: the version they went back from. */ from?: string; /** `notes`: the folder, and what the system said. */ folder?: string; why?: string }
   | { kind: "waiting"; incoming: string; turns: number; agents: number }
   | { kind: "switching"; incoming: string }
   /** The switch went on and the new engine hasn't answered: said plainly, with a way to ask again (`BringWatch.retry`). */
   | { kind: "engine-down"; incoming: string };
 
 /** What the person can do when the app can't bring its update in by itself: install a downloaded copy over this one (an install came to nothing),
- *  update through apt or dnf, move the app out of the disk image it runs from, or make room on the disk. */
-export type UpdateWay = "download" | "packages" | "place" | "room";
+ *  update through apt or dnf, move the app out of the disk image it runs from, make room on the disk, press for the version they went back from
+ *  (`back`), or let the app write in its folder again (`notes`). The two of an app that is ahead: its engine wasn't put in place, and the app asks again
+ *  by itself (`engine`), or something was stopped for it already, and the person opens the app again (`engine-stuck`). */
+export type UpdateWay = "download" | "packages" | "place" | "room" | "back" | "notes" | "engine" | "engine-stuck";
 
 /** An install that started quits the app within this (macOS's Squirrel first fetches it from electron-updater). */
 export const INSTALL_QUIT_MS = 120_000;
@@ -105,8 +108,14 @@ export interface CatchUpDeps {
   mayInstall?(): Promise<boolean>;
   /** Whether this version may be installed now; false after installs of it that came to nothing (`InstallAttempts`). Absent: always. */
   mayTry?(version: string): boolean;
-  /** An install of this version starts now (`InstallAttempts.began`). */
-  began?(version: string): void;
+  /** An install of this version starts now (`InstallAttempts.began`). False: it couldn't be noted, and then nothing is installed. */
+  began?(version: string): boolean;
+  /** Why it couldn't be noted. Absent: the disk is full. */
+  whyNot?(): Unnoted | undefined;
+  /** The try that was noted is called off (the person kept the app open). */
+  withdrawn?(): void;
+  /** The version the person went back from, when `version` is that one or older (`WentBack`): it is installed at their press only. */
+  heldBack?(version: string): string | undefined;
   /** The install did not start (`install()` said false, or the app still runs after INSTALL_QUIT_MS): whatever was released for it (a yes to losing unsaved work) is held again. */
   installFailed?(): void;
   notice(n: ReleaseNotice | undefined): void;
@@ -127,7 +136,21 @@ export const CATCH_UP_HELD_MS = 10 * 60_000;
 export class ReleaseCatchUp {
   #running = false;
   #needs: string | undefined;
+  /** The person pressed to install the version they went back from. */
+  #pressed = false;
+  #wake: (() => void) | undefined;
+  /** The notice with its button is up: from the look that found that version until the next one has said something else. */
+  #offers = false;
   constructor(private readonly d: CatchUpDeps) {}
+
+  /** The person's "Install" for the version they went back from; nothing when it isn't what the app waits for. Pressed while the app looks again, it
+   *  installs as that look ends. */
+  press(): void {
+    if (!this.#offers || this.#pressed) return;
+    this.#pressed = true;
+    this.d.notice({ kind: "updating", phase: "checking", needs: this.#needs! });
+    this.#wake?.();
+  }
 
   get active(): boolean { return this.#running; }
 
@@ -147,18 +170,40 @@ export class ReleaseCatchUp {
   async #loop(): Promise<void> {
     for (;;) {
       const needs = this.#needs!;
-      this.d.notice({ kind: "updating", phase: "checking", needs });
+      // The button stays while the app looks again at a version that waits for the press.
+      if (!this.#offers || this.#pressed) this.d.notice({ kind: "updating", phase: "checking", needs });
       let r: UpdateOutcome;
       try { r = await this.d.check(); } catch (err) { r = { kind: "failed", why: err instanceof Error ? err.message : String(err) }; }
       if (r.kind === "ready" && SemverVersion.safeParse(r.version).success && compareReleases(r.version, this.#needs!) >= 0) {
-        if (this.d.mayTry?.(r.version) === false) {
+        const from = this.#pressed ? undefined : this.d.heldBack?.(r.version);
+        if (from !== undefined) {
+          this.d.log(`release: the person went back from ${from}; ${r.version} waits for their press`);
+          if (!this.#offers) this.d.notice({ kind: "cannot", needs, way: "back", from, ...this.#way() });
+          this.#offers = true;
+          await new Promise<void>((resolve) => { this.#wake = resolve; this.d.after(CATCH_UP_HELD_MS, resolve); });
+          this.#wake = undefined;
+          continue;
+        }
+        this.#offers = false;
+        if (!this.#pressed && this.d.mayTry?.(r.version) === false) {
           this.d.log(`release: ${r.version} was installed and isn't here: the person is told, and it is tried again later`);
           this.d.notice({ kind: "cannot", needs, way: "download" });
           await new Promise<void>((resolve) => this.d.after(CATCH_UP_HELD_MS, resolve));
           continue;
         }
+        this.#pressed = false;
+        // Noted before the question: a yes is never asked for an install that then can't begin.
+        if (this.d.began?.(r.version) === false) {
+          // The app that starts next wouldn't know of this try, and would try again at once.
+          const why = this.d.whyNot?.() ?? { room: true };
+          this.d.log("release: the try can't be noted; nothing is installed until it can");
+          this.d.notice(why.room ? { kind: "cannot", needs, way: "room" } : { kind: "cannot", needs, way: "notes", folder: why.folder, why: why.why });
+          await new Promise<void>((resolve) => this.d.after(CATCH_UP_HELD_MS, resolve));
+          continue;
+        }
         const go = this.d.mayInstall === undefined ? true : await this.d.mayInstall().catch(() => false);
         if (!go) {
+          this.d.withdrawn?.();
           // The person kept the app open: the update waits, with the notice still saying it is behind, and asks again later.
           this.d.log("release: the update waits: a panel holds work that isn't saved and the person kept the app open");
           this.d.notice({ kind: "updating", phase: "checking", needs });
@@ -166,13 +211,13 @@ export class ReleaseCatchUp {
           continue;
         }
         this.d.notice({ kind: "updating", phase: "installing", needs });
-        this.d.began?.(r.version);
         // The app quits and the new one starts; this notice stays until then. Still here long after: the install failed without a word.
         const started = this.d.install();
         if (started) await new Promise<void>((resolve) => this.d.after(INSTALL_QUIT_MS, resolve));
         this.d.log(`release: the update downloaded but ${started ? "the app still runs" : "did not start installing"}; checking again later`);
         this.d.installFailed?.();
       } else {
+        this.#offers = false;
         this.d.log(`release: looking for release ${needs}: ${r.kind}${r.kind === "failed" ? ` (${r.why.slice(0, 160)})` : ""}`);
         // Offline: says so plainly and does not connect. Anything else: this build can't reach it.
         this.d.notice(r.kind === "offline" ? { kind: "offline", needs }
@@ -191,6 +236,9 @@ export const BRING_ANSWER_MS = 120_000;
 export const SWITCH_START_MS = 8_000;
 /** ... and after this long it says so, with a way to try again. */
 export const SWITCH_GIVE_UP_MS = 45_000;
+/** A refused `release.bring` is asked again after this long, then after twice as long each time, at most the second: the engine copies and checks a whole
+ *  engine for each. */
+export const BRING_AGAIN_MS = 5 * 60_000, BRING_AGAIN_MOST_MS = 60 * 60_000;
 
 export interface BringDeps {
   /** Runs `fn` after `ms`; returns the cancel (default: a timer). */
@@ -212,6 +260,10 @@ export class BringWatch {
   /** The engine said it is switching: from then until the new one answers, a lost connection is expected and then watched. */
   #switching = false;
   #cancels: (() => void)[] = [];
+  /** The engine refused the last ask, and when it is asked again. */
+  #refused = false;
+  #again: (() => void) | undefined;
+  #againMs = BRING_AGAIN_MS;
   constructor(private readonly d: BringDeps) {}
 
   get active(): boolean { return this.#incoming !== undefined; }
@@ -219,6 +271,8 @@ export class BringWatch {
   async start(release: string, bundlePath: string): Promise<void> {
     this.#clear();
     this.#switching = false;
+    this.#refused = false;
+    this.#againMs = BRING_AGAIN_MS;
     this.#incoming = { release, bundlePath };
     this.d.notice({ kind: "waiting", incoming: release, turns: 0, agents: 0 });
     await this.#ask(false);
@@ -231,26 +285,45 @@ export class BringWatch {
 
   async #ask(now: boolean): Promise<void> {
     const i = this.#incoming!;
+    this.#again?.();
+    this.#again = undefined;
     try {
       const r = await this.d.bring({ release: i.release, bundlePath: i.bundlePath, ...(now ? { now: true } : {}) });
+      if (this.#incoming !== i) return;
       if (r.state === "switching") this.#switch();
+      // Its event may have said more already (what it waits for).
+      else if (this.#refused) this.d.notice({ kind: "waiting", incoming: i.release, turns: 0, agents: 0 });
+      this.#refused = false;
     } catch (err) {
+      if (this.#incoming !== i) return;
+      // Refused before anything waited or stopped. The reason may pass (no room, a file in use), so it is asked again.
       this.d.log(`release: the engine did not take release.bring: ${err instanceof Error ? err.message : String(err)}`);
-      this.d.failed?.();
-      this.d.notice({ kind: "cannot", needs: i.release, ...(this.d.resetCommand?.() !== undefined ? { command: this.d.resetCommand() } : {}) });
+      this.#failed(true);
     }
   }
 
+  /** The engine isn't in: asked again later, each time later, where nothing was stopped for it; else the person is told what to do. */
+  #failed(again: boolean): void {
+    const command = this.d.resetCommand?.();
+    this.d.failed?.();
+    this.d.notice({ kind: "cannot", needs: this.#incoming!.release, way: again ? "engine" : "engine-stuck", ...(command !== undefined ? { command } : {}) });
+    if (!again) return;
+    this.#refused = true;
+    this.#again = this.#after(this.#againMs, () => void this.#ask(false));
+    this.#againMs = Math.min(2 * this.#againMs, BRING_AGAIN_MOST_MS);
+  }
+
   /** A `release_changed` event (areas: `release`), already parsed. */
-  event(e: { state: string; incoming?: string; waitingFor?: { turns: number; agents: number } }): void {
+  event(e: { state: string; incoming?: string; waitingFor?: { turns: number; agents: number }; nothingStopped?: true }): void {
     if (this.#incoming === undefined) return;
+    if (e.state === "waiting") this.#refused = false;
     if (e.state === "waiting") this.d.notice({ kind: "waiting", incoming: this.#incoming.release, turns: e.waitingFor?.turns ?? 0, agents: e.waitingFor?.agents ?? 0 });
     else if (e.state === "switching") this.#switch();
     else if (e.state === "current") {
       this.#clear();
       this.#switching = false;
-      this.d.failed?.();
-      this.d.notice({ kind: "cannot", needs: this.#incoming.release, ...(this.d.resetCommand?.() !== undefined ? { command: this.d.resetCommand() } : {}) });
+      // The switch began and the copy didn't come in (a full disk, a file in use). An older engine doesn't say whether it had stopped anything.
+      this.#failed(e.nothingStopped === true);
     }
   }
 
@@ -277,8 +350,14 @@ export class BringWatch {
     this.#arm(0);
   }
 
+  #after(ms: number, fn: () => void): () => void {
+    if (this.d.after !== undefined) return this.d.after(ms, fn);
+    const t = setTimeout(fn, ms);
+    return () => clearTimeout(t);
+  }
+
   #arm(startAfterMs: number): void {
-    const after = this.d.after ?? ((ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); });
+    const after = this.#after.bind(this);
     const incoming = this.#incoming!.release;
     this.#cancels.push(after(startAfterMs, () => {
       this.d.log("release: no engine answers after the switch; starting it through the OS");
@@ -289,6 +368,8 @@ export class BringWatch {
 
   #clear(): void {
     for (const c of this.#cancels.splice(0)) c();
+    this.#again?.();
+    this.#again = undefined;
   }
 
   /** The engine is the app's release now (the connection came back served): nothing waits. */
@@ -316,7 +397,10 @@ export interface ReleaseDeps {
   /** Resolves once `updater` is there (it loads while the engine is dialled, and a hello can be refused before): awaited by each check. */
   updaterReady?(): Promise<unknown> | undefined;
   mayTry?(version: string): boolean;
-  began?(version: string): void;
+  began?(version: string): boolean;
+  whyNot?(): Unnoted | undefined;
+  withdrawn?(): void;
+  heldBack?(version: string): string | undefined;
   /** Whether the install that quits the app may go on (asks the person when a panel holds unsaved work); absent: yes. */
   mayInstall?(): Promise<boolean>;
   /** The install (or the engine's switch) did not start: what a yes released is held again. */
@@ -358,6 +442,9 @@ export function createRelease(d: ReleaseDeps) {
     ...(d.installFailed ? { installFailed: d.installFailed } : {}),
     ...(d.mayTry ? { mayTry: d.mayTry } : {}),
     ...(d.began ? { began: d.began } : {}),
+    ...(d.whyNot ? { whyNot: d.whyNot } : {}),
+    ...(d.withdrawn ? { withdrawn: d.withdrawn } : {}),
+    ...(d.heldBack ? { heldBack: d.heldBack } : {}),
     notice,
     after: (ms, fn) => { setTimeout(fn, retry > 0 && ms !== INSTALL_QUIT_MS ? retry : ms); },
     ...(d.resetCommand ? { resetCommand: d.resetCommand } : {}),

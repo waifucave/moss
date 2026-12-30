@@ -9,6 +9,10 @@ export const DRAW_SHARE = 0.25;
 export const DRAW_FLOOR_FPS = 10;
 /** The smallest a picture is drawn, as a factor of its full resolution. */
 export const DRAW_SCALE_MIN = 0.4;
+/** The part of that share this page has where several draw side by side, each in a page of its own (`data-moss-share`, which the page around them sets). */
+const sharedOf = (): number => { const v = typeof document === "undefined" ? NaN : Number(document.documentElement?.dataset?.["mossShare"]); return v > 0 && v <= 1 ? v : 1; };
+/** Said on the canvas in the very task that drew it: whoever shows the drawing in another place too copies it then. */
+export const DRAWN_EVENT = "moss:drawn";
 const LEARN = 0.15;
 const SETTLE = 20;
 
@@ -27,12 +31,12 @@ export class DrawBudget {
   /** The pictures a second that may be drawn of those wanted. */
   fps(wanted: number): number {
     if (this.cost === undefined || this.cost <= 0) return wanted;
-    return Math.max(Math.min(DRAW_FLOOR_FPS, wanted), Math.min(wanted, (DRAW_SHARE * 1_000) / this.cost));
+    return Math.max(Math.min(DRAW_FLOOR_FPS, wanted), Math.min(wanted, (DRAW_SHARE * sharedOf() * 1_000) / this.cost));
   }
 
   /** Whether the resolution goes down now: even the fewest pictures would take more than their share. Asked once for each picture. */
   shrinks(): boolean {
-    if (this.cost === undefined || (DRAW_SHARE * 1_000) / this.cost >= DRAW_FLOOR_FPS || this.scale <= DRAW_SCALE_MIN) { this.over = 0; return false; }
+    if (this.cost === undefined || (DRAW_SHARE * sharedOf() * 1_000) / this.cost >= DRAW_FLOOR_FPS || this.scale <= DRAW_SCALE_MIN) { this.over = 0; return false; }
     if (++this.over < SETTLE) return false;
     this.over = 0;
     this.scale = Math.max(DRAW_SCALE_MIN, this.scale * 0.75);
@@ -55,6 +59,11 @@ export class DrawMeter {
   constructor(private readonly budget: DrawBudget, private readonly now: () => number = () => performance.now(), private readonly gpu?: () => number | undefined) {}
 
   draw(canvas: HTMLCanvasElement | null, run: () => void): void {
+    this.measure(canvas, run);
+    canvas?.dispatchEvent(new Event(DRAWN_EVENT, { bubbles: true }));
+  }
+
+  private measure(canvas: HTMLCanvasElement | null, run: () => void): void {
     if (this.gpu !== undefined) {
       const from = this.now();
       run();

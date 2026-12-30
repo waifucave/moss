@@ -67,12 +67,12 @@ interface EngineClient {
         return page.messages to if (page.hasMore) page.messages.firstOrNull()?.at else null
     }
     suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing
-    /** What a bot did by itself (`bot.looks`), by its conversation's session. */
-    suspend fun looks(session: String): com.waifucave.moss.phone.model.OwnWorkListing = throw MessageBoxNotOffered()
     /** What a bot remembers, read only: its files, and the words of one. */
     suspend fun memory(bot: String): List<com.waifucave.moss.phone.model.BotMemoryFile> = emptyList()
     suspend fun memoryText(bot: String, path: String): String = ""
     suspend fun botActivity(): List<BotActivity> = emptyList()
+    /** Activity already received before the session tabs subscribed. */
+    fun sessionActivity(): List<BotActivity> = emptyList()
     suspend fun bots(): List<Bot>
     suspend fun botSummaries(): List<BotSummary>
     /** `bot.conversation`: a page of the bot's one conversation, newest last. */
@@ -92,6 +92,7 @@ interface EngineClient {
 
     /** `session.list`. */
     suspend fun pendingSecrets(): List<SecretPrompt> = emptyList()
+    suspend fun refuseSecret(prompt: SecretPrompt): Boolean = throw UnsupportedOperationException()
     suspend fun submitSecret(prompt: SecretPrompt, value: String): Boolean = throw UnsupportedOperationException()
 
     suspend fun organizeSession(id: String, edit: SessionEdit) { throw UnsupportedOperationException() }
@@ -215,7 +216,12 @@ interface EngineClient {
      * its name; it is shown through that one, and never another one's in its place ([com.waifucave.moss.phone.model.ScreenRefused] says why it can't be).
      */
     suspend fun watchableTabs(on: String? = null): List<ViewableTab>
-    /** Starts watching a tab (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time. */
+    /**
+     * The newest picture of a tab (`browser.picture`), `null` where it is the one numbered [after] or there is none yet: what is seen of a tab that is only
+     * watched. Nothing is streamed for it. Throws [TabGone], or [TabPicturesNotOffered] for an older engine.
+     */
+    suspend fun tabPicture(id: String, after: Long? = null, on: String? = null): TabStill? = throw TabPicturesNotOffered()
+    /** Starts the stream of a tab the person takes over (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time. */
     suspend fun watchTab(id: String, on: String? = null): TabWatching
     /** The same as whole pictures, never video: for a phone with no decoder for the video. */
     suspend fun watchTabPictures(id: String, on: String? = null): TabWatching = watchTab(id, on)
@@ -245,7 +251,7 @@ interface EngineClient {
     /** `settings.list`: every environment's settings (or one environment's). Throws [SettingsNotOffered] on an older MOSS. */
     suspend fun settingsList(computer: String? = null): List<SettingsComputerList> { throw SettingsNotOffered() }
     /** `settings.choices`: a long choice list (`choicesFrom`) from [computer]. */
-    suspend fun settingsChoices(computer: String, list: String): List<SettingChoice> { throw SettingsNotOffered() }
+    suspend fun settingsChoices(computer: String, list: String): SettingChoices { throw SettingsNotOffered() }
     /** `settings.set`: changes one setting on [computer] and returns the updated entry. Throws [SettingsRefused] on refusal. */
     suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean = false): SettingsEntry { throw SettingsNotOffered() }
     /** What Settings does on the paired environment beside the list ([HostCalls]). Throws [HostSettingsNotOffered] on an older MOSS. */
@@ -262,7 +268,7 @@ interface EngineClient {
 
     /** The state of the link now (`events()` tells the changes), and forgetting this computer. */
     suspend fun connectionState(): ConnectionState
-    suspend fun unpair()
+    suspend fun unpair(pressed: String? = null)
 
     /** `events.subscribe`: what happens next, until the collector stops. */
     fun events(): Flow<EngineEvent>

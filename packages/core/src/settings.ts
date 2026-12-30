@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { isTimeZone } from "./routines/zone";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULT_HELPERS, MAX_HELPERS } from "./agents/moss-code/helper-limit";
@@ -400,7 +401,11 @@ const McpServerSettingsEntry = z.preprocess(
 );
 export type McpServerSettingsEntry = z.infer<typeof McpServerSettingsEntry>;
 
+const personTimeZone = z.string().min(1).max(64).refine(isTimeZone);
+
 export const Settings = z.object({
+  timeZone: personTimeZone.optional(),
+  deviceTimeZone: personTimeZone.optional(),
   schemaVersion: z.literal(3),
   /** The person's default model. Absent until they have one: a fresh home has none until a provider is added
    *  (`default-model.ts`, the owner's 2026-11-20 ruling); the engine writes the one provider's recommended model, or the
@@ -961,6 +966,8 @@ export type Settings = z.infer<typeof Settings>;
  * `localModel` (whether THIS computer runs a model of its own), `providers` (a base URL decides where a key is sent: moves only with the person's yes on this computer), `legacy`.
  */
 export const SYNCED_SETTINGS_KEYS = [
+  "timeZone",
+  "deviceTimeZone",
   "provider",
   "pins",
   "roleEfforts",
@@ -2196,6 +2203,7 @@ export function saveSettings(path: string, s: Settings): void {
   // back to the pre-existing verbatim behavior — which is itself the correct recovery for a torn
   // file (the next good write replaces the garbage with a valid one; whatever keys lived only in the
   // unreadable bytes cannot be recovered by construction, same as any other torn-file loss).
+  finishCutSaves(dirname(path)); // before it is read
   const raw = readRawSettings(path);
   if (raw) stripCredentialShapedMcpHeaders(raw);
   const merged = (raw === null ? s : mergeUnknownKeys(Settings, raw, s)) as Record<string, unknown>;
@@ -2685,7 +2693,7 @@ export function describeInternalJobModels(settings: Settings | null | undefined,
     const tag = internalRoleEffectiveTag(settings, role, snapshot);
     let why: string;
     if (explicitInternalRolePin(settings, role) !== undefined) why = "set in settings";
-    else if (tag === null) why = role === "reviewer.model" ? "no review can run: the chosen model's provider can't be used for it; pin a model in Settings › Roles" : "not running: no light model of the chosen model's family can be had on its provider; pin a model in Settings › Roles";
+    else if (tag === null) why = role === "reviewer.model" ? "no review can run: the chosen model's provider can't be used for it; pin a model in Settings › Models" : "not running: no light model of the chosen model's family can be had on its provider; pin a model in Settings › Models";
     else if (internalRoleLight(settings, role, snapshot) === undefined) why = "the default model itself: its provider serves no family's light model";
     else {
       const fam = internalRoleLight(settings, role, snapshot)!.choice.family;
@@ -2745,7 +2753,7 @@ export function internalRoleEffectiveTag(
  *
  *  - `"no-credential"`: nothing MOSS's jobs can use holds a credential. Fix: sign in / add a key.
  *  - `"no-default-model"`: a provider IS credentialed, but MOSS will not choose a model on it
- *    (no family slot, and it is not the session default's provider). Fix: pick one in Settings › Roles.
+ *    (no family slot, and it is not the session default's provider). Fix: pick one in Settings › Models.
  *
  * `undefined` when the role HAS a tag — there is nothing to explain.
  */
@@ -3263,7 +3271,7 @@ function assertCatalogBackedTag(tag: string, role: ModelRole): void {
  *   - a string — set, validated against the model this call leaves the role on (see
  *     `assertRoleEffortSelectable`).
  */
-export function setModelRole(settings: Settings, role: ModelRole, model?: string | null, effort?: string | null): Settings {
+export function setModelRole(settings: Settings, role: ModelRole, model?: string | null, effort?: string | null, internal?: InternalProviderSnapshot): Settings {
   if (model === undefined && effort === undefined) {
     throw new TypeError(`${role}: neither model nor effort was given — there is nothing to change (pass model to change the pin, effort to change the reasoning level, or both)`);
   }
@@ -3295,7 +3303,7 @@ export function setModelRole(settings: Settings, role: ModelRole, model?: string
   // Validated against the POST-WRITE model, never the one the role sat on when the call arrived: a
   // single call that moves a role to a new model and picks an effort for it must be checked as the
   // state it is creating, not the one it is leaving.
-  if (effort !== null) assertRoleEffortSelectable(withModel, role, effort);
+  if (effort !== null) assertRoleEffortSelectable(withModel, role, effort, internal);
   return writeRoleEffort(withModel, role, effort);
 }
 
@@ -3324,7 +3332,7 @@ export function setModelRole(settings: Settings, role: ModelRole, model?: string
  *     an off-catalog endpoint offers this daemon no evidence either way, so refusing would be a guess
  *     dressed as a rule.
  */
-function assertRoleEffortSelectable(settings: Settings, role: ModelRole, effort: string): void {
+function assertRoleEffortSelectable(settings: Settings, role: ModelRole, effort: string, internal?: InternalProviderSnapshot): void {
   if (isClientEffort(effort)) {
     if (!roleAcceptsClientEffort(role)) {
       throw new TypeError(
@@ -3363,7 +3371,8 @@ function assertRoleEffortSelectable(settings: Settings, role: ModelRole, effort:
         `supported: ${REASONING_EFFORTS.join(", ")}.`,
     );
   }
-  const model = modelRoleModel(settings, role).model;
+  // The unpinned job may be on a light model with a different vocabulary from the default.
+  const model = internal && isInternalJobRole(role) ? internalRoleEffectiveTag(settings, role, internal) : modelRoleModel(settings, role).model;
   if (model === null) {
     // Only `runtimes.advisorModel` can reach this: cleared, it has no model at all (see
     // `modelRoleConstraint`). Storing an effort for a model that does not exist yet would be an orphan
@@ -3491,20 +3500,23 @@ export function loadPermissionDirs(homeDir: string, projectDir?: string, project
   return merged;
 }
 
+/** `addLocalDir` left a project's settings file as it is: it isn't a JSON object. */
+export class ProjectSettingsRefused extends Error {}
+
 /** Persist a runtime-granted directory to the project's local (gitignored) settings. */
 export function addLocalDir(projectDir: string, dir: string, mossHome: string = resolveMossHome()): void {
   const dotMoss = join(projectDir, ".moss");
   mkdirSync(dotMoss, { recursive: true });
   const path = join(dotMoss, "settings.local.json");
   const notes = cutSaveNotes(mossHome);
-  finishCutSaves(notes); // before it is read
+  finishCutSaves(notes, path); // before it is read
   let obj: any = {};
   if (existsSync(path)) {
-    try {
-      obj = JSON.parse(readSettingsText(path));
-    } catch {
-      obj = {};
-    }
+    let parsed: unknown;
+    try { parsed = JSON.parse(readSettingsText(path)); } catch { parsed = undefined; }
+    // (Never an empty one written over it: its rules would be gone, what it forbids among them.)
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new ProjectSettingsRefused(`${path} is not a readable JSON object — it was left untouched, and the folder was not saved in it`);
+    obj = parsed;
   }
   obj.permissions ??= {};
   obj.permissions.additionalDirectories ??= [];

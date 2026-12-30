@@ -15,7 +15,7 @@ import { PanelRelay } from "./relay";
 import { PluginData } from "./store";
 import { OWN_WORDS, runTool, TOOLS } from "./tools";
 import { entryFiles } from "../shared/entry-files";
-import { filesFromWire, filesToWire, fromBase64, type WireFiles } from "../shared/blobs";
+import { fromBase64, PIECE, toBase64 } from "../shared/blobs";
 import { CHANNEL_NAME, NO_BUILD, type PanelReply } from "../shared/protocol";
 
 /** The parts of the plugin API this half uses. */
@@ -115,16 +115,25 @@ export const ui = {
   },
   recentList: async () => (await store().recent()),
   recentAdd: async (a: unknown) => (await store().addRecent(str(rec(a).label), str(rec(a).token, 512))),
-  autosavePut: async (a: unknown) => {
+  // A copy travels file by file and in pieces: one message carries no more than 128 MB, and a project may be larger.
+  autosaveBegin: async (a: unknown) => (await store().beginCopy(str(rec(a).key, 80))),
+  autosavePart: async (a: unknown, bytes?: Uint8Array) => {
+    const r = rec(a);
+    await store().putPart(str(r.key, 80), Number(r.time), str(r.path, 1024), Number(r.at), bytes ?? new Uint8Array());
+  },
+  autosaveEnd: async (a: unknown) => {
     const r = rec(a);
     const dir = r.dir === null || r.dir === undefined ? null : str(r.dir, 512);
     const token = typeof r.token === "string" && r.token !== "" ? str(r.token, 512) : undefined;
-    return store().saveCopy({ key: str(r.key, 80), name: str(r.name, 256), dir, ...(token !== undefined ? { token } : {}) }, filesFromWire(r.files as WireFiles));
+    const files = (Array.isArray(r.files) ? r.files : []).map((f: unknown) => [str((f as unknown[])[0], 1024), Number((f as unknown[])[1])] as const);
+    return store().endCopy({ key: str(r.key, 80), name: str(r.name, 256), dir, ...(token !== undefined ? { token } : {}), time: Number(r.time) }, files);
   },
+  autosaveDrop: async (a: unknown) => { await store().dropCopy(str(rec(a).key, 80), Number(rec(a).time)); },
   autosaveLatest: async () => (await store().latest()),
+  autosaveFiles: async (a: unknown) => (await store().copyFiles(str(rec(a).key, 80), Number(rec(a).time))),
   autosaveRead: async (a: unknown) => {
     const r = rec(a);
-    return filesToWire(await store().readCopy(str(r.key, 80), Number(r.time)));
+    return toBase64(await store().readPart(str(r.key, 80), Number(r.time), str(r.path, 1024), Number(r.at), Math.min(Number(r.length), PIECE)));
   },
   autosaveClear: async (a: unknown) => { await store().clear(str(rec(a).key, 80)); },
 };

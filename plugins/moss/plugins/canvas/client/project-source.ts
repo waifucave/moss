@@ -1,4 +1,4 @@
-import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // What the Projects page asks of MOSS (`projects.*`, each act the person's own press). A folder is a one-use token and a name, as on the new
 // session page (start.ts); those a project already has come back by the engine's own path, which this page only shows and hands back.
 import type { ProjectColour, ProjectOpened, ProjectView } from "@waifucave/moss-plugin-sdk/ui";
@@ -54,7 +54,7 @@ export function projectSource(call: (method: string, params: unknown) => Promise
 export function projectFor(session: string, calls: ProjectSource): ProjectSource {
   return { ...calls, create: async (p) => {
     const made = await calls.create(p);
-    const why = await calls.join(made.project, session).then(() => undefined, (e: unknown) => S.madeNotJoined(e instanceof Error ? e.message : String(e)));
+    const why = await calls.join(made.project, session).then(() => undefined, (e: unknown) => S.madeNotJoined(errorWords(e)));
     const note = [made.note, why].filter((x) => x !== undefined).join(" ");
     return { project: made.project, ...(note === "" ? {} : { note }) };
   } };

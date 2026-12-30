@@ -558,7 +558,9 @@ async function openSide(s: UnitState, entry: string): Promise<void> {
   const at = `.side__rail button[aria-label="${entry}"]`;
   await s.w.waitFor("the strip on the right", `document.querySelector(".side")?.inert === false && !!document.querySelector(${JSON.stringify(at)})`, 20_000);
   if (!(await s.w.eval<boolean>(`document.querySelector(${JSON.stringify(at)})?.getAttribute("aria-pressed") === "true"`))) await s.w.click(at);
-  await s.w.waitFor(`${entry} open in the strip`, `document.querySelector(".side__page h2, .library-page h1")?.textContent === ${JSON.stringify(entry)}`, 20_000);
+  // The Screen page says whose screen it is ("MOSS's screen"); every other page has its sign's name.
+  const title = `document.querySelector(".side__page h2, .library-page h1")?.textContent`;
+  await s.w.waitFor(`${entry} open in the strip`, entry === "Screen" ? `${title}?.endsWith("'s screen") === true` : `${title} === ${JSON.stringify(entry)}`, 20_000);
 }
 
 async function openBotPanel(s: UnitState, id: string): Promise<void> {
@@ -681,7 +683,34 @@ async function messageRow(s: UnitState): Promise<string> {
   if (page.session !== a.mainSession) s.x.fail(`bot.conversation is session ${page.session}, not her record's main session ${a.mainSession}`);
   if (!page.events.some((e) => e.type === "user_message" && (e.text ?? "").includes(t))) s.x.fail("the message isn't in her conversation's events");
   if (!page.events.some((e) => e.type === "assistant_message" && (e.text ?? "").includes(t))) s.x.fail("her reply isn't in her conversation's events");
-  return `sent from MOSS's composer (a click on Send), in her main session ${a.mainSession}; her reply "${said.slice(0, 60)}" drawn; the message's <b> drawn as text`;
+  const copied = await copyFromMenu(s, t);
+  return `sent from MOSS's composer (a click on Send), in her main session ${a.mainSession}; her reply "${said.slice(0, 60)}" drawn; the message's <b> drawn as text; ${copied}`;
+}
+
+/** Her reply's Copy, in the menu a right click on it opens. Whether the text was written is asked of the write itself
+ *  (reading the clipboard stays refused, to this walk too). */
+async function copyFromMenu(s: UnitState, holds: string): Promise<string> {
+  await s.w.eval("(() => { window.__walkWrote = []; const real = navigator.clipboard.writeText.bind(navigator.clipboard); navigator.clipboard.writeText = (t) => { const p = real(t); p.then(() => window.__walkWrote.push('written: ' + t), (e) => window.__walkWrote.push('refused: ' + String(e))); return p; }; return true; })()");
+  // data-live marks an arriving message even after it has finished. Use the actual hit on the
+  // visible reply after layout has settled, including when a second conversation is mounted.
+  const at = await s.w.waitFor<{ x: number; y: number }>("her reply's place", `(() => {
+    const b = [...document.querySelectorAll('main.conversation:not([hidden]) .messages:not([inert]) [data-message] .bubble--bot')].find((x) => x.getClientRects().length && x.textContent.includes(${JSON.stringify(holds)}));
+    if (!b) return null;
+    b.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const r = b.getBoundingClientRect(), y = r.top + r.height / 2;
+    const x = [0.5, 0.25, 0.75].map(f => r.left + r.width * f).find(x => b.contains(document.elementFromPoint(x, y)));
+    if (x === undefined) return null;
+    const was = window.__walkBubble;
+    window.__walkBubble = { x, y };
+    return was && Math.abs(was.x - x) < 1 && Math.abs(was.y - y) < 1 ? { x, y } : null;
+  })()`);
+  const main = await s.w.main();
+  await s.w.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y }, main);
+  for (const type of ["mousePressed", "mouseReleased"]) await s.w.cdp.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "right", buttons: type === "mousePressed" ? 2 : 0, clickCount: 1 }, main);
+  await s.w.click(".held:popover-open .held__menu [role=menuitem]", "Copy");
+  const wrote = await s.w.waitFor<string>("what her reply's Copy wrote", "window.__walkWrote[0] ?? null", 15_000);
+  if (!wrote.startsWith("written") || !wrote.includes(holds)) s.x.fail(`her reply's Copy wrote nothing: ${wrote.slice(0, 200)}`);
+  return "her reply's Copy, from its menu, wrote its words";
 }
 
 /** The card's Approve option. */
@@ -870,12 +899,12 @@ async function panelRow(s: UnitState): Promise<string> {
   // The strip on the right, opened from her conversation's top.
   await openSide(s, "Screen");
   const shown = await s.w.waitFor<{ src: string; from: string; watch: boolean }>("her live picture drawn in the strip on the right", `(() => {
-    const img = document.querySelector('.side .screen img');
+    const img = document.querySelector('.side .screen__view img');
     if (!img || !img.src.startsWith('data:image/')) return null;
-    return { src: img.src.slice(0, 30), from: document.querySelector('.side .screen__from')?.textContent ?? '', watch: !!document.querySelector('.side [data-watch-only]') };
+    return { src: img.src.slice(0, 30), from: document.querySelector('.side .screen__view')?.getAttribute('aria-label') ?? '', watch: !!document.querySelector('.side [data-watch-only]') };
   })()`, 30_000);
   if (!shown.from.includes("Acceptance Feed")) s.x.fail(`the picture doesn't name its publisher: "${shown.from}"`);
-  if (!/watch only/.test(shown.from)) s.x.fail(`the picture doesn't say it is watch only: "${shown.from}"`);
+  if (!shown.watch) s.x.fail("the picture isn't watch only");
   const inputs = await s.w.eval<number>("document.querySelectorAll('.side .screen :is(button, input, textarea, select, a, iframe, [tabindex], [contenteditable])').length");
   if (inputs !== 0) s.x.fail(`the picture holds ${inputs} control(s) a person could act through`);
   const from = s.x.readLog(s.appLog).length;
@@ -927,16 +956,19 @@ async function ticksRow(s: UnitState): Promise<string> {
   const page = (await s.w.cdp.evaluate((await s.w.cardFrame(ok.id)).session, "({ from: Math.round(performance.timeOrigin), drawn: Math.round(performance.timeOrigin + (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN)) })").catch(() => undefined)) as { from: number; drawn: number } | undefined;
   if (page !== undefined) console.error(`acceptance: MOSS card with boxes: its page first drawn ${page.drawn - page.from} ms after it began; its frame's heights ${times.filter(([, h]) => h !== "").map(([at, h]) => `${h} at ${at - page.from} ms`).join(", ")}`);
   if (stillTicked) s.x.fail("a click on the second box reached it and left it ticked");
-  // The person looks at another app and comes back: the card is drawn anew, its boxes as they left them.
+  // The person looks at another app and comes back: a plugin they added stays in MOSS's window meanwhile (never on the island), its boxes as they left them.
   const left = Object.fromEntries(ids.map((id) => [id, id !== `${installed.id}/beta`]));
   writeFileSync(s.front, "back");
   try {
-    await s.w.waitFor("the card out of MOSS's window while MOSS is behind", `!document.querySelector('iframe[data-card-frame=${JSON.stringify(ok.id)}]')`, 20_000);
+    await new Promise((r) => setTimeout(r, 3_000));
+    const behind = await placementOf(s.c, ok.id);
+    if (behind?.kind !== "strip" && behind?.kind !== "conversation") s.x.fail(`with MOSS behind, a plugin's OK card went ${placeWords(behind)}, not staying in MOSS`);
+    if (!(await s.w.eval<boolean>(`document.querySelector('iframe[data-card-frame=${JSON.stringify(ok.id)}]') !== null`))) s.x.fail("with MOSS behind, the card left its window");
   } finally {
     writeFileSync(s.front, "front");
   }
   let again: Record<string, boolean> = {};
-  await s.x.until("the three boxes drawn again", 20_000, async () => Object.keys((again = await s.w.boxes(ok.id))).length === 3 || undefined, 300);
+  await s.x.until("the three boxes still drawn", 20_000, async () => Object.keys((again = await s.w.boxes(ok.id))).length === 3 || undefined, 300);
   if (!ids.every((id) => again[id] === left[id])) s.x.fail(`MOSS behind and in front again: the card's boxes are ${JSON.stringify(again)}, not as the person left them (${JSON.stringify(left)})`);
   await s.w.pressApprove(ok.id);
   const states = await s.x.until("the plugin and its ticked boxes running, the unticked one off", 60_000, async () => {
@@ -1757,11 +1789,12 @@ async function characterRow(s: UnitState): Promise<string> {
   const value = await kept(), after = await top();
   const inList = `document.querySelector("[data-bot-row=alpha] img.bot-portrait")?.getAttribute("src")?.startsWith("data:image/webp;base64,")`;
   await w.waitFor("its portrait in the list of bots, in the place of its face", `${inList} === true && !document.querySelector("[data-bot-row=alpha] .face")`, 60_000);
+  await w.waitFor("the drawing at the top of the chat, shown in the list too", "!!document.querySelector('[data-bot-row=alpha] .live-portrait[data-alive] canvas') && !document.querySelector('[data-bot-row=alpha] iframe')", 60_000);
   if (value !== "pack:moss/alpha-figure#alpha") x.fail(`the engine keeps ${JSON.stringify(value)} as the bot's character`);
   if (after !== before) x.fail(`the bot's name moved from ${before} to ${after}`);
   await pick("None");
   await w.waitFor("the face back at the top of the chat", "!!document.querySelector('.bot-head .face') && !document.querySelector('.bot-head iframe') && !document.querySelector('[data-bot-row=alpha] .bot-portrait')", 30_000);
-  return `MOSS's character picked on its look page (kept as ${String(value)}), drawn in the face's place with the name at ${after} as before, its portrait in the list; None, and the face is back`;
+  return `MOSS's character picked on its look page (kept as ${String(value)}), drawn in the face's place with the name at ${after} as before, its portrait in the list and then the same drawing alive; None, and the face is back`;
 }
 
 async function glassRow(s: UnitState): Promise<string> {

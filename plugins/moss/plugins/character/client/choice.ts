@@ -7,7 +7,8 @@
 // With none picked (or the pick gone), the first pack whose format a renderer draws stands in.
 import type { PointEntry } from "@waifucave/moss-plugin-sdk";
 import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { cleanPackStates, type PackStates } from "./mood";
 import { cleanFigureCapabilities, type FigureCapability } from "./figure-cues";
 
 export const RENDERER_SPOT = "moss.character.renderer";
@@ -37,6 +38,8 @@ export interface FigureChoice {
   whole?: true;
   /** Where its pack says its face is, for a circle: its middle and its width, as shares of the drawing. */
   face?: { x: number; y: number; width: number };
+  /** What its pack says it wears and does in each state. */
+  states?: PackStates;
 }
 
 /** One of the person's own models, as the `ownModels` setting lists them. */
@@ -77,10 +80,11 @@ export function choicesOf(packs: readonly PointEntry[], own: readonly OwnModel[]
   for (const e of packs) {
     const v = e.value as Record<string, unknown>;
     if (typeof v.file !== "string" || v.file === "" || typeof v.format !== "string") continue;
+    const states = cleanPackStates(v.states);
     out.push({
       id: `pack:${e.pluginId}#${e.entryId}`, name: text(v.name) ?? e.entryId, src: v.file, format: v.format, from: e.pluginId, ...(e.version !== undefined ? { version: e.version } : {}),
       ...(typeof v.portrait === "string" && v.portrait !== "" ? { portrait: v.portrait } : {}),
-      ...(typeof v.license === "string" && v.license !== "" ? { license: v.license } : {}), ...(v.stands === "anywhere" ? { whole: true as const } : {}), ...(typeof v.face === "object" && v.face !== null ? { face: v.face as NonNullable<FigureChoice["face"]> } : {}),
+      ...(typeof v.license === "string" && v.license !== "" ? { license: v.license } : {}), ...(v.stands === "anywhere" ? { whole: true as const } : {}), ...(states !== undefined ? { states } : {}), ...(typeof v.face === "object" && v.face !== null ? { face: v.face as NonNullable<FigureChoice["face"]> } : {}),
     });
   }
   for (const m of own) out.push({ id: `own:${m.format}:${m.file}`, name: m.name, src: ownUrl(m.file), format: m.format, from: "own", ...(m.credit !== undefined ? { license: m.credit } : {}) });
@@ -114,26 +118,115 @@ export function usePoint(point: string): PointEntry[] | undefined {
     let live = true;
     // Subscribe first, then read: a change between the read's answer and a later subscription taking effect would be lost for good.
     const stop = api.points.watch(point, (e) => live && setEntries(e));
-    void api.points.entries(point).then((e) => live && setEntries(e), () => live && setEntries([]));
-    return () => { live = false; stop(); };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // What wasn't answered is asked again: none read isn't none there.
+    const read = (tries: number): void => void api.points.entries(point).then((e) => live && setEntries(e), () => { if (live) timer = setTimeout(() => read(tries + 1), againMs(tries)); });
+    read(0);
+    return () => { live = false; clearTimeout(timer); stop(); };
   }, [api, point]);
   return entries;
 }
 
-/** One of this plugin's own settings, read and followed (a bot's own value, with `bot`). */
-export function useSetting<T>(key: string, bot?: string): T | undefined {
-  const api = usePluginApi();
-  const [value, setValue] = useState<T | undefined>(undefined);
-  useEffect(() => {
-    let live = true;
-    const read = () => void api.settings.get<T>(key, bot === undefined ? undefined : { bot }).then((v) => live && setValue(v ?? undefined), () => undefined);
-    // The watch says which key changed; the value is read again. Subscribe first, then read: a change between the first
-    // read's answer and the subscription taking effect would be lost for good (the figure stayed on its old pick).
-    const stop = api.settings.watch(key, read);
-    read();
-    return () => { live = false; stop(); };
-  }, [api, key, bot]);
-  return value;
+type Values = Readonly<Record<string, unknown>>;
+type SettingsPort = ReturnType<typeof usePluginApi>["settings"];
+/** The waits before what the engine refused or didn't answer is asked again: longer each time. */
+export const againMs = (tries: number): number => Math.min(1_000 * 2 ** tries, 30_000);
+
+/** A change is read at once; one that follows it within this waits for more of them. */
+const GATHER_MS = 300;
+
+/** This plugin's settings as its parts here share them: all of a bot's (or all that are nobody's) in one call, asked once for each change.
+ *  (A bot's own keys all begin with "bot". Each part asking for each key went over the calls a second a plugin's page has, and what was refused was lost.) */
+class SharedSettings {
+  readonly #values = new Map<string, Values>();
+  readonly #asking = new Map<string, boolean>();
+  readonly #asked = new Map<string, number>();
+  readonly #wanted = new Map<string, number>();
+  readonly #timers = new Map<string, ReturnType<typeof setTimeout>>();
+  readonly #listeners = new Set<() => void>();
+  #stop: (() => void) | undefined;
+
+  constructor(private readonly port: SettingsPort) {}
+
+  /** What is read; undefined: nothing yet. `""` is nobody's bot. */
+  of(bot: string): Values | undefined { return this.#values.get(bot); }
+
+  follow(bots: readonly string[], heard: () => void): () => void {
+    this.#listeners.add(heard);
+    // The watch says that a key changed; the values are read again. Subscribe first, then read: a change between the first read's answer
+    // and the subscription taking effect would be lost for good (the figure stayed on its old pick).
+    this.#stop ??= this.port.watch(null, (key?: string) => { for (const bot of this.#wanted.keys()) if (key === undefined || key.startsWith("bot") === (bot !== "")) this.#changed(bot); });
+    for (const bot of bots) {
+      const n = this.#wanted.get(bot) ?? 0;
+      this.#wanted.set(bot, n + 1);
+      if (n === 0) this.#read(bot);
+    }
+    return () => {
+      this.#listeners.delete(heard);
+      for (const bot of bots) {
+        const n = this.#wanted.get(bot)! - 1;
+        if (n > 0) { this.#wanted.set(bot, n); continue; }
+        this.#wanted.delete(bot);
+        clearTimeout(this.#timers.get(bot));
+        this.#timers.delete(bot);
+        // (A part that follows anew in the same moment, as with one bot more, keeps what was read.)
+        queueMicrotask(() => { if (!this.#wanted.has(bot)) this.#values.delete(bot); });
+      }
+      if (this.#wanted.size === 0) { this.#stop?.(); this.#stop = undefined; }
+    };
+  }
+
+  /** Changes that come together (a character is chosen: her id, her portrait, what it was drawn from) are read together. */
+  #changed(bot: string): void {
+    const wait = GATHER_MS - (Date.now() - (this.#asked.get(bot) ?? 0));
+    if (wait <= 0) { this.#asked.set(bot, Date.now()); return this.#read(bot); }
+    clearTimeout(this.#timers.get(bot));
+    this.#timers.set(bot, setTimeout(() => { this.#asked.set(bot, Date.now()); this.#read(bot); }, wait));
+  }
+
+  #read(bot: string, tries = 0): void {
+    if (this.#asking.has(bot)) { this.#asking.set(bot, true); return; }
+    clearTimeout(this.#timers.get(bot));
+    this.#timers.delete(bot);
+    this.#asking.set(bot, false);
+    void this.port.get<Values>(null, bot === "" ? undefined : { bot }).then((v) => {
+      if (this.#wanted.has(bot)) this.#values.set(bot, v ?? {});
+      return true;
+    }, () => false).then((ok) => {
+      const changed = this.#asking.get(bot) === true;
+      this.#asking.delete(bot);
+      if (!this.#wanted.has(bot)) return;
+      if (ok) for (const l of [...this.#listeners]) l();
+      if (changed) this.#read(bot);
+      else if (!ok) this.#timers.set(bot, setTimeout(() => this.#read(bot, tries + 1), againMs(tries)));
+    });
+  }
+}
+
+const shared = new WeakMap<object, SharedSettings>();
+function useShared(): SharedSettings {
+  const { settings } = usePluginApi();
+  if (!shared.has(settings)) shared.set(settings, new SharedSettings(settings));
+  return shared.get(settings)!;
+}
+
+/** One of this plugin's own settings, followed (a bot's own value, with `bot`); undefined until it is read. */
+export function useSetting<T>(key: string, bot = ""): T | undefined {
+  const all = useShared();
+  const follow = useCallback((heard: () => void) => all.follow([bot], heard), [all, bot]);
+  return useSyncExternalStore(follow, () => (all.of(bot)?.[key] ?? undefined) as T | undefined);
+}
+
+/** The settings of several bots, followed; undefined until every one's are read. */
+export function useBotSettings(bots: readonly string[]): readonly Values[] | undefined {
+  const all = useShared(), ids = bots.join("\n"), was = useRef<readonly Values[] | undefined>(undefined);
+  const follow = useCallback((heard: () => void) => all.follow(ids === "" ? [] : ids.split("\n"), heard), [all, ids]);
+  return useSyncExternalStore(follow, () => {
+    const now = ids === "" ? [] : ids.split("\n").map((b) => all.of(b));
+    if (now.some((v) => v === undefined)) return undefined;
+    if (was.current?.length !== now.length || now.some((v, i) => v !== was.current![i])) was.current = now as Values[];
+    return was.current;
+  });
 }
 
 /** What the figure is now: the choices, the renderers' formats, and the one that shows (`own`: a bot's own pick, before the person's). */

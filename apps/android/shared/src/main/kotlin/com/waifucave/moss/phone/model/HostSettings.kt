@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone.model
 
+import com.waifucave.moss.phone.ui.phoneText
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -64,7 +65,7 @@ data class HostToolPart(val id: String, val title: String?, val tools: List<Host
 data class HostToolGroup(val plugin: String, val name: String, val server: String, val tools: List<HostTool>, val waits: Boolean = false,
                          /** Its server says of none of its tools whether it only reads. */ val unmarked: Boolean = false) {
     /** Why every tool stands in one group, under a connector that marks none. */
-    val unmarkedLine get() = if (unmarked) "$name doesn't say which of its tools only read, so all of them start at Ask." else null
+    val unmarkedLine get() = if (unmarked) phoneText("{0} doesn't say which of its tools only read, so all of them start at Ask.", name) else null
     /** The engine's own two groups, the empty one left out. */
     val parts: List<HostToolPart> get() = if (tools.any { it.readOnly == null }) listOf(HostToolPart("all", null, tools)) else
         listOf(HostToolPart("read-only", "Read only", tools.filter { it.readOnly == true }), HostToolPart("can-change", "Can change things", tools.filter { it.readOnly != true })).filter { it.tools.isNotEmpty() }
@@ -126,7 +127,18 @@ class NotSaved : Exception("not saved")
 /** The environment's MOSS is too old to take a key for a setting. Nothing was sent. */
 class KeyNeedsUpdate : Exception("update MOSS on this environment first")
 
+data class ArchivedBot(val id: String, val name: String)
+
 object HostCalls {
+    val archivedBots get() = HostRequest("bot.archived") { o, visible ->
+        o.rows("bots").mapNotNull { r -> ArchivedBot(r.text("id") ?: return@mapNotNull null, visible(r.text("name") ?: return@mapNotNull null)) }
+    }
+    fun archiveBot(id: String) = change("bot.remove", of("id" to id))
+    fun restoreBot(id: String) = HostRequest<HostOutcome>("bot.restore", of("id" to id)) { o, _ ->
+        if (o.getJSONObject("bot").getString("id") != id) throw NotSaved()
+        HostOutcome.Applied
+    }
+
     private fun of(vararg pairs: Pair<String, Any?>) = JSONObject().apply { pairs.forEach { (k, v) -> if (v != null) put(k, v) } }
     private fun JSONObject.rows(key: String): List<JSONObject> = getJSONArray(key).let { a -> (0 until a.length()).mapNotNull(a::optJSONObject) }
     private fun JSONArray?.words(): List<String> = this?.let { a -> (0 until a.length()).mapNotNull { a.opt(it) as? String } }.orEmpty()
@@ -200,7 +212,8 @@ object HostCalls {
         return PhoneRoutine(name("id"), name("bot"), visible(name("name")), visible(name("state")), triggers.mapNotNull { it.text("summary")?.let(visible) }, time("nextRunAt"),
             text("pausedWhy")?.let(visible), time("lastRunAt"), triggers.firstOrNull { it.text("type") == "schedule" }?.text("summary")?.let(visible),
             optJSONObject("lately")?.optInt("runs"), optJSONObject("lately")?.optInt("brought"), optBoolean("once"), RoutineThread.of(text("thread")), text("zone")?.let(visible),
-            triggers.singleOrNull()?.text("type"), text("computer")?.let(visible))
+            triggers.singleOrNull()?.text("type"), text("computer")?.let(visible),
+            optJSONObject("made")?.text("by"), optJSONObject("made")?.time("at"))
     }
     /** What can start one of the bot's beside a time. An environment from before 2026-12-28 doesn't know the call. */
     fun routineStarts(bot: String) = HostRequest("routine.starts", of("bot" to bot)) { o, visible -> RoutineStarts(visible(o.getString("computer")), o.rows("starts").mapNotNull { RoutineStart.of(it) }) }

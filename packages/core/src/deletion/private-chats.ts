@@ -58,6 +58,16 @@ export class PrivateChats {
     if (!this.#phones.get(device)?.links) this.#away(device);
   }
 
+  /** The phone that started this private chat, or the one whose agent began it; none: a window of MOSS Code did. */
+  startedOn(id: string): string | undefined {
+    for (let at: string | undefined = id, n = 0; at !== undefined && n < 16; n++) {
+      const device = this.#owner.get(at), v: ReturnType<DurableSessionHost["get"]> = this.o.host.get(at);
+      if (device !== undefined) return device;
+      at = v?.parent ?? (v?.startedBy?.kind === "session" ? v.startedBy.session : undefined);
+    }
+    return undefined;
+  }
+
   #away(device: string): void {
     const phone = this.#phones.get(device) ?? { links: 0 };
     if (phone.timer !== undefined) return;

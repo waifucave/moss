@@ -81,31 +81,28 @@ export const DELIVERY_ID_MAX = 128;
 export type DeliveredInput = DeliveredBody & { deliveryId?: string };
 
 type DeliveredBody =
-  /** `depth` (bot, agent and session messages sent through the bridge's `SendMessage`): how many messages this exchange has
-   *  gone between sessions without the person, this one counted. The engine sets it from its own record of the sender's turn,
-   *  never from what the sender wrote (the loop brake, agents/bridge/messenger.ts). Recorded with the input, so a delivery
-   *  still queued across a restart starts its turn at the depth it was sent with. */
-  /** `summary` (the same three): what it is about, in its sender's few words, for the person's screens alone. Over a link only to an
-   *  environment that takes it (`inputForPeer`). */
-  | { from: "bot"; bot: string; session: string; text: string; depth?: number; summary?: string }
-  | { from: "agent"; agent: string; text: string; depth?: number; summary?: string }
+  /** `summary` (a bot's, an agent's and a session's): what it is about, in its sender's few words, for the person's screens alone. Over a link only to an
+   *  environment that takes it (`inputForPeer`). `unasked` (the same, and a report): the turn it was sent from goes back to a bot alone (`bots/unasked.ts`),
+   *  set by the engine as it leaves the sender. */
+  | { from: "bot"; bot: string; session: string; text: string; summary?: string; unasked?: true }
+  | { from: "agent"; agent: string; text: string; summary?: string; unasked?: true }
   /** The person's reaction to the bot's latest message, a few seconds after it (`DurableSessionHost.react`): their word in the chat, like a short message, so
    *  the turn it starts is theirs. `emoji: null`: taken back. `quoted`: how the message it is on begins, never
    *  the person's words. */
   | { from: "reaction"; message: string; piece?: string; emoji: string | null; quoted: string; at: number; device: string }
   /** Another session's `SendMessage` to a session the person started (spec revision 20, §9.5, lane CM), from any session, a
    *  bot's too: the sending session is recorded (`session_message`); its turn is never the person's. */
-  | { from: "session"; session: string; text: string; depth?: number; summary?: string }
+  | { from: "session"; session: string; text: string; summary?: string; unasked?: true }
   | { from: "task-notification"; agent: string; backend: string; stopReason: AgentStopReason; text: string; transcript: string; usage?: { inputTokens: number; outputTokens: number };
       /** How long the turn it reports took. Kept here: it never goes over a link, where an older receiver refuses what it doesn't know. */ tookMs?: number;
-      /** The person's sentence for a report of a failed turn, drawn in place of `text`. Over a link only to an environment that takes it (`inputForPeer`). */ said?: string }
+      /** The person's sentence for a report of a failed turn, drawn in place of `text`. Over a link only to an environment that takes it (`inputForPeer`). */ said?: string; unasked?: true }
   /** `failed`, on a result posted to the bot's conversation: the run didn't finish well (an error, a timeout, a
    *  refusal, stopped or cut off). `notify`, on a result given to the bot's conversation as a notification the person
    *  does not see: it starts (or folds into) a turn like any other message, and the bot writes it up in its own words;
    *  without it, the result is posted as a note the person is shown (the fallback when the bot could not write it up,
    *  and every result written before the flag). `at`: when the run ended, on a notification. */
   | { from: "routine"; routine: string; name: string; sideThread: string; text: string; failed?: boolean; notify?: boolean; at?: number; note?: string;
-      /** With `notify`: no routine's, but what the bot does by itself (`bots/own-work.ts`): its first words, or what one of its looks found to do. */
+      /** With `notify`: no routine's, but the bot's own beginning (`bots/own-work.ts`). `look`: in a log from before 2026-12-29, what one of its looks found to do. */
       own?: "begin" | "look";
       /** With `notify`: how the routine did lately and what else its bot has running, for the bot alone. */
       lately?: string;
@@ -132,10 +129,7 @@ type DeliveredBody =
   | { from: "task"; task: string; status: "completed" | "failed" | "stopped" | "event"; text: string;
     /** The note's label in place of "Background task <status>", and its structured outcome: the end of a command the person
      *  allowed, which MOSS ran in the background (bots/deferred-commands.ts). */
-    label?: string; approval?: CommandApprovalNote;
-    /** Of the notice a session asked for with `SendMessage` (`sessions/session-watches.ts`): how far the exchange it belongs to has gone, this
-     *  notice counted as an answer. A background task's own has none. */
-    depth?: number };
+    label?: string; approval?: CommandApprovalNote };
 
 export type TurnInput = UserInput | DeliveredInput;
 
@@ -304,7 +298,7 @@ export interface SessionDriver {
   /** Switches the model mid-session (item 90's picker, lane K's ask): an agent's or a coding session's. Lane D's
    *  `session.setModel` calls it, refuses a session whose driver has none, and refuses a bot, whose model is its user
    *  layer; the session's view takes the new `model` and `effort`. */
-  setModel?(model: string, effort?: string): Promise<void>;
+  setModel?(model: string, effort?: string): Promise<{ noEffort: true } | void>;
   /** Compacts the conversation on the host's word (§6.3, lane D's ask; lane A's runtime implements it): summarizes
    *  it, rebuilds the harness blocks (§6.1), and answers `compacted: false` when `signal` aborts first. The host
    *  compacts any driver that offers it, while the session is idle: a forced one (`full`, or the user's

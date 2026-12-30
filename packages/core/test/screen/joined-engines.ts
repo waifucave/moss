@@ -74,7 +74,7 @@ export interface JoinedOptions {
   backends?: (name: string) => AgentBackend[];
 }
 
-export interface JoinedEngine { daemon: RunningDaemon; app: AppConn; home: string }
+export interface JoinedEngine { daemon: RunningDaemon; app: AppConn; home: string; /** Another program's window here. */ join(surface: "moss"): Promise<AppConn> }
 
 /** The watching engine ("Desk") and the watched one ("Studio"), paired and linked. `again`: an engine stopped and started on its home. */
 export async function joinEngines(o: JoinedOptions): Promise<{ desk: JoinedEngine; studio: JoinedEngine; again(e: JoinedEngine): Promise<JoinedEngine>; stop(): Promise<void> }> {
@@ -104,9 +104,13 @@ export async function joinEngines(o: JoinedOptions): Promise<{ desk: JoinedEngin
       },
     });
     await daemon.mossParts.ready;
-    const app = await connect(daemon.socketPath);
-    await app.call(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token: readFileSync(join(home, "run", "app.token"), "utf8"), clientName: "joined-screen", features: [] });
-    const engine = { daemon, app, home };
+    const app = await connect(daemon.socketPath), hello = { protocolVersion: MOSS_PROTOCOL_VERSION, clientName: "joined-screen", features: [] }, token = (): string => readFileSync(join(home, "run", "app.token"), "utf8");
+    await app.call(METHODS.hello, { ...hello, role: "app", token: token() });
+    const engine: JoinedEngine = { daemon, app, home, join: async (surface) => {
+      const conn = await connect(daemon.socketPath);
+      await conn.call(METHODS.hello, { ...hello, role: "app", token: token(), surface });
+      return conn;
+    } };
     running.push(engine);
     return engine;
   };

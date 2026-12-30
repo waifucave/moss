@@ -213,7 +213,7 @@ A dot when something waits or is new, never a number. It stands at the bell's up
 | What | How |
 |---|---|
 | The file | runs to the window's foot, no blur and no cut edge; its end scrolls 84 clear of the foot; a picture stands whole in the middle |
-| Open, Show in folder | two glass circles of 36 with signs of 20, 8 apart, 14 from the page's upper right corner; their names under the pointer |
+| Open, Show in folder | two glass circles of 36 with signs of 20, 8 apart, 14 from the page's upper right corner; their names under the pointer. A page (HTML) has a third before them, Source: pressed, it is a step darker and the page's source stands in its place; pressed again, the page |
 | The message box | the chat's own, at the foot at the left: 344 wide, 40 high, 16 from both edges, nearly solid (90 % of the bubble's grey) so it reads over white paper; it writes to the bot the file is from, and that bot is the one marked in the list |
 | What is written there | takes the file along with the first message; the words and the bot's answer stand over the box in a panel as wide (corner 21 continuous, at most 360 high, it scrolls); a press on the file puts the panel away; the chat has it all |
 
@@ -436,6 +436,18 @@ To build: the card must come from the start itself, whether or not the bot write
 - They stand behind the bell too ("they should also be in the notifications"), after the requests and before what MOSS has to say otherwise: a line in the card's colours with its sign, a few words ("No internet", "MOSS Cloud is used up for today", "95 % of your Claude plan is used", "The local model answers", "Claude Opus 5 has ended"); open, the sentence in the messages' size, when, and Dismiss. One line for each kind, however many bots it stops. The line goes by itself once it is over (the connection is back, the allowance or the plan is new), a model's that has ended when it is dismissed; a dismissed one doesn't come back while the same thing lasts. `packages/core/src/bots/warnings.ts`, `EngineNotice.warning`, `said`; `CardTint`, `Warning.tint()`, `.notification[data-tint]`.
 - Dark: words #FFC88A, rim rgb(255 159 10 / 55%), ground the same at 12%. Light: words #8F4A00, rim rgb(217 122 0 / 55%), ground rgb(230 130 0 / 9%). `--warning-text`, `--warning-rim`, `--warning-bg`; `Theme.warningInk`, `warningRim`, `warningGround`. Sign, width and corners are the red card's; cards under one another stand 4 apart.
 - Gone from a bot's chat: "Plugin stopped" ("plugin yes remove bot tells you") and "Earlier on Studio" ("the last warnning is stupidity": a bot always runs on its main computer, and who changes it knows). MOSS Code keeps its lines.
+## The card a bot asks for a secret with (all devices, 2026-12-29)
+
+The owner: "fix this card"; "also the saved card, make it look liek our actual cards"; "no the form should be a chat card not a composer card"; "no need the goes to your keychain text, maybe a litle question mark when clicked shows it"; "dont need the saved in your keychain text..."; "make the typing place in the shape of the question card option rows".
+
+- `PrivateEntryCard` (`-scenario privateEntry -open alpha`), `SecretEntry.tsx` (Marlow's chat on the Mac). It stands at the end of the chat, not in the message box: a question card's ground, the message's corners (24, continuous), the rim; as wide as the chat on the iPhone, 420 on the iPad and the Mac.
+- Title "Save OPENAI_API_KEY?" or "Replace OPENAI_API_KEY?", under it the bot's one sentence in the messages' size (what the bot is told to write: it begins with who asks, "Marlow wants to use your OpenAI key to make pictures."). No "Private request from", no small print: a question mark at the top right opens "Kept in your keychain, not in the chat."
+- The field is a question's option row: its height, corners and ground, with "Paste or type it here". Save is in the bot's bright colour once something stands in it, grey before; "Not now" grey; both the permission cards' pills. Return saves; on the Mac Escape is "Not now".
+- "Not now" ends the request, as on the Mac: the bot is told and the card goes (this session's choice, told to the owner; the phones only put it aside until now, behind "Enter privately", which is gone).
+- Saved, the card becomes a block like a link's, one line: a key, the name, a check. It stays where the secret was given; what comes later stands under it. It was a line that went after five seconds.
+
+To build: `secretRefuse` in the phones' real client and native core (`secret.submit` with no value; today the phone only hides the card, the bot isn't told); a record of a given secret in the conversation (the block is kept by the app that saved it, for as long as it runs); Android; the bot's sentence in the tool's description.
+
 - Samples: the scene `warnings` on the Mac; `-scenario warnings` on the phone.
 
 ## Permission cards (all devices, the owner's word, 2026-12-24)

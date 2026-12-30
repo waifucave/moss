@@ -51,7 +51,7 @@ With **Speak replies** on, each bot that has a voice says its replies aloud. It 
 
 ## Each bot's voice
 
-In a bot's settings, MOSS Voice adds a tab of its own, **MOSS Voice**, with a few settings for that bot: its **Voice provider**, its **Voice** and **Voice model** at that provider, and **No voice**. Without a **Voice**, the bot speaks in the provider's own. Each **Voice model** says what it costs, and which languages it lacks where that matters. **No voice** keeps that one bot silent whatever the rest do.
+In a bot's settings, MOSS Voice adds a tab of its own, **MOSS Voice**, with a few settings for that bot: its **Voice provider**, its **Voice** and **Voice model** at that provider, and **No voice**. You pick the **Voice** from those the provider lists, and can type another where it has more than it lists. Without a **Voice**, the bot speaks in the provider's own. Each **Voice model** says what it costs, and which languages it lacks where that matters. **No voice** keeps that one bot silent whatever the rest do.
 
 ## What is sent where
 

@@ -381,7 +381,8 @@
           "high",
           "xhigh"
         ],
-        "continuation": "none"
+        "continuation": "none",
+        "defaultEffort": "high"
       },
       "pricing": {
         "value": {
@@ -498,7 +499,8 @@
           "high",
           "xhigh"
         ],
-        "continuation": "none"
+        "continuation": "none",
+        "defaultEffort": "high"
       },
       "pricing": {
         "value": {
@@ -733,7 +735,8 @@
           "xhigh",
           "max"
         ],
-        "continuation": "none"
+        "continuation": "none",
+        "defaultEffort": "high"
       },
       "pricing": {
         "value": {

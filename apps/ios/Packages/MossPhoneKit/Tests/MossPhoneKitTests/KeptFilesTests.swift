@@ -1,3 +1,4 @@
+import Observation
 import UIKit
 import XCTest
 @testable import MossPhoneKit
@@ -15,6 +16,19 @@ final class KeptFilesTests: XCTestCase {
         await model.load()
         return model
     }
+
+    /// The page's open menu goes back to its first entry with everything the page is told: reading the same list again tells it nothing.
+    func testTheSameLibraryReadAgainChangesNothingOnThePage() async {
+        let model = LibraryModel(client: FakeEngineClient(scenario: .keptFiles))
+        await model.load()
+        XCTAssertFalse(model.items.isEmpty)
+        XCTAssertFalse(model.computers.isEmpty)
+        let told = Told()
+        withObservationTracking { _ = (model.items, model.computers, model.loaded, model.failed, model.hasMore, model.space) } onChange: { told.count += 1 }
+        await model.load()
+        XCTAssertEqual(told.count, 0)
+    }
+    private final class Told: @unchecked Sendable { var count = 0 }
 
     func testACardSaysWhereAFileIsAndChangesWhenThatEnvironmentIsBack() async {
         let client = FakeEngineClient(scenario: .keptFiles)
@@ -325,6 +339,50 @@ final class KeptFilesTests: XCTestCase {
         model.query = "budget"
         await model.load()
         XCTAssertEqual(model.items.map(\.name), ["Budget 2027.xlsx"])
+    }
+
+    private static let many = (0..<130).map { LibraryItem(id: "f\($0)", name: $0 % 2 == 0 ? "Plan \($0).pdf" : "Note \($0).md", kind: "document", at: Int64(1000 - $0), on: "Studio", of: "Alpha") }
+
+    /// A page still on its way for the list before holds up none of the list after a search.
+    func testAnotherListsNextPageDoesntWaitForTheOldOnes() async {
+        let client = FakeEngineClient(scenario: .keptFiles), model = LibraryModel(client: client)
+        await client.setLibrary(Self.many)
+        await model.load()
+        XCTAssertEqual(model.items.count, 60)
+        let (asked, isAsked) = AsyncStream.makeStream(of: Void.self), (go, goes) = AsyncStream.makeStream(of: Void.self)
+        await client.holdNextLibraryPage { isAsked.finish(); for await _ in go {} }
+        let old = Task { await model.more() }
+        for await _ in asked {}
+        model.query = "note"
+        await model.load()
+        await model.more()
+        XCTAssertEqual(model.items.count, 65)
+        XCTAssertFalse(model.hasMore)
+        goes.finish()
+        await old.value
+        XCTAssertEqual(model.items.count, 65)
+    }
+
+    /// A page that didn't come is asked for again when the list is next read; what was deleted elsewhere goes.
+    func testAPageThatDidntComeIsAskedForAgainAndDeletedFilesGo() async {
+        let client = FakeEngineClient(scenario: .keptFiles), model = LibraryModel(client: client)
+        await client.setLibrary(Self.many)
+        await model.load()
+        await client.setFail(.init("off"))
+        await model.more()
+        XCTAssertEqual(model.items.count, 60)
+        await model.load()
+        XCTAssertEqual(model.items.count, 120)
+        let left = Self.many.filter { $0.id != "f75" }
+        await client.setLibrary(left)
+        await model.load()
+        XCTAssertEqual(model.items, Array(left.prefix(120)))
+        await model.more()
+        XCTAssertEqual(model.items, left)
+        await client.setLibrary(Array(Self.many.prefix(50)))
+        await model.load()
+        XCTAssertEqual(model.items.count, 50)
+        XCTAssertFalse(model.hasMore)
     }
 
     /// A kind, whose, one bot's and the order are asked of the environment; each file knows where it leads.

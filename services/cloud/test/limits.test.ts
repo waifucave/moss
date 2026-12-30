@@ -10,7 +10,7 @@ import type { AllUseDO } from "../src/all-do";
 import { dayCeiling, dayOf, daysLeft, inputCostOf, monthOf, nextDay, nextMonth, outputCostOf, shareOf, type Prices } from "../src/money";
 import cloud from "../src/index";
 import { reckoned } from "../src/stream";
-import { accountToken, errorOf, forget, ORIGIN, plan, said, service, turn, uniqueAccount, upstream } from "./helpers";
+import { accountToken, counts, errorOf, forget, ORIGIN, plan, said, service, turn, uniqueAccount, upstream } from "./helpers";
 
 beforeEach(forget);
 const objectOf = async (account: string) => env.USE.getByName(b64u(await sha256(utf8(`cloud-account|${account}`))));
@@ -256,6 +256,17 @@ describe("an answer that ends early", () => {
     expect(await heldBy(account)).toBe(0);
   });
 
+  it("of a long conversation, without a word on its use, counts its input as the upstream counted it before, not at the price of one too long to be let through", async () => {
+    const s = service(), account = uniqueAccount(), t = await accountToken({ account });
+    // 400,000 bytes: near the most a request may be, so the upstream counts it first, and says 90,000 tokens.
+    await counts(90_000);
+    await plan({ usage: null });
+    expect((await s.ask(t, { messages: [{ role: "user", content: [{ type: "text", text: "word ".repeat(80_000) }] }] })).status).toBe(200);
+    // Set aside for it at the worst: 97,000 tokens kept (0.0121 dollars) and 16,384 written (0.0082).
+    expect((await s.status()).day.usedDollars).toBeLessThan(0.021);
+    expect((await s.allowance(t)).usedPercent).toBeLessThan(15);
+  });
+
   it("whose Worker ended with it counts as what was set aside, once it can't be running any more", async () => {
     const account = uniqueAccount(), object = await objectOf(account), now = Date.now();
     const l = { share: DOLLAR, grace: 0, perMinute: 30, atOnce: 1, lostMs: 60_000 };
@@ -282,6 +293,20 @@ describe("what is kept", () => {
     await runInDurableObject(object, (_i: AccountUseDO, st) => { st.storage.sql.exec("DELETE FROM days"); st.storage.sql.exec("INSERT INTO days (day, spent, requests) VALUES (?, 1, 1)", ago(90)); });
     expect(await runDurableObjectAlarm(object)).toBe(true);
     expect(await runInDurableObject(object, (_i: AccountUseDO, st) => [st.storage.sql.exec("SELECT k FROM meta").toArray().length, st.storage.sql.exec("SELECT 1 FROM days").toArray().length])).toEqual([1, 0]);
+  });
+
+  it("of everybody's month stays while the month lasts, however few days are kept: the ceiling holds", async () => {
+    const all = env.ALL.getByName(`all-keep-${Date.now().toString(36)}`) as DurableObjectStub<AllUseDO>, now = Date.now(), DAY = 86_400_000;
+    const tenAgo = now - 10 * DAY;
+    const l = { month: 180 * DOLLAR, monthStartsOn: Math.min(28, new Date(tenAgo).getUTCDate()), daySpread: 1.5, shareSpread: 2, most: 150_000_000, least: 30_000_000, lostMs: 660_000 };
+    expect(await all.take("first", 1_000, l, now)).toMatchObject({ ok: true });
+    await all.release("first");
+    // The whole month was used ten days ago.
+    await runInDurableObject(all, (_i: AllUseDO, st) => void st.storage.sql.exec("INSERT INTO days (day, spent, people, requests) VALUES (?, ?, 1, 1)", dayOf(tenAgo), 180 * DOLLAR));
+    expect(await all.take("before", 1_000, l, now)).toMatchObject({ ok: false, why: "month" });
+    await runInDurableObject(all, (i: AllUseDO) => { (i as unknown as { env: Record<string, unknown> }).env = { ...(i as unknown as { env: Record<string, unknown> }).env, KEEP_DAYS: "7" }; });
+    await runDurableObjectAlarm(all);
+    expect(await all.take("after", 1_000, l, now)).toMatchObject({ ok: false, why: "month" });
   });
 
   it("goes with the account: the erase token alone wipes it, the account's last tokens are refused, and an answer still on its way writes nothing", async () => {

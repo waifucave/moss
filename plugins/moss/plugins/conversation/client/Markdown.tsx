@@ -68,7 +68,7 @@ export interface MarkdownProps {
   onOpenLink?: (url: string) => void;
   /** Opens a file or folder the text names by its path: a link to one, or code that is one whole path (a coding session's). */
   onOpenFile?: (path: string) => void;
-  onCopy?: (text: string) => void;
+  onCopy?: (text: string) => void | Promise<boolean>;
   /** The text is still arriving (its last fenced block may be open; a drawn block's controls wait for the whole reply). */
   streaming?: boolean;
   /** Draws a fenced block instead of its code (the conversation's `openUIFence`). Keep it stable: a new function at

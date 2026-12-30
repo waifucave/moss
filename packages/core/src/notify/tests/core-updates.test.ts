@@ -148,4 +148,24 @@ describe("the core's own updates reach the notifier plugins", () => {
     expect(got).toEqual(["card:luna:b_luna", "question:luna:b_luna", "answered:luna"]);
     notices.close();
   });
+
+  test("a bot's conversation read, on any device, clears it, but not while a card or a question waits in it; one that was deleted clears and is let go of", () => {
+    const watchers: ((v: SessionView) => void)[] = [], got: string[] = [];
+    let let_go = 0;
+    const view = (cards: number): SessionView => ({ id: "b_luna", kind: "bot", bot: "luna", computer: "Studio", status: "idle", startedAt: 1, updatedAt: 1, needsYou: { cards, questions: 0 } } as SessionView);
+    const notices = new CoreNotices({
+      host: { watch: (fn) => (watchers.push(fn), () => {}), list: () => [view(0)], subscribe: () => () => { let_go++; } },
+      sink: { core: (u) => void got.push(u.kind), answered: (key) => void got.push(`answered:${key}`) },
+    });
+    const emit = (v: SessionView) => watchers.forEach((w) => w(v));
+    notices.read("luna");
+    notices.read("alpha");
+    expect(got).toEqual(["answered:luna"]);
+    emit(view(1));
+    notices.read("luna");
+    expect(got).toEqual(["answered:luna", "card"]);
+    notices.gone("b_luna");
+    expect([got.at(-1), let_go]).toEqual(["answered:luna", 1]);
+    notices.close();
+  });
 });

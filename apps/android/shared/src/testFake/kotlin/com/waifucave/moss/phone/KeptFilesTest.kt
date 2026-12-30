@@ -343,4 +343,48 @@ class KeptFilesTest {
         assertEquals(listOf("Budget 2027.xlsx"), names(com.waifucave.moss.phone.model.LibraryAsk(kinds = listOf("sheet"))))
         assertEquals(listOf("Harbour.jpg", "Photos.zip"), names(com.waifucave.moss.phone.model.LibraryAsk(bot = "alpha", sort = com.waifucave.moss.phone.model.LibraryAsk.Sort.byName)))
     }
+
+    private val many = (0 until 130).map { com.waifucave.moss.phone.model.LibraryItem("f$it", if (it % 2 == 0) "Plan $it.pdf" else "Note $it.md", "document", 1000L - it, on = "Studio", of = "Alpha") }
+
+    /** A page still on its way for the list before holds up none of the list after a search. */
+    @Test fun anotherListsNextPageDoesntWaitForTheOldOnes() = runTest {
+        val client = FakeEngineClient(FakeEngineClient.Scenario.keptFiles)
+        val model = com.waifucave.moss.phone.vm.LibraryModel(client)
+        client.libraryItems = many
+        model.load()
+        assertEquals(60, model.items.size)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        client.libraryGate = gate
+        val old = launch { model.more(model.items.last()) }
+        runCurrent()
+        model.query = "note"
+        model.load()
+        model.more(model.items.last())
+        assertEquals(65, model.items.size)
+        gate.complete(Unit)
+        old.join()
+        assertEquals(65, model.items.size)
+    }
+
+    /** A page that didn't come is asked for again when the list is next read; what was deleted elsewhere goes. */
+    @Test fun aPageThatDidntComeIsAskedForAgainAndDeletedFilesGo() = runTest {
+        val client = FakeEngineClient(FakeEngineClient.Scenario.keptFiles)
+        val model = com.waifucave.moss.phone.vm.LibraryModel(client)
+        client.libraryItems = many
+        model.load()
+        client.failNext = FakeEngineClient.Failure("off")
+        model.more(model.items.last())
+        assertEquals(60, model.items.size)
+        model.load()
+        assertEquals(120, model.items.size)
+        val left = many.filterNot { it.id == "f75" }
+        client.libraryItems = left
+        model.load()
+        assertEquals(left.take(120), model.items)
+        model.more(model.items.last())
+        assertEquals(left, model.items)
+        client.libraryItems = many.take(50)
+        model.load()
+        assertEquals(50, model.items.size)
+    }
 }

@@ -37,17 +37,17 @@
 //   user's signed answer bound to exactly that call lets it through; the refusal carries this computer's card for the
 //   calling computer to show. Reads, lists, glob and grep are fenced but never asked about.
 import { replaceUnchanged, writing } from "../files-pieced/revision";
-import { createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { constants as FS, promises as fsp, realpathSync, type Dirent, type Stats } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 import {
   canonicalJson, DEFAULT_LEVEL, pluginIdFromSegment, pluginIdToSegment, TREE_TRANSFER, TREE_WALK_INLINE_MAX, TREE_WALK_INLINE_TOTAL, TREE_WALK_MAX,
-  type Caller, type FileStat, type Level, type Os, type SignedCardAnswer, type TreeWalkEntry, type TurnOrigin,
+  type Caller, type FileStat, type Level, type Os, type SignedCardAnswer, type TreePatchChange, type TreeWalkEntry, type TreeWas, type TurnOrigin,
 } from "@waifucave/moss-protocol";
 import { strictestLevel, type AnswerDevices, type AnswerLedger, type CallCardRenderer } from "../contracts/approval-broker";
 import { pathWithin } from "../fence/fold";
 import type { Clock } from "../contracts/clock";
-import { ContractError, type Unsubscribe } from "../contracts/common";
+import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import { fenceContextFor, fencedOutText, judge as fenceJudge, nonAsciiAlias, windowsAlias, type Fence, type FencedPath, type FenceOp, type FenceVerdict } from "../contracts/fence";
 import { isInside } from "../contracts/common";
 import { peerFilesDir } from "../bots/paths";
@@ -58,6 +58,8 @@ import { holdersOf, holdersText, type FileHolder } from "./holders-of";
 import { fdRealPath, isReparsePoint } from "./nofollow";
 import { FolderWatches, type TreeWatchEvent } from "./watch";
 import { MountGrants } from "./mount-grants";
+import { PatchJournal, type PatchedFile, type PatchJournalOptions } from "./patch-journal";
+import { patchFits } from "./patch-words";
 import { judgePeer, reviewerFor, SIGNED_ANSWER_MAX_AGE_MS } from "./judge";
 import { judgeOpenPeer, peerOpenLevel } from "./peer-open";
 import type { OpensOn } from "../fence/open-level";
@@ -160,7 +162,8 @@ export interface Holder {
   stat(path: string, call: HolderCall & { noFollow?: boolean }): Promise<FileStat | null>;
   /** `noFollow`: as `stat`, and the opened file must be the path walked; one call, so nothing comes between. */
   read(path: string, call: HolderCall & { encoding?: "utf8" | "base64"; offset?: number; length?: number; noFollow?: boolean }): Promise<TreeData>;
-  write(path: string, data: TreeData, call: HolderCall & { executable?: boolean }): Promise<void>;
+  /** `was`: what the caller saw there; a file that is something else right at the write is left as it is (`conflict`). */
+  write(path: string, data: TreeData, call: HolderCall & { executable?: boolean; was?: TreeWas }): Promise<void>;
   /** Tree 1.2, for a mount: bytes at an offset of an existing file (past the end: zeros in the gap), durable when it
    *  returns; the file's stat after. */
   writeAt(path: string, offset: number, data: TreeData, call: HolderCall): Promise<FileStat>;
@@ -176,6 +179,9 @@ export interface Holder {
   list(path: string, call: HolderCall): Promise<FileStat[]>;
   /** `kind` (tree 1.2, a mount's unlink or rmdir): only that kind is removed (`invalid` with errno ENOTDIR or EISDIR). */
   remove(path: string, call: HolderCall & { recursive?: boolean; kind?: "file" | "dir" }): Promise<void>;
+  /** Tree 1.5: several files changed together, all or none, each still what `was` says; judged once. `already`: they all stood there as asked. A
+   *  holder without it takes its files one by one. */
+  patch?(changes: readonly TreePatchChange[], call: HolderCall): Promise<{ already: boolean }>;
   /** Both paths on this holder. `replace` (tree 1.2): an existing `to` of the same kind is replaced (a folder only when
    *  empty), as POSIX rename does; without it an existing `to` is a `conflict`. */
   move(from: string, to: string, call: HolderCall & { replace?: boolean }): Promise<void>;
@@ -244,6 +250,10 @@ export interface LocalHolderOptions {
   phases?: (p: HolderPhases) => void;
   /** Tests can supply the disk's answer to an explicit file sync. */
   syncFile?: (file: fsp.FileHandle) => Promise<void>;
+  /** Tests only: called before each file a patch changes, with its tree path and how many it has changed. */
+  patchStep?: (path: string, done: number) => void | Promise<void>;
+  /** Tests only: the record a patch keeps (`patch-journal.ts`). */
+  patchJournal?: PatchJournalOptions;
   /** Tests only: how long a peer's read leaves its file open after its last use (ms); default `KEEP_OPEN_MS`. */
   keepOpenMs?: number;
 }
@@ -362,11 +372,35 @@ function realOrNearestNow(path: string): { real: string; exact: boolean } {
   }
 }
 
+/** The refusal of a change made from a text the file no longer has. */
+export function changedSinceRead(path: string): ContractError {
+  return new ContractError("conflict", `${path} changed since it was read; read it again and redo the edit`);
+}
+
+/** Whether an open file is what `was` says was there. */
+async function isStill(fh: fsp.FileHandle, was: TreeWas): Promise<boolean> {
+  const st = await fh.stat();
+  if ((was.size !== undefined && st.size !== was.size) || (was.modifiedAt !== undefined && Math.max(0, Math.floor(st.mtimeMs)) !== was.modifiedAt)) return false;
+  if (was.sha256 === undefined) return true;
+  // (What was read to be edited came in one read: nothing larger can be it.)
+  if (st.size > TREE_IO_MAX) return false;
+  const bytes = Buffer.alloc(st.size);
+  for (let at = 0; at < bytes.length;) {
+    const { bytesRead } = await fh.read(bytes, at, bytes.length - at, at);
+    if (bytesRead === 0) return false;
+    at += bytesRead;
+  }
+  return createHash("sha256").update(bytes).digest("hex") === was.sha256;
+}
+
 /** A refusal by the person's read rules, which the fence's own verdict has no kind for (`#fenced` says it in words). */
 type PersonRuleVerdict = { allowed: false; path: string; reason: "person-read-rule" };
 
 /** How long a place the reviewer or the person let a session read stays open to it. */
 const READ_PASS_MS = 5 * 60_000;
+
+/** One file of a patch being made (`patch`): what it was asked as, where it is, and its text before and after. */
+interface PatchPart { path: string; r: Resolved; was: string | null; now: string | null; /** The file it is moved from, whose mode it keeps. */ movedFrom?: string }
 
 export class LocalHolder implements Holder {
   readonly os: Os;
@@ -768,7 +802,7 @@ export class LocalHolder implements Holder {
     }
   }
 
-  async write(path: string, data: TreeData, call: HolderCall & { executable?: boolean }): Promise<void> {
+  async write(path: string, data: TreeData, call: HolderCall & { executable?: boolean; was?: TreeWas }): Promise<void> {
     this.#caller(call, path);
     this.#namesChanged("write", call, [path]);
     const bytes = data.encoding === "utf8" ? new TextEncoder().encode(data.text) : Buffer.from(data.data, "base64");
@@ -778,12 +812,20 @@ export class LocalHolder implements Holder {
     await this.#sessionChange(call, "write", [r.real]);
     if (!call.approved) await this.#judge(call, treeCallBinding("tree.write", { path, data }), "edit", [r.real]);
     if (r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`);
+    const was = call.was;
+    // (No folder and no empty file is made for a file that is gone.)
+    if (was !== undefined && was.absent !== true && (await fsp.lstat(r.real).catch(() => undefined)) === undefined) throw changedSinceRead(path);
     await this.#mkdirs(r.root, dirname(r.real), path);
     const end = writing(r.real);
     try {
       // Truncated only once the open file is checked (a hard link to a fenced item is refused untouched).
-      const fh = await this.#openChecked(r, FS.O_WRONLY | FS.O_CREAT, call, "write", path);
+      const flags = was === undefined ? FS.O_WRONLY | FS.O_CREAT : was.absent === true ? FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL : was.sha256 === undefined ? FS.O_WRONLY : FS.O_RDWR;
+      const fh = await this.#openChecked(r, flags, call, "write", path).catch((e: unknown) => {
+        throw was !== undefined && isContractError(e, was.absent === true ? "conflict" : "not_found") ? changedSinceRead(path) : e;
+      });
       try {
+        // On the open file, after every wait (a reviewer, a person's card): nothing comes between this look and the write.
+        if (was !== undefined && was.absent !== true && !(await isStill(fh, was))) throw changedSinceRead(path);
         await fh.truncate(0);
         let off = 0;
         while (off < bytes.length) off += (await fh.write(bytes, off, bytes.length - off)).bytesWritten;
@@ -800,6 +842,163 @@ export class LocalHolder implements Holder {
       }
     } finally { end(); }
     this.changedAt(r.real);
+  }
+
+  /** While a patch an engine that stopped left half done is put back (`patch-journal.ts`), from this engine's start: the service lets no call in before. */
+  settling: Promise<void> | undefined;
+  settlePatches(log: (line: string) => void): void {
+    this.settling = this.#patches().recover(log).catch(() => {}).then(() => { this.settling = undefined; });
+  }
+
+  #journal: PatchJournal | undefined;
+  #patches(): PatchJournal {
+    return this.#journal ??= new PatchJournal(join(this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME), "run", "tree-patches"), this.#o.patchJournal);
+  }
+
+  /** Several files changed together (tree 1.5): nothing is written until every one of them has passed what its own write or removal here would, is
+   *  what the caller read, and the whole was judged once; then all of it is written, or what was there is put back. */
+  async patch(changes: readonly TreePatchChange[], call: HolderCall): Promise<{ already: boolean }> {
+    this.#caller(call, ...changes.flatMap((c) => [c.path, ...(c.from === undefined ? [] : [c.from.path])]));
+    if (call.grant !== undefined) throw new ContractError("invalid", "a patch rides no write grant");
+    patchFits(changes);
+    const files: PatchPart[] = [];
+    // What is written first, what goes after it: a removal is one step of the disk's own.
+    for (const c of changes) if (c.now !== null) files.push({ ...await this.#patchPart(c.path, c.was, c.now, call), ...(c.from === undefined ? {} : { movedFrom: c.from.path }) });
+    for (const c of changes) {
+      if (c.now === null) files.push(await this.#patchPart(c.path, c.was, null, call));
+      if (c.from !== undefined) files.push(await this.#patchPart(c.from.path, c.from.was, null, call));
+    }
+    const places = new Map<string, string>();
+    for (const f of files) {
+      const key = this.os === "linux" ? f.r.real : foldPath(f.r.real, this.os), other = places.get(key);
+      if (other !== undefined) throw new ContractError("invalid", `${f.path} is named twice in this patch${other === f.path ? "" : ` (${other} is the same file)`}`);
+      places.set(key, f.path);
+    }
+    // A place that keeps keys is looked into only once the whole is let through, as its own read would be.
+    const open = files.filter((f) => !this.#readIsJudged(call, f.r.real));
+    const standing = await this.#patchStands(open, call);
+    if (standing === "already" && open.length === files.length) return { already: true };
+    if (!call.approved) await this.#judge(call, treeCallBinding("tree.patch", { changes }), files.some((f) => f.now === null) ? "delete" : "edit", files.map((f) => f.r.real));
+    const ends: (() => void)[] = [];
+    try {
+      for (const f of files) {
+        try { ends.push(writing(f.r.real, true)); } catch { throw new ContractError("conflict", `${f.path} is being written by something else now; try again in a moment`); }
+      }
+      if ((await this.#patchStands(files, call)) === "already") return { already: true };
+      await this.#patchWrite(files, call);
+      return { already: false };
+    } finally {
+      for (const end of ends) end();
+      this.#namesChanged("patch", call, files.map((f) => f.path));
+      for (const f of files) this.changedAt(f.r.real);
+    }
+  }
+
+  /** One file of a patch, let through as its own read, and its own write or removal, is; a refusal names it. */
+  async #patchPart(path: string, was: string | null, now: string | null, call: HolderCall): Promise<PatchPart> {
+    try {
+      const r = await this.#resolve(path, call, { follow: false, ...(now === null ? {} : { create: true }) });
+      if (r.real === r.root) throw new ContractError("invalid", "it is a whole area of the tree");
+      this.#fenced({ op: "read", path: r.real }, call);
+      this.#fenced({ op: now === null ? "delete" : "write", path: r.real }, call);
+      await this.#sessionRead(call, [r.real]);
+      await this.#sessionChange(call, now === null ? "delete" : "write", [r.real]);
+      return { path, r, was, now };
+    } catch (e) {
+      throw e instanceof ContractError && !e.message.includes(path) ? new ContractError(e.code, `${path}: ${e.message}`, e.detail as Record<string, unknown> | undefined) : e;
+    }
+  }
+
+  /** Whether files are what the caller read (`ready`), or all of them what the patch makes of them (`already`); neither is refused, naming one. */
+  async #patchStands(files: readonly PatchPart[], call: HolderCall): Promise<"ready" | "already"> {
+    let changed: string | undefined, already = true;
+    for (const f of files) {
+      const have = await this.#patchText(f, call);
+      const is = (text: string | null) => (text === null ? have === null : have !== null && have !== undefined && have.equals(Buffer.from(text, "utf8")));
+      if (!is(f.now)) already = false;
+      if (!is(f.was)) changed ??= f.path;
+    }
+    if (already && files.length > 0) return "already";
+    if (changed !== undefined) throw changedSinceRead(changed);
+    return "ready";
+  }
+
+  /** A file's bytes now: null when there is none, undefined when it is larger than either of its texts. */
+  async #patchText(f: PatchPart, call: HolderCall, fh?: fsp.FileHandle): Promise<Buffer | null | undefined> {
+    const st = await fsp.lstat(f.r.real).catch((e: unknown) => { if ((e as NodeJS.ErrnoException).code === "ENOENT") return null; throw diskError(e, f.path); });
+    if (st === null) return null;
+    if (st.isSymbolicLink()) throw new ContractError("refused", `${f.path} is a link; a patch changes no file through one`);
+    if (st.isDirectory()) throw new ContractError("invalid", `${f.path} is a folder`);
+    if (!st.isFile()) throw new ContractError("invalid", `${f.path} isn't a file`);
+    if (st.size > Math.max(Buffer.byteLength(f.was ?? "", "utf8"), Buffer.byteLength(f.now ?? "", "utf8"))) return undefined;
+    const from = fh ?? await this.#openChecked(f.r, FS.O_RDONLY, call, "read", f.path);
+    try {
+      const out = Buffer.alloc(st.size);
+      for (let at = 0; at < out.length;) {
+        const { bytesRead } = await from.read(out, at, out.length - at, at);
+        if (bytesRead === 0) return undefined; // shorter meanwhile
+        at += bytesRead;
+      }
+      return (await from.stat()).size === out.length ? out : undefined;
+    } finally {
+      if (fh === undefined) await from.close();
+    }
+  }
+
+  /** All of a patch's files, in place, as `write` and `remove` do; what fails puts back what was there. */
+  async #patchWrite(files: readonly PatchPart[], call: HolderCall): Promise<void> {
+    const kept: PatchedFile[] = [], folders: string[] = [];
+    for (const f of files) {
+      const st = f.was === null ? undefined : await fsp.lstat(f.r.real).catch(() => undefined);
+      kept.push({ real: f.r.real, was: f.was, now: f.now, ...(st === undefined ? {} : { mode: st.mode & 0o7777 }) });
+      const missing: string[] = [];
+      if (f.now !== null) for (let d = dirname(f.r.real); d !== f.r.root && this.#inside(d, f.r.root) && !folders.includes(d) && (await fsp.lstat(d).catch(() => undefined)) === undefined; d = dirname(d)) missing.push(d);
+      folders.push(...missing.reverse());
+    }
+    let journal: Awaited<ReturnType<PatchJournal["begin"]>>;
+    try { journal = await this.#patches().begin(kept, folders); } catch (e) { throw diskError(e, "what the files hold now, kept until all of the patch is written,"); }
+    try {
+      for (const [i, f] of files.entries()) {
+        await this.#o.patchStep?.(f.path, i);
+        if (f.now === null) {
+          if (!(await this.#patchText(f, call))?.equals(Buffer.from(f.was!, "utf8"))) throw changedSinceRead(f.path);
+          await journal.begins(i);
+          const at = this.#at();
+          if (at) at.remove(f.r.root, this.#rel(f.r.root, f.r.real), { dir: false, recursive: false }, f.path);
+          else await fsp.unlink(f.r.real).catch((e: unknown) => { throw diskError(e, f.path); });
+          await journal.wrote(i);
+          continue;
+        }
+        await this.#mkdirs(f.r.root, dirname(f.r.real), f.path);
+        if (f.was === null) await journal.begins(i);
+        const fh = await this.#openChecked(f.r, f.was === null ? FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL : FS.O_RDWR, call, "write", f.path).catch(async (e: unknown) => {
+          // A file that is there now is somebody else's, whatever it holds.
+          if (f.was === null && isContractError(e, "conflict")) { await journal.leaves(i); throw changedSinceRead(f.path); }
+          throw f.was !== null && isContractError(e, "not_found") ? changedSinceRead(f.path) : e;
+        });
+        try {
+          if (f.was !== null) {
+            if (!(await this.#patchText(f, call, fh))?.equals(Buffer.from(f.was, "utf8"))) throw changedSinceRead(f.path);
+            await journal.begins(i);
+            await fh.truncate(0);
+          }
+          await fh.writeFile(Buffer.from(f.now, "utf8"));
+          const mode = f.was !== null || f.movedFrom === undefined ? undefined : kept[files.findIndex((o) => o.now === null && o.path === f.movedFrom)]?.mode;
+          if (mode !== undefined && this.os !== "windows") await fh.chmod(mode);
+          // (With its times: the record knows the file by them.)
+          await fh.sync();
+        } finally {
+          await fh.close();
+        }
+        await journal.wrote(i);
+      }
+    } catch (e) {
+      const why = diskError(e, "a file of the patch"), left = await journal.undo();
+      const named = [...left.failed, ...left.theirs].map((real) => files.find((f) => f.r.real === real)?.path ?? real);
+      if (named.length === 0) throw why;
+      throw new ContractError(why.code, `${why.message}. The other files are as they were, but not ${named.join(", ")}: ${left.failed.length > 0 ? "what was there couldn't be written back, and is when MOSS next starts there" : "something else has changed it since"}`, { ...(why.detail as Record<string, unknown> | undefined), left: named });
+    }
+    await journal.done();
   }
 
   async writeAt(path: string, offset: number, data: TreeData, call: HolderCall): Promise<FileStat> {
@@ -1291,7 +1490,7 @@ export class LocalHolder implements Holder {
     if (!this.#inside(lands, r.root)) throw new ContractError("refused", `a link at ${path} would lead out of its folder`);
     this.#fenced({ op: "write", path: r.real }, call);
     await this.#sessionChange(call, "write", [r.real]);
-    await this.#judge(call, treeCallBinding("tree.write", { path, data: { encoding: "utf8", text: target } }), "edit", [r.real, lands]);
+    await this.#judge(call, treeCallBinding("tree.symlink", { path, target }), "edit", [r.real, lands]);
     await this.#mkdirs(r.root, dirname(r.real), path);
     try {
       await fsp.symlink(this.os === "windows" ? target.split("/").join("\\") : target, r.real);

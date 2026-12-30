@@ -39,9 +39,11 @@ import type { Resource } from "./mcp-resources";
 import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { topPluginIdOf, type Caller } from "@waifucave/moss-protocol";
+import { OpenCalls } from "../../approvals/card-waits";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
+import { withoutCard } from "../../agent/mcp/connector-sign-in";
 import { afterRunning, type WaitClock } from "../../clock/running-time";
-import { hostProcessFor, isCrashStop, type McpChannel, type PluginHost } from "../../contracts/plugin-host";
+import { hostProcessFor, isCrashStop, stopSaid, WHY_ON_PAGE, type McpChannel, type PluginHost } from "../../contracts/plugin-host";
 import { listingKey, ownFiles, type KeptListings } from "./kept-listings";
 import { START_RANK, type StartLine, type StartRank } from "../../plugin-host/start-line";
 import type { Contribution, PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
@@ -60,6 +62,7 @@ import { actsOnScreen } from "./held-acts";
 import { DESCRIPTION_SHOWN_META, LEVEL_META, SESSION_META, descriptionAt, descriptionDigest, readDescriptionByLevel } from "./description-by-level";
 import { blocking, during, point } from "../../loop-watch";
 import type { ConnectorTasks } from "./connector-tasks";
+import type { PluginWait } from "../../registry/waits";
 import { CURRENT_PROTOCOL, currentParams, headerParams, isCurrentError, PARAM_HEADERS, paramHeaders, SERVER_INFO_META, UNSUPPORTED_VERSION } from "../../agent/mcp/current-protocol";
 
 /** Whether a server's words say that a tool it listed isn't there any more. A remote server is listed once while the engine runs, for
@@ -109,9 +112,11 @@ export function serversNamingSetting(manifest: unknown, key: string): string[] {
   const servers = ((manifest as { contributes?: { mcpServers?: unknown } } | undefined)?.contributes?.mcpServers ?? {}) as Record<string, unknown>;
   const out: string[] = [];
   for (const [name, raw] of Object.entries(servers)) {
-    const s = raw as { type?: unknown; command?: unknown; args?: unknown; env?: unknown } | null;
-    if (s === null || typeof s !== "object" || s.type !== "stdio") continue;
-    const values = [s.command, ...(Array.isArray(s.args) ? s.args : []), ...(s.env !== null && typeof s.env === "object" ? Object.values(s.env as Record<string, unknown>) : [])];
+    const s = raw as { type?: unknown; command?: unknown; args?: unknown; env?: unknown; url?: unknown; headers?: unknown; oauth?: { clientId?: unknown; clientSecret?: unknown } } | null;
+    if (s === null || typeof s !== "object" || (s.type !== "stdio" && s.type !== "http")) continue;
+    const fields = (v: unknown): unknown[] => (v !== null && typeof v === "object" ? Object.values(v as Record<string, unknown>) : []);
+    const values = s.type === "http" ? [s.url, ...fields(s.headers), s.oauth?.clientId, s.oauth?.clientSecret]
+      : [s.command, ...(Array.isArray(s.args) ? s.args : []), ...fields(s.env)];
     const names = values.some((v) => {
       if (typeof v !== "string") return false;
       const r = parseInterpolation(v);
@@ -158,6 +163,7 @@ interface HostServerEntry {
   type: "host" | "stdio" | "http";
   name?: string;
   tools?: Record<string, "preload" | "on-demand">;
+  preloadWith?: string;
   instructions?: string;
   perComputer?: boolean;
   scope?: "bots" | "agents" | "both";
@@ -523,7 +529,7 @@ export interface PluginMcpOptions {
   /** A remote server of a plugin's was listed: how it introduced itself (`plugin-host/connector-icons.ts` takes its icon from there). */
   onIntroduced?(at: { pluginId: string; server: string; info: unknown }): void;
   /** A call of a session's ran into it: the session is shown the sign-in (once; `connector-sign-in-card.ts`). */
-  onSignInNeeded?(at: { pluginId: string; server: string; as: Caller }): void;
+  onSignInNeeded?(at: { pluginId: string; server: string; as: Caller }): boolean | void;
   /** Why a `host` server can't work in this build, when it can't (its plugin needs `net.fetch`, which can't cross the
    *  plugin host yet: `NET_FETCH_CROSSES_PLUGIN_HOST`). Such a server is neither started nor listed nor waited for;
    *  the reason is logged once, here and in its plugin's own log (`pluginLog`, shown on its Settings page). */
@@ -533,6 +539,8 @@ export interface PluginMcpOptions {
    *  finding its server by the tool's name. Left out (today), each bundled server is offered under its own key: the
    *  agent runtime 0.0.76 reserves `moss` for its standing server and exits before init when a host server takes it. */
   bundledServer?: string;
+  /** Whether a bot's own setting of a plugin differs from its default (a server's `preloadWith`). */
+  picked?(pluginId: string, key: string, bot: string): boolean;
   /** The user's tool setting (spec §6.7, `approvals/tool-settings.ts`): what the user chose for one tool, by the name its
    *  server is offered under, or undefined when they chose nothing (the plugin's declaration then stands). THE one input to
    *  what a model is offered: `off` leaves the tool out of `servers()`, so no bot, side thread, agent or bridge lists it or
@@ -680,6 +688,8 @@ export class PluginMcp {
   /** Servers whose last listing failed: `settled` doesn't wait for them (a server that never answers would hold every
    *  turn). */
   readonly #failed = new Set<string>();
+  /** Servers that wait for a key or a setting the person hasn't set, by the name the server asked for. */
+  readonly #unset = new Map<string, string>();
   /** Servers whose failed listing is tried again by itself: the tries made so far and the timer for the next one. */
   readonly #retries = new Map<string, { n: number; timer?: ReturnType<typeof setTimeout> }>();
   /** Servers whose retry timer is calling `#listOne` now, so that listing doesn't reset the count the way another trigger's does. */
@@ -803,10 +813,10 @@ export class PluginMcp {
           const running = session === undefined ? undefined : this.#calling.get(key)?.get(session);
           if (session === undefined || running === undefined) return "cancel";
           asked.add(session);
-          const said = await access.answer(question, { as: running.as, session, icon: async (id) => {
+          const said = await this.#cards.under(`${key}\0${session}`, () => access.answer(question, { as: running.as, session, icon: async (id) => {
             const r = await client.request("opensky/icon", { id }, { timeoutMs: 5_000 });
             return isObject(r) && typeof r.png === "string" ? r.png : null;
-          } });
+          } }));
           if (typeof said === "string" || "accept" in said) return said;
           running.refusals.add(said.refused);
           return "decline";
@@ -1174,6 +1184,16 @@ export class PluginMcp {
   }
 
   /** What the host says of a plugin that isn't running (`restarting: the worker failed: …`), for a log line. */
+  /** `#why` as a call's answer may say it: the state, never what the plugin threw or printed (that is in the logs and on its page). */
+  #whySaid(pluginId: string): string {
+    try {
+      const s = this.#o.host.status?.(pluginId);
+      return s === undefined || s.state === "running" || s.state === "idle" ? "" : ` (the plugin is ${s.state}${s.reason ? `; ${WHY_ON_PAGE}` : ""})`;
+    } catch {
+      return "";
+    }
+  }
+
   #why(pluginId: string): string {
     try {
       const s = this.#o.host.status?.(pluginId);
@@ -1211,7 +1231,7 @@ export class PluginMcp {
       // The plugin left `running` under this try: its channel (if one opened) is let go.
       this.#clients.get(key)?.client.close();
       this.#clients.delete(key);
-      if (outcome === "stopped" || this.#stoppedOnPurpose(c.pluginId)) throw new ContractError("plugin_stopped", `plugin stopped: ${this.#o.host.status?.(c.pluginId)?.reason ?? "stopped"}`);
+      if (outcome === "stopped" || this.#stoppedOnPurpose(c.pluginId)) throw new ContractError("plugin_stopped", `plugin stopped: ${stopSaid(this.#o.host.status?.(c.pluginId)?.reason)}`);
       if (tries >= RELIST_TRIES || this.#closed || this.#want.get(key) === undefined) throw new ContractError("closed", "the plugin's worker went again during the listing");
       await this.#hostRunning(c.pluginId);
     }
@@ -1291,7 +1311,7 @@ export class PluginMcp {
     } finally { this.#needed.delete(key); }
     signal?.throwIfAborted();
     const now = this.#listed.get(key), name = this.#o.registry.get(l.plugin)?.manifest?.name, plugin = typeof name === "string" ? name : name?.en ?? l.plugin;
-    if (now === undefined) throw new ContractError("failed", `${plugin} didn't start${this.#why(l.plugin)}, so ${tool} can't be used now. Nothing was done.`);
+    if (now === undefined) throw new ContractError("failed", `${plugin} didn't start${this.#whySaid(l.plugin)}, so ${tool} can't be used now. Nothing was done.`);
     if (now.stopped === undefined && !allTools(now).some((t) => t.name === tool)) throw new ContractError("not_found", `${plugin} has no tool ${tool} any more. Nothing was done. The tools it has now are offered from the next turn.`);
     return now;
   }
@@ -1368,6 +1388,7 @@ export class PluginMcp {
               }
               this.#listed.set(key, published);
               this.#failed.delete(key);
+              this.#unset.delete(key);
               if (forThis && letGo()) { published.kept = true; this.#clients.get(key)?.client.close(); this.#clients.delete(key); }
               void this.#keep(key, c, by, published);
               this.#emitListing();
@@ -1386,17 +1407,21 @@ export class PluginMcp {
           const said = err instanceof Error ? err.message : String(err);
           // A server whose command, arguments or environment name a key or setting the user hasn't set yet isn't broken:
           // it waits for the user (the re-list starts it once they set it, `relist`).
-          const waits = /^(?:secret|setting) \S+ is not set$/.exec(said);
+          // A web server's opener names it in the error's detail; a local program's says it in these words.
+          const named = (err as { detail?: { unset?: unknown } } | null)?.detail?.unset;
+          const unset = typeof named === "string" ? named : /^(?:secret|setting) (\S+) is not set$/.exec(said)?.[1];
+          if (unset === undefined) this.#unset.delete(key);
+          else this.#unset.set(key, unset);
           const signIn = (c.value as HostServerEntry).type === "http" ? this.#o.signInNeeded?.(c.pluginId, this.#nameOf(c)) : undefined;
           // Listed again by itself unless it waits for the user, its plugin was stopped on purpose, or it was stopped.
-          const retryable = waits === null && signIn === undefined && (err as { code?: unknown } | null)?.code !== "plugin_stopped" && !this.#stoppedOnPurpose(c.pluginId);
+          const retryable = unset === undefined && signIn === undefined && (err as { code?: unknown } | null)?.code !== "plugin_stopped" && !this.#stoppedOnPurpose(c.pluginId);
           const wait = retryable ? this.#nextRetry(key) : undefined;
           if (!retryable) this.#clearRetry(key);
           const tail = !retryable ? "" : wait !== undefined ? `; trying again in ${Math.round(wait / 1000)} s` : "; it isn't tried again by itself now";
           this.#o.log?.(signIn !== undefined
             ? `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: waits for the person to sign in; it is listed once they have`
-            : waits !== null
-            ? `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: waits for the user to set ${said.replace(/ is not set$/, "")}; it starts once they do`
+            : unset !== undefined
+            ? `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: waits for the user${typeof named === "string" ? `: ${said}` : ` to set ${said.replace(/ is not set$/, "")}`}; it starts once they do`
             : `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: its tools couldn't be listed: ${said}${this.#why(c.pluginId)}${tail}`);
           this.#failed.add(key);
           // A stopped plugin's server keeps its last listing, its calls answering why (§5.1); any other failure
@@ -1815,6 +1840,8 @@ export class PluginMcp {
       const follows = oneHome && this.#followsAttach(l.plugin);
       // One home: the tool's own schema, the same wherever the session is attached (no `computer` field).
       const placed = oneHome ? { ...p, computers: [] } : p;
+      // (`preloadWith`: the bot has picked what these tools are for.)
+      const withPick = l.bundled && bot !== undefined && (kind === "bot" || kind === "side-thread") && l.entry.preloadWith !== undefined && this.#o.picked?.(l.plugin, l.entry.preloadWith, bot) === true;
       const tools: BotMcpTool[] = this.#withSetting(server, placementFields(placed, offered).tools.map((t) => {
         // The text for the session's level (`_meta["moss/descriptionByLevel"]`), else `*`, else its own description.
         const description = descriptionAt(t.description, t.descriptionByLevel, opts?.level);
@@ -1823,7 +1850,7 @@ export class PluginMcp {
           ...(opts?.level !== undefined && t.descriptionByLevel !== undefined ? { descriptionLevel: opts.level } : {}),
           ...(description === undefined ? {} : { description }),
           inputSchema: t.inputSchema,
-          load: declaredLoad(l.bundled, loads, t.name),
+          load: withPick ? "preload" : declaredLoad(l.bundled, loads, t.name),
           ...(t.title === undefined ? {} : { title: t.title }),
           ...(t.ui === undefined ? {} : { ui: t.ui }),
           ...(follows ? { followsAttach: true as const } : {}),
@@ -1842,6 +1869,16 @@ export class PluginMcp {
     if (opts?.oneHome === true || opts?.pagesOnly) return out;
     out.push(...this.#remoteFill(kind, bot, out, opts?.keepOff === true, false));
     return out;
+  }
+
+  /** What a plugin that is on still waits for before all its tools can be had; undefined: nothing. */
+  waitsFor(pluginId: string): PluginWait | undefined {
+    const mine = [...this.#want].filter(([, c]) => c.pluginId === pluginId);
+    const signIn = mine.find(([, c]) => (c.value as HostServerEntry).type === "http" && this.#o.signInNeeded?.(pluginId, this.#nameOf(c)) !== undefined);
+    if (signIn !== undefined) return { why: "sign-in", server: this.#nameOf(signIn[1]) };
+    for (const [key] of mine) { const name = this.#unset.get(key); if (name !== undefined) return { why: "value", name }; }
+    const unlisted = mine.filter(([key]) => this.#failed.has(key) && !this.#listed.has(key));
+    return unlisted.length === 0 ? undefined : { why: "unlisted", ...(unlisted.some(([key]) => this.#retries.get(key)?.timer !== undefined) ? { retrying: true } : {}) };
   }
 
   /** The remote servers a session of this kind would get that wait for the person's sign-in, listed before or never. */
@@ -2064,6 +2101,8 @@ export class PluginMcp {
 
   /** The calls that run on each server now, by session: whose question a server's own request is. */
   readonly #calling = new Map<string, Map<string, { as: Caller; n: number; refusals: Set<string> }>>();
+  /** A question of the server's doesn't say which of a session's calls it is for: its card is for all that aren't over. */
+  readonly #cards = new OpenCalls();
   /** `refusals`: what the engine itself refused the session's calls there (`AppAccessReply`), for their results. */
   #calls(server: string, session: string, as: Caller): { refusals: ReadonlySet<string>; over(): void } {
     let of = this.#calling.get(server);
@@ -2071,10 +2110,12 @@ export class PluginMcp {
     let at = of.get(session);
     if (at === undefined) of.set(session, at = { as, n: 1, refusals: new Set() });
     else { at.n++; at.as = as; }
+    const call = this.#cards.begin(`${server}\0${session}`);
     return {
       refusals: at.refusals,
       over: () => {
         const now = of.get(session);
+        call.over();
         if (now === undefined || --now.n > 0) return;
         of.delete(session);
         if (this.#clients.get(server)?.client.confirmed !== undefined) this.#o.appAccess?.over?.({ as, session });
@@ -2119,8 +2160,7 @@ export class PluginMcp {
     }
     if (l.stopped !== undefined) throw new ContractError("plugin_stopped", l.stopped);
     if (l.signIn !== undefined) {
-      this.#o.onSignInNeeded?.({ pluginId: l.plugin, server: l.name, as });
-      throw new ContractError("refused", l.signIn);
+      throw new ContractError("refused", this.#showSignIn(l, l.signIn, as));
     }
     if (!allTools(l).some((t) => t.name === tool)) throw new ContractError("not_found", `the MCP server ${server} has no tool ${tool}`);
     // A tool the user turned off is refused whoever calls it and however the caller learned its name (a running session's
@@ -2162,8 +2202,7 @@ export class PluginMcp {
       // The server asked for a sign-in at this call (the first one, or the person's has ended).
       const signIn = l.entry.type === "http" ? this.#o.signInNeeded?.(l.plugin, l.name) : undefined;
       if (signIn === undefined) throw err;
-      this.#o.onSignInNeeded?.({ pluginId: l.plugin, server: l.name, as });
-      throw new ContractError("refused", signIn);
+      throw new ContractError("refused", this.#showSignIn(l, signIn, as));
     } finally {
       if (end !== undefined) { const all = this.#running.get(session!); all?.delete(end); if (all?.size === 0) this.#running.delete(session!); }
       running?.over();
@@ -2223,9 +2262,13 @@ export class PluginMcp {
     } catch (err) {
       const signIn = l.entry.type === "http" ? this.#o.signInNeeded?.(l.plugin, l.name) : undefined;
       if (signIn === undefined) throw err;
-      this.#o.onSignInNeeded?.({ pluginId: l.plugin, server: l.name, as });
-      throw new ContractError("refused", signIn);
+      throw new ContractError("refused", this.#showSignIn(l, signIn, as));
     }
+  }
+
+  /** The caller's session is shown the sign-in; what the call then says, which promises a card only where one is there. */
+  #showSignIn(l: { plugin: string; name: string }, sentence: string, as: Caller): string {
+    return this.#o.onSignInNeeded?.({ pluginId: l.plugin, server: l.name, as }) === false ? withoutCard(sentence) : sentence;
   }
 
   /** One more request about a call of this session's that the server didn't answer at once (`connector-tasks.ts`). */

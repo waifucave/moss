@@ -3,6 +3,7 @@
 // nothing: a move that began goes on, and the page opens where it stands. While a request waits in the window the page steps aside, so it
 // never lies over one. A session of either kind uses it: one with a folder (coding) and one without (a chat), for which the answers simply
 // leave the folder's part out. `useMoveSession` is the page for whatever opens it (a menu, a button), `MoveButton` the button.
+import { errorWords, saidWords } from "../said-words";
 import { Answer, Answers } from "../answers";
 import { MossIcon } from "../icons";
 import { useDims } from "../dims";
@@ -108,7 +109,7 @@ function Things({ things, taken, onToggle }: { things: readonly MoveItem[]; take
         <input type="checkbox" checked={taken.has(t.id)} onChange={() => onToggle(t.id)} />
         <MossIcon name={t.kind} size={16} />
         <span className="cl-move__name"><Fade>{t.name}</Fade></span>
-        {why(t) !== undefined && <span className="cl-move__why"><Fade>{why(t)}</Fade></span>}
+        {why(t) !== undefined && <span className="cl-move__why"><Fade>{saidWords(why(t)!)}</Fade></span>}
         <span className="cl-move__size">{sizeWords(t.size)}</span>
       </label>
     </li>
@@ -217,7 +218,7 @@ export function MovePage({ title, to, stand, refused, busy = false, chat, projec
       foot = button(project ? S.moveOpenProject : chat === undefined ? S.moveOpen : S.moveOpenChat, () => onOpen(), true);
       break;
     case "failed":
-      body = <p role="alert">{stand.why}</p>;
+      body = <p role="alert">{saidWords(stand.why)}</p>;
       foot = button(S.moveAgain, () => onPrepare(!project), true);
       break;
     case "stopped":
@@ -280,7 +281,7 @@ export function MoveSession({ session, title, to, chat = false, project = false,
     call(method, { id: session, ...params }).then(async (r) => {
       const copy = method === "session.moveCopy" ? (r as { id?: unknown } | undefined)?.id : undefined;
       if (typeof copy === "string") onOpen(copy); else await read();
-    }, (err: unknown) => { if (live.current) setRefused(err instanceof Error && err.message !== "" ? err.message : S.moveRefused); }).finally(() => { if (live.current) setBusy(false); });
+    }, (err: unknown) => { if (live.current) setRefused(err instanceof Error && err.message !== "" ? errorWords(err) : S.moveRefused); }).finally(() => { if (live.current) setBusy(false); });
   };
   if (aside) return null;
   return (
@@ -296,7 +297,7 @@ export function useMoveSession({ call, aside, onOpen }: { call: Call | undefined
   const [moving, setMoving] = useState<{ id: string; title: string; to: string; whole: boolean | "project"; asked?: Promise<string | undefined> } | undefined>(undefined);
   const open = useCallback((id: string, title: string, to: string, whole: boolean | "project" = false) => {
     // Its agent isn't asked anything: the press itself has it looked at, how large it is. Nothing is copied before the person's yes.
-    const asked = whole === false || call === undefined ? undefined : call("session.move", { id, computer: to, ask: false }).then(() => undefined, (err: unknown) => (err instanceof Error && err.message !== "" ? err.message : S.moveRefused));
+    const asked = whole === false || call === undefined ? undefined : call("session.move", { id, computer: to, ask: false }).then(() => undefined, (err: unknown) => (err instanceof Error && err.message !== "" ? errorWords(err) : S.moveRefused));
     setMoving({ id, title, to, whole, ...(asked === undefined ? {} : { asked }) });
   }, [call]);
   return {

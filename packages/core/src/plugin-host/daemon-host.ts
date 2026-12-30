@@ -673,8 +673,10 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   };
   // A point's entries changed as its declaring tree sees them: that tree's own layers hear the point's name
   // (`plugin_point_changed`), and their `points.watch` reads the entries again.
-  // An entry the core fills in itself changes: its reader's component is told as it is for a plugin's own entries.
-  const offCoreEntries = (o.coreEntries ?? []).map((c) => c.watch(() => o.emit?.({ type: "plugin_point_changed", pluginId: c.reader, point: c.point })));
+  // An entry the core fills in itself changes: the component of the point's active declarer is told as it is for a plugin's own entries.
+  const offCoreEntries = (o.coreEntries ?? []).map((c) => c.watch(() => {
+    for (const p of o.registry.points()) if (p.name === c.point && p.active && p.declaredBy !== "core") o.emit?.({ type: "plugin_point_changed", pluginId: p.declaredBy.pluginId, point: c.point });
+  }));
   const offPointEvents = pointChanges({ registry: o.registry, assetUrl: o.assetUrl ?? defaultAssetUrl }, (pluginId, point) => o.emit?.({ type: "plugin_point_changed", pluginId, point }), STORE_CHANGED_MS);
   // The host binds a single page to the routine's owner. Only a reference to that binding
   // goes to the worker. Neither a trigger field nor a net.page argument chooses a bot.

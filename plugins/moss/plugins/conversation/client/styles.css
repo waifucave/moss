@@ -562,8 +562,23 @@
   align-items: flex-start;
 }
 
+.cl-conv-reply__download {
+  grid-area: 1 / 1;
+  place-self: start end;
+  margin: 8px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--moss-color-text);
+  background: var(--moss-color-control);
+  pointer-events: none;
+}
+
 .cl-conv-reply__picture {
-  display: block;
+  display: grid;
   padding: 0;
   border: 0;
   background: none;
@@ -571,6 +586,7 @@
 }
 
 .cl-conv-reply__img {
+  grid-area: 1 / 1;
   display: block;
   max-width: 320px;
   max-height: 240px;
@@ -818,8 +834,14 @@
   background: none;
 }
 
+/* No word of a cell is broken: what then needs more than the column scrolls (`.cl-conv-md__table`). A path or an address may break anywhere. */
 .cl-conv-md table {
   border-collapse: collapse;
+  overflow-wrap: break-word;
+}
+
+.cl-conv-md table :is(code, a) {
+  overflow-wrap: anywhere;
 }
 
 .cl-conv-md th,
@@ -3150,3 +3172,6 @@ span.cl-conv-user__open {
   flex-wrap: wrap;
   gap: var(--moss-space-s);
 }
+
+/* A Copy that wrote nothing says so beside its button, in any layout that hides the button's own word. */
+.cl-conv-copy__why { margin-inline-start: 8px; font-size: 12px; white-space: normal; }

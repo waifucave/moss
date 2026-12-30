@@ -1,12 +1,14 @@
 // The library's kept files over several environments, each with a home of its own on this disk; the link between them is a call.
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LibraryLinkCall } from "@waifucave/moss-protocol";
 import { ContractError } from "../../../contracts/common";
 import { KEPT_FILE_MAX, KEPT_LEAVES_FREE, KeptFiles, type Where } from "../index";
+import { keptDisk } from "../store";
+import { fsWriteIo } from "../../../file-writes";
 
 const roots: string[] = [];
 const open: KeptFiles[] = [];
@@ -107,6 +109,68 @@ test("a damaged copy on the main environment is repaired before the sender lets 
   g.off.add("Laptop");
   expect([await text(studio, first), await text(studio, second)]).toEqual(["the plan", "the plan"]);
   expect(g.asked.filter((a) => a === "Studio>Laptop read")).toHaveLength(1);
+});
+
+test("a content the disk can't look at when the engine starts isn't damaged: it opens once the disk can", async () => {
+  const g = group(["Studio"]);
+  const sent = id(await g.engines.get("Studio")!.take({ from: { path: g.file("plan.txt", "the plan") }, name: "plan.txt", by: "session" }));
+  await g.stop("Studio");
+  // A link that leads to itself in the folder's place: looking behind it is an error, not an absence.
+  const folder = join(lies(g, "Studio", "the plan"), "..");
+  renameSync(folder, `${folder}-aside`);
+  symlinkSync(folder, folder);
+  await g.start("Studio").list();
+  await g.stop("Studio");
+  rmSync(folder);
+  renameSync(`${folder}-aside`, folder);
+  const studio = g.start("Studio");
+  expect(await text(studio, sent)).toBe("the plan");
+  expect(await studio.waiting()).toEqual([]);
+});
+
+for (const call of ["stat", "sha"] as const) test(`an error of the disk (EIO) as a content is ${call === "stat" ? "looked at" : "read"} isn't damage: it is handed on once the disk answers`, async () => {
+  const g = group(["Studio", "Laptop"]);
+  g.off.add("Studio");
+  const sent = id(await g.engines.get("Laptop")!.take({ from: { path: g.file("plan.txt", "the plan") }, name: "plan.txt", by: "session" }));
+  await g.stop("Laptop");
+  const at = lies(g, "Laptop", "the plan"), real = keptDisk[call] as (path: string) => Promise<never>;
+  const disk = spyOn(keptDisk, call).mockImplementation(async (path: string) => { if (path === at) throw Object.assign(new Error("EIO: i/o error"), { code: "EIO" }); return real(path); });
+  const laptop = g.start("Laptop");
+  // Its piece can't be read there either while the disk fails.
+  renameSync(at, `${at}-aside`);
+  mkdirSync(at);
+  try {
+    if (call === "sha") { rmSync(at, { recursive: true }); writeFileSync(at, "the PLAN"); }
+    await laptop.list();
+    g.off.delete("Studio");
+    laptop.handOn();
+    await until(() => g.asked.filter((a) => a === "Laptop>Studio offer").length >= 3);
+    expect(g.said.filter((l) => l.includes("damaged on this disk"))).toEqual([]);
+  } finally { disk.mockRestore(); }
+  rmSync(at, { recursive: true });
+  renameSync(`${at}-aside`, at);
+  await until(() => g.contents("Studio") === 1 && g.contents("Laptop") === 0);
+  expect(await text(g.engines.get("Studio")!, sent)).toBe("the plan");
+});
+
+test("a record made shorter at a start is on the drive before it takes the old one's place, and the old one stays where it can't be", async () => {
+  const g = group(["Studio"]), sent = id(await g.engines.get("Studio")!.take({ from: { path: g.file("plan.txt", "the plan") }, name: "plan.txt", by: "session" }));
+  await g.stop("Studio");
+  const library = join(g.home("Studio"), "library"), record = join(library, "kept.jsonl"), flush = fsWriteIo.flush!;
+  const long = readFileSync(record, "utf8") + `{"drop":"file_${"0".repeat(32)}"}\n`.repeat(300);
+  writeFileSync(record, long);
+  const flushed: [string, string, boolean][] = [];
+  try {
+    fsWriteIo.flush = async () => { throw Object.assign(new Error("EIO: i/o error, fsync"), { code: "EIO" }); };
+    expect(await text(g.start("Studio"), sent)).toBe("the plan");
+    expect(readFileSync(record, "utf8")).toBe(long);
+    expect(readdirSync(library).filter((n) => n.endsWith(".new"))).toEqual([]);
+    await g.stop("Studio");
+    fsWriteIo.flush = async (path, kind) => { flushed.push([path, kind, readFileSync(record, "utf8") === long]); await flush(path, kind); };
+    expect(await text(g.start("Studio"), sent)).toBe("the plan");
+  } finally { fsWriteIo.flush = flush; }
+  expect(flushed).toEqual([[`${record}.new`, "file", true], [library, "folder", false]]);
+  expect(readFileSync(record, "utf8").split("\n").filter((l) => l !== "")).toHaveLength(1);
 });
 
 test("keeping the same content here again repairs a damaged copy of the same size", async () => {

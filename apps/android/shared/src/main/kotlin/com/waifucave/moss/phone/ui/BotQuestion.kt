@@ -128,9 +128,9 @@ internal fun AnsweredQuestion(question: AskedQuestion, answers: List<QuestionAns
     }
 }
 
-private val OPTION = RoundedCornerShape(13.dp)
+internal val OPTION = RoundedCornerShape(13.dp)
 /** How much of the words' colour lies on the bubble, and how much more under a finger. */
-private fun optionFill(dark: Boolean) = if (dark) 0.15f else 0.08f
+internal fun optionFill(dark: Boolean) = if (dark) 0.15f else 0.08f
 private const val OPTION_PRESSED = 0.1f
 
 /**

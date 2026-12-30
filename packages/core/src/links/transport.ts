@@ -258,7 +258,7 @@ export class MossLinkTransport implements LinkTransport {
     return this.#o;
   }
 
-  async connect(peer: string, opts: { signal?: AbortSignal } = {}): Promise<Link> {
+  async connect(peer: string, opts: { signal?: AbortSignal; fresh?: boolean } = {}): Promise<Link> {
     if (this.#closed) throw new ContractError("closed", "this transport is closed");
     if (opts.signal?.aborted) throw new ContractError("cancelled", "the dial was cancelled");
     if (peer === this.self) throw new ContractError("invalid", "a device has no link to itself");
@@ -267,7 +267,7 @@ export class MossLinkTransport implements LinkTransport {
     const link = this.#link(peer);
     // A peer that told this device it was revoked is not wanted again by anything but a new pairing: `ready` below answers so.
     if (!link.revokedByPeer) link.wanted = true;
-    await link.ready(opts.signal);
+    await link.ready(opts.signal, opts.fresh);
     return link;
   }
 
@@ -604,11 +604,11 @@ class PeerLink implements Link {
   }
 
   /** A ready session, dialling one if needed; `offline` when none comes. */
-  async ready(signal?: AbortSignal): Promise<Session> {
+  async ready(signal?: AbortSignal, fresh = false): Promise<Session> {
     if (this.revoked) throw new ContractError("refused", `${this.peer} was revoked`, { peer: this.peer, revoked: true });
     if (this.revokedByPeer) throw new ContractError("refused", `${this.peer} revoked this device`, { peer: this.peer, revoked: true });
     if (this.#best) return this.#best;
-    if (!this.#dialing && this.#t.opts.clock.monotonic() - this.#lastDialFailedAt < this.#t.opts.failFastMs) {
+    if (!fresh && !this.#dialing && this.#t.opts.clock.monotonic() - this.#lastDialFailedAt < this.#t.opts.failFastMs) {
       // The caller hears at once; a link that is wanted (again) still has its next dial planned.
       this.#scheduleRedial();
       throw offline(this.peer);
@@ -817,6 +817,8 @@ class PeerLink implements Link {
     // network, or a person's action dialled now (`dialNow`). A device that has been unreachable long enough to be
     // at the ladder's ceiling wait is therefore retried within seconds of any of those, not after the ceiling.
     this.#windowStart = this.#t.opts.clock.monotonic();
+    // A disconnect before the reset says nothing about reachability on this network.
+    if (!this.#best && this.#since !== undefined) this.#since = this.#t.opts.clock.now();
     this.#attempt = 0;
     this.#fullDueAt = undefined;
     if (this.#redialTimer) {
@@ -912,6 +914,8 @@ class PeerLink implements Link {
 
   /** Says a failed dial: its reason the first time, and again only for a kind of reason not said yet in this outage. */
   #dialFailed(err: unknown): void {
+    // At startup a peer may never have been up. Date that outage from the first failed dial.
+    this.#since ??= this.#t.opts.clock.now();
     this.#failures++;
     const kind = dialFailureKind(err);
     const why = dialErrorText(err);
@@ -1379,8 +1383,9 @@ class Session {
     this.#link.starting.delete(this);
     for (const [, p] of this.#pending) {
       if (p.timer) this.#t.opts.clock.clearTimeout(p.timer);
+      // A call still waiting had gone out, however the connection ended (silence, the peer, the network): it may have run there.
       p.reject(p.method === "tool.run" && this.#link.computer && isContractError(err, "offline")
-        ? toolUnanswered(this.#link.peer) : endedFor(err, { method: p.method }));
+        ? toolUnanswered(this.#link.peer) : endedFor(err, { method: p.method, ...(isContractError(err, "offline") ? { lostInFlight: true } : {}) }));
     }
     this.#pending.clear();
     for (const s of [...this.#streams]) s.finishWith(endedFor(err, { label: s.label }));
@@ -1485,7 +1490,7 @@ class Session {
         if (method === "tool.run" && this.#link.computer) {
           const uncertain = toolUnanswered(this.#link.peer);
           p.reject(new ContractError("timeout", `The reply timed out. ${uncertain.message}`, uncertain.detail));
-        } else p.reject(new ContractError("timeout", `\`${method}\` to ${this.#link.peer} ran past ${opts.timeoutMs} ms`));
+        } else p.reject(new ContractError("timeout", `\`${method}\` to ${this.#link.peer} ran past ${opts.timeoutMs} ms`, { peer: this.#link.peer, method, lostInFlight: true }));
       }, opts.timeoutMs);
       opts.signal?.addEventListener("abort", () => p.reject(new ContractError("cancelled", "the request was cancelled")), { once: true });
       this.#pending.set(id, p);

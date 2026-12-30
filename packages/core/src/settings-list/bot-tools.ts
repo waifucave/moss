@@ -1,18 +1,21 @@
 import { attachFirst, withoutTarget } from "../tree/attach-first";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
 import { PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
-import { changePolicy, isBotLan, isProxy, PERSONS_TURN_ONLY } from "./change-policy";
+import { isReviewSetting, changePolicy, isBotLan, isProxy, PERSONS_TURN_ONLY } from "./change-policy";
 import { proxyAddressRefused } from "./entries";
 import { underWish, wantedBy } from "../approvals/wanted-by";
 import { ACTION_ASKS, changeWords, engineAsks, said, TOOLS_ASK } from "./change-words";
 import { setToolPermissions } from "./tool-change";
 import type { ToolPermission } from "../contracts/tool-settings";
 import type { TurnInput } from "../contracts/session-host";
-import { BotOrder, CODING_METHODS, SettingValue, SESSIONS_METHODS, type BotRecordView, type SettingsEntry, type TurnOrigin, type WindowSetting } from "@waifucave/moss-protocol";
+import { BotOrder, CODING_METHODS, ERR, SettingValue, SESSIONS_METHODS, type BotRecordView, type SettingsEntry, type TurnOrigin, type WindowSetting } from "@waifucave/moss-protocol";
 import { BY_HAND, type ByHand } from "./by-hand";
 import { z } from "zod";
 import type { ApprovalRequest } from "../contracts/approval-broker";
 import { isContractError } from "../contracts/common";
+import { MethodError } from "../rpc/handler";
+import { MossRpcError } from "../ipc/moss";
+import { homedir } from "node:os";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { SettingsList } from "./service";
 import type { RoutineEngine } from "../routines/engine";
@@ -31,7 +34,7 @@ export function managesSettings(record: Pick<BotRecordView, "madeBy"> | undefine
 class NoEnvironment extends Error {}
 
 export interface SettingsTools {
-  list: Pick<SettingsList, "list" | "choices" | "set">;
+  list: Pick<SettingsList, "list" | "choiceList" | "set">;
   /** None: a coding session's agent (`agents/bridge/settings.ts`), which searches, reads and sets, and is given neither `SettingsAction` nor
    *  `Secrets`; a level goes up by the person's own hand only. */
   bot?: string;
@@ -54,6 +57,10 @@ export interface SettingsTools {
   changed?(what: "reads" | "secrets" | "neighbours"): void;
   /** "Use moss in the terminal": the switch of the person's window, which takes no call but a window's. */
   terminal?: { get(): Promise<unknown>; set(on: boolean): Promise<unknown> };
+  /** What a plugin that is on still waits for before its tools can be had, in words (`registry/waits.ts`). */
+  waiting?(pluginId: string): string | undefined;
+  /** A plugin was added from this conversation: should it then ask for a sign-in, it is asked for here. */
+  added?(pluginId: string): void;
   /** What MOSS's coding agent is told, and what it noted. */
   texts?: ProjectTexts;
   /** What MOSS's window keeps itself (`app.windowSettings`), one of them set first; none while MOSS is closed. */
@@ -73,7 +80,7 @@ export const SETTINGS_ACTIONS = {
   "home.erase": "Erase everything here, no undo",
   "account.signOut": "Sign out here. Sign in again to reconnect",
   "account.delete": "Permanently delete the waifucave account, no undo",
-  "routine.list": "Optional bot. Create with the Routine tool",
+  "routine.list": "Optional bot. Create with CreateRoutine",
   "routine.get": "bot, id",
   "routine.edit": "bot, id, patch with schedule, name, instructions, thread (main, fork or new) or paused. Restore previous fields with routine.edit",
   "routine.runNow": "id. Runs it once now",
@@ -128,7 +135,45 @@ export const SETTINGS_ACTIONS = {
   "cli.path.set": "on boolean. Reverse to undo",
 } as const;
 const actions = SETTINGS_ACTIONS;
+const PARAMS_CHECK = /^(?:invalid params for |[a-z][A-Za-z]*(?:\.[A-Za-z]+)+: )/;
 type Action = keyof typeof actions;
+/** The way back, in the words of the action's own line; none where the line names none. */
+const undoOf = (a: Action) => actions[a].split(/(?<=\.)\s+/).find((s) => /undo|restore|reverse/i.test(s))?.replace(/\.$/, "");
+/** The kinds of error whose sentence the engine wrote. `failed` is the code that carries what a plugin's handler or another
+ *  environment threw, so it stays unsaid, and so does an error of any other kind (a connector's, a library's): that text may hold
+ *  anything. A new kind of the engine's own is added here. */
+const ENGINE_SENTENCES: readonly ((err: unknown) => boolean)[] = [
+  (err) => isContractError(err) && err.code !== "failed",
+  (err) => {
+    if (!(err instanceof MethodError || err instanceof MossRpcError)) return false;
+    const code = (err.data as { code?: unknown } | undefined)?.code;
+    return code !== "failed" && (err.code !== ERR.INTERNAL || code !== undefined);
+  },
+];
+/** A failure in the engine's own words, the home folder written `~`; undefined where it has none. `said`, where the error
+ *  carries it, is the part that is the engine's ("": none of it is). `hide` masks before the text is cut. */
+export function refusalOf(err: unknown, hide: (text: string) => string = (text) => text): string | undefined {
+  if (!ENGINE_SENTENCES.some((kind) => kind(err))) return undefined;
+  const { data, detail } = err as { data?: { said?: unknown }; detail?: { said?: unknown } }, own = data?.said ?? detail?.said;
+  if (own === "") return undefined;
+  const message = typeof own === "string" ? own : (err as Error).message, home = homedir();
+  return hide(home.length > 1 ? message.replaceAll(`${home}/`, "~/").replaceAll(`${home}\\`, "~\\") : message).slice(0, 600);
+}
+/** A failure after the call had gone out (the link lost while it was in flight, no answer from it in time), as whoever failed it
+ *  marked it: what it asked for may be done. */
+function mayHaveRun(err: unknown): boolean {
+  const { data, detail } = (err ?? {}) as { data?: { lostInFlight?: unknown }; detail?: { lostInFlight?: unknown } };
+  return detail?.lostInFlight === true || data?.lostInFlight === true;
+}
+/** What a tool says of a failure, undefined where there is nothing to say of it: "Not done" only where that is so. `reading`:
+ *  the call only read, so there is nothing it may have done. */
+export function failureOf(err: unknown, hide?: (text: string) => string, reading = false): string | undefined {
+  const why = refusalOf(err, hide);
+  if (!reading && mayHaveRun(err)) return `It may have been done: ${why ?? "the current state shows whether it was."}`;
+  return why === undefined ? undefined : `Not done: ${why}`;
+}
+/** The fields' names alone: what stood in them may be a secret. */
+const wrongFields = (error: z.ZodError) => ({ text: `Check ${[...new Set(error.issues.map((i) => i.path.join(".") || "the fields"))].join(", ").slice(0, 200)}. Never include secret values.`, isError: true });
 type Params = Record<string, unknown>;
 
 /** Who wanted a change in a turn the person's own message didn't start; undefined in the person's. A routine counts among them: its file is
@@ -245,6 +290,9 @@ const NEIGHBOURS: ReadonlySet<Action> = new Set(["cli.path.set", "device.relay.s
 const ok = (text: string) => ({ text, isError: false });
 /** An answer the model reads. A bot's picture is for the eye alone: up to 16 KB of letters for each. */
 const show = (v: unknown) => ok(JSON.stringify(v, (k, x: unknown) => (k === "portrait" && typeof x === "string" ? undefined : x)));
+/** The plugin a setting is of, the person's or one bot's own of it: a card names it, so its value isn't taken for one of MOSS's words. (A plugin's id has no
+ *  dot; the name of its setting can have one.) */
+const pluginOf = (id: string): { Plugin?: string } => { const m = /(?:^|\.)plugin:([^.]+)\./.exec(id); return m === null ? {} : { Plugin: m[1]! }; };
 /** What a setting is and would be, in the words its control shows. */
 const fromTo = (e: { value?: SettingValue; choices?: readonly { value: unknown; title: string }[] }, to: SettingValue) => {
   const words = (v: unknown) => e.choices?.find((c) => c.value === v)?.title ?? said(v);
@@ -252,17 +300,19 @@ const fromTo = (e: { value?: SettingValue; choices?: readonly { value: unknown; 
   return { Now: e.value === null && e.choices?.some((c) => c.value === "deny") ? "Set one by one" : words(e.value ?? null), To: words(to) };
 };
 
+/** An action that changes nothing: those marked so, and looking for updates (`plugin.update` with no plugin named). */
+const readsOnly = (a: Action, p: Params): boolean => ACTION_ASKS[a] === "reads" || (a === "plugin.update" && p.id === undefined);
 /** One named action. In a turn the person's own message didn't start, a change waits for the person's yes: on the engine's own card where it
  *  has one, which then says who wanted it, else on ours. */
 async function runAction(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal) {
   // Its own card, in any turn: which tools, and from what to what.
   if (a === "tool.setPermission") return setToolPermissions(d, p, signal);
   const who = wisher(d);
-  const reads = ACTION_ASKS[a] === "reads" || (a === "plugin.update" && p.id === undefined);
+  const reads = readsOnly(a, p);
   // The person told it to: the plugin's record says who added it for them.
   if (who === undefined && a === "plugin.install" && d.bot !== undefined) return underWish({ by: `The bot ${d.nameOf?.("bot", d.bot) ?? d.bot}`, asked: true }, () => act(d, a, p, signal));
   if (who === undefined || reads) return act(d, a, p, signal);
-  if (await engineAsks(d, a, p)) return underWish(who, () => act(d, a, p, signal));
+  if (await engineAsks(d, a, p)) return underWish({ by: who, wantedByOther: true }, () => act(d, a, p, signal));
   // One card: a change that has one of ours in any turn (`act`) gets this one instead of it.
   return act(d, a, p, signal, async () => {
     const { title, rows } = await changeWords(d, a, p);
@@ -322,7 +372,7 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     if (d.terminal === undefined) return unchanged(NOT_HERE);
     const r = await (a === "cli.path.get" ? d.terminal.get() : d.terminal.set(p.on as boolean));
     if (a === "cli.path.set") d.changed?.("neighbours");
-    return show({ result: r, ...(a === "cli.path.set" ? { undo: actions[a] } : {}) });
+    return show({ result: r, ...(a === "cli.path.set" ? { undo: undoOf(a) } : {}) });
   }
   if (a === "plugin.update") {
     const r = await d.dispatch(a, p.id === undefined ? { list: true } : { id: p.id, card: true }) as { offered?: unknown[] };
@@ -352,7 +402,7 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
       return ok(`Removed the routine ${JSON.stringify(routine.name)}.`);
     }
     const q = SESSIONS_METHODS.routineEdit.params.parse(p);
-    return show({ changed: await routines.edit(q.id, q.bot, q.patch), undo: actions[a] });
+    return show({ changed: await routines.edit(q.id, q.bot, q.patch), undo: undoOf(a) });
   }
   if (a === "coding.list" || a === "coding.get" || a === "coding.set") {
     if (d.texts === undefined) return unchanged(NOT_HERE);
@@ -360,24 +410,32 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     const { text, ...of } = p as { project?: string; note?: string; text?: string | null };
     if (a === "coding.get") return show({ text: await d.texts.read(of) });
     await d.texts.set(of, text as string | null);
-    return ok(`Changed. ${actions[a]}`);
+    return ok(`Changed. ${undoOf(a)}.`);
   }
   if (a === "reads.list") return show(readRules(d.home));
   if (a === "reads.deny" || a === "reads.remove") {
     const rule = readRule.parse(p.rule);
     setReadRule(d.home, rule, a === "reads.deny");
     d.changed?.("reads");
-    return ok((a === "reads.deny" ? "Denied " : "Removed ") + rule + ". " + actions[a]);
+    return ok((a === "reads.deny" ? "Denied " : "Removed ") + rule + ". " + undoOf(a) + ".");
   }
   const r = await d.dispatch(a, CARDED.has(a) ? { ...p, card: true } : p) as Params;
   if (NEIGHBOURS.has(a)) d.changed?.("neighbours");
+  if (a === "plugin.install" && typeof r.id === "string") {
+    d.added?.(r.id);
+    if (r.card) return ok(`Waiting for the person's card, so ${r.id} isn't added yet. Should it then need a sign-in, they are asked for it here; plugin.list shows what still waits.`);
+  }
   if (r.card || r.applied === false) return ok("Waiting for the person's card. Check the result after they answer.");
+  if (a === "routine.runNow") return ok(`A run of it has started (session ${String(r.session)}). It isn't finished: how it goes isn't known yet.`);
   if (a === "account.signOut") return ok("Signed out on this environment. Sign in again to reconnect.");
   if (a === "bot.remove") return ok("Archived " + p.id + ". Use bot.restore with the same id to bring it back.");
   if (a === "bot.restore") return ok("Restored " + p.id + ". Use bot.remove with the same id to archive it again.");
-  if (a === "plugin.list") return show((r.plugins as Params[]).map(({ id, name, enabled, state, labels }) => ({ id, name, enabled, state, labels })));
+  if (a === "plugin.list") return show((r.plugins as Params[]).map(({ id, name, enabled, state, labels }) => {
+    const waits = enabled === true ? d.waiting?.(String(id)) : undefined;
+    return { id, name, enabled, state, labels, ...(waits === undefined ? {} : { waits }) };
+  }));
   if (a.endsWith(".list") || a === "bot.records" || a === "plugin.index.search" || a === "tool.permissions" || a === "notify.mutes" || a === "device.relay.get") return show(r);
-  return show({ applied: a, result: r, undo: actions[a] });
+  return show({ applied: a, result: r, undo: undoOf(a) });
 }
 
 const schemas = new Map<string, Record<string, unknown>>();
@@ -423,11 +481,14 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       // (`environment` is what the field was called before.)
       const { environment, ...rest } = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
       const parsed = schema.safeParse(environment === undefined || name === "SettingsAction" ? raw : { environment_id: environment, ...rest });
-      // The fields' names alone: what stood in them may be a secret.
-      if (!parsed.success) return { text: `Check ${[...new Set(parsed.error.issues.map((i) => i.path.join(".") || "the fields"))].join(", ").slice(0, 200)}. Never include secret values.`, isError: true };
+      if (!parsed.success) return wrongFields(parsed.error);
       try { return await run(parsed.data, extra?.signal); }
       catch (err) {
-        if (err instanceof NoEnvironment) return unchanged(err.message); return { text: "Could not complete the request. Check the ID, fields and environment, then read the current state.", isError: true };
+        if (err instanceof NoEnvironment) return unchanged(err.message);
+        if (err instanceof z.ZodError) return wrongFields(err);
+        const action = (parsed.data as { action?: string }).action as Action | undefined;
+        const reading = readOnly || (name === "SettingsAction" && action !== undefined && readsOnly(action, (parsed.data as { params?: Params }).params ?? {}));
+        return { text: failureOf(err, undefined, reading) ?? "Could not complete the request. Check the ID, fields and environment, then read the current state.", isError: true };
       }
     },
   });
@@ -456,7 +517,8 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       const w = e === undefined && p.id.startsWith("window.") ? (await inWindow(c)).find(x => x.id === p.id) : undefined;
       if (w) return show(windowRow(w));
       if (!e) return { text: "No matching setting. Use SettingsSearch.", isError: true };
-      return show({ ...e, ...(e.choicesFrom && e.section !== "telemetry" ? page((await d.list.choices({ computer: c.computer, list: e.choicesFrom })).filter(x => matches(x.title + " " + x.value, p.query)), p.offset) : {}) });
+      const list = e.choicesFrom && e.section !== "telemetry" ? await d.list.choiceList({ computer: c.computer, list: e.choicesFrom }) : undefined;
+      return show({ ...e, ...(list ? page(list.choices.filter(x => matches(x.title + " " + x.value, p.query)), p.offset) : {}), ...(list?.reset ? { reset: "Set value to null to use the default." } : {}), ...(list?.more ? { others: "It takes a value that isn't listed too." } : {}) });
     }, true),
     tool("SettingsSet", "Set an ID to a listed value. Use Secrets for secret values. Null removes a key. Tell the person what changed.", set, async (p, signal) => {
       const c = await here(p.environment_id);
@@ -467,7 +529,12 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
         if (typeof p.value !== typeof before.value || (before.choices && !before.choices.some(x => x.value === p.value))) return { text: "No change made. Choose one of its values.", isError: true };
         if (wisher(d) !== undefined && !await confirmChange(d, "Change this setting?", { Environment: c.computer, Setting: before.title, ...fromTo(before, p.value) }, signal)) return NOT_ALLOWED;
         if (!d.granted() || signal?.aborted) return NOT_GRANTED;
-        const after = (await inWindow(c, { id: p.id, value: p.value as string | boolean })).find(x => x.id === p.id);
+        let after: WindowSetting | undefined;
+        try { after = (await inWindow(c, { id: p.id, value: p.value as string | boolean })).find(x => x.id === p.id); }
+        catch (err) {
+          if (!mayHaveRun(err)) throw err;
+          return { text: "It may have been done: MOSS's window didn't answer, so the setting may or may not be changed.", isError: true };
+        }
         if (after?.value !== p.value) return unchanged("MOSS's window didn't take the value.");
         d.changed?.("neighbours");
         return ok(after.title + " is now " + JSON.stringify(after.value) + ". Undo by setting " + p.id + " to " + JSON.stringify(before.value) + ".");
@@ -481,20 +548,25 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       if (e.change === "here") return { text: "No change made. " + (e.hereLine ?? `The person changes this on ${c.computer}, in Settings.`), isError: true };
       if (e.change === "no") return { text: "No change made. " + (d.bot === undefined && (e.id === "devices.main" || (e.id.startsWith("plugin:") && e.kind !== "state")) ? "The person changes this in Settings." : e.id.startsWith("plugin:") && e.kind !== "state" ? "This field has its own card: use plugin.field." : e.id === "devices.main" ? "Use main.set." : "It only shows a state: " + JSON.stringify(e.value) + "."), isError: true };
       if (PERSONS_TURN_ONLY.has(e.id) && d.origin() !== "user") return { text: `No change made. ${e.title} changes only when the person asks for it in a message of their own.`, isError: true };
-      const policy = e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : e.id.startsWith("opensky:") ? changePolicy["opensky:"] : isBotLan(e.id) ? changePolicy["bot.lan"] : isProxy(e.id) ? changePolicy["browser.proxy"] : undefined;
+      const policy = isReviewSetting(e.id) ? changePolicy["model.reviewer"] : e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : e.id.startsWith("opensky:") ? changePolicy["opensky:"] : isBotLan(e.id) ? changePolicy["bot.lan"] : isProxy(e.id) ? changePolicy["browser.proxy"] : undefined;
       // Said before a card: there is nothing to say yes to, and no card shows a password.
       const refused = e.id === "browser.proxyAddress" && typeof p.value === "string" ? proxyAddressRefused(p.value) : undefined;
       if (refused !== undefined) return unchanged(refused);
       const ask = policy?.(e, p.value) ?? false;
       if (ask && d.bot === undefined && e.id === "computer.level") return { text: `No change made. Only the person raises a level: in Settings, Approval level, on ${c.computer}.`, isError: true };
-      if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id === "opensky:connect" ? "Connect this browser?" : e.id === "opensky:locked" ? "Let apps be seen while this Mac is locked?" : e.id.startsWith("opensky:") ? "Always allow this app?" : isBotLan(e.id) ? "Let this bot reach your local network?" : isProxy(e.id) ? "Change the proxy of the built-in browser?" : TOOLS_ASK[p.value as ToolPermission] ?? "Change these tools?",
-        { Environment: c.computer, Setting: e.title, ...(ask && (isProxy(e.id) || isBotLan(e.id)) ? { ...fromTo(e, p.value), ...(p.value === "explicit" ? { Address: said(c.entries.find((x) => x.id === "browser.proxyAddress")?.value ?? null) } : {}) } : ask && !e.id.startsWith("tools:") ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return NOT_ALLOWED;
+      if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask || isReviewSetting(e.id) ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id === "opensky:connect" ? "Connect this browser?" : e.id === "opensky:locked" ? "Let apps be seen while this Mac is locked?" : e.id.startsWith("opensky:") ? "Always allow this app?" : isBotLan(e.id) ? "Let this bot reach your local network?" : isProxy(e.id) ? "Change the proxy of the built-in browser?" : TOOLS_ASK[p.value as ToolPermission] ?? "Change these tools?",
+        { Environment: c.computer, ...pluginOf(e.id), Setting: e.title, ...(ask && (isProxy(e.id) || isBotLan(e.id)) ? { ...fromTo(e, p.value), ...(p.value === "explicit" ? { Address: said(c.entries.find((x) => x.id === "browser.proxyAddress")?.value ?? null) } : {}) } : ask && !e.id.startsWith("tools:") ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return NOT_ALLOWED;
       if (!d.granted() || signal?.aborted) return NOT_GRANTED;
       const { entry } = await d.list.set(app, { computer: c.computer, id: e.id, value: p.value, confirmed: ask, byBot: true });
       return ok(e.kind === "secret" ? "Key removed. The person can enter it again in Settings." :
         entry.title + " is now " + JSON.stringify(entry.value) + ". Undo by setting " + e.id + " to " + JSON.stringify(e.value) + ".");
     }),
     tool("SettingsAction", "Use a named action and its params object. Never send a secret. The person answers cards. Only you have these tools: no other bot can be given them, and say so when asked.\n" +
-      Object.entries(actions).map(([a, hint]) => a + " " + hint).join("\n"), action, (p, signal) => runAction(d, p.action, p.params, signal)),
+      Object.entries(actions).map(([a, hint]) => a + " " + hint).join("\n"), action, (p, signal) => runAction(d, p.action, p.params, signal).catch((err: unknown) => {
+      // Params the engine's own check turned away (`ipc/moss.ts`, `rpc/handler.ts`): the action's line says what it takes. Any other
+      // refusal under that code has its own cause, said below.
+      if ((err as { code?: unknown } | null)?.code !== ERR.INVALID_PARAMS || (err as { data?: unknown }).data !== undefined || !PARAMS_CHECK.test((err as Error).message)) throw err;
+      return unchanged(`Check params. ${p.action} takes: ${actions[p.action]}.`);
+    })),
   ];
 }

@@ -8,11 +8,15 @@
 import type { PointMessage } from "@waifucave/moss-plugin-sdk";
 import { Spot, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useMemo, useState } from "react";
-import { RENDERER_SPOT, useFigure, useSetting, type FigureChoice } from "./choice";
+import { againMs, RENDERER_SPOT, useFigure, useSetting, type FigureChoice } from "./choice";
 import { given, keptPortrait, portraitOf, seenPortrait } from "../shared/none";
 
 /** Its side, in pixels: sharp up to 96 points on a computer's screen and 76 on the sharpest phone. */
 export const PORTRAIT_SIDE = 256;
+/** How long one drawing may take (a machine without graphics draws slowly, and nobody waits for it), and when one that didn't come is tried again. */
+export const PORTRAIT_MS = 5 * 60_000, PORTRAIT_AGAIN_MS = 10 * 60_000;
+/** How often its renderer is asked to say the picture again: it says it once, and this part may not have been listening yet. */
+export const PORTRAIT_ASK_MS = 3_000;
 const PICTURE = /^data:image\/webp;base64,[A-Za-z0-9+/]+=*$/;
 
 export function BotPortrait({ bot, choice, renderer }: { bot: string; choice: FigureChoice; renderer: string }) {
@@ -20,7 +24,7 @@ export function BotPortrait({ bot, choice, renderer }: { bot: string; choice: Fi
   const kept = useSetting<string>("botPortrait", bot), seen = useSetting<string>("botPortraitSeen", bot);
   const want = seenPortrait(choice.id, JSON.stringify([choice.version ?? choice.src, choice.face ?? null]));
   const [tried, setTried] = useState<string | undefined>(undefined);
-  const mount = useMemo(() => `portrait-${Math.random().toString(36).slice(2, 10)}`, [want]);
+  const mount = useMemo(() => `portrait-${Math.random().toString(36).slice(2, 10)}`, [want, tried]);
   const known = kept !== undefined && seen !== undefined, has = known && keptPortrait(kept) === choice.id;
   // One that came from another environment stands for this one's files as they are now.
   const taken = has && seen !== want && !seen!.startsWith(seenPortrait(choice.id, ""));
@@ -28,16 +32,32 @@ export function BotPortrait({ bot, choice, renderer }: { bot: string; choice: Fi
   const draws = known && !(has && (seen === want || taken)) && tried !== want;
   useEffect(() => {
     if (!draws) return;
-    const done = (): void => setTried(want);
-    const late = setTimeout(done, 60_000);
+    const over = (why: string): void => { console.error(`the portrait isn't drawn: ${why}`); setTried(want); };
+    const late = setTimeout(() => over("it took too long"), PORTRAIT_MS);
+    const asks = setInterval(() => void api.points.send(RENDERER_SPOT, { mount, ask: "report" }, { to: renderer }).catch(() => undefined), PORTRAIT_ASK_MS);
+    let heard = false, live = true, saves: ReturnType<typeof setTimeout> | undefined;
     const off = api.points.onMessage(RENDERER_SPOT, (m: PointMessage) => {
-      const v = m.value as { mount?: unknown; picture?: unknown } | null;
-      if (m.from !== renderer || v === null || typeof v !== "object" || v.mount !== mount || typeof v.picture !== "string") return;
-      if (v.picture.length <= 16_384 && PICTURE.test(v.picture)) void api.settings.set("botPortraitSeen", want, { bot }).then(() => api.settings.set("botPortrait", portraitOf(choice.id, v.picture as string), { bot })).catch(() => undefined).then(done);
-      else done();
+      const v = m.value as { mount?: unknown; picture?: unknown; failed?: unknown } | null;
+      if (m.from !== renderer || v === null || typeof v !== "object" || v.mount !== mount || heard) return;
+      if (typeof v.failed === "string") { heard = true; return over(v.failed.slice(0, 200)); }
+      if (typeof v.picture !== "string") return;
+      heard = true;
+      if (v.picture.length > 16_384 || !PICTURE.test(v.picture)) return over("the renderer gave no picture that can be kept");
+const keep = (tries: number): void => void api.settings.set("botPortrait", portraitOf(choice.id, v.picture as string), { bot }).then(() => api.settings.set("botPortraitSeen", want, { bot })).then(() => { if (live) setTried(want); }, (e: unknown) => {
+        if (!live) return;
+        if (tries >= 6) return over(`it couldn't be kept (${e instanceof Error ? e.message : String(e)})`);
+        saves = setTimeout(() => keep(tries + 1), againMs(tries));
+      });
+      keep(0);
     });
-    return () => { clearTimeout(late); off(); };
+    return () => { live = false; clearTimeout(late); clearTimeout(saves); clearInterval(asks); off(); };
   }, [api, draws, mount, want, bot, renderer, choice.id]);
+  // One that didn't come is tried again while its page is open.
+  useEffect(() => {
+    if (tried === undefined) return;
+    const t = setTimeout(() => setTried(undefined), PORTRAIT_AGAIN_MS);
+    return () => clearTimeout(t);
+  }, [tried]);
   if (!draws) return null;
   return (
     <div className="cl-figure-portrait" aria-hidden="true" style={{ width: PORTRAIT_SIDE, height: PORTRAIT_SIDE }}>

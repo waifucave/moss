@@ -67,25 +67,27 @@ describe("the list", () => {
     expect(await off.figures.figure("juniper")).toBeUndefined();
   });
   test("a phone that asked is told when the character is another one or gone, and not of a change that leaves it", async () => {
-    const h = home(), settled = () => Bun.sleep(60);
+    const h = home(), until = async (what: () => boolean) => { for (let i = 0; i < 500 && !what(); i++) await Bun.sleep(10); };
     h.figures.mayHaveChanged();
-    await settled();
+    await Bun.sleep(30);
     expect(h.asked.length).toBe(0); // (No phone asked for anyone yet.)
     await h.figures.figure("juniper");
     h.figures.mayHaveChanged();
     h.figures.mayHaveChanged();
-    await settled();
-    expect([h.asked.length, h.told]).toEqual([2, []]);
+    await until(() => h.asked.length === 2);
+    await h.figures.figure("juniper"); // (What is being looked at is looked at to its end.)
+    await Bun.sleep(30);
+    expect(h.told).toEqual([]);
     // The person removed the model: the plugin names none.
     const had = h.says.answer;
     h.says.answer = null;
     h.figures.mayHaveChanged();
     expect(await h.figures.figure("juniper")).toBeUndefined(); // (Another phone asks at that moment: the first is told all the same.)
-    await settled();
+    await until(() => h.told.length === 1);
     expect(h.told).toEqual(["juniper"]);
     h.says.answer = had;
     h.figures.mayHaveChanged();
-    await settled();
+    await until(() => h.told.length === 2);
     expect(h.told).toEqual(["juniper", "juniper"]);
   });
   test("a part of the same plugin may answer for it, while it runs", async () => {

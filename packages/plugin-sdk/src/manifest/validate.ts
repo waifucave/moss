@@ -789,6 +789,10 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
 
   // Tool names are unique within a top-level plugin and contain no `__` (§5.9, §6.7).
   const toolNames: string[] = [];
+  if (isObject(kept.mcpServers)) for (const [server, m] of Object.entries(kept.mcpServers)) {
+    const key = isObject(m) ? m.preloadWith : undefined, own = typeof key === "string" && isObject(top.settings) ? top.settings[key] : undefined;
+    if (key !== undefined && !(isObject(own) && (own.scope === "bot" || own.scope === "bot-device"))) f.warn("mcp_preload_with", ["contributes", "mcpServers", server, "preloadWith"], "`preloadWith` names one of this plugin's settings of scope `bot` or `bot-device`");
+  }
   if (isObject(kept.mcpServers) && namespace !== undefined) {
     const seenTools = new Map<string, string>();
     for (const [server, s] of Object.entries(kept.mcpServers)) {
@@ -1597,8 +1601,8 @@ export const PILL_TARGET_OK_LINE = "It can be picked as a target in the Dispatch
 
 export const HOST_START_OK_LINES = {
   each: "It runs in the background from the moment MOSS or MOSS Code starts, on every environment it's installed on.",
-  main: "It runs in the background from the moment MOSS or MOSS Code starts, on your main computer.",
-  chosen: "It runs in the background from the moment MOSS or MOSS Code starts, on the computer you add it on.",
+  main: "It runs in the background from the moment MOSS or MOSS Code starts, on your main environment.",
+  chosen: "It runs in the background from the moment MOSS or MOSS Code starts, on the environment you add it on.",
 } as const;
 
 /** What a plugin tree runs without being asked, for its OK (§5.2, §7): the routine triggers it adds (a routine that

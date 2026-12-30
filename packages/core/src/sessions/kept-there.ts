@@ -7,8 +7,9 @@
 //   computer's checks. A plugin's or a bot's call never crosses. That computer away, the person is told so in a sentence.
 // * **Told**: the keeper's settings reach the others as they change and when a link comes up. Name, pin and archive are changed on
 //   whichever computer the person is at, reachable or not, and go both ways: each with its time, the last change wins.
+import { missing } from "./missing";
 import { z } from "zod";
-import { carried, DeviceId, DEVICES_METHODS, LEVELS, MOSS_METHODS, phoneLacks, SESSIONS_METHODS, SessionId, SessionView, type Caller, type UserMessageInput } from "@waifucave/moss-protocol";
+import { carried, DeviceId, DEVICES_METHODS, ERR, LEVELS, MOSS_METHODS, phoneLacks, SESSIONS_METHODS, SessionId, SessionView, type Caller, type UserMessageInput } from "@waifucave/moss-protocol";
 import { awayError, awayWords, type OutOf } from "../links/away";
 import { CONTRACT_ERROR_CODES, ContractError, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
 import { InOrder, standing, type Goes } from "../links/in-order";
@@ -69,7 +70,22 @@ export interface KeptThereOptions {
   up?(computer: string): boolean;
   /** Whether it was one of the person's environments and isn't any more. */
   out?: OutOf;
+  /** When an environment was last heard of (the device registry's `lastSeenAt`). */
+  seenAt?(computer: string): number | undefined;
   log?(line: string): void;
+}
+
+/** How what is read here of a session another environment keeps stands (`KeptThere.copy`). */
+export interface ReadCopy {
+  computer: string;
+  /** That environment can be asked now. */
+  up: boolean;
+  /** It isn't one of the person's any more. */
+  out: boolean;
+  /** Its conversation never came here: nothing of it can be read. Absent: a copy of it is here. */
+  absent?: true;
+  /** When that environment was last heard of, where that is known. (The conversation may have come from there before that.) */
+  at?: number;
 }
 
 /** The sessions an agent runs in. */
@@ -115,14 +131,32 @@ export class KeptThere {
   async settled(id: string): Promise<void> { await this.o.settled?.(id); }
   opened(id: string): void { this.o.opened?.(id); }
 
-  /** Before the person reads a session: a conversation that is only listed here comes first. Its environment away, what is here is read. */
-  async whole(id: string): Promise<void> {
+  /** Conversations on their way because somebody opened them. One counts as here a moment before it can be read, so another reader waits for it too. */
+  readonly #coming = new Map<string, Promise<void>>();
+  /** Before the person reads a session: a conversation that is only listed here comes first. Its environment away, what is here is read (`copy`
+   *  says so). */
+  whole(id: string): Promise<void> {
+    const going = this.#coming.get(id);
+    if (going !== undefined) return going;
+    const coming = this.#bring(id).finally(() => { this.#coming.delete(id); });
+    this.#coming.set(id, coming);
+    return coming;
+  }
+  async #bring(id: string): Promise<void> {
     const computer = this.o.fetch !== undefined && this.o.host.get(id)?.listed === true ? this.keeper(id) : undefined;
     if (computer === undefined) return;
     try { await this.o.fetch!(computer, id); this.#wanted.delete(id); } catch (err) {
       this.#wanted.add(id);
       this.o.log?.(`[sessions] the conversation of ${id} on ${computer} didn't come: ${err instanceof Error ? err.message.slice(0, 200) : "?"}`);
     }
+  }
+  /** What a reader of a session is told once it was asked for (`whole`): undefined for one kept here, and for one whose conversation is here and
+   *  whose environment can be asked, so that the copy follows it. */
+  copy(id: string): ReadCopy | undefined {
+    const computer = this.keeper(id);
+    if (computer === undefined) return undefined;
+    const absent = this.o.host.get(id)?.listed === true, up = this.linked(computer), at = this.o.seenAt?.(computer);
+    return up && !absent ? undefined : { computer, up, out: this.out(computer), ...(absent ? { absent } : {}), ...(at === undefined ? {} : { at }) };
   }
   /** The person opens a session of `computer`'s from a list of that environment's own (a project's sessions, a routine's runs): one that isn't
    *  listed here yet is waited for a moment, and its conversation comes. */
@@ -153,9 +187,16 @@ export class KeptThere {
   /** The act done on `computer`, or a sentence saying it can't be reached. */
   act(computer: string, act: KeptAct, thing = "session"): Promise<unknown> {
     const lost = (err: unknown): boolean => err instanceof ContractError && err.code === "computer_offline";
-    // An answer that was lost is asked for once more: it may be done.
-    return this.ask(computer, "session.act", act).catch((err: unknown) => { if (act.once !== undefined && lost(err)) return this.ask(computer, "session.act", act); throw err; })
-      .catch((err: unknown) => { throw lost(err) ? awayError(computer, { out: this.o.out, ...(thing === "environment" ? { about: thing } : { there: `this ${thing} is there` }) }) : err; });
+    const flown = (err: unknown): boolean => (err as ContractError).detail?.["lostInFlight"] === true;
+    // An answer that was lost is asked for once more: it may be done. (Where the second try never leaves, the first one's mark stands.)
+    let gone = false;
+    return this.ask(computer, "session.act", act).catch((err: unknown) => { if (act.once !== undefined && lost(err)) { gone = flown(err); return this.ask(computer, "session.act", act); } throw err; })
+      .catch((err: unknown) => {
+        if (!lost(err)) throw err;
+        const away = awayError(computer, { out: this.o.out, ...(thing === "environment" ? { about: thing } : { there: `this ${thing} is there` }) });
+        // Lost with the call in flight: it may be done there, and whoever says what happened has to know.
+        throw gone || flown(err) ? new ContractError(away.code, away.message, { ...away.detail, lostInFlight: true }) : away;
+      });
   }
 
   /** What the engine itself asks there as the person, by the same way; `older`: how one whose MOSS knows no such call is asked. */
@@ -214,7 +255,7 @@ const ORDER = new WeakMap<object, InOrder>();
 const orderOf = (host: object): InOrder => { let l = ORDER.get(host); if (l === undefined) ORDER.set(host, l = new InOrder()); return l; };
 
 /** The keeper's side: the act on this computer's own method. */
-export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere"> & Partial<Pick<DurableSessionHost, "runsNowHere">>; method(name: string): MethodHandler | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string }; /** This environment's record of one of the person's devices (the group's, links/one-group.ts). */ record?(device: string): Pick<DeviceRecord, "kind" | "publicKey" | "answerKey" | "revokedAt"> | undefined }, raw: unknown, device?: string): Promise<unknown> {
+export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere"> & Partial<Pick<DurableSessionHost, "runsNowHere" | "unsure">>; method(name: string): MethodHandler | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string }; /** This environment's record of one of the person's devices (the group's, links/one-group.ts). */ record?(device: string): Pick<DeviceRecord, "kind" | "publicKey" | "answerKey" | "revokedAt"> | undefined }, raw: unknown, device?: string): Promise<unknown> {
   const { method, params, phone, by, once, startedBy, named, sent, window, pages, person } = KeptAct.parse(raw);
   const self = o.self?.();
   // A phone is judged here as if it were linked here: as itself, by every handler's own rule for it. Every phone of the person's is known on every
@@ -229,9 +270,9 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   const lives = carried(method), one = lives !== undefined && lives.all === undefined && (lives.of === "session" || lives.of === "project"), id = one ? params[lives.key!] : undefined;
   if (lives === undefined || (one && typeof id !== "string")) throw new ContractError("invalid", NOT_CARRIED);
   if (lives.writes === true && self?.level === "read-only") throw new ContractError("refused", `${self.name} is set to read only, so nothing is changed there from another environment.`);
-  if (typeof id === "string" && lives.left !== true && lives.first === undefined && (lives.bot === true ? o.host.get(id)?.kind !== "bot" || o.host.runsNowHere?.(id) === false : (lives.chats === true ? o.host.get(id) === undefined : !AGENTS.has(o.host.get(id)?.kind)) || !o.host.keptHere(id))) throw new ContractError("not_found", `That ${lives.of} isn't here.`);
+  if (typeof id === "string" && lives.left !== true && lives.first === undefined && (lives.bot === true ? o.host.get(id)?.kind !== "bot" || o.host.runsNowHere?.(id) === false : (lives.chats === true ? o.host.get(id) === undefined : !AGENTS.has(o.host.get(id)?.kind)) || !o.host.keptHere(id))) throw o.host.get(id) === undefined ? missing(o.host, id, `That ${lives.of} isn't here.`) : new ContractError("not_found", `That ${lives.of} isn't here.`);
   // What a phone can't press at the environment it is paired with, it can't press through it either.
-  if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", phoneLacks(method) ?? "This is done on a computer.");
+  if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", phoneLacks(method) ?? "This is done on an environment.");
   if (lives.paired !== undefined) requirePairedPhone(as, (id) => mayStartSessions(o.record?.(id)), lives.paired);
   const run = o.method(method);
   // (Still starting: asked again until it is up, `AnyPlace.ask`; an older one takes it as one that can't be reached yet.)
@@ -248,7 +289,12 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   } catch (err) {
     if (!(err instanceof MethodError)) throw err;
     const code = err.data?.["code"], about = err.data?.["about"];
-    throw new ContractError((CONTRACT_ERROR_CODES as readonly unknown[]).includes(code) ? (code as ContractErrorCode) : "refused", err.message, typeof about === "string" ? { about } : undefined);
+    // An internal one with no contract's code is what a handler threw. It stands as this environment's refusal (`one-door.ts`
+    // answers from what it knows on any other code), and `said: ""`: none of it is MOSS's to repeat. What the error already
+    // carries for whoever says it comes with it: MOSS's own words (`said`), and that the call had gone out (`lostInFlight`).
+    const said = code === undefined && err.code === ERR.INTERNAL ? "" : err.data?.["said"];
+    const detail = { ...(typeof about === "string" ? { about } : {}), ...(typeof said === "string" ? { said } : {}), ...(err.data?.["lostInFlight"] === true ? { lostInFlight: true } : {}) };
+    throw new ContractError((CONTRACT_ERROR_CODES as readonly unknown[]).includes(code) ? (code as ContractErrorCode) : "refused", err.message, Object.keys(detail).length === 0 ? undefined : detail);
   }
 }
 
@@ -287,12 +333,14 @@ export class SessionLists {
   /** Environments that didn't take what they were last told (one that is still starting answers its link before it can): told all of it again
    *  when they say what they keep themselves, which is as they are ready, or with the next change here. */
   readonly #missed = new Set<string>();
+  /** What was told last of copies that can't be read here now, by session: taken once they can be. */
+  readonly #untaken = new Map<string, { view: SessionView; meta: HandedMeta; computer: string }>();
   readonly #off: Unsubscribe;
   #soon: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
 
   constructor(private readonly o: {
-    host: Pick<DurableSessionHost, "get" | "list" | "watch" | "keptHere" | "toList" | "listAs" | "listNoMore" | "withdrawCopies">;
+    host: Pick<DurableSessionHost, "get" | "list" | "watch" | "keptHere" | "toList" | "listAs" | "listNoMore" | "withdrawCopies"> & Partial<Pick<DurableSessionHost, "wholeList" | "unsure">>;
     removed?(id: string): void;
     up(): readonly string[]; offer(computer: string, p: z.input<typeof Offered>): Promise<unknown>;
     /** The person deleted it here: it isn't listed again. */ deleted?(id: string): boolean;
@@ -325,12 +373,28 @@ export class SessionLists {
     }
   }
 
-  /** A link to `computer` is up: it is told of all this environment keeps, and lets go of what isn't here any more. */
+  /** A link to `computer` is up: it is told of all this environment keeps, and lets go of what isn't here any more. While some of its sessions can't be
+   *  read the list isn't the whole one, and goes without `all`: nothing is let go of by it. It is told again once they can be (daemon-parts.ts). */
   up(computer: string): Promise<void> {
+    this.#takeLeft();
     this.#older.delete(computer.toLowerCase());
     this.#missed.delete(computer.toLowerCase());
     return this.#send(computer, this.o.host.list().filter((v) => this.#mine(v)).map((v) => v.id), true)
       .then(() => this.#withdraw(computer, [...this.#withdrawn]));
+  }
+
+  #takeLeft(): void {
+    for (const [id, { view, meta, computer }] of [...this.#untaken]) if (this.o.host.unsure?.(id) !== true) { this.#untaken.delete(id); this.#take(view, meta, computer); }
+  }
+
+  /** One row of another environment's. One that isn't taken keeps none of the others from it: why, or undefined. */
+  #take(view: SessionView, meta: HandedMeta, computer: string): unknown {
+    try { this.o.host.listAs(view, meta, computer); this.#untaken.delete(view.id); return undefined; } catch (err) {
+      this.o.log?.(`sessions: ${view.id} of ${computer} isn't listed now: ${err instanceof Error ? err.message : String(err)}`);
+      if (this.o.host.unsure?.(view.id) !== true) return err;
+      this.#untaken.set(view.id, { view, meta, computer });
+      return undefined;
+    }
   }
 
   #again(computer: string): void {
@@ -341,7 +405,7 @@ export class SessionLists {
     const known = ids.filter((id) => { const v = this.o.host.get(id); return v !== undefined && this.#mine(v); });
     for (let i = 0; !this.#closed && (i < known.length || (all && i === 0)); i += OFFER_MAX) {
       const last = i + OFFER_MAX >= known.length;
-      try { await this.o.offer(computer, { sessions: known.slice(i, i + OFFER_MAX).map((id) => this.o.host.toList(id)), ...(all && last && known.length <= ALL_MAX ? { all: known } : {}) }); } catch (err) {
+      try { await this.o.offer(computer, { sessions: known.slice(i, i + OFFER_MAX).map((id) => this.o.host.toList(id)), ...(all && last && known.length <= ALL_MAX && this.o.host.wholeList?.() !== false ? { all: known } : {}) }); } catch (err) {
         if (err instanceof OlderPlace) this.#older.add(computer.toLowerCase()); else this.#missed.add(computer.toLowerCase());
         this.o.log?.(`sessions: ${computer} doesn't list this environment's sessions yet: ${err instanceof Error ? err.message : String(err)}`);
         return;
@@ -352,13 +416,18 @@ export class SessionLists {
   /** What `computer` keeps, as it says. */
   hear(computer: string, raw: unknown): { ok: true } {
     const { sessions, all, removed } = Offered.parse(raw);
+    let failed: unknown;
     for (const { view, meta } of sessions) {
       if (!listed(view) || view.computer.toLowerCase() !== computer.toLowerCase() || this.o.deleted?.(view.id) === true) continue;
-      this.o.host.listAs(view, meta as HandedMeta, computer);
+      failed = this.#take(view, meta as HandedMeta, computer) ?? failed;
     }
+    for (const id of removed ?? []) this.#untaken.delete(id);
     if (removed?.length) for (const id of this.o.host.withdrawCopies(computer, removed)) this.o.removed?.(id);
+    if (all !== undefined) for (const [id, u] of [...this.#untaken]) if (u.computer.toLowerCase() === computer.toLowerCase() && !all.includes(id)) this.#untaken.delete(id);
     if (all !== undefined) for (const id of this.o.host.listNoMore(computer, new Set(all))) this.o.removed?.(id);
     if (all !== undefined && this.#missed.has(computer.toLowerCase())) this.#again(computer);
+    // (One that couldn't be written: it is told of all again.)
+    if (failed !== undefined) throw failed;
     return { ok: true };
   }
 
@@ -375,7 +444,7 @@ export class KeptTold {
   #soon = false;
   #closed = false;
 
-  constructor(private readonly o: { host: ToldHost; /** The person's other computers whose link is up. */ up(): readonly string[]; tell(computer: string, sessions: ToldSession[]): Promise<unknown>; log?(line: string): void }) {
+  constructor(private readonly o: { host: ToldHost; /** The person's other environments whose link is up. */ up(): readonly string[]; tell(computer: string, sessions: ToldSession[]): Promise<unknown>; log?(line: string): void }) {
     this.#off = o.host.watch((v) => {
       if (this.#closed || o.host.handed(v.id) === undefined) return;
       const now = JSON.stringify(o.host.told(v.id));

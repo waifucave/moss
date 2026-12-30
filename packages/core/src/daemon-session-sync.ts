@@ -54,6 +54,7 @@ export function hostForSync(host: SessionHostForSync): SessionHostForSync {
     viewForSync: (view) => host.viewForSync?.(view) ?? view,
     ...(host.watch === undefined ? {} : { watch: (fn: Parameters<NonNullable<SessionHostForSync["watch"]>>[0]) => host.watch!(fn) }),
     ...(host.handed === undefined ? {} : { handed: (id: string) => host.handed!(id) }),
+    ...(host.onReturned === undefined ? {} : { onReturned: (fn: () => void) => host.onReturned!(fn) }),
     ...(host.hasWhole === undefined ? {} : { hasWhole: (id: string) => host.hasWhole!(id) }),
     ...(host.length === undefined ? {} : { length: (id: string) => host.length!(id) }),
     ...(host.settled === undefined ? {} : { settled: (id: string) => host.settled!(id) }),

@@ -182,7 +182,7 @@ spot is never a key here, it goes in `ui`. plugin-catalog lists every point and 
   "anthropic-messages", baseUrl }` (no code) or `adapter` (a host export).
 - **`mcpServers`** (by name: letters, digits, `_`, `-`): `type` `host` (the host half's `mcp.<name>` export) or
   `stdio` (`command`, `args`, `env`) or `http` (a remote server: `url`, `headers`; `oauth` names an app for the sign-in and is for MOSS's own plugins only). `tools`: per tool `preload` or `on-demand`, `"*"` the
-  default (on-demand when unsaid). `readOnly` / `contained` / `webSearch` / `webFetch`: tools the approvals judge as
+  default (on-demand when unsaid). `preloadWith` (MOSS's own plugins only): one of the plugin's `bot` settings; a bot for which it differs from its default has these tools from the start. `readOnly` / `contained` / `webSearch` / `webFetch`: tools the approvals judge as
   their list says (plugin-cards); `browserTools`: tools that take a browser's verbs (`input.verb`) and drive the
   calling bot's own tab through `api.browser` (the plugin holds `browser`), judged by the verb (plugin-cards); `needs`: `{ "<tool>": "<capability>" }`, a tool offered only while the plugin holds
   that capability. `picture: true` (a `host` server only): its tools publish a live picture of their work for the
@@ -282,6 +282,7 @@ point): `"declares": { "<your-id>.<name>": { "shape": "single" | "list" | "keyed
 - `fields` (a JSON Schema): what each entry carries (a data point's entries are its fields);
 - `doc`: one sentence for the plugins that fill it; `needs`: capabilities a filler must hold; `context`: the keys it
   offers to `when`; `private: true`: only your own tree may fill it; `deprecated`: a note that it is going;
+- `label` (for example `{ "en": "Map", "ja": "地図" }`) names what each plugin filling this point brings on the Plugins page, falling back to `title` when omitted.
 - `oneAtATime: true` with a `title` (a list or keyed data point, not a UI spot): only one filler is used at a time. MOSS keeps which one is
   active: the user's pick in Settings (one picker per such point with two or more fillers, titled by your `title`),
   else the first bundled filler, else the first installed; when it stops, the next takes over and the user is told.

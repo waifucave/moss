@@ -19,31 +19,31 @@ afterAll(() => {
 const win = { platform: "win32" as const, pathext: ".COM;.EXE;.BAT;.CMD;.VBS;.PS1" };
 
 describe("findProgram on Windows's terms", () => {
-  test("a .cmd and an .exe are found by their bare names on a ';'-split PATH, without an execute bit", () => {
+  test("a .cmd and an .exe are found by their bare names on a ';'-split PATH, without an execute bit", async () => {
     const a = temp("lookup-a-");
     const b = temp("lookup-b-");
     writeFileSync(join(a, "tool.cmd"), "@echo off\r\n");
     writeFileSync(join(b, "other.exe"), "MZ");
     chmodSync(join(a, "tool.cmd"), 0o644);
     const path = `${a};${b}`;
-    expect(findProgram("tool", path, [], win)).toBe(join(a, "tool.cmd"));
-    expect(findProgram("other", path, [], win)).toBe(join(b, "other.exe"));
-    expect(findProgram("tool.cmd", path, [], win)).toBe(join(a, "tool.cmd"));
-    expect(findProgram("missing", path, [], win)).toBeUndefined();
+    expect(await findProgram("tool", path, [], win)).toBe(join(a, "tool.cmd"));
+    expect(await findProgram("other", path, [], win)).toBe(join(b, "other.exe"));
+    expect(await findProgram("tool.cmd", path, [], win)).toBe(join(a, "tool.cmd"));
+    expect(await findProgram("missing", path, [], win)).toBeUndefined();
   });
 
-  test("PATHEXT's order decides, and only programs MOSS can start count (never a .ps1 or the extensionless npm shell script)", () => {
+  test("PATHEXT's order decides, and only programs MOSS can start count (never a .ps1 or the extensionless npm shell script)", async () => {
     const a = temp("lookup-order-");
     writeFileSync(join(a, "both.cmd"), "@echo off\r\n");
     writeFileSync(join(a, "both.exe"), "MZ");
     writeFileSync(join(a, "script"), "#!/bin/sh\n");
     writeFileSync(join(a, "script.ps1"), "echo\n");
-    expect(findProgram("both", a, [], win)).toBe(join(a, "both.exe"));
-    expect(findProgram("both", a, [], { platform: "win32", pathext: ".CMD;.EXE" })).toBe(join(a, "both.cmd"));
-    expect(findProgram("script", a, [], win)).toBeUndefined();
+    expect(await findProgram("both", a, [], win)).toBe(join(a, "both.exe"));
+    expect(await findProgram("both", a, [], { platform: "win32", pathext: ".CMD;.EXE" })).toBe(join(a, "both.cmd"));
+    expect(await findProgram("script", a, [], win)).toBeUndefined();
   });
 
-  test("a PATH folder inside MOSS's home, the plugin's folder or one it can write is still skipped, however its letters are cased", () => {
+  test("a PATH folder inside MOSS's home, the plugin's folder or one it can write is still skipped, however its letters are cased", async () => {
     const root = temp("lookup-skip-");
     const mine = join(root, "plugin");
     const users = join(root, "users");
@@ -51,19 +51,19 @@ describe("findProgram on Windows's terms", () => {
     mkdirSync(users, { recursive: true });
     writeFileSync(join(mine, "tool.cmd"), "@echo off\r\n");
     writeFileSync(join(users, "tool.cmd"), "@echo off\r\n");
-    expect(findProgram("tool", `${mine};${users}`, [mine], win)).toBe(join(users, "tool.cmd"));
-    expect(findProgram("tool", `${mine}`, [mine.toUpperCase().replace(root.toUpperCase(), root)], win)).toBeUndefined();
-    expect(findProgram("tool", `"${users}"`, [mine], win)).toBe(join(users, "tool.cmd"));
+    expect(await findProgram("tool", `${mine};${users}`, [mine], win)).toBe(join(users, "tool.cmd"));
+    expect(await findProgram("tool", `${mine}`, [mine.toUpperCase().replace(root.toUpperCase(), root)], win)).toBeUndefined();
+    expect(await findProgram("tool", `"${users}"`, [mine], win)).toBe(join(users, "tool.cmd"));
   });
 
-  test("off Windows nothing changes: ':' between folders, the execute bit, no extension added", () => {
+  test("off Windows nothing changes: ':' between folders, the execute bit, no extension added", async () => {
     const a = temp("lookup-posix-");
     writeFileSync(join(a, "tool"), "#!/bin/sh\n");
     writeFileSync(join(a, "tool.cmd"), "x");
-    expect(findProgram("tool", a, [], { platform: "linux" })).toBeUndefined();
+    expect(await findProgram("tool", a, [], { platform: "linux" })).toBeUndefined();
     chmodSync(join(a, "tool"), 0o755);
-    expect(findProgram("tool", `/nonexistent:${a}`, [], { platform: "linux" })).toBe(join(a, "tool"));
-    expect(findProgram("tool.cmd", a, [], { platform: "linux" })).toBeUndefined();
+    expect(await findProgram("tool", `/nonexistent:${a}`, [], { platform: "linux" })).toBe(join(a, "tool"));
+    expect(await findProgram("tool.cmd", a, [], { platform: "linux" })).toBeUndefined();
   });
 });
 

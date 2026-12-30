@@ -139,7 +139,7 @@ export const stories: Story[] = [
     height: TALL,
     render: () => <Framed><SidebarDemo safeMode paused onResume={noop} onOpenPluginManager={noop} link={{ state: "unreachable", main: "Studio" }} /></Framed>,
   },
-  ...([["ready", "MOSS Code has an update to install", { state: "ready" }], ["waiting", "Pressed: the update waits for running work", { state: "waiting", agents: 2, bots: 1 }]] as const).map(([id, title, update]): Story => ({
+  ...([["ready", "MOSS Code has an update to install", { state: "ready" }], ["back", "An update they went back from: it says why it waits for the press", { state: "ready", back: true }], ["waiting", "Pressed: the update waits for running work", { state: "waiting", agents: 2, bots: 1 }]] as const).map(([id, title, update]): Story => ({
     id: `sidebar/update-${id}`,
     title,
     notes: "One filled row over the account. Pressed, MOSS Code installs the update and opens again; while something runs, the row says what it waits for.",

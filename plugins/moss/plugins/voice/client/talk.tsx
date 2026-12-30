@@ -34,6 +34,7 @@
 // passing) is dropped: the microphone closes (every track ends), the stream is aborted, the turn is let go, and nothing is sent.
 //
 // A test or acceptance build marks its counters on the document's root (`data-voice-talk-*`).
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EntryProps } from "@waifucave/moss-plugin-sdk";
 import { MossIcon, useOpen, usePluginApi, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
@@ -146,7 +147,8 @@ export interface TalkProps {
 }
 
 /** The button where nobody writes it down: dimmed; a press says why, and from there one more opens Settings, Voice. */
-function Off({ why }: { why: string }) {
+function Off({ why: reason }: { why: string }) {
+  const why = saidWords(reason);
   const api = usePluginApi();
   const open = useOpen();
   const [said, setSaid] = useState(false);
@@ -204,6 +206,15 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     void Promise.resolve(api.host.call("sounding", {})).then(heard, () => undefined);
     return () => { on = false; off(); setSpeaks(false); };
   }, [api, dictates, session]);
+  /** This session's answer couldn't be said aloud, and why. */
+  useEffect(() => {
+    if (session === undefined) return;
+    const off = api.host.on("unsaid", (data) => {
+      const d = data as { session?: unknown; why?: unknown } | null | undefined;
+      if (d?.session === session && typeof d.why === "string") setNote(d.why);
+    });
+    return () => off();
+  }, [api, session]);
   /** The recording now. */
   const current = useRef<Rec | undefined>(undefined);
   /** Mounted: a dropped hold's state is set only then. */
@@ -313,6 +324,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     setMode("talk");
     setPhase("listening");
     mark({ voiceTalkBytes: 0 });
+    let opening = false;
     try {
       // One recording at a time on this device.
       rec.turn = await soon(api.turns.take(DEVICE_MICROPHONE, { limitMs: 70_000, note: bot ?? "a coding session" }));
@@ -328,6 +340,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
       let bytes = 0;
       const starts = Number((typeof document !== "undefined" ? document.documentElement.dataset.voiceTalkStarts : undefined) ?? 0) + 1;
       mark({ voiceTalkStarts: starts, voiceTalkSource: made !== undefined ? "test" : testBuild() ? "clip" : "mic", voiceTalkBytes: 0 });
+      opening = true;
       rec.handle = await source({
         chunk: (pcm) => {
           bytes += pcm.length;
@@ -351,7 +364,8 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
       // Dropped before: that was told, and another may be on by now.
       if (gone(rec)) return;
       setPhase("idle");
-      setNote(S.talkRefused);
+      // The microphone itself not opening is said as a click says it.
+      setNote(opening && rec.handle === undefined ? S.dictationRefused : S.talkRefused);
     }
   }, [api, bot, session, whom, finish, drop, mark, showing]);
 
@@ -571,7 +585,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
       </button>
       {phase !== "idle" && <span className="cl-voice-talk__status" role="status" data-words={words !== "" ? "" : undefined}>{slow ? S.talkSlow : phase === "hearing" ? S.talkHearing : mode === "dictate" ? S.dictationListening : S.talkListening}</span>}
       {phase !== "idle" && words !== "" && <span className="cl-voice-talk__words" aria-hidden="true"><span>{words.slice(-300)}</span></span>}
-      {phase === "idle" && note !== undefined && <span className="cl-voice-talk__note" role="note">{note}</span>}
+      {phase === "idle" && note !== undefined && <span className="cl-voice-talk__note" role="note">{saidWords(note)}</span>}
     </span>
   );
 }

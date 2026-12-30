@@ -86,6 +86,8 @@ export async function codeWalkStep(ctx: ExampleCtx): Promise<string> {
     await sleep(2_000);
     await sawComposing(doc);
     if ((await turns()) !== before) fail("Return while the word was being converted sent the message");
+    // (A DevTools key is not one main counts as the person's: a box that did try to send would be refused, and would say so.)
+    if ((await cdp.evaluate(doc, "/wasn[’']t sent/.test(document.body.innerText)")) === true) fail("Return while the word was being converted tried to send the message");
     await cdp.send("Input.insertText", { text: "天気" }, doc);
     const held = (await value(BOX)) ?? "";
     await focus(doc, BOX);

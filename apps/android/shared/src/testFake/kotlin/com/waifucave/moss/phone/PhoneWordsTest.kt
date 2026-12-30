@@ -5,6 +5,8 @@ import android.os.LocaleList
 import com.waifucave.moss.phone.files.MossFolder
 import com.waifucave.moss.phone.ui.PhoneWords
 import com.waifucave.moss.phone.ui.failure
+import com.waifucave.moss.phone.ui.notice
+import com.waifucave.moss.phone.ui.choiceWords
 import com.waifucave.moss.phone.ui.modelWords
 import com.waifucave.moss.phone.ui.phoneText
 import com.waifucave.moss.phone.ui.deletionRefusal
@@ -33,6 +35,23 @@ class PhoneWordsTest {
             assertEquals("セッションを削除できませんでした", phoneText("Couldn’t delete the session"))
             assertEquals("このセッションをアーカイブできませんでした", phoneText("Couldn’t archive this session"))
             assertEquals("セッションを復元できませんでした", phoneText("Couldn’t restore the session"))
+        } finally { PhoneWords.choose(previous) }
+    }
+
+    @Test fun theLocalModelsDownloadIsSaidWithItsNumbersInTheLanguageChosen() {
+        PhoneWords.bind(RuntimeEnvironment.getApplication(), "en")
+        val previous = PhoneWords.choice
+        val id = "model.localFiles"
+        try {
+            PhoneWords.choose("en")
+            for (said in listOf("Downloading, 42% of 1.2 GB", "On this environment, 1.2 GB", "Pause")) assertEquals(said, choiceWords(id, said))
+            PhoneWords.choose("ja")
+            assertEquals("ダウンロード中（1.2 GBの42%）", choiceWords(id, "Downloading, 42% of 1.2 GB"))
+            assertEquals("オフ（1.2 GBの42%をダウンロード済み）", choiceWords(id, "Off, with 42% of 1.2 GB downloaded"))
+            assertEquals("この環境にあります（1.2 GB）", choiceWords(id, "On this environment, 1.2 GB"))
+            assertEquals("/home/sam/runに保存できません。ディスクの状態とMOSSの書き込み権限を確認してください。", choiceWords(id, "It can't be saved in /home/sam/run. See whether that disk works and MOSS may write there."))
+            assertEquals("今すぐダウンロード", choiceWords(id, "Download now"))
+            assertEquals("Paused, 3% of a day", choiceWords("model.other", "Paused, 3% of a day"))
         } finally { PhoneWords.choose(previous) }
     }
 
@@ -98,6 +117,14 @@ class PhoneWordsTest {
             assertEquals("Northからの応答が途絶えました。もう一度お試しください。", PhoneWords.failure("network", "North stopped answering. Try again."))
             assertEquals(true, PhoneWords.failure("history_still_invalid", "This chat is still too long. Send just the details you need in a new chat.").startsWith("このチャットはまだ長すぎます。"))
             assertEquals(body, PhoneWords.failure("future", body))
+            assertEquals("North Oldの提供が終了しました。このセッションで使う別のモデルを選んでください。", PhoneWords.failure("model_not_found", "North Old has ended. Pick another model for this session."))
+            assertEquals("インターネットに接続されていません。接続が戻ったら送信します。", PhoneWords.notice("waiting_for_internet", "No internet. This is sent when the connection is back."))
+            assertEquals("North Oldの提供が終了しました。今後はNorth Newが答えます。", PhoneWords.notice("model_ended", "North Old has ended. North New answers from now on."))
+            for ((until, said) in listOf("13:00" to "13:00", "tomorrow at 01:00" to "明日01:00", "1 January" to "1月1日"))
+                assertEquals("MOSS Cloudの今日の利用枠を使い切りました。このメッセージは${said}まで待ちます。別のモデル（ローカルモデル、または設定のAPIキーかサインイン）なら、今すぐ続けられます。",
+                    PhoneWords.notice("waiting_for_allowance", "MOSS Cloud is used up for today. This waits until $until, or goes on now with another model: the local model, an API key or a sign-in, in Settings."))
+            assertEquals("A later engine's sentence.", PhoneWords.notice("waiting_for_internet", "A later engine's sentence."))
+            assertEquals("No internet", PhoneWords.notice(null, "No internet"))
             assertEquals(body, PhoneWords.failure(null, body))
             PhoneWords.choose("en")
             assertEquals(body, PhoneWords.failure("billing", body))

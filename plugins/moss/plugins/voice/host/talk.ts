@@ -5,6 +5,7 @@
 // Who holds it is the person's choice (`conversation`), else the first that speaks the agent's own words and is set up. One that talks by itself is only used once
 // they pick it.
 import type { HostPluginApi, OpenTalk, PointEntry } from "@waifucave/moss-plugin-sdk";
+import { charge } from "./reports";
 import { SOUND } from "../src/frames";
 import { spokenAnswer } from "../src/spoken";
 import { Talking, type TalkState } from "../src/talking";
@@ -59,6 +60,10 @@ export class TalkHost {
   #live: Live | undefined;
   #state: Record<string, unknown> | undefined;
   #ended: ReturnType<typeof setTimeout> | undefined;
+  /** When this host half began: a talk from before it was on already. */
+  #began = 0;
+  /** The talk whose microphone the person switched off before it was taken up here. */
+  #off: unknown;
 
   constructor(private readonly d: TalkHostDeps) {}
 
@@ -68,6 +73,7 @@ export class TalkHost {
   start(): () => void {
     const { talks, streams } = this.d.api();
     if (talks === undefined) return () => undefined;
+    this.#began = Date.now();
     const phone = streams.accept(PHONE_MIC, (stream, meta) => void this.#mic(stream, meta, true).catch(() => undefined));
     void Promise.resolve(phone.opened).catch(() => undefined);
     const accepting = streams.accept(LIVE_MIC, (stream, meta) => void this.#mic(stream, meta, false).catch(() => undefined));
@@ -78,7 +84,12 @@ export class TalkHost {
 
   /** What the person can do in the window while it is on, beside ending it (the engine's `talk.end`). */
   hush(talk: unknown): void { if (this.#live?.talk.id === talk) this.#live!.talking.hush(); }
-  mute(talk: unknown, on: boolean): void { if (this.#live?.talk.id === talk) this.#live!.talking.mute(on); }
+  mute(talk: unknown, on: boolean): void {
+    if (this.#live?.talk.id === talk) this.#live!.talking.mute(on);
+    else this.#off = on ? talk : undefined;
+  }
+  /** The background part had this talk's microphone open when the host half before this one went. */
+  stays(talk: unknown): void { if (this.#live?.talk.id === talk) this.#live!.talking.stays(); }
 
   /** The person closed the line of one that ended. */
   away(talk: unknown): void { if (this.#state?.talk === talk && this.#state?.phase === "over") this.#gone(); }
@@ -188,6 +199,7 @@ export class TalkHost {
     const call = async (method: string, args: Record<string, unknown>): Promise<unknown> => api().points.call(CONVERSATIONS, (await held()).h.entry, "talk", args, { method, timeoutMs: CALL_MS });
     let queue: Uint8Array[] | undefined = [];
     const talking: Talking = new Talking({
+      charged: (name, cost) => charge(api(), talk, cost, talk.id + "." + name),
       provider: {
         open: async (name, again) => {
           const { h, args } = await held();
@@ -216,7 +228,11 @@ export class TalkHost {
       state: (s) => this.#told(talk, s),
       over: (why) => { this.#over(talk, why, false); },
       log,
+      // A phone keeps its own microphone.
+      ...(!talk.phone && talk.since < this.#began ? { takenUp: true as const } : {}),
     });
+    if (this.#off === talk.id) talking.mute(true);
+    this.#off = undefined;
     const live: Live = { talk, talking };
     this.#live = live;
     void (async () => {
@@ -273,7 +289,8 @@ export class TalkHost {
       const live = this.#live;
       if (live === undefined || live.talk.id !== meta.talk || (live.talk.phone === true) !== phone) return void (await reader.cancel("the talk is over").catch(() => undefined));
       const { done, value } = await reader.read();
-      if (done || this.#live !== live) return;
+      if (done) return;
+      if (this.#live !== live) return void (await reader.cancel("the talk is over").catch(() => undefined));
       live.talking.hear(value);
     }
   }

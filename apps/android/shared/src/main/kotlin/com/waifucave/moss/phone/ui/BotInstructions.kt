@@ -32,6 +32,8 @@ internal fun BotInstructions(name: String, model: BotInstructionsModel) {
     Column(Modifier.fillMaxWidth().imePadding().padding(24.dp)) {
         if (model.saved == null && model.note == null) Loading { model.load() }
         if (model.saved != null) {
+            // (By the bot and its environment: two bots may have one name.)
+            KeptField("instructions/${model.computer.orEmpty()}/${model.bot}", model.draft, { model.draft = it }, of = model, base = model.saved.orEmpty(), label = phoneText("Instructions"))
             OutlinedTextField(
                 model.draft, { model.draft = it }, label = { Text(phoneText("What should {0} do?", name)) }, minLines = 6, maxLines = 20, enabled = !model.saving,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -39,7 +41,7 @@ internal fun BotInstructions(name: String, model: BotInstructionsModel) {
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text, focusedLabelColor = c.text),
             )
         }
-        Text(model.note ?: if (model.saved != null) phoneText("{0} follows this from the next message.", name) else "", style = MossType.footnote, color = c.secondary,
+        Text(model.note?.let { phoneText(it) } ?: if (model.saved != null) phoneText("{0} follows this from the next message.", name) else "", style = MossType.footnote, color = c.secondary,
             modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 16.dp))
         if (model.saved != null) Button(onClick = { scope.launch { model.save() } }, enabled = model.changed && !model.saving,
             colors = ButtonDefaults.buttonColors(containerColor = c.text, contentColor = c.background), modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(phoneText("Save instructions")) }

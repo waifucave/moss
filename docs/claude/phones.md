@@ -45,6 +45,7 @@ A change to one of these on the desktop needs the phones too. Each has a file bo
 - **An addition to the remote list is a decision**, not a detail: `packages/protocol/test/remote-start.test.ts` pins the list. Update [phone-doors.md](../phone-doors.md) with it.
 - Text a phone shows goes through the core's visible-text rule.
 - No fingerprint, face or passcode prompt anywhere.
+- **A menu has room for some ten rows on an iPhone, and what doesn't fit is lost on the person.** A new entry goes behind the row it belongs to (`SessionMenu.Entry.folded`, a menu within the menu), never at the end of a full one. `SmallestPhoneUITests` opens every menu on the smallest iPhone with the largest letters; a new menu needs its row there, or its reason in `apps/ios/Scripts/test_menus.py`.
 - Pictures of a change on both systems: `apps/ios/Scripts/pictures.sh`, and Roborazzi in `apps/android/shared`.
 
 ## Tests

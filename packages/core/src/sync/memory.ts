@@ -53,10 +53,11 @@ import { readJsonFile, writeJsonFile } from "../devices/json-file";
 import { botSegment } from "../sessions/ids";
 import { isDeletedBot, tombstoneProblem } from "../deletion/tombstones";
 import { MAIL_MAX_PIECE, type SyncMailbox } from "./mailbox";
-import { listMemory, memoryPath, readMemoryFile, removeMemoryFile, sha256Hex, writeMemoryFile } from "./memory-files";
+import { listMemory, memoryPath, memoryThere, readMemoryFile, removeMemoryFile, sha256Hex, writeMemoryFile } from "./memory-files";
 import { ContentKeyRing, contentAad, type SharedContentKey } from "./memory-keys";
 import { mountSyncStreams } from "./streams";
 import { StoredFields } from "./stored-fields";
+import { formerIds } from "../devices/new-key";
 
 const PREFIX = "memory:";
 // Keeps its old spelling on purpose: clients that keep the old name speak this value on the wire.
@@ -164,6 +165,8 @@ export class MemorySync {
   readonly #ring: ContentKeyRing;
   readonly #offs: Unsubscribe[] = [];
   readonly #state = new Map<string, Map<string, Tracked>>();
+  /** The ids this computer had before a new key (devices/new-key.ts). */
+  readonly #former: ReadonlySet<string>;
   readonly #stored = new Map<string, StoredFields>();
   /** Per bot, the highest counter each writer has itself signed (`#signedCounters`). */
   readonly #signed = new Map<string, Vv>();
@@ -186,6 +189,7 @@ export class MemorySync {
     this.#o = o;
     this.#limits = { ...MEMORY_LIMITS, ...o.limits };
     this.#ring = ring;
+    this.#former = new Set(formerIds(o.home));
     let peers: { boxKeys?: Record<string, string> } | undefined;
     try { peers = readJsonFile(this.#peersFile()); } catch { /* unreadable: each device says its key again */ }
     this.#peerBoxKeys = { ...(peers?.boxKeys ?? {}) };
@@ -194,6 +198,8 @@ export class MemorySync {
   static async start(o: MemorySyncOptions): Promise<MemorySync> {
     const ring = await ContentKeyRing.open({ self: o.self, home: o.home, store: o.store, registry: o.registry, sign: (d) => o.key.sign(d), now: o.now });
     const s = new MemorySync(o, ring);
+    // Before the bot side makes the folders of its bots: one that is gone isn't an empty one.
+    for (const bot of s.#bots()) if (!memoryThere(o.home, s.#root(bot))) s.#folderGone(bot);
     s.#mount();
     return s;
   }
@@ -359,6 +365,7 @@ export class MemorySync {
         const have = (raw.have && typeof raw.have === "object" ? raw.have : {}) as Record<string, unknown>;
         this.#scanAndMark(bot);
         const want = [...this.#files(bot)].filter(([key, t]) => key > after && !(isVv(have[key]) && leq(t.cur.vv, have[key] as Vv))).sort(([a], [b]) => (a < b ? -1 : 1));
+        this.#signAnew(bot, want.map(([key]) => key));
         const kid = (await this.#ring.sealingKey([from])).kid;
         const entries: MemoryEntry[] = [];
         let bytes = 0;
@@ -625,10 +632,15 @@ export class MemorySync {
   #scan(bot: string): string[] {
     const root = this.#root(bot);
     const files = this.#files(bot);
-    const { files: disk, over } = listMemory(this.#o.home, root, this.#limits.botFiles);
+    const { files: disk, over, unread } = listMemory(this.#o.home, root, this.#limits.botFiles);
     if (over) this.#warn(`${bot}:files`, `${bot}'s memory has more than ${this.#limits.botFiles} files; the rest don't sync`);
+    if (!memoryThere(this.#o.home, root)) this.#folderGone(bot);
+    else if (unread.length > 0) this.#log(`${bot}'s memory couldn't be listed whole now (${unread.map((f) => f === "" ? "its folder" : f).join(", ")}); what is there stays as it is`);
     const seen = new Set<string>();
     const changed: string[] = [];
+    // Files seen on this disk again since the folder went (`#folderGone`): kept with the state, so one that goes from now on, also while the engine is
+    // off, is a removal.
+    let again = false;
     // Two names that fold alike (`Notes.md` and `notes.md` on a case-sensitive disk) are one file to every other
     // computer (#232's review, S2): the one this computer already tracks keeps the path, and the other becomes a
     // conflict copy beside it, so neither silently undoes the other's edits.
@@ -642,7 +654,7 @@ export class MemorySync {
         const read = readMemoryFile(this.#o.home, root, f.rel, this.#limits.fileBytes, { exact: true });
         const p = read ? conflictPath(f.rel, `${this.#o.self.slice(0, 8)} ${new Date(this.#o.now()).toISOString().slice(0, 10)} ${sha256Hex(read.data).slice(0, 8)}`) : undefined;
         if (!read || !p) continue;
-        this.#warn(`${bot}:fold:${f.rel}`, `${bot}'s ${f.rel} and ${keep.rel} are one name to other computers: ${f.rel} is kept as ${p.rel}`);
+        this.#warn(`${bot}:fold:${f.rel}`, `${bot}'s ${f.rel} and ${keep.rel} are one name to other environments: ${f.rel} is kept as ${p.rel}`);
         this.#placeCopy(bot, p, read.data);
         removeMemoryFile(this.#o.home, root, f.rel.split("/"), { exact: true });
         // The copy is on disk now, though it wasn't when the folder was listed: it isn't a removal.
@@ -663,6 +675,7 @@ export class MemorySync {
       if (!read) continue;
       const hash = sha256Hex(read.data);
       if (t && t.cur.hash === hash) {
+        again ||= t.mtimeMs === undefined;
         t.mtimeMs = read.mtimeMs;
         continue;
       }
@@ -672,12 +685,30 @@ export class MemorySync {
     if (!over) {
       for (const [key, t] of files) {
         if (seen.has(key) || t.cur.hash === null) continue;
+        // In a folder the disk couldn't list now: not removed, only not seen.
+        if (unread.some((folder) => key.startsWith(folder))) continue;
+        // Not seen since the whole folder went (`#folderGone`).
+        if (t.mtimeMs === undefined) continue;
         this.#version(bot, key, t.cur.rel, null, 0, undefined);
         changed.push(key);
       }
     }
-    if (changed.length > 0) this.#save(bot);
+    if (changed.length > 0 || again) this.#save(bot);
     return changed;
+  }
+
+  /** The bot's whole memory folder isn't there. That is no removal of the files it held: only a file that goes from a folder that is there is one. Each is
+   *  marked as not seen on this disk (no `mtimeMs`), kept with the state, so an empty folder made in its place later removes nothing either. */
+  #folderGone(bot: string): void {
+    let marked = 0;
+    for (const t of this.#files(bot).values()) {
+      if (t.cur.hash === null || t.mtimeMs === undefined) continue;
+      delete t.mtimeMs;
+      marked++;
+    }
+    if (marked === 0) return;
+    this.#log(`${bot}'s memory folder isn't there; the ${marked} file(s) it held stay on the other environments`);
+    this.#save(bot);
   }
 
   #scanAndMark(bot: string): void {
@@ -689,13 +720,28 @@ export class MemorySync {
     }
   }
 
+  /** What this computer wrote under an id it had before, and another one of the person's lacks: nobody takes a version signed with a key that was removed, so
+   *  each gets one of now, with its content and its time. */
+  #signAnew(bot: string, keys: readonly string[]): void {
+    const made: string[] = [];
+    for (const key of keys) {
+      const t = this.#files(bot).get(key);
+      if (t === undefined || !this.#former.has(t.cur.by)) continue;
+      this.#version(bot, key, t.cur.rel, t.cur.hash, t.cur.size, t.mtimeMs, t.cur.ts);
+      made.push(key);
+    }
+    if (made.length === 0) return;
+    this.#save(bot);
+    for (const key of made) this.#mark(bot, key, undefined);
+  }
+
   /** A new version of this computer's: one past every version it has seen of the file, signed with its link key. */
-  #version(bot: string, key: string, rel: string, hash: string | null, size: number, mtimeMs: number | undefined): void {
+  #version(bot: string, key: string, rel: string, hash: string | null, size: number, mtimeMs: number | undefined, ts = this.#o.now()): void {
     const files = this.#files(bot);
     const t = files.get(key);
     const ctx = t?.ctx ?? {};
     const vv = { ...ctx, [this.#o.self]: (ctx[this.#o.self] ?? 0) + 1 };
-    const unsigned = { rel, vv, ts: this.#o.now(), by: this.#o.self, hash, size };
+    const unsigned = { rel, vv, ts, by: this.#o.self, hash, size };
     const v: MemoryVersion = { ...unsigned, sig: toBase64(this.#o.key.sign(versionStatement(bot, { ...unsigned, sig: "" }))) };
     files.set(key, { cur: v, ctx: vv, ...(mtimeMs !== undefined ? { mtimeMs } : {}) });
     this.#noteSigned(bot, v);

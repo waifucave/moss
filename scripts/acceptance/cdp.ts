@@ -29,9 +29,12 @@ export const CLIPPED_AWAY_JS = `const clippedAway = (el, x, y) => {
   if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) return true;
   for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
     const cs = getComputedStyle(a);
-    if (!/(auto|scroll|hidden|clip)/.test(cs.overflowX + cs.overflowY)) continue;
-    const ar = a.getBoundingClientRect();
-    if (x < ar.left || x > ar.right || y < ar.top || y > ar.bottom) return true;
+    if (/(auto|scroll|hidden|clip)/.test(cs.overflowX + cs.overflowY)) {
+      const ar = a.getBoundingClientRect();
+      if (x < ar.left || x > ar.right || y < ar.top || y > ar.bottom) return true;
+    }
+    // A shown popover is above its containing panes. Use the actual hit, including any overlay.
+    if (a.matches(':popover-open')) return !el.contains(document.elementFromPoint(x, y));
   }
   return false;
 };`;
@@ -394,7 +397,9 @@ export class Cdp {
   }
 
   /** The main window's own page by what the pages say of themselves: its address can have changed before its changes were listened to. */
-  private async mainPageNow(): Promise<string | undefined> {
+  async mainPageNow(): Promise<string | undefined> {
+    const known = this.mainPage();
+    if (known !== undefined) return known;
     const tops = [...this.frames.values()].filter((f) => f.type === "page" && f.parent === undefined);
     const said = await Promise.all(tops.map((f) => Promise.race([this.urlOf(f.session), new Promise<string>((r) => setTimeout(() => r(""), this.frameAnswerMs))])));
     const main = tops[said.indexOf(MAIN_PAGE_URL)];
@@ -404,7 +409,7 @@ export class Cdp {
 
   /** The main window's pixels (a top-level target only: a frame's session can't capture). */
   async screenshot(): Promise<Buffer> {
-    const main = this.mainPage() ?? await this.mainPageNow();
+    const main = await this.mainPageNow();
     if (main === undefined) throw new Error(`no main window target; attached: ${[...this.frames.values()].map((f) => `${f.type} ${hostOf(f.url)}`).join(", ").slice(0, 400) || "nothing"}`);
     const r = await this.send<{ data: string }>("Page.captureScreenshot", { format: "png" }, main);
     return Buffer.from(r.data, "base64");

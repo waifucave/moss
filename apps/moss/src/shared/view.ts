@@ -6,6 +6,7 @@ import type { ActivityState, AtWork, BotFace, ChatReach, ToolAvailability } from
 import type { AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
 import { modelEnds } from "@waifucave/moss-plugin-sdk/session-words";
 import type { RemoteScreenPort } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import type { WorkPort } from "../../../../plugins/moss/plugins/screen-view/client/work/work";
 import type { TabTakeOver } from "./take-over";
 
 /** A face's pinned traits (§6.9, lane BT's record): shape, colour, eyes and temper, each optional, the rest from the name. */
@@ -51,6 +52,8 @@ export interface CardRow {
   kind: string;
   /** A change the person made themselves (a device added, a level changed): confirmed where they made it, so the strip draws it without "needs you". */
   own?: true;
+  /** The person started what it asks about (a plugin, a setting, a device): Settings shows it while it is open, and the bell has it too. */
+  mine?: true;
   /** A title and one sentence (the no-internet card): its frame starts small and grows to what the page says it needs. */
   short?: true;
   /** It asks whether an app may be used: its page is a small card, so its frame starts low. */
@@ -86,7 +89,11 @@ export interface MossView {
   firstRun?: boolean;
   checkpoint?: string;
   sharedSetup?: boolean;
-  connection: { kind: ConnectionKind; reason?: string };
+  /** `why`: the engine that answers isn't one MOSS can use yet; the start page says the reason then. */
+  connection: { kind: ConnectionKind; reason?: string; /** A release notice's title, for the start page's card; `asks`: the person has something to do. */ title?: string; asks?: true };
+  /** An update that waits for the person's press alone, because they went back from it: its line and its button. No `text`: the connection's
+   *  own line says it. */
+  update?: { text?: string; button?: string };
   pieces: Partial<Record<Piece, PieceState>>;
   /** The bots list has not been read yet on this connection (the engine is slow to answer, or not ready): the window says
    *  it is loading, never that there are no bots. Absent once the list has answered. */
@@ -260,7 +267,7 @@ export interface Attachment {
 /** A file as the window shows it, and whose it is: one a bot or the person sent (`seq` and `n` where the engine knows it by them), or one in
  *  the bot's own folder (`path`). */
 export interface ShownFile extends Attachment { bot: string; path?: string }
-/** Only the window's temporary addresses cross the bridge. */
+/** Only the window's temporary addresses cross the bridge. A `page` comes with its source as `text`. */
 export interface FileLook { picture?: string; text?: string; page?: string; media?: { url: string; mediaType: string } }
 
 /** One question a bot asked (`AskUserQuestion`): its words and its options, as plain data. */
@@ -289,6 +296,8 @@ export interface QuestionState {
 export const MESSAGE_MAX = 100_000;
 
 export interface Message {
+  /** A core receipt in the conversation. The name alone. */
+  savedSecret?: string;
   id: string;
   from: "user" | "bot" | "note" | "question" | "report";
   /** A report or a message from someone else (a coding agent, another bot, a session, a plugin), when `from` is `report`: a small card
@@ -387,6 +396,8 @@ export interface RoutineRow {
   once?: true;
   /** Its runs of the last 30 days, and how many brought something. */
   lately?: { runs: number; brought: number };
+  /** Who made it, as far as that is known, and when. */
+  made?: { by: "itself" | "conversation"; at?: number };
   /** Its schedule trigger as written (`every 6h`, `0 8 * * 1-5`), for the edit form; none when it has no schedule. */
   scheduleSpec?: string;
   /** The type of the plugin's trigger that starts it, where that alone does. */
@@ -477,6 +488,7 @@ export interface ToolRow {
 }
 
 export interface PluginRow {
+  labels?: string[] | undefined;
   id: string;
   name: string;
   enabled: boolean;
@@ -515,6 +527,10 @@ export interface BotSetting {
   description?: string;
   /** `detail`: a few words beside it, such as its price; `help`: a sentence shown while it is the one picked. */
   options?: { value: string; title: string; detail?: string; help?: string }[];
+  /** The options aren't all there is: another may be typed. */
+  more?: true;
+  /** The plugin offers its default through a null write. */
+  reset?: true;
   min?: number;
   max?: number;
   value?: unknown;
@@ -536,16 +552,13 @@ export interface BotRecordRow {
   isDefault?: boolean;
   /** The "visual answers" switch: absent reads as on. */
   visualAnswers?: boolean;
-  /** Whether it starts things by itself: absent reads as on. */
+  /** "Sets routines by itself": absent reads as on. */
   ownWork?: boolean;
   /** Whether its pages may open what is on the local network (the settings list's entry); absent where that can't be changed. */
   lan?: boolean;
   face?: BotFace;
   instructionsBytes: number;
 }
-
-/** One of a bot's looks for something to do by itself (the protocol's `BotLook`). */
-export interface BotLookRow { at: number; endedAt?: number; outcome: "running" | "nothing" | "did" | "stopped" | "failed"; found?: string; said?: string }
 
 /** A change to a bot's record or instructions; `null` clears a field back to the default. */
 export interface BotEdit {
@@ -579,7 +592,7 @@ export interface ModelRow {
 
 /** A model's row in a picker: its name, its provider, and what is to be known before picking it. */
 export function modelRowText(m: Pick<ModelRow, "title" | "provider" | "ready" | "endsOn">): string {
-  return `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}${m.endsOn === undefined ? "" : ` · ${modelEnds(m.endsOn)}`}`;
+  return `${m.title} · ${m.provider}${m.ready ? "" : ` ${windowText("moss.bots.model.notSignedIn")}`}${m.endsOn === undefined ? "" : ` · ${modelEnds(m.endsOn)}`}`;
 }
 
 /** What the window may ask MOSS's main process: a fixed list, never a generic call (preload.ts). */
@@ -588,7 +601,9 @@ export function modelRowText(m: Pick<ModelRow, "title" | "provider" | "ready" | 
 export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string; /** A small picture of it (a data URL), where there is one. */ preview?: string }
 
 /** What the main process asks the window to show: a bot's conversation, the settings page (the app menu's Settings item), or the panel a new bot is made in. */
-export type ShowWhat = { bot: string } | { page: "settings"; section?: string; item?: string } | { page: "new-bot" };
+export type ShowWhat = { bot: string } | { page: "settings"; section?: string; item?: string } | { page: "new-bot" }
+  /** What the person started and has to confirm, from its notification: it stands over the window, or over Settings while those are open. */
+  | { card: string };
 
 /** The notifier's switches, by its own field names. */
 export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "sounds"] as const;
@@ -669,10 +684,11 @@ export interface MossBridge {
   fileInFront?(close: (() => void) | undefined): void;
   /** Opens a shown file in its own app, or shows it in its folder. */
   openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }>;
+  editorCatalogue?(): Promise<import("./editors").EditorCatalogue>;
   editorOpen?(file: ShownFile, mode: "draft" | "open" | "preview"): Promise<string | undefined>;
   editorClose?(src: string): void;
   /** The document of a bot's character, or undefined where it has none; `have`: the one shown now, answered again while it still holds. */
-  figureOpen?(bot: string, have?: string, still?: boolean): Promise<{ src: string; size: FigureSize } | undefined>;
+  figureOpen?(bot: string, have?: string, still?: boolean, small?: boolean): Promise<{ src: string; size: FigureSize } | undefined>;
   figureClose?(src: string): void;
   fileLook?(file: ShownFile): Promise<FileLook>;
   libraryPage?(id: string): Promise<string | undefined>;
@@ -705,8 +721,6 @@ export interface MossBridge {
   removeRoutine?(bot: string, id: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A bot's memory files and one file's text (`memory.list`, `memory.read`): read only. */
   memory(bot: string): Promise<MemoryFileRow[] | { waiting: true }>;
-  /** What a bot did by itself, the newest first, and when it looks next (`bot.looks`). */
-  botLooks?(bot: string): Promise<{ looks: BotLookRow[]; next?: number } | { waiting: true }>;
   memoryFile(bot: string, path: string): Promise<{ text: string } | { ok: false; why: string }>;
   pictures(bot: string): Promise<PictureRow[] | { waiting: true }>;
   openPicture(id: string): Promise<boolean>;
@@ -735,6 +749,8 @@ export interface MossBridge {
    *  Main applies it to the window as it answers. */
   guideStep?(step: string): Promise<void>;
   retryEngine(): Promise<void>;
+  /** Installs the update of `MossView.update`; main takes it only right after the person's own press. */
+  installUpdate(): Promise<boolean>;
   appearance(): Promise<{ theme: Theme } | { waiting: true }>;
   /** A person's pick of the look; main takes it only right after their own press, and applies it once the engine kept it. */
   setAppearance(theme: Theme): Promise<boolean>;
@@ -742,7 +758,7 @@ export interface MossBridge {
   appIcon(): Promise<string>;
   /** A person's pick of the app icon; main takes it only right after their own press and wears it at once. */
   setAppIcon(choice: string): Promise<boolean>;
-  /** The notifier's own switches (the `moss/notifications` plugin's settings, as MOSS Code's Settings and its Plugins page edit
+  /** The notifier's own switches (the desktop notifier's settings, as MOSS Code's Settings and its Plugins page edit
    *  them): none when the engine has no such plugin. */
   notifications(): Promise<NotificationSwitches | { waiting: true }>;
   /** A person's flip of one switch; main takes it only right after their own press. The engine's why when it isn't kept. */
@@ -830,6 +846,8 @@ export interface MossBridge {
   takeOver?: TabTakeOver;
   /** Watching and driving another of the person's computers from the side panel. Absent: the panel offers no remote screen. */
   remoteScreen?: RemoteScreenPort;
+  /** Who uses a computer now: the card in a bot's chat and its Screen page. */
+  work?: WorkPort;
   models(): Promise<ModelRow[] | { waiting: true }>;
   /** The setup guide: the home's setup as the engine has it now, the model providers to add, a provider's terms opened in
    *  the person's browser by main, the default model picked, and the guide skipped (the engine's, for both apps). */
@@ -888,7 +906,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   dragOut: "none",
   fileInFront: "none",
   openShown: "none",
-  editorOpen: "none", editorClose: "none", figureOpen: "none", figureClose: "none",
+  editorCatalogue: "none", editorOpen: "none", editorClose: "none", figureOpen: "none", figureClose: "none",
   fileLook: "none",
   libraryPage: "none",
   libraryPreview: "none",
@@ -901,7 +919,6 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   runRoutine: "call",
   editRoutine: "call", removeRoutine: "call", copyRoutineAddress: "call", createRoutine: "call",
   memory: "none",
-  botLooks: "none",
   memoryFile: "none",
   pictures: "none",
   openPicture: "none",
@@ -921,6 +938,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   setBotSetting: "call",
   guideStep: "none",
   retryEngine: "none",
+  installUpdate: "none",
   appearance: "none",
   setAppearance: "call",
   appIcon: "none",
@@ -968,6 +986,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   pictureInput: "none",
   takeOver: "none",
   remoteScreen: "none",
+  work: "none",
   models: "none",
   setup: "none",
   setupProviders: "none",

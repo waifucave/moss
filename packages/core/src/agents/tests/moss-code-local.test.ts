@@ -76,6 +76,20 @@ describeWithEmbeddedRuntime("MOSS's coding agent and the local model", (spawn) =
     expect(f.asked().at(-1)!.messages.filter((m) => m.role !== "system")).toHaveLength(3);
   }, 60_000);
 
+  test("a message too long for its window is said in plain words, and the session's next message is answered", async () => {
+    const f = fakeLocalModel({ window: 9_000 });
+    await f.service.apply();
+    const w = make(spawn, { defaultModel: () => localModel()!.model });
+    const id = await start(w, `${"word ".repeat(2_500)}end`);
+    await waitFor(() => ends(w, id).length === 1, "the first turn");
+    expect(ends(w, id)[0]).toMatchObject({ reason: "failed", said: "That was too much for the local model at once. Send less, or choose another model." });
+    // By its code the apps say it in the person's language.
+    expect(w.host.history(id).flatMap((r) => (r.type === "driver" && r.event.type === "agent_error" ? [[r.event["code"], r.event["message"]]] : []))).toEqual([["bad_request", "That was too much for the local model at once. Send less, or choose another model."]]);
+    await say(w, id, "short");
+    await waitFor(() => ends(w, id).length === 2, "the second turn");
+    expect(ends(w, id)[1]).toMatchObject({ reason: "end_turn", text: "Local: short" });
+  }, 60_000);
+
   test("with nothing set up a session is answered by the local model: a short prompt, few tools, and it reads a file", async () => {
     const f = fakeLocalModel();
     await f.service.apply();
@@ -195,6 +209,16 @@ describeWithEmbeddedRuntime("MOSS's coding agent and the local model", (spawn) =
     expect(ends(w, id)[0]).toEqual({ reason: "interrupted", held: true });
     expect(said(w, id)[0]).toMatchObject({ warning: "waiting_for_internet", text: "No internet. This is sent when the connection is back." });
     await waitFor(() => ends(w, id).some((e) => e.reason === "end_turn"), "the message sent");
+  }, 60_000);
+
+  test("no internet and no local model: the message waits in the session instead of failing, and runs once the connection is back", async () => {
+    let asked = 0;
+    const w = make(spawn, { defaultModel: () => "", offline: () => (asked++ === 0 ? "wait" : undefined) });
+    const id = await start(w, "hello", OWN);
+    await waitFor(() => ends(w, id).length > 0, "the held turn");
+    expect(ends(w, id)[0]).toMatchObject({ reason: "interrupted", held: true });
+    expect(said(w, id).map((e) => e!["warning"])).toEqual(["waiting_for_internet"]);
+    await waitFor(() => ends(w, id).some((e) => e.reason === "end_turn"), "the message answered");
   }, 60_000);
 
   test("without the local model a session with no default model is refused with the plain reason, as before", async () => {

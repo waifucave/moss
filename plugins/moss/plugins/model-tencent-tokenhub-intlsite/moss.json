@@ -1,0 +1,25 @@
+{
+  "manifest": 1,
+  "name": "Tencent TokenHub International, tencentcloud.com address (OpenAI dialect)",
+  "description": "Tencent TokenHub International, tencentcloud.com address (OpenAI dialect)'s models, on its openai-chat endpoint. Generated from the SDK's catalog.",
+  "contributes": {
+    "models": [
+      {
+        "provider": "tencent-tokenhub-intlsite",
+        "name": "Tencent TokenHub International, tencentcloud.com address (OpenAI dialect)",
+        "catalog": "catalog.json",
+        "auth": [
+          {
+            "method": "api-key",
+            "secret": "api-key",
+            "help": "Your Tencent TokenHub International, tencentcloud.com address (OpenAI dialect) API key. MOSS keeps it in your credential store and adds it to Tencent TokenHub International, tencentcloud.com address (OpenAI dialect)'s requests itself."
+          }
+        ],
+        "endpoint": {
+          "protocol": "openai-chat",
+          "baseUrl": "https://tokenhub-intl.tencentcloudmaas.com/v1"
+        }
+      }
+    ]
+  }
+}

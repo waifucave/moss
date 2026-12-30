@@ -1,6 +1,7 @@
 import { windowText } from "./window-text";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, noticeText, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { cardWord } from "../../../../packages/app-release/src/card-language";
 import { bridge, shortTime } from "./bridge";
 import { CardFrame } from "./cards/CardFrame";
 import { BotIcon } from "./faces/BotIcon";
@@ -55,12 +56,12 @@ export function Bell({ notices, cards, bots }: { notices?: MossView["notices"]; 
           {cards.length + items.length === 0 ? <p>{windowText("moss.bots.whenABotNeedsYourAnswerIt")}</p> : <ul>
             {cards.map((c) => {
               const bot = bots.find((b) => b.id === c.bot), name = bot?.name ?? "MOSS";
-              return row(`card-${c.id}`, name, c.title ?? windowText("moss.bots.dynamic.needsYou", { name }),
+              return row(`card-${c.id}`, name, c.title !== undefined ? cardWord(c.title, windowLanguage()) : windowText("moss.bots.dynamic.needsYou", { name }),
                 bot !== undefined ? <BotIcon bot={bot} mood="idle" size={28} surface="page" /> : <MossIcon name="hand" size={18} />,
                 () => <CardFrame bare card={c} />);
             })}
-            {items.map((n) => row(`notice-${n.id}`, "MOSS", n.text, <MossIcon name={n.warning === undefined ? "info" : "alert"} size={18} />, () => <>
-              {n.said !== undefined ? <p className="notification__said">{n.said}</p> : null}
+            {items.map((n) => row(`notice-${n.id}`, "MOSS", noticeText(n.warning, n.text), <MossIcon name={n.warning === undefined ? "info" : "alert"} size={18} />, () => <>
+              {n.said !== undefined ? <p className="notification__said">{noticeText(n.warning, n.said)}</p> : null}
               <p>{[n.where, n.count > 1 ? NOTICE_WORDS.repeats.replace("{}", String(n.count)) : undefined, n.more !== undefined ? NOTICE_WORDS.more.replace("{}", String(n.more)) : undefined, shortTime(n.at)].filter(Boolean).join(" · ")}</p>
               {n.reviewFolder && <ReviewFolder id={n.id} className="notification__dismiss" />}
               <button type="button" className="notification__dismiss" onClick={() => void bridge().noticesDismiss(n.id)}>{NOTICE_WORDS.dismiss}</button>

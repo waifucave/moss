@@ -157,3 +157,32 @@ describe("a bot's page while a turn works long", () => {
     expect(JSON.stringify(p.events).length).toBeLessThan(JSON.stringify(page(l, undefined, 60, false).events).length + 12 * 1_000);
   });
 });
+
+describe("a page of large events", () => {
+  const MB = 1024 * 1024, bytes = (l: ReturnType<typeof log>, reach: boolean) => Buffer.byteLength(JSON.stringify(page(l, undefined, 60, reach)));
+
+  test("holds the newest that a link takes in one answer, and the pages before it hold the rest, each once", () => {
+    const l = log();
+    for (let i = 0; i < 30; i++) l.say(`m${i} ${"x".repeat(MB)}`);
+    expect(bytes(l, false)).toBeLessThan(14 * MB);
+    for (const reach of [false, true]) {
+      const texts: string[] = [];
+      for (let before: number | undefined, more = true; more;) {
+        const p = page(l, before, 60, reach);
+        texts.unshift(...said(p.events).map((t) => t.split(" ")[0]!));
+        before = lowest(p.events);
+        more = p.hasMore;
+      }
+      expect(texts).toEqual(Array.from({ length: 30 }, (_, i) => `m${i}`));
+    }
+  });
+
+  test("of a bot's work: it is left out where it doesn't fit, and the message before it is there", () => {
+    const l = log();
+    l.ask("look at it");
+    l.work(15, "x".repeat(MB));
+    expect(said(page(l).events)).toEqual(["look at it"]);
+    expect(bytes(l, true)).toBeLessThan(14 * MB);
+    expect(walk(l, firstMessage).texts).toEqual(["look at it"]);
+  });
+});

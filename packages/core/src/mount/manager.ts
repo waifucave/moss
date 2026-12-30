@@ -375,7 +375,7 @@ export class MountManager implements SessionMounts {
     // told, and the next command reads the support again (a helper installed later counts). A live folder had while
     // there was support ends now (the security review: never a mount left without what kept it safe).
     if (!("scope" in support)) {
-      if (this.#saidNone !== support.none) { this.#saidNone = support.none; this.#o.log?.(`mount: no live folder on this computer: ${support.none}`); }
+      if (this.#saidNone !== support.none) { this.#saidNone = support.none; this.#o.log?.(`mount: no live folder on this environment: ${support.none}`); }
       await this.#endLive("this environment can't keep a live folder now");
       // What the person can do something about (install a missing piece): each online computer unavailable with it, said
       // once, and tried again at the next command (`retry`).

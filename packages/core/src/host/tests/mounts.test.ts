@@ -49,3 +49,18 @@ test("a host given up on: the door mounts a code window with no island, so the r
   door.remount();
   expect(door.islandLive()).toBe(true);
 });
+
+test("a host beside the installed MOSS's draws no island, so the router has none; it does again once that one is gone", async () => {
+  const { EngineSurfaceDoor } = await import("../../surfaces/door");
+  let installed = true;
+  const door = new EngineSurfaceDoor({ legacy: () => false, hostIsland: () => !installed });
+  const heard: boolean[] = [];
+  door.watch(() => heard.push(door.islandLive()));
+  const host = door.admit({ connId: 3, role: "app", surface: "host" });
+  // Its other windows on the screen stay its own.
+  expect("mount" in host && host.mount?.points.includes("app.surface")).toBe(true);
+  expect([door.islandDrawer(3), door.islandLive()]).toEqual([false, false]);
+  installed = false;
+  door.hostIslandChanged();
+  expect([door.islandDrawer(3), heard]).toEqual([true, [false, true]]);
+});

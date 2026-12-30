@@ -46,13 +46,23 @@ data class PhoneRoutine(val id: String, val bot: String, val name: String, val s
     /** The type of the trigger that starts it, where that alone does. */
     val trigger: String? = null,
     /** The environment that has it. */
-    val computer: String? = null) {
+    val computer: String? = null,
+    /** Who made it, as far as that is known (`itself`: its bot on its own time, or in its `conversation` while the person talked), and when. */
+    val madeBy: String? = null, val madeAt: Long? = null) {
+    val madeWords: String? get() {
+        val day = madeAt?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(java.time.format.DateTimeFormatter.ofPattern(if (com.waifucave.moss.phone.ui.PhoneWords.language == "ja") "M月d日" else "MMM d", com.waifucave.moss.phone.ui.PhoneWords.locale)) }
+        return when {
+            madeBy == "itself" -> if (day == null) com.waifucave.moss.phone.ui.phoneText("Made on its own") else com.waifucave.moss.phone.ui.phoneText("Made on its own, {0}", day)
+            madeBy == "conversation" && day != null -> com.waifucave.moss.phone.ui.phoneText("Made while you talked, {0}", day)
+            else -> null
+        }
+    }
     /** What starts it, in words where it is a schedule of a plain form ("Weekdays at 9:00"), else as the engine says it. */
-    val whens: List<String> get() = schedules.map { if (it == schedule) RoutineSchedule.of(it).words() else it }
+    val whens: List<String> get() = schedules.map { if (it == schedule) RoutineSchedule.of(it).words(zone = zone) else it }
     /** Its only time passed without a run: [pausedWhy] says why. Nobody paused it, and it has nothing to resume. */
     val didntRun: Boolean get() = once && pausedWhy != null
     /** "New York time", where its hours are another zone's; every so often is the same everywhere. */
-    val zoneWords: String? get() = zone?.takeIf { !once && schedule?.startsWith("every ") != true }?.let { com.waifucave.moss.phone.ui.phoneText("{0} time", it.substringAfterLast('/').replace('_', ' ')) }
+    val zoneWords: String? get() = zone?.takeIf { it != java.util.TimeZone.getDefault().id && schedule?.startsWith("every ") != true }?.let { com.waifucave.moss.phone.ui.phoneText("{0} time", it.substringAfterLast('/').replace('_', ' ')) }
     /** It can be changed: not a copy with another's id, nor one whose bot is gone. */
     val editable: Boolean get() = state != "duplicate" && state != "bot-removed"
 }
@@ -250,6 +260,9 @@ data class ChatMessage(
     val failureCode: String? = null,
     /** What the bot can't say itself about the connection, a plan or its model: a card like a failed turn's, orange, or red when the model has ended. */
     val warning: Warning? = null,
+    /** The same in a coding session, which says it as a line of its own. */
+    val lineWarning: Warning? = null,
+    val savedSecret: String? = null,
     /** The person's own message: it waits for the next turn, or it was dropped. `null`: nothing is drawn. */
     val delivery: Delivery? = null,
     /** The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words. */
@@ -451,7 +464,7 @@ data class SessionRow(
     val waiting: SessionWaiting? = null,
     val archived: Boolean? = null,
     val pinned: Boolean = false,
-    /** The icon the person gave this session (an id of [SessionIcons]); `null` shows the default pick. */
+    /** Legacy session icon, retained for compatibility. Tabs derive their mark from the backend. */
     val icon: String? = null,
     /** The coding session's own approval level (an id of [PermissionLevel]); `null` when the engine gives none: it follows its computer's level. */
     val level: String? = null,
@@ -555,6 +568,9 @@ data class CardOption(val id: String, val kind: Kind, val label: String, val rem
 data class UnlockAbout(val computer: String, val field: Boolean, val ask: String, val key: String)
 const val UNLOCK_ROW = "opensky:unlock-screen"
 
+/** The characters a card's path leaves out (`HIDING` in the engine's `approvals/strings.ts`): controls, format characters, joiners, fillers and variation marks. */
+private val HIDING = Regex("[\\p{Cc}\\p{Cf}\\u034F\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u2028\\u2029\\u2060-\\u206F\\u3164\\uFE00-\\uFE0F\\uFFA0\\uFFF0-\\uFFFB\\x{E0000}-\\x{E0FFF}]")
+
 /** A pending card (`Card`). `hash` is what the answer is signed over; the client keeps it with the card. */
 data class Card(
     val id: String,
@@ -595,12 +611,13 @@ data class Card(
         children.map { it.id }.toSet().size != children.size -> "Two of its boxes are one and the same."
         else -> null
     }
-    /** Whether it asks about writing the file at [path] of [session]'s folder: what a file saved into another environment's folder waits for. */
-    fun asksToWrite(session: String, path: String): Boolean = this.session == session && kind == "tool" && when (val at = fields["paths"]) {
+    /** Whether it asks about writing the file at [path] of [session]'s folder [root]: what a file saved into another environment's folder waits for.
+     *  A card's path is written without the characters that show nothing (`plainOf`), so neither has them here. */
+    fun asksToWrite(session: String, root: String, path: String): Boolean = this.session == session && kind == "tool" && when (val at = fields["paths"]) {
         is SealedValue.ListOf -> at.items
         is SealedValue.Code -> listOf(at.code)
         else -> emptyList()
-    }.singleOrNull()?.endsWith("/$path") == true
+    }.singleOrNull()?.replace(HIDING, "") == (root.trimEnd('/') + "/" + path).replace(HIDING, "")
     /** The session of the coding agent that asks: a press on the card opens it. */
     val agentSession: String? get() = session.takeIf { kind == "agent-permission" }
     val title: String get() = text("title") ?: "Needs your answer"
@@ -680,7 +697,7 @@ sealed class EngineEvent {
     /** The environments this phone has changed: one came in or went, or has another name. */
     data object HostsChanged : EngineEvent()
     data class SessionLink(val from: String, val to: String) : EngineEvent()
-    data class Activity(val row: BotActivity) : EngineEvent()
+    data class Activity(val row: BotActivity, val kind: String = "bots") : EngineEvent()
     data class BotChanged(val bot: Bot) : EngineEvent()
     /** A bot's record was told again: what stands for it may be another, a character that was removed too. */
     data class BotRecordChanged(val bot: String) : EngineEvent()
@@ -784,7 +801,9 @@ enum class StartError {
 }
 class StartException(val error: StartError) : Exception(error.name)
 /** An environment said why it didn't do it, in words for the person. */
-class EnvironmentRefused(val words: String) : Exception(words)
+class EnvironmentRefused(val words: String) : Exception(words) {
+    companion object { const val ARCHIVED_SESSION = "This session is archived. Restore it first." }
+}
 /** Started on an environment that can't be reached now, so it can't be opened yet; `words`: what the person is told. */
 class StartedElsewhere(val session: String, val words: String) : Exception(words)
 

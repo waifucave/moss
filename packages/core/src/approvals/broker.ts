@@ -12,7 +12,8 @@
 //   * its levels, its fence, the safety reviewer and the device-answer verifier are the daemon's (injected).
 // It runs B's conformance suite (`test/approvals/broker.test.ts`).
 import { judgesAt, opensAt, type OpensOn } from "../fence/open-level";
-import { withWish } from "./wanted-by";
+import { whileCardWaits } from "./card-waits";
+import { wishNow, withWish } from "./wanted-by";
 import { createHash, randomBytes } from "node:crypto";
 
 /** The test-marked build's label (scripts/test-build.ts): `false` in every real build, a string only in a test one. */
@@ -231,6 +232,7 @@ export class MossApprovalBroker implements ApprovalBroker {
   /** The bot side's names (`setBotNames`), for a headline that names the bot. */
   #botNames: ((id: string) => Text | undefined) | undefined;
   #isPrivate: ((id: string) => boolean) | undefined;
+  #notHis: ((session: string) => boolean) | undefined;
   #unasked: ((id: string) => boolean) | undefined;
   readonly #localComputer: string | undefined;
   readonly #opensOn: (() => OpensOn) | undefined;
@@ -286,7 +288,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     if (auto) return auto;
     // Stopped while the reviewer judged it: no card is raised, so none is left open (#267's review item 3).
     if (opts.signal?.aborted) return { allowed: false, by: "cancelled" };
-    return this.#showCard(req, opts.signal, opts.onCard, opts.held === true);
+    return whileCardWaits(() => this.#showCard(req, opts.signal, opts.onCard, opts.held === true));
   }
 
   cards(): Card[] {
@@ -481,6 +483,16 @@ export class MossApprovalBroker implements ApprovalBroker {
     return () => { if (this.#botNames === fn) this.#botNames = undefined; };
   }
 
+  /** Whether what a session does now was begun by somebody else than the person (`beganByOther`): its card about MOSS isn't one they started. */
+  setNotHis(fn: (session: string) => boolean): () => void {
+    this.#notHis = fn;
+    return () => { if (this.#notHis === fn) this.#notHis = undefined; };
+  }
+  #byOther(req: ApprovalRequest): boolean {
+    if ((req.kind !== "change" && req.kind !== "plugin-ok") || req.binds !== undefined || req.boundCard !== undefined) return false;
+    return wishNow()?.wantedByOther === true || (req.session !== undefined && this.#notHis?.(req.session) === true);
+  }
+
   /** The private chats (`SessionView.private`): their cards stay on this environment, seen and answered nowhere else. */
   setPrivateSessions(fn: (id: string) => boolean): () => void {
     this.#isPrivate = fn;
@@ -649,6 +661,7 @@ export class MossApprovalBroker implements ApprovalBroker {
       ...(req.pluginId === undefined ? {} : { pluginId: req.pluginId }),
       ...ownedByOf(req),
       origin: req.origin,
+      ...(this.#byOther(req) ? { wantedByOther: true as const } : {}),
       issuedAt,
       expiresAt: expires ? issuedAt + UNATTENDED_CARD_TIMEOUT_MS : null,
       ...(req.change === undefined ? {} : { change: req.change }),

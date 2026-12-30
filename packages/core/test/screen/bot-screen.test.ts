@@ -5,7 +5,7 @@ import { SCREEN_BOT_PICTURE_MAX, type Caller, type ScreenBot } from "@waifucave/
 import type { DeliveredInput } from "../../src/contracts/session-host";
 import type { MethodContext } from "../../src/rpc/handler";
 import { mountScreen } from "../../src/screen";
-import { BotScreens, botScreenHandlers, sayable, screenEndedText, screenGivenBackText, screenTakenText, shrinkForLink } from "../../src/screen/bot-screen";
+import { BotScreens, botScreenHandlers, privacyOf, sayable, type Work, type Worker, screenEndedText, screenGivenBackText, screenTakenText, shrinkForLink } from "../../src/screen/bot-screen";
 import { FakeHelper, FakeTransport, until } from "./fakes";
 
 const PHONE = "p".repeat(32), OTHER = "q".repeat(32);
@@ -22,18 +22,18 @@ afterEach(() => { for (const c of closers.splice(0).reverse()) c(); });
 
 function setup() {
   const helper = new FakeHelper(), transport = new FakeTransport();
-  const changes: (ScreenBot | null)[] = [], told: DeliveredInput[] = [], stopped: string[] = [];
+  const changes: (ScreenBot | null)[] = [], told: DeliveredInput[] = [], whom: Worker[] = [], uses: [Worker, Work | null][] = [], ends: unknown[] = [], stopped: string[] = [];
   let screens: BotScreens;
   const mounted = mountScreen({ transport, helper: { spawn: helper.spawn }, tuning: { idleMs: 25 }, ended: (stream) => screens.watchEnded(stream) });
   screens = new BotScreens({
-    computer: () => "Studio", viewer: (s) => mounted.host.viewer(s), changed: (_bot, now) => changes.push(now), tell: async (_bot, input) => { told.push(input); },
+    computer: () => "Studio", viewer: (s) => mounted.host.viewer(s), changed: (_bot, now) => changes.push(now), worked: (who, now, priv) => { uses.push([who, now]); if (now === null) ends.push(priv); }, tell: async (who, input) => { whom.push(who); told.push(input); },
     stop: (s) => stopped.push(...s), shrink: shrinkForLink, againMs: 40, pictureMs: 5, idleMs: 60,
   });
   closers.push(() => mounted.close(), () => screens.close());
-  const handlers = botScreenHandlers({ screens, self: () => "Studio" });
+  const handlers = botScreenHandlers({ screens, self: () => "Studio", knows: (now, ctx) => now.private === "here" && (ctx.caller as { device?: string }).device === PHONE, shown: ({ held, private: _p, ...now }, device) => ({ ...now, computer: "Studio", ...(held === undefined ? {} : { taken: held === device ? { mine: true as const } : {} }) }) });
   const call = async (name: string, params: unknown, caller: Caller = { kind: "user", client: "ios", device: PHONE }) => handlers[name]!(params, { caller } as MethodContext) as Promise<any>;
   const works = (title = "Write the list") => { screens.began("s_1", title); screens.acted("alpha", "s_1", { on: "app", app: "Notes" }); };
-  return { screens, mounted, helper, transport, changes, told, stopped, call, works };
+  return { screens, mounted, helper, transport, changes, uses, ends, whom, told, stopped, call, works };
 }
 
 describe("what a bot does on the screen", () => {
@@ -191,4 +191,191 @@ test("a pointer stands only in a picture of the app it is in", async () => {
   expect(s.screens.view("alpha")?.pointer).toBeUndefined();
   s.screens.looked("s_1", { display: 0, pointer: { x: 0.5, y: 0.5 } });
   expect(s.screens.view("alpha")?.pointer).toEqual({ x: 0.5, y: 0.5 });
+});
+
+describe("a coding session at the computer", () => {
+  const session = { session: "s_1" };
+  const codes = (s: ReturnType<typeof setup>, title = "Check the page") => { s.screens.began("s_1", title); s.screens.acted(undefined, "s_1", { on: "app", app: "Notes" }); };
+
+  test("its app, its step and its newest picture are shown, and nothing any more when its turn is over", async () => {
+    const s = setup();
+    expect(await s.call("screen.work", session)).toEqual({ now: null });
+    codes(s);
+    expect(await s.call("screen.work", session)).toEqual({ now: { ...session, computer: "Studio", on: "app", app: "Notes", doing: "Check the page" } });
+    s.screens.answered("s_1", [image(await png(3200, 1800))]);
+    await until(() => s.uses.at(-1)?.[1]?.picture === 1);
+    const seen = await s.call("screen.work", session);
+    expect([seen.now.picture, seen.image.number, seen.image.width, seen.image.height]).toEqual([1, 1, 1600, 900]);
+    expect((await s.call("screen.work", { ...session, after: 1 })).image).toBeUndefined();
+    s.screens.ended("s_1");
+    expect([s.uses.at(-1), await s.call("screen.work", session)]).toEqual([[session, null], { now: null }]);
+    // The bots' own feed, which older phones read, says nothing of it.
+    expect(s.changes).toEqual([]);
+  });
+
+  test("a session, a bot and a plugin are refused every picture, their own and another's", async () => {
+    const s = setup();
+    codes(s);
+    s.screens.answered("s_1", [image(await png(40, 20))]);
+    await until(() => s.uses.at(-1)?.[1]?.picture === 1);
+    for (const caller of [{ kind: "session", sessionId: "s_2", sessionKind: "coding" }, { kind: "session", sessionId: "s_1", sessionKind: "coding" }, { kind: "session", sessionId: "t_b", sessionKind: "bot", bot: "beta" }, { kind: "plugin", pluginId: "x/y" }])
+      await expect(s.call("screen.work", session, caller as never)).rejects.toThrow("the person alone");
+  });
+
+  test("two sessions have a picture each, and neither is a bot's", async () => {
+    const s = setup();
+    codes(s);
+    s.screens.acted(undefined, "s_2", { on: "screen" });
+    s.screens.answered("s_2", [image(await png(40, 20))]);
+    await until(() => s.uses.at(-1)?.[1]?.picture === 1);
+    expect([(await s.call("screen.work", session)).image, (await s.call("screen.work", { session: "s_2" })).image.width, (await s.call("screen.bot", { bot: "alpha" })).now]).toEqual([undefined, 40, null]);
+  });
+
+  test("taken over: it is told, what it runs is ended and its acts are refused, no other session's; given back it hears that and may act", async () => {
+    const s = setup();
+    codes(s);
+    const w = await s.mounted.host.watch({ device: PHONE, display: 1 });
+    await s.call("screen.take", { ...session, stream: w.stream });
+    await until(() => s.told.length === 1);
+    expect([s.whom[0], s.told[0]!.from, s.stopped, s.screens.held(undefined, "s_1"), s.screens.held(undefined, "s_2"), s.screens.held("alpha")]).toEqual([session, "note", ["s_1"], true, false, false]);
+    expect((await s.call("screen.work", session)).now.taken).toEqual({ mine: true });
+    expect((await s.call("screen.work", session, { kind: "user", client: "ios", device: OTHER })).now.taken).toEqual({});
+    await expect(s.call("screen.giveBack", session, { kind: "user", client: "ios", device: OTHER })).rejects.toThrow("another device");
+    await s.call("screen.giveBack", session);
+    await until(() => s.told.length === 2);
+    expect([s.whom[1], s.told[1]!.from, s.screens.held(undefined, "s_1"), (await s.call("screen.work", session)).now.taken]).toEqual([session, "notice", false, undefined]);
+  });
+
+  test("the device that has it goes away: the session has the screen back a moment later", async () => {
+    const s = setup();
+    codes(s);
+    const w = await s.mounted.host.watch({ device: PHONE, display: 1 });
+    await s.call("screen.take", { ...session, stream: w.stream });
+    s.mounted.host.deviceGone(PHONE);
+    expect(s.screens.held(undefined, "s_1")).toBe(true);
+    await until(() => s.told.length === 2);
+    expect(s.screens.held(undefined, "s_1")).toBe(false);
+  });
+
+  test("one a bot started is shown as the session it is; the bots' own feed says it of the bot, as before, and the bot's screen taken over holds it too", async () => {
+    const s = setup();
+    s.screens.acted("alpha", "s_1", { on: "app", app: "Notes" }, { coding: true });
+    expect([(await s.call("screen.work", session)).now.app, (await s.call("screen.work", { bot: "alpha" })).now, s.changes.at(-1)]).toEqual(["Notes", null, { bot: "alpha", on: "app", app: "Notes" }]);
+    const w = await s.mounted.host.watch({ device: PHONE, display: 1 });
+    await s.call("screen.take", { bot: "alpha", stream: w.stream });
+    expect([s.stopped, s.screens.held("alpha", "s_1"), (await s.call("screen.work", session)).now.taken]).toEqual([["s_1"], true, { mine: true }]);
+    await s.call("screen.giveBack", { bot: "alpha" });
+    s.screens.ended("s_1");
+    expect(s.changes.at(-1)).toBeNull();
+  });
+
+  test("a call that names a bot and a session, or neither, is refused", async () => {
+    const s = setup();
+    for (const p of [{}, { bot: "alpha", session: "s_1" }]) await expect(s.call("screen.work", p)).rejects.toThrow("one of them");
+  });
+});
+
+describe("what the person holds stays shown until it is given back", () => {
+  test("the screen, while the bot opens a page: the app with who has it, on every device; given back, the page with its own picture", async () => {
+    const s = setup(), bot = { bot: "alpha" };
+    s.works();
+    s.screens.answered("s_1", [image(await png(40, 20))]);
+    await until(() => s.uses.at(-1)?.[1]?.picture === 1);
+    const w = await s.mounted.host.watch({ device: PHONE, display: 1 });
+    await s.call("screen.take", { ...bot, stream: w.stream });
+    s.screens.acted("alpha", "s_1", { on: "browser", tab: "t_7" });
+    s.screens.answered("s_1", [image(await png(60, 20))]);
+    await Bun.sleep(30);
+    expect((await s.call("screen.work", bot)).now).toMatchObject({ on: "app", app: "Notes", picture: 1, taken: { mine: true } });
+    expect((await s.call("screen.work", bot, { kind: "user", client: "ios", device: OTHER })).now).toMatchObject({ on: "app", taken: {} });
+    // An older phone's page says the same.
+    expect((await s.call("screen.bot", bot)).now).toMatchObject({ app: "Notes", picture: 1, taken: true });
+    await s.call("screen.giveBack", bot);
+    const after = await s.call("screen.work", bot);
+    expect([after.now, after.image.width, s.changes.at(-1)]).toEqual([{ ...bot, computer: "Studio", on: "browser", tab: "t_7", doing: "Write the list", picture: 2 }, 60, null]);
+  });
+
+  test("a page, while the bot uses an app or another page, also after its turn; given back, what it does now, or nothing", async () => {
+    const s = setup(), bot = { bot: "alpha" };
+    s.screens.acted("alpha", "s_1", { on: "browser", tab: "t_7" });
+    s.screens.tabHeld("t_7", PHONE);
+    s.screens.acted("alpha", "s_1", { on: "browser", tab: "t_8" });
+    s.screens.acted("alpha", "s_1", { on: "app", app: "Notes" });
+    expect([s.screens.work(bot), s.screens.view("alpha")]).toEqual([{ ...bot, on: "browser", tab: "t_7", held: PHONE }, { ...bot, on: "app", app: "Notes" }]);
+    s.screens.tabHeld("t_7", undefined);
+    expect(s.screens.work(bot)).toEqual({ ...bot, on: "app", app: "Notes" });
+    s.screens.acted("alpha", "s_1", { on: "browser", tab: "t_7" });
+    s.screens.tabHeld("t_7", PHONE);
+    s.screens.ended("s_1");
+    expect(s.screens.work(bot)?.held).toBe(PHONE);
+    s.screens.tabHeld("t_7", undefined);
+    expect([s.screens.work(bot), s.uses.at(-1)]).toEqual([null, [bot, null]]);
+  });
+
+  test("both held at once: each stays until its own give-back", async () => {
+    const s = setup(), bot = { bot: "alpha" };
+    s.screens.acted("alpha", "s_1", { on: "browser", tab: "t_7" });
+    s.screens.tabHeld("t_7", PHONE);
+    s.works();
+    const w = await s.mounted.host.watch({ device: PHONE, display: 1 });
+    await s.call("screen.take", { ...bot, stream: w.stream });
+    expect(s.screens.work(bot)).toMatchObject({ on: "browser", held: PHONE });
+    s.screens.tabHeld("t_7", undefined);
+    expect(s.screens.work(bot)).toMatchObject({ on: "app", held: PHONE });
+    await s.call("screen.giveBack", bot);
+    expect(s.screens.work(bot)?.held).toBeUndefined();
+  });
+});
+
+describe("a private chat", () => {
+  test("its use and its picture are for who may know the chat; for everyone else there is nothing, and its end is said to be one's", async () => {
+    const s = setup(), chat = { session: "s_p" };
+    s.screens.acted(undefined, "s_p", { on: "app", app: "Notes" }, { private: "here" });
+    s.screens.answered("s_p", [image(await png(40, 20))]);
+    await until(() => s.uses.at(-1)?.[1]?.picture === 1);
+    expect((await s.call("screen.work", chat)).image.number).toBe(1);
+    for (const device of [OTHER, undefined]) expect(await s.call("screen.work", chat, { kind: "user", client: "app", ...(device === undefined ? {} : { device }) } as Caller)).toEqual({ now: null });
+    expect(s.uses.at(-1)?.[1]?.private).toBe("here");
+    s.screens.ended("s_p");
+    expect([s.uses.at(-1), s.ends, s.changes]).toEqual([[chat, null], ["here"], []]);
+  });
+
+  test("whether it is one is said by its own environment", () => {
+    expect([privacyOf({ private: true }, undefined), privacyOf({}, { private: true }), privacyOf(undefined, { private: true }), privacyOf(undefined, {}), privacyOf(undefined, undefined)]).toEqual(["here", undefined, "elsewhere", undefined, undefined]);
+  });
+
+  test("one that another environment keeps is shown to nobody here", async () => {
+    const s = setup();
+    s.screens.acted(undefined, "s_p", { on: "app", app: "Notes" }, { private: "elsewhere" });
+    expect(await s.call("screen.work", { session: "s_p" })).toEqual({ now: null });
+  });
+});
+
+describe("a browser of its own", () => {
+  test("it is said as such with its page and its picture; who has the page is said with it; the bots' own feed is silent; the page closed, it is over", async () => {
+    const s = setup();
+    s.screens.acted("alpha", "s_1", { on: "browser", tab: "t_7" });
+    s.screens.answered("s_1", [image(await png(40, 20))]);
+    await until(() => s.uses.at(-1)?.[1]?.picture === 1);
+    expect(s.screens.work({ bot: "alpha" })).toEqual({ bot: "alpha", on: "browser", tab: "t_7", picture: 1 });
+    s.screens.tabHeld("t_7", PHONE);
+    expect(s.screens.work({ bot: "alpha" })?.held).toBe(PHONE);
+    s.screens.tabHeld("t_7", undefined);
+    expect(s.screens.work({ bot: "alpha" })?.held).toBeUndefined();
+    s.screens.tabClosed("t_7");
+    expect([s.uses.at(-1), s.changes]).toEqual([[{ bot: "alpha" }, null], []]);
+  });
+
+  test("a page after an app in the same turn: the picture is the page's, though the app's looks were told one by one", async () => {
+    const s = setup();
+    s.uses.length = 0;
+    s.screens.began("s_1", "Write the list");
+    s.screens.acted("alpha", "s_1", { on: "app", app: "Notes" });
+    s.screens.looked("s_1", { app: "Notes", image: Buffer.from(await png(40, 20)).toString("base64") });
+    await until(() => s.uses.at(-1)?.[1]?.picture === 1);
+    s.screens.acted("alpha", "s_1", { on: "browser", tab: "t_7" });
+    s.screens.answered("s_1", [image(await png(60, 20))]);
+    await until(() => s.uses.at(-1)?.[1]?.picture === 2);
+    expect([s.screens.picture({ bot: "alpha" })?.width, s.changes.at(-1)]).toEqual([60, null]);
+  });
 });

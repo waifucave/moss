@@ -1954,6 +1954,10 @@ impl Connection {
         typed!(self, |i| crate::engine::secret_pending(&*i))
     }
 
+    pub async fn secret_refuse(&self, request: String) -> Result<bool, CoreError> {
+        typed!(self, |i| crate::engine::secret_refuse(&*i, &request))
+    }
+
     pub async fn secret_submit(&self, request: String, value: String) -> Result<bool, CoreError> {
         typed!(self, |i| crate::engine::secret_submit(&*i, &request, value))
     }
@@ -1993,7 +1997,7 @@ impl Connection {
         .await
     }
     /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
-    pub async fn settings_choices(&self, computer: String, list: String) -> Result<Vec<crate::engine::SettingChoice>, CoreError> {
+    pub async fn settings_choices(&self, computer: String, list: String) -> Result<crate::engine::SettingChoices, CoreError> {
         typed!(self, |i| crate::engine::settings_choices(&*i, &computer, &list))
     }
     /// `settings.set`: changes one setting on the environment that owns it; answers with the updated entry.

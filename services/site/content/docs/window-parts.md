@@ -50,7 +50,7 @@ Each change is one entry under `contributes`, `ui`. It names a `spot`, a `key` f
 | `component` | Your own React component, from the plugin's `client` entry, in your plugin's own frame. In a list spot it is added beside the others, placed by `order` (lower first; 500 when left out). |
 | `web` | A web page in its place: an address (`url`) or a page in the folder (`entry`), with storage of its own (`partition`). |
 
-`when` limits an entry to some systems (`os`), a setting's value, or kinds of session. `moss plugin new ui my-part` writes a plugin to start from, with a section of its own in Settings.
+`when` limits an entry to some systems (`os`), a setting's value, or kinds of session; a window that floats can open while any one of several switches is on (`anySetting`). `moss plugin new ui my-part` writes a plugin to start from, with a section of its own in Settings.
 
 This restyles the composer:
 
@@ -110,7 +110,7 @@ const { msg } = await ch.request({ type: "save" }, docBytes, { timeoutMs: 20_000
 
 A frame that has been away from the screen for a minute goes to sleep: its page is dropped, and built again when it comes back, so whatever the page kept only in memory is lost. While a part holds unsaved work, call `useHoldAwake(true)` and its frame isn't put to sleep. Pass `false`, or unmount the part, and the usual timer applies again. Closing the part still closes it, so save when the person leaves the document too.
 
-While a part holds, MOSS asks before its panel closes, its tab is left, or the app quits or restarts. Pass `useHoldAwake(true, { survivesQuit: true })` when the work is on disk and comes back by itself the next time the panel opens, without the person doing anything: the frame still stays awake, and nothing is asked.
+While a part holds, MOSS asks before its panel closes, its tab is left, or the app quits or restarts. Pass `useHoldAwake(true, { survivesQuit: true })` when the work is on disk and comes back by itself the next time the panel opens, without the person doing anything: the frame still stays awake, and nothing is asked. Pass `useHoldAwake(true, { kept: true })` when the work isn't saved but a recent copy of it is, which your part offers or brings back the next time it opens: MOSS still asks, and doesn't say the work is lost when the part stops. When the copy has fallen behind the work, pass `{ kept: "older" }`: MOSS then says that the changes are lost.
 
 ### A panel's tab title
 
@@ -131,6 +131,7 @@ Files your pages need that are too big for the plugin's folder, such as a web bu
 | Spot | What fills it |
 | :- | :- |
 | `app.root` | The whole window: the shell, which holds every other spot. In a window given to one session (a session dragged out of MOSS Code's tab bar), its `session` prop names that session. |
+| `bot.head` | What stands at the top of a bot's chat in MOSS, in a circle in the place of its face, such as a character. `size` names the setting that says how large. |
 | `app.surface` | Windows of their own that float, such as the island. |
 | `app.background` | A part with no place in the window, which runs while MOSS is open. |
 | `app.tray` | A line in the menu-bar menu. |
@@ -143,6 +144,7 @@ Files your pages need that are too big for the plugin's folder, such as a web bu
 | `settings.section` | A section of Settings. |
 | `status` | The status bar. |
 | `conversation` | A session's conversation. |
+| `conversation.end` | The end of a session's conversation, under the last message. It needs the `sessions.read` capability. |
 | `session.corner` | Small controls in a session tab's top corner. |
 | `composer` | Where you write a message. Filling or hiding it needs the `conversation.post` capability. |
 | `composer.action` | The composer's buttons, keyed `attach`, `model`, `level`, `send` and `stop`. Another key adds a button of your own. |

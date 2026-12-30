@@ -2,7 +2,7 @@ import { windowText } from "../window-text";
 // A message under the right button: it is lifted over the darkened window, with the reactions over it and what can be done with it under it,
 // as a held one on the iPad and the iPhone. One bubble, one file or one list at a time.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
-import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { copyText, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import type { HeldBubble } from "../../shared/view";
 import { bridge } from "../bridge";
 
@@ -45,7 +45,7 @@ const MORE = [..."😀😄😅🥹😊😍😘😎🤔🙄😴😢😭😡🤯�
 const markOf = (piece: HTMLElement): number => (piece.dataset.reaction === undefined ? 0 : 10);
 const GAP = 8, BAR = 46, SIDE = 10;
 
-export function MessageMenu({ held, bot, kept, chosen, onReact, onReply, onClose }: { held: Held; bot: string; /** The environment keeps reactions to it and what answers it: only then are they offered. */ kept: boolean; /** The reaction it has. */ chosen?: string; onReact: (emoji: string) => void; /** `by`: how far down the piece was moved. */ onReply: (by: number) => void; onClose: () => void }) {
+export function MessageMenu({ held, bot, kept, chosen, onReact, onReply, onClose, onCopied }: { held: Held; bot: string; /** A copy made here: nothing, or why it wrote nothing. */ onCopied: (why: string | undefined) => void; /** The environment keeps reactions to it and what answers it: only then are they offered. */ kept: boolean; /** The reaction it has. */ chosen?: string; onReact: (emoji: string) => void; /** `by`: how far down the piece was moved. */ onReply: (by: number) => void; onClose: () => void }) {
   const layer = useRef<HTMLDivElement>(null), slot = useRef<HTMLDivElement>(null), menu = useRef<HTMLDivElement>(null);
   const [from] = useState(() => held.piece.getBoundingClientRect());
   const [at, setAt] = useState<{ y: number; scale: number }>(), [more, setMore] = useState(false), [leaving, setLeaving] = useState<"back" | "over">();
@@ -83,6 +83,8 @@ export function MessageMenu({ held, bot, kept, chosen, onReact, onReply, onClose
   const emoji = (e: string): ReactNode => <button key={e} type="button" aria-label={windowText("moss.bots.named.react", { emoji: e })} aria-pressed={chosen === e} onClick={() => { onReact(e); close(); }}>{e}</button>;
   const reveal = (f: NonNullable<Held["file"]>): void => { const door = bridge(); void (door.openReplyFile !== undefined ? door.openReplyFile(bot, f.seq, f.n, "reveal") : door.openShown?.({ bot, name: f.name, kind: "file", seq: f.seq, n: f.n }, "reveal")); };
   const act = (what: () => void) => () => { what(); close(); };
+  // The menu goes as it is pressed: a copy that wrote nothing is said by the conversation's own line.
+  const copy = (text: string): void => void copyText(text).then((ok) => onCopied(ok ? undefined : windowText("moss.bots.notCopied")));
   return (
     <div ref={layer} popover="manual" className="held" role="dialog" aria-label={windowText("moss.bots.message")} data-mine={held.mine || undefined} data-leaving={leaving}
       onPointerDown={(e) => { if (!(e.target instanceof Element) || e.target.closest(".held__bar, .held__menu") === null) close(); }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
@@ -96,10 +98,10 @@ export function MessageMenu({ held, bot, kept, chosen, onReact, onReply, onClose
         {held.link !== undefined ? <>
           <p title={held.link}>{held.link.replace(/^https?:\/\//, "")}</p>
           <button type="button" role="menuitem" onClick={act(() => void bridge().openLink(held.link!))}><MossIcon name="browser" size={18} />{windowText("moss.bots.openInBrowser")}</button>
-          <button type="button" role="menuitem" onClick={act(() => void navigator.clipboard.writeText(held.link!))}><MossIcon name="copy" size={18} />{windowText("moss.bots.copyLink")}</button>
+          <button type="button" role="menuitem" onClick={act(() => copy(held.link!))}><MossIcon name="copy" size={18} />{windowText("moss.bots.copyLink")}</button>
         </> : <>
         {kept ? <button type="button" role="menuitem" onClick={() => { onReply(y - from.top); close("over"); }}><MossIcon name="reply" size={18} />{windowText("moss.bots.reply")}</button> : null}
-        <button type="button" role="menuitem" onClick={act(() => void navigator.clipboard.writeText(held.words))}><MossIcon name="copy" size={18} />{windowText("moss.bots.copy")}</button>
+        <button type="button" role="menuitem" onClick={act(() => copy(held.words))}><MossIcon name="copy" size={18} />{windowText("moss.bots.copy")}</button>
         {held.file !== undefined && (bridge().openReplyFile ?? bridge().openShown) !== undefined ? <button type="button" role="menuitem" onClick={act(() => reveal(held.file!))}><MossIcon name="folder" size={18} />{windowText("moss.bots.showInFolder")}</button> : null}
         </>}
       </div>

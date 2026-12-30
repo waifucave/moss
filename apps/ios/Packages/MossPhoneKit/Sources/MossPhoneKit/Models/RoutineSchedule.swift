@@ -82,7 +82,7 @@ public enum RoutineSchedule: Hashable, Sendable {
     }
 
     /// The same in words; a line of any other form is shown as it is written.
-    public func words(locale: Locale = .current) -> String {
+    public func words(locale: Locale = .current, zone: String? = nil) -> String {
         switch self {
         case .every(let n, let unit): return unit.interval(n)
         case .at(let hour, let minute, let days):
@@ -95,6 +95,7 @@ public enum RoutineSchedule: Hashable, Sendable {
             return phoneText("{0} at {1}", which, date.formatted(style))
         case .once(let date):
             var style = Date.FormatStyle(date: .abbreviated, time: .shortened); style.locale = locale
+            if let zone, let tz = TimeZone(identifier: zone) { style.timeZone = tz }
             return phoneText("Once, {0}", date.formatted(style))
         case .written(let line): return line
         }

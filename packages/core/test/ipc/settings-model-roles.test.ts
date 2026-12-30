@@ -509,8 +509,8 @@ describe("settings.modelRoles / settings.setModelRole", () => {
       // both wrong and unactionable. The fix is a pin, and the detail names the provider.
       expect(info.problem?.reason).toBe("no-default-model");
       expect(info.problem?.detail).toBe(role === "reviewer.model"
-        ? "the default model's provider can't be used for the review (Groq is signed in): pick a model for the reviewer in Settings › Roles"
-        : "no light model of your default model's family can be had (Groq is signed in): pick a model for this job in Settings › Roles");
+        ? "the default model's provider can't be used for the review (Groq is signed in): pick a model for the reviewer in Settings › Models"
+        : "no light model of your default model's family can be had (Groq is signed in): pick a model for this job in Settings › Models");
       expect(info.problem?.model).toBe("");
     }
     // A pin on a provider that DOES have a slot clears it immediately.

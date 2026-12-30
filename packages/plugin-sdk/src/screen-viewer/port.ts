@@ -13,13 +13,14 @@ export type RemoteDisplays = { ok: true; displays: RemoteDisplay[]; reason?: str
 export interface RemoteEnvironment { name: string; state: string; hasDisplay: boolean; link?: string }
 
 /** A session started: the engine's own id for it, the frames it may have unacknowledged, and whether it is relayed (stills only). */
-export type RemoteWatch = { ok: true; session: string; window: number; relayed: boolean; stills: boolean; /** The one display, when none was named. */ only?: RemoteDisplay; away?: string[] } | { ok: false; why: string };
+export type RemoteWatch = { ok: true; session: string; /** That computer's own name for the watch, which taking its screen over goes by. */ stream?: string; window: number; relayed: boolean; stills: boolean; /** The one display, when none was named. */ only?: RemoteDisplay; away?: string[] } | { ok: false; why: string };
 
 /** What MOSS's main process gives the panel for a remote screen. */
 export interface RemoteScreenPort {
   environments(): Promise<RemoteEnvironment[]>;
-  /** Watches that display, or, with none named, the only one; with none or several nothing is watched and they are the answer. */
-  watch(computer: string, display?: number): Promise<RemoteWatch | RemoteDisplays>;
+  /** Watches that display, or, with none named, the only one; with none or several nothing is watched and they are the answer. `main`: of several
+   *  the main one. */
+  watch(computer: string, display?: number, main?: true): Promise<RemoteWatch | RemoteDisplays>;
   /** The viewer's frames (acks and inputs, the uplink's format), in order; at most 64 KiB a call. */
   write(session: string, bytes: Uint8Array): Promise<void>;
   /** The window consumed this many bytes of the session's downlink: the engine may send more. */

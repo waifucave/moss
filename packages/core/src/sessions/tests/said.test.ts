@@ -3,7 +3,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { plainWords, SaidWords, snippetOf, type SaidSession } from "../said";
+import { plainWords } from "@waifucave/moss-plugin-sdk/plain";
+import { SaidWords, snippetOf, wordsOf, type SaidSession } from "../said";
 
 const dirs: string[] = [];
 const open: SaidWords[] = [];
@@ -57,11 +58,63 @@ describe("words said in sessions", () => {
     ]);
   });
 
+  test("the longest message a person can send is found, whatever its script, and one after it too", async () => {
+    // A million characters of three bytes each.
+    const long = `${"あ".repeat(999_980)} lantern`;
+    const s = words([session(folder(), "a", asked(long) + answered("The lantern is on."))]);
+    const { hits, reading } = await s.search("lantern", 10);
+    expect(reading).toBe(false);
+    expect(hits.map((h) => h.by)).toEqual(["agent"]);
+    expect((await s.search("あ lantern", 10)).hits.map((h) => h.by)).toEqual(["person"]);
+  });
+
   test("every word has to be in one message, in any order, accents and capitals apart", async () => {
     const s = words([session(folder(), "a", asked("A table for the Café in Lisbon") + answered("Lisbon it is"))]);
     expect((await s.search("lisbon cafe", 5)).hits).toHaveLength(1);
     expect((await s.search("lisbon lantern", 5)).hits).toEqual([]);
     expect(await s.search("   ", 5)).toEqual({ hits: [], reading: false, cut: false });
+  });
+
+  test("a phrase in quotes is found as it stands, on a line's end and between marks too, and not where its words stand apart", async () => {
+    const dir = folder();
+    const s = words([
+      session(dir, "a", asked("Open the harbour\nmap for me"), { updatedAt: 3 }),
+      session(dir, "b", answered("The **harbour** map is drawn"), { updatedAt: 2 }),
+      session(dir, "c", asked("A map of the harbour"), { updatedAt: 1 }),
+    ]);
+    const ids = async (q: string) => (await s.search(q, 5)).hits.map((h) => h.session);
+    expect(await ids('"harbour map"')).toEqual(["a", "b"]);
+    expect(await ids("“harbour map” drawn")).toEqual(["b"]);
+    expect(await ids("「harbour map」drawn")).toEqual(["b"]);
+    // As it is typed: the closing one isn't there yet.
+    expect(await ids('"harbour m')).toEqual(["a", "b"]);
+    expect(await ids("harbour map")).toEqual(["a", "b", "c"]);
+  });
+
+  test("a quote sign inside a word, a percent sign, a star and a backslash are what they are", async () => {
+    const s = words([session(folder(), "a", asked('A 27" screen at 50% in C:\\Work with src/**/*.ts and (a|b)[0]'))]);
+    for (const q of ['27"', "50%", "C:\\Work", "src/**/*.ts", "(a|b)[0]", '27" screen']) expect([q, (await s.search(q, 5)).hits.length]).toEqual([q, 1]);
+    for (const q of ["5_%", "C:*Work", "[a-z]", "Work OR harbour", "NOT screen"]) expect([q, (await s.search(q, 5)).hits.length]).toEqual([q, 0]);
+  });
+
+  test("Japanese without spaces: a word of one sign, the voiced kana told apart, wide and narrow letters alike", async () => {
+    const dir = folder();
+    const s = words([
+      session(dir, "bus", asked("明日のバスの時刻表を２０２６年版にして"), { updatedAt: 3 }),
+      session(dir, "path", asked("設定のパスを直して"), { updatedAt: 2 }),
+      session(dir, "lotus", asked("池のハスの写真"), { updatedAt: 1 }),
+    ]);
+    const ids = async (q: string) => (await s.search(q, 5)).hits.map((h) => h.session);
+    expect(await ids("バス")).toEqual(["bus"]);
+    expect(await ids("ハス")).toEqual(["lotus"]);
+    expect(await ids("は")).toEqual([]);
+    expect(await ids("ハ")).toEqual(["lotus"]);
+    expect(await ids("池")).toEqual(["lotus"]);
+    expect(await ids("2026")).toEqual(["bus"]);
+    expect(await ids("ﾊﾞｽ")).toEqual(["bus"]);
+    // As a Mac writes a file's name: the mark on its own.
+    expect(await ids("バス".normalize("NFD"))).toEqual(["bus"]);
+    expect(await ids("時刻表　２０２６")).toEqual(["bus"]);
   });
 
   test("a bot's message is found by its corrected words, and one it took back not at all", async () => {
@@ -138,6 +191,22 @@ describe("words said in sessions", () => {
     // Where the words stand together, not where the first of them does; and as a line reads, without its marks.
     expect(snippetOf(`${"The menu is still drawn the old way. ".repeat(6)}\n\n## Left\n- **Still open:** the \`cart\` page`, ["still", "open"])).toBe("drawn the old way. Left Still open: the cart page");
     expect(plainWords("ÉTÉ")).toBe("ete");
+  });
+
+  test("the row's text holds the found word however many letters the ones before it are counted as", () => {
+    for (const [before, word] of [["안녕하세요 여러분 ", "등대"], ["Ａ㍿ ", "lantern"], ["がぎぐげご".normalize("NFD"), "灯台"], ["de\u0301ja\u0300 vu ", "phare"]] as const) {
+      const text = snippetOf(`${before.repeat(60)}${word} ${"x ".repeat(20)}`, [plainWords(word)]);
+      expect([word, text.includes(word)]).toEqual([word, true]);
+      expect(text.indexOf(word)).toBeLessThan(100);
+    }
+    expect(snippetOf(`${"ｶﾞ".repeat(80)}灯台`, ["灯台"])).toBe("灯台");
+  });
+
+  test("the row's text shows the found word in Korean and Japanese too", () => {
+    const korean = `${"오늘은 날씨가 좋아서 산책을 했습니다 ".repeat(20)}고양이를 보았습니다 ${"저녁을 먹었습니다 ".repeat(20)}`;
+    expect(snippetOf(korean, wordsOf("고양이")).slice(0, 80)).toContain("고양이");
+    const japanese = `${"天気がよかったので散歩しました。".repeat(20)}ねこがいました。${"ごはんを食べました。".repeat(20)}`;
+    expect(snippetOf(japanese, wordsOf("ねこ")).slice(0, 80)).toContain("ねこ");
   });
 
   test("1,000 sessions, long ones among them: the engine's own work goes on while they are read and searched", async () => {

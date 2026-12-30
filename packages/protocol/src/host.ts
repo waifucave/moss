@@ -115,7 +115,8 @@ export const HostChangedEvent = coreEvent("host_changed", {
   gaveUp: z.boolean().optional(),
 });
 /** What `host.status` answers: `host_changed` now, without its type and time. */
-export const HostStatusResult = z.object({ state: HostState, crashes: z.number().int().nonnegative(), release: Release.optional(), bundlePath: utf16(4096).optional(), since: Timestamp, gaveUp: z.boolean().optional() });
+export const HostStatusResult = z.object({ state: HostState, crashes: z.number().int().nonnegative(), release: Release.optional(), bundlePath: utf16(4096).optional(), since: Timestamp, gaveUp: z.boolean().optional(),
+  /** Which of the two apps are on this environment, for the host to open and name one that is there. */ apps: z.array(z.enum(["moss", "code"])).max(2).optional() });
 
 export const HOST_METHODS = {
   hostReady: defineMethod({
@@ -181,9 +182,10 @@ export const HOST_METHODS = {
   hostSurfaces: defineMethod({
     /** R12's host half: where the host's surfaces are on this computer's screen now (the island, the pill, its own card,
      *  the parts it shows), sent when they move, show or hide. The engine keeps them as this computer's MOSS windows
-     *  (`computers.mossWindows`), which a computer-use plugin must not act on and blacks out. */
+     *  (`computers.mossWindows`), which a computer-use plugin must not act on and blacks out.
+     *  `outOfPictures`: those that stand there and are in no picture of the screen (a character), for the log alone. */
     name: "host.surfaces", owner: "HS", roles: ["app"],
-    params: z.object({ windows: z.array(MossWindow).max(64) }).strict(),
+    params: z.object({ windows: z.array(MossWindow).max(64), outOfPictures: z.array(utf16(128)).max(64).optional() }).strict(),
     result: Ok,
     doc: "The background host's surfaces on the screen now, for the product's own-windows list.",
   }),

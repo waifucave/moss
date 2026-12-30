@@ -257,7 +257,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: apps/android
           # (What the phone says is also kept as it comes, and nothing waits for an emulator that has gone.)
-          script: (adb logcat -s MossE2E:V MossCharacter:V TestRunner:V AndroidRuntime:E MediaCodec:I CCodec:I DEBUG:V '*:F' > "$RUNNER_TEMP/logcat-live.txt" 2>&1 &) ; gradle --no-daemon --stacktrace --continue $VERIFY_ARGS ${{ inputs.only == 'screen' && '-Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.phone.screen.ScreenOnEngineTest :moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest' || ':moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest :moss:connectedFakeDebugAndroidTest' }} ; status=$? ; timeout 60 adb logcat -d -s MossE2E:V MossCharacter:V CodeE2E:V MossPage:V MossEngine:V TestRunner:V AndroidRuntime:E '*:F' > "$RUNNER_TEMP/logcat.txt" ; exit $status
+          script: (adb logcat -s MossE2E:V MossCharacter:V TestRunner:V AndroidRuntime:E MediaCodec:I CCodec:I DEBUG:V '*:F' > "$RUNNER_TEMP/logcat-live.txt" 2>&1 &) ; gradle --no-daemon --stacktrace --continue $VERIFY_ARGS ${{ inputs.only == 'screen' && '-Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.phone.screen.ScreenOnEngineTest :moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest' || ':moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest :moss:connectedFakeDebugAndroidTest :code:connectedFakeDebugAndroidTest' }} ; status=$? ; timeout 60 adb logcat -d -s MossE2E:V MossCharacter:V CodeE2E:V MossPage:V MossEngine:V TestRunner:V AndroidRuntime:E '*:F' > "$RUNNER_TEMP/logcat.txt" ; exit $status
       - name: Both apps watched and drove the runner's screen
         if: ${{ !cancelled() }}
         run: |
@@ -427,3 +427,53 @@ jobs:
             apps/android/*/build/outputs/androidTest-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  # The keyboard pulled about many times over (apps/android/scripts/keyboard-pulls.sh), on an emulator of its own: one that draws in
+  # software can give up under it, and takes no other row with it. The fake apps, so no engine is built.
+  keyboard:
+    name: android apps · keyboard pulls and a killed process · ${{ matrix.name }}
+    if: inputs.only != 'screen'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # (Android 11 is where the keyboard began to follow the finger.)
+        include:
+          - { name: android-17, api: 34, image: "37.2", target: google_atd }
+          - { name: android-11, api: 30, image: "30", target: google_apis }
+    env:
+      GRADLE_OPTS: -Dorg.gradle.internal.repository.max.retries=6 -Dorg.gradle.internal.repository.initial.backoff=2000
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
+        with:
+          gradle-version: "9.8.2"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: The keyboard pulled about in both fake apps, then MOSS Code's process ended while away
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api }}
+          system-image-api-level: ${{ matrix.image }}
+          arch: x86_64
+          target: ${{ matrix.target }}
+          profile: pixel_7
+          ram-size: 4096M
+          heap-size: 512M
+          disk-size: 6G
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          working-directory: apps/android
+          script: |
+            bash scripts/keyboard-pulls.sh 60
+            bash scripts/kept-after-kill.sh

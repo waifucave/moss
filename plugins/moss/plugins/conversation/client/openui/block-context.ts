@@ -3,6 +3,9 @@
 import { createContext, type SyntheticEvent } from "react";
 import type { ReplyAccent } from "./palette";
 
+/** Only a hosted conversation can take the device's speech turn. */
+export const SpeechTurns = createContext<Pick<import("@waifucave/moss-plugin-sdk").TurnsApi, "take"> | undefined>(undefined);
+
 export interface BlockApi {
   /** The block is still arriving: its fields and buttons wait. */
   live: boolean;

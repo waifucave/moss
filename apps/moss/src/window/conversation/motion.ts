@@ -99,9 +99,8 @@ function sizeOf(el: HTMLElement): Size {
 
 const lineOf = (scroller: HTMLElement): HTMLElement | null => scroller.querySelector<HTMLElement>(":scope > [data-status-line] > .bubble");
 
-/** The step a thinking bubble says, and the letters of it that are there now. */
+/** The step a thinking bubble says. */
 const stepOf = (line: HTMLElement): string => line.querySelector("[data-step]")?.textContent ?? "";
-const lettersOf = (line: HTMLElement): string => line.hasAttribute("data-written") ? line.lastElementChild?.textContent ?? "" : stepOf(line);
 
 export function shoot(scroller: HTMLElement): Shot {
   const line = lineOf(scroller), tops: Shot["tops"] = new Map();
@@ -111,7 +110,7 @@ export function shoot(scroller: HTMLElement): Shot {
   }
   return {
     tops,
-    ...(line !== null ? { line: { bubble: line, step: stepOf(line), words: lettersOf(line), size: sizeOf(line), bottom: topOf(line, scroller) + line.offsetHeight } } : {}),
+    ...(line !== null ? { line: { bubble: line, step: stepOf(line), words: stepOf(line), size: sizeOf(line), bottom: topOf(line, scroller) + line.offsetHeight } } : {}),
   };
 }
 

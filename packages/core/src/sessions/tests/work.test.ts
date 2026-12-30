@@ -232,9 +232,70 @@ describe("switching a branch", () => {
     await expect(switchBranch(dir, "fix/cart", true)).rejects.toThrow("There is a branch called fix, and git can't keep fix/cart beside it. Choose another name.");
     await expect(switchBranch(dir, "try", true)).rejects.toThrow("There is a branch called try/one, and git can't keep try beside it. Choose another name.");
     expect(git(dir, "branch", "--show-current")).toBe("main");
+    // One only the remote has: git would write its files before it finds that out.
+    const cloned = clone().dir;
+    git(cloned, "push", "-q", "origin", "main:fix/cart");
+    git(cloned, "fetch", "-q", "origin");
+    await expect(switchBranch(cloned, "fix/cart")).rejects.toThrow("There is a branch called fix here, and git can't keep fix/cart beside it. Nothing changed. Rename or remove fix first.");
+    expect([git(cloned, "branch", "--show-current"), git(cloned, "status", "--porcelain")]).toEqual(["fix", ""]);
   });
 
-  test.skipIf(process.platform === "win32")("git that stops in the middle of a switch isn't said to have changed nothing", async () => {
+  test("while a rebase is under way that is what is said, not to make a branch; another folder or any other ref that has the commits is enough to switch, a stash is not", async () => {
+    const dir = repository("steps");
+    git(dir, "switch", "-qc", "next"); commit(dir, "a.txt", "next\n", "next");
+    git(dir, "switch", "-q", "main"); commit(dir, "a.txt", "main\n", "main");
+    git(dir, "switch", "-q", "next");
+    expect(() => git(dir, "rebase", "main")).toThrow();
+    for (const create of [false, true]) await expect(switchBranch(dir, create ? "new" : "main", create)).rejects.toThrow("Another git step is under way in this folder. Nothing changed. Finish it first.");
+    git(dir, "rebase", "--abort");
+    // Bisecting stands on a commit too, and git switches from there.
+    git(dir, "bisect", "start", "-q", "next", "main");
+    expect(await switchBranch(dir, "main")).toEqual({ branch: "main" });
+    git(dir, "bisect", "reset", "next");
+    for (const hold of [() => git(dir, "worktree", "add", "-q", "--detach", join(temp("beside"), "one")), () => git(dir, "update-ref", "refs/pull/1/head", "HEAD")]) {
+      git(dir, "switch", "-q", "--detach");
+      commit(dir, "a.txt", `${Math.random()}\n`, "alone");
+      await expect(switchBranch(dir, "main")).rejects.toThrow("The commits made here are on no branch");
+      writeFileSync(join(dir, "a.txt"), "put aside\n");
+      git(dir, "stash");
+      await expect(switchBranch(dir, "main")).rejects.toThrow("The commits made here are on no branch");
+      git(dir, "stash", "drop", "-q");
+      hold();
+      expect(await switchBranch(dir, "main")).toEqual({ branch: "main" });
+    }
+  });
+
+  test("a broken branch is said as such: the others aren't told to be gone, and nothing is left behind", async () => {
+    const dir = repository("broken");
+    git(dir, "branch", "next");
+    writeFileSync(join(dir, ".git", "refs", "heads", "broken"), `${"1".repeat(40)}\n`);
+    await expect(switchBranch(dir, "next")).rejects.toThrow("git couldn't read this repository's branches: one of them is broken, perhaps. Nothing changed. git fsck there says which.");
+    git(dir, "switch", "-q", "--detach");
+    commit(dir, "a.txt", "mine\n", "mine");
+    await expect(switchBranch(dir, "next")).rejects.toThrow("git couldn't say whether a branch holds the commits made here, so the folder stays where it is.");
+    expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("mine\n");
+  });
+
+  // (Not on Windows: git's stand-in is a shell script.)
+  test.skipIf(process.platform === "win32")("where git can't say what a switch would leave behind, or what it did, that is said and nothing is promised", async () => {
+    const dir = repository("unsaid"), bin = temp("bin"), path = process.env.PATH!;
+    git(dir, "branch", "next");
+    commit(dir, "a.txt", "main\n", "more");
+    const without = async (command: string) => {
+      writeFileSync(join(bin, "git"), `#!/bin/sh\ncase " $* " in *" ${command} "*) exit 128 ;; esac\nexec "${Bun.which("git", { PATH: path })}" "$@"\n`, { mode: 0o755 });
+      process.env.PATH = `${bin}:${path}`;
+      try { return await switchBranch(dir, "next").then((r) => r.branch, (err: Error) => err.message); } finally { process.env.PATH = path; }
+    };
+    git(dir, "switch", "-q", "--detach");
+    expect(await without("rev-list")).toBe("git couldn't say whether a branch holds the commits made here, so the folder stays where it is. Make a new branch here first, then switch.");
+    expect(git(dir, "branch", "--show-current")).toBe("");
+    git(dir, "switch", "-q", "main");
+    writeFileSync(join(dir, "a.txt"), "mine\n");
+    expect(await without("status")).toBe("Changes you haven't committed don't fit next: a.txt. Commit them first. The folder couldn't be read before, so look at its changes before you go on.");
+    expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("mine\n");
+  });
+
+  test("git that stops in the middle of a switch isn't said to have changed nothing", async () => {
     const dir = repository("halfway");
     git(dir, "switch", "-qc", "next");
     for (const f of ["b.txt", "c.bin", "d.txt"]) writeFileSync(join(dir, f), `${f}\n`);
@@ -243,7 +304,7 @@ describe("switching a branch", () => {
     git(dir, "config", "filter.away.smudge", "false"); git(dir, "config", "filter.away.required", "true");
     const said = await switchBranch(dir, "next").catch((err: Error) => err.message), left = git(dir, "status", "--porcelain");
     expect(git(dir, "branch", "--show-current")).toBe("main");
-    expect(said).toBe(left === "" ? "git didn't switch to next. Nothing changed." : "git stopped on the way to next, which it didn't reach. Look at this folder's changes before you go on.");
+    expect(said).toBe(left === "" ? "git didn't switch to next. Nothing changed." : "git stopped on the way to next: the folder is still on main, and files of next may be among its changes. git stash -u there puts all changes aside, where nothing is lost.");
   });
 
   test("a branch another folder has open, one that isn't there and a name git doesn't take are refused in plain words", async () => {
@@ -427,6 +488,17 @@ describe("making a pull request", () => {
     expect(git(bare, "rev-parse", "fix")).toBe(git(dir, "rev-parse", "HEAD"));
     expect(git(bare, "ls-tree", "--name-only", "fix")).toBe("a.txt");
     expect(s.made().map((c) => [c.args.slice(2, 10), c.input])).toEqual([[["--repo", "acme/app", "--head", "fix", "--base", "main", "--title", "Say twenty"], ""]]);
+    pulls.close();
+  });
+
+  test("into a branch that is only on GitHub, with the commits it doesn't have", async () => {
+    const { dir } = clone();
+    git(dir, "push", "-q", "origin", "main:dev");
+    git(dir, "fetch", "-q", "origin");
+    const s = ghStandIn({ nodes: () => [node({ number: 9, title: "Say twenty" })] });
+    const pulls = new PullRequests({ gh: s.gh, changed: () => {} });
+    expect(await createPr(dir, { base: "dev" }, { gh: s.gh, pulls })).toMatchObject({ number: 9, title: "Say twenty" });
+    expect(s.made().map((c) => c.args.slice(6, 10))).toEqual([["--base", "dev", "--title", "Say twenty"]]);
     pulls.close();
   });
 
@@ -635,7 +707,12 @@ describe("the calls", () => {
     for (const views of [[view({ status: "prompting" })], [view(), view({ id: "s_two", status: "prompting" })]]) {
       await expect(service({ dir, views }).call("session.switchBranch", { branch: "main" })).rejects.toThrow("An agent is working in this folder");
     }
-    const s = service({ dir, views: [view(), view({ id: "s_two", status: "prompting", root: "home/Studio/elsewhere" })] });
+    // Another folder's agent is no reason to wait, one in another part of the same repository is.
+    const other = repository("elsewhere");
+    mkdirSync(join(dir, "part"));
+    const two = (root: string) => service({ dir, views: [view(), view({ id: "s_two", status: "prompting", root })], more: { localFolder: (r) => ({ path: r.endsWith("elsewhere") ? other : r.endsWith("part") ? join(dir, "part") : dir }) } });
+    await expect(two("home/Studio/part").call("session.switchBranch", { branch: "main" })).rejects.toThrow("An agent is working in this folder");
+    const s = two("home/Studio/elsewhere");
     expect(await s.call("session.switchBranch", { branch: "main" })).toEqual({ branch: "main" });
     expect(s.h.work.get("s_code")!.branch).toBe("main");
   });

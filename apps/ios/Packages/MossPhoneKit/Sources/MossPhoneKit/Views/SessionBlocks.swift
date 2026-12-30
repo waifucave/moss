@@ -109,6 +109,30 @@ struct LinkBlock: View {
     }
 }
 
+/// A secret the person has just given a bot: its name, on one line, in a block like a link's. The secret itself is never shown.
+struct SavedSecretBlock: View {
+    let name: String
+    @Environment(\.dynamicTypeSize) private var size
+    var body: some View {
+        let large = size.isAccessibilitySize, shape = RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous)
+        BlockColumn {
+            HStack(alignment: large ? .top : .center, spacing: 12) {
+                MossGlyph(.key, size: 22).foregroundStyle(Theme.subtle).frame(minWidth: 26)
+                Text(verbatim: name).font(.body.weight(.medium)).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: large ? 2 : 1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                MossGlyph(.checkCircle, size: 20).foregroundStyle(Theme.subtle)
+            }
+            .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 11)
+            .frame(minHeight: 46)
+            .background(Theme.cardGround, in: shape)
+            .bubbleRim()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(phoneText("{0}, saved", name))
+        .accessibilityIdentifier("private-entry-saved")
+    }
+}
+
 /// One session: the bubble's grey and corners with a thin rim, the agent's mark, its name, and where it runs and what it is doing as far as
 /// that is known. Both are one line, so every block is as high as the next; at the largest text sizes each has the room of two. The whole
 /// block opens it; its id is never shown.
@@ -150,7 +174,12 @@ struct SessionBlock: View {
                     // The marks grow with the words: they stand above them, so a name has the whole width.
                     VStack(alignment: .leading, spacing: 4) {
                         HStack { mark(row, missing); Spacer(); if !missing, row?.isTask != true { opens } }.frame(height: marksHigh)
-                        Text(verbatim: name).font(.body.weight(.medium)).foregroundStyle(missing ? Theme.subtle : Color.primary).lineLimit(2, reservesSpace: true)
+                        // Two lines are always kept for the name; a longer one fades at the end of the second.
+                        ZStack(alignment: .topLeading) {
+                            Text(verbatim: " ").lineLimit(2, reservesSpace: true).accessibilityHidden(true)
+                            Text(verbatim: name).foregroundStyle(missing ? Theme.subtle : Color.primary).modifier(ConversationTitle())
+                        }
+                        .font(.body.weight(.medium))
                         Text(verbatim: line ?? " ").font(.footnote).foregroundStyle(Theme.subtle).lineLimit(2, reservesSpace: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

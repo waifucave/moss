@@ -118,6 +118,17 @@ describe("a turn on another environment always ends", () => {
     expect(p.peersA.run).toMatch(/^\d+-[0-9a-f]{16}$/);
   });
 
+  test("a failure there keeps its code on the way here, so the apps say it in the person's language", async () => {
+    const p = make({ b: { script: [[{ say: "Working." }, { wait: true }, { say: "Done." }]] } });
+    const r = await delegate(p);
+    await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
+    const link = await p.net.endpoint(LAPTOP).connect(STUDIO);
+    const event = { type: "agent_error", code: "rate_limit", message: "You have reached Anthropic's limit for now. Wait a moment, then try again." };
+    link.notify("agent.event", { id: r.sessionId, turn: 1, run: p.peersA.run, event, fence: p.fenceB.token() });
+    await waitFor(() => p.a.host.history(r.sessionId).some((x) => x.type === "driver" && x.event.type === "agent_error"), "the failure here");
+    expect(p.a.host.history(r.sessionId).flatMap((x) => (x.type === "driver" && x.event.type === "agent_error" ? [x.event] : []))[0]).toMatchObject(event);
+  });
+
   test("a failure there comes with the sentence the person reads; from an older MOSS, which sends none, it is made here", async () => {
     const text = "provider request failed (server): HTTP 529 — {}";
     for (const [said, reads] of [["Anthropic is busy.", "Anthropic is busy."], [undefined, "The provider is busy or not working right now. Try again in a moment."]] as const) {
@@ -316,8 +327,10 @@ describe("a stop or an interrupt to an environment that is off is given up after
     await Bun.sleep(500);
     // Nothing went by itself: the agent is still there.
     expect(p.b.manager.peerHosted(r.sessionId)).toBeDefined();
-    await p.a.manager.stop(r.sessionId, { bot: "alpha" });
+    // It reads as stopped here already, but this call is the one that stops it there.
+    expect(await p.a.manager.stop(r.sessionId, { bot: "alpha" })).toEqual({ hadEnded: false });
     await waitFor(() => p.b.manager.peerHosted(r.sessionId) === undefined, "the agent stopped there");
+    expect(await p.a.manager.stop(r.sessionId, { bot: "alpha" })).toEqual({ hadEnded: true });
   });
 
   test("an earlier MOSS's owed stops are dropped at the start, never sent", async () => {

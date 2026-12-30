@@ -11,9 +11,10 @@
 // * `RemoteViews` is the logic, over `RemoteViewDeps`; `electronRemoteViewport` makes the drawn view (Electron).
 import { AWAY_TAB_PREFIX, type TabInputEvent, type TabView } from "@waifucave/moss-protocol";
 import { RealInput, tabInputOf } from "./remote-input";
+import { pageSize, type Scaled } from "./view-scale";
 import type { ViewportInput } from "./viewport";
 
-export interface RemoteTarget { windowId: number; bounds: { x: number; y: number; width: number; height: number } }
+export interface RemoteTarget extends Scaled { windowId: number; bounds: { x: number; y: number; width: number; height: number } }
 
 /** The drawn view of one panel: Electron's in the app, a fake in the tests. */
 export interface RemoteViewport {
@@ -22,6 +23,8 @@ export interface RemoteViewport {
   draw(frame: { format: string; width: number; height: number; data: string; whole?: boolean }): void;
   /** A quiet bar at the top of the page area while the tab is loading, over whatever picture there is. */
   setLoading?(on: boolean): void;
+  /** "Take over" at the foot of the picture, while the person can take the page over and has not. */
+  setTake?(on: boolean): void;
   /** The page's input, with whether it has the keyboard focus. */
   onInput(fn: (ev: ViewportInput, focused: boolean) => void): void;
   /** The real input the main process saw on the view's own contents. */
@@ -48,6 +51,8 @@ interface Open { view: string; tab: string; stream?: string; vp: RemoteViewport;
 const SHOWN_HERE = (t: TabView) => t.place === "shown";
 /** A tab that runs in another environment's browser: shown here as its live picture whoever runs this computer's own pages. */
 const isAway = (id: string) => id.startsWith(AWAY_TAB_PREFIX);
+/** A page of another environment is seen in pictures until the person takes it over; a tab of this one is taken by using it. */
+const canTake = (t: TabView): boolean => isAway(t.id) && !t.heldByUser;
 /** How much pasted text goes in one input event (a line on the link is at most 4 KiB), and at most. */
 const PASTE_PIECE = 600, PASTE_MAX = 100_000;
 /** How much text, and how many events, go in one call (its schema takes 256 events). */
@@ -83,7 +88,7 @@ export class RemoteViews {
     if (tab.view !== before) this.deps.log?.(`browser: the host's tab ${tab.id} is ${tab.view !== undefined ? `placed in view ${tab.view}` : `out of any view (${tab.place})`}`);
     this.#tabs.set(tab.id, tab);
     // A view already showing this tab follows its loading at once (no settling: the bar is not a place).
-    for (const o of this.#open.values()) if (o.tab === tab.id && !o.closed) o.vp.setLoading?.(tab.loading);
+    for (const o of this.#open.values()) if (o.tab === tab.id && !o.closed) { o.vp.setLoading?.(tab.loading); o.vp.setTake?.(canTake(tab)); }
     for (const view of new Set([before, tab.view].filter((v): v is string => v !== undefined))) this.#sync(view);
   }
 
@@ -153,10 +158,11 @@ export class RemoteViews {
     const vp = this.deps.makeViewport();
     vp.place(target);
     vp.setLoading?.(tab.loading);
+    vp.setTake?.(canTake(tab));
     const o: Open = { view, tab: tab.id, vp, opening: true, closed: false, typed: [] };
     this.#open.set(view, o);
     vp.onInput((ev, focused) => this.#input(o, ev, focused));
-    const size = { width: Math.max(16, Math.round(target.bounds.width)), height: Math.max(16, Math.round(target.bounds.height)) };
+    const { width, height } = pageSize(target.bounds, target.scale), size = { width: Math.max(16, width), height: Math.max(16, height) };
     this.deps.request("browser.view.open", { tab: tab.id, viewport: size }).then((r) => {
       const stream = (r as { stream?: unknown }).stream;
       o.opening = false;
@@ -188,6 +194,13 @@ export class RemoteViews {
 
   #input(o: Open, ev: ViewportInput, focused: boolean): void {
     if (o.closed || o.stream === undefined) return;
+    if ("kind" in ev && ev.kind === "take") {
+      const tab = this.#tabs.get(o.tab);
+      const as: TabInputEvent = ev.by === "press" ? { kind: "mouse", type: "down", x: 0, y: 0 } : { kind: "key", type: "down", key: "Enter" };
+      // Empty text takes the page over like any press on it, and says nothing to the page.
+      if (tab !== undefined && canTake(tab) && o.vp.real.takes(as, focused, ev.pressedAt)) this.#send(o, [{ kind: "ime", text: "" }]);
+      return;
+    }
     if ("kind" in ev && ev.kind === "paste" && isAway(o.tab)) { this.#paste(o, focused); return; }
     const t = tabInputOf(ev);
     if (t === undefined) return;

@@ -6,15 +6,17 @@ import { pictureFit, pictureOffset } from "./picture-offset";
 import { RealInput } from "./remote-input";
 import type { RemoteTarget, RemoteViewport } from "./remote-view";
 import { BROWSER_WEBRTC_POLICY, prepareViewportSession, VIEWPORT_PARTITION } from "./session";
+import { atScale } from "./view-scale";
 import { VIEWPORT_CHANNEL, type ViewportAssets, type ViewportInput } from "./viewport";
 
-export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line: string) => void; testPress?: boolean } = {}): RemoteViewport {
+export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line: string) => void; testPress?: boolean; /** "Take over" in the app's language. */ takeOver?: () => string } = {}): RemoteViewport {
   prepareViewportSession(assets.html);
   const view = new WebContentsView({
     webPreferences: { partition: VIEWPORT_PARTITION, preload: assets.preload, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, backgroundThrottling: false, spellcheck: false },
   });
   view.setBackgroundColor("#00000000");
   const wc = view.webContents;
+  const scaled = atScale(wc);
   wc.on("will-navigate", (e) => e.preventDefault());
   wc.on("will-frame-navigate", (e) => { if (!e.isMainFrame) e.preventDefault(); });
   wc.on("will-attach-webview", (e) => e.preventDefault());
@@ -56,6 +58,7 @@ export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line:
       }
       const b = target.bounds;
       view.setBounds({ x: Math.round(b.x), y: Math.round(b.y), width: Math.max(0, Math.round(b.width)), height: Math.max(0, Math.round(b.height)) });
+      scaled(target.scale);
     },
     draw(frame) {
       void ready.then(() => {
@@ -69,6 +72,7 @@ export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line:
       });
     },
     setLoading(on: boolean) { void ready.then(() => { if (!wc.isDestroyed()) wc.send(`${VIEWPORT_CHANNEL}:loading`, on); }); },
+    setTake(on: boolean) { void ready.then(() => { if (!wc.isDestroyed()) wc.send(`${VIEWPORT_CHANNEL}:take`, on ? o.takeOver?.() ?? "Take over" : null); }); },
     onInput(fn) { listener = fn; },
     ...(o.testPress === true ? {
       press(x: number, y: number, typed?: string) {
@@ -84,6 +88,9 @@ export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line:
           x += pictureOffset(bounds.width, picture.width);
           y += pictureOffset(bounds.height, picture.height);
         }
+        // (The view's own points, where its page is drawn larger or smaller.)
+        x *= wc.getZoomFactor();
+        y *= wc.getZoomFactor();
         wc.focus();
         wc.sendInputEvent({ type: "mouseDown", x: Math.round(x), y: Math.round(y), button: "left", clickCount: 1 });
         wc.sendInputEvent({ type: "mouseUp", x: Math.round(x), y: Math.round(y), button: "left", clickCount: 1 });

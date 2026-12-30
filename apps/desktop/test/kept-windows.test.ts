@@ -113,7 +113,7 @@ describe("what the windows had open", () => {
     a.flush();
     rmSync(gone);
     const b = open(file);
-    expect(b.here(MAIN).boxes["s1"]).toEqual({ words: "", files: 2 });
+    expect(b.here(MAIN).boxes["s1"]).toEqual({ words: "", files: 2, fileIds: [b.placed(notes)!, b.placed(gone)!] });
     expect(b.files("s1").map((f) => [f.file.name, new TextDecoder().decode(f.file.data)])).toEqual([["notes.csv", "a,b"]]);
     expect(b.files("s2")).toEqual([]);
   });

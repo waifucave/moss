@@ -31,7 +31,7 @@ data class DevServers(val servers: List<DevServer>, val notice: String?)
 enum class CodePage(val title: String) {
     Terminal("Terminal"), Usage("Usage"), Older("Earlier conversations"), Import("From other agents"),
     Projects("Projects"), MoveProject("Move to project"), Routines("Routines"), Memory("Instructions and memory"),
-    Export("Export session"), Turns("Answers"), Transcript("Transcript"), Label("Session label"), Icon("Session icon"),
+    Export("Export session"), Turns("Answers"), Transcript("Transcript"), Label("Session label"),
     Tools("Session tools"), Context("Context"), Style("Output style"), Branch("Folder and branch"),
     Rewind("Restore files"), Browser("Browser"), Simulator("Device preview"), Help("Commands"), Copy("Copy last answer"),
     Tasks("Background tasks"), Overview("Overview"), Move("Move"), Folders("Folders"), New("New session"),
@@ -149,7 +149,7 @@ interface CodeTools {
     suspend fun adopt(choice: String): String
     suspend fun plans(computer: String?): PlansRead
     /** [by]: as `usage.summary` groups. [bot]: only what this one used. */
-    suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String? = null): List<TokenAmount>
+    suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String? = null, session: String? = null): List<TokenAmount>
     suspend fun usageRows(computer: String?, from: Long, to: Long, cursor: String?): UsagePage
     suspend fun projects(): List<ProjectInfo>
     suspend fun project(id: String): ProjectContent

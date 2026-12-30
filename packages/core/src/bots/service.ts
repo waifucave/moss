@@ -40,6 +40,7 @@
 //
 // The driver of each session comes from `DriverFactory`: lane A's embedded runtime once A-M1 merges; tests use the
 // contracts' FakeSessionDriver.
+import { missing } from "../sessions/missing";
 import { notRunningReason } from "../runtime-sdk/model-plugins/local-servers";
 import { NO_DEFAULT_MODEL_CODE, noDefaultModelReason } from "../default-model";
 import {
@@ -54,7 +55,6 @@ import type { BotGate } from "./gate";
 import { memoryBlock } from "./prompt";
 import { isOwnWork, PLAN_NOTE_LABEL } from "./own-work";
 import type { CopyPoint } from "../runtime-sdk/turn-loop/copied-chat";
-import { EXCHANGE_DEPTH_LIMIT } from "../sessions/exchange-depth";
 import { visualAnswersOn } from "./visual-answers";
 import { withBotReplies } from "./basic-replies";
 import { botSegment, mainSessionIdFor, mintSessionId } from "../sessions/ids";
@@ -339,13 +339,8 @@ export interface SideThreadRun {
   computer?: string;
   /** The level the run gets: the routine's own, once its card was answered, else its computer's (§7). */
   level?: Level;
-  /** A look's (`own-work.ts`): the light model it goes on where that can be used. Every other run goes on the bot's own model and effort as they are when it
-   *  begins (the owner, 2026-12-27), so it reads what that model has read already. */
-  light?: { model: string; effort?: string };
   /** Told the side thread's id as the run starts (`routine.runNow` answers with it). */
   onSession?(id: string): void;
-  /** Its result stays with whoever ran it: nothing of it is posted (a look, `own-work.ts`). */
-  quiet?: true;
   /** Of a routine its bot made in a turn nobody asked for (`TurnInput` `unasked`). */
   unasked?: true;
   /** The run begins as a copy of the bot's conversation as it is then. */
@@ -495,10 +490,24 @@ export class BotService {
     await this.#queueSync();
     // Runs a crash cut off whose bot is no longer installed: ended too, with the result posted for when it returns.
     const host = this.#o.host;
-    const orphans = new Set(host.list({ kind: "side-thread" }).filter((s) => s.bot !== undefined && !this.#bots.has(s.bot)).map((s) => s.bot!));
-    for (const bot of orphans) await this.#endCutOffRuns(bot, mainSessionIdFor(bot));
-    const dormant = [...host.list({ kind: "agent" }), ...host.list({ kind: "coding" })]
-      .filter((v) => !host.isAttached(v.id) && v.status !== "stopped" && v.status !== "failed");
+    await this.#goOn(host.list({ kind: "side-thread" }).filter((s) => s.bot !== undefined && !this.#bots.has(s.bot)), [...host.list({ kind: "agent" }), ...host.list({ kind: "coding" })]);
+  }
+
+  /** Sessions that couldn't be read until now (`DurableSessionHost.onReturned`): a bot whose conversation is among them opens, and the rest go on as
+   *  they would have at the start. */
+  async returned(views: readonly SessionView[]): Promise<void> {
+    if (!this.#started) return;
+    // (Also when none came: a folder that holds nothing keeps no bot waiting.)
+    await this.#queueSync();
+    if (!this.#started) return;
+    const now = views.flatMap((v) => this.#o.host.get(v.id) ?? []);
+    await this.#goOn(now.filter((v) => v.kind === "side-thread" && v.bot !== undefined), now.filter((v) => v.kind === "agent" || v.kind === "coding"));
+  }
+
+  async #goOn(runs: readonly SessionView[], agents: readonly SessionView[]): Promise<void> {
+    const host = this.#o.host;
+    for (const bot of new Set(runs.map((s) => s.bot!))) await this.#endCutOffRuns(bot, mainSessionIdFor(bot));
+    const dormant = agents.filter((v) => !host.isAttached(v.id) && v.status !== "stopped" && v.status !== "failed");
     if (dormant.length > 0 && this.#o.reattach) {
       try {
         await this.#o.reattach(dormant);
@@ -563,8 +572,8 @@ export class BotService {
    */
   awaitingView(session: string): SessionView | undefined {
     const id = [...this.#awaitingCopy].find((b) => mainSessionIdFor(b) === session && !this.#bots.has(b) && this.#records?.has(b) === true);
-    const runner = this.#remoteRunner();
-    if (id === undefined || runner === undefined) return undefined;
+    const runner = this.#runner();
+    if (id === undefined) return undefined;
     const eff = this.#effective(this.#waitingLive(id));
     const at = this.#records?.get(id)?.createdAt ?? this.#o.clock.now();
     const icon = this.#o.host.icons.get(session);
@@ -600,6 +609,7 @@ export class BotService {
       });
       const timer = setTimeout(() => {
         if (done()) return finish();
+        if (this.#o.host.unsure(session)) return finish(missing(this.#o.host, session));
         const runner = this.#remoteRunner() ?? "the environment running the bots";
         finish(new ContractError("bot_asleep", `can't reach ${runner}, the environment running ${bot}; the draft is kept`));
       }, ms);
@@ -845,7 +855,7 @@ export class BotService {
         id: session, kind: "side-thread", bot: live.id, parent: caller, computer, backend: FORK_BACKEND, title: task.title, model, ...(effort === undefined ? {} : { effort }), shellMode,
       }, this.#driver(live, this.#context(live, session, "side-thread", computer, undefined, shellMode, undefined, "copy", { title: task.title, ...(task.point === undefined ? {} : { point: task.point }) })));
       off = host.subscribe(session, (r) => { if (r.type === "status" && (r.status === "stopped" || r.status === "failed")) over(true); });
-      await host.deliver(session, { from: "bot", bot: live.id, session: caller, text: task.text, depth: Math.min(host.depths.depthOf(caller) + 1, EXCHANGE_DEPTH_LIMIT) });
+      await host.deliver(session, { from: "bot", bot: live.id, session: caller, text: task.text });
     } catch (err) {
       over(false);
       if (host.get(session) !== undefined) await host.stop(session, "it couldn't begin").catch(() => {});
@@ -893,11 +903,10 @@ export class BotService {
     const session = mintSessionId("side-thread", { home: this.#o.home });
     const computer = run.computer ?? this.#o.computer;
     const eff = this.#effective(live);
-    const light = await this.#lookModel(live, eff, session, run), { model, effort } = light ?? eff;
-    if (light !== undefined) this.#sideModels.set(session, light);
+    const { model, effort } = eff;
     if (run.level !== undefined) this.#sideLevels.set(session, run.level);
-    // A run that knows nothing of the conversation begins with its instructions and tools all the same. (A look does not, nor one elsewhere than the conversation.)
-    const alone = run.chat !== true && run.quiet !== true && computer === this.#runner();
+    // A run that knows nothing of the conversation begins with its instructions and tools all the same. (One elsewhere than the conversation does not.)
+    const alone = run.chat !== true && computer === this.#runner();
     if (run.chat === true || alone) this.#copies.add(session);
     const startedAt = this.#o.clock.now();
     const shellMode = this.#newShellMode();
@@ -942,20 +951,18 @@ export class BotService {
       else if (ending !== undefined && ending.report !== "") end = { ...end, text: ending.report };
     }
     readOver?.(end.reason === "end_turn");
-    // A look consumes the summary as its next task. Keep silence empty there.
-    const text = run.quiet === true && end.reason === "end_turn" && !end.text?.trim() ? "" : sideThreadResult(end);
+    const text = sideThreadResult(end);
     const said = sideThreadSaid(end);
     // Only a turn that ended on its own went well; a refusal, a failure (a timeout among them), a stop or a cut-off
     // didn't.
     const failed = end.reason !== "end_turn";
     const endedAt = this.#o.clock.now();
     // One id per side thread's result, so the restart sweep's "interrupted" for the same run is the same delivery and never lands beside the real one.
-    if (run.quiet !== true && !nothing) this.#report(live.mainSession, {
+    if (!nothing) this.#report(live.mainSession, {
       routine: run.routine, name: run.name, sideThread: session, text, failed, at: endedAt,
       ...(run.lately === undefined || failed ? {} : { lately: run.lately() }), ...(run.unasked === true ? { unasked: true as const } : {}),
     });
     await host.stop(session, "the run ended");
-    this.#sideModels.delete(session);
     this.#sideLevels.delete(session);
     this.#copies.delete(session);
     return {
@@ -1009,19 +1016,6 @@ export class BotService {
       ...(w.unasked === true ? { unasked: true as const } : {}), ...(w.brought === undefined ? {} : { brought: w.brought }), deliveryId: w.delivery.slice(0, DELIVERY_ID_MAX),
     });
     return live.mainSession;
-  }
-
-  /** The light model a look goes on (`own-work.ts`), when it is offered, keyed and its provider allowed as for a model an agent the bot starts runs on
-   *  (`checkAgentModel`); undefined: it goes on the bot's own. */
-  async #lookModel(live: Live, eff: EffectiveBot, session: string, run: SideThreadRun): Promise<{ model: string; effort?: string } | undefined> {
-    const { model, effort } = run.light ?? {};
-    if (model === undefined) return undefined;
-    const offer = this.#o.modelOffer?.(model);
-    if (offer === "absent" || offer === "not-running" || this.#o.hasKeyFor?.(model) === false) return undefined;
-    const verdict = await this.#o.providerConsent?.checkAgentModel(eff, model, live.mainSession, { asker: session, origin: "routine" });
-    if (verdict?.ok === false) return undefined;
-    const at = effort ?? (model === eff.model ? eff.effort : undefined);
-    return { model, ...(at === undefined ? {} : { effort: at }) };
   }
 
   /** A finished run's report to its bot's conversation: a notification the bot takes a turn on. The run's own session owes it, on disk, until the conversation has
@@ -1564,7 +1558,8 @@ export class BotService {
     // another computer, while the runner is elsewhere): its conversation is the runner's, and comes here as its copy. Opening
     // it here first would write this computer's own opening (its ready, its greeting) where the runner writes its own, and
     // the two logs would part there. So it opens when the copy arrives (`#onSession`), or when this computer runs the bots.
-    if (plugin === undefined && this.#remoteRunner() !== undefined && host.get(live.mainSession) === undefined) {
+    // (Or it is here and can't be read now: it opens once it can be, `returned`.)
+    if (plugin === undefined && host.get(live.mainSession) === undefined && (this.#remoteRunner() !== undefined || host.unsure(live.mainSession))) {
       // Listed here at once, from its record (`list`); a message to it waits for the copy (`awaitConversation`).
       if (!this.#awaitingCopy.has(id)) {
         this.#awaitingCopy.add(id);

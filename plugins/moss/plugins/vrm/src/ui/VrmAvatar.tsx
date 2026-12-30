@@ -192,6 +192,8 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
   const [status, setStatus] = useState<Status>({ state: "loading" });
   /** The outfit parts showing, by name (space-separated), for the figure's `data-outfit`. */
   const [worn, setWorn] = useState("");
+  /** The expression it was last given, for the figure's `data-expression`. */
+  const [wears, setWears] = useState<string | undefined>(undefined);
   /** The last outfit cues it heard, for a test to read (`data-cues`). */
   const heard = useRef<string[]>([]);
   const [visible, setVisible] = useState(true);
@@ -353,8 +355,8 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
     const el = figure.current;
     const doc = el?.ownerDocument;
     let onScreen = true;
-    // (`data-moss-paused`: the app says nobody sees the window, as while the screen is locked or the computer sleeps; `data-moss-resting`: nobody has been at the computer for some minutes.)
-    const update = () => setVisible(onScreen && doc?.visibilityState !== "hidden" && !["data-moss-paused", "data-moss-resting"].some((a) => doc?.documentElement.hasAttribute(a) === true));
+    // (`data-moss-paused`: the app says nobody sees the window, as while the screen is locked or the computer sleeps; `data-moss-resting`: nobody has been at the computer for some minutes; `data-moss-saving`: its battery is low.)
+    const update = () => setVisible(onScreen && doc?.visibilityState !== "hidden" && !["data-moss-paused", "data-moss-resting", "data-moss-saving"].some((a) => doc?.documentElement.hasAttribute(a) === true));
     update();
     let observer: IntersectionObserver | undefined;
     if (el && typeof IntersectionObserver !== "undefined") {
@@ -431,7 +433,9 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
         const old = cued.current.expression;
         cued.current.expression = { name: c.name, level: old?.name === c.name ? old.level : 0, to: 1, holdLeft: 12 };
         if (old && old.name !== c.name) old.to = 0;
-      } else if (c.type === "lookAt") { cued.current.look = c.point; scene.current?.lookAt(c.point); }
+        setWears(c.name);
+      } else if (c.type === "rest") { if (cued.current.expression) cued.current.expression.to = 0; setWears(undefined); }
+      else if (c.type === "lookAt") { cued.current.look = c.point; scene.current?.lookAt(c.point); }
       else if (c.type === "pace") cued.current.pace = c.calm;
     };
     const off = control.onCue(play);
@@ -496,7 +500,7 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
 
   const line = status.state === "ready" ? creditLine(status.meta, credit) : null;
   return (
-    <figure ref={figure} className="clvr-avatar" data-state={status.state} data-running={running || undefined} data-outfit={worn !== "" ? worn : undefined} data-cues={heard.current.join(" ") || undefined} aria-label={name}>
+    <figure ref={figure} className="clvr-avatar" data-state={status.state} data-running={running || undefined} data-outfit={worn !== "" ? worn : undefined} data-expression={wears} data-cues={heard.current.join(" ") || undefined} aria-label={name}>
       <div ref={view} className="clvr-view">
         <canvas ref={canvas} className="clvr-canvas" aria-hidden="true" />
         {status.state === "loading" ? (

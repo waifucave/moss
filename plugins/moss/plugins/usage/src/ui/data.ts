@@ -1,8 +1,13 @@
-// Reads `usage.read` for a view, and reads again whenever `usage.watch` says new rows arrived. A read that answers
-// after a newer one started is dropped, so a slow answer never overwrites a fresh one.
+// Reads `usage.read` for a view, and reads again whenever `usage.watch` says new rows arrived and, while the view stays
+// open, once a minute: a plan's window ends, a slow program answers and a day turns with nobody saying so. A read that
+// answers after a newer one started is dropped, so a slow answer never overwrites a fresh one, and one that fails takes
+// away nothing that was read.
 
 import { useEffect, useRef, useState } from "react";
 import type { UsageApi } from "../model/usage";
+
+/** How often a page that stays open reads again. A seam for the tests. */
+export const REREAD = { ms: 60_000 };
 
 export interface UsageState<T> {
   data?: T;
@@ -21,13 +26,18 @@ export function useUsageRead<T>(api: UsageApi, read: (api: UsageApi) => Promise<
       const n = ++latest;
       readRef.current(api).then(
         (data) => alive && n === latest && setState({ key, api, data }),
-        () => alive && n === latest && setState({ key, api, error: true }),
+        () => alive && n === latest && setState((was) => (was?.data !== undefined && was.key === key && was.api === api ? was : { key, api, error: true })),
       );
     };
     load();
     const stop = api.watch(load);
+    const timer = setInterval(() => { if (!document.hidden) load(); }, REREAD.ms);
+    const back = () => { if (!document.hidden) load(); };
+    document.addEventListener("visibilitychange", back);
     return () => {
       alive = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", back);
       stop();
     };
   }, [api, key]);

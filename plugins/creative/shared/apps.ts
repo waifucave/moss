@@ -41,6 +41,9 @@ export interface CreativeApp {
   /** The media types the Files panel's preview sends here. */
   mediaTypes: readonly string[];
   untitled: string;
+  /** A copy of unsaved work (plugins/office/client/kept.ts) may hold the page for seconds, as a photo's does, whose editor packs every layer at once: none is
+   *  made while the person works on it. */
+  slowCopies?: true;
   /** The largest file it opens, where that is more than OPEN_MAX. */
   openMax?: number;
 }
@@ -87,7 +90,7 @@ export const APPS: readonly CreativeApp[] = [
     opens: ["psd", "png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif"], inPlace: ["psd"], copies: ["psd"],
     exports: ["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif"], refusals: {},
     beside: ["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif"],
-    mediaTypes: [], untitled: "Picture",
+    mediaTypes: [], untitled: "Picture", slowCopies: true,
     // A photo of 24 megapixels is 72 MB a layer, before the .psd packs it.
     openMax: 512 * 1024 * 1024,
   },

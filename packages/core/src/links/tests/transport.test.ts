@@ -55,6 +55,26 @@ describe("MossLinkTransport, the conformance cases", () => {
     expect(c.t("b").links().map((l) => l.peer)).toEqual([c.id("a")]);
   });
 
+  test("a request nobody answered in time had gone out: what it asked for may have been done", async () => {
+    const c = await cluster(["a", "b"]);
+    c.t("b").handle("slow", () => new Promise(() => {}));
+    const link = await c.t("a").connect(c.id("b"));
+    const err = await rejection(link.request("slow", {}, { timeoutMs: 30 }));
+    expect([(err as ContractError).code, (err as ContractError).detail?.["lostInFlight"]]).toEqual(["timeout", true]);
+  });
+
+  test("a request still waiting when the peer closes the connection had gone out too", async () => {
+    const c = await cluster(["a", "b"]);
+    let heard = false;
+    c.t("b").handle("slow", () => { heard = true; return new Promise(() => {}); });
+    const link = await c.t("a").connect(c.id("b"));
+    const inFlight = rejection(link.request("slow", {}));
+    await waitFor(() => heard);
+    await c.t("b").close();
+    const err = (await inFlight) as ContractError;
+    expect([err.code, err.detail?.["lostInFlight"]]).toEqual(["offline", true]);
+  });
+
   test("a handler's ContractError reaches the caller with its code; a missing method answers not_found", async () => {
     const c = await cluster(["a", "b"]);
     c.t("b").handle("tree.read", () => {
@@ -443,7 +463,7 @@ describe("the tree protocol in the hello (lane J's noFollow, #225)", () => {
     expect(seen).toEqual([{ path: "home/Old/a.txt" }, { path: "home/Old/a.txt", noFollow: false }, { path: "home/New/a.txt", noFollow: true }]);
     // The link view shows what each peer's hello named.
     expect(old.view().features).toEqual([]);
-    expect(fresh.view().features).toContain("tree/1.4");
+    expect(fresh.view().features).toContain("tree/1.5");
   });
 });
 

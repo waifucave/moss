@@ -4,7 +4,7 @@
 // takes `now`, and nothing here reads a clock, a file or the network.
 
 import { ownDays } from "@waifucave/moss-plugin-sdk/own-day";
-import { isEnglish, language, t } from "../strings";
+import { english, isEnglish, language, t } from "../strings";
 
 export const USAGE_SOURCES = ["moss", "moss-cloud", "codex", "claude-code", "opencode", "antigravity"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];
@@ -237,7 +237,8 @@ export function planRows(readings: readonly PlanReading[], now: number): PlanRow
       level,
       status,
       detail,
-      ...(r.note !== undefined && !stale ? { note: r.note } : {}),
+      // (A source says its sentence in English; the one the bundled sources have is told in the window's language.)
+      ...(r.note !== undefined && !stale ? { note: r.note === english("moss.usage.smallerShare") ? t("moss.usage.smallerShare") : r.note } : {}),
       stale,
       aged: read !== null,
       everyone: /^other:everyone\b/i.test(r.window),
@@ -365,6 +366,7 @@ export interface BreakdownRow {
   inputTokens: number;
   outputTokens: number;
   costUsd?: number;
+  partlyPriced?: boolean;
   /** Its share of the metric over the period, 0 to 1. */
   share: number;
 }
@@ -372,6 +374,10 @@ export interface BreakdownRow {
 /** A group's key as words: a source by its name, `-` as "no bot" or "no session", a model as it is. */
 export function groupTitle(key: string, by: GroupBy): string {
   if (by === "source") return sourceTitle(key);
+  if ((by === "model" || by === "kind") && /^(service|unpriced):/.test(key)) {
+    const label = key.slice(key.indexOf(":") + 1);
+    return label === "Voice" ? t("moss.usage.voice") : label;
+  }
   if (key === "-") return t(by === "bot" ? "moss.usage.noBot" : by === "session" ? "moss.usage.noSession" : "moss.usage.unknown");
   return key;
 }

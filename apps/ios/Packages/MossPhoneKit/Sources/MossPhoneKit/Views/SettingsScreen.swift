@@ -194,10 +194,12 @@ public struct SettingsScreen: View {
             Button("Cancel", role: .cancel) { model.cancelConfirmation() }
             Button("Confirm") { Task { await model.confirmPending() } }
         } message: { pending in
-            if let bytes = pending.entry.downloadBytes {
+            if let bytes = pending.entry.downloadBytes, pending.choice.confirm {
+                Text(phoneText("There is no room for both. MOSS removes the local model on {1}, then downloads it again ({0}).", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file), pending.computer))
+            } else if let bytes = pending.entry.downloadBytes {
                 Text(phoneText("Download the local model ({0}) on {1}?", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file), pending.computer))
             } else {
-                Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), phoneText(pending.choice.title)))
+                Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), choiceWords(pending.entry.id, pending.choice.title)))
             }
         }
         .task {
@@ -255,6 +257,18 @@ public struct SettingsScreen: View {
                     tabLink(.phone, symbol: pad ? .tablet : .phone, title: thisDevice, line: model.computer == nil ? phoneText(model.phoneLine) : model.phoneLine, id: "settings-tab-phone")
                     if model.app == .code { shardRow }
                     if !model.olderMoss, model.environments.count > 1 { environmentPicker }
+                }
+                if model.app == .moss, !model.host.archivedBots.isEmpty {
+                    Section {
+                        ForEach(model.host.archivedBots) { bot in
+                            VStack(alignment: .leading) {
+                                Text(verbatim: bot.name)
+                                Button(phoneText("Bring back")) { Task { await model.host.restore(bot) } }
+                                    .disabled(model.host.busy.contains("restore:" + bot.id))
+                                if let note = model.host.notes["restore:" + bot.id] { Text(phoneText(note)).cardNote() }
+                            }
+                        }
+                    } header: { FormHeader(phoneText("Archived bots")) }
                 }
                 if model.app == .moss, model.hosts.count > 1 {
                     Section {
@@ -656,14 +670,14 @@ struct SettingEntryRow: View {
                     }
                 } else {
                     let options = model.choices(for: entry)
-                    let current = phoneText(model.displayTitle(forChoice: entry))
+                    let current = choiceWords(entry.id, model.displayTitle(forChoice: entry))
                     rowLayout(under: saysItsState || ownLine) {
                         if editable {
                             FadingMenuPicker(
                                 accessibilityLabel: phoneText(entry.title),
                                 currentTitle: current,
                                 options: options.map { choice in
-                                    MenuOption(id: choice.id, title: phoneText(choice.title), selected: choice.value == entry.value)
+                                    MenuOption(id: choice.id, title: choiceWords(entry.id, choice.title), selected: choice.value == entry.value)
                                 },
                                 whole: saysItsState || ownLine,
                                 onSelect: { pickedId in
@@ -866,7 +880,7 @@ private struct SettingsChoicePickerScreen: View {
         let all = model.choices(for: currentEntry)
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return all }
-        return all.filter { $0.title.localizedCaseInsensitiveContains(q) }
+        return all.filter { ($0.value == .null ? phoneText("Default") : $0.title).localizedCaseInsensitiveContains(q) }
     }
 
     var body: some View {
@@ -891,9 +905,19 @@ private struct SettingsChoicePickerScreen: View {
                             }
                         } label: { row(choice) }
                         .buttonStyle(.plain)
-                        .accessibilityAddTraits(choice.value == currentEntry.value ? [.isSelected] : [])
+                        .accessibilityAddTraits(model.isCurrent(choice, for: currentEntry) ? [.isSelected] : [])
                         .accessibilityIdentifier("settings-choice-\(choice.value.displayText)")
                     }
+                }
+                if let own = model.typedChoice(query, for: currentEntry) {
+                    Button {
+                        Task {
+                            await model.choose(currentEntry, value: .text(own))
+                            if model.error(for: currentEntry) == nil { dismiss() }
+                        }
+                    } label: { row(SettingChoice(value: .text(own), title: phoneText("Use “{0}”", own))) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings-choice-typed")
                 }
             }
             if let err = model.error(for: currentEntry) {
@@ -915,7 +939,7 @@ private struct SettingsChoicePickerScreen: View {
     private func row(_ choice: SettingChoice) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(choice.title)
+                Text(choice.value == .null ? phoneText("Default") : choice.title)
                     .foregroundStyle(choice.off == nil ? Color.primary : Theme.subtle)
                     .fadesWhenLong(wrapLines: 2)
                 if let said = choice.off ?? choice.detail {
@@ -925,7 +949,7 @@ private struct SettingsChoicePickerScreen: View {
             }
             .padding(.vertical, choice.off == nil && choice.detail == nil ? 0 : 6)
             Spacer()
-            if choice.value == currentEntry.value {
+            if model.isCurrent(choice, for: currentEntry) {
                 MossGlyph(.check, size: 18)
                     .foregroundStyle(Color.primary)
                     .accessibilityHidden(true)

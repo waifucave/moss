@@ -26,6 +26,7 @@
 //
 // §5.5 also names a hardware check (an event no other process posted: `eventSourceUnixProcessID`, `LLMHF_INJECTED`,
 // XTEST). Neither app has it yet; it is not built here either (the report says so).
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { pressMatchesPlacement, type CardPlacement } from "@waifucave/moss-protocol";
 import type { SealedFrames, AnswerSigner } from "./sealed";
 import { PRESS_BOUND_MS, type PressRef } from "./press-bound";
@@ -111,6 +112,13 @@ export class PressRecord {
   lastPoint(windowId: number, maxMs = PRESS_BOUND_MS): { x: number; y: number } | undefined {
     const d = this.downs.get(windowId);
     return d === undefined || this.now() - d.at > maxMs ? undefined : d.point;
+  }
+
+  /** Whether main saw a mouse down or a key down in this window within `ms`: what a clipboard write may follow. It spends
+   *  nothing, so the press is still there for the write it was made for. */
+  pressedWithin(windowId: number, ms: number): boolean {
+    const at = Math.max(this.downs.get(windowId)?.at ?? -Infinity, this.keys.get(windowId)?.at ?? -Infinity);
+    return this.now() - at <= ms;
   }
 
   /** A frame's document reported a trusted pointerdown (the preload's `moss:press-seen`, bound to the sender frame): it
@@ -249,8 +257,8 @@ export class PressRecord {
 
 /** What to tell the person when a write was refused: a press that was theirs and only late is a busy machine, with their text kept. */
 export function writeRefusalWords(r: { check: WriteCheck; late?: true }): string {
-  if (r.late === true || r.check === "two presses close together on a stalled machine") return "Your environment was too busy to confirm that press in time. Nothing was lost: press again.";
-  return "Words go only right after your own key press or click.";
+  if (r.late === true || r.check === "two presses close together on a stalled machine") return saidWords("Your environment was too busy to confirm that press in time. Nothing was lost: press again.");
+  return saidWords("Words go only right after your own key press or click.");
 }
 
 export interface WindowStanding {
@@ -292,8 +300,10 @@ export type PressResult = { accepted: true } | { accepted: false; reason: string
 
 /** A refusal in the plain words MOSS shows beside the card. */
 export function refusalWords(r: { reason: string; covered?: true }): string {
+  const known = saidWords(r.reason.trim());
+  if (known !== r.reason.trim()) return known;
   const said = r.reason.trim();
-  const sentence = said.length === 0 ? "The press didn't count: press again." : `${said[0]!.toUpperCase()}${said.slice(1)}`;
+  const sentence = said.length === 0 ? saidWords("The press didn't count: press again.") : `${said[0]!.toUpperCase()}${said.slice(1)}`;
   return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
 }
 
@@ -380,4 +390,15 @@ export class CardFrameHeights {
  *  test the wrong point; without a screen point, they are what there is. */
 export function windowPointOf(mouse: { x: number; y: number; globalX?: number; globalY?: number }, content: { x: number; y: number }): { x: number; y: number } {
   return typeof mouse.globalX === "number" && typeof mouse.globalY === "number" ? { x: mouse.globalX - content.x, y: mouse.globalY - content.y } : { x: mouse.x, y: mouse.y };
+}
+
+/** Chromium's name for a page writing the clipboard. Reading it is another permission, refused with every other. */
+export const CLIPBOARD_WRITE = "clipboard-sanitized-write";
+/** How long after a person's press a Copy may still write. */
+export const COPY_PRESS_MS = 5_000;
+
+/** The one permission MOSS's window has: its own page writes the clipboard (its Copy items) at a person's press. No frame
+ *  in it does: not a card, an app's page, an editor or a file. */
+export function copyAllowed(q: { permission: string; isMainFrame: boolean; requestingUrl: string | undefined; pressed: boolean }, appScheme: string): boolean {
+  return q.permission === CLIPBOARD_WRITE && q.isMainFrame && q.requestingUrl?.startsWith(`${appScheme}://app/`) === true && q.pressed;
 }

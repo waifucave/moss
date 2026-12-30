@@ -23,6 +23,8 @@ export type FigureCapability = (typeof FIGURE_CAPABILITIES)[number];
 export type FigureCue =
   | { readonly type: "expression"; readonly name: string }
   | { readonly type: "motion"; readonly name: string }
+  /** Back to its own face: no expression. */
+  | { readonly type: "rest" }
   | { readonly type: "outfit"; readonly part: string; readonly on: boolean }
   | { readonly type: "pace"; readonly calm: boolean }
   | { readonly type: "lookAt"; readonly point: { readonly x: number; readonly y: number } | null };
@@ -72,7 +74,7 @@ export interface FigureReport {
 
 /** The kind of capability a cue needs of the renderer. */
 export const CUE_CAPABILITY: Readonly<Record<FigureCue["type"], FigureCapability>> = {
-  expression: "expressions", motion: "motions", outfit: "outfits", pace: "pace", lookAt: "lookat",
+  expression: "expressions", rest: "expressions", motion: "motions", outfit: "outfits", pace: "pace", lookAt: "lookat",
 };
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -94,6 +96,7 @@ export function cleanFigureCue(raw: unknown): FigureCue | undefined {
       const part = cleanFigureName(c.part);
       return part === undefined || typeof c.on !== "boolean" ? undefined : { type: "outfit", part, on: c.on };
     }
+    case "rest": return { type: "rest" };
     case "pace": return typeof c.calm === "boolean" ? { type: "pace", calm: c.calm } : undefined;
     case "lookAt": {
       if (c.point === null) return { type: "lookAt", point: null };

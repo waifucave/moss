@@ -7,15 +7,16 @@
 // Exports (the SDK's `HostModule`):
 //   start(api) / stop(reason)   the host half's lifecycle
 //   phoneFigure                 which character a bot has, for the person's phones (the parent plugin's `figures` entry)
+//   body                        a bot that has a character is told of it (its `hooks` entry)
 //   mcp.figure                  serves the `figure` server on one in-process transport
 //   ui.answered                 a figure's answer to one call
 //   ui.figureChoices            the figures a bot may have on the screen, for its setting
 //   ui.importModel, removeModel the person's own models, from a pick in its Settings section (import.ts)
-import type { HandlerContext, HostPluginApi } from "@waifucave/moss-plugin-sdk";
+import type { HandlerContext, HookInput, HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import { ImportRefused, importModel, removeModelFiles, type ImportFormat, type OwnModel } from "./import";
 import { serveMcp, type McpServerTransport } from "./mcp";
-import { FIGURE_TOOLS, runFigureTool } from "./tools";
-import { failedNow, NO_FIGURE } from "../shared/none";
+import { bodyNote, FIGURE_TOOLS, runFigureTool } from "./tools";
+import { abilitiesOf, failedNow, given, NO_FIGURE } from "../shared/none";
 
 /** The event the figures listen for (client/figure.tsx `TOOL_EVENT`). */
 export const TOOL_EVENT = "figure-tool";
@@ -78,10 +79,27 @@ export async function phoneFigure(args: unknown, ctx: HandlerContext): Promise<R
   if (own !== undefined) return { shared: own.file, name: own.name, about: { format: own.format } };
   const [, plugin, entry] = /^pack:([^#]+)#(.+)$/.exec(pick) ?? [];
   if (plugin === undefined || entry === undefined) return null;
-  const pack = (await ctx.api.points.entries<{ name?: unknown; format?: unknown; face?: unknown }>(PACKS_POINT)).find((e) => e.pluginId === plugin && e.entryId === entry);
+  const pack = (await ctx.api.points.entries<{ name?: unknown; format?: unknown; face?: unknown; states?: unknown }>(PACKS_POINT)).find((e) => e.pluginId === plugin && e.entryId === entry);
   if (typeof pack?.value?.format !== "string") return null;
-  const name = pack.value.name;
-  return { point: PACKS_POINT, plugin, entry, field: "file", name: typeof name === "string" ? name : ((name as { en?: string } | null)?.en ?? entry), about: { format: pack.value.format, ...(typeof pack.value.face === "object" && pack.value.face !== null ? { face: pack.value.face } : {}) } };
+  const name = pack.value.name, said = (key: "face" | "states") => (typeof pack.value[key] === "object" && pack.value[key] !== null ? { [key]: pack.value[key] } : {});
+  return { point: PACKS_POINT, plugin, entry, field: "file", name: typeof name === "string" ? name : ((name as { en?: string } | null)?.en ?? entry), about: { format: pack.value.format, ...said("face"), ...said("states") } };
+}
+
+/** What each conversation was told of its bot's character. */
+const told = new Map<string, string>();
+/** A bot that has a character knows it for its own body (`hooks` entry `body`): once in a conversation, and again when the character changes or the
+ *  conversation is shortened. */
+export async function body(input: HookInput, ctx: HandlerContext): Promise<{ note: { label: string; text: string } } | undefined> {
+  const { session, bot } = input;
+  if (input.event === "compact.after") { told.delete(session.id); return undefined; }
+  if (bot === undefined || (session.kind !== "bot" && session.kind !== "side-thread")) return undefined;
+  const figure = given(await ctx.api.settings.get<string>("botFigure", { bot }));
+  if (figure === "") { told.delete(session.id); return undefined; }
+  const text = bodyNote(abilitiesOf(await ctx.api.settings.get<string>("botFigureHas", { bot }), figure));
+  if (told.get(session.id) === text) return undefined;
+  if (told.size > 500) told.clear();
+  told.set(session.id, text);
+  return { note: { label: "Your character", text } };
 }
 
 export const ui = {

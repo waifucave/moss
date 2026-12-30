@@ -64,6 +64,8 @@ export interface Live2dShownModel {
   setExpression?(name: string, fades?: { fadeIn?: number }): unknown;
   clearExpression?(fades?: { fadeOut?: number }): unknown;
   startMotion?(group: string, index?: number): unknown;
+  /** What drawing it took, as the library times it by itself (`gpuMs`: nothing where the graphics driver gives none). */
+  live?: { renderer?: { stats?: { gpuMs?: { totalMs: number } | null } } };
   runtime: { setLiveLipSync(source: { next(dt: number): number } | null, mix?: "add" | "replace" | "max" | ((live: number, current: number, id: string) => number)): boolean };
 }
 
@@ -435,8 +437,8 @@ export function Live2dAvatar(props: Live2dAvatarProps): ReactElement {
     const el = figure.current;
     const doc = el?.ownerDocument;
     let onScreen = true;
-    // (`data-moss-paused`: the app says nobody sees the window, as while the screen is locked or the computer sleeps; `data-moss-resting`: nobody has been at the computer for some minutes.)
-    const update = () => setVisible(onScreen && doc?.visibilityState !== "hidden" && !["data-moss-paused", "data-moss-resting"].some((a) => doc?.documentElement.hasAttribute(a) === true));
+    // (`data-moss-paused`: the app says nobody sees the window, as while the screen is locked or the computer sleeps; `data-moss-resting`: nobody has been at the computer for some minutes; `data-moss-saving`: its battery is low.)
+    const update = () => setVisible(onScreen && doc?.visibilityState !== "hidden" && !["data-moss-paused", "data-moss-resting", "data-moss-saving"].some((a) => doc?.documentElement.hasAttribute(a) === true));
     update();
     let observer: IntersectionObserver | undefined;
     if (el && typeof IntersectionObserver !== "undefined") {
