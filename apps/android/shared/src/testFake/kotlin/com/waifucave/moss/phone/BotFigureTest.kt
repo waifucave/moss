@@ -270,10 +270,12 @@ class BotFigureInTheAppTest {
         compose.waitUntil(20_000) { count("bot-top-title") > 0 }
     }
     private fun count(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
+    /** Her page was made. (The screen is read at each look: that is what lets the app's own work go on here, and her files come by it.) */
+    private fun begun() = count("bot-top-title") > 0 && pages.isNotEmpty()
 
     @Test fun sheTakesTheFacesPlaceOnceSheStands() {
         open(SampleCharacter())
-        compose.waitUntil(20_000) { pages.isNotEmpty() }
+        compose.waitUntil(20_000) { begun() }
         assertEquals(1, count("bot-top-face"))
         compose.runOnUiThread { pages.last().stands() }
         compose.waitUntil(10_000) { compose.onAllNodes(hasStateDescription("Fox")).fetchSemanticsNodes().isNotEmpty() }
@@ -285,7 +287,7 @@ class BotFigureInTheAppTest {
     }
     @Test fun oneThatIsRemovedWhileItsChatIsOpenGoes() {
         open(SampleCharacter())
-        compose.waitUntil(20_000) { pages.isNotEmpty() }
+        compose.waitUntil(20_000) { begun() }
         compose.runOnUiThread { pages.last().stands() }
         compose.waitUntil(10_000) { count("bot-character") == 1 }
         client.setCharacter(SampleCharacter(), "juniper", null)
@@ -298,7 +300,7 @@ class BotFigureInTheAppTest {
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalFigureMetered provides { false }, LocalFigurePages provides { { s, h -> PageDouble(s, h).also(pages::add) } }) { MossApp(client, l.launch, false) }
         }
-        compose.waitUntil(20_000) { pages.isNotEmpty() && count("computer-card") == 1 }
+        compose.waitUntil(20_000) { begun() && count("computer-card") == 1 }
         compose.runOnUiThread { pages.last().stands() }
         compose.waitUntil(10_000) { count("bot-character") == 1 }
         compose.waitForIdle()
