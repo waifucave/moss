@@ -664,6 +664,8 @@ public enum EngineEvent: Hashable, Sendable {
     case botOrderChanged(BotOrder)
     /// What a bot does on the screen changed (`screen_bot_changed`): read it again.
     case botScreenChanged(bot: String)
+    /// A computer in use changed (`screen_work_changed`), on any of the person's environments; nil: it is over there.
+    case screenWorkChanged(ScreenWorker, computer: String, ScreenWork?)
     /// A turn's one status line for a bot or session; `nil` when the turn ended.
     case statusLine(subject: String, line: String?)
     /// Only a live, dated start supplies an elapsed clock. A reconnect alone never starts a timer.

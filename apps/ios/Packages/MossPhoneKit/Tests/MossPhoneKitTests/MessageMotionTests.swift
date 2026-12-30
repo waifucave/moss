@@ -155,8 +155,7 @@ final class MessageMotionTests: XCTestCase {
     func testAStepStandsLongEnoughToBeReadAndOnlyTheNewestFollows() {
         let r = play([(0, "Thinking"), (200, "Reading a page"), (400, "Looking for files"), (600, "Starting OpenCode")])
         XCTAssertEqual(r.map(\.shown), ["Thinking", "Starting OpenCode"])
-        // Once it is written.
-        XCTAssertEqual(r[1].at, WrittenStep.takes(from: 0, to: 8) + ThinkingLine.Timing.reads, accuracy: 1)
+        XCTAssertEqual(r[1].at, ThinkingLine.Timing.reads, accuracy: 1)
         // One that stood long enough gives way at once.
         XCTAssertEqual(play([(0, "Thinking"), (3000, "Reading a page")])[1].at, 3000, accuracy: 1)
     }
@@ -179,45 +178,11 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertNil(line.look(90_000))
     }
 
-    /// The words of a new step: the old ones are deleted letter by letter, the new ones written once, and then they stand for good. The
-    /// bubble goes with them in one soft movement from the width it had.
-    func testANewStepIsWrittenOnceInPlaceOfTheOneBefore() {
-        let had = "Thinking".count, all = "Comparing two recipes".count, frame = 1000.0 / 60
-        func wide(_ n: Int) -> [CGFloat] { (0...n).map { CGFloat($0 * 7 + $0 % 3) } }
-        for (from, to, start) in [(had, all, wide(had)[had]), (all, had, wide(all)[all]), (5, all, wide(5)[5] + 9), (0, all, 0)] {
-            let over = WrittenStep.takes(from: from, to: to), seen = (0...Int(over / frame) + 20).map { WrittenStep.at(Double($0) * frame, from: from, to: to) }
-            let turn = seen.firstIndex { !$0.old }!
-            XCTAssertEqual(seen[0].letters, from)
-            XCTAssertTrue(seen[turn...].allSatisfy { !$0.old })
-            XCTAssertTrue(zip(seen[..<turn], seen[..<turn].dropFirst()).allSatisfy { (-2...0).contains($1.letters - $0.letters) })
-            XCTAssertTrue(zip(seen[turn...], seen[turn...].dropFirst()).allSatisfy { (0...1).contains($1.letters - $0.letters) })
-            for t in [over, over + 5_000, over + 60_000] { XCTAssertEqual(WrittenStep.at(t, from: from, to: to).letters, to) }
-
-            let at = seen.indices.map { WrittenStep.width(Double($0) * frame, from: wide(from), to: wide(to), start: start) }
-            let by = zip(at, at.dropFirst()).map { $1 - $0 }, fastest = CGFloat(WrittenStep.erase / 60 * 7)
-            XCTAssertEqual(at[0], start, accuracy: 0.001)
-            XCTAssertLessThan(by.map(abs).max()!, fastest * 1.3)
-            XCTAssertLessThan(zip(by, by.dropFirst()).map { abs($1 - $0) }.max()!, fastest * 0.55, "no jump at a letter")
-            XCTAssertTrue(zip(at, seen).allSatisfy { ($1.old ? wide(from) : wide(to))[$1.letters] - $0 < 11 }, "the edge never touches the last letter")
-            XCTAssertEqual(WrittenStep.width(over, from: wide(from), to: wide(to), start: start), wide(to)[to], accuracy: 0.001)
-        }
-    }
-
-    /// Without motion the words stand at once, and there is no light.
-    @MainActor func testWithoutMotionAStepStandsAtOnce() {
-        let writing = Writing()
-        writing.says("Thinking", moves: false)
-        writing.laidOut(60, for: "Thinking")
-        writing.says("Reading a page", moves: false)
-        XCTAssertEqual(writing.there, "Reading a page")
-        XCTAssertNil(writing.old); XCTAssertNil(writing.letters); XCTAssertFalse(writing.shines)
-        writing.laidOut(90, for: "Reading a page")
-        XCTAssertEqual(writing.width, 90 + 2 * ChatRhythm.horizontal)
-        // In sight again, with motion: the light, and nothing is written anew.
-        writing.may(true)
-        XCTAssertTrue(writing.shines); XCTAssertNil(writing.letters)
-        writing.may(false)
-        XCTAssertFalse(writing.shines)
+    /// The change to the next step belongs to its time: it stands as long as the first one, counted from when it is there.
+    func testAStepThatTookAnothersPlaceStandsAsLongOnceItIsThere() {
+        let r = play([(0, "Thinking"), (3000, "Reading a page"), (3100, "Looking for files")])
+        XCTAssertEqual(r.map(\.shown), ["Thinking", "Reading a page", "Looking for files"])
+        XCTAssertEqual(r[2].at, 3000 + WrittenStep.change + ThinkingLine.Timing.reads, accuracy: 1)
     }
 
     /// The first bubble is shown at once and the others one after the other, a little later after a long one; many with shorter pauses.

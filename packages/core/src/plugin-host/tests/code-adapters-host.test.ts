@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { anthropicFake, bedrockFake, codexFake, geminiFake, openaiResponsesFake, startFake, sseResponse, vertexFake, type FakeServer } from "@waifucave/clover-provider-conformance/fakes";
+import { anthropicFake, azureFake, bedrockFake, codexFake, geminiFake, openaiChatFake, openaiResponsesFake, startFake, sseResponse, vertexFake, type FakeServer } from "@waifucave/clover-provider-conformance/fakes";
 import type { ProviderAdapter, ProviderEvent, TurnRequest } from "@waifucave/clover-provider-runtime";
 import { startXaiChatFake } from "@waifucave/clover-provider-runtime/testing";
 import type { SecretStore as DaemonSecretStore } from "../../auth/secret-store";
@@ -102,7 +102,7 @@ beforeAll(async () => {
   const userEndpoint = (id: string) => userEndpointOf(opened.registry.get(id), userSettings);
   ph = await startPluginHost({ home, computer: "Studio", registry: opened.registry, secrets, bundledDigests: staged.digests, userEndpoint });
   started = await startModelPlugins({
-    registry: opened.registry, host: ph.host, pluginSecrets: ph.pluginSecrets, home, secrets: daemonStore,
+    registry: opened.registry, host: ph.host, pluginSecrets: ph.pluginSecrets, home, secrets: daemonStore, settings: ph.settings,
     fetch: wire, addApiHandlers: (h) => ph.addApiHandlers(h), serveCodeAdapters: true, log: (l) => lines.push(l), userEndpoint,
     // Codex's sign-in renews as the daemon's refresher does: a newer access token in its slot.
     refreshers: { "codex-oauth:default": async () => { refreshed += 1; daemonStore.values.set("codex-oauth:default", JSON.stringify({ kind: "oauth", accessToken: codexFake.FAKE_REFRESHED_ACCESS_TOKEN, accountId: codexFake.FAKE_ACCOUNT_ID })); } },
@@ -233,6 +233,17 @@ describe("the bundled code adapters through a real plugin host", () => {
     expect([...new Set(sent.map((x) => x.host))].sort()).toEqual(["aiplatform.googleapis.com", "oauth2.googleapis.com"]);
     expect(sent.at(-1)!.path).toBe("/v1/projects/moss-test-project/locations/global/publishers/anthropic/models/claude-haiku-5-5:streamRawPredict");
     expect(JSON.stringify(sent)).not.toContain("PRIVATE KEY");
+  }, 60_000);
+
+  test("Azure OpenAI by the resource the person named: the turn goes to that host with the key, and to the new one once they name another", async () => {
+    daemonStore.values.set("azure-openai:default", JSON.stringify({ kind: "api-key", key: "azure-codeadapters-0123456789" }));
+    sent.length = 0;
+    for (const resource of ["desk-one", "desk-two"]) {
+      wires.set(`${resource}.openai.azure.com`, await azureFake.startAzureFake({ chatScenarios: { "gpt-4o": () => openaiChatFake.chatStream({ text: [`from ${resource}`], finishReason: "stop" }) } }));
+      ph.settings.set("moss/model-azure-openai", "resource", resource);
+      expect(await text(adapterOf("azure-openai").streamTurn(turn("gpt-4o"), ctxOf("azure-openai", { baseUrl: `https://${resource}.openai.azure.com`, deployment: "gpt-4o", apiVersion: "2024-10-21" })))).toBe(`from ${resource}`);
+    }
+    expect(sent.map((s) => [s.host, s.headers["api-key"]])).toEqual([["desk-one.openai.azure.com", "azure-codeadapters-0123456789"], ["desk-two.openai.azure.com", "azure-codeadapters-0123456789"]]);
   }, 60_000);
 
   test("xAI (its subscription): a turn on its plugin with the slot's sign-in as the bearer", async () => {

@@ -36,6 +36,8 @@ struct BotSideStrip: View {
     let drafts: HostDraftStore
     @Binding var entry: Entry?
     @Binding var file: File?
+    /// What the card in the chat showed as it was pressed: the screen is that computer's. Nil: the bot's, wherever it works.
+    @Binding var work: ScreenWork?
     @Binding var full: Bool
     let mustFill: Bool
     let settings: SettingsModel
@@ -96,7 +98,7 @@ struct BotSideStrip: View {
     private var rail: some View {
         VStack(alignment: .leading, spacing: entry == nil ? 4 : 12) {
             ForEach(Entry.allCases) { item in
-                Button { if entry == item { full = false }; file = nil; entry = entry == item ? nil : item } label: {
+                Button { if entry == item { full = false }; file = nil; work = nil; entry = entry == item ? nil : item } label: {
                     label(item.icon, item.title)
                         .background(entry == item ? Color(uiColor: .secondarySystemFill) : .clear, in: SignMark())
                 }
@@ -135,7 +137,10 @@ struct BotSideStrip: View {
     @ViewBuilder private func words(_ entry: Entry) -> some View {
         switch entry {
         case .screen:
-            if examples != nil { Text("With a paired environment, you can watch your bot use the browser here.").foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding() } else { BotScreenPage(bot: bot, client: client, strip: true, full: full) { looks = $0 } }
+            if examples != nil { Text("With a paired environment, you can watch your bot use the browser here.").foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding() } else {
+                let its = work?.worker == .bot(bot.id) ? work : nil
+                BotScreenPage(.bot(bot), at: its?.computer, tab: its?.tab, client: client, strip: true, full: full) { looks = $0 }.id([bot.id, its?.computer, its?.tab])
+            }
         case .files:
             if let file { SideFile(file: file, bot: bot, client: client, onEscape: { if full { full = false } else { self.file = nil } }).id(file.id) } else { LibraryView(client: client, strip: true, onFile: { file = .library($0) }) }
         case .agents:
