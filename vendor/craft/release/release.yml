@@ -336,6 +336,9 @@ jobs:
       - name: A refused Sheets write leaves both existing files alone
         if: inputs.checks && matrix.editor == 'gridcraft'
         working-directory: .craft-work/gridcraft
+        env:
+          # Git Bash on Windows would hand `// placeholder` over as `/ placeholder`, which is no comment.
+          MSYS2_ARG_CONV_EXCL: "*"
         run: |
           set -euo pipefail
           cli="$PWD/target/release/gridcraft-cli"
