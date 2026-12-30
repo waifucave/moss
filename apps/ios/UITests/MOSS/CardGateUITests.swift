@@ -330,6 +330,7 @@ final class CardGateUITests: XCTestCase {
         XCTAssertTrue(deny.waitForExistence(timeout: 30))
         sleep(2)
         XCTAssertTrue(deny.isHittable)
+        XCTAssertTrue(app.buttons["Allow"].firstMatch.isEnabled, "the whole card is in sight: a yes is taken")
         XCTAssertFalse(bar.textViews.firstMatch.exists || bar.textFields.firstMatch.exists, "a field stands beside the card")
         XCTAssertFalse(bar.staticTexts["kept-draft"].exists)
         deny.tap()
@@ -345,7 +346,9 @@ final class CardGateUITests: XCTestCase {
         let deny = app.buttons["Deny"].firstMatch, allow = app.buttons["Allow"].firstMatch, bar = app.descendants(matching: .any)["chrome-composer"].firstMatch
         XCTAssertTrue(deny.waitForExistence(timeout: 30))
         sleep(4)
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Scroll up to the top'")).firstMatch.exists, "it is in sight whole")
+        let words = app.scrollViews["card-words"].firstMatch
+        print("IW ready: words \(words.exists ? words.frame : .zero) heading \(words.staticTexts.firstMatch.frame) deny \(deny.frame) allow \(allow.isEnabled) keys \(app.keyboards.firstMatch.exists)")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Scroll up to the top'")).firstMatch.exists, "the card stands whole in sight, but was not counted as seen")
         XCTAssertTrue(allow.isEnabled); XCTAssertTrue(deny.isHittable)
         let kept = bar.staticTexts["kept-draft"].firstMatch
         XCTAssertTrue(kept.waitForExistence(timeout: 10))

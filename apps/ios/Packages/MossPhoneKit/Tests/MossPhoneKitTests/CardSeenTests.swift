@@ -1,0 +1,64 @@
+import SwiftUI
+import Testing
+import UIKit
+@testable import MossPhoneKit
+
+/// A short card stands whole in the message box: it counts as seen with nobody scrolling it, also when its place was put away meanwhile or the card was read again.
+@Suite(.serialized) @MainActor struct CardSeenTests {
+    private struct Box: View {
+        let cards: CardsModel
+        var body: some View { VStack { if let card = cards.cards.first { CardView(card: card, in: cards).inTheBox().id(card.id) } }.frame(maxHeight: .infinity, alignment: .top) }
+    }
+    @MainActor private final class Place {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        let host: UIViewController
+        init(_ cards: CardsModel) { host = UIHostingController(rootView: Box(cards: cards)); show(); window.isHidden = false }
+        func show() { window.rootViewController = host; window.layoutIfNeeded() }
+        func putAway() { window.rootViewController = UIViewController(); window.layoutIfNeeded() }
+        func end() { window.isHidden = true; window.rootViewController = nil }
+    }
+    private func card(_ hash: Character, issued: Int64 = 0) -> Card {
+        let c = SampleData.noInternetCard
+        return Card(id: c.id, kind: c.kind, session: c.session, bot: c.bot, origin: c.origin, issuedAt: issued, expiresAt: .max, hash: String(repeating: hash, count: 64), fields: c.fields, options: c.options)
+    }
+    private func takesAYes(_ cards: CardsModel) async throws -> Bool {
+        let end = Date().addingTimeInterval(10)
+        while Date() < end {
+            if let c = cards.cards.first, cards.mayAnswer(c) { return true }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return false
+    }
+    private func standing() async throws -> (CardsModel, Place) {
+        let cards = CardsModel(client: FakeEngineClient(scenario: .quiet), app: .moss, now: { SampleData.now }, settleWait: .zero)
+        await cards.load()
+        await cards.apply(.cardRequested(card("1")))
+        return (cards, Place(cards))
+    }
+
+    @Test func aCardInSightTakesAYes() async throws {
+        let (cards, place) = try await standing()
+        defer { place.end() }
+        #expect(try await takesAYes(cards))
+    }
+
+    @Test func aCardWhosePlaceWasPutAwayAndCameBackTakesAYes() async throws {
+        let (cards, place) = try await standing()
+        defer { place.end() }
+        #expect(try await takesAYes(cards))
+        place.putAway()
+        try await Task.sleep(for: .milliseconds(300))
+        await cards.apply(.cardRequested(card("2")))
+        #expect(!cards.mayAnswer(try #require(cards.cards.first)), "nobody has seen the new one")
+        place.show()
+        #expect(try await takesAYes(cards), "it stands in sight again")
+    }
+
+    @Test func aCardReadAgainWhereItStandsTakesAYes() async throws {
+        let (cards, place) = try await standing()
+        defer { place.end() }
+        #expect(try await takesAYes(cards))
+        await cards.apply(.cardRequested(card("1", issued: 5)))
+        #expect(try await takesAYes(cards), "the same words, still in sight")
+    }
+}
