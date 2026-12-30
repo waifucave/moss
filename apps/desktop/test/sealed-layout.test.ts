@@ -108,9 +108,9 @@ describe.if(enabled)("a sealed page never overflows its frame and never shows a 
         if (m.clientWidth !== m.innerWidth || m.clientHeight !== m.innerHeight) faults.push(`${at}: a scroll bar takes room (client ${m.clientWidth}x${m.clientHeight} of ${m.innerWidth}x${m.innerHeight})`);
         // A field's height stands still: a page that says another one again and again makes its card jump, and no button on it can be pressed.
         if ((m.reports ?? 0) > 0) faults.push(`${at}: its size doesn't settle (${m.reports} more in 0.4 s)`);
-        // A card's answers stand still when a press is told something, and a card with two or three short ones ends at them.
+        // A card's answers stand still when a press is told something, and a plugin's card ends at them (three answers leave its words no room beside them: a line under them is kept for those).
         if (m.moved === true) faults.push(`${at}: its answers move when a press is told something`);
-        if ((m.name.includes("a plugin's") || m.name.endsWith("own card, short")) && m.innerHeight - Math.max(...m.buttons.map((b) => b.bottom)) > 16) faults.push(`${at}: it doesn't end at its answers (${JSON.stringify(m.buttons)} of ${m.innerHeight})`);
+        if (m.name.includes("a plugin's") && m.innerHeight - Math.max(...m.buttons.map((b) => b.bottom)) > 16) faults.push(`${at}: it doesn't end at its answers (${JSON.stringify(m.buttons)} of ${m.innerHeight})`);
         // Nothing overflows sideways.
         if (m.scrollWidth > m.clientWidth) faults.push(`${at}: overflows sideways (${m.scrollWidth} > ${m.clientWidth})`);
         // A button page fits its frame whole; an own card may run taller than its window (the window's own cap), never wider.
