@@ -1177,6 +1177,8 @@
     "moss.kit.said.pictureLibraryLacks": "{id}: the library doesn't have it.",
     "moss.kit.said.pictureAtMostAtOnce": "At most {n} pictures can be given at once.",
     "moss.kit.said.pictureOnly": "Only pictures can be given here (PNG, JPEG, WebP or GIF).",
-    "moss.kit.said.pictureAboutEach": "about ${amount} a picture"
+    "moss.kit.said.pictureAboutEach": "about ${amount} a picture",
+    "moss.kit.said.stepPricing": "Asking what it costs",
+    "moss.kit.said.stepPicture": "Making a picture"
   }
 }

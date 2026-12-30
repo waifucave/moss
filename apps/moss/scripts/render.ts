@@ -18,8 +18,9 @@ import { dirname, join, resolve } from "node:path";
 import { usedUpText } from "../../../packages/core/src/allowance-wait";
 import { WAITING_TEXT } from "../../../packages/core/src/local-model/offline";
 import { cardSay } from "../../../packages/core/src/approvals/card-words";
-import { priceLine, sendsLine } from "../../../packages/core/src/runtime-sdk/turn-loop/plugin-extras";
+import { priceLine, sendsLine, WHAT_IT_COSTS } from "../../../packages/core/src/runtime-sdk/turn-loop/plugin-extras";
 import { failureWords } from "../../../packages/core/src/projector/failure-words";
+import { STATUS_WORDS } from "@waifucave/moss-protocol/status-line";
 import { startFakeEngine } from "../test/fake-engine/engine";
 import { sampleStarts } from "../test/fake-engine/routine-starts";
 import { README_QUESTION, sealedCard } from "../test/fake-engine/fixtures";
@@ -136,7 +137,7 @@ const engine = strip ? await startFakeEngine({ home, world: "strip", noCards: tr
     { id: "n-1", kind: "two-relays", text: "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", first: Date.now() - 600_000, at: Date.now() - 600_000, count: 1, seen: false },
   ] } : {}),
   // Two more working faces, reading a file and a site.
-  running: privateCard || pictureCard || basic || visual || neutral ? {} : {
+  running: pictureCard ? { cobalt: { name: "mcp__moss__GenerateImage", argsJson: JSON.stringify({ prompt: "A red boat at dawn" }), step: STATUS_WORDS.pricing } } : privateCard || basic || visual || neutral ? {} : {
     juniper: { name: "mcp__moss__Browser", argsJson: "{}" },
     brook: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/someone/Documents/Budget 2026.xlsx" }) },
     ...(process.env.MOSS_RENDER_SCENES === "question" ? {} : { ada: { name: "WebFetch", argsJson: JSON.stringify({ url: "https://www.example.com/lisbon?q=private" }) } }),
@@ -337,7 +338,8 @@ if (pictureCard) {
     engine.say(bot, { type: "user_message", text: asks, clientName: "MOSS" });
     engine.say(bot, { type: "tool_call", callId, name, argsJson: JSON.stringify(input) });
   }
-  engine.say("cobalt", { type: "tool_pricing", callId: "call_pricing", on: true });
+  engine.feed.set({ subject: { kind: "bots", id: "cobalt" }, state: "working", name: "Cobalt", tool: name, since: Date.now() - 2_000 });
+  engine.feed.set({ subject: { kind: "bots", id: "maple" }, state: "asking", name: "Maple", since: Date.now() - 2_000 });
   engine.say("fern", { type: "tool_result", callId: "call_drawn", isError: false, display: { kind: "cost", label: "Gemini 3 Pro Image", value: "about $0.134" },
     output: "Drawn with Gemini 3 Pro Image (Google), about $0.134. No image model is chosen, so the cheapest ready one was used; another can be chosen in Settings." });
   engine.say("fern", { type: "reply_files", files: [{ n: 1, name: "red-boat-at-dawn.png", kind: "picture", state: "ok", preview: drawnView(3, 640, 480) }] });
@@ -353,7 +355,7 @@ if (pictureCard) {
     },
     options: [{ id: "once", kind: "approve", label: "Allow once" }, { id: "always", kind: "approve", label: "Always allow", remember: "always" }, { id: "deny", kind: "deny", label: "Deny" }],
   } as unknown as Parameters<typeof sealedCard>[0];
-  const say = cardSay({ card, effect: "purchase", bot: "maple", name: "Maple", computers: ["Studio"], rule: { kind: "plugin-tool", target: name }, words: { title: "Use MOSS Pictures?", labels: { host: "Leaves your environment" }, acts: ["host", "source", "detail"] } });
+  const say = cardSay({ card, effect: "purchase", bot: "maple", name: "Maple", computers: ["Studio"], rule: { kind: "plugin-tool", target: name }, words: { title: "Use MOSS Pictures?", labels: { host: "Leaves your environment", source: WHAT_IT_COSTS }, acts: ["host", "source", "detail"] } });
   engine.raise(sealedCard({ ...card, say } as typeof card));
 }
 if (wordsJa) engine.raise(sealedCard({

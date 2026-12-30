@@ -1,4 +1,4 @@
-import { noticeText, turnFailureText, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { noticeText, saidWords, turnFailureText, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "../window-text";
 // The middle column (spec §6.10): the selected bot's ONE conversation (item 106), its latest page first; scrolling up
 // reads the pages before it from the engine (`bot.conversation`'s `before`), keeping the message under the eye in place. The person's bubbles on the right,
@@ -421,7 +421,7 @@ export function Conversation(props: { /** Counts the changes of settings: what s
   // The engine says the step in words (`null`: the bot answered). None heard yet, or an older engine: the tool's own words.
   const newest = bot.mood === "asking" ? (replied === runKey ? undefined : MOOD_WORDS.asking)
     : replied === runKey || bot.step === null || (bot.mood !== "thinking" && bot.mood !== "working") ? undefined
-      : bot.step ?? statusPhrase({ state: bot.mood, ...(bot.tool !== undefined ? { tool: bot.tool } : {}) });
+      : saidWords(bot.step ?? statusPhrase({ state: bot.mood, ...(bot.tool !== undefined ? { tool: bot.tool } : {}) }));
   // What its bubble says of it, and when (thinkingLine.ts).
   const [words, setWords] = useState<string | undefined>(undefined);
   const think = useRef<(change: (line: ThinkingLine, now: number) => number | undefined) => void>(() => undefined);

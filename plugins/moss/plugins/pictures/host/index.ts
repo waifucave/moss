@@ -293,13 +293,17 @@ function held(args: Args, fixed: unknown): Args {
   return { ...args, model: fixed.model, ...(count === undefined ? {} : { count }), ...(typeof fixed.size === "string" ? { size: fixed.size } : {}) };
 }
 
+const NO_PROMPT = "Say what the picture should show.";
+
 export function tool(api: PicturesApi, o: { temp?: string; write?: typeof writeIn; max?: number } = {}) {
   const p = pictures(api);
   const temp = o.temp ?? tmpdir();
   return {
     async quote(args: Args): Promise<ToolResult> {
+      const no = (text: string): ToolResult => ({ content: [{ type: "text", text }], isError: true, _meta: { "moss/refused": true } });
+      if (typeof args.prompt !== "string" || args.prompt.trim() === "") return no(NO_PROMPT);
       const picked = await p.pick(args);
-      if ("refused" in picked) return { content: [{ type: "text", text: picked.refused }], isError: true, _meta: { "moss/refused": true } };
+      if ("refused" in picked) return no(picked.refused);
       const q = picked.quote;
       const line = `${q.title} from ${nameOf(picked.entry)} · ${q.count} ${q.count === 1 ? "picture" : "pictures"}${q.size === undefined ? "" : ` · ${q.size}`} · ${q.words}`;
       return { content: [{ type: "text", text: line }], _meta: { "moss/fixed": { model: picked.value, count: q.count, ...(q.size === undefined ? {} : { size: q.size }) }, "moss/sendsTo": nameOf(picked.entry), ...(q.usd === undefined ? {} : { "moss/price": { usd: q.usd } }) } };
@@ -307,7 +311,7 @@ export function tool(api: PicturesApi, o: { temp?: string; write?: typeof writeI
 
     async make(args: Args, more: { fixed?: unknown; signal?: AbortSignal; notice?(spend: Record<string, unknown>): Promise<void> } = {}): Promise<ToolResult> {
       const asked = held(args, more.fixed);
-      if (typeof asked.prompt !== "string" || asked.prompt.trim() === "") return refusal("Say what the picture should show.");
+      if (typeof asked.prompt !== "string" || asked.prompt.trim() === "") return refusal(NO_PROMPT);
       let picked: Awaited<ReturnType<typeof p.pick>>;
       try { picked = await p.pick(asked); } catch { return refusal("The image model didn't answer, so no picture was asked for."); }
       if ("refused" in picked) return refusal(picked.refused);

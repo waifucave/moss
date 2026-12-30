@@ -57,6 +57,13 @@ export function refusal(err: unknown): string | undefined {
     ? saidWords(said) : undefined;
 }
 
+/** One choice of a bundled plugin's own list: what it says of itself and why it can't be picked are its sentences, and so is the title of the empty
+ *  choice. Any other title is a name. */
+export function choiceWords(id: string, c: ListedChoice): ListedChoice {
+  if (!id.startsWith("plugin:moss/")) return c;
+  return { ...c, ...(c.value === "" ? { title: sentence(c.title) } : {}), ...(c.detail === undefined ? {} : { detail: sentence(c.detail) }), ...(c.off === undefined ? {} : { off: sentence(c.off) }) };
+}
+
 export function listedWords(entry: ListedSetting, computer?: string): ListedSetting {
   const { id } = entry;
   if (!OURS.test(id)) return entry;
@@ -74,7 +81,7 @@ export function listedWords(entry: ListedSetting, computer?: string): ListedSett
     ...(entry.hereLine ? { hereLine: sentence(entry.hereLine) } : {}),
     // How something stands is said too; the main environment's is its name.
     ...(entry.kind === "state" && typeof entry.value === "string" && id !== "devices.main" ? { value: id === "ui.deviceTimeZone" ? windowText("moss.settings.jobChoice.deviceClock", { zone: entry.value }) : sentence(entry.value) } : {}),
-    ...(!NAMED_CHOICES.has(id) && entry.choices ? { choices: entry.choices.map(c => ({ ...c, title: id === "ui.theme" && !String(c.value).startsWith("moss/base-theme#") ? c.title : sentence(c.title), ...(c.detail === undefined ? {} : { detail: sentence(c.detail) }), ...(c.off === undefined ? {} : { off: sentence(c.off) }) })) } : {}),
+    ...(!NAMED_CHOICES.has(id) && entry.choices ? { choices: entry.choices.map(c => ({ ...c, title: id === "ui.theme" && !String(c.value).startsWith("moss/base-theme#") ? c.title : sentence(c.title) })) } : {}),
   };
 }
 /** Only the two complete formats sent by the model lists of the two clouds. Keep the

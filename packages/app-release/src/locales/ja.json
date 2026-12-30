@@ -925,6 +925,8 @@
     "moss.card.q.pictures": "画像{n}枚",
     "moss.card.q.about": "約${amount}",
     "moss.card.q.byTokens": "トークン単位の料金",
-    "moss.card.s.fillsImageModels": "{by}（{id}）の「画像モデル」に加わります。ボットやセッションがこのモデルで画像を作るときに、依頼の言葉と、編集用に渡した画像が、ご自身のアカウントで送られます。"
+    "moss.card.s.fillsImageModels": "{by}（{id}）の「画像モデル」に加わります。ボットやセッションがこのモデルで画像を作るときに、依頼の言葉と、編集用に渡した画像が、ご自身のアカウントで送られます。",
+    "moss.card.w.whatItIsGiven": "渡す内容",
+    "moss.card.w.whatItCosts": "かかる料金"
   }
 }

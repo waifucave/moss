@@ -1177,6 +1177,8 @@
     "moss.kit.said.pictureLibraryLacks": "{id}：ライブラリにありません。",
     "moss.kit.said.pictureAtMostAtOnce": "一度に渡せる画像は{n}枚までです。",
     "moss.kit.said.pictureOnly": "ここで渡せるのは画像だけです（PNG、JPEG、WebP、GIF）。",
-    "moss.kit.said.pictureAboutEach": "1枚あたり約${amount}"
+    "moss.kit.said.pictureAboutEach": "1枚あたり約${amount}",
+    "moss.kit.said.stepPricing": "料金を確認中",
+    "moss.kit.said.stepPicture": "画像を作成中"
   }
 }

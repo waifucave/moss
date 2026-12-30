@@ -18,6 +18,7 @@ function follow(records: { type: string; [k: string]: unknown }[] = [], running 
     think: (title?: string) => steps.event({ type: "thinking_delta", threadId: "main", blockId: "b", phase: title === undefined ? "start" : "delta", ...(title === undefined ? {} : { title }) }),
     tool: (callId: string, name: string, args: unknown = {}, more: Record<string, unknown> = {}) => steps.event({ type: "tool_call", threadId: "main", callId, name, argsJson: JSON.stringify(args), ...more }),
     done: (callId: string) => steps.event({ type: "tool_result", threadId: "main", callId, output: "", isError: false }),
+    pricing: (callId: string, on: boolean) => steps.event({ type: "tool_pricing", threadId: "main", callId, on }),
     write: () => steps.event({ type: "assistant_delta", threadId: "main", delta: "Do" }),
     bubble: () => steps.event({ type: "reply_bubble", text: "Done.\n\n", first: true }),
     files: (of?: string) => steps.record(record({ type: "driver", event: { type: "reply_files", threadId: "b_cook", files: [], ...(of === undefined ? {} : { of }) } })),
@@ -26,6 +27,16 @@ function follow(records: { type: string; [k: string]: unknown }[] = [], running 
 }
 
 describe("a bot's steps", () => {
+  test("while a call's price is asked for the line says so, and then what the call does", () => {
+    const f = follow();
+    f.start();
+    f.tool("1", "mcp__moss__GenerateImage");
+    f.pricing("1", true);
+    f.pricing("1", false);
+    f.pricing("other", true);
+    expect(f.said).toEqual(["Thinking", "Making a picture", "Asking what it costs", "Making a picture"]);
+  });
+
   test("a chat with Cook: thinking, the agents' models, the start, the answer", () => {
     const f = follow();
     f.start();

@@ -158,6 +158,7 @@ describe("GenerateImage", () => {
   test("with no model ready the card's question answers why at once, and a price that can't be learnt is no such answer", () => inTemp(async (temp) => {
     const none = await tool(world({ notReady: ["google", "openai"] }).api, { temp }).quote({ prompt: "x" });
     expect([text(none), none.isError, none._meta]).toEqual(["No image model is ready. OpenAI isn't ready: add your key in Settings first. Google isn't ready: add your key in Settings first.", true, { "moss/refused": true }]);
+    expect(text(await tool(world({ notReady: ["google", "openai"] }).api, { temp }).quote({ prompt: " " }))).toBe("Say what the picture should show.");
     const w = world(), call = w.api.points.call;
     let silent = ["google"];
     const api = { ...w.api, points: { ...w.api.points, call: (async (...a: Parameters<typeof call>) => { if (a[2] === "quote" && silent.includes(a[1].entryId)) throw new Error("no answer"); return call(...a); }) as typeof call } };

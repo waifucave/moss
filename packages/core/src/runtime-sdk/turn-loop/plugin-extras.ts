@@ -45,6 +45,8 @@ export function readSpend(v: unknown): ToolSpend | null | undefined {
 
 /** The price a card says, in the engine's own words: "about", since the maker's bill is what counts. */
 export const PRICE = "Price";
+/** The heading over the rows of a card that says a price. */
+export const WHAT_IT_COSTS = "What it costs";
 export const PRICE_UNKNOWN = "The price isn't known.";
 export function priceLine(v: unknown): string {
   const usd = obj(v) && typeof v.usd === "number" && Number.isFinite(v.usd) && v.usd > 0 && v.usd <= SPEND_MAX_USD ? v.usd : undefined;

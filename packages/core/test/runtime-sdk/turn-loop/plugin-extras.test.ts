@@ -346,7 +346,7 @@ describe("a picture that was paid for is never lost", () => {
     const home = temp(), { tmp, link } = made(home);
     await keepOutputFiles({ content: [link] } as McpResult, { real: join(home, "outputs", "s1") }, { session: "s1", callId: "c", preview: async () => undefined, put: full as never });
     writeFileSync(join(tmp, "held~s10~x.png"), PNG);
-    const paths = sessionSidePaths(home, { id: "s1" });
+    const paths = sessionSidePaths(home, { id: "s1" } as Parameters<typeof sessionSidePaths>[1]);
     expect([paths.includes(join(tmp, "held~s1~c-0-boat.png")), paths.some((p) => p.includes("held~s10~"))]).toEqual([true, false]);
   });
 

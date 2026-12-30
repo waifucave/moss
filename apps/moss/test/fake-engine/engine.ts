@@ -122,7 +122,7 @@ export interface FakeEngineOptions {
   /** A bot whose conversation is this many generated messages instead of its fixture's (paging back through it). */
   /** A tool call running on a bot's main session: sent as a `tool_call` event when MOSS attaches to that session (the
    *  status line takes a file's base name or a site's host from its input; the conversation never draws it). */
-  running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>;
+  running?: Record<string, { name: string; argsJson: string; displayTitle?: string; /** The words the engine says for it, where they aren't the tool's. */ step?: string }>;
   /** A pairing that reaches its four words right after `device.pair.begin`: the other device's name, and the engine's add card raised for it
    *  (the renders' pairing scenes: the card, then Settings with the device paired once the card is answered yes). */
   pairCard?: boolean;
@@ -875,7 +875,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
           const seq = (talk.get(bot)?.length ?? 0) + 1000;
           setTimeout(() => write(c, { jsonrpc: "2.0", method: "event", params: { type: "tool_call", seq, sessionId: v.mainSession, ts: Date.now(), threadId: "main", callId: `call_${bot}`, ...call } }), 300);
           // The words the engine says for it (`turn_step`), after it.
-          setTimeout(() => write(c, { jsonrpc: "2.0", method: "event", params: { type: "turn_step", seq, sessionId: v.mainSession, ts: Date.now(), text: stepOfTool(call.name, call.argsJson, call.displayTitle) } }), 300);
+          setTimeout(() => write(c, { jsonrpc: "2.0", method: "event", params: { type: "turn_step", seq, sessionId: v.mainSession, ts: Date.now(), text: call.step ?? stepOfTool(call.name, call.argsJson, call.displayTitle) } }), 300);
         }
         return { lastSeq: 0 };
       }

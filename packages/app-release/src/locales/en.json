@@ -925,6 +925,8 @@
     "moss.card.q.pictures": "{n} pictures",
     "moss.card.q.about": "about ${amount}",
     "moss.card.q.byTokens": "billed by tokens",
-    "moss.card.s.fillsImageModels": "Fills {by}'s ({id}) \"Image models\": when a bot or a session makes a picture with it, it is sent the words asked for and any picture given to change, on your own account there."
+    "moss.card.s.fillsImageModels": "Fills {by}'s ({id}) \"Image models\": when a bot or a session makes a picture with it, it is sent the words asked for and any picture given to change, on your own account there.",
+    "moss.card.w.whatItIsGiven": "What it is given",
+    "moss.card.w.whatItCosts": "What it costs"
   }
 }

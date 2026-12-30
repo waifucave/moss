@@ -13,7 +13,7 @@
 // It runs B's conformance suite (`test/approvals/broker.test.ts`).
 import { judgesAt, opensAt, type OpensOn } from "../fence/open-level";
 import { whileCardWaits } from "./card-waits";
-import { PRICE, PRICE_UNKNOWN } from "../runtime-sdk/turn-loop/plugin-extras";
+import { PRICE, PRICE_UNKNOWN, WHAT_IT_COSTS } from "../runtime-sdk/turn-loop/plugin-extras";
 import { wishNow, withWish } from "./wanted-by";
 import { createHash, randomBytes } from "node:crypto";
 
@@ -885,6 +885,8 @@ async function addRows(req: MossApprovalRequest, signal: AbortSignal | undefined
       fields.source = { type: "rows", rows: [...(fields.source?.type === "rows" ? fields.source.rows : []), { label: r.label, value: text }] };
     }
   }
+  // (Rows that say what it costs aren't about who it comes from.)
+  if (says.costs === true) labels["source"] = WHAT_IT_COSTS;
   req.fields = fields;
   // (A field standing open would fold what the tool is given: the words of the call stay in view.)
   req.words = { ...req.words, labels, acts: [...new Set([...(req.words?.acts ?? []), ...rows.map((r) => r.field), ...(fields.detail === undefined ? [] : ["detail"])])] };
