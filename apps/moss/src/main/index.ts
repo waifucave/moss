@@ -22,7 +22,7 @@ import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "no
 import { fileURLToPath } from "node:url";
 import { APP_METHODS, BOT_FILES_MAX, IMAGE_ATTACH_MAX_LONG_EDGE, shortAccessCardOf, unlockGivenOf, BotFace as ProtocolBotFace, CORE_EVENT_NOTIFICATION, MessageReplyOn, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
 import { adoptHomeEngine, afterAdopt, cliLauncher, engineResetCommand, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
-import { engineRoomMissing, roomText } from "@waifucave/moss-app-release/room";
+import { engineRoomMissing, roomText, startRoomMissing } from "@waifucave/moss-app-release/room";
 import { BRING_ANSWER_MS, createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallAttempts, InstallGate, MOSS_APP_FEED_PREFIX, runsFromImage, startUpdater, updateNotice, WentBack, type Updater } from "@waifucave/moss-app-release/updater";
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
@@ -391,6 +391,7 @@ const editors = new Editors({
 const figures = new Figures({ client: () => connection.client, token: appToken, home, assets: join(here, "..", "renderer", "figure"), version: app.getVersion(), window: () => mainWindow, log });
 engine.onConnectionLost(() => { editors.disconnect(); figures.disconnect(); });
 const connection = new EngineConnection({
+  noRoom: () => { const missing = startRoomMissing(home); return missing === undefined ? undefined : roomText(missing); },
   endpoint: daemonEndpoint(home),
   token: appToken,
   release,

@@ -1,7 +1,7 @@
 // The room an update needs on the disk, looked for before anything is downloaded or asked for, so a full disk is said with what is missing.
 import { lstatSync, readdirSync, statfsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const MB = 1_000_000;
 
@@ -70,4 +70,13 @@ export function engineRoomMissing(bundlePath: string, home: string, platform: No
     try { for (const name of readdirSync(folder)) if (/\.(old|new)$/.test(name)) aside += sizeOf(join(folder, name)); } catch { /* none yet */ }
   }
   return room + aside >= need ? undefined : need - room - aside;
+}
+
+/** What the engine writes under the home as it starts (its plugins' run files, some 350 MB), with a little over. */
+const START_ROOM = 400 * MB;
+
+/** How many bytes more the engine needs free under `home` to start, or undefined: asked when nothing answers, so a full disk is what the window says. */
+export function startRoomMissing(home: string, free: (dir: string) => number | undefined = freeOn): number | undefined {
+  const room = free(home) ?? free(dirname(home));
+  return room === undefined || room >= START_ROOM ? undefined : START_ROOM - room;
 }

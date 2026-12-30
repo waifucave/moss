@@ -374,6 +374,7 @@
     "moss.bots.connection.behind": "このエンジンに接続するにはMOSSの更新が必要です。",
     "moss.bots.connection.refused": "エンジンがMOSSの接続を拒否しました。",
     "moss.bots.connection.notStarted": "MOSSが起動していません。終了してから開き直してください。それでも起動しないときは、moss.waifucave.comから最新版をインストールしてください。データはそのまま残ります。",
+    "moss.bots.connection.noRoom": "ディスクの空きが足りず、MOSSを起動できません。あと{missing}空けてください。自動で再試行します。",
     "moss.bots.connection.unavailable": "エンジンに接続できません。",
     "moss.bots.connection.stopped": "MOSSが停止しました。",
     "moss.bots.connection.why.failed": "MOSSに接続できませんでした。MOSSを終了して、もう一度開いてください。",

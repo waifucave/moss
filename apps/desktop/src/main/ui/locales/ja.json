@@ -6,6 +6,7 @@
     "moss.core.root.starting": "MOSSを起動中…",
     "moss.core.root.away": "MOSSを再起動しています。表示内容が古い場合があります。",
     "moss.core.root.down": "MOSSのバックグラウンドサービスが起動していません。再試行が続く場合はMOSS Codeを開き直すか、コンピュータを再起動してください。それでも起動しないときは、moss.waifucave.comから最新版をインストールしてください。データはそのまま残ります。",
+    "moss.core.root.no-room": "ディスクの空きが足りず、MOSS Codeを起動できません。あと{missing}空けてください。自動で再試行します。",
     "moss.core.root.unverified": "MOSS Codeが安全に接続できません。いったん終了して開き直してください。",
     "moss.core.release.checking": "MOSS Codeがバックグラウンドサービスより古いため、更新（{needs}）を探しています…",
     "moss.core.release.downloading": "MOSS Codeを{needs}に更新中…",

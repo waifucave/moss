@@ -3,7 +3,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { engineRoomMissing, roomText, updateRoomMissing } from "../src/room";
+import { engineRoomMissing, roomText, startRoomMissing, updateRoomMissing } from "../src/room";
 import { BringWatch, type ReleaseNotice } from "../src/release";
 import { checkAndDownload } from "../src/updater";
 
@@ -43,6 +43,11 @@ describe("an update's room", () => {
     expect(engineRoomMissing(bundle, home, "linux", () => 100_004_000, no)).toBeUndefined();
     expect(engineRoomMissing(bundle, home, "linux", () => 4000, () => true)).toBeUndefined();
     expect(engineRoomMissing(join(root, "an.AppImage"), home, "linux", () => 0, no)).toBeUndefined();
+  });
+
+  test("an engine that doesn't answer on a disk without room to start says what is missing", () => {
+    expect([startRoomMissing("/h/.moss", () => 0), startRoomMissing("/h/.moss", () => 500_000_000), startRoomMissing("/h/.moss", (d) => d === "/h" ? 100_000_000 : undefined), startRoomMissing("/h/.moss", () => undefined)])
+      .toEqual([400_000_000, undefined, 300_000_000, undefined]);
   });
 
   test("an app ahead of its engine says what is missing and doesn't ask the engine until there is room", async () => {

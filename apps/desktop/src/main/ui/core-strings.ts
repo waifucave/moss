@@ -29,6 +29,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.root.starting": "Starting MOSS…",
   "moss.core.root.away": "MOSS stopped and is starting again. What you see here may be out of date.",
   "moss.core.root.down": "MOSS's background service hasn't started. MOSS Code keeps trying; if this stays, quit MOSS Code and open it again, or restart the computer. If it still doesn't start, install the newest release from moss.waifucave.com; your data stays.",
+  "moss.core.root.no-room": "The disk is too full for MOSS Code to start. Free {missing} more; it keeps trying.",
   "moss.core.root.unverified": "MOSS Code can't connect safely. Quit it and open it again.",
   // One release for everything (spec §3.1): what the app says while it is behind or ahead of the engine
   "moss.core.release.checking": "MOSS Code is on an older release than MOSS's background service. Looking for its update (release {needs})…",

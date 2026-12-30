@@ -11,7 +11,7 @@
 import { SurfaceSwitches, type SwitchView } from "./surface-switches";
 import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
 import { engineGone } from "@waifucave/moss-app-release/engine-gone";
-import { engineRoomMissing, roomText } from "@waifucave/moss-app-release/room";
+import { engineRoomMissing, roomText, startRoomMissing } from "@waifucave/moss-app-release/room";
 import { existsSync, mkdirSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { homedir, hostname, release as osRelease, userInfo } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -3326,6 +3326,7 @@ const pageDeps = {
   environment: () => hostname().split(".")[0],
   unverified: () => pair.state.kind === "unverified",
   daemonDown: () => pair.stuck !== undefined || pair.state.kind === "unavailable" || pair.state.kind === "unverified",
+  noRoom: () => { const missing = startRoomMissing(home); return missing === undefined ? undefined : roomText(missing); },
   engineAway: () => engineAway.away,
   releaseNotice,
   // "Switch now" restarts the engine under a panel that holds unsaved work: the same one question first; a press is a fresh ask.
