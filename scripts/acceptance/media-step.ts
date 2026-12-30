@@ -1056,7 +1056,7 @@ export async function mediaKeyStep(ctx: ExampleCtx): Promise<string> {
       const offer = await inLayerHas(ctx, "[data-kept-keep]"), back = await dirtyDot(ctx, p);
       if (offer || back) {
         left++;
-        out(`TRACE round ${n} ${app} BEFORE ${before} AFTER ${await trace()}`);
+        console.error(`TRACE round ${n} ${app} BEFORE ${before} AFTER ${await trace()}`);
         seen.push(`round ${n} ${app} before=${kept} pressed=${Math.round(wait)} saved=${saved} offer=${offer} back=${back}`);
         if (offer) { asked++; await inLayer(ctx, "document.querySelector('[data-kept-discard]').click()"); await sleep(500); }
       }
