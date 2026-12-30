@@ -53,8 +53,9 @@ struct PagePointer: View {
                 ZStack(alignment: .topLeading) {
                     ForEach(page.parts.indices, id: \.self) { i in
                         let at = page.parts[i].at
-                        Button(PagePart.name(of: page.parts[i])) { model.choose(.part(i)) }
-                            .frame(width: at.width * k, height: at.height * k).offset(x: at.minX * k, y: at.minY * k)
+                        // Exactly the part, at every text size: its name is said, not drawn.
+                        Button { model.choose(.part(i)) } label: { Color.clear.frame(width: at.width * k, height: at.height * k) }
+                            .accessibilityLabel(PagePart.name(of: page.parts[i])).offset(x: at.minX * k, y: at.minY * k)
                     }
                 }
             }
