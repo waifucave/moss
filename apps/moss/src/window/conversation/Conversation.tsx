@@ -419,9 +419,10 @@ export function Conversation(props: { /** Counts the changes of settings: what s
   // A reply hides the line only for the state it came in: once the feed moves on, the next turn shows its line again.
   useEffect(() => { if (replied !== undefined && replied !== runKey) setReplied(undefined); }, [runKey, replied]);
   // The engine says the step in words (`null`: the bot answered). None heard yet, or an older engine: the tool's own words.
+  const doing = bot.step ?? statusPhrase({ state: bot.mood, ...(bot.tool !== undefined ? { tool: bot.tool } : {}) });
   const newest = bot.mood === "asking" ? (replied === runKey ? undefined : MOOD_WORDS.asking)
     : replied === runKey || bot.step === null || (bot.mood !== "thinking" && bot.mood !== "working") ? undefined
-      : saidWords(bot.step ?? statusPhrase({ state: bot.mood, ...(bot.tool !== undefined ? { tool: bot.tool } : {}) }));
+      : doing === undefined ? undefined : saidWords(doing);
   // What its bubble says of it, and when (thinkingLine.ts).
   const [words, setWords] = useState<string | undefined>(undefined);
   const think = useRef<(change: (line: ThinkingLine, now: number) => number | undefined) => void>(() => undefined);
