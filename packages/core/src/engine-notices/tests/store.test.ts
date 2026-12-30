@@ -115,7 +115,7 @@ describe("the engine's notices", () => {
     store.add({ kind: "warning.plan", warning: "plan", ...planNearlyUsedWords({ usedPercent: 95, plan: "Claude" }) , text: planNearlyUsedWords({ usedPercent: 95, plan: "Claude" }).title });
     store.add({ kind: "k", text: "Words of no list." });
     const keys = () => store.list().notices.map((n) => n.told);
-    const kept = [undefined, { text: { key: "notice.planTitle", names: { percent: "95", plan: "Claude" } }, said: { key: "notice.planSaid" } }, { text: { key: "said.isALinkMossCantProtectIt", names: { a: "/a/one" } } }, { text: { key: "said.wasGivenWriteAccessForIts", names: { a: "Fern", b: folder } } }];
+    const kept: EngineNotice["told"][] = [undefined, { text: { key: "notice.planTitle", names: { percent: "95", plan: "Claude" } }, said: { key: "notice.planSaid" } }, { text: { key: "said.isALinkMossCantProtectIt", names: { a: "/a/one" } } }, { text: { key: "said.wasGivenWriteAccessForIts", names: { a: "Fern", b: folder } } }];
     expect(long.length).toBeGreaterThan(400);
     expect(keys()).toEqual(kept);
     store.flush();
