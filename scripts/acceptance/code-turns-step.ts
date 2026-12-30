@@ -157,8 +157,15 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
       await say(`ACCEPTANCE-CALLS ${JSON.stringify([{ tool: "Bash", input: { command: "touch walk-note.txt", description: "Keep a note" } }])}`);
       const card = await until("the card", 90_000, async () => (await rpc.request<{ cards: { id: string; session?: string }[] }>("card.list", {})).cards.find((c) => c.session === session));
       await drawn("Stop beside the card", STOP);
+      // The engine lists the card before the window draws it, and a card coming into the window may take the keyboard: a person
+      // goes to Stop with the card in front of them.
+      await until("the card drawn", 30_000, async () => ((await cdp.documents()).some((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`)) ? true : undefined));
       const doc = await inBox();
-      await cdp.evaluate(doc, `document.querySelector('${STOP}').focus()`);
+      await until("Stop holding the keyboard", 10_000, async () => {
+        await cdp.evaluate(doc, `document.querySelector('${STOP}').focus()`);
+        await sleep(300);
+        return (await cdp.evaluate(doc, `document.activeElement === document.querySelector('${STOP}')`)) === true ? true : undefined;
+      });
       await key(doc, "Enter");
       await idle("the turn ended after Stop by the keyboard");
       await until("the card withdrawn", 15_000, async () => ((await rpc.request<{ cards: { id: string }[] }>("card.list", {})).cards.every((c) => c.id !== card.id) ? true : undefined));
