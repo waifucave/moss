@@ -115,11 +115,12 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
     /** Seconds of processor and MB the app (`page` false) or the program that draws web pages has used. */
     private fun used(pkg: String, page: Boolean): Pair<Double, Int> {
         var cpu = 0.0; var mb = 0
-        for (line in String(shell("ps -A -o PID,TIME+,NAME")).lines()) {
-            val (pid, time, name) = line.trim().split(Regex("\\s+"), 3).takeIf { it.size == 3 && it[0].all(Char::isDigit) } ?: continue
+        for (line in String(shell("ps -A -o PID,RSS,TIME+,NAME")).lines()) {
+            val (pid, held, time, name) = line.trim().split(Regex("\\s+"), 4).takeIf { it.size == 4 && it[0].all(Char::isDigit) } ?: continue
             if (if (page) "webview" !in name || "sandboxed" !in name else name != pkg) continue
             cpu += time.split(":").fold(0.0) { sum, part -> sum * 60 + (part.toDoubleOrNull() ?: 0.0) }
-            mb += (Regex("TOTAL PSS:\\s+(\\d+)").find(String(shell("dumpsys meminfo $pid")))?.groupValues?.get(1)?.toInt() ?: 0) / 1024
+            // (The page's program is never asked for its own account of its memory: it is walled off, and being asked ended it.)
+            mb += if (page) (held.toIntOrNull() ?: 0) / 1024 else (Regex("TOTAL PSS:\\s+(\\d+)").find(String(shell("dumpsys meminfo $pid")))?.groupValues?.get(1)?.toInt() ?: 0) / 1024
         }
         return cpu to mb
     }
