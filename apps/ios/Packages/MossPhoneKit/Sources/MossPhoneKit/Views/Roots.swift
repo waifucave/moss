@@ -945,7 +945,7 @@ public struct MossCodeRoot: View {
         previewShard = false
         if let next {
             let newSessions = SessionsListModel(client: client)
-            let newStore: BarStore = real ? DefaultsBarStore(hostID: next.id) : MemoryBarStore()
+            let newStore: BarStore = real && window == nil ? DefaultsBarStore(hostID: next.id) : MemoryBarStore()
             let newBar = TabBarModel(
                 client: client,
                 sessions: newSessions,
