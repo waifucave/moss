@@ -441,7 +441,7 @@ enum AuditRunner {
     }
 
     @discardableResult
-    static func run(bundleID: String, scene: (String, [String]), size: String?, in test: XCTestCase, opens: ((XCUIApplication) throws -> Void)? = nil, next: ((XCUIApplication, Found?) throws -> Bool)? = nil) throws -> [String] {
+    static func run(bundleID: String, scene: (String, [String]), size: String?, in test: XCTestCase, next: ((XCUIApplication, Found?) throws -> Bool)? = nil, opens: ((XCUIApplication) throws -> Void)? = nil) throws -> [String] {
         var found = Found()
         var scrolled: [String] = []
         test.continueAfterFailure = true
