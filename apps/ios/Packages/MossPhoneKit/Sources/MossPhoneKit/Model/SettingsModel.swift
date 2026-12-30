@@ -245,9 +245,10 @@ public final class SettingsModel {
         confirmingRemoveHost = nil
     }
 
-    public func confirmRemoveHost() async -> (removedID: String, nextActive: PairedComputer?, switched: Bool)? {
-        guard let target = confirmingRemoveHost else { return nil }
-        confirmingRemoveHost = nil
+    public func confirmRemoveHost(id: String? = nil) async -> (removedID: String, nextActive: PairedComputer?, switched: Bool)? {
+        guard let id = id ?? confirmingRemoveHost?.id,
+              let target = hosts.first(where: { $0.id == id }), !target.joined else { return nil }
+        if confirmingRemoveHost?.id == id { confirmingRemoveHost = nil }
         hostError = nil
         let wasActive = target.isActive
         let next = await client.removeHost(id: target.id)

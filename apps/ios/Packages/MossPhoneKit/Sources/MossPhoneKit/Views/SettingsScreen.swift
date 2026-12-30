@@ -130,10 +130,11 @@ public struct SettingsScreen: View {
             isPresented: Binding(get: { model.confirmingRemoveHost != nil }, set: { if !$0 { model.cancelRemoveHost() } }),
             titleVisibility: .visible,
             presenting: model.confirmingRemoveHost
-        ) { _ in
+        ) { target in
             Button("Remove", role: .destructive) {
+                // SwiftUI clears the presentation binding before the task can read it.
                 Task {
-                    guard let res = await model.confirmRemoveHost() else { return }
+                    guard let res = await model.confirmRemoveHost(id: target.id) else { return }
                     if res.switched {
                         if let next = res.nextActive {
                             onHostChanged?(next, res.removedID)
