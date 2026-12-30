@@ -2800,7 +2800,7 @@ button.cl-tab--start[data-selected] {
 }
 
 /* Stop stands at the top, whatever is in the box: once is enough. */
-.cl-window[data-small] .cl-composer__stop {
+.cl-window[data-small] :is(.cl-composer__stop, .cl-composer__stop-room) {
   display: none;
 }
 

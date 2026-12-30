@@ -204,6 +204,8 @@ deb:
     # zstd, not electron-builder's xz: the local model's weights are packed already (xz spends minutes on them, and a person's
     # computer more than one again to unpack them). dpkg reads it from Debian 12 and Ubuntu 22.04. The level: packaging/linux/zstd-for-deb.
     - --deb-compression=zst
+    # The preinst that says a full disk in plain words before a file is unpacked (packaging/linux/before-install.sh).
+    - --before-install=../../packaging/linux/before-install.sh
   artifactName: moss-code_${version}_${arch}.${ext}
   # GNOME without the AppIndicator extension shows no tray, so the launcher entry carries Quit (spec §4): the app's
   # own executable with --quit (E-M1's app quits the pair). `moss` on the PATH is the daemon's command line.

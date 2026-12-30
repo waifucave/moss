@@ -98,6 +98,7 @@ const KEPT: string[] = [
   "updater: an install of 0.125.0 came to nothing; it isn't tried again by itself yet",
   "updater: no engine runs, so nothing can be cut off",
   "updater: the try can't be noted; nothing installs by itself until it can",
+  "release: the new engine has no room: 1.7 GB more is needed",
   "release: the try can't be noted; nothing is installed until it can",
   "updater: the person went back from 0.125.0; it waits for their press",
   "release: the person went back from 0.126.0; 0.125.0 waits for their press",
@@ -576,7 +577,7 @@ describe("what MOSS Code writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(?<![A-Za-z0-9_])(?:[#\w.]*\.)?log\(\s*[`"]/g)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "engine-gone.ts": 1, "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "install-attempts.ts": 2, "leaving.ts": 1, "release.ts": 12, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 24, "went-back.ts": 1 });
+    expect(counts).toEqual({ "engine-gone.ts": 1, "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "install-attempts.ts": 2, "leaving.ts": 1, "release.ts": 13, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 24, "went-back.ts": 1 });
   });
 
   test("the shell's panel lines are kept as they are, and one that carries free text is not", () => {

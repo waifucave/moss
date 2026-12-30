@@ -3,7 +3,7 @@
 // build-packages.ts's pure parts. The packages themselves are built and opened by CI's packages job.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, symlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { giveBackCommand, UNINSTALL_EXIT } from "../packages/core/src/fence/win-uninstall";
@@ -191,7 +191,7 @@ describe("the installers' hooks", () => {
   });
 
   test("none reaches launchctl, systemctl or Task Scheduler itself, and none turns it on", () => {
-    for (const [rel, comment] of [["packaging/moss-code.rb.tmpl", "#"], ["packaging/windows/installer.nsh", ";"], ["packaging/linux/after-install.sh", "#"], ["packaging/linux/after-remove.sh", "#"]] as const) {
+    for (const [rel, comment] of [["packaging/moss-code.rb.tmpl", "#"], ["packaging/windows/installer.nsh", ";"], ["packaging/linux/after-install.sh", "#"], ["packaging/linux/before-install.sh", "#"], ["packaging/linux/after-remove.sh", "#"]] as const) {
       const code = codeLines(read(rel), comment).join("\n");
       expect(code, rel).not.toMatch(/\b(launchctl|systemctl|schtasks)\b/);
       expect(code, rel).not.toContain(`${AUTOSTART_SUBCOMMAND} enable`);
@@ -284,6 +284,32 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
     for (const file of ["apps/desktop/electron-builder.yml", "apps/moss/electron-builder.yml"]) {
       const cfg = Bun.YAML.parse(readFileSync(join(ROOT, file), "utf8")) as { deb: { description: string }; rpm: { description: string } };
       for (const d of [cfg.deb.description, cfg.rpm.description]) expect(d.replace(/\s+/g, " ")).toContain("On Ubuntu 24.04, MOSS installs an AppArmor profile, /etc/apparmor.d/moss-bwrap, that lets bubblewrap (/usr/bin/bwrap) create the user namespaces MOSS's sandbox for bots needs, in the same restricted form Ubuntu itself ships from 25.04: bubblewrap may set up the namespace, and what runs inside it gets no capabilities. It changes how bubblewrap works for every program on this computer, and it is removed when the last MOSS package is removed.");
+    }
+  });
+
+  test("both debs look for the room before a file is unpacked, and say what is missing", () => {
+    for (const file of ["apps/desktop/electron-builder.yml", "apps/moss/electron-builder.yml"]) {
+      const cfg = Bun.YAML.parse(readFileSync(join(ROOT, file), "utf8")) as { deb: { fpm?: string[] } };
+      expect(cfg.deb.fpm, file).toContain("--before-install=../../packaging/linux/before-install.sh");
+    }
+    if (process.platform === "win32") return;
+    const dir = mkdtempSync(join(tmpdir(), "preinst-"));
+    try {
+      writeFileSync(join(dir, "control"), "Package: moss-code\nInstalled-Size: 2515000\nDepends: bubblewrap\n");
+      /** The script run with a disk that has `free` KiB. */
+      const run = (free: number, action = "install") => {
+        writeFileSync(join(dir, "df"), `#!/bin/sh\necho head\necho /dev/x 9 9 ${free} 9% /opt\n`);
+        chmodSync(join(dir, "df"), 0o755);
+        return spawnSync("sh", [join(ROOT, "packaging", "linux", "before-install.sh"), action], { encoding: "utf8", env: { PATH: `${dir}:/usr/bin:/bin`, MOSS_PREINST_CONTROL: join(dir, "control"), DPKG_MAINTSCRIPT_PACKAGE: "moss-code" } });
+      };
+      const full = run(1_000_000);
+      expect([full.status, full.stderr]).toEqual([1, "MOSS Code needs 2.7 GB of free disk space to install, and there is 1.1 GB free where programs are installed.\nFree 1.7 GB or more, then install it again. None of it was installed.\n"]);
+      expect([run(1_000_000, "upgrade").status, run(3_000_000).status, run(1_000_000, "abort-upgrade").status]).toEqual([1, 0, 0]);
+      // With no control file to read, nothing is asked.
+      rmSync(join(dir, "control"));
+      expect(run(1_000_000).status).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -768,6 +794,39 @@ describe("MOSS's Linux packages (apps/moss/electron-builder.yml and packaging/li
       expect(readlinkSync(link)).toBe(mossCli);
       remove(mossCli);
       expect(existsSync(link)).toBe(false);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
+  test("with update-alternatives, another package's `moss` link is left and said; ours from before is replaced", () => {
+    if (process.platform === "win32") return;
+    const work = mkdtempSync(join(tmpdir(), "moss-after-link-"));
+    try {
+      const link = join(work, "usr-bin-moss"), managed = join(work, "etc-alternatives-moss"), log = join(work, "calls.log");
+      const ours = join(work, "opt", "moss", "daemon", "moss-core"), other = join(work, "other-moss");
+      for (const f of [ours, other]) { mkdirSync(join(f, ".."), { recursive: true }); writeFileSync(f, "#!/bin/sh\necho moss\n", { mode: 0o755 }); }
+      symlinkSync(other, managed);
+      writeFileSync(join(work, "update-alternatives"), `#!/bin/sh\necho "update-alternatives $*" >> '${log}'\n`, { mode: 0o755 });
+      // The script's own link lines, from `CLI=` to the install marker; only the paths are the stand-in's.
+      const text = renderLinux("packaging/linux/after-install.sh");
+      const block = text.slice(text.indexOf("CLI='/opt/"), text.indexOf("# The install marker"))
+        .replaceAll("'/usr/bin/moss'", `'${link}'`).replaceAll("'/etc/alternatives/moss'", `'${managed}'`)
+        .replace("/opt/moss-code/resources/daemon/moss-core|/opt/moss/resources/daemon/moss-core)", `${ours})`);
+      const run = (target: string): { link: string; asked: boolean; said: string } => {
+        rmSync(link, { force: true });
+        writeFileSync(log, "");
+        symlinkSync(target, link);
+        const r = spawnSync("bash", ["-c", block], { env: { PATH: `${work}:/usr/bin:/bin` }, encoding: "utf8" });
+        expect(r.status, r.stderr).toBe(0);
+        return { link: existsSync(link) ? readlinkSync(link) : "", asked: readFileSync(log, "utf8") !== "", said: r.stdout };
+      };
+      const theirs = run(other);
+      expect([theirs.link, theirs.asked]).toEqual([other, false]);
+      expect(theirs.said).toContain("another program's link");
+      // A link of ours from before goes (the stand-in alternatives makes nothing in its place), and ours that is managed stays.
+      expect([run(ours).link, run(ours).asked]).toEqual(["", true]);
+      expect([run(managed).link, run(managed).asked]).toEqual([managed, true]);
     } finally {
       rmSync(work, { recursive: true, force: true });
     }

@@ -367,11 +367,15 @@ export function Detail(props: DetailProps) {
               </button>
             )
           }
-          {(on || p.state === "stopped") && (
-            <button type="button" className="cl-plugin-index__button" onClick={props.onRestart}>
-              {S.restart}
-            </button>
-          )}
+          {
+            // Off, it keeps its place and does nothing: the page is drawn again a moment after Turn off, and what stands beside it would move from
+            // under a press on its way (one on Remove then reached neither button, or the one that deletes the plugin's data too).
+            (on || p.state === "stopped" || (p.state === "off" && !p.notYet)) && (
+              <button type="button" className="cl-plugin-index__button" disabled={p.state === "off"} onClick={props.onRestart}>
+                {S.restart}
+              </button>
+            )
+          }
           {p.updates && props.onPin && !p.notYet && (
             <button type="button" className="cl-plugin-index__button" onClick={() => props.onPin!(!p.pinned)}>
               {p.pinned ? S.letThrough : S.holdBack}
