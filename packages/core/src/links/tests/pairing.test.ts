@@ -256,7 +256,7 @@ describe("pairing", () => {
     return FileDeviceRegistry.open({ home, key: d.key, clock, self: { name: d.name } });
   }
 
-  for (const fault of ["new key", "pending save", "old key deletion", "last save", "lost reply"] as const) {
+  for (const fault of ["new key", "pending save", "old key deletion", "last save", "lost reply", "offline after move"] as const) {
     test("moving between two groups keeps one usable membership through a restart: " + fault, async () => {
       const hs = startFakeHandshake({ registrationsPerMinute: 100 });
       cleanup.push(() => hs.stop());
@@ -267,8 +267,12 @@ describe("pairing", () => {
       const old = laptop.registry.group()!, next = host.registry.group()!.id;
       const flush = fsWriteIo.flush!, write = laptop.store.set.bind(laptop.store);
       const erase = laptop.store.delete.bind(laptop.store), service = laptop.client!;
-      const submit = service.joinGroup.bind(service);
-      let hit = false;
+      const submit = service.joinGroup.bind(service), read = service.readGroup.bind(service);
+      let hit = false, offline = false;
+      service.readGroup = async (id, signer) => {
+        if (offline) throw new Error("offline");
+        return read(id, signer);
+      };
       const before = fault === "new key" || fault === "pending save";
       laptop.store.set = async (ref, value, options) => {
         if (fault === "new key" && ref.name === groupKeyRef(next).name) { hit = true; throw new Error("no room"); }
@@ -292,7 +296,11 @@ describe("pairing", () => {
       service.joinGroup = async (id, body) => {
         const accepted = await submit(id, body);
         staged = await restartFromDisk(laptop);
-        if (fault === "lost reply") { hit = true; throw new Error("answer lost"); }
+        if (fault === "lost reply" || fault === "offline after move") {
+          hit = true;
+          offline = fault === "offline after move";
+          throw new Error("answer lost");
+        }
         return accepted;
       };
       try {
@@ -303,6 +311,14 @@ describe("pairing", () => {
         expect(hit).toBe(true);
         expect(laptop.pairing.get(w.id)?.status).toBe(before || fault === "last save" ? "failed" : "paired");
         const expected = before ? old.id : next;
+        if (offline) {
+          expect(laptop.registry.group()?.id).toBe(old.id);
+          const interrupted = await restartFromDisk(laptop);
+          expect(interrupted.group()).toMatchObject({ id: next, pendingJoin: { from: old.id } });
+          expect(await laptop.store.get(groupKeyRef(next))).not.toBeNull();
+          offline = false;
+          await laptop.pairing.retryRegistrations();
+        }
         expect(laptop.registry.group()?.id).toBe(expected);
         expect(hs.groups.get(expected)?.members.has(old.ownKey)).toBe(true);
         expect(hs.groups.get(before ? next : old.id)?.members.has(old.ownKey)).toBe(false);

@@ -245,6 +245,9 @@ export class PairingService {
   readonly #off: Unsubscribe;
   readonly #say: (line: string) => void;
   #doorAttempts = 0;
+  // The service was unreachable even for a membership read after a move.
+  // Keep the live group until the service tells us which one it retained.
+  #unsettled: { old: GroupRecord; pending: GroupRecord; complete: (accepted: boolean) => Promise<void> } | undefined;
 
   constructor(opts: PairingServiceOptions) {
     this.#o = opts;
@@ -986,20 +989,24 @@ export class PairingService {
             await complete?.(false);
             await this.#endAsRevoked(p, joinWritten);
           }
-          let joined = false;
+          let joined = false, uncertain = false;
           if (service) {
             try {
               await service.joinGroup(destination.id, join);
               joined = true;
             } catch {
               // An answer may be lost after the service has already moved us.
-              if (old) joined = await service.readGroup(destination.id, p.groupKey)
-                .then((r) => r.members.some((m) => m.key === mine), () => false);
+              if (old && complete && !this.#revokedNow(p)) {
+                const state = await this.#membership(old.id, destination.id, p.groupKey);
+                joined = state === "new";
+                uncertain = state === undefined && !this.#revokedNow(p);
+                if (uncertain) this.#unsettled = { old, pending, complete };
+              }
             }
           }
           joinedGroup = joined;
           if (old && joined) movedFrom = old;
-          await complete?.(joined);
+          if (!uncertain) await complete?.(joined);
           checkpointKey = undefined;
           if (this.#revokedNow(p)) await this.#undoJoin(p, joined, mine, joinWritten);
           if (old) {
@@ -1007,7 +1014,7 @@ export class PairingService {
               // Older services may still need the explicit leave. The old
               // credential stays until the new membership is durable here.
               await service!.removeGroupMember(old.id, p.groupKey, mine).catch(() => undefined);
-            } else if (old.id !== p.group) {
+            } else if (!uncertain && old.id !== p.group) {
               await this.#o.store.delete(groupKeyRef(p.group!));
             }
           } else {
@@ -1121,6 +1128,36 @@ export class PairingService {
     }
   }
 
+  async #membership(from: string, to: string, key: Ed25519Key): Promise<"old" | "new" | undefined> {
+    const mine = toBase64Url(key.publicKey);
+    for (const id of [to, from]) {
+      const row = await this.#o.handshake!.readGroup(id, key).catch(() => undefined);
+      if (row?.members.some((m) => m.key === mine)) return id === to ? "new" : "old";
+    }
+    return undefined;
+  }
+
+  async #settleMove(): Promise<void> {
+    const job = this.#unsettled;
+    if (!job) return;
+    const { old, pending, complete } = job, { via, by } = pending.pendingJoin!;
+    const registry = this.#o.registry;
+    const saved = await this.#o.store.get(groupKeyRef(pending.id));
+    if (!saved) return;
+    const key = ed25519FromSecret(saved.value);
+    if (toBase64Url(key.publicKey) !== pending.ownKey) return;
+    const state = await this.#membership(old.id, pending.id, key);
+    if (this.#unsettled !== job || !state) return;
+    this.#unsettled = undefined;
+    const peer = via === undefined ? undefined : registry.get(via);
+    const move = state === "new" && peer !== undefined && peer.revokedAt === undefined && !this.#removed(peer.id);
+    await complete(move);
+    if (move && via) registry.addGroupMember(via, by);
+    await registry.kept();
+    await this.#discardOldKey(move ? old.id : pending.id);
+    if (move && via && !this.#removed(via)) this.#o.onMerged?.(old, via);
+  }
+
   async #discardOldKey(from: string): Promise<void> {
     if (this.#o.registry.group()?.id === from) return;
     try { await this.#o.store.delete(groupKeyRef(from)); }
@@ -1133,6 +1170,7 @@ export class PairingService {
   async retryRegistrations(): Promise<void> {
     const hs = this.#o.handshake;
     if (!hs) return;
+    await this.#settleMove();
     for (const pr of this.#o.registry.pairs()) {
       if (pr.registeredAt !== undefined || pr.endedAt !== undefined || !pr.registration) continue;
       try {
@@ -1157,7 +1195,10 @@ export class PairingService {
       try {
         const { via, ...join } = g2.pendingJoin;
         const registry = this.#o.registry;
-        if (via && (!registry.get(via) || this.#removed(via))) return;
+        if (via) {
+          const peer = registry.get(via);
+          if (!peer || peer.revokedAt !== undefined || this.#removed(via)) return;
+        }
         // A restart may find the saved move after the service accepted it,
         // even after the original request's timestamp has expired.
         let alreadyIn = false;
