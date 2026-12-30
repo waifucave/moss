@@ -55,7 +55,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.release.title-switched": "Switching MOSS Code",
   "moss.core.release.title-down": "MOSS Code hasn't started yet",
   "moss.core.release.waiting": "A newer MOSS Code (release {incoming}) is waiting to start. It switches in when nothing is mid-work.",
-  "moss.core.release.waiting-for": "A newer MOSS Code (release {incoming}) is waiting for work to finish: {turns} running, {agents} agents. It switches in when they are done.",
+  "moss.core.release.waiting-for": "MOSS Code {incoming} will start when work finishes. Replies in progress ({turns}) · Agents running ({agents})",
   "moss.core.release.switching": "Switching to release {incoming}…",
   "moss.core.release.switch-now": "Switch now",
   "moss.core.release.engine-down": "MOSS Code switched to release {incoming}, and its background service hasn't started yet. MOSS Code keeps trying. If this stays, install the newest release from moss.waifucave.com. How to go back to the last one: moss.waifucave.com/docs/install",
