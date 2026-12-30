@@ -1,5 +1,5 @@
 // MOSS's screen add-on for macOS (native/input, lane E): what Electron's `screen` doesn't say about each display,
-// for the island's place beside the camera housing (spec §5.5, lane G's ask): the safe area's top inset and the two
+// for a surface's place beside the camera housing (spec §5.5, lane G's ask): the safe area's top inset and the two
 // auxiliary areas either side of the housing (NSScreen, macOS 12 and later). And (lane RT, R12) the on-screen windows
 // above one of ours, from the OS's own window list, for the overlap check of a sealed press: each one's bounds, layer,
 // alpha, window number and owning process id, never a title or an owner's name (those are what the Screen Recording permission guards;

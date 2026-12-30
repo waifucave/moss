@@ -5,7 +5,7 @@ const noop = () => undefined;
 
 export const SESSION: SessionViewProps = {
   agents: [
-    { id: "agent-island", title: "Rebuild the island as a plugin", backend: "Codex", status: "running", startedAt: Date.now() - 754_000, session: "agent-island", canStop: true },
+    { id: "agent-pill", title: "Rebuild the pill as a plugin", backend: "Codex", status: "running", startedAt: Date.now() - 754_000, session: "agent-pill", canStop: true },
     { id: "agent-lint", title: "Fix the lint warnings", backend: "OpenCode", status: "needs-you" },
   ],
   onOpenAgent: noop,

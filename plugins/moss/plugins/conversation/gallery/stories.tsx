@@ -228,8 +228,8 @@ function blenderResult(call: ToolCall): ReactNode | undefined {
   if (call.callId !== BLENDER_CALL_ID) return undefined;
   return (
     <figure className="story-render">
-      <div className="story-render__image" aria-label="island-preview.png" />
-      <figcaption>island-preview.png · 1920 × 1080 · drawn by the Blender plugin</figcaption>
+      <div className="story-render__image" aria-label="pill-preview.png" />
+      <figcaption>pill-preview.png · 1920 × 1080 · drawn by the Blender plugin</figcaption>
     </figure>
   );
 }
