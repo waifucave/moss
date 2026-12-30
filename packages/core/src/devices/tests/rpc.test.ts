@@ -42,7 +42,7 @@ const app: Caller = { kind: "user", client: "app" };
 const bot: Caller = { kind: "session", sessionId: "ses_abcdef12", sessionKind: "bot" };
 
 /** `selfOverride`: what this computer says about itself on the wire, whatever its registry took (a hostile device is not bound by our own checks). */
-async function computer(net: MemoryNetwork, name: string, ttlMs?: number, selfOverride?: Record<string, unknown>, over?: { openCard?: CardOpener; clock?: Clock; personAt?: () => boolean; terminalChanges?: TerminalChanges; log?: (l: string) => void }) {
+async function computer(net: MemoryNetwork, name: string, ttlMs?: number, selfOverride?: Record<string, unknown>, over?: { openCard?: CardOpener; clock?: Clock; personAt?: () => boolean; pairingApp?: () => boolean; terminalChanges?: TerminalChanges; log?: (l: string) => void }) {
   const clk = over?.clock ?? clock;
   const store = new MemorySecretStore();
   const key = await DeviceKey.loadOrCreate(store);
@@ -62,6 +62,7 @@ async function computer(net: MemoryNetwork, name: string, ttlMs?: number, selfOv
   const transport = { links: () => [...upNow].map((peer) => ({ peer, up: true as const, path: "lan" as const })), watch: () => () => undefined, connect: () => Promise.reject(new Error("no links in this test")) };
   const methods = devicesMethods({
     registry, pairing, transport, clock: clk, openCard: over?.openCard ?? brokerCardOpener(broker), revoke: { store },
+    ...(over?.pairingApp ? { pairingApp: over.pairingApp } : {}),
     ...(over?.personAt ? { personAt: over.personAt } : {}), ...(over?.terminalChanges ? { terminalChanges: over.terminalChanges } : {}), ...(over?.log ? { log: over.log } : {}),
   });
   const events: { type: string; step?: string; reason?: string; peerName?: string }[] = [];
@@ -70,13 +71,34 @@ async function computer(net: MemoryNetwork, name: string, ttlMs?: number, selfOv
   return { name, key, registry, pairing, broker, brokerClock, call, events, upNow, store, sent };
 }
 
-// Lane XC: a pairing or a removal from a terminal while one of the person's apps or phones is connected also needs the
-// engine's card; with none connected it applies, is logged, and is shown once as a card when one connects.
+// A pairing card needs a local app. A removal can also be answered on a phone.
 describe("a terminal's pairing and removal, and the person's apps", () => {
   const approveCard = async (c: { broker: FakeApprovalBroker }, id: string) => {
     const card = c.broker.cards().find((k) => k.id === id)!;
     expect(await c.broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: c.broker.frameChannel(card.id)!, input: "click", at: Date.now() } }, { role: "app" })).toBe("accepted");
   };
+
+  test("a terminal host with only a phone connected still needs all four words and asks no screen", async () => {
+    for (const match of [false, true]) {
+      const net = new MemoryNetwork();
+      const host = await computer(net, "Server", undefined, undefined, { personAt: () => true, pairingApp: () => false });
+      const other = await computer(net, "Laptop");
+      const view = await host.call("device.pair.begin", {}, terminal) as { pairingId: string; qr: string };
+      const joined = await other.call("device.pair.join", { code: view.qr }, terminal) as { words: string[] };
+      await waitFor(() => host.pairing.get(view.pairingId)?.status === "words");
+      const words = [...joined.words];
+      if (!match) words[3] = "incorrect";
+      const sent = host.call("device.pair.confirm", { pairingId: view.pairingId, words }, terminal);
+      if (match) {
+        expect(await sent).toEqual({ applied: true });
+        await waitFor(() => host.registry.get(other.key.id) !== undefined && other.registry.get(host.key.id) !== undefined);
+      } else {
+        await expect(sent).rejects.toThrow("don't match");
+        expect(host.registry.get(other.key.id)).toBeUndefined();
+      }
+      expect(host.broker.cards()).toHaveLength(0);
+    }
+  });
 
   test("with an app connected, the terminal's typed words AND the engine's card are both needed; a wrong word ends it", async () => {
     const net = new MemoryNetwork();

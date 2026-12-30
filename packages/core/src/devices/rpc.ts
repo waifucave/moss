@@ -158,9 +158,9 @@ export interface DevicesMethodsDeps {
   /** `false`: `device.answerKey.set` is served elsewhere, from before the links start (the daemon's `answerKeyMethods`
    *  over the registry as soon as it opens): a device's own answer key is local state and never waits on a link. */
   answerKey?: false;
-  /** Lane XC: whether one of the person's apps or phones is connected to this engine now. While one is, a pairing or a
-   *  removal made in a terminal also raises the engine's own card there and waits for its answer (the typed words stay);
-   *  the terminal alone suffices only when none is (a server's case). Without it: as if none is. */
+  /** Whether a local app can answer the add card. Defaults to personAt for existing hosts. */
+  pairingApp?: () => boolean;
+  /** Whether one of the person's apps or phones is connected now. */
   personAt?: () => boolean;
   /** Where a change made in a terminal with no app or phone connected is kept until one connects and is shown it once
    *  (`terminal-changes.ts`); with `log`, the one plain line the engine writes for it. */
@@ -587,9 +587,9 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       const state = pairing.get(p.pairingId);
       if (!state) throw new MethodError(ERR.NOT_FOUND, `no pairing ${p.pairingId}`);
       if (state.appJoin) throw new MethodError(ERR.INVALID_REQUEST, "Approve the pairing on the environment showing the code.");
-      // From a terminal with none of the person's apps or phones connected (a server's case): the typed words alone, logged
-      // and kept to show. With one connected, the same as an app's: the words checked here, then the engine's own card.
-      if (inTerminal(ctx) && deps.personAt?.() !== true) {
+      // A phone cannot answer this computer's add card. For a terminal-hosted
+      // pairing with no local app, confirm the four typed words here.
+      if (inTerminal(ctx) && !cardDriven.has(p.pairingId) && !(deps.pairingApp ?? deps.personAt)?.()) {
         watchPairings();
         byTerminal.add(p.pairingId);
         await pairing.confirm(p.pairingId, p.words, { terminal: true });
