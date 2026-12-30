@@ -3,7 +3,7 @@
 // API's `usage` once lane E's runtime hands it to components.
 
 import { ownDay } from "@waifucave/moss-plugin-sdk/own-day";
-import type { GroupBy, PlanReading, PlansRead, UsageApi, UsageGroup, UsageRow } from "./model/usage";
+import type { GroupBy, PlanReading, PlansRead, UsageApi, UsageGroup, UsageRow, UsualSpeed } from "./model/usage";
 
 export interface MemoryUsage extends UsageApi {
   /** Adds rows and tells the watchers, as `usage_changed` does. */
@@ -24,7 +24,7 @@ function keyOf(row: UsageRow, by: GroupBy, timeZone?: string): string {
   }
 }
 
-export function memoryUsage(rows: readonly UsageRow[] = [], plans: readonly PlanReading[] = [], beside: Partial<PlansRead> = {}): MemoryUsage {
+export function memoryUsage(rows: readonly UsageRow[] = [], plans: readonly PlanReading[] = [], beside: Partial<PlansRead> = {}, speeds: Readonly<Record<string, UsualSpeed>> = {}): MemoryUsage {
   let all = [...rows];
   let readings = [...plans];
   const listeners = new Set<(since: number) => void>();
@@ -53,6 +53,7 @@ export function memoryUsage(rows: readonly UsageRow[] = [], plans: readonly Plan
       }
       // As the ledger says it: free use beside use nobody has a price for is no cost of 0.
       for (const g of groups.values()) if (g.costUsd === 0 && unpriced.has(g.key)) delete g.costUsd;
+      if (q.groupBy === "model") for (const g of groups.values()) if (speeds[g.key] !== undefined) g.speed = speeds[g.key]!;
       return [...groups.values()];
     },
     watch(listener) {

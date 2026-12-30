@@ -814,14 +814,14 @@ fun SessionsScreen(
                                             val features = model.client.code.controls.collectAsState().value.features
                                             if (client != null && !archived) entry(phoneText("Library")) { library = true }
                                             // (Usage is under Account, as on the iPhone; Account stands at the foot of this list.)
-                                            listOf(CodePage.Projects, CodePage.Routines, CodePage.Memory).forEach { page -> entry(phoneText(page.title)) { workspace = page } }
+                                            if (LocalDemoExamples.current == null) listOf(CodePage.Projects, CodePage.Routines, CodePage.Memory).forEach { page -> entry(phoneText(page.title)) { workspace = page } }
                                             val old = listOfNotNull(CodePage.Older.takeIf { "archive" in features }, CodePage.Import.takeIf { "outside" in features })
                                             if (old.isNotEmpty()) HorizontalDivider()
                                             old.forEach { page -> entry(phoneText(page.title)) { workspace = page } }
                                         }
                                         ListMenu.Whole -> {
                                             entry(phoneText("New session")) { scope.launch { drawer.close() }; onNew() }
-                                            if (onNewProject != null) entry(phoneText("New project")) { onNewProject() }
+                                            if (LocalDemoExamples.current == null && onNewProject != null) entry(phoneText("New project")) { onNewProject() }
                                             entry(if (showSearch) phoneText("Close search") else phoneText("Search")) { showSearch = !showSearch; query = "" }
                                             if (cards.waitingCount > 0) entry(phoneText("Needs you ({0})", cards.waitingCount)) { onBell() }
                                             HorizontalDivider()

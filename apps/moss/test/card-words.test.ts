@@ -53,3 +53,18 @@ describe("every card, on the app's own page", () => {
     }
   });
 });
+
+describe("whose asking it is", () => {
+  const foot = (html: string) => words(html.slice(html.indexOf('<div class="own-foot"')));
+  const cards = FILE.engine.map((e) => e.card).filter((c) => c.pluginId !== undefined && (c.fields.source as { type?: string } | undefined)?.type === "text");
+
+  test("under the answers of a card nothing stands: a plugin's id its words say already isn't said again, one they don't say is in its details", () => {
+    expect(cards.length).toBeGreaterThan(1);
+    for (const card of cards) for (const [id, said] of [[card.pluginId!, true], ["acme.other-name", false]] as const) {
+      const html = ownCardPage({ cardId: card.id, token: "t", origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, options: card.options, computer: card.computer, who: { pluginId: id }, ...(card.say ? { say: card.say } : {}) });
+      const details = html.match(/<details class="all"[\s\S]*?<\/details>/)?.[0] ?? "";
+      expect([id, foot(html).includes(id), details.includes('data-name="who"'), words(details).includes(id) || said]).toEqual([id, false, !said, true]);
+      expect(words(html.replace(details, "")).includes("acme.other-name")).toBe(false);
+    }
+  });
+});

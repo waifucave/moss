@@ -56,7 +56,7 @@ MOSS keeps your conversations, memory, settings and logs in `~/.moss`, on your e
 - **Webhook routines**, a routine that starts when a service calls its webhook, get that call through a WaifuCave forwarder, which seals it for your environments on arrival and holds it at most 7 days.
 - **Downloads you OK on a card** come from where the card says: Claude Code's and Codex's adapters from npm, a plugin from the address you gave it. A plugin can then reach what its card said it may.
 
-MOSS sends no telemetry unless you enable tool counts, failure reports or startup times in Settings. Each is off by default. You don't need an account: your devices pair with a code. [What leaves your environment](/docs/privacy/) has each of these in full.
+MOSS sends no telemetry unless you enable tool counts, failure reports, startup times or model speeds in Settings. Each is off by default. You don't need an account: your devices pair with a code. [What leaves your environment](/docs/privacy/) has each of these in full.
 
 ## Plugins
 

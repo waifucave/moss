@@ -71,6 +71,12 @@ final class ConnectorPageOnEngineUITests: XCTestCase {
         _ = try await harness.run("confirm", ["pairingId": pairing, "words": words])
         let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Don’t Allow"]
 
+        // Once on this phone, before anything can be sent.
+        let agree = app.buttons["Agree and continue"]
+        try checked { XCTAssertTrue(agree.waitForExistence(timeout: 90), app.debugDescription) }
+        if try checked({ ask.exists }) { try checked { ask.tap() } }
+        // The opening lies over it for a moment and takes what is pressed.
+        for _ in 0..<10 where try checked({ agree.exists }) { try checked { agree.tap() }; try await Task.sleep(for: .seconds(1)) }
         let name = element(app, "bot-top-name")
         try checked { XCTAssertTrue(name.waitForExistence(timeout: 90), app.debugDescription) }
         if try checked({ ask.exists }) { try checked { ask.tap() } }

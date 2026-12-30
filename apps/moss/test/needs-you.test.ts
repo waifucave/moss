@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { bringWindowForward, CardNotices, needsYouShown, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/needs-you";
+import { bringWindowForward, cardNotice, CardNotices, cardOver, needsYouShown, OwnChangeNotifier, systemId, takeLeft, type ClickableWindow, type OwnChangeNotification } from "../src/main/needs-you";
 
 const ON = { needsYou: true, agentDone: true, sounds: true };
 const JOIN_NOTICE = { title: "Pixel wants to join", body: "Compare the words: open MOSS to answer." };
@@ -195,4 +195,18 @@ test("a card's notification: said again it takes the older one's place; it goes 
   expect(closed.sort()).toEqual(["1", "1 again", "7"]);
   notices.settle((card) => card !== "card_7");
   expect(closed).toHaveLength(3);
+});
+
+test("a notification an earlier run of the app left is taken away once its card waits for nothing; this run's and the others stay", async () => {
+  const listed = ["card:one#earlier.1", "card:two#earlier.2", "code:s_a#earlier.3", "somebody else's", systemId(cardNotice("one"))].map((id) => ({ id })), removed: string[] = [];
+  const system = { getHistory: async () => listed, remove: (ids: string[]) => void removed.push(...ids) };
+  await takeLeft(system, cardOver((card) => card === "two"));
+  expect(removed.splice(0)).toEqual(["card:one#earlier.1"]);
+  await takeLeft(system, (about) => about === "code:s_a");
+  expect(removed.splice(0)).toEqual(["code:s_a#earlier.3"]);
+  // Two about the same are two to the system: one that goes never takes the other with it.
+  expect(systemId("code:s_a")).not.toBe(systemId("code:s_a"));
+  // A system that lists nothing (every one but macOS) has nothing taken away.
+  await takeLeft({ ...system, getHistory: () => Promise.reject(new Error("no such list")) }, () => true);
+  expect(removed).toEqual([]);
 });

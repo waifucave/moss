@@ -1,0 +1,170 @@
+name: Android release
+
+# The two Android apps as a person installs them: the real apps' release build, made unsigned, and signed by apps/android/scripts/sign-release.sh with ONE key
+# (they share a pairing). Nothing is published here.
+#
+#   A push to a lane that touches this, and a run by hand with key=throwaway: signed with a key made on the runner and gone with it. Every name says THROWAWAY.
+#   key=owner: signed with the owner's key from the repository's secrets, on main only. A missing secret ends the run and is named.
+#   key=none: the unsigned APKs alone, for the owner to sign in their own terminal with the same script, so that the key never leaves their computer.
+on:
+  push:
+    branches: ["lane/**"]
+    paths:
+      - .github/workflows/android-release.yml
+      - apps/android/scripts/sign-release.sh
+      - apps/android/scripts/try-release.sh
+      - apps/android/moss/build.gradle.kts
+      - apps/android/code/build.gradle.kts
+  workflow_dispatch:
+    inputs:
+      key:
+        description: "throwaway: a key made for this run; owner: the secrets' key (main only); none: unsigned"
+        type: choice
+        options: [throwaway, owner, none]
+        default: throwaway
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  RUST_TOOLCHAIN: 1.99.1
+  CARGO_TERM_COLOR: never
+  KEY: ${{ inputs.key || 'throwaway' }}
+
+jobs:
+  build:
+    name: both apps, release, signed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GRADLE_OPTS: -Dorg.gradle.internal.repository.max.retries=6 -Dorg.gradle.internal.repository.initial.backoff=2000
+    steps:
+      - name: The owner's key is there, where it was asked for
+        if: ${{ env.KEY == 'owner' }}
+        env:
+          KEYSTORE: ${{ secrets.MOSS_ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.MOSS_ANDROID_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.MOSS_ANDROID_KEY_ALIAS }}
+        run: |
+          bad=0
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::The owner's key signs main only, not $GITHUB_REF"; bad=1; }
+          [ -n "$KEYSTORE" ] || { echo "::error::The secret MOSS_ANDROID_KEYSTORE_BASE64 is missing"; bad=1; }
+          [ -n "$PASSWORD" ] || { echo "::error::The secret MOSS_ANDROID_KEYSTORE_PASSWORD is missing"; bad=1; }
+          [ -n "$ALIAS" ] || { echo "::error::The secret MOSS_ANDROID_KEY_ALIAS is missing"; bad=1; }
+          exit $bad
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-linux-android,aarch64-linux-android,armv7-linux-androideabi
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: on-main-phone-android
+          workspaces: native/phone-core -> target
+          save-if: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
+        with:
+          gradle-version: "9.8.2"
+      - name: Build the core and its Kotlin binding (as android-engine.yml)
+        run: |
+          cargo install cargo-ndk --version 3.5.4 --locked
+          cd native/phone-core
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../../apps/android/engine/phonecore/jniLibs build --release --locked --lib
+          cargo build --release --locked --lib
+          cargo run --release --locked --features bindgen --bin uniffi-bindgen -- generate --library target/release/libmoss_phone_core.so --language kotlin --out-dir ../../apps/android/engine/phonecore/kotlin
+      - name: Build both apps, release and unsigned, and the sample build the background is tried with
+        working-directory: apps/android
+        run: |
+          gradle --no-daemon --stacktrace :moss:assembleRealRelease :code:assembleRealRelease :moss:bundleRealRelease :code:bundleRealRelease :moss:assembleFakeDebug :code:assembleFakeDebug
+          mkdir "$RUNNER_TEMP/unsigned"
+          cp moss/build/outputs/apk/real/release/moss-real-release-unsigned.apk "$RUNNER_TEMP/unsigned/moss-unsigned.apk"
+          cp code/build/outputs/apk/real/release/code-real-release-unsigned.apk "$RUNNER_TEMP/unsigned/moss-code-unsigned.apk"
+          # What Google Play takes, for later: the owner signs and uploads them.
+          mkdir "$RUNNER_TEMP/bundles"
+          cp moss/build/outputs/bundle/realRelease/moss-real-release.aab code/build/outputs/bundle/realRelease/code-real-release.aab "$RUNNER_TEMP/bundles/"
+          ls -l "$RUNNER_TEMP/bundles"
+      - name: The unsigned APKs are what was meant
+        run: apps/android/scripts/try-release.sh look "$RUNNER_TEMP/unsigned"
+      - name: A key for this run alone
+        if: ${{ env.KEY == 'throwaway' }}
+        run: |
+          PASS="$(openssl rand -hex 24)"; echo "::add-mask::$PASS"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/key.p12" -storetype PKCS12 -storepass "$PASS" -alias throwaway -keyalg RSA -keysize 4096 -validity 2 -dname "CN=Throwaway key of a test build" 2>/dev/null
+          { echo "MOSS_ANDROID_KEYSTORE=$RUNNER_TEMP/key.p12"; echo "MOSS_ANDROID_KEYSTORE_PASSWORD=$PASS"; echo "MOSS_ANDROID_KEY_ALIAS=throwaway"; echo "MOSS_ANDROID_KEY=throwaway"; } >> "$GITHUB_ENV"
+      - name: The owner's key
+        if: ${{ env.KEY == 'owner' }}
+        env:
+          KEYSTORE: ${{ secrets.MOSS_ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          umask 077; printf %s "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/key.p12"
+          echo "MOSS_ANDROID_KEYSTORE=$RUNNER_TEMP/key.p12" >> "$GITHUB_ENV"
+      - name: Without a key the script signs nothing and says what is missing
+        run: |
+          if env -u MOSS_ANDROID_KEYSTORE -u MOSS_ANDROID_KEYSTORE_PASSWORD -u MOSS_ANDROID_KEY_ALIAS apps/android/scripts/sign-release.sh "$RUNNER_TEMP/unsigned" "$RUNNER_TEMP/none" 2> "$RUNNER_TEMP/said" < /dev/null; then exit 1; fi
+          cat "$RUNNER_TEMP/said"; grep -q "Missing: MOSS_ANDROID_KEYSTORE MOSS_ANDROID_KEY_ALIAS MOSS_ANDROID_KEYSTORE_PASSWORD" "$RUNNER_TEMP/said"; test ! -e "$RUNNER_TEMP/none"
+      - name: Sign both with the one key
+        if: ${{ env.KEY != 'none' }}
+        env:
+          MOSS_ANDROID_KEYSTORE_PASSWORD: ${{ env.KEY == 'owner' && secrets.MOSS_ANDROID_KEYSTORE_PASSWORD || env.MOSS_ANDROID_KEYSTORE_PASSWORD }}
+          MOSS_ANDROID_KEY_ALIAS: ${{ env.KEY == 'owner' && secrets.MOSS_ANDROID_KEY_ALIAS || env.MOSS_ANDROID_KEY_ALIAS }}
+        run: |
+          apps/android/scripts/sign-release.sh "$RUNNER_TEMP/unsigned" "$RUNNER_TEMP/signed"
+          rm -f "$RUNNER_TEMP/key.p12"
+      - name: Enable KVM
+        if: ${{ env.KEY != 'none' }}
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # Android 16 itself: the release apps are installed as a person installs them, opened, put away, and gone back from.
+      - name: Both on Android 16
+        if: ${{ env.KEY != 'none' }}
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          disable-animations: true
+          # (With SwiftShader the emulator itself ends as Android 16 draws the keyboard.)
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          script: apps/android/scripts/try-release.sh run "$RUNNER_TEMP/signed" "$RUNNER_TEMP/seen"
+      - name: What was seen there
+        if: ${{ always() && env.KEY != 'none' }}
+        run: |
+          for png in "$RUNNER_TEMP"/seen/*.png; do
+            [ -s "$png" ] || continue
+            echo "@@BEGIN after $(basename "$png") $(stat -c %s "$png") $(sha256sum "$png" | cut -d' ' -f1)"
+            base64 -w 76 "$png" | sed 's/^/@@D /'
+            echo "@@END $(basename "$png")"
+          done
+      - name: The signed APKs and their checksums
+        if: ${{ env.KEY != 'none' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.KEY == 'owner' && 'moss-android' || 'THROWAWAY-moss-android' }}
+          path: ${{ runner.temp }}/signed
+          if-no-files-found: error
+          retention-days: ${{ env.KEY == 'owner' && 14 || 1 }}
+      - name: The unsigned APKs and bundles, for the owner's own terminal
+        if: ${{ env.KEY == 'none' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: moss-android-unsigned
+          path: |
+            ${{ runner.temp }}/unsigned
+            ${{ runner.temp }}/bundles
+          if-no-files-found: error
+          retention-days: 14

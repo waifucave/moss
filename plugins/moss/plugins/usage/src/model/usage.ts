@@ -62,6 +62,15 @@ export interface UsageGroup {
   inputTokens: number;
   outputTokens: number;
   costUsd?: number;
+  /** By model: how fast it usually answers the bots. An engine from before it gives none. */
+  speed?: UsualSpeed;
+}
+
+/** The medians of the last four weeks, whatever the period shown, and how many answers they rest on. */
+export interface UsualSpeed {
+  tokensPerSecond?: number;
+  firstWordMs?: number;
+  answers: number;
 }
 
 /** `usage.read`, as lane B's plugin API gives it (`UsageApi`). */
@@ -118,6 +127,18 @@ export function formatCost(usd: number | undefined): string {
 /** What some use cost: a sum, "Free" where there was use and it cost nothing, "not priced" where nobody knows. */
 export function costWords(g: { inputTokens: number; outputTokens: number; costUsd?: number }): string {
   return g.costUsd === 0 && tokensOf(g) > 0 ? t("moss.usage.free") : formatCost(g.costUsd);
+}
+
+/** "62 tokens a second · first word after 1.4 s · 120 answers"; without a speed, or a wait, what there is. */
+export function speedWords(s: UsualSpeed): string {
+  // One digit after the point where the figure is small, none where it is worth nothing.
+  const amount = (n: number) => numberFormat(isEnglish() ? "en-US" : language(), { maximumFractionDigits: n < 10 ? 1 : 0 }).format(n);
+  const speed = s.tokensPerSecond, wait = s.firstWordMs;
+  return [
+    ...(speed === undefined ? [] : [t("moss.usage.speed", { count: speed, amount: amount(speed) })]),
+    ...(wait === undefined ? [] : [t("moss.usage.firstWord", { seconds: amount(Math.max(100, wait) / 1000) })]),
+    t("moss.usage.answers", { count: s.answers, amount: amount(s.answers) }),
+  ].join(" · ");
 }
 
 const formats = new Map<string, Intl.NumberFormat>();
@@ -367,6 +388,7 @@ export interface BreakdownRow {
   outputTokens: number;
   costUsd?: number;
   partlyPriced?: boolean;
+  speed?: UsualSpeed;
   /** Its share of the metric over the period, 0 to 1. */
   share: number;
 }
@@ -389,7 +411,7 @@ export function breakdown(groups: readonly UsageGroup[], by: GroupBy, metric: Me
   const sum = sorted.reduce((s, g) => s + value(g), 0);
   const head = sorted.length > limit ? sorted.slice(0, limit - 1) : sorted;
   const tail = sorted.length > limit ? sorted.slice(limit - 1) : [];
-  const rows = head.map((g): BreakdownRow => ({ key: g.key, title: groupTitle(g.key, by), inputTokens: g.inputTokens, outputTokens: g.outputTokens, costUsd: g.costUsd, share: sum > 0 ? value(g) / sum : 0 }));
+  const rows = head.map((g): BreakdownRow => ({ key: g.key, title: groupTitle(g.key, by), inputTokens: g.inputTokens, outputTokens: g.outputTokens, costUsd: g.costUsd, ...(by === "model" && g.speed !== undefined ? { speed: g.speed } : {}), share: sum > 0 ? value(g) / sum : 0 }));
   if (tail.length > 0) {
     const rest = totals(tail);
     const v = tail.reduce((s, g) => s + value(g), 0);
