@@ -27,6 +27,8 @@
     "moss.card.openedMoss": "Opened in MOSS's window: tick the boxes there.",
     "moss.card.notReady": "Not ready yet — press again.",
     "moss.card.all": "Show everything this approves",
+    "moss.card.omittedOne": "(1 more character)",
+    "moss.card.omitted": "({count} more characters)",
     "moss.card.shortened": "Shortened here. Show everything to see all of it before you decide.",
     "moss.card.more": "More options",
     "moss.card.request": "A request",

@@ -3,6 +3,7 @@
 // title stays readable; one that needs the user is ringed in amber; a finished or failed one shows its glyph.
 // One child takes the row's whole width, more split it, and past the minimum a "+n" circle stands for the rest.
 
+import { FadingText } from "@waifucave/moss-plugin-sdk/ui";
 import type { ReactElement } from "react";
 import { usePillStyles } from "./styles";
 import { childLayout, entrance, stoppable, type ChildItem } from "../model/children";
@@ -68,7 +69,7 @@ export function Children({ items, width, slots = {}, entering = {}, animates = t
             ) : null}
             <button type="button" className="clp-child-open" aria-label={t("moss.pill.childOpen", { name: child.title || t("moss.pill.untitled") })} onClick={() => onOpen?.(child.id)}>
               <StatusGlyph status={child.status} />
-              <span className="clp-child-title">{child.title || t("moss.pill.untitled")}</span>
+              <FadingText className="clp-child-title" text={child.title || t("moss.pill.untitled")} />
             </button>
             {stoppable(child.status) ? (
               <button

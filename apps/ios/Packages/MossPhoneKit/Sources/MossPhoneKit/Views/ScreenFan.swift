@@ -215,7 +215,7 @@ struct ScreenFan: View {
                 .overlay(alignment: .leading) {
                     if on || pull.stays {
                         Text(title(one)).font(.footnote.weight(.medium)).foregroundStyle(.white)
-                            .lineLimit(1).minimumScaleFactor(0.55).padding(.horizontal, 9).padding(.vertical, 4)
+                            .fadesWhenLong(alwaysFade: true).minimumScaleFactor(0.55).padding(.horizontal, 9).padding(.vertical, 4)
                             .background(.black.opacity(0.75), in: Capsule())
                             .frame(width: max(1, size.width - nameX - 6), alignment: .leading)
                             .offset(x: nameX - x + 25, y: nameY - y).accessibilityHidden(true)

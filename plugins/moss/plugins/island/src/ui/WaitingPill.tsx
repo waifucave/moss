@@ -3,7 +3,7 @@
 // points under the pointer, like every floating island panel.
 
 import type { CSSProperties, ReactElement } from "react";
-import { FaceCanvas } from "@waifucave/moss-plugin-sdk/ui";
+import { FadingText, FaceCanvas } from "@waifucave/moss-plugin-sdk/ui";
 import { waitingLine, type IslandCard } from "../model/cards";
 import type { Rect } from "../model/geometry";
 import { hoverScale } from "../model/hover";
@@ -38,7 +38,7 @@ export function WaitingPill({ card, rect, hovered = false, onClick }: WaitingPil
       ) : (
         <Glyph name={kindGlyph(card.kind)} />
       )}
-      <span className="clv-waiting-line">{line}</span>
+      <FadingText className="clv-waiting-line" text={line} />
     </button>
   );
 }

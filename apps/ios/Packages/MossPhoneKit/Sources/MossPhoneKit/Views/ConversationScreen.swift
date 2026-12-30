@@ -1137,7 +1137,7 @@ struct MessageRow: View, Equatable {
                 if let id = message.answersQuestion, (message.answers?.count ?? 1) == 1 {
                     // The person's answer to (or skip of) a question asked above: the question small above it.
                     Text(answered[id] ?? message.answersQuestionText ?? phoneText("Answer to a question"))
-                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.caption2).foregroundStyle(.secondary).fadesWhenLong(alwaysFade: true)
                 }
                 if let quote = parts.quote { ReplyLine(words: quote) {}.disabled(true) }
                 if !parts.body.isEmpty { userWords(parts.body)
@@ -1490,7 +1490,7 @@ struct AskedQuestionRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Label(s.title, moss: s.symbol).font(.footnote.weight(.semibold))
                         // The plugin's id, small and as plain text.
-                        if let d = s.detail { Text(verbatim: d).font(.caption2).lineLimit(1).truncationMode(.middle) }
+                        if let d = s.detail { Text(verbatim: d).font(.caption2).fadesWhenLong(alwaysFade: true) }
                     }
                 } else { Label(phoneText("Waiting for your answer below"), moss: .question).font(.footnote) }
             }

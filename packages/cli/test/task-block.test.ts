@@ -166,15 +166,15 @@ describe("trackLineStart (safe-repaint-point rule)", () => {
 describe("renderTaskBlock width truncation (final-review fix: erase math needs 1 logical line == 1 physical row)", () => {
   const long = { id: "1", subject: "a".repeat(200), status: "pending" } as Task;
 
-  test("a subject longer than the terminal truncates to columns-2 visible chars with an ellipsis (never wraps)", () => {
+  test("a subject longer than the terminal truncates to columns-2 visible chars with a dim end (never wraps)", () => {
     const lines = renderTaskBlock([long], 80);
     expect(lines).toHaveLength(2); // count header + the (truncated) task row
     expect(lines[0]).toBe(`${DIM}${taskCountsLine([long])}${RESET}`);
     const prefix = `${DIM}${taskGlyph("pending")}${RESET}`;
     expect(lines[1]!.startsWith(prefix)).toBe(true);
     const rest = lines[1]!.slice(prefix.length);
-    expect(rest.length).toBe(77); // (columns - 2) visible chars total, minus the 1-char glyph
-    expect(rest.endsWith("…")).toBe(true);
+    expect(rest.replace(DIM, "").replace(RESET, "").length).toBe(77); // (columns - 2) visible chars total, minus the 1-char glyph
+    expect(rest.endsWith(DIM + "aaaa" + RESET)).toBe(true);
   });
 
   test("short subjects pass through untouched at any width", () => {
@@ -319,13 +319,13 @@ describe("renderAgentsFooter (2e-iii-b: thread selector — supersedes renderSub
 
   test("narrow width: drops the right-aligned time+tokens first, keeps the left (never wraps)", () => {
     const lines = renderAgentsFooter([sub()], mainSelected, true, 0, 30);
-    expect(lines[1]).toBe(`${DIM}○${RESET} general-purp…ading main.ts`);
+    expect(lines[1]).toBe(`${DIM}○${RESET} general-purpose  Readi${DIM}ng m${RESET}`);
     expect(lines[1]!.includes("1m 0s")).toBe(false);
   });
 
-  test("very narrow width: right already dropped, left middle-truncates (ellipsis mid-string, not at the end)", () => {
+  test("very narrow width: right already dropped, left fades at the end", () => {
     const lines = renderAgentsFooter([sub()], mainSelected, true, 0, 15);
-    expect(lines[1]).toBe(`${DIM}○${RESET} gener…in.ts`);
+    expect(lines[1]).toBe(`${DIM}○${RESET} general${DIM}-pur${RESET}`);
   });
 
   test("main row selected + a second subagent: main dot blue, subagent order preserved", () => {
@@ -377,7 +377,7 @@ describe("renderModeBar (2e-iii-b §7: interactive policy bar, two-span ANSI-saf
 
   test("narrow width: the DIM tail truncates first, mid-string, keeping the BLUE span intact", () => {
     const bar = renderModeBar("auto", 16);
-    expect(bar).toBe(`${BLUE}▶▶ auto mode${RESET}${DIM} …${RESET}`);
+    expect(bar).toBe(`${BLUE}▶▶ auto mode${RESET}${DIM} (${RESET}`);
   });
 
   test("extremely narrow width: even the BLUE span truncates, no DIM span emitted at all", () => {

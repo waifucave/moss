@@ -346,7 +346,7 @@ private struct SaidRow: View {
         // From a whole word on.
         let from = near == plain.startIndex ? near : plain[near..<found.lowerBound].firstIndex(of: " ").map { plain.index(after: $0) } ?? found.lowerBound
         var match = AttributedString(plain[found]); match.foregroundColor = .primary; match.inlinePresentationIntent = .stronglyEmphasized
-        return AttributedString((from > plain.startIndex ? "…" : "") + plain[from..<found.lowerBound]) + match + AttributedString(plain[found.upperBound...])
+        return AttributedString(String(plain[from..<found.lowerBound])) + match + AttributedString(plain[found.upperBound...])
     }
 
     var body: some View {
@@ -358,7 +358,7 @@ private struct SaidRow: View {
                     Spacer(minLength: 8)
                     Text(Self.day(hit.message.at)).font(.footnote).foregroundStyle(Theme.subtle)
                 }
-                Text(excerpt).foregroundStyle(Theme.subtle).lineLimit(2)
+                Text(excerpt).foregroundStyle(Theme.subtle).modifier(FadingLines(lines: 2))
             }
         }.frame(minHeight: 44)
     }
@@ -379,8 +379,8 @@ private struct FoundPicture: View {
                     else { Theme.softButton.overlay { MossGlyph(.image, size: 24).foregroundStyle(Theme.subtle) } }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            Text(name).font(.footnote).lineLimit(1)
-            Text(from).font(.caption).foregroundStyle(Theme.subtle).lineLimit(1)
+            Text(name).font(.footnote).fadesWhenLong(alwaysFade: true)
+            Text(from).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
         }
         .contentShape(.rect)
         .task { if image == nil, let preview, let data = Data(base64Encoded: preview) { image = UIImage(data: data) } }

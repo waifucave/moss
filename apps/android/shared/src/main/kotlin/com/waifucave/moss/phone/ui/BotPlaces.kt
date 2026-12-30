@@ -358,7 +358,7 @@ private fun BotPointer(bot: Bot, at: Pt) {
             drawPath(arrow, Color.White, style = Stroke(1.4f * u, join = StrokeJoin.Round))
         }
         val room = constraints
-        Text(bot.name, maxLines = 1, color = Color.White, fontSize = with(d) { (9.5f * scale).dp.toSp() }, lineHeight = with(d) { (12f * scale).dp.toSp() }, fontWeight = FontWeight.SemiBold,
+        FadingText(bot.name, color = Color.White, style = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = with(d) { (9.5f * scale).dp.toSp() }, lineHeight = with(d) { (12f * scale).dp.toSp() }, fontWeight = FontWeight.SemiBold),
             modifier = Modifier.layout { m, _ ->
                 val p = m.measure(Constraints(maxWidth = room.maxWidth))
                 val edge = 4.dp.roundToPx()

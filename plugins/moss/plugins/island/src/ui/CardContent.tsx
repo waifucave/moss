@@ -8,7 +8,7 @@
 // an approval's risk and, in Needs you, its command follow below them.
 
 import { useContext, useEffect, useState, type ReactElement } from "react";
-import { FaceCanvas } from "@waifucave/moss-plugin-sdk/ui";
+import { FadingText, FaceCanvas } from "@waifucave/moss-plugin-sdk/ui";
 import {
   accessButtons,
   answerLabels,
@@ -115,7 +115,8 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
             </span>
           ) : null}
           <Glyph name={kindGlyph(card.kind)} />
-          <span className="clv-card-header-line">{tool ? <kit.Field name="title" lines={1} /> : titled ? sourceLabel(card) : <kit.Field name="source" lines={1} />}</span>
+          {!tool && titled ? <FadingText className="clv-card-header-line" text={sourceLabel(card) ?? ""} /> :
+            <span className="clv-card-header-line">{tool ? <kit.Field name="title" lines={1} /> : <kit.Field name="source" lines={1} />}</span>}
           {card.computer ? <span className="clv-card-header-trailing">{card.computer}</span> : null}
         </div>
         {tool ? (
@@ -205,12 +206,12 @@ export function QuestionCardContent(props: QuestionCardContentProps): ReactEleme
           </span>
         ) : null}
         <Glyph name="question" />
-        <span className="clv-card-header-line">{questionHeader(card)}</span>
+        <FadingText className="clv-card-header-line" text={questionHeader(card)} />
         {position ? <span className="clv-card-header-trailing">{position}</span> : null}
       </div>
       {question ? (
         <>
-          <div className="clv-question-text">{question.question}</div>
+          <FadingText className="clv-question-text" text={question.question} lines={4} />
           <div className="clv-options" role={question.multiSelect ? "group" : "radiogroup"} aria-label={question.header ?? question.question}>
             {question.options.map((option, i) => {
               const chosen = draft.selections[index]?.includes(i) ?? false;
@@ -224,7 +225,7 @@ export function QuestionCardContent(props: QuestionCardContentProps): ReactEleme
                   data-hover={hoverOption === i || undefined}
                   onClick={() => onChoose?.(index, i)}
                 >
-                  <span className="clv-option-label">{option.label}</span>
+                  <FadingText className="clv-option-label" text={option.label} lines={2} />
                   {question.multiSelect ? <span className="clv-option-box">{chosen ? <Glyph name="check" size={9} /> : null}</span> : null}
                 </button>
               );
@@ -243,9 +244,7 @@ export function QuestionCardContent(props: QuestionCardContentProps): ReactEleme
             />
           </div>
           <div className="clv-card-actions">
-            <span className="clv-card-status" role={error ? "alert" : undefined}>
-              {error ?? ""}
-            </span>
+            <FadingText className="clv-card-status" text={error ?? ""} alert={!!error} />
             {index > 0 ? <CircleButton role="refuse" glyph="chevronLeft" label={t("moss.island.previous")} onClick={onBack} /> : null}
             <CircleButton
               role="accept"

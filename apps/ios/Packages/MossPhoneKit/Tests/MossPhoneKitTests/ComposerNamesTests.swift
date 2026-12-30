@@ -60,30 +60,23 @@ final class ComposerNamesTests: XCTestCase {
 
     private struct Ink { var width: Int; var height: Int; var dark: [Double] }  // 0 = paper, 1 = black, row-major
 
-    /// A view drawn black on white at 1 pixel per point: hosted in a window (a real layout pass, as on a phone), and printed as a
-    /// profile of ink per column (`FADE` lines) so a failing row can be read from the log.
+    /// SwiftUI renders both the letters and destination-out compositing.
+    /// A CALayer snapshot omits the blend and drawHierarchy needs a render server.
     private func render<V: View>(_ view: V, width: CGFloat, height: CGFloat, label: String = "") async throws -> Ink {
         let content = view.frame(width: width, height: height, alignment: .leading).background(Color.white).environment(\.colorScheme, .light)
-        let host = UIHostingController(rootView: content)
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: height))
-        window.overrideUserInterfaceStyle = .light
-        window.rootViewController = host
-        window.isHidden = false
-        host.view.frame = window.bounds
-        try await Task.sleep(nanoseconds: 500_000_000)
-        host.view.layoutIfNeeded()
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1; format.opaque = true
-        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in _ = host.view.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
-        window.isHidden = true
-        let cg = try XCTUnwrap(image.cgImage)
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = 1
+        let cg = try XCTUnwrap(renderer.cgImage)
         let w = cg.width, h = cg.height
         var raw = [UInt8](repeating: 0, count: w * h * 4)
-        let ctx = CGContext(data: &raw, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
-                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        try raw.withUnsafeMutableBytes { pixels in
+            let ctx = try XCTUnwrap(CGContext(data: pixels.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
         var dark = [Double](repeating: 0, count: w * h)
         for i in 0..<(w * h) { dark[i] = 1 - (Double(raw[i * 4]) + Double(raw[i * 4 + 1]) + Double(raw[i * 4 + 2])) / (3 * 255) }
+        XCTAssertTrue(dark.contains { $0 < 0.05 } && dark.contains { $0 > 0.6 }, "the capture must contain both paper and letters")
         let ink = Ink(width: w, height: h, dark: dark)
         if !label.isEmpty {
             let profile = stride(from: 0, to: w, by: 6).map { x in String(format: "%.1f", strongest(ink, columns: x..<min(x + 6, w))) }.joined(separator: " ")
@@ -125,7 +118,7 @@ final class ComposerNamesTests: XCTestCase {
         XCTAssertEqual(FadeFit.stripWidth(ideal: 800, width: 20), 20, "the strip is never wider than the room")
     }
 
-    /// The pixels of a long name drawn in a window, as a profile (`FADE ...`) to read in the log; the fade itself is seen in the
+    /// The pixels of a long name, as a profile (`FADE ...`) to read in the log; the fade itself is seen in the
     /// pictures (names-*), where the screen is a real one. The name is not cut by an ellipsis: its letters reach the strip.
     func testALongNameIsDrawnWholeUpToItsFade() async throws {
         let fade = try await render(Text(long).font(.body).foregroundStyle(.black).fadesWhenLong(wrapLines: 1), width: 180, height: 30, label: "long name")
@@ -147,8 +140,34 @@ final class ComposerNamesTests: XCTestCase {
         XCTAssertEqual(different, 0, "a name that fits is not masked")
     }
 
-    func testAtTheAccessibilitySizesANameWrapsAndIsNotFaded() async throws {
+    func testAtTheAccessibilitySizesTheFirstLinesStayAtFullStrength() async throws {
         let wrapped = try await render(Text(long).font(.body).foregroundStyle(.black).fadesWhenLong(wrapLines: 3).environment(\.dynamicTypeSize, .accessibility3), width: 180, height: 400)
-        XCTAssertGreaterThan(strongest(wrapped, columns: 150..<180), 0.8, "letters reach the right edge at full strength: it wraps, it does not fade")
+        XCTAssertGreaterThan(strongest(wrapped, columns: 150..<180), 0.8, "only the last visible line fades when the name wraps")
+    }
+
+    func testArabicNameInAnEnglishWindowFadesOnTheLeft() async throws {
+        let words = String(repeating: "مرحبا بالعالم ", count: 10)
+        let view = Text(verbatim: words).font(.body).foregroundStyle(.black).fadesWhenLong().environment(\.layoutDirection, .leftToRight)
+        let ink = try await render(view, width: 180, height: 40, label: "Arabic name")
+        XCTAssertLessThan(strongest(ink, columns: 0..<8), 0.45)
+        XCTAssertGreaterThan(strongest(ink, columns: 156..<180), 0.65)
+    }
+
+    func testAtLargestSizeOnlyTheLastWrappedLineFades() async throws {
+        for word in ["MMMM", "مرحبا"] {
+            func sample(_ lines: Int) async throws -> Ink {
+                let text = Array(repeating: word, count: lines).joined(separator: "\n")
+                let view = Text(verbatim: text).font(.body).foregroundStyle(.black).fadesWhenLong(wrapLines: 2)
+                    .environment(\.dynamicTypeSize, .accessibility5).environment(\.layoutDirection, .leftToRight)
+                return try await render(view, width: 300, height: 240)
+            }
+            let whole = try await sample(2), cut = try await sample(3)
+            let dimmed = whole.dark.indices.filter { whole.dark[$0] - cut.dark[$0] > 0.2 }
+            XCTAssertGreaterThan(dimmed.count, 10)
+            let columns = whole.dark.indices.filter { whole.dark[$0] > 0.4 }.map { $0 % whole.width }
+            let edge = try XCTUnwrap(word == "MMMM" ? columns.max() : columns.min())
+            XCTAssertTrue(dimmed.allSatisfy { abs(($0 % whole.width) - edge) <= 32 })
+            XCTAssertTrue(dimmed.allSatisfy { $0 / whole.width >= whole.height / 2 })
+        }
     }
 }

@@ -158,7 +158,7 @@ function asSentence(raw: string | undefined): string | undefined {
   if (text.length <= PROVIDER_SAID_MAX) return /[.!?…]$/.test(text) ? text : `${text}.`;
   const cut = text.slice(0, PROVIDER_SAID_MAX);
   const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
-  return end > 40 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(" "))}…`;
+  return end > 40 ? cut.slice(0, end + 1) : undefined;
 }
 
 /** The provider's own message in a failure's text, when it is a sentence. */

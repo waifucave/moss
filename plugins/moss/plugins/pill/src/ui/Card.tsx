@@ -3,6 +3,7 @@
 // approval's and a link request's words and buttons are sealed parts the pill places but cannot read; a
 // question's are the pill's own, one question at a time, and choosing never sends by itself.
 
+import { FadingText } from "@waifucave/moss-plugin-sdk/ui";
 import { useState, type ReactElement } from "react";
 import { accessButtons, cardTrailing, questionAdvance, sealedButtons, type ApprovalCard, type LinkCard, type PillCard, type QuestionCard, type QuestionDraft } from "../model/cards";
 import { t } from "../strings";
@@ -113,7 +114,7 @@ export function QuestionCardBody(props: QuestionCardBodyProps): ReactElement {
     <div className="clp-card" role="form" aria-label={from}>
       <div className="clp-card-header">
         <Glyph name="question" style={{ ["--glyph-cut" as string]: "#000000" }} />
-        <span className="clp-card-source">{question.header ? `${from} · ${question.header}` : from}</span>
+        <FadingText className="clp-card-source" text={question.header ? `${from} · ${question.header}` : from} />
         {trailing ? <span className="clp-card-trailing">{trailing}</span> : null}
       </div>
       <div>

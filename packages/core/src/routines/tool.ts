@@ -7,6 +7,7 @@
 // * The bot changes and deletes any of its routines, also one the person asked for, in every kind of turn (the owner, 2026-12-27).
 // * What it makes in a turn nobody asked for is marked by the engine (`byItself`): twenty at a time, a quarter of an hour apart at the closest, and none while the
 //   person has "Sets routines by itself" off for it.
+import { toolPreview } from "../tool-preview";
 import { namedFields } from "./file";
 import { levelAbove, ROUTINE_THREADS, type Level, type RoutineThread, type RoutineView } from "@waifucave/moss-protocol";
 import type { CoreToolDef } from "../bots/tools";
@@ -51,7 +52,7 @@ const HELD = "the person turned off that you set routines on your own, so those 
 
 type Said = { text: string; isError: boolean };
 const no = (text: string): Said => ({ text, isError: true }), yes = (...lines: (string | undefined)[]): Said => ({ text: lines.filter((l) => l !== undefined).join("\n"), isError: false });
-const quoted = (text: string, max: number) => JSON.stringify(text.length > max ? `${text.slice(0, max)}…` : text);
+const quoted = (text: string, max: number) => JSON.stringify(toolPreview(text, max));
 
 function lineOf(r: RoutineView, { routines }: RoutineToolDeps): string {
   const last = routines.runs(r.id, { limit: 1 }).runs[0], did = routines.lately(r.id), file = routines.file(r.id), didnt = routines.didntRun(r.id);

@@ -230,6 +230,6 @@ describe("a card's note as plain text", () => {
     expect(plainNote(`x${"\u{e0041}"}y`)).toBe("xy");
     const long = plainNote("é".repeat(800));
     expect([...long].length).toBe(500);
-    expect(long.endsWith("…")).toBe(true);
+    expect(long).toBe("é".repeat(500));
   });
 });

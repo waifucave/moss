@@ -209,7 +209,7 @@ private struct BotPointer: View {
             ZStack(alignment: .topLeading) {
                 Arrow().fill(tint).stroke(.white, style: StrokeStyle(lineWidth: 1.4, lineJoin: .round)).frame(width: 14, height: 21).scaleEffect(scale, anchor: .topLeading)
                     .position(x: tip.x + 7, y: tip.y + 10.5)
-                Text(verbatim: name).font(.system(size: 9.5 * scale, weight: .semibold)).lineLimit(1).foregroundStyle(.white)
+                Text(verbatim: name).font(.system(size: 9.5 * scale, weight: .semibold)).fadesWhenLong(alwaysFade: true).foregroundStyle(.white)
                     .padding(.horizontal, 6 * scale).padding(.vertical, 2.5 * scale).background(tint, in: .capsule).fixedSize()
                     .alignmentGuide(.leading) { d in -max(4, min(tip.x + 13 * scale, size.width - d.width - 4)) }
                     .alignmentGuide(.top) { d in -max(4, min(tip.y + 17 * scale, size.height - d.height - 4)) }
