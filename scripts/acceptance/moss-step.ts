@@ -689,16 +689,18 @@ async function messageRow(s: UnitState): Promise<string> {
  *  (reading the clipboard stays refused, to this walk too). */
 async function copyFromMenu(s: UnitState, holds: string): Promise<string> {
   await s.w.eval("(() => { window.__walkWrote = []; const real = navigator.clipboard.writeText.bind(navigator.clipboard); navigator.clipboard.writeText = (t) => { const p = real(t); p.then(() => window.__walkWrote.push('written: ' + t), (e) => window.__walkWrote.push('refused: ' + String(e))); return p; }; return true; })()");
-  // A streaming bubble can be replaced as its final text is laid out. Right-click the settled
-  // reply only when the point under the pointer belongs to it.
+  // data-live marks an arriving message even after it has finished. Use the actual hit on the
+  // visible reply after layout has settled, including when a second conversation is mounted.
   const at = await s.w.waitFor<{ x: number; y: number }>("her reply's place", `(() => {
-    const b = [...document.querySelectorAll('.messages [data-message]:not([data-live]) [data-bubble=bot]')].find((x) => x.textContent.includes(${JSON.stringify(holds)}));
+    const b = [...document.querySelectorAll('main.conversation:not([hidden]) .messages:not([inert]) [data-message] .bubble--bot')].find((x) => x.getClientRects().length && x.textContent.includes(${JSON.stringify(holds)}));
     if (!b) return null;
     b.scrollIntoView({ block: 'center', behavior: 'instant' });
-    const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const r = b.getBoundingClientRect(), y = r.top + r.height / 2;
+    const x = [0.5, 0.25, 0.75].map(f => r.left + r.width * f).find(x => b.contains(document.elementFromPoint(x, y)));
+    if (x === undefined) return null;
     const was = window.__walkBubble;
-    window.__walkBubble = { b, x, y };
-    return was?.b === b && Math.abs(was.x - x) < 1 && Math.abs(was.y - y) < 1 && b.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    window.__walkBubble = { x, y };
+    return was && Math.abs(was.x - x) < 1 && Math.abs(was.y - y) < 1 ? { x, y } : null;
   })()`);
   const main = await s.w.main();
   await s.w.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y }, main);

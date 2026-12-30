@@ -276,14 +276,32 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
       const wrote = await until(`what ${what} wrote`, 15_000, async () => { const w = String(await cdp.evaluate(at, "window.__walkWrote[0] ?? ''")); return w === "" ? undefined : w; });
       if (!wrote.startsWith("written") || !wrote.includes(holds)) fail(`${what} wrote nothing: ${wrote.slice(0, 200)}`);
     };
-    const button = async (what: string, selector: string) => {
+    const button = async (what: string, selector: string, expected: string) => {
+      // The transcript can redraw as it scrolls. Find the same wide answer each time and
+      // let its hover actions settle under the pointer before the one press.
+      const target = ".cl-conv-bot:has(.cl-conv-md__table) " + selector;
+      let over: { x: number; y: number } | undefined;
+      const at = await until(what, 10_000, async () => {
+        const point = await cdp.evaluate(doc, `(() => {
+          const answer = [...document.querySelectorAll('.cl-conv-bot')].find(e => e.textContent.includes('walk-turns-end') && e.getClientRects().length);
+          const b = answer?.querySelector(${JSON.stringify(selector)});
+          if (!b) return null;
+          b.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+          const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+          return { x, y, hit: b.contains(document.elementFromPoint(x, y)) && b.matches(${JSON.stringify(target)}) };
+        })()`) as { x: number; y: number; hit: boolean } | null;
+        if (!point) return undefined;
+        if (point.hit && over && Math.abs(point.x - over.x) < 1 && Math.abs(point.y - over.y) < 1) return point;
+        over = point;
+        await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y }, doc);
+        return undefined;
+      });
       await record(doc);
-      const at = await until(what, 10_000, () => cdp.centerOf(doc, selector));
       await cdp.click(doc, at.x, at.y);
-      await written(doc, what, "");
+      await written(doc, what, expected);
     };
-    await button("the code block's Copy", ".cl-conv-code__bar .cl-conv-copy");
-    await button("an answer's Copy", ".cl-conv-bot__actions .cl-conv-copy");
+    await button("the code block's Copy", ".cl-conv-code__bar .cl-conv-copy", "verylongwithoutanybreak");
+    await button("an answer's Copy", ".cl-conv-bot__actions .cl-conv-copy", "walk-turns-end");
     // A command in the box reads the chat first, then writes.
     const box = await inBox();
     await record(box);
