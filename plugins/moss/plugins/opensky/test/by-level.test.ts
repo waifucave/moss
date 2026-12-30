@@ -39,7 +39,9 @@ const row = present ? test : test.skip;
 // The engine puts its plugin Bun first on the PATH, so the launcher's `bun` is it; here, the Bun running this test.
 const PATH = [dirname(process.execPath), process.env.PATH ?? ""].join(":");
 const BOT = { kind: "session", sessionId: "b_alpha", botId: "alpha" };
-const ASK_ONLY_IF_COVERED = "Only if the user's request covered it";
+// Both levels go by what the person asked for. Each says it in a sentence of its own: below automatic for every step, at automatic for money, messages, deleting and accounts alone.
+const ASK_ONLY_IF_COVERED = "If whoever asked would expect the step without another question, don't ask";
+const ONLY_THE_WEIGHTY = "If their own request asked for the step, do it without another question; if it didn't, ask once.";
 const SHORT_LINE = "go ahead without asking";
 
 // A short folder: a Unix socket's path is at most 104 bytes on macOS.
@@ -152,9 +154,11 @@ describe("OpenSky's js tool by approval level, through MOSS", () => {
       const full = ask.tool!.description!;
       expect(full).toContain(ASK_ONLY_IF_COVERED);
       expect(full).not.toContain(SHORT_LINE);
+      expect(full).not.toContain(ONLY_THE_WEIGHTY);
       expect(full).toContain("getting around a security block or safety barrier");
       const short = jsAt(w, "automatic").tool!.description!;
       expect(short).toContain(SHORT_LINE);
+      expect(short).toContain(ONLY_THE_WEIGHTY);
       expect(short).not.toContain(ASK_ONLY_IF_COVERED);
       expect(short).toContain("getting around a security block or safety barrier");
       for (const text of [full, short]) expect(text.length).toBeLessThanOrEqual(8192);
