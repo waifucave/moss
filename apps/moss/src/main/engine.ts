@@ -1953,13 +1953,13 @@ export class MossEngine {
   }
 
   /** What a plugin names for one of its fields on this environment, or undefined when it can't be read. */
-  private async pluginChoices(list: string): Promise<Required<Pick<BotSetting, "options">> & Pick<BotSetting, "more"> | undefined> {
+  private async pluginChoices(list: string): Promise<Required<Pick<BotSetting, "options">> & Pick<BotSetting, "more" | "reset"> | undefined> {
     const listed = await this.ask<{ computers: { computer: string; self: boolean }[] }>("settings.list", {});
     const computer = listed?.computers.find((c) => c.self)?.computer;
     if (computer === undefined) return undefined;
-    const r = await this.ask<{ choices: { value: unknown; title: string; detail?: string; help?: string }[]; more?: unknown }>("settings.choices", { computer, list });
+    const r = await this.ask<{ choices: { value: unknown; title: string; detail?: string; help?: string }[]; more?: unknown; reset?: unknown }>("settings.choices", { computer, list });
     if (r === undefined) return undefined;
-    return { ...(r.more === true ? { more: true as const } : {}), options: r.choices.flatMap((c) => (typeof c.value === "string" ? [{ value: c.value, title: c.title, ...(c.detail !== undefined ? { detail: c.detail } : {}), ...(c.help !== undefined ? { help: c.help } : {}) }] : [])) };
+    return { ...(r.more === true ? { more: true as const } : {}), ...(r.reset === true ? { reset: true as const } : {}), options: r.choices.flatMap((c) => (typeof c.value === "string" ? [{ value: c.value, title: c.title, ...(c.detail !== undefined ? { detail: c.detail } : {}), ...(c.help !== undefined ? { help: c.help } : {}) }] : [])) };
   }
 
   /** The person's own press on the window (`moss:set-bot-setting` checks it). */

@@ -272,6 +272,12 @@ export class NotifyService {
    *  agent's own id. Its count starts again, and every notifier is told to take its banners away (`clear`). */
   answered(key: string): void {
     if (!this.#unseen.delete(key)) return;
+    // A notifier can disappear while its last delivery is still running.
+    for (const lane of this.#lanes.values()) {
+      if (lane.waiting && (lane.waiting.bot ?? lane.waiting.session) === key) lane.waiting = undefined;
+      if (lane.current && (lane.current.bot ?? lane.current.session) === key) lane.answered = true;
+      if (lane.handoffs) lane.handoffs = lane.handoffs.filter(u => (u.bot ?? u.session) !== key);
+    }
     for (const e of this.#o.registry.entries("notifiers")) {
       if (e.state !== "active") continue;
       const handler = (e.value as { handler?: unknown } | null)?.handler;
@@ -281,9 +287,6 @@ export class NotifyService {
       this.#lanes.set(id, lane);
       // A slow notifier can still be putting up the card. Clear after that call,
       // before any newer update, and never redisplay an answer already taken.
-      if (lane.waiting && (lane.waiting.bot ?? lane.waiting.session) === key) lane.waiting = undefined;
-      if (lane.current && (lane.current.bot ?? lane.current.session) === key) lane.answered = true;
-      if (lane.handoffs) lane.handoffs = lane.handoffs.filter(u => (u.bot ?? u.session) !== key);
       lane.clear = true;
       if (!lane.running) void this.#drain(lane, e.pluginId, handler);
     }

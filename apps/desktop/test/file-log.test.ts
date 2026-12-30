@@ -594,7 +594,7 @@ describe("what MOSS Code writes to its log file", () => {
     expect(fileLine(`tree: acc-copy: ${made} refused (${made} isn't one of this door's)`)).toBe("tree: acc-copy: an unknown method refused");
     for (const w of ["went through", "ran"]) expect(fileLine(`tree: acc-copy: ${made} ${w}`)).toBe(`tree: acc-copy: an unknown method ${w}`);
     // Known methods (the table's, the layer door's, the ones it never takes) are named as before.
-    for (const known of ["ui.set", "session.resend", "card.answer", "session.send"]) expect(fileLine(`tree: acc-copy: ${known} refused (x)`)).toBe(`tree: acc-copy: ${known} refused`);
+    for (const known of ["ui.set", "session.resend", "card.answer", "session.send", "screen.work"]) expect(fileLine(`tree: acc-copy: ${known} refused (x)`)).toBe(`tree: acc-copy: ${known} refused`);
     expect(isKnownTreeMethod(made)).toBe(false);
     expect(loggedMethod(made)).toBe("an unknown method");
     expect(loggedMethod("ui.set")).toBe("ui.set");

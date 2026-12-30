@@ -104,7 +104,7 @@ export const SettingSchema = z.strictObject({
   /** A `string` field's choices, when they aren't fixed: a handler of the host half's `ui` table, asked each time somebody opens the list
    *  (with `{ bot }` for a bot's own field, else with nothing). One that fails leaves the field to be typed. It answers `[{ value, title, detail?, help?, off?, needsKey?, now? }]`: a few words beside the title, a sentence about
    *  it, why it can't be chosen now, the plugin whose key is all it waits for, and what holds while nothing is chosen. An entry `{ more: true }` says that this isn't
-   *  all there is: a value that isn't on the list may be typed then (`SettingChoiceAnswer`). A MOSS from before it shows the list alone. */
+   *  all there is: a value that isn't on the list may be typed then (`SettingChoiceAnswer`). An entry `{ reset: true }` offers a return to the default. A MOSS from before it shows the list alone. */
   choices: HandlerName.optional(),
   min: z.number().optional(),
   max: z.number().optional(),

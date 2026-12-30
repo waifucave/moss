@@ -1408,7 +1408,7 @@ describe("Settings", () => {
   });
 
   test("a plugin's list that isn't complete: what the bot has stands there though it isn't on it, and another can be typed", async () => {
-    const row: BotSetting = { pluginId: "moss/voice", pluginName: "MOSS Voice", key: "voice", type: "enum", title: "Voice", options: [{ value: "clara", title: "Clara" }], more: true, value: "7f-own-voice", set: true };
+    const row: BotSetting = { pluginId: "moss/voice", pluginName: "MOSS Voice", key: "voice", type: "enum", title: "Voice", options: [{ value: "clara", title: "Clara" }], more: true, reset: true, value: "7f-own-voice", set: true };
     const set: unknown[] = [];
     const { engine, bridge } = await setup();
     const over: Partial<MossBridge> = { botSettings: async () => [row, { ...row, key: "model", title: "Voice model", more: undefined } as BotSetting], setBotSetting: async (_b, _p, key, value) => { set.push([key, value]); return true; } };
@@ -1425,6 +1425,8 @@ describe("Settings", () => {
     fireEvent.change(at("voice").querySelector("input")!, { target: { value: " 声-9 " } });
     await press("voice", "Set");
     expect(set).toEqual([["voice", "声-9"]]);
+    await press("voice", "Use default");
+    expect(set).toEqual([["voice", "声-9"], ["voice", null]]);
     r.unmount();
   });
 

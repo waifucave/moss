@@ -367,11 +367,16 @@ public final class SettingsModel {
         return choicesErrors[choicesKey(computer: env, list: list)]
     }
 
+    public func isCurrent(_ choice: SettingChoice, for entry: SettingsEntry) -> Bool {
+        if choice.value == .null { return (entry.value?.editableText ?? "").isEmpty }
+        return choice.value == entry.value
+    }
+
     public func displayTitle(forChoice entry: SettingsEntry) -> String {
-        guard let current = entry.value, current != .null else { return "None" }
-        if let match = choices(for: entry).first(where: { $0.value == current }) {
-            return match.title
+        if let match = choices(for: entry).first(where: { isCurrent($0, for: entry) }) {
+            return match.value == .null ? phoneText("Default") : match.title
         }
+        guard let current = entry.value, current != .null else { return "None" }
         return current.displayText
     }
 

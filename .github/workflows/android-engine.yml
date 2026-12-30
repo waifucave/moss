@@ -417,10 +417,17 @@ jobs:
   # The keyboard pulled about many times over (apps/android/scripts/keyboard-pulls.sh), on an emulator of its own: one that draws in
   # software can give up under it, and takes no other row with it. The fake apps, so no engine is built.
   keyboard:
-    name: android apps · keyboard pulls · emulator
+    name: android apps · keyboard pulls and a killed process · ${{ matrix.name }}
     if: inputs.only != 'screen'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # (Android 11 is where the keyboard began to follow the finger.)
+        include:
+          - { name: android-17, api: 34, image: "37.2", target: google_atd }
+          - { name: android-11, api: 30, image: "30", target: google_apis }
     env:
       GRADLE_OPTS: -Dorg.gradle.internal.repository.max.retries=6 -Dorg.gradle.internal.repository.initial.backoff=2000
     steps:
@@ -439,13 +446,13 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: The keyboard pulled about, in both fake apps
+      - name: The keyboard pulled about in both fake apps, then MOSS Code's process ended while away
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 34
-          system-image-api-level: "37.2"
+          api-level: ${{ matrix.api }}
+          system-image-api-level: ${{ matrix.image }}
           arch: x86_64
-          target: google_atd
+          target: ${{ matrix.target }}
           profile: pixel_7
           ram-size: 4096M
           heap-size: 512M
@@ -453,4 +460,6 @@ jobs:
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: apps/android
-          script: bash scripts/keyboard-pulls.sh 60
+          script: |
+            bash scripts/keyboard-pulls.sh 60
+            bash scripts/kept-after-kill.sh

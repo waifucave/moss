@@ -523,6 +523,8 @@ export interface BotSetting {
   options?: { value: string; title: string; detail?: string; help?: string }[];
   /** The options aren't all there is: another may be typed. */
   more?: true;
+  /** The plugin offers its default through a null write. */
+  reset?: true;
   min?: number;
   max?: number;
   value?: unknown;
