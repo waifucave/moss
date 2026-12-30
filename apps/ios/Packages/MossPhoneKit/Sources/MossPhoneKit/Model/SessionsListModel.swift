@@ -71,6 +71,13 @@ public final class SessionsListModel {
     var match: (session: String, seq: Int64)?
     /// Words for a side chat that didn't go when it was begun: they wait in its box.
     @ObservationIgnored var unsent: [String: String] = [:]
+    @ObservationIgnored private var broadcasts: [String: ProjectMessage] = [:]
+    func projectMessage(_ id: String) -> ProjectMessage {
+        if let message = broadcasts[id] { return message }
+        let message = ProjectMessage()
+        broadcasts[id] = message
+        return message
+    }
     public private(set) var loaded = false
     public private(set) var errorText: String?
     public private(set) var connection: ConnectionState = .connected
@@ -184,6 +191,7 @@ public final class SessionsListModel {
             removedIDs.insert(id)
             listed.removeAll { $0.id == id }
             recentFiles[id] = nil; unsent[id] = nil
+            broadcasts[id] = nil
             if shown == id { shown = nil }
             if match?.session == id { match = nil }
             if openingChanges == id { openingChanges = nil }
