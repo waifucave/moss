@@ -1104,7 +1104,7 @@ class CoreEngineClient(
             throw pairingError(e)
         }
         val id = UUID.randomUUID().toString()
-        synchronized(this) { pairings[id] = PendingPairing(pairing, pairingCore, slotId, prefix, wasEmpty) }
+        synchronized(this@CoreEngineClient) { pairings[id] = PendingPairing(pairing, pairingCore, slotId, prefix, wasEmpty) }
         PairingProposal(id, visibleText(pairing.computerName(), true), pairing.words())
     }
 
@@ -1118,7 +1118,7 @@ class CoreEngineClient(
             throw if (e is CancellationException) e else pairingError(e)
         }
         val id = UUID.randomUUID().toString()
-        synchronized(this) { pairings[id] = PendingPairing(pairing, own, slot.id, slot.prefix, wasEmpty = false, kept = true) }
+        synchronized(this@CoreEngineClient) { pairings[id] = PendingPairing(pairing, own, slot.id, slot.prefix, wasEmpty = false, kept = true) }
         return PairingProposal(id, visibleText(pairing.computerName(), true), pairing.words())
     }
 
@@ -1191,7 +1191,7 @@ class CoreEngineClient(
     }
 
     override suspend fun confirmPairing(proposal: PairingProposal): PairedComputer = withContext(Dispatchers.IO + NonCancellable) {
-        val pending = synchronized(this) { pairings.remove(proposal.pairingId)?.also { asking[proposal.pairingId] = it } } ?: throw PairingException(PairingError.expired)
+        val pending = synchronized(this@CoreEngineClient) { pairings.remove(proposal.pairingId)?.also { asking[proposal.pairingId] = it } } ?: throw PairingException(PairingError.expired)
         try {
             try { pending.pairing.confirm() } finally { synchronized(this@CoreEngineClient) { asking.remove(proposal.pairingId) } }
         } catch (e: CancellationException) {
@@ -1789,7 +1789,7 @@ class CoreEngineClient(
         }
         runCatching { PhonePush.remove(ctx, "", true) }
         // Fallback when unpaired or legacy leftovers exist: wipe the store completely.
-        val open = synchronized(this) { pairings.values.toList().also { pairings.clear() } }
+        val open = synchronized(this@CoreEngineClient) { pairings.values.toList().also { pairings.clear() } }
         for (p in open) {
             runCatching { p.pairing.reject() }
             runCatching { p.core.shutdown() }

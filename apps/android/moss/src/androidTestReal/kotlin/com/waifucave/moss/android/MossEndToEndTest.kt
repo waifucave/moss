@@ -215,6 +215,11 @@ class MossEndToEndTest {
             delay(1_000)
             eventually("the environment asks its person") { Runner.json("/adds").getInt("waiting") == 1 }
             assertTrue("waits: ${linked.step}", linked.step is PairingModel.Step.Confirming)
+            // Submitting the same proposal twice while the first answer waits is refused.
+            val alreadySent = (linked.step as PairingModel.Step.Confirming).proposal
+            val duplicateAnswer = runCatching { client.confirmPairing(alreadySent) }.exceptionOrNull()
+            assertTrue(duplicateAnswer is PairingException && duplicateAnswer.error == PairingError.expired)
+            assertEquals(1, Runner.json("/adds").getInt("waiting"))
             linked.cancel()
             asking.join()
             assertEquals(PairingModel.Step.Scanning, linked.step)
