@@ -678,6 +678,8 @@ fun SessionsScreen(
     returnTo: ((com.waifucave.moss.phone.model.CodeVisit) -> Unit)? = null,
     client: EngineClient? = null, onProject: (SessionRow) -> Unit = {},
     onNewProject: (() -> Unit)? = null,
+    /** The setup guide, for somebody who starts here. */
+    onSetup: (() -> Unit)? = null,
     shortcuts: (@Composable (() -> Unit) -> Unit)? = null,
     conversation: (@Composable (() -> Unit) -> Unit)? = null,
 ) {
@@ -946,7 +948,8 @@ fun SessionsScreen(
                         !model.loaded -> Loading(Modifier.align(Alignment.Center)) { model.load() }
                         archived && rows.isEmpty() && !restoreFailed -> Text(phoneText("No archived sessions"), modifier = Modifier.align(Alignment.Center))
                         !archived && model.groups.isEmpty() && !model.loadFailed -> EmptyState(MossIcon.Terminal.vector, phoneText("No sessions"), phoneText("Start one here, or on your environment."),
-                            phoneText("New session") to { scope.launch { drawer.close() }; onNew() }, Modifier.align(Alignment.Center))
+                            phoneText("New session") to { scope.launch { drawer.close() }; onNew() }, Modifier.align(Alignment.Center),
+                            more = onSetup?.takeIf { "account" in model.client.code.controls.collectAsState().value.features }?.let { phoneText("Setup guide") to it })
                         searching && q.isNotEmpty() && rows.isEmpty() -> EmptyState(MossIcon.SearchOff.vector, phoneText("No results for “{0}”", query), phoneText("Check the spelling or try a new search."),
                             modifier = Modifier.align(Alignment.Center))
                     }

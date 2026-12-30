@@ -1137,6 +1137,8 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
       const perProviderBaseUrl = selection === undefined ? undefined : providerBaseUrlFor(settings, selection.providerId);
       const connection: ProviderConnectionConfig | undefined =
         perProviderBaseUrl === undefined ? undefined : { baseUrl: perProviderBaseUrl, endpointOrigin: "user", local: true };
+      // Which address this runtime was opened with, its origin alone: a turn that then gets no answer says why (`failureDiagnostic`), not where it asked.
+      if (perProviderBaseUrl !== undefined && URL.canParse(perProviderBaseUrl)) console.error(`runtime-sdk: session ${sessionId}: ${selection!.providerId} is asked at ${new URL(perProviderBaseUrl).origin}`);
       const capSession: CapabilitySession = {
         sessionId, mode, cwd,
         roots: deps.rootsOf(sessionId),

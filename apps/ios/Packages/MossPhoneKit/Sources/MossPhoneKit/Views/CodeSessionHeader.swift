@@ -25,6 +25,9 @@ struct CodeSessionHeader: View {
     @State private var chosen: (() -> Void)?
     @State private var menuTop: CGFloat = 0
     let session: SessionControls
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.supportsMultipleWindows) private var windows
+    @Environment(\.ownWindows) private var ownWindows
 
     private func change(_ edit: SessionEdit) {
         let id = session.row.id
@@ -61,6 +64,7 @@ struct CodeSessionHeader: View {
         if let branch = row.branch, !branch.isEmpty {
             own.append(Entry(title: phoneText("Copy branch"), icon: .copy) { UIPasteboard.general.string = branch })
         }
+        if windows, ownWindows { own.append(Entry(title: phoneText("Open in its own window"), icon: .window) { openWindow(id: CodeWindows.session, value: row.id) }) }
         if let board, board.offersPanels { own.append(Entry(title: phoneText("Export session"), icon: .share) { board.showing = .export }) }
         if row.isProjectLead { own.append(Entry(title: phoneText("Finish project"), icon: .checkCircle, off: finishing) { finish = true }) }
         // What moves a session about stands together, one press further: all of it in the one menu went on under the message box.

@@ -39,12 +39,12 @@ export type OtherAgentFound = z.infer<typeof OtherAgentFound>;
 
 export const TAKE_OVER_METHODS = {
   takeOverLook: defineMethod({
-    name: "others.look", owner: "J", roles: ["app"], userOnly: true, windowOnly: true, chat: NOT_A_SETTING.programs,
+    name: "others.look", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true, chat: NOT_A_SETTING.programs,
     params: z.object({}), result: z.object({ found: z.array(OtherAgentFound).max(3) }),
     doc: "Reads, once, the settings files Claude Code, Codex and OpenCode document for this person on this environment, and says what MOSS can take over. Keys are never in the answer.",
   }),
   takeOverTake: defineMethod({
-    name: "others.take", owner: "J", roles: ["app"], userOnly: true, windowOnly: true, chat: NOT_A_SETTING.programs,
+    name: "others.take", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true, chat: NOT_A_SETTING.programs,
     params: z.object({ ids: z.array(utf16(80, 1)).min(1).max(200) }),
     result: z.object({ done: z.array(z.object({ id: utf16(80, 1), ok: z.boolean(), /** It waits for the person's yes on this card. */ card: CardId.optional(), why: utf16(400).optional() })).max(200) }),
     doc: "Takes over the things with these ids, as `others.look` gave them. A connector, a skill, a command and an agent each wait for a yes on a card of their own.",

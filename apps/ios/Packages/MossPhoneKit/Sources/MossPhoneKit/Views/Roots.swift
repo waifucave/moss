@@ -171,6 +171,7 @@ public struct AppLaunch {
         l.moreOptions = args.contains("-moreOptions")
         if let i = args.firstIndex(of: "-open"), i + 1 < args.count { l.openID = args[i + 1] }
         if let i = args.firstIndex(of: "-settingsTab"), i + 1 < args.count { l.settingsTab = args[i + 1] }
+        if let i = args.firstIndex(of: "-panels"), i + 1 < args.count { l.panels = args[i + 1].split(separator: ",").map(String.init) }
         if let i = args.firstIndex(of: "-environmentScreen"), i + 1 < args.count { l.environmentScreen = args[i + 1] }
         if let i = args.firstIndex(of: "-draft"), i + 1 < args.count { l.composer.draft = args[i + 1] }
         l.pairLink = args.contains("-pairLink") || args.contains("-pairLinkOther")
@@ -204,6 +205,8 @@ public struct AppLaunch {
     public var scrollTop = false
     /// With `-screen settings`: the tab Settings opens at ("phone" or a section's id; pictures and tests).
     public var settingsTab: String?
+    /// The session's panels that are open, in their order; "plugin" is the first a plugin adds, "panels" their list.
+    var panels: [String] = []
     /// Open with the side panel out (MOSS Code: the sessions; MOSS: the host rail) (`-sidebar` or `-rail`; pictures and tests).
     public var sidebar = false
     /// MOSS Code, for the recording of the tab bar's glass: selects each session tab in turn, a moment apart.
@@ -805,8 +808,50 @@ public struct MossRoot: View {
     }
 }
 
+/// The windows of MOSS Code on an iPad: the app's own, and those that hold one session each.
+@MainActor @Observable public final class CodeWindows {
+    public static let session = "session"
+    static let shared = CodeWindows()
+    /// The one that answers what comes from outside (a notification, a link, Siri): the app's own that was used last, and a session's only where there is none.
+    fileprivate(set) var lead: UUID?
+    /// What is written and not sent is the same in every window.
+    static let drafts = HostDraftStore()
+    /// Another window is still in front: the link stays.
+    static var inFront: Bool { UIApplication.shared.connectedScenes.contains { [.foregroundActive, .foregroundInactive].contains($0.activationState) } }
+}
+
+extension EnvironmentValues {
+    /// A session can have a window of its own; not in the demo.
+    @Entry var ownWindows = true
+}
+
+private struct OneOfTheWindows: ViewModifier {
+    let me: UUID
+    /// The app's own, not a session's.
+    let own: Bool
+    @Environment(\.scenePhase) private var phase
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: CodeWindows.shared.lead, initial: true) { _, lead in if lead == nil { CodeWindows.shared.lead = me } }
+            .onChange(of: phase, initial: true) { _, phase in
+                if phase == .active, own || UIApplication.shared.connectedScenes.count == 1 { CodeWindows.shared.lead = me }
+            }
+            .onDisappear { if CodeWindows.shared.lead == me { CodeWindows.shared.lead = nil } }
+    }
+}
+
+private extension View {
+    /// `on` stays as it is for as long as the view is there.
+    @ViewBuilder func only<V: View>(_ on: Bool, @ViewBuilder _ more: (Self) -> V) -> some View { if on { more(self) } else { self } }
+}
+
 /// The MOSS Code app: the sessions with coding agents, and what needs the person.
 public struct MossCodeRoot: View {
+    /// This window holds this session (an iPad's, beside the app's own).
+    private let window: String?
+    @State private var windowOpened = false
+    @State private var me = UUID()
+    private var leads: Bool { CodeWindows.shared.lead == me }
     @State private var client: any EngineClient
     @State private var sessions: SessionsListModel
     @State private var notices: NoticesModel
@@ -858,8 +903,11 @@ public struct MossCodeRoot: View {
     /// The page before the first message (`WhereMessagesGo`).
     @State private var asksFirst: Bool
 
-    public init(launch: AppLaunch = .fromProcess(), engine: (any EngineClient)? = nil) { self.init(launch: launch, engine: engine, demo: false) }
-    init(launch given: AppLaunch, engine: (any EngineClient)?, demo: Bool) {
+    public init(launch: AppLaunch = .fromProcess(), engine: (any EngineClient)? = nil, window: String? = nil) {
+        self.init(launch: launch, engine: engine, demo: false, window: window)
+    }
+    init(launch given: AppLaunch, engine: (any EngineClient)?, demo: Bool, window: String? = nil) {
+        self.window = window
         // Release: always the engine given (the real client); Debug: the fake when none is given or a picture asks.
         #if DEBUG
         let real = engine != nil && !given.explicit
@@ -872,16 +920,17 @@ public struct MossCodeRoot: View {
         _asksFirst = State(initialValue: WhereMessagesGo.asks(keeps))
         // Launch arguments drive the fake only: on the real client none of them applies (no bot made, no session started,
         // no file staged, no draft typed by anything but the person).
-        let launch = real ? AppLaunch() : given
+        var launch = real ? AppLaunch() : given
+        if let window, !real { launch.screen = .session; launch.openID = window; launch.panels = [] }
         self.launch = launch
         _checked = State(initialValue: !real && !(launch.unpaired && launch.screen == .home))
         let c: any EngineClient = real ? (engine ?? NoEngineClient()) : Fake.client(launch)
         _client = State(initialValue: c)
-        let draftStore = HostDraftStore()
+        let draftStore = keeps ? CodeWindows.drafts : HostDraftStore()
         _drafts = State(initialValue: draftStore)
         let list = SessionsListModel(client: c)
         _sessions = State(initialValue: list)
-        let barStore: BarStore = keeps ? DefaultsBarStore() : MemoryBarStore(launch.barSeed.map { [Fake.computerName: $0] } ?? [:], chatLast: launch.chatLast)
+        let barStore: BarStore = keeps && window == nil ? DefaultsBarStore() : MemoryBarStore(launch.barSeed.map { [Fake.computerName: $0] } ?? [:], chatLast: launch.chatLast)
         let tabBar = TabBarModel(client: c, sessions: list,
                                  store: barStore,
                                  computer: real ? "" : Fake.computerName,
@@ -915,6 +964,7 @@ public struct MossCodeRoot: View {
         if launch.screen == .canvas { _tab = State(initialValue: .canvas) }
         _sidebarOpen = State(initialValue: launch.screen == .sessions || launch.sidebar)
         _hostsRail = State(initialValue: HostsRailModel(client: c))
+        _pages = State(initialValue: CodePageSelection(opens: launch.panels))
         if [.session, .barIcons, .barEdit].contains(launch.screen), var s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) {
             #if DEBUG
             // As the list gives it: how far the person has seen it.
@@ -949,7 +999,7 @@ public struct MossCodeRoot: View {
         previewShard = false
         if let next {
             let newSessions = SessionsListModel(client: client)
-            let newStore: BarStore = keeps ? DefaultsBarStore(hostID: next.id) : MemoryBarStore()
+            let newStore: BarStore = keeps && window == nil ? DefaultsBarStore(hostID: next.id) : MemoryBarStore()
             let newBar = TabBarModel(
                 client: client,
                 sessions: newSessions,
@@ -1013,6 +1063,7 @@ public struct MossCodeRoot: View {
                 }
             }
             .phoneTabs($tab, items: CodeTab.icons, codeHome: .home)
+            .modifier(PanelColumn(pages: pages, shown: tab == .home))
         }
         .id(paired.id)
         .task(id: "\(sidebarOpen)\(paired.id)") { await hostsRail.follow(whileOpen: sidebarOpen) }
@@ -1215,7 +1266,7 @@ public struct MossCodeRoot: View {
     private func keepLast(_ row: SessionRow?, on host: PairedComputer) {
         guard let row else { return }
         lastOpened[host.id] = row.id
-        if keeps { UserDefaults.standard.set(row.id, forKey: DefaultsBarStore.lastSessionKey(host.id)) }
+        if keeps, window == nil { UserDefaults.standard.set(row.id, forKey: DefaultsBarStore.lastSessionKey(host.id)) }
     }
 
     private func home(_ paired: PairedComputer) -> some View {
@@ -1317,7 +1368,7 @@ public struct MossCodeRoot: View {
     private func sceneChanged(_ phase: ScenePhase) {
         switch phase {
         // Put away: ask iOS for the short time it grants so the link keeps working; no background mode is used.
-        case .background: link.wentToBackground()
+        case .background: if !CodeWindows.inFront { link.wentToBackground() }
         // Back: give the time back and dial at once; the core follows every bar session again from its last event.
         case .active: Task { await link.returnedToFront(); await settings.reloadSettings() }
         default: break
@@ -1373,6 +1424,7 @@ public struct MossCodeRoot: View {
                         onDone: { showSettings = false }
                     )
                     .environment(\.settingsOpensAt, settingsAt ?? launch.settingsTab)
+                    .environment(\.startsSession, { sidebarOpen = false; path = []; tab = .home })
                     .environment(\.codeSetting, selectedSetting)
                     .environment(\.codePages, pages)
                     .onDisappear { settingsAt = nil; selectedSetting = nil; pages.settings = [] }
@@ -1427,10 +1479,12 @@ public struct MossCodeRoot: View {
                 if let restored = await pairing.restore(), paired == nil { switchToHost(restored) }
             }
         }
-        .opensPairingLinks(pairing, appName: "MOSS Code", checked: checked, paired: paired != nil, off: demo)
-        .modifier(OutsideDoors(app: .code, client: client, ready: ready(for: PhoneDoors.shared.asked?.door), listed: outside, keep: real, off: demo,
-                               places: listedSessions.map { FilePlace(id: $0.id, name: $0.title ?? $0.untitled) },
-                               open: open, choose: chose))
+        .only(window == nil) { page in page
+            .opensPairingLinks(pairing, appName: "MOSS Code", checked: checked, paired: paired != nil, off: demo)
+            .modifier(OutsideDoors(app: .code, client: client, ready: ready(for: PhoneDoors.shared.asked?.door), listed: outside, keep: real, off: demo,
+                                   places: listedSessions.map { FilePlace(id: $0.id, name: $0.title ?? $0.untitled) }, leads: leads,
+                                   open: open, choose: chose))
+        }
         .environment(\.nowMs, real ? nil : Fake.now)
         .environment(\.moreOptionsOpen, launch.moreOptions)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
@@ -1468,8 +1522,17 @@ public struct MossCodeRoot: View {
                 }
             }
         }
-        .task(id: checked ? AlertDestination.shared.route?.id : nil) {
-            guard keeps, checked, let route = AlertDestination.shared.route,
+        .only(!demo) { $0.modifier(OneOfTheWindows(me: me, own: window == nil)) }
+        .environment(\.ownWindows, !demo)
+        // A window of a session's own opens at it once its environment's list is there; one that isn't in it any more leaves the start page.
+        .task(id: window == nil || !checked ? nil : paired?.id) {
+            guard real, let window, checked, paired != nil, !windowOpened else { return }
+            windowOpened = true
+            await sessions.load()
+            if let row = sessions.sessions.first(where: { $0.id == window }) { openRow(row) }
+        }
+        .task(id: checked && leads ? AlertDestination.shared.route?.id : nil) {
+            guard keeps, checked, leads, let route = AlertDestination.shared.route,
                   let host = try? await client.selectHost(id: route.host), !Task.isCancelled else { return }
             switchToHost(host)
             showSettings = false

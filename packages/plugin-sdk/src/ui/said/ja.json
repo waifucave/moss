@@ -1211,6 +1211,16 @@
     "moss.kit.said.pictureNoneMadeCodeWhy": "{model}は画像を作りませんでした（{code}）：{words}",
     "moss.kit.said.pictureNotTaken": "{name}が依頼を受け付けませんでした。",
     "moss.kit.said.pictureNotTakenWhy": "{name}が依頼を受け付けませんでした：{words}",
+    "moss.kit.said.aPanelIsOpenedFromOneOf": "パネルは、あなたのスマートフォンから開きます。",
+    "moss.kit.said.thatPanelIsntHereAnyMore": "そのパネルはもうありません。",
+    "moss.kit.said.cantReadTheSettingsFileThere": "その環境の設定ファイルを読み取れません。その環境で直接開いてください。",
+    "moss.kit.said.theSettingsFileIsTooLong": "設定ファイルが長すぎるため、ここでは変更できません。その環境で直接開いてください。",
+    "moss.kit.said.itsPageCouldntBeOpened": "ログインページを開けませんでした。",
+    "moss.kit.said.perMillionTokensInOut": "入力100万トークンあたり{price}、出力は{out}",
+    "moss.kit.said.yuanAMinute": "1分あたり{price}元",
+    "moss.kit.said.itTalksByItselfAndHands7": "自分で会話し、作業はエージェントに任せます。エージェントの料金とは別に、自分の{name}アカウントで1時間あたり{price}かかります（2026年12月30日時点）。",
+    "moss.kit.said.itTalksByItselfAndHands8": "自分で会話し、作業はエージェントに任せます。エージェントの料金とは別に、自分の{name}アカウントでトークン数に応じて課金されます（2026年12月30日時点）。{maker}は会話で使ったトークン数を知らせないため、MOSSでは会話ごとの費用を表示できません。",
+    "moss.kit.said.itTalksByItselfAndHands9": "自分で会話し、作業はエージェントに任せます。エージェントの料金とは別に、自分の{name}アカウントで1分あたり{price}元かかります（2026年12月30日時点）。MOSSはドルで計算するため、「使用状況」には料金が表示されません。覚えているのは会話の直近およそ2分間です。",
     "moss.kit.said.noPriceKnown": "料金はわかりません。",
     "moss.kit.said.conversationNotSaved": "この会話は保存できなくなりました：{why}。セッションは続きますが、もう一度保存できるようになるまでの内容は、再開したときに残っていません。"
   }

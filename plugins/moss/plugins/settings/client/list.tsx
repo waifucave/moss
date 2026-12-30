@@ -369,6 +369,16 @@ export function PrivateFilesPage({ door }: { door: SettingsDoor | undefined }) {
   const [draft, setDraft] = useState("");
   const [bad, setBad] = useState(false);
   const change = useChange("reads");
+  // The list as it stood at a press on Remove, until the pointer has left it: the one taken away keeps its place, greyed, so the next one isn't
+  // under a second press.
+  const [stood, setStood] = useState<readonly string[] | undefined>(undefined);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (stood === undefined) return;
+    const moved = (e: PointerEvent) => { if (!(e.target instanceof Node) || list.current?.contains(e.target) !== true) setStood(undefined); };
+    document.addEventListener("pointermove", moved);
+    return () => document.removeEventListener("pointermove", moved);
+  }, [stood === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let live = true;
     void door?.reads().then((r) => { if (live) setRules(r); }, () => undefined);
@@ -379,19 +389,22 @@ export function PrivateFilesPage({ door }: { door: SettingsDoor | undefined }) {
     e.preventDefault();
     if (draft.trim() === "") return;
     setBad(false);
-    void door.denyRead(draft.trim()).then((r) => { setRules(r); setDraft(""); }, () => setBad(true));
+    void door.denyRead(draft.trim()).then((r) => { setStood(undefined); setRules(r); setDraft(""); }, () => setBad(true));
   };
   return (
     <>
-      {rules.length === 0 ? <p className="cl-settings__note">{S.privacyNone}</p> : null}
-      {rules.map((rule) => {
-        const place = rulePlace(rule);
-        return (
-          <Row key={rule} label={place} mark={marks(undefined, rule)}>
-            <button type="button" className="cl-settings__button" aria-label={`${S.removeLabel} ${place}`} onClick={() => change.run(async () => { setRules(await door.allowRead(rule)); })}>{S.removeLabel}</button>
-          </Row>
-        );
-      })}
+      {rules.length === 0 && stood === undefined ? <p className="cl-settings__note">{S.privacyNone}</p> : null}
+      <div ref={list}>
+        {(stood ?? rules).map((rule) => {
+          const place = rulePlace(rule);
+          return (
+            <Row key={rule} label={place} mark={marks(undefined, rule)}>
+              <button type="button" className="cl-settings__button" aria-label={`${S.removeLabel} ${place}`} disabled={!rules.includes(rule)}
+                onClick={(e) => { const pointed = e.detail > 0; change.run(async () => { const left = await door.allowRead(rule); if (pointed) setStood((was) => was ?? rules); setRules(left); }); }}>{S.removeLabel}</button>
+            </Row>
+          );
+        })}
+      </div>
       {change.state.failed ? <p className="cl-settings__failure" role="alert">{S.choiceFailed(S.section.privacy)}</p> : null}
       <form className="cl-settings__add" onSubmit={add} data-item="reads.add">
         <input className="cl-settings__input" aria-label={S.privacyPlace} placeholder="~/Private" value={draft} {...unsaved(draft.trim() !== "")} spellCheck={false} autoComplete="off" onChange={(e) => { setBad(false); setDraft(e.target.value); }} />

@@ -1937,6 +1937,7 @@ sessions/work-labels.ts | mkdirSync | 1 | kept sync: the session's own folder un
 sessions/work-labels.ts | readFileSync | 1 | kept sync: one small file (at most 500 short labels) under MOSS's home, once a session; never a live folder
 sessions/work/seen.ts | existsSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
 sessions/work/seen.ts | readFileSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
+settings-list/settings-file.ts | statSync | 1 | kept sync: the size and time of the one settings file under MOSS's home, as a phone opens or saves it; never a live folder
 settings-list/wiring.ts | readFileSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
 settings-watcher.ts | lstatSync | 1 | kept sync: whether settings.json is a link, once as the watch starts
 settings-watcher.ts | realpathSync | 1 | kept sync: where a linked settings.json leads, once as the watch starts
@@ -2011,16 +2012,18 @@ update/code-check-cache.ts | writeFileSync | 1 | off the main thread: the CLI an
 update/engine-copy.ts | chmodSync | 2 | NOT YET JUDGED (LS)
 update/engine-copy.ts | cpSync | 3 | NOT YET JUDGED (LS)
 update/engine-copy.ts | existsSync | 5 | NOT YET JUDGED (LS)
-update/engine-copy.ts | lstatSync | 9 | NOT YET JUDGED (LS)
+update/engine-copy.ts | lstatSync | 10 | NOT YET JUDGED (LS)
 update/engine-copy.ts | mkdirSync | 3 | NOT YET JUDGED (LS)
 update/engine-copy.ts | programAnswer | 1 | kept sync: a staged engine asked for its version before an update places it (10 s at most)
 update/engine-copy.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-update/engine-copy.ts | readdirSync | 1 | NOT YET JUDGED (LS)
+update/engine-copy.ts | readdirSync | 2 | NOT YET JUDGED (LS)
 update/engine-copy.ts | readlinkSync | 1 | NOT YET JUDGED (LS)
 update/engine-copy.ts | realpathSync | 3 | NOT YET JUDGED (LS)
 update/engine-copy.ts | renameSync | 1 | NOT YET JUDGED (LS)
 update/engine-copy.ts | rmSync | 3 | NOT YET JUDGED (LS)
 update/engine-copy.ts | spawnSync | 1 | NOT YET JUDGED (LS)
+update/engine-copy.ts | statSync | 2 | kept sync: two looks at which disk a copy comes from and goes to, once before a placement
+update/engine-copy.ts | statfsSync | 1 | kept sync: one look at the disk's kind, once before a placement
 update/engine-copy.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 update/engine-install-command.ts | existsSync | 10 | off the main thread: the CLI and the app (the package's own exports), not the engine (index.ts)
 update/engine-install-command.ts | readdirSync | 1 | off the main thread: the CLI and the app (the package's own exports), not the engine (index.ts)

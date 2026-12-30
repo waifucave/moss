@@ -62,6 +62,7 @@ export const KEEP: RegExp[] = [
   // real one): the seam's marker as one word (not spelled out here: a real build carries none of the seam, scripts/release/feed-guard.ts),
   // the try's loopback feed, a version, a fixed reason.
   kp(String.raw`updater: moss-test-${W}: (?:the try's feed http://127\.0\.0\.1:${N}/(?:[\w-]{1,40}/){0,3}, checked with the try's key|${V} downloaded and checked|nothing is installed; the app ends here|not taken \(the (?:feed address isn't http://127\.0\.0\.1:<port>/|key isn't an Ed25519 public key in base64)\))`),
+  kp(String.raw`release: the new engine has no room: \d{1,6}(?:\.\d)? [MG]B more is needed`),
   kp(String.raw`release: (?:the engine wasn't put under the home; this app starts its own copy|the engine starts from the home's copy \(release ${V}(?:, the login item re-registered from it)?\)|the update downloaded but did not start installing; checking again later|${V} was installed and isn't here: the person is told, and it is tried again later|the update downloaded but the app still runs; checking again later|the try can't be noted; nothing is installed until it can|the person went back from ${V}; ${V} waits for their press|the update waits: a panel holds work that isn't saved and the person kept the app open|no engine answers after the switch; starting it through the OS|no notice|notice [a-z-]{1,30}(?: \([a-z-]{1,30}\))?|a test build's stand-in update installs here \(nothing is installed\)|the login item was not re-registered from the home's engine \(exit \S{1,8}\)|asked the OS to start the new engine \(${OKFAIL}\)|the engine has no login item; registered it so the new engine starts under supervise \(${OKFAIL}\))`),
   // windows, audio, the test seams
   kp(String.raw`window: (?:the test's size ${N}x${N}|the test's size let go|the test seam (?:says the main window is (?:in front|not in front)|closes the main window|opens the main window)|a drag began \(window at ${SN}, ${SN}; cursor at (?:${SN}|\?), (?:${SN}|\?)\)|a drag ended with the window where it began \(${SN}, ${SN}\)|the test seam moves the main window to \(${SN}, ${SN}\)|moved by its title area, from \(${SN}, ${SN}\) to \(${SN}, ${SN}\)|shown invisible while headless \(the sealed smoke's input routing: opacity 0, ignores the mouse\))`),
@@ -148,6 +149,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`menu: ${N} item\(s\) at ${SN},${SN} \(not shown: headless\)`),
   kp(String.raw`open: (?:a bot's conversation|[a-z-]{1,24}(?: [\w-]{1,40})?) for ${REF}`),
   kp(String.raw`quit \(${W}\): (?:MOSS Code only \(the engine and the host keep working\)|the system ends the app \(the engine is not told to quit\)|[a-z-]{1,24})`),
+  kp(String.raw`panel: ${REF} drawn for another device, ${N}x${N}`),
   kp(String.raw`float: nothing to show \((?:page|screen)\)`),
   kp(String.raw`browser: (?:the engine (?:starts|stops) a tab's stream [\w-]{1,40} \([\w.,-]{1,60}\)|the test seam pressed the panel at ${SN},${SN} \(${N} view\(s\)\)|a tab's stream [\w-]{1,40} started \([\w.-]{1,40}\))`),
   // The network filter's word on a connection: a port, a count and why, never a page or a host. Without it a page that didn't load can't be explained.

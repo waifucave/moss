@@ -148,6 +148,24 @@ final class TabBarTests: XCTestCase {
         XCTAssertEqual(stopped, ["c5"], "the conversation that was only shown is let go, no bar session is")
     }
 
+    /// Two windows over one link: what one lets go of stays followed while the other shows it, and each one's bar is kept.
+    func testAnotherWindowKeepsItsSessionFollowed() async {
+        let (c, list, bar) = await makeBar()
+        let window = TabBarModel(client: c, sessions: list, store: MemoryBarStore(), computer: "Studio")
+        window.fixedDestinations = true
+        await window.start()
+        defer { bar.stop(); window.stop() }
+        let c5 = SampleData.sessions.first { $0.id == "c5" }!
+        _ = window.conversation(for: c5); window.show("c5")
+        _ = bar.conversation(for: c5); bar.show("c5")
+        bar.show("c1")
+        window.add("c5")
+        for _ in 0..<300 { if await c.kept.contains("c5") { break }; try? await Task.sleep(for: .milliseconds(10)) }
+        let kept = await c.kept, stopped = await c.stoppedFollowing
+        XCTAssertEqual(Set(kept), ["c1", "c2", "c3", "c4", "c5"])
+        XCTAssertEqual(stopped, [])
+    }
+
     // MARK: Tap, long press, the fifth item
 
     func testATapSwitchesToThatSession() async {

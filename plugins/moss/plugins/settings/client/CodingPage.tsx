@@ -22,17 +22,22 @@ function Loaded({ door, of, label, placeholder, onSaved }: { door: SettingsDoor;
   return <TextBox label={label} value={text} {...(placeholder === undefined ? {} : { placeholder })} onSave={async (next) => { await door.setCodingText(of, next); setText(next); onSaved?.(); }} />;
 }
 
-/** Removing a note, asked in its row with the answers every question in MOSS Code ends with. It can't be taken back, so no key presses it. */
+/** Removing a note, asked in its row with the answers every question in MOSS Code ends with. It can't be taken back, so no key presses it, and
+ *  Remove keeps its place, greyed: a second press there would otherwise land on the yes. */
 function RemoveNote({ name, onYes }: { name: string; onYes: () => void }) {
   const [asked, setAsked] = useState(false);
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (asked) cancel.current?.focus(); }, [asked]);
-  if (!asked) return <button type="button" className="cl-settings__button" aria-label={name} onClick={() => setAsked(true)}>{S.removeLabel}</button>;
   return (
-    <Answers>
-      <Answer ref={cancel} onPress={() => setAsked(false)}>{S.cancel}</Answer>
-      <Answer main onPress={() => { setAsked(false); onYes(); }}>{S.removeForGood}</Answer>
-    </Answers>
+    <>
+      {asked && (
+        <Answers>
+          <Answer ref={cancel} onPress={() => setAsked(false)}>{S.cancel}</Answer>
+          <Answer main onPress={() => { setAsked(false); onYes(); }}>{S.removeForGood}</Answer>
+        </Answers>
+      )}
+      <button type="button" className="cl-settings__button" aria-label={name} disabled={asked} onClick={() => setAsked(true)}>{S.removeLabel}</button>
+    </>
   );
 }
 

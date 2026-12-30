@@ -649,6 +649,18 @@
         "typescript": "5.9.3",
       },
     },
+    "plugins/moss/plugins/model-stepfun-intl": {
+      "name": "@waifucave/moss-plugin-model-stepfun-intl",
+      "version": "0.0.0",
+      "dependencies": {
+        "@waifucave/clover-provider-runtime": "0.0.168",
+        "@waifucave/moss-plugin-sdk": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.4",
+        "typescript": "5.9.3",
+      },
+    },
     "plugins/moss/plugins/model-vertex": {
       "name": "@waifucave/moss-plugin-model-vertex",
       "version": "0.0.0",
@@ -691,6 +703,18 @@
       "dependencies": {
         "@waifucave/clover-provider-catalog": "0.0.168",
         "@waifucave/clover-provider-runtime": "0.0.168",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.4",
+        "typescript": "5.9.3",
+      },
+    },
+    "plugins/moss/plugins/model-zhipu": {
+      "name": "@waifucave/moss-plugin-model-zhipu",
+      "version": "0.0.0",
+      "dependencies": {
+        "@waifucave/clover-provider-runtime": "0.0.168",
+        "@waifucave/moss-plugin-sdk": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "1.4.4",
@@ -1904,6 +1928,8 @@
 
     "@waifucave/moss-plugin-model-openrouter": ["@waifucave/moss-plugin-model-openrouter@workspace:plugins/moss/plugins/model-openrouter"],
 
+    "@waifucave/moss-plugin-model-stepfun-intl": ["@waifucave/moss-plugin-model-stepfun-intl@workspace:plugins/moss/plugins/model-stepfun-intl"],
+
     "@waifucave/moss-plugin-model-vertex": ["@waifucave/moss-plugin-model-vertex@workspace:plugins/moss/plugins/model-vertex"],
 
     "@waifucave/moss-plugin-model-vertex-anthropic": ["@waifucave/moss-plugin-model-vertex-anthropic@workspace:plugins/moss/plugins/model-vertex-anthropic"],
@@ -1911,6 +1937,8 @@
     "@waifucave/moss-plugin-model-xai": ["@waifucave/moss-plugin-model-xai@workspace:plugins/moss/plugins/model-xai"],
 
     "@waifucave/moss-plugin-model-xai-oauth": ["@waifucave/moss-plugin-model-xai-oauth@workspace:plugins/moss/plugins/model-xai-oauth"],
+
+    "@waifucave/moss-plugin-model-zhipu": ["@waifucave/moss-plugin-model-zhipu@workspace:plugins/moss/plugins/model-zhipu"],
 
     "@waifucave/moss-plugin-notifications": ["@waifucave/moss-plugin-notifications@workspace:plugins/moss/plugins/notifications"],
 

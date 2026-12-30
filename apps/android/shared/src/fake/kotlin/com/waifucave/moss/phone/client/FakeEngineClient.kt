@@ -30,6 +30,8 @@ class FakeEngineClient(
         // (As an environment does: no list has it, and no event tells of it.)
         tools.privateStart = { _, _, _ -> "private-${++privateChats}".also { conversations[it] = mutableListOf() } }
         tools.privateClose = { id -> removePrivate(id) }
+        // What the newest MOSS lets a phone do besides.
+        if (scenario == Scenario.work) tools.controls.value = tools.controls.value.let { it.copy(features = it.features + setOf("settingsFile", "account", "otherAgents", "onePicks", "pluginPanels")) }
     }
     enum class Scenario {
         /** Paired; a bot asks to set up GitHub, whose token is still missing, or kept already. */
@@ -213,7 +215,10 @@ class FakeEngineClient(
         choices = listOf("always" to "Always allow", "ask" to "Ask", "refuse" to "Refuse").map { (value, words) -> SettingChoice(SettingValue.Text(value), words) },
         value = SettingValue.Text(answer), change = SettingChange.yes)
     private var settingsEnvironments = SampleData.settingsEnvironments.map { env ->
-        if (scenario != Scenario.quiet || !env.isSelf) env else env.copy(entries = env.entries + listOf(
+        if (scenario == Scenario.work && env.isSelf) env.copy(entries = env.entries + SettingsEntry("talks.enabled", "coding", "Talk with your agents",
+            "A wave beside the microphone opens a talk with the session: you speak, its answer is said aloud, and one press ends it.",
+            apps = listOf("moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes, asOf = SampleData.ago(10)))
+        else if (scenario != Scenario.quiet || !env.isSelf) env else env.copy(entries = env.entries + listOf(
             SettingsEntry("plugin:moss/shell.appearance.shard", "appearance", "Shard", apps = listOf("moss-code"), kind = "text",
                 value = SettingValue.Text("session-5"), belongs = SettingBelongs.Person, change = SettingChange.yes),
             SettingsEntry("bot:alpha.name", "bot:alpha", "Alpha: name", apps = listOf("moss"), kind = "text",
@@ -870,7 +875,15 @@ class FakeEngineClient(
     override suspend fun <T> host(request: HostRequest<T>): T {
         maybeFail()
         if (!offersHostPages || !offersSettingsList || keepsInstructions && request.method == "bot.instructions.set") throw HostSettingsNotOffered()
+        if (request.method == "session.phoneFeatures") return request.answer(org.json.JSONObject().put("features", org.json.JSONArray(if (scenario == Scenario.work) code.controls.value.features.toList() else emptyList<String>())).toString()) { it }
         hostCalls.add(request.method to request.params.toString())
+        // A plugin's panel: a tab of the environment's own, with the sample page's pictures.
+        if (request.method == "session.pluginPanels") return request.answer("""{"panels":[{"id":"mcp-board#board","title":"Task board","plugin":"mcp-board"},{"id":"mcp-notes#notes","title":"Notes","plugin":"mcp-notes"}]}""") { it }
+        if (request.method == "session.openPluginPanel") {
+            val title = if (request.params.getString("panel") == "mcp-notes#notes") "Notes" else "Task board"
+            openedPanel = "sample-panel-$title"
+            return request.answer("""{"tab":{"id":"$openedPanel","computer":"${SampleData.computerName}","title":"$title","viewport":{"width":${request.params.getInt("width")},"height":${request.params.getInt("height")}},"heldByUser":false}}""") { it }
+        }
         if (request.method in setOf("bot.remove", "bot.archived", "bot.restore")) {
             val id = request.params.optString("id")
             fun row(bot: Bot) = org.json.JSONObject().put("id", bot.id).put("name", bot.name)
@@ -894,8 +907,8 @@ class FakeEngineClient(
             return request.answer(reply.toString()) { it }
         }
         if (request.method == "routine.edit" && request.params.optJSONObject("patch")?.has("trigger") == true || request.method == "routine.create" && request.params.has("trigger")) checksHeld?.await()
-        // Three calls may name another environment, which answers them itself.
-        val named = if (request.method in setOf("plugin.list", "plugin.setEnabled", "plugin.auth.list")) request.params.opt("computer") as? String else null
+        // These calls may name another environment, which answers them itself.
+        val named = if (request.method in setOf("plugin.list", "plugin.setEnabled", "plugin.auth.list", "account.status", "account.signIn", "account.signOut", "settings.file", "settings.saveFile")) request.params.opt("computer") as? String else null
         val there = named.takeIf { knowsOthers && it != paired?.name }
         if (there != null && settingsEnvironments.none { it.computer == there && it.online }) throw SettingsRefused("$there can't be reached now. Try again when it is back.")
         return when (val answer = stateOf(there).answer(request.method, request.params)) {
@@ -1819,12 +1832,14 @@ class FakeEngineClient(
     var tabProblem: Exception? = null
     /** What each call for a picture said it had, in order. */
     val pictureAsks = mutableListOf<Long?>()
+    /** The plugin's panel that was opened last, by its tab. */
+    private var openedPanel: String? = null
     override suspend fun tabPicture(id: String, after: Long?, on: String?): TabStill? {
         reaches(on)
         pictureAsks.add(after)
         tabProblem?.let { throw it }
         if (!offersPictures) throw TabPicturesNotOffered()
-        if (scenario != Scenario.browserTab || id != SampleData.alphaTab.id) throw Failure("no such tab")
+        if ((scenario != Scenario.browserTab || id != SampleData.alphaTab.id) && id != openedPanel) throw Failure("no such tab")
         if (!stillSet) { stillSet = true; still = TabStill(1, tabStill()) }
         return (still ?: throw TabPageLoading()).takeIf { it.number != after }
     }
@@ -1835,7 +1850,7 @@ class FakeEngineClient(
     override suspend fun watchTab(id: String, on: String?): TabWatching {
         reaches(on)
         maybeFail()
-        if (scenario != Scenario.browserTab || id != SampleData.alphaTab.id) throw Failure("no such tab")
+        if ((scenario != Scenario.browserTab || id != SampleData.alphaTab.id) && id != openedPanel) throw Failure("no such tab")
         val w = FakeTabWatch(tabScript ?: SampleData.tabPieces(), relayedWatches)
         w.refusesTake = takeRefused
         if (gatesTakes) w.gateTake()

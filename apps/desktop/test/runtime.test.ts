@@ -62,6 +62,18 @@ describe("the root and the shell", () => {
     expect(s.rt.describe(frame("moss-core://app/"), 5, undefined).props).toEqual({ session: "s_one" });
   });
 
+  test("a window for one panel of a session, drawn for another device, tells the shell which", () => {
+    const s = setup();
+    s.rt.openWindow(5, { material: "none", render: true, session: "s_one", onlyPanel: "acme/charts#charts" });
+    const page = frame("moss-core://app/");
+    const item = s.rt.resolve(page, s.rt.describe(page, 5, undefined).mount, "app.root").items[0]!;
+    if (item.kind !== "frame") throw new Error("the shell is not a frame");
+    const token = new URL(item.url).searchParams.get("mount")!;
+    s.rt.serveDocument("moss", token);
+    expect(s.rt.describe(frame(item.url, page), 5, token).props).toMatchObject({ session: "s_one", onlyPanel: "acme/charts#charts" });
+    expect(s.rt.windowHolds(5)).toBe(false);
+  });
+
   test("everything under moss renders inline in the shell's layer", () => {
     const s = setup();
     const { shellFrame, info } = mountShell(s);

@@ -7,6 +7,7 @@
   "type": "module",
   "exports": {
     "./setup-progress": "./src/setup-progress.ts",
+    "./room": "./src/room.ts",
     "./release": "./src/release.ts",
     "./engine-launch": "./src/engine-launch.ts",
     "./updater": "./src/updater.ts",

@@ -22,6 +22,8 @@
     "moss.voice.talkNotOpened": "The talk couldn't be opened. Try again.",
     "moss.voice.talkListening": "Listening… release to send",
     "moss.voice.talkHearing": "Writing it down…",
+    "moss.voice.talkWaitHold": "Still writing down your last words. Keep holding: it listens next.",
+    "moss.voice.talkWaitAgain": "Still writing down your last words. Hold again when they are in.",
     "moss.voice.talkSlow": "Still writing it down… The first time in a language can take a minute.",
     "moss.voice.talkInBox": "That took too long to send by itself. Your words are in the box.",
     "moss.voice.talkNothing": "Nothing was heard. Hold to talk again.",

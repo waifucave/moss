@@ -2211,6 +2211,12 @@ export function saveSettings(path: string, s: Settings): void {
   writeStoredSettings(path, merged);
 }
 
+/** Where a whole settings document isn't one MOSS can read, in the words `writeStoredSettings` refuses it with; undefined for one it can. */
+export function settingsProblem(document: Record<string, unknown>): string | undefined {
+  const read = storedSettings(typeof document.schemaVersion === "number" && Number.isSafeInteger(document.schemaVersion) && document.schemaVersion > 3 ? { ...document, schemaVersion: 3 } : document);
+  return read.success ? undefined : renderSettingsIssues(read.error.issues);
+}
+
 /** The sync source has the entire validated document, including the winning value exactly
  *  as signed. Overlaying the previous value here would undo an explicit replacement. */
 export function writeStoredSettings(path: string, merged: Record<string, unknown>): void {
