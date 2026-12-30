@@ -975,12 +975,12 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
             const c = p?.querySelector('canvas');
             if (!t || !c || c.dataset.mossAppearance !== '${scheme}') return '';
             const buttons = [...t.querySelectorAll('button')];
-            const mod = /^mac/i.test(navigator.userAgentData?.platform || navigator.platform) ? 'Cmd' : 'Ctrl';
+            const undo = /^mac/i.test(navigator.userAgentData?.platform || navigator.platform) ? '⌘Z' : 'Ctrl+Z';
             return JSON.stringify({ headers: p.querySelectorAll('header').length, chrome: c.dataset.chrome,
               buttons: buttons.map(b => b.getAttribute('aria-label') || (b.hasAttribute('data-quiet-file') ? 'name' : b.textContent)).join(','),
               fits: t.scrollWidth <= t.clientWidth && new Set(buttons.map(b => Math.round(b.getBoundingClientRect().top))).size === 1,
               fills: Math.abs(c.getBoundingClientRect().height - p.getBoundingClientRect().height) < 1,
-              undo: buttons.some(b => b.title.includes('(' + mod + '+Z)')) });
+              undo: buttons.some(b => b.title.includes('(' + undo + ')')) });
           })()`);
           return result || undefined;
         });
