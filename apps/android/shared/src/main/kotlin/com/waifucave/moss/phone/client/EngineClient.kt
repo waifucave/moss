@@ -266,6 +266,9 @@ interface EngineClient {
     /** The same with no key: the environment takes over the one it already has for another provider. */
     suspend fun useSavedKey(plugin: String, index: Int) { throw NotSaved() }
 
+    /** The MOSS version of the environment this phone is linked to; `null` while it isn't known. */
+    suspend fun environmentVersion(): String? = null
+
     /** The state of the link now (`events()` tells the changes), and forgetting this computer. */
     suspend fun connectionState(): ConnectionState
     suspend fun unpair(pressed: String? = null)

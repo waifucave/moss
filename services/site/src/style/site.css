@@ -304,6 +304,8 @@ figcaption { font-size: 0.875rem; color: var(--muted); }
 .dl__system.is-yours { background: var(--hover); margin: 0 -12px; padding-left: 12px; padding-right: 12px; border-radius: 12px; border-color: transparent; }
 .dl__system.is-yours .dl__name::after { content: "Your system"; margin-left: 10px; font-weight: 500; font-size: 0.8125rem; color: var(--muted); }
 .dl__pm { font-size: 0.9375rem; color: var(--muted); margin-top: 8px; }
+.phones { display: grid; gap: 16px; margin-top: 40px; scroll-margin-top: 80px; }
+.print { overflow-wrap: anywhere; }
 
 /* Developers */
 .dev { display: grid; gap: 32px; align-items: start; }
@@ -466,6 +468,7 @@ figcaption { font-size: 0.875rem; color: var(--muted); }
 .doclist__what { color: var(--muted); font-size: 0.9688rem; }
 
 /* 404 */
+.legal { padding-top: clamp(40px, 6vw, 80px); padding-bottom: 48px; }
 .lost { display: grid; gap: 20px; justify-items: start; padding-top: clamp(48px, 8vw, 104px); padding-bottom: 32px; }
 
 @media (prefers-reduced-motion: reduce) {

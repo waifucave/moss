@@ -31,6 +31,7 @@ struct CodePanelSheet: View {
 }
 
 struct SessionChangesList: View {
+    @Environment(\.demoExamples) private var examples
     let session: String
     @Environment(SessionsListModel.self) private var model
     @State private var response: SessionChanges?
@@ -52,7 +53,7 @@ struct SessionChangesList: View {
                         ForEach(targets, id: \.self) { Text(Sealed.visible($0).capitalized).tag($0) }
                     }
                 }
-                RepositorySection(session: session, revision: $revision)
+                if examples == nil { RepositorySection(session: session, revision: $revision) }
                 if let notice = response.notice { Text(Sealed.visible(notice)).foregroundStyle(Theme.subtle) }
                 if response.files.isEmpty && response.notice == nil { Text("No changes").foregroundStyle(Theme.subtle) }
                 ForEach(response.files) { file in

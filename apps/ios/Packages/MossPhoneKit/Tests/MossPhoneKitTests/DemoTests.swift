@@ -1,0 +1,171 @@
+import SwiftUI
+import XCTest
+@testable import MossPhoneKit
+
+/// The demo: each message the shops' reviewers are told to type gets its answer, in both languages, and nothing of it reaches a pairing.
+final class DemoTests: XCTestCase {
+    private func client(_ language: String = "en", leave: @escaping @Sendable () -> Void = {}) -> DemoEngineClient {
+        DemoEngineClient(content: .read(language: language), pace: .zero, leave: leave)
+    }
+    private func ask(_ client: DemoEngineClient, _ session: String, _ words: String, images: [String] = []) async -> String {
+        await client.send(session: session, text: words, clientMessageId: UUID().uuidString, images: images, files: [])
+        for _ in 0..<400 {
+            let row = await client.sessions().first { $0.id == session }, last = await client.history(session: session, before: nil, limit: 60).messages.last
+            let asks = await !client.cards().isEmpty
+            if asks { return "a card" }
+            if let last, last.role != .user, row?.status != .prompting { return last.text }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return "nothing"
+    }
+
+    func testLeavingDuringAReplyEndsExistingAndLateSubscriptions() async {
+        let c = DemoEngineClient(content: .read(language: "en"), pace: .seconds(60))
+        await c.send(session: "demo-search", text: "Run the tests", clientMessageId: "start", images: [], files: [])
+        let events = await c.events()
+        await c.endVisit()
+        let closed = expectation(description: "both subscriptions ended")
+        Task {
+            for await _ in events { XCTFail("late answer") }
+            for await _ in await c.events() { XCTFail("late subscription") }
+            closed.fulfill()
+        }
+        await fulfillment(of: [closed], timeout: 2)
+        let history = await c.history(session: "demo-search", before: nil, limit: 20)
+        XCTAssertTrue(history.messages.isEmpty)
+    }
+
+    func testNewBotKeepsItsInstructionsForThisVisit() async {
+        let c = client()
+        let bot = await c.createBot(name: "Cook", model: nil, instructions: "Plan meals")
+        let task = await c.task(for: bot.id)
+        XCTAssertEqual(task, "Plan meals")
+        await c.saveTask("Write a list", for: bot.id)
+        let edited = await c.task(for: bot.id)
+        XCTAssertEqual(edited, "Write a list")
+        let fresh = await client().task(for: bot.id)
+        XCTAssertEqual(fresh, "")
+    }
+
+    func testEveryMessageOfTheReviewersNotesGetsItsAnswer() async {
+        let rows: [(String, Bool, [(String, String)])] = [
+            ("en", false, [("What is on my list today?", "Three things today"), ("Plan a quiet weekend by the sea", "Here is a quiet one")]),
+            ("en", true, [("Run the tests", "24 tests"), ("Make the title larger", "The title is larger"), ("Add a dark mode", "a dark look")]),
+            ("ja", false, [("今日の予定は？", "今日は3つ"), ("海辺で静かな週末を計画して", "静かなプラン")]),
+            ("ja", true, [("テストを実行して", "24件のテスト"), ("タイトルを大きくして", "24から32")]),
+        ]
+        for (language, code, asked) in rows {
+            let client = client(language)
+            let session = code ? await client.startSession(StartRequest(backend: "moss-code", computer: "Demo computer", root: "/demo/garden-site")) : await client.bots()[0].mainSession
+            for (words, answer) in asked {
+                let said = await ask(client, session, words)
+                XCTAssertTrue(said.contains(answer), "\(words): \(said)")
+            }
+        }
+    }
+
+    func testFileMatchesThePatchAndSessionEditsLastOneVisit() async throws {
+        let c: any EngineClient = client(), id = "demo-search"
+        let list = try await c.files(session: id, path: "", offset: 0)
+        let name = try XCTUnwrap(list.entries?.first?.name)
+        let file = try await c.files(session: id, path: name, offset: 0)
+        let patch = try await c.changes(session: id).files.first
+        XCTAssertEqual(patch?.path, name)
+        XCTAssertEqual(file.data, patch?.hunks?.first?.lines.last?.text.data(using: .utf8))
+        let original = try await c.sessions()
+        XCTAssertEqual(original.first { $0.id == id }?.level, "ask-risky")
+        _ = try await c.setSessionLevel(session: id, level: "ask", confirmed: false)
+        try await c.organize(session: id, edit: .title("Notes"))
+        try await c.setOption(session: id, .awake(true))
+        let next: any EngineClient = client()
+        let rows = try await c.sessions(), saved = try await c.options(session: id), fresh = try await next.options(session: id)
+        XCTAssertEqual(rows.first { $0.id == id }?.level, "ask")
+        XCTAssertEqual(rows.first { $0.id == id }?.title, "Notes")
+        XCTAssertTrue(saved.awake)
+        XCTAssertFalse(fresh.awake)
+    }
+
+    func testRepliesAndReactionsStayInTheirThread() async throws {
+        let demo = client()
+        let id = await demo.bots()[0].mainSession
+        let messages = await demo.history(session: id, before: nil, limit: 20).messages
+        let root = try XCTUnwrap(messages.last?.message)
+        let engine: any EngineClient = demo
+        try await engine.react(session: id, message: root, piece: "0", emoji: "👍", words: "")
+        try await engine.send(session: id, text: "What is on my list today?", clientMessageId: "reply", images: [], files: [], replyTo: root, on: nil)
+        for _ in 0..<100 {
+            let thread = try await engine.thread(session: id, message: "reply").messages
+            if thread.count == 3 {
+                XCTAssertEqual(thread.first?.reactions["0"], "👍")
+                XCTAssertEqual(thread.last?.thread, root)
+                return
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("No answer in the thread")
+    }
+
+    func testACardIsAllowedOrDenied() async throws {
+        let client = client()
+        let bot = await client.bots()[0].mainSession
+        for (session, words, yes, no) in [(bot, "Write to the hotel and ask for a late checkout", "Sent. I will tell you when they answer.", "All right, I sent nothing."),
+                                          ("demo-search", "Delete the old build folder", "The old build folder is gone. It held 240 MB.", "All right, I left the folder where it is.")] {
+            for (kind, said) in [(CardOption.Kind.approve, yes), (.deny, no)] {
+                let asked = await ask(client, session, words)
+                XCTAssertEqual(asked, "a card")
+                let cards = await client.cards(), card = try XCTUnwrap(cards.first)
+                XCTAssertEqual(card.session, session)
+                let runs = await client.sessions().contains { $0.id == session && $0.status == .prompting }
+                XCTAssertFalse(runs)
+                try await client.answer(card: card, option: XCTUnwrap(card.options.first { $0.kind == kind }), children: [])
+                let last = await client.history(session: session, before: nil, limit: 60).messages.last?.text
+                XCTAssertEqual(last, said)
+            }
+        }
+    }
+
+    func testAnythingElseSaysWhatCanBeTriedAndAnAttachmentStaysHere() async {
+        let client = client(), bot = await client.bots()[0].mainSession
+        let joke = await ask(client, bot, "Tell me a joke")
+        XCTAssertTrue(joke.contains("What is on my list today?"))
+        let picture = await ask(client, bot, "What is this?", images: [await client.stageImage(session: bot, data: Data([1]))])
+        XCTAssertTrue(picture.contains("stayed on this phone"))
+    }
+
+    func testAPairingIsRefusedAndUnpairingOnlyLeaves() async {
+        let left = expectation(description: "left")
+        let client = client { left.fulfill() }
+        do { _ = try await client.beginPairing(code: "anything"); XCTFail("paired") } catch { XCTAssertTrue(error is PairingError) }
+        await client.unpair()
+        await fulfillment(of: [left], timeout: 2)
+    }
+
+    /// The blocks under More, moved in the demo, stand in the real app as they were; the real app's own order is kept.
+    @MainActor func testTheBlocksMovedInTheDemoAreNotKept() throws {
+        let name = "moss.tests.blocks", kept = try XCTUnwrap(UserDefaults(suiteName: name))
+        kept.removePersistentDomain(forName: name); defer { kept.removePersistentDomain(forName: name) }
+        let demo = BotPlacesBar(store: nil)
+        demo.order.swapAt(0, 1); demo.toggle(.screen)
+        XCTAssertEqual(BotPlacesBar(store: kept).order, BotPlace.allCases)
+        XCTAssertEqual(BotPlacesBar(store: kept).pinned, [.routines, .library])
+        let real = BotPlacesBar(store: kept)
+        real.order.swapAt(0, 1); real.toggle(.screen)
+        XCTAssertEqual(BotPlacesBar(store: kept).order, real.order)
+        XCTAssertEqual(BotPlacesBar(store: nil).order, BotPlace.allCases, "the demo begins with the usual ones")
+    }
+
+    /// Under the demo's line the app has the whole screen, and keeps the line's height free at its top.
+    @MainActor func testTheAppHasTheWholeScreenUnderTheDemosLine() {
+        final class Seen { var top: CGFloat = 0, whole: CGFloat = 0 }
+        let seen = Seen(), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        window.rootViewController = UIHostingController(rootView: WithTopRoom(top: 52) {
+            Color.clear.onGeometryChange(for: [CGFloat].self) { [$0.safeAreaInsets.top, $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom] } action: { seen.top = $0[0]; seen.whole = $0[1] }
+        }.ignoresSafeArea())
+        window.isHidden = false
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: .now + 0.5)
+        XCTAssertEqual(seen.top, window.safeAreaInsets.top + 52, accuracy: 0.5)
+        XCTAssertEqual(seen.whole, 852, accuracy: 0.5)
+        window.isHidden = true
+    }
+}

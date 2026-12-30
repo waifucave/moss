@@ -116,6 +116,8 @@ const READ_BY_WORKSPACES: readonly Pattern[] = [
   "native/screen/windows/src/helper.rs", "native/screen/windows/src/injector.rs", "native/screen/linux/src/wayland/lines.rs",
   // the Creative and Office plugins' tests import the Craft editors' shared host theme
   "vendor/craft/",
+  // the site's tests: its version, the release's file names, and the script that names the Android apps' files
+  "VERSION", "scripts/release/artifacts.ts", "apps/android/scripts/sign-release.sh",
 ];
 const READ_BY_MACHINE: readonly Pattern[] = ["docs/live-gates/", "native/input/macos/screen.mm"];
 /** The terminal chat's row against a real engine (packages/cli/test/chat-engine.test.ts): the acceptance runs' engine, client and made-up provider, and of

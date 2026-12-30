@@ -22,6 +22,9 @@ class FakeEngineClient(
 ) : EngineClient {
     var voice: PhoneTalk? = null
     override suspend fun phoneTalk() = voice
+    /** The MOSS version the environment says it has. */
+    var environmentRuns: String? = null
+    override suspend fun environmentVersion() = environmentRuns
     override val code = FakeCodeTools().also { tools ->
         tools.createInLibrary = ::makeLibraryFile
         // (As an environment does: no list has it, and no event tells of it.)

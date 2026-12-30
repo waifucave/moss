@@ -121,6 +121,7 @@ internal fun BotPlacesPage(bot: Bot, bar: BotPlacesBar, openPanel: () -> Unit, o
     val haptic = LocalHapticFeedback.current
     var ordering by remember { mutableStateOf(false) }
     var dragged by remember { mutableStateOf<PhoneTab?>(null) }
+    val demo = LocalDemoExamples.current != null
     val grid = rememberLazyGridState()
     val accent = remember(bot.name, bot.face) { CardPalette.botAccent(bot.name, bot.face) }
     androidx.activity.compose.BackHandler(ordering) { ordering = false }
@@ -158,7 +159,7 @@ internal fun BotPlacesPage(bot: Bot, bar: BotPlacesBar, openPanel: () -> Unit, o
                     }
                 }
             }
-            item(span = { GridItemSpan(2) }) { MossCodeBlock(enabled = !ordering) }
+            if (!demo) item(span = { GridItemSpan(2) }) { MossCodeBlock(enabled = !ordering) }
             item(span = { GridItemSpan(2) }) {
                 Text(if (ordering) phoneText("Drag a block to move it") else phoneText("Tap and hold a block to pin it to the tab bar"), style = MossType.footnote, color = c.quiet, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(top = 9.dp, start = 10.dp, end = 10.dp))
@@ -271,6 +272,10 @@ internal fun ComputersPage(model: SettingsModel, nav: @Composable () -> Unit) {
  */
 @Composable
 internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineClient, nav: @Composable () -> Unit) {
+    if (LocalDemoExamples.current != null) {
+        PlacePage(phoneText("{0}’s screen", bot.name), nav) { EmptyPage(phoneText("With a paired environment, you can watch your bot use the browser here.")) }
+        return
+    }
     val screen = remember(bot.id, client) { BotScreenModel(bot, client) }
     if (inFront()) LaunchedEffect(screen) { screen.follow() }
     var taken by remember(screen) { mutableStateOf<ScreenDisplaysModel?>(null) }
@@ -395,6 +400,7 @@ internal fun AgentsPage(client: EngineClient, cards: CardsModel, hostID: String,
         while (true) {
             try { groups = agentsByBot(client.bots(), client.sessions()); failed = false }
             catch (e: CancellationException) { throw e } catch (_: Exception) { failed = groups == null }
+            if (client is com.waifucave.moss.phone.demo.DemoEngineClient) break
             delay(5_000)
         }
     }
