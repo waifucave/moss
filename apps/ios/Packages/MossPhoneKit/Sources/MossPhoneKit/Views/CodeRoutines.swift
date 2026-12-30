@@ -236,9 +236,9 @@ private struct ScheduleEditor: View {
                         Button(Sealed.visible(String(root.dropFirst("home/\(form.draft.computer)/".count)))) { form.draft.root = root }
                     }
                 } label: {
-                    // As wide as its row: pressed anywhere on it, and read as one button.
-                    Text("Used before").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }.accessibilityElement(children: .combine).accessibilityIdentifier("code-routine-used")
+                    // It fills its row: pressed anywhere on it, and read as one button.
+                    Text("Used before").padding(.horizontal, 20).padding(.vertical, 15).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }.listRowInsets(EdgeInsets()).accessibilityIdentifier("code-routine-used")
             }
             Button("Browse folders and repositories") { place = NewSessionModel(client: client, computer: form.draft.computer, creatingProject: true) }
                 .disabled(form.draft.computer.isEmpty)

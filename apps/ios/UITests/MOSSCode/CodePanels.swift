@@ -111,11 +111,14 @@ final class CodePanelsAudits: XCTestCase {
     private func pageAsAPhones(_ look: String) throws {
         try audit("pageAsAPhones", CodePanels.session, look) { panels in
             panels.watchPage()
+            // The page's size is chosen while the person has it, live.
+            panels.app.buttons["tab-take-over"].firstMatch.tap()
             let device = panels.app.buttons["page-device"].firstMatch
+            XCTAssertTrue(device.waitForExistence(timeout: 20))
             device.tap()
             let phone = panels.app.buttons["Phone"].firstMatch
             XCTAssertTrue(phone.wait(for: \.isHittable, toEqual: true, timeout: 10)); phone.tap()
-            XCTAssertTrue(phone.waitForNonExistence(timeout: 10))
+            XCTAssertTrue(device.wait(for: \.stringValue, toEqual: "390 × 844", timeout: 10))
         }
     }
 

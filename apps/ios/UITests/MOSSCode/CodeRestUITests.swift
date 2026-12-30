@@ -339,6 +339,6 @@ final class CodeRestUITests: XCTestCase {
     }
 }
 
-private extension XCUIElement {
+extension XCUIElement {
     var stringValue: String { value as? String ?? "" }
 }
