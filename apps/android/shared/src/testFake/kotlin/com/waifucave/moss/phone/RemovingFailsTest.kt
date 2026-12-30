@@ -94,4 +94,16 @@ class RemovingFailsTest {
         assertEquals(both, fake.hosts().map { it.id })
         assertEquals("The environment in use changed, so nothing was removed.", model.hostError)
     }
+
+    @Test fun anUnpairingWhereTheEnvironmentCannotBeReadTakesNothingAndSaysSo() = runTest {
+        val unread = object : EngineClient by fake { override suspend fun pairedComputer(): PairedComputer? = throw IllegalStateException("the store can't be read") }
+        val model = SettingsModel(unread, "1", PhoneApp.moss)
+        model.load()
+        val before = fake.hosts().map { it.id }
+        model.confirmingUnpair = true
+        assertEquals(false, model.unpair(model.computer?.id))
+        assertEquals("Couldn't remove this environment. Try again.", model.hostError)
+        assertTrue(model.unpairFailed)
+        assertEquals(before, fake.hosts().map { it.id })
+    }
 }
