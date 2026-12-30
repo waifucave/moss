@@ -5,8 +5,10 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { chmodSync, copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { verifyFeed } from "../../packages/update-feed/src/index";
+import { rejects } from "node:assert/strict";
+import { FeedRefused, MOSS_APP_FEED_PREFIX, verifyingExecutor } from "../../packages/app-release/src/updater";
 import { engineBinaryPath, readEngineMarker } from "../../packages/core/src/update/engine-copy";
+import { engineResetCommand } from "../../packages/app-release/src/engine-launch";
 import { replaceImage } from "../../packages/app-release/src/appimage-update";
 import { serveFeed } from "../acceptance/feed-update-step";
 import { appFeedFile, installersOf, type AppKey } from "./artifacts";
@@ -55,8 +57,16 @@ export async function fetchPair(kind: Format, builds: string, downloads: string)
         const body = await result.text();
         const doc = parseUpdateInfo(body);
         check(doc.version === v && doc.files.some(f => f.url === file && f.sha512 === expected), "wrong metadata for " + file);
-        const verdict = verifyFeed(name, Buffer.from(body), undefined);
-        check(!verdict.ok && (verdict.reason === "no signature" || verdict.reason === "no key"), "unsigned metadata was not refused");
+        // The shipping updater must refuse this feed, even on loopback.
+        const executor = verifyingExecutor({
+          async request({ path }: { path?: string | null }) {
+            const response = await fetch(feed.url + path);
+            return response.ok ? response.text() : null;
+          },
+        }, undefined, app === "moss" ? MOSS_APP_FEED_PREFIX : "");
+        await rejects(executor.request({ path: name }), (err: unknown) =>
+          err instanceof FeedRefused && err.file === name && ["no signature", "no key"].includes(err.verdict.reason));
+        check(feed.requests.some(r => r.path === "/" + name + ".sig" && r.status === 404), "signature was not requested");
       }
       const response = await fetch(feed.url + file);
       check(response.ok && response.body, "package unavailable");
@@ -178,10 +188,10 @@ async function trial(kind: Format, folder: string) {
     return { engines: count("engine"), hosts: count("host") };
   };
   const start = (key: AppKey) => spawn(executable(key), ["--moss-headless"], { env, windowsHide: true, stdio: "ignore" });
-  const launched = (key: AppKey, v: string) => {
+  const launched = (key: AppKey, v: string, since: number) => {
     try {
       const record = JSON.parse(text(join(home, "apps", key + ".json")));
-      return record.program === key && record.release === v && record.carries.engine &&
+      return record.seenAt >= since && record.program === key && record.release === v && record.carries.engine &&
         JSON.parse(text(join(home, "app-version-" + key))).last === v;
     } catch { return false; }
   };
@@ -201,14 +211,16 @@ async function trial(kind: Format, folder: string) {
   async function verify(v: string, back = false) {
     console.log("Starting both installed apps", v);
     const live = new Map<AppKey, ChildProcess>();
+    let bundled: ChildProcess | undefined;
     try {
       for (const key of apps) {
         if (kind !== "AppImage") check(must([local(key), "--version"], env) === "moss " + v, "wrong bundled engine in " + key);
+        const since = Date.now();
         const proc = start(key);
         live.set(key, proc);
         await until(key + " to write its installed version", () => {
           check(running(proc), key + " exited before recording its version");
-          return launched(key, v);
+          return launched(key, v, since);
         });
         if (back) check(JSON.parse(text(join(home, "app-version-" + key))).from === vb, "rollback not remembered by " + key);
         if (kind !== "dmg") await until("installed engine " + v, () => isUp(v), 150_000);
@@ -216,7 +228,16 @@ async function trial(kind: Format, folder: string) {
       if (kind === "dmg") {
         const refusal = call([local("moss"), "engine", "install", "--app", path("moss")], env);
         check(!refusal.ok && /code signature/.test(refusal.why), "unsigned Mac engine did not give the expected signature refusal");
-        console.log("Mac app versions confirmed. Unsigned home engine declined. No signed Mac switch was tested.");
+        console.log("Unsigned home engine declined. Starting the installed bundle's engine directly.");
+        const cli = local("code");
+        bundled = spawn(cli, ["daemon", "run"], { env, stdio: "ignore" });
+        await until("the installed Mac engine", () => {
+          check(bundled && running(bundled), "bundled Mac engine quit");
+          return parseStatus(call([cli, "status"], env, 15_000).out)?.version === v;
+        });
+        const counts = roles();
+        console.log("Bundled Mac engine answered", v, counts);
+        check(counts.engines === 1 && counts.hosts <= 1, "wrong number of engines or hosts");
       } else {
         check(readEngineMarker(home)?.release === v && isUp(v), "engine marker and live version disagree");
         const counts = roles();
@@ -225,7 +246,8 @@ async function trial(kind: Format, folder: string) {
       }
       check([...live.values()].every(running), "an app exited while the other opened");
     } finally {
-      for (const [key, proc] of live) await quit(key, proc);
+      try { for (const [key, proc] of live) await quit(key, proc); }
+      finally { if (bundled) await end(bundled); }
     }
   }
 
@@ -240,15 +262,22 @@ async function trial(kind: Format, folder: string) {
     const first = join(dirname(bin), "moss-plugin-bun.exe.old");
     try {
       await until("A and its background host", () => isUp(va) && roles().hosts === 1, 150_000);
+      check(!existsSync(first), "earlier rename would obscure this switch");
       const holder = spawn("powershell", ["-NoProfile", "-NonInteractive", "-Command", [
         "$ErrorActionPreference='Stop'",
+        "$hosts=@(Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^moss' -and $_.CommandLine -match '--moss-program=host' -and $_.CommandLine -notmatch '--type=' })",
+        "if ($hosts.Count -ne 1) { exit 3 }",
+        "$liveHost=Get-Process -Id $hosts[0].ProcessId",
         "$file=[IO.File]::Open($env:HELD, 'Open', 'Read', 'Read')",
         "try { [IO.File]::WriteAllText($env:READY, 'yes'); $end=(Get-Date).AddSeconds(120)",
         "while (!(Test-Path -LiteralPath $env:FIRST)) { if ((Get-Date) -ge $end) { exit 2 }; Start-Sleep -Milliseconds 50 }",
-        "Start-Sleep -Milliseconds 800; [IO.File]::WriteAllText($env:OBSERVED, 'yes') } finally { $file.Dispose() }",
+        "if ($liveHost.HasExited) { exit 4 }; Start-Sleep -Milliseconds 800; [IO.File]::WriteAllText($env:OBSERVED, 'yes') } finally { $file.Dispose() }",
       ].join("; ")], { env: { ...env, HELD: lock, READY: ready, OBSERVED: observed, FIRST: first }, stdio: "ignore" });
       try {
-        await until("the sidecar held", () => existsSync(ready));
+        await until("the sidecar held", () => {
+          check(running(holder), "could not hold the sidecar");
+          return existsSync(ready);
+        });
         moss = start("moss");
         await until("a rename with the file held", () => existsSync(observed), 130_000);
         await until("B to answer after the hold", () => isUp(vb), 150_000);
@@ -262,6 +291,30 @@ async function trial(kind: Format, folder: string) {
     await install(downloaded, ["code"]);
   }
 
+  // The actual packaged CLI in addition to the deterministic per-step cases.
+  // Limit only the scratch file system. No other runner storage is filled.
+  async function interruptInstall() {
+    const scratch = mkdtempSync(join(work, "full-"));
+    const args = [local("code"), "engine", "install", "--app", path("code")];
+    const isolated = { ...env, MOSS_HOME: scratch };
+    must(["sudo", "mount", "-t", "tmpfs", "-o", "size=4M,mode=1777", "tmpfs", scratch], env);
+    try {
+      const result = call(args, isolated);
+      check(!result.ok && /ENOSPC|no space left/i.test(result.why), "expected a full scratch disk");
+    } finally { must(["sudo", "umount", scratch], env); }
+    // Stop another placement while its staging notes are live.
+    const child = spawn(args[0]!, args.slice(1), { env, stdio: "ignore" });
+    const deadline = Date.now() + 30_000;
+    while (!existsSync(join(home, "bin/.staging.jsonl"))) {
+      check(running(child) && Date.now() < deadline, "installer did not start staging");
+      await Bun.sleep(10);
+    }
+    check(child.kill("SIGKILL"), "installer already exited");
+    await until("killed installer", () => !running(child));
+    check(child.signalCode === "SIGKILL" && readEngineMarker(home)?.release === va, "missed the upgrade");
+    console.log("Packaged engine reported a full disk and a killed placement left A committed");
+  }
+
   await install(a);
   await verify(va);
   await stop(va);
@@ -269,6 +322,7 @@ async function trial(kind: Format, folder: string) {
   await fetchPair(kind, b, downloaded);
   if (kind === "exe") await windowsSwitch();
   else await install(downloaded);
+  if (kind === "deb") await interruptInstall();
   await verify(vb);
   await stop(vb);
   await example(home, kept);
@@ -286,7 +340,11 @@ async function trial(kind: Format, folder: string) {
     const out = mkdtempSync(join(work, "reset-"));
     const extracted = spawnSync(path("code"), ["--appimage-extract", "resources/daemon/moss-core"], { cwd: out, env, stdio: "ignore" });
     check(extracted.status === 0, "could not read A's reset command");
-    must([join(out, "squashfs-root/resources/daemon/moss-core"), "engine", "reset"], env);
+    const command = engineResetCommand(join(out, "squashfs-root/resources/daemon/moss-core"), { ...env, APPIMAGE: path("code") });
+    rmSync(out, { recursive: true });
+    const target = command?.match(/^"(.+)" engine reset$/)?.[1];
+    check(target && must([target, "--version"], env) === "moss " + va, "reset command lost after quit");
+    must([target, "engine", "reset"], env);
   } else must([local("code"), "engine", "reset"], env);
   await verify(va, true);
   await stop(va);

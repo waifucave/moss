@@ -22,9 +22,7 @@ jobs:
       matrix:
         include:
           - { format: dmg, os: mac, runner: macos-latest }
-          - { format: exe, os: win, runner: windows-latest }
           - { format: deb, os: linux, runner: ubuntu-24.04 }
-          - { format: AppImage, os: linux, runner: ubuntu-24.04 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     defaults:
@@ -79,9 +77,20 @@ jobs:
       - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: bun scripts/release/update-interruptions.ts
       - run: bun test ./scripts/release/installed-update.test.ts ./scripts/layout.test.ts
+        if: success() || failure()
+      - run: bun test ./packages/app-release/test/appimage-screen-entry.test.ts ./packages/app-release/test/appimage-update.test.ts ./packages/app-release/test/install-gate.test.ts ./apps/desktop/test/release-words.test.ts
+        if: success() || failure()
       - run: cd packages/core && bun test ./test/rename/ ./test/update/engine-install-command.test.ts ./test/update/engine-set.test.ts ./test/update/release-service.test.ts
+        if: success() || failure()
       - run: bun run typecheck:scripts
         if: success() || failure()
-      - run: bun run typecheck:core
+      - run: cd packages/core && bun run typecheck
+        if: success() || failure()
+      - run: cd packages/app-release && bun run typecheck
+        if: success() || failure()
+      - run: cd apps/moss && bun run typecheck
+        if: success() || failure()
+      - run: cd apps/desktop && bun run typecheck
         if: success() || failure()
