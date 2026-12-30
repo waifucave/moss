@@ -7,12 +7,12 @@ import android.graphics.Color
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeTestRule
-import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -36,13 +36,21 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         return seen.count { it.value > 20 }
     }
 
-    /** Her row in the side panel shows the same drawing, and it moves. */
-    private fun inThePanel(dir: File, figure: String, says: String) {
-        compose.onNode(hasContentDescription("Open the side panel")).performClick()
-        val row = hasTestTag("bot-character-small")
-        compose.waitUntil(30_000) { compose.onAllNodes(row, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        SystemClock.sleep(1_500)
-        val at = compose.onNode(row, useUnmergedTree = true).fetchSemanticsNode().boundsInWindow; val first = ui.takeScreenshot()
+    private fun node(of: AccessibilityNodeInfo?, fits: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? =
+        if (of == null || fits(of)) of else (0 until of.childCount).firstNotNullOfOrNull { node(of.getChild(it), fits) }
+    /** Her row in the side panel shows the same drawing, and it moves. (Read as a person's screen reader does: while she moves the screen is never idle, which is
+     *  what the rule waits for.) */
+    private fun inThePanel(dir: File, figure: String, says: String, name: String) {
+        fun find(fits: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
+            val until = SystemClock.uptimeMillis() + 30_000
+            while (SystemClock.uptimeMillis() < until) { node(ui.rootInActiveWindow, fits)?.let { return it }; SystemClock.sleep(300) }
+            throw AssertionError("not on the screen ($says)")
+        }
+        find { it.contentDescription?.toString() == "Open the side panel" }.let { door -> generateSequence(door) { it.parent }.first { it.isClickable }.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+        SystemClock.sleep(4_000)
+        val place = android.graphics.Rect().also { find { n -> n.contentDescription?.startsWith("$name, ") == true }.getBoundsInScreen(it) }
+        // (Her circle has 40 points of the row's 56.)
+        val inset = place.width() / 7f; val at = Rect(place.left + inset, place.top + inset, place.right - inset, place.bottom - inset); val first = ui.takeScreenshot()
         File(dir, "moss-engine-character-$figure-panel.png").outputStream().use { check(first.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         val colours = colours(first, at)
         assertTrue("her circle in the panel is empty ($says): $colours colours", colours >= 4)
@@ -74,7 +82,7 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
                     val colours = colours(picture, compose.onNode(hasTestTag("bot-character"), useUnmergedTree = true).fetchSemanticsNode().boundsInWindow)
                     assertTrue("the circle is empty ($says, dark $dark): $colours colours", colours >= 4)
                     Log.i("MossE2E", "a bot's character stands at the top of its chat: $says")
-                    if (!dark) inThePanel(dir, if (figure == "alpha") "2d" else "3d", says)
+                    if (!dark) inThePanel(dir, if (figure == "alpha") "2d" else "3d", says, name)
                 }
             }
         } finally {

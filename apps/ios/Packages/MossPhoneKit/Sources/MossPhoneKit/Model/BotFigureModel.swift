@@ -268,7 +268,10 @@ final class BotFigureModel: NSObject {
             // (What a copy costs, once for each character shown.)
             if copied.count < 30, let took = m["took"] as? Double {
                 copied.append((took, text.utf8.count))
-                if copied.count == 30 { steps.notice("a copy for the panel: \(copied.map(\.took).reduce(0, +) / 30, format: .fixed(precision: 2)) ms, \(copied.map(\.bytes).reduce(0, +) / 30) bytes") }
+                if copied.count == 30 {
+                    let ms = copied.reduce(0) { $0 + $1.took } / 30, bytes = copied.reduce(0) { $0 + $1.bytes } / 30
+                    steps.notice("a copy for the panel: \(ms, format: .fixed(precision: 2)) ms, \(bytes) bytes")
+                }
             }
         default: break
         }
