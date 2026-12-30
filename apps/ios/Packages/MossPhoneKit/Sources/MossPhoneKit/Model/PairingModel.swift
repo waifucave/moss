@@ -3,7 +3,7 @@ import Observation
 
 /// The first-run pairing: scan the code on the computer, show the four words, confirm.
 @MainActor @Observable
-public final class PairingModel {
+public final class PairingModel: Identifiable {
     public enum Step: Equatable, Sendable {
         case scanning
         /// A link opened the app: asking the person first. Nothing is dialled until they go on.
@@ -111,12 +111,13 @@ public final class PairingModel {
 public extension PairingError {
     var message: String {
         switch self {
-        case .unreadableCode: return "That isn't a MOSS pairing code. Scan the code your environment shows."
-        case .expired: return "That code has expired. Show a new one on your environment."
-        case .computerDeclined: return "The environment declined or ended pairing. Show a new code to try again."
-        case .wordsDoNotMatch: return "The words didn't match, so nothing was paired."
-        case .unreachable: return "Can't reach your environment. Check that it’s awake, online and running MOSS."
-        case .openInOtherApp(let other): return "That code is for \(other.displayName). Open \(other.displayName) on this phone to pair it."
+        case .unreadableCode: return phoneText("That isn't a MOSS pairing code. Scan the code your environment shows.")
+        case .expired: return phoneText("That code has expired. Show a new one on your environment.")
+        case .computerDeclined: return phoneText("The environment declined or ended pairing. Show a new code to try again.")
+        case .wordsDoNotMatch: return phoneText("The words didn't match, so nothing was paired.")
+        case .unreachable: return phoneText("Can't reach your environment. Check that it’s awake, online and running MOSS.")
+        case .openInOtherApp(let other):
+            return other == .code ? phoneText("That code is for MOSS Code. Open MOSS Code on this phone to pair it.") : phoneText("That code is for MOSS. Open MOSS on this phone to pair it.")
         }
     }
 }

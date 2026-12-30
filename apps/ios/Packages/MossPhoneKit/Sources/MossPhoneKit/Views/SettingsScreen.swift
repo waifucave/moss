@@ -20,7 +20,6 @@ public struct SettingsScreen: View {
     let onDone: () -> Void
     @Environment(\.nowMs) private var nowOverride
     @State private var helpEntry: SettingsEntry?
-    @State private var showingAddHost = false
     @State private var addHostModel: PairingModel?
     @Environment(\.codePages) private var historyPages
     @State private var path: [SettingsPage] = []
@@ -131,10 +130,11 @@ public struct SettingsScreen: View {
             isPresented: Binding(get: { model.confirmingRemoveHost != nil }, set: { if !$0 { model.cancelRemoveHost() } }),
             titleVisibility: .visible,
             presenting: model.confirmingRemoveHost
-        ) { _ in
+        ) { target in
             Button("Remove", role: .destructive) {
+                // SwiftUI clears the presentation binding before the task can read it.
                 Task {
-                    guard let res = await model.confirmRemoveHost() else { return }
+                    guard let res = await model.confirmRemoveHost(id: target.id) else { return }
                     if res.switched {
                         if let next = res.nextActive {
                             onHostChanged?(next, res.removedID)
@@ -156,26 +156,21 @@ public struct SettingsScreen: View {
                 Text(phoneText("This phone will forget {0}. The environment in use will stay connected.", target.name))
             }
         }
-        .sheet(isPresented: $showingAddHost) {
-            if let addHostModel {
-                PairingScreen(
-                    model: addHostModel,
-                    appName: appName,
-                    simulatedCamera: simulatedCamera,
-                    onCancel: {
-                        showingAddHost = false
-                        self.addHostModel = nil
-                    },
-                    onPaired: { added in
-                        showingAddHost = false
-                        self.addHostModel = nil
-                        Task {
-                            await model.hostAdded(added)
-                            onHostChanged?(added, nil)
-                        }
+        // By the model itself: with a flag beside it, the first press drew the sheet before the model was there, and it came up empty.
+        .sheet(item: $addHostModel) { pairing in
+            PairingScreen(
+                model: pairing,
+                appName: appName,
+                simulatedCamera: simulatedCamera,
+                onCancel: { addHostModel = nil },
+                onPaired: { added in
+                    addHostModel = nil
+                    Task {
+                        await model.hostAdded(added)
+                        onHostChanged?(added, nil)
                     }
-                )
-            }
+                }
+            )
         }
         .alert(
             phoneText(helpEntry?.title ?? ""),
@@ -544,15 +539,17 @@ public struct SettingsScreen: View {
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     // One of all that came by one pairing isn't removed alone: the phone leaves them all, below.
                     if !host.joined {
-                        Button("Remove", role: .destructive) {
+                        // Red, and not the destructive role: that tells the list its row is gone, while this only asks. Asked, thought
+                        // better of and asked again, the app stopped.
+                        Button("Remove") {
                             model.requestRemoveHost(host)
                         }
+                        .tint(.red)
                     }
                 }
             }
             Button {
                 addHostModel = model.pairingModelForAddHost()
-                showingAddHost = true
             } label: {
                 Text("Add an environment")
                     .foregroundStyle(Color.primary)

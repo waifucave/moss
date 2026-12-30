@@ -74,6 +74,23 @@ extension HostRequest where Answer == ConnectorList {
     }
 }
 private struct PluginAnswer: Decodable { let plugin: PluginInfo }
+
+private struct LogAnswer: Decodable {
+    struct Plugin: Decodable { let id: String; let logTail: [String] }
+    let plugin: Plugin
+}
+
+extension HostRequest where Answer == [String] {
+    /// Ask explicitly only on the log page. A normal plugin.get returns an empty tail on a phone.
+    static func pluginLog(_ id: String) -> Self {
+        make("plugin.get", ["id": id, "logTail": true]) { data, visible in
+            let plugin = try JSONDecoder().decode(LogAnswer.self, from: data).plugin
+            guard plugin.id == id else { throw SessionPanelUnavailable() }
+            return plugin.logTail.map { visible($0) }
+        }
+    }
+}
+
 extension HostRequest where Answer == PluginInfo {
     static func pluginDetails(_ id: String) -> Self {
         make("plugin.get", ["id": id]) { data, _ in try JSONDecoder().decode(PluginAnswer.self, from: data).plugin }

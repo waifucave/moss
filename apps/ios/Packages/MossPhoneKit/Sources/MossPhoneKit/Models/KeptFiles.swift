@@ -122,10 +122,10 @@ public final class KeptFiles {
     var asks: Fetches.Large? { fetches.asks.first { $0.by == ObjectIdentifier(self) } }
     func decide(_ yes: Bool) { if let key = asks?.id { fetches.decide(key, yes) } }
 
-    /// "61 of 96 MB": the unit once, where both have the same.
+    /// "61 of 96 MB": the unit once, where both have the same. (Japanese writes it "61 / 96 MB": its sentence for "{0} of {1}" counts pieces.)
     static func words(_ got: Int64, of all: Int64) -> String {
         let a = words(got), b = words(all), unit = b.split(separator: " ").last.map { " " + $0 } ?? ""
-        return (!unit.isEmpty && a.hasSuffix(unit) ? String(a.dropLast(unit.count)) : a) + " of " + b
+        return (!unit.isEmpty && a.hasSuffix(unit) ? String(a.dropLast(unit.count)) : a) + (PhoneWords.current.language == "ja" ? " / " : " of ") + b
     }
     static func words(_ size: Int64) -> String { ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
 

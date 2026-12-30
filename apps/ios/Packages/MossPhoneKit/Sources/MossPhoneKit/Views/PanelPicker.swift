@@ -14,10 +14,10 @@ enum PanelChoice: String, CaseIterable, Identifiable {
     }
     var title: String {
         switch self {
-        case .tasks: "Background tasks"
-        case .simulator: "Device preview"
-        case .controls: "Session controls"
-        default: rawValue.capitalized
+        case .tasks: phoneText("Background tasks")
+        case .simulator: phoneText("Device preview")
+        case .controls: phoneText("Session controls")
+        default: phoneText(rawValue.capitalized)
         }
     }
     var data: (icon: MossIcon, key: Character, place: WorkBoard.Place) {

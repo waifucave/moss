@@ -71,9 +71,6 @@ struct ProjectHome: View {
     @State private var place = 0
     @State private var search = ""
     @State private var filter = "All"
-    @State private var draft = ""
-    @State private var sendingID = UUID().uuidString
-    @State private var report: ProjectDelivery?
     @State private var editing: ProjectInfo?
     @State private var move: SessionRow?
     @State private var busy = false
@@ -114,7 +111,7 @@ struct ProjectHome: View {
                 Button { open(row.id) } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(Sealed.visible(row.title ?? phoneText("Untitled"))).font(.body.weight(.medium))
-                        Text(Sealed.visible([row.id == id ? phoneText("Main session") : nil, row.computer, row.status.capitalized].compactMap { $0 }.joined(separator: " · ")))
+                        Text(Sealed.visible([row.id == id ? phoneText("Main session") : nil, row.computer, phoneText(row.status.capitalized)].compactMap { $0 }.joined(separator: " · ")))
                             .font(.footnote).foregroundStyle(Theme.subtle)
                     }.frame(minHeight: 44)
                 }.disabled(busy)
@@ -139,31 +136,29 @@ struct ProjectHome: View {
     }
 
     @ViewBuilder private func tell(_ page: ProjectPage) -> some View {
+        @Bindable var message = sessions.projectMessage(id)
         if page.project.finishedAt == nil {
             if !page.suggestions.isEmpty {
                 Section("Suggestions") {
                     ForEach(page.suggestions.indices, id: \.self) { i in
                         let suggestion = page.suggestions[i]
-                        Button { draft = suggestion.text } label: {
+                        Button { message.words = suggestion.text } label: {
                             VStack(alignment: .leading) {
                                 Text(Sealed.visible(suggestion.title))
                                 Text(Sealed.visible(suggestion.text)).font(.footnote).foregroundStyle(Theme.subtle)
                             }.frame(minHeight: 44)
-                        }.disabled(!draft.isEmpty || busy)
+                        }.disabled(!message.words.isEmpty || busy || message.sending)
                     }
                 }
             }
             Section("Message all active sessions") {
-                TextField("Message", text: $draft, axis: .vertical).lineLimit(2...8)
-                    .disabled(busy).onChange(of: draft) { _, _ in sendingID = UUID().uuidString }
+                TextField("Message", text: $message.words, axis: .vertical).lineLimit(2...8).accessibilityIdentifier("project-message")
+                    .disabled(busy || message.sending)
                 Button("Send to all sessions") {
-                    let text = draft, key = sendingID
-                    perform {
-                        report = try await client.tellMembers(id, words: text, message: key)
-                        draft = ""
-                    }
-                }.disabled(busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || page.project.offline == true)
-                if let report {
+                    perform { await message.send { try await client.tellMembers(id, words: $0, message: $1) } }
+                }.disabled(busy || !message.canSend || page.project.offline == true)
+                if message.unconfirmed { Text("The environment didn’t confirm the request. Check the project before trying again.") }
+                if let report = message.report {
                     Text(report.told == 1 ? phoneText("Sent to 1 session") : phoneText("Sent to {0} sessions", report.told))
                     ForEach(report.missed, id: \.session) { row in
                         Text(Sealed.visible([row.title ?? row.session, row.environment, row.words ?? row.why].joined(separator: " · ")))
@@ -238,6 +233,8 @@ private struct ProjectEditor: View {
                 if failed { Text("Couldn’t update the project. Check the folder paths and try again.") }
             }
             .disabled(busy)
+            // A swipe over changes not saved keeps the page; Cancel lets them go.
+            .interactiveDismissDisabled(busy || draft != original)
             .navigationTitle("Edit project").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
