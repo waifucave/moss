@@ -1451,8 +1451,10 @@ export async function run(ctx: Ctx): Promise<void> {
       await shoot(cdp, "05", name);
       // A session's card stands in its conversation; the window's own card has it once the window shows anything else.
       if (session !== undefined) { await press(cdp, "the sidebar's New session", ".cl-sidebar__action", "New session", 30_000); await sleep(2_500); }
-      // The window's own card is a page of its own over the window, so it is pictured as itself.
-      await shootSurface(cdp, "05", `window-${name}`, "own card", card.id);
+      // The window draws it itself, over all it shows.
+      await until("the card over the window", 30_000, () => docWith(cdp, ".cl-settings__alone .cl-settings__cards iframe"));
+      await sleep(1_500);
+      await shoot(cdp, "05", `window-${name}`, undefined, ...LOOK);
       if (session !== undefined) await openSession(session);
       await answerCard(rpc, cdp, card, "deny").catch((e: unknown) => say(`05: ${name} was not answered: ${why(e)}`));
     };

@@ -7,7 +7,8 @@ import { MenuPanel } from "./MenuPanel";
 import { startConnection, startStill, type StartState } from "@waifucave/moss-plugin-sdk/start";
 import { startNotice } from "./start-notice";
 import { autoOpenBot } from "./auto-open";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CARD_SEEN_MS } from "@waifucave/moss-plugin-sdk/card-starter";
 import { createRoot } from "react-dom/client";
 import { onCaughtError } from "../../../../packages/app-release/src/reply-log";
 import { bridge, receiveFiles } from "./bridge";
@@ -277,6 +278,8 @@ export function App() {
   // What the person started stands over the window as it does over Settings: the card alone in the middle, the window dimmed under it.
   const overWindow = dialogOpen || !stripShown ? [] : shownView.cards.filter((c) => (c.own === true || (c.mine === true && !putAside.has(c.id))) && !inConversation.includes(c));
   const laysAside = overWindow.some((c) => c.own !== true);
+  const overSince = useRef(0), overNow = overWindow.map((c) => c.id).join();
+  useLayoutEffect(() => { overSince.current = performance.now(); }, [overNow]);
   const layAside = () => setPutAside(new Set([...putAside, ...overWindow.map((c) => c.id)]));
   const stripCards = shownView.cards.filter((c) => !inConversation.includes(c) && !inDialog.includes(c) && !overWindow.includes(c) && !(c.mine === true && c.own !== true) && (c.own === true || c.bot === undefined || (MAC && bot === undefined)));
   // The bell has what waits and stands nowhere on the page: not the card in the message box, which asks one at a time. What the person started is there as
@@ -302,7 +305,7 @@ export function App() {
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
   });
-  const windowCards = overWindow.length === 0 ? null : <div className="dialog-cards dialog-cards--window" data-dialog-cards="window" onPointerDown={(e) => { if (laysAside && e.target === e.currentTarget) layAside(); }}><Strip cards={overWindow} botName={(id) => names.get(id)} onOpen={(id) => setPage({ bot: id })} /></div>;
+  const windowCards = overWindow.length === 0 ? null : <div className="dialog-cards dialog-cards--window" data-dialog-cards="window" onPointerDown={(e) => { if (laysAside && e.target === e.currentTarget && performance.now() - overSince.current >= CARD_SEEN_MS) layAside(); }}><Strip cards={overWindow} botName={(id) => names.get(id)} onOpen={(id) => setPage({ bot: id })} /></div>;
   const banner = CONNECTION_WORDS[shownView.connection.kind];
   // Watch in Settings with no bot open (the Plugins page, or no bot yet): the screen has the panel for itself.
   const screenAlone = environment.open && environment.front && bot === undefined && panel;

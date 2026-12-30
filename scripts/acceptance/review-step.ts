@@ -137,8 +137,16 @@ export async function reviewStep(ctx: ExampleCtx, _session: string): Promise<str
     ctx.setMainFront?.(true);
     frontSet = ctx.setMainFront !== undefined;
     const REVIEW = ".cl-settings__cards .moss-card-review";
-    const at = await until("the card's Review in the window", 45_000, async () => {
-      for (const d of await cdp.documents()) { const c = await cdp.centerOf(d.session, REVIEW).catch(() => undefined); if (c !== undefined) return { session: d.session, ...c }; }
+    // The card grows as its words come: pressed once it stands still, as a person does.
+    let was: { x: number; y: number } | undefined, held = 0;
+    const at = await until("the card's Review in the window, holding still", 45_000, async () => {
+      for (const d of await cdp.documents()) {
+        const c = await cdp.centerOf(d.session, REVIEW).catch(() => undefined);
+        if (c === undefined) continue;
+        held = was !== undefined && Math.abs(c.x - was.x) < 1 && Math.abs(c.y - was.y) < 1 ? held + 1 : 0;
+        was = c;
+        return held >= 3 ? { session: d.session, ...c } : undefined;
+      }
       return undefined;
     });
     await cdp.click(at.session, at.x, at.y);

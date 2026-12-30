@@ -6,6 +6,7 @@ import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import type { SessionWindowAsk } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import type { EntryComponent } from "../client/local";
 import { Spot } from "@waifucave/moss-plugin-sdk/ui";
+import { CARD_SEEN_MS } from "@waifucave/moss-plugin-sdk/card-starter";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AgentTab } from "../client/Tabs";
@@ -184,6 +185,11 @@ test("what the person started stands over the window itself, dimmed, with no Set
   act(() => approvals.set([own("card-plug"), own("card-next")]));
   await rerender({ ownCards: ["card-plug", "card-next"] });
   expect(asked()).toEqual([JSON.stringify(["card-next"])]);
+  // (A press that was on its way as the card came was meant for what is under it: the card stays.)
+  fireEvent.pointerDown(layers()[0]!);
+  await act(() => settle(20));
+  expect(asked()).toEqual([JSON.stringify(["card-next"])]);
+  await act(() => settle(CARD_SEEN_MS));
   fireEvent.pointerDown(layers()[0]!);
   await act(() => settle(20));
   expect(layers()).toHaveLength(0);

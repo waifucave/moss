@@ -666,6 +666,12 @@ function shownWindow(): Record<string, string> {
   return process.env.MOSS_TEST_VISIBLE_ON_XVFB === "1" && process.env.CI !== undefined ? { MOSS_TEST_VISIBLE_ON_XVFB: "1", CI: process.env.CI } : {};
 }
 
+/** For an app in whose window a row answers a card: that window is drawn, so its page can read whether its button shows. On CI's Linux it shows on the virtual
+ *  display; elsewhere it is there and seen by nobody (`MOSS_TEST_INVISIBLE`). A window that is never drawn gives no reading, and every press is "late". */
+function drawnWindow(): Record<string, string> {
+  return process.platform === "linux" ? shownWindow() : { MOSS_TEST_INVISIBLE: "1" };
+}
+
 function baseEnv(): Record<string, string> {
   return {
     PATH: process.env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin",
@@ -8407,7 +8413,7 @@ async function hostGaveUpRun(app: { exe: string; args: string[] }): Promise<void
     const appPort = freePort();
     const frontFile = join(root, "gave-up-front");
     writeFileSync(frontFile, "back");
-    appProc = startChild("gave-up-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${appPort}`], { ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: frontFile });
+    appProc = startChild("gave-up-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${appPort}`], { ...baseEnv(), ...drawnWindow(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: frontFile });
     const proc = appProc;
     appCdp = await until("the window's DevTools port", 120_000, async () => {
       if (!alive(proc.proc)) fail(`the app exited (${proc.proc.exitCode ?? proc.proc.signalCode}): ${lastLines(proc.log)}`);
@@ -8480,7 +8486,7 @@ async function hostOnlyRun(app: { exe: string; args: string[] }): Promise<void> 
     const frontFile = join(root, "host-unit-front");
     writeFileSync(frontFile, "front");
     const viewportPressFile = join(root, "host-unit-viewport-press");
-    const appProc = startChild("host-unit-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${appPort}`], { ...baseEnv(), ...shared, MOSS_DAEMON_BIN: stubBin, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_VIEWPORT_PRESS_FILE: viewportPressFile });
+    const appProc = startChild("host-unit-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${appPort}`], { ...baseEnv(), ...drawnWindow(), ...shared, MOSS_DAEMON_BIN: stubBin, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_VIEWPORT_PRESS_FILE: viewportPressFile });
     const appCdp = await until("the window's DevTools port", 120_000, async () => {
       if (!alive(appProc.proc)) fail(`the app exited (${appProc.proc.exitCode ?? appProc.proc.signalCode}): ${lastLines(appProc.log)}`);
       try { return await Cdp.connect(appPort); } catch { return undefined; }

@@ -19,6 +19,7 @@
 // While the session column shows, the frame also tells the bot tab how far right to move its reading
 // column and composer (`--cl-axis-shift`): toward the main column's middle, as far as the column leaves
 // room.
+import { CARD_SEEN_MS } from "@waifucave/moss-plugin-sdk/card-starter";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { markKeyMoves } from "./key-moves";
 import { conversationChrome, ConversationEdge, UltraThinMaterial, useConversationDock, useDims, useOverWaits } from "@waifucave/moss-plugin-sdk/ui";
@@ -211,6 +212,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
  *  to whatever had it when the dialog opened. `aside`: it is not drawn and takes no key, and all it holds stays. */
 function DialogLayer({ children, aside, onClose, beside }: { children: ReactNode; aside: boolean; onClose?: () => void; /** A press outside what this names closes it too. */ beside?: string }) {
   const layer = useRef<HTMLDivElement>(null);
+  const [since] = useState(() => performance.now());
   const { line } = useOverWaits(layer);
   useDims(!aside);
   useLayoutEffect(() => {
@@ -268,7 +270,7 @@ function DialogLayer({ children, aside, onClose, beside }: { children: ReactNode
     }
   };
   return (
-    <div className="cl-window__dialog" ref={layer} hidden={aside} tabIndex={-1} onKeyDown={onKeyDown} {...(beside === undefined ? {} : { onPointerDown: (e) => { if ((e.target as Element).closest(beside) === null) onClose?.(); } })}>
+    <div className="cl-window__dialog" ref={layer} hidden={aside} tabIndex={-1} onKeyDown={onKeyDown} {...(beside === undefined ? {} : { onPointerDown: (e) => { if (performance.now() - since >= CARD_SEEN_MS && (e.target as Element).closest(beside) === null) onClose?.(); } })}>
       {children}
       {line}
     </div>

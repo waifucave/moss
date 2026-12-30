@@ -1,6 +1,7 @@
 // MOSS's window under happy-dom, with a stub bridge: what a bot wrote is drawn as text and never as markup (the
 // reviewer's list for lane MA, item 4), every face has its mood in words beside it, a piece the engine doesn't serve
 // yet shows as waiting, and the cards go where the router placed them (the conversation's own, else the strip).
+import { CARD_SEEN_MS } from "@waifucave/moss-plugin-sdk/card-starter";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -1103,7 +1104,12 @@ describe("MOSS's window", () => {
     const waits = () => [over(), r.container.querySelector(".conversation .strip"), r.container.querySelector(".bell > button [data-new]") !== null];
     await act(async () => { over()!.querySelector("[data-card]")!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
     expect(over()).not.toBeNull();
-    await act(async () => { over()!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    // (A press that was on its way as the card came was meant for what is under it: the card stays.)
+    const beside = () => act(async () => { over()!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    await beside();
+    expect(over()).not.toBeNull();
+    await act(async () => { await new Promise((r) => setTimeout(r, CARD_SEEN_MS)); });
+    await beside();
     expect(waits()).toEqual([null, null, true]);
     await act(async () => { for (const fn of showTo) fn({ card: "card_plug" }); });
     expect(over()).not.toBeNull();
