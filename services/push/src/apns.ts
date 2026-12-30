@@ -102,7 +102,7 @@ export async function sendApns(config: ApnsConfig, target: ApnsTarget, badge: nu
         "apns-priority": quiet || badge === 0 ? "5" : "10",
         "apns-expiration": String(Math.floor(now / 1000) + 24 * 3600),
         // (Of its own: it never takes the place of an alert that is on its way.)
-        "apns-collapse-id": quiet ? "clover-quiet" : "clover-updates",
+        "apns-collapse-id": quiet ? "moss-quiet" : "clover-updates",
         "content-type": "application/json",
       },
       body,

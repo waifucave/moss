@@ -169,7 +169,7 @@ export class CoreNotices {
   /** Everything that waits for the person, one entry for each thing: every card and question, and each conversation with something new to read where neither
    *  waits. A session nobody but a bot or a routine started has cards and questions alone. */
   waiting(): Parameters<CoreNoticeSink["core"]>[0][] {
-    return [...this.#followed].flatMap(([id, f]) => {
+    return [...this.#followed].flatMap(([id, f]): Parameters<CoreNoticeSink["core"]>[0][] => {
       const named = this.#named(f, id), asks = [...Array<"card">(f.cards).fill("card"), ...Array<"question">(f.questions).fill("question")];
       if (asks.length > 0) return asks.map((kind) => ({ kind, ...named }));
       if (f.as === "bot") f.unread ??= this.o.unread?.(f.bot as string) ?? false;

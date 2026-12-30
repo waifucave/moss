@@ -38,7 +38,7 @@ test("paired targets require the phone's signature for each account and deliver 
   const quiet = async (jwt: string, body: object) => call(jwt, "POST", "/v1/quiet", body);
   expect(await (await quiet(a, { badge: 2, sealed: { [phone]: blob } })).json()).toMatchObject({ sent: 1 });
   const silent = (await fakeLog()).filter(e => e.token === token).at(-1);
-  expect(silent).toMatchObject({ priority: "5", collapseId: "clover-quiet" });
+  expect(silent).toMatchObject({ priority: "5", collapseId: "moss-quiet" });
   expect(silent?.payload).toEqual({ aps: { badge: 2, "content-available": 1 }, sealed: blob });
   expect([(await quiet(a, { badge: 2 })).status, (await quiet(a, { badge: -1, sealed: { [phone]: blob } })).status, (await quiet(remote, { badge: 0, sealed: { [phone]: blob } })).status]).toEqual([400, 400, 403]);
   expect((await call(b, "PUT", path, await claim(other))).status).toBe(204);
