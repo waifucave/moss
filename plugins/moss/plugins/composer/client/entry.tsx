@@ -1070,7 +1070,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         };
         void along.then((with_) => send({ session: props.session }, { text: message.text, ...(o?.wait ? { wait: true as const } : {}), ...with_ }, recorded)).finally(() => setSending(false)).then(() => {
           if (running) joining.current++;
-          setDraft((d) => (d === message.text ? "" : d));
+          // Returning to this session can already have loaded another window's replacement.
+          // Identical words alone do not make that replacement part of the acknowledged send.
+          if (going.every((f) => held.current.includes(f))) setDraft((d) => (d === message.text ? "" : d));
           drop((f) => going.includes(f));
           // A different session's box is drawn now, or none, so its saving effect cannot retire this one.
           if (!leavesNothing && (shown.current !== id || gone.current)) {
