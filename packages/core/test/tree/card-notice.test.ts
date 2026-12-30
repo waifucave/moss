@@ -84,7 +84,8 @@ describe("nothing of it goes over a link", () => {
   test("a call's in-process notice is never among what a peer is sent (the older holder and the older caller see today's call)", () => {
     const call = { as: { kind: "session", sessionId: "s_1", sessionKind: "bot", bot: "luna" }, level: "ask-risky", cardNotice: () => {} } as never;
     const sent = viaPeer(call);
-    expect(Object.keys(sent).sort()).toEqual(["level", "session"]);
+    expect(Object.keys(sent).sort()).toEqual(["actor", "level", "session"]);
+    expect(sent.actor).toBe("bot");
     expect(JSON.stringify(sent)).not.toContain("cardNotice");
     // The same call without a notice is sent as it always was.
     expect(viaPeer({ ...(call as object), cardNotice: undefined } as never)).toEqual(sent);

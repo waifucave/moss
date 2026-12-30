@@ -73,7 +73,8 @@ async function world(o: { home?: string; level?: Level; clock?: FakeClock; failA
     } }),
   });
   const check = botApprovalCheck(broker, { deferred, levelOf: () => levels.now, localComputer: computer });
-  const ctx = b.drivers.made.find((m) => m.ctx.sessionId === "b_alpha")!.ctx;
+  // The broker and the driver observe the same live policy, including a change during a grant.
+  const ctx = { ...b.drivers.made.find((m) => m.ctx.sessionId === "b_alpha")!.ctx, get level() { return levels.now; } };
   mkdirSync(ctx.paths.scratch, { recursive: true });
   const origin = { now: "user" as TurnOrigin };
   const canUseTool: CanUseTool = check(ctx, () => origin.now);

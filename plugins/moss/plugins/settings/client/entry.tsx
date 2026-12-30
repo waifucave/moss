@@ -1,4 +1,4 @@
-import { listedEnvironment } from "./listed-words";
+import { botLevelView, listedEnvironment } from "./listed-words";
 import { windowText } from "./window-text";
 // Settings on the runtime: the `main` entry keyed `settings`, which the shell shows as a dialog over the tab under it.
 // Only MOSS's own settings: the account, the devices, appearance (the theme plugin, the language), notifications,
@@ -426,7 +426,15 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   const pairCall = (m: string, p: unknown): Promise<any> => (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p);
   const pairingFailed = (err: unknown): void => {
     pairingRef.current = undefined;
-    setPairing({ ended: S.pairFailed(item !== "setup-join" && err instanceof Error ? errorWords(err) : "") });
+    const reason = err instanceof Error ? errorWords(err) : "";
+    // Setup normally keeps unknown errors off the page. Only the known
+    // pairing outcomes and the engine's named recovery advice belong here.
+    const message = err instanceof Error ? err.message : "";
+    const recovery = ["the other device refused the pairing", "already paired", "the pairing is taken"].some((line) => message.endsWith(line)) ||
+      message.includes("This change couldn't be saved on this environment. Check its disk:") ||
+      message.includes("is already paired there. In Settings → Devices there, remove") ||
+      message.includes("is already paired here. In Settings → Devices here, remove");
+    setPairing({ ended: S.pairFailed(item !== "setup-join" || recovery ? reason : "") });
   };
   // The core's choice, read again, is what the control shows from then on.
   useEffect(() => setThemePick(undefined), [loaded]);
@@ -508,13 +516,10 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     // A level is the settings list's own entry: read, changed and offered as the list says (off or older: said, not offered).
     levels: computers.map((c) => {
       const entry = environments?.find((e) => e.computer === c.name)?.entries.find((e) => e.id === "computer.level");
-      return { computer: c.name, ...(c.link === "self" ? { here: true } : {}), level: typeof entry?.value === "string" ? entry.value : c.level, ...(entry?.change === "yes" || entry?.change === "confirm" ? {} : { fixed: true as const }) };
+      return { computer: c.name, ...(c.link === "self" ? { here: true } : {}), ...botLevelView(c.level, entry), ...(entry?.change === "yes" || entry?.change === "confirm" ? {} : { fixed: true as const }) };
     }),
     levelOptions: [
-      { id: "read-only", label: windowText("moss.settings.ui.readOnly") },
-      { id: "ask", label: windowText("moss.settings.ui.askBeforeEveryAction") },
       { id: "ask-risky", label: windowText("moss.settings.ui.askBeforeRiskyActions") },
-      { id: "accept-edits", label: windowText("moss.settings.ui.askBeforeRiskyActionsEditsAllowed") },
       { id: "automatic", label: windowText("moss.settings.ui.fullyAutomatic") },
     ],
     ...(botsRun ? { botsRun } : {}),

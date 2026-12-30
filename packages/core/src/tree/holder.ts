@@ -1,3 +1,4 @@
+import { holderLevel, type SessionActor } from "./session-level";
 // The holder: one computer serving its own part of the folder tree from its own disk (spec §9.1; the owner's item 88:
 // no OS mounts, the holder's daemon serves the tree over the link, behind the holder's fence).
 //
@@ -41,7 +42,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import { constants as FS, promises as fsp, realpathSync, type Dirent, type Stats } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 import {
-  canonicalJson, DEFAULT_LEVEL, pluginIdFromSegment, pluginIdToSegment, TREE_TRANSFER, TREE_WALK_INLINE_MAX, TREE_WALK_INLINE_TOTAL, TREE_WALK_MAX,
+  canonicalJson, pluginIdFromSegment, pluginIdToSegment, TREE_TRANSFER, TREE_WALK_INLINE_MAX, TREE_WALK_INLINE_TOTAL, TREE_WALK_MAX,
   type Caller, type FileStat, type Level, type Os, type SignedCardAnswer, type TreePatchChange, type TreeWalkEntry, type TreeWas, type TurnOrigin,
 } from "@waifucave/moss-protocol";
 import { strictestLevel, type AnswerDevices, type AnswerLedger, type CallCardRenderer } from "../contracts/approval-broker";
@@ -117,6 +118,7 @@ const TREE_WALK_VISIT_MAX = 50_000;
 /** Who a call is for, and what a peer's change carries (review N2). */
 export interface HolderCall {
   as: Caller;
+  actor?: SessionActor | undefined;
   /** A peer's change only: the calling computer's level for it. */
   level?: Level;
   /** A peer's change only: the user's signed answer bound to this call. */
@@ -213,7 +215,7 @@ export interface LocalHolderOptions {
   /** Test seam: the system whose levels open it (`fence/open-level.ts`). Default: `os`. */
   opensOn?: () => OpensOn;
   /** This computer's level, which a peer's change is judged at. */
-  level?: () => Level;
+  level?: (actor?: SessionActor) => Level | undefined;
   /** The secret a file's `id` is keyed by (`FileStat.id`, tree 1.2), from this computer's secret store so an id is
    *  stable across restarts; undefined while the store is locked, and then no id is given (a mount needs one and
    *  isn't served). Absent: a key of this process's own (tests; ids stable while it runs). */
@@ -563,7 +565,7 @@ export class LocalHolder implements Holder {
 
   /** The level `call` is taken at here when that level has no sandbox (`peer-open.ts`): its paths then meet no folder that is closed to other environments. */
   openLevel(call: HolderCall | undefined): Level | undefined {
-    return call === undefined ? undefined : peerOpenLevel(call.as, this.#o.level?.(), call.level, this.#o.opensOn?.() ?? this.os);
+    return call === undefined ? undefined : peerOpenLevel(call.as, this.#o.level?.(call.actor), call.level, this.#o.opensOn?.() ?? this.os, call.actor);
   }
 
   /** The folders a peer's path is judged against here. */
@@ -2093,7 +2095,7 @@ export class LocalHolder implements Holder {
     let rules: PersonReadRules | undefined;
     try { rules = this.#o.personReads?.(); } catch { return undefined; }
     const bots = this.#o.mossHome === undefined ? [] : [...botFolders(this.#o.mossHome)].sort();
-    return JSON.stringify([this.#fenceGen, this.#o.level?.() ?? null, call.level ?? null, rules?.signature ?? null, rules?.unreadable ?? null, bots]);
+    return JSON.stringify([this.#fenceGen, this.#o.level?.(call.actor) ?? null, call.level ?? null, rules?.signature ?? null, rules?.unreadable ?? null, bots, call.actor ?? null]);
   }
 
   /** A name changed through this holder: no kept verdict outlives it. `op`, `call` and `paths` are for the measurement
@@ -2122,7 +2124,7 @@ export class LocalHolder implements Holder {
   #missWhy(key: string, held: KeptVerdict | undefined, settings: string, path: string | undefined): { cls: (typeof MISS_CLASSES)[number]; detail: string; by?: string[] } {
     if (held !== undefined) {
       if (held.settings !== settings) {
-        const parts = ["fenceGen", "level", "callLevel", "rules", "unreadable", "bots"];
+        const parts = ["fenceGen", "level", "callLevel", "rules", "unreadable", "bots", "actor"];
         let a: unknown[] = [], b: unknown[] = [];
         try { a = JSON.parse(held.settings) as unknown[]; b = JSON.parse(settings) as unknown[]; } catch { /* both are ours */ }
         const i = parts.findIndex((_, j) => JSON.stringify(a[j]) !== JSON.stringify(b[j]));
@@ -2413,7 +2415,7 @@ export class LocalHolder implements Holder {
     }
     // A mount's request under a write grant settled before its command (`mount-grants.ts`): the grant alone, never a
     // reviewer or a card; the fence and the peer floor have judged the paths already.
-    if (call.grant !== undefined) return this.mountGrants.check(call.grant, call.as, reals ?? [], effect, this.#o.level?.(), call.level);
+    if (call.grant !== undefined) return this.mountGrants.check(call.grant, call.as, reals ?? [], effect, holderLevel(call.as, this.#o.level?.(call.actor), call.actor), call.level);
     if (call.level === undefined) throw new ContractError("invalid", "a peer's change says its level");
     const open = this.openLevel(call);
     if (open === "automatic") return;
@@ -2436,12 +2438,12 @@ export class LocalHolder implements Holder {
     let judged = effect;
     const roots = this.#o.peerEditRoots;
     const real = reals ?? [];
-    if ((effect === "edit" || effect === "move") && roots !== undefined && real.length > 0 && strictestLevel([this.#o.level?.() ?? DEFAULT_LEVEL, call.level]) === "accept-edits") {
+    if ((effect === "edit" || effect === "move") && roots !== undefined && real.length > 0 && strictestLevel([holderLevel(call.as, this.#o.level?.(call.actor), call.actor), call.level]) === "accept-edits") {
       const inside = roots("accept-edits");
       if (!real.every((p) => inside.some((r) => pathWithin(p, r, this.os)))) judged = "delete";
     }
     await judgePeer({
-      computer: this.#o.name(), ownLevel: this.#o.level?.(), callLevel: call.level, effect: judged,
+      computer: this.#o.name(), ownLevel: this.#o.level?.(call.actor), actor: call.actor, callLevel: call.level, effect: judged,
       method: change.method, params: change.params, as: call.as, now: this.#o.clock.now(), answers: this.#answers,
       ...(call.answer ? { answer: call.answer } : {}),
       ...(this.#o.reviewer ? { reviewer: (c: { computer: string; as: Caller }) => this.#reviewed(call, change, () => reviewerFor(this.#o.reviewer!, call)({ ...change, computer: c.computer, as: c.as })) } : {}),

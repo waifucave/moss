@@ -39,6 +39,8 @@ public final class SettingsModel {
     /// The last read of the list came to nothing.
     private var listFailed = false
     private var savingKeys: Set<String> = []
+    /// The rows that carry the card's line, copied from the environment's own pages.
+    private var cardKeys: Set<String> = []
     public private(set) var pendingConfirmation: PendingSettingConfirmation?
     public private(set) var rowErrors: [String: String] = [:]
     /// Editable drafts for `number` and `text` fields only; secrets are never stored in this model.
@@ -165,6 +167,8 @@ public final class SettingsModel {
     /// The card a press here raised was answered: what it changed is read again.
     func cardSettled() async {
         host.cardSettled()
+        for key in cardKeys { rowErrors[key] = nil }
+        cardKeys = []
         await reloadSettings()
     }
 
@@ -206,6 +210,7 @@ public final class SettingsModel {
         olderMoss = false
         pendingConfirmation = nil
         rowErrors = [:]
+        cardKeys = []
         drafts = [:]
         remoteChoices = [:]
         loadingChoices = []
@@ -237,9 +242,10 @@ public final class SettingsModel {
         confirmingRemoveHost = nil
     }
 
-    public func confirmRemoveHost() async -> (removedID: String, nextActive: PairedComputer?, switched: Bool)? {
-        guard let target = confirmingRemoveHost else { return nil }
-        confirmingRemoveHost = nil
+    public func confirmRemoveHost(id: String? = nil) async -> (removedID: String, nextActive: PairedComputer?, switched: Bool)? {
+        guard let id = id ?? confirmingRemoveHost?.id,
+              let target = hosts.first(where: { $0.id == id }), !target.joined else { return nil }
+        if confirmingRemoveHost?.id == id { confirmingRemoveHost = nil }
         hostError = nil
         let wasActive = target.isActive
         let next = await client.removeHost(id: target.id)
@@ -275,7 +281,11 @@ public final class SettingsModel {
             let list = try await client.settingsList(computer: nil)
             olderMoss = false
             listFailed = false
-            environments = list
+            environments = list.map { environment in
+                var shown = environment
+                shown.entries = environment.entries.map(\.forBotSettings)
+                return shown
+            }
             if selectedEnvironment.isEmpty || !list.contains(where: { $0.computer == selectedEnvironment }) {
                 selectedEnvironment = list.first(where: \.isSelf)?.computer ?? list.first?.computer ?? ""
             }
@@ -492,7 +502,7 @@ public final class SettingsModel {
         } catch is KeyNeedsUpdate {
             rowErrors[key] = phoneText("Update MOSS on {0} first: it is too old to take a key from this phone.", env)
         } catch {
-            rowErrors[key] = typed == nil ? "It wasn't removed. Try again." : "It wasn't saved. Try again."
+            rowErrors[key] = typed == nil ? phoneText("That may not have been removed. Look before you try again.") : phoneText("That may not have been saved. Look before you try again.")
         }
         return false
     }
@@ -522,12 +532,14 @@ public final class SettingsModel {
         guard let env = givenComputer ?? selectedList?.computer else { return }
         let key = rowKey(computer: env, id: entry.id)
         rowErrors[key] = nil
+        cardKeys.remove(key)
         if let field = askingField(entry) {
             if await host.setField(entry, plugin: field.plugin, key: field.key, value: value), host.notes[entry.id] == nil {
                 drafts[key] = nil
                 await reloadSettings()
             }
             rowErrors[key] = host.notes[entry.id]
+            if rowErrors[key] == phoneText(HostSettingsModel.cardNote) { cardKeys.insert(key) }
             return
         }
         do {
@@ -546,7 +558,7 @@ public final class SettingsModel {
     private func replace(_ entry: SettingsEntry, in computer: String) {
         guard let ci = environments.firstIndex(where: { $0.computer == computer }),
               let ei = environments[ci].entries.firstIndex(where: { $0.id == entry.id }) else { return }
-        environments[ci].entries[ei] = entry
+        environments[ci].entries[ei] = entry.forBotSettings
         environments[ci].asOf = max(environments[ci].asOf ?? 0, entry.asOf)
     }
 

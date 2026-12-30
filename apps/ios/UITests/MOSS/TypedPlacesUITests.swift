@@ -116,6 +116,10 @@ final class TypedPlacesUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Customize"].waitForExistence(timeout: 10))
         let name = app.textFields["look-name"]
         XCTAssertTrue(name.waitForExistence(timeout: 10))
+        // The page comes up in steps: tapped while it still moves, or before it may be written in, the field takes no keyboard.
+        var last = CGRect.zero
+        for _ in 0..<25 { if name.isEnabled && name.frame == last { break }; last = name.frame; Thread.sleep(forTimeInterval: 0.4) }
+        XCTAssertTrue(name.isEnabled)
         func retype(_ words: String) {
             name.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
@@ -219,9 +223,18 @@ final class TypedPlacesUITests: XCTestCase {
         XCTAssertTrue(element(app, "bot-instructions").waitForExistence(timeout: 10))
     }
 
+    /// The form for a first bot, opened as a person opens it.
+    private func newBot(_ extra: [String] = []) -> XCUIApplication {
+        let app = launch(["-screen", "home", "-scenario", "empty"] + extra)
+        let button = app.buttons["New bot"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 30))
+        button.tap()
+        return app
+    }
+
     /// Once a bot is asked for it is being made: Cancel and a swipe would only hide that.
     func testABotBeingMadeIsNotCancelledAway() {
-        let app = launch(["-screen", "home", "-scenario", "quiet", "-newBot", "-slowCreate"])
+        let app = newBot(["-slowCreate"])
         let name = app.textFields["Name"].firstMatch
         XCTAssertTrue(name.waitForExistence(timeout: 20))
         name.tap(); name.typeText("Cook")
@@ -235,7 +248,7 @@ final class TypedPlacesUITests: XCTestCase {
 
     /// A long name in two scripts, and the form swiped away while the keyboard is up.
     func testTheNewBotFormIsSwipedAwayWithTheKeyboardUp() {
-        let app = launch(["-screen", "home", "-scenario", "quiet", "-newBot"])
+        let app = newBot()
         let name = app.textFields["Name"].firstMatch
         XCTAssertTrue(name.waitForExistence(timeout: 20))
         name.tap(); name.typeText("A very long name for a bot that goes on and on and on, 長い名前のボット 🤖🤖🤖")

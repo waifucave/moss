@@ -24,6 +24,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { appendFileSync, closeSync, constants, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, unlinkSync, watch, writeSync, type FSWatcher } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { botLevel } from "../bots/level";
 import { isAnyPluginId, levelAbove, pluginIdFromSegment, type HandedRoutine, type Level, type RoutineRunView, type RoutineStart, type RoutineThread, type RoutineTriggerForm, type RoutineView } from "@waifucave/moss-protocol";
 import type { Clock, TimerHandle } from "../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
@@ -180,6 +181,10 @@ export interface RoutineEngineOptions {
   };
   /** This computer's approval level (lane J's registry). */
   computerLevel(): Level;
+  /** Coding routines keep the full range of session levels. */
+  coding?: true;
+  /** Already projected by the owner, including an unknown-level hold. */
+  botLevelKnown?(): boolean;
   /** The user's time zone (an account setting); `UTC` until there is one. */
   userTimeZone?(): string;
   secrets?: Pick<SecretStore, "get" | "set" | "delete">;
@@ -814,7 +819,7 @@ export class RoutineEngine {
     const changedBots = new Set<string>();
     for (const f of found) {
       if (seen.has(f.routine.id)) {
-        const dup: Loaded = { ...f, state: "duplicate", level: this.#o.computerLevel(), timers: [] };
+        const dup: Loaded = { ...f, state: "duplicate", level: this.#levelOf(f), timers: [] };
         const key = `${f.routine.id}@${f.path}`;
         if (!this.#loaded.has(key)) this.#warn(`${f.path} has the id ${f.routine.id}, which another routine file here has; it is paused until the user chooses one`);
         this.#loaded.set(key, dup);
@@ -928,7 +933,9 @@ export class RoutineEngine {
             text = withId(text, parsed.routine.id);
             replaceFile(path, text);
           }
-          out.push({ routine: parsed.routine, bot, path, hash: routineHash(text) });
+          const routine = parsed.routine;
+          if (!this.#o.coding && routine.level !== undefined) routine.level = botLevel(routine.level);
+          out.push({ routine, bot, path, hash: routineHash(text) });
         } catch (err) {
           this.#warn(`${path} isn't loaded: ${err instanceof Error ? err.message : String(err)}`);
         }
@@ -945,6 +952,7 @@ export class RoutineEngine {
 
   #levelOf(f: { routine: RoutineFile; bot: string; path: string; hash: string }): Level {
     const computer = this.#o.computerLevel(), want = f.routine.level;
+    if (!this.#o.coding) return computer === "read-only" && this.#o.botLevelKnown?.() === false ? "read-only" : botLevel(computer, want);
     return want === undefined || levelAbove(want, computer) ? computer : want;
   }
 

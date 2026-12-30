@@ -26,7 +26,7 @@ import com.waifucave.moss.phone.ui.takePairingLink
  * draft, file or code from the Intent that started it (the launcher's, or any other app's). The one thing it takes from an
  * Intent is the address of an App Link (`https://moss.waifucave.com/pair/code#...`, the pairing QR opened from the phone's
  * own Camera), and only from a VIEW intent: it is read by the same parser as a scan ([PairingLink]) and handed to the pairing
- * flow only while the phone is not paired, which first asks "Pair this phone with a computer?" and dials after the tap.
+ * flow only while the phone is not paired, which goes on with it as with a scan: the one confirm is the environment's.
  */
 class MainActivity : ComponentActivity() {
     private val foreground = Foreground()

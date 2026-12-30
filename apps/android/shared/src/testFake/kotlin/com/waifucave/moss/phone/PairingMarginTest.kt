@@ -38,7 +38,7 @@ class PairingMarginTest {
         assertTrue("$words: ${at.left} to ${at.right} of $wide", at.left >= 16.dp && at.right <= wide - 16.dp)
     }
 
-    @Test fun theLinksQuestion() = keepsOffTheSides(Screen.pairLink, "Pair this phone with an environment?")
+    @Test fun theLinksWaitingHeading() = keepsOffTheSides(Screen.pairLink, "Waiting for Studio")
 
     @Test fun theWordsToCheck() = keepsOffTheSides(Screen.pairWords, "Check these words and confirm on your environment.")
 }

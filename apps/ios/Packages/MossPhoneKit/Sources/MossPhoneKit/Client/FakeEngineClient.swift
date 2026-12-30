@@ -1095,7 +1095,12 @@ public actor FakeEngineClient: EngineClient {
         return PairingProposal(pairingId: "pair_\(pairingDials)", computer: name, words: ["maple", "orbit", "velvet", "canyon"])
     }
     public func confirmPairing(_ proposal: PairingProposal) async throws -> PairedComputer {
-        if waitForComputer || scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
+        if scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
+        if waitForComputer {
+            pairingAnswer = nil
+            while pairingAnswer == nil { try await Task.sleep(for: .milliseconds(50)) }
+            if pairingAnswer == false { throw PairingError.computerDeclined }
+        }
         if let f = failNext { failNext = nil; throw f }
         saveActiveToRecord()
         let isFirst = hostOrder.isEmpty
@@ -1134,7 +1139,10 @@ public actor FakeEngineClient: EngineClient {
         emit(.connection(connection))
         return rec.paired
     }
-    public func cancelPairing(_ proposal: PairingProposal) async {}
+    /// What the environment's person says while it is asked (`waitForComputer`): the first answer counts, a cancel here among them.
+    private var pairingAnswer: Bool?
+    public func answerPairing(_ yes: Bool) { pairingAnswer = pairingAnswer ?? yes }
+    public func cancelPairing(_ proposal: PairingProposal) async { pairingAnswer = pairingAnswer ?? false }
 
     // MARK: Bots
 
@@ -1465,7 +1473,7 @@ public actor FakeEngineClient: EngineClient {
         guard scenario == .work || ProcessInfo.processInfo.arguments.contains("-everyPlace") else { throw SessionPanelUnavailable() }
         // What only some environments have: where every place is asked for.
         let rare = ProcessInfo.processInfo.arguments.contains("-everyPlace") ? ["simulator", "talk"] : []
-        return PhoneControls(features: rare + ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession", "saveFile", "browserPoint", "browserDevice"], privateChats: privateChats)
+        return PhoneControls(features: rare + ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession", "saveFile", "browserPoint", "browserDevice", "pluginLog"], privateChats: privateChats)
     }
     private var terminals: [String: FakeTerminal] = [:]
     /// What reached a terminal, a piece for each call.
@@ -1826,6 +1834,8 @@ public actor FakeEngineClient: EngineClient {
     private var held: CheckedContinuation<Void, Never>?
     private var awaited: CheckedContinuation<Void, Never>?
     public func holdSend() { holdsSend = true }
+    private var loseAnswer = false
+    func loseNextSendAnswer() { loseAnswer = true }
     public func sendIsOnItsWay() async { if held == nil { await withCheckedContinuation { awaited = $0 } } }
     public func letSendGo() { holdsSend = false; held?.resume(); held = nil }
 
@@ -1862,6 +1872,7 @@ public actor FakeEngineClient: EngineClient {
             m.answers(ReplyLink(id: all[i].id, thread: root(i, in: all), said: .init(mine: all[i].role == .user, text: all[i].text), on: on))
         }
         conversations[session, default: []].append(m)
+        if loseAnswer { loseAnswer = false; throw Failure("No answer") }
         emit(.message(subject: session, m))
         let isBot = botList.contains { $0.mainSession == session }
         let line = isBot ? "\(botList.first { $0.mainSession == session }?.name ?? "Bot") is thinking" : "Working"
@@ -2796,6 +2807,7 @@ public actor FakeEngineClient: EngineClient {
         }
     }
     public func saveSecret(name: String, purpose: String, value: String) async throws {
+        while hostHeld { try await Task.sleep(for: .milliseconds(20)) }
         guard hostPagesOffered, SavedSecret.named(name), !value.isEmpty else { throw NotSaved() }
         typedValuesTaken += 1
         withHost { $0.secrets.removeAll { $0.name == name }; $0.secrets.append((name, purpose, nil)) }

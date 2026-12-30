@@ -53,6 +53,16 @@ final class UsageLinesTests: XCTestCase {
         XCTAssertEqual(UsageTotals(groups: [of("a", 10, 1, 0)]).sum.total.costWords, "Free of charge")
     }
 
+    func testMissingModelTotalsNeverMakeTheCostLookComplete() {
+        let sources = UsageTotals(groups: [of("source", 100, 40, 3)])
+        for measure in UsageMeasure.allCases {
+            XCTAssertEqual(sources.headline(measure, models: nil).note, "Cost is incomplete. Usage by model couldn’t be loaded.")
+            XCTAssertNil(sources.headline(measure, models: sources).note)
+        }
+        XCTAssertEqual(sources.headline(.cost, models: nil).large, "$3.00")
+        XCTAssertEqual(UsageTotals(groups: [of("source", 100, 40, 0)]).headline(.cost, models: nil).large, "Not priced")
+    }
+
     func testSharesAndBarsCountCostOrTokensAndTokensWhereAllWasFree() {
         let paid = UsageTotals(groups: [of("a", 100, 0, 3), of("b", 300, 0, 1)])
         XCTAssertEqual(paid.lines(by: .model, drawn: paid.drawn(.cost)).map { "\($0.title) \($0.share)" }, ["a 75", "b 25"])

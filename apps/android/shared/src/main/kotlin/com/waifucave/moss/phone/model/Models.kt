@@ -668,7 +668,7 @@ data class PairedHost(
 data class PairingProposal(val pairingId: String, val computer: String, val words: List<String>)
 
 /** `openInMoss` and `openInMossCode`: a pairing link made for the other phone app (the one named) was read here. */
-enum class PairingError { unreadableCode, expired, wordsDoNotMatch, unreachable, openInMoss, openInMossCode }
+enum class PairingError { unreadableCode, expired, wordsDoNotMatch, computerDeclined, cancelledThere, connectionLost, unreachable, openInMoss, openInMossCode }
 
 /** Swift throws the error enums themselves; Kotlin throws them wrapped. */
 class PairingException(val error: PairingError) : Exception(error.name)

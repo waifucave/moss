@@ -18,6 +18,8 @@ export class FileSelfStateStore implements SelfStateStore {
   readonly #path: string;
   #extra: object = {};
   #unknownLevel: unknown;
+  #unknownStart: unknown;
+  get unknownLevel(): boolean { return this.#unknownLevel !== undefined; }
 
   constructor(path: string) {
     this.#path = path;
@@ -31,7 +33,8 @@ export class FileSelfStateStore implements SelfStateStore {
       return {};
     }
     const v = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
-    const { name, aliases, level, ...extra } = v;
+    const { name, aliases, level, codingStart, ...extra } = v;
+    this.#unknownStart = undefined;
     this.#extra = extra;
     this.#unknownLevel = undefined;
     const out: SelfState = {};
@@ -42,18 +45,23 @@ export class FileSelfStateStore implements SelfStateStore {
       out.level = "read-only";
       this.#unknownLevel = v.level;
     }
+    if (codingStart !== undefined) {
+      if ((LEVELS as readonly unknown[]).includes(codingStart)) out.codingStart = codingStart as Level;
+      else { out.codingStart = "read-only"; this.#unknownStart = codingStart; }
+    }
     if (Array.isArray(v.aliases)) out.aliases = v.aliases.filter((a): a is string => typeof a === "string" && COMPUTER_NAME_RE.test(a)).slice(0, 32);
     return out;
   }
 
-  save(state: SelfState, pickedLevel = false): void {
+  save(state: SelfState, pickedLevel = false, pickedCodingStart = false): void {
     mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
     const tmp = `${this.#path}.${process.pid}.tmp`;
     const keep = this.#unknownLevel !== undefined && !pickedLevel && state.level === "read-only";
-    const document = { ...this.#extra, ...state, ...(keep ? { level: this.#unknownLevel } : {}) };
+    const document = { ...this.#extra, ...state, ...(!pickedCodingStart && this.#unknownStart !== undefined ? { codingStart: this.#unknownStart } : {}), ...(keep ? { level: this.#unknownLevel } : {}) };
     writeFileSync(tmp, `${JSON.stringify(document, null, 2)}\n`, { mode: 0o600 });
     renameSync(tmp, this.#path);
     if (!keep) this.#unknownLevel = undefined;
+    if (pickedCodingStart) this.#unknownStart = undefined;
   }
 }
 

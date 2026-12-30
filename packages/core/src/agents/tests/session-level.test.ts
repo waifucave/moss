@@ -2,6 +2,7 @@
 // Over the real manager, the scripted agent and the real session host (`World`, `durableHost`). Throwaway homes only.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { botLevel } from "../../bots/level";
 import { sessionMetaPath } from "../../sessions/ids";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { waitFor, World, type WorldOptions } from "./world";
@@ -18,11 +19,38 @@ const personStart = (w: World, prompt = "") =>
   w.manager.start({ caller: { kind: "user", device: "d".repeat(16), clientMessageId: "m1", sentAt: w.clock.now() }, backend: "fake", prompt, root: "home/Studio/project1" });
 
 describe("a session's own approval level", () => {
+  test("the coding default is taken only at creation and never changes an existing session", async () => {
+    let start: "ask" | "accept-edits" = "ask";
+    const w = make({ level: "automatic", codingStart: () => start });
+    const first = await personStart(w);
+    expect(w.host.get(first.sessionId)?.level).toBe("ask");
+    start = "accept-edits";
+    const second = await w.manager.start({ caller: { kind: "user", device: "d".repeat(16), clientMessageId: "m2", sentAt: w.clock.now() }, backend: "fake", prompt: "", root: "home/Studio/project1" });
+    expect(w.host.get(second.sessionId)?.level).toBe("accept-edits");
+    expect(w.host.get(first.sessionId)?.level).toBe("ask");
+  });
+
   test("a new coding session starts at its environment's level, recorded in its view", async () => {
     const w = make({ level: "ask-risky" });
     const r = await personStart(w);
     expect(w.host.get(r.sessionId)?.level).toBe("ask-risky");
   });
+
+  for (const saved of ["read-only", "ask", "accept-edits", "automatic"] as const) {
+    test(`an older delegation with no recorded level is capped at Ask if risky on ${saved}`, async () => {
+      const w = make({ level: saved, botLevelOf: () => botLevel(saved), script: [[{ tool: { kind: "other", title: "Check the task", ask: true } }, { say: "Done." }]] });
+      const seen: (string | undefined)[] = [];
+      const real = w.approvals.request.bind(w.approvals);
+      w.approvals.request = async (req, opts) => {
+        if (req.kind !== "agent-permission") return real(req, opts);
+        seen.push(req.level);
+        return { allowed: false, by: "level" };
+      };
+      await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: "fake", prompt: "Look.", root: "home/Studio/project1" });
+      await waitFor(() => seen.length > 0 || undefined, "a delegated request");
+      expect(seen).toEqual(["ask-risky"]);
+    });
+  }
 
   test("a bot's agent has no level of its own, and session.setLevel refuses it", async () => {
     const w = make({ level: "ask-risky" });

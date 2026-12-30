@@ -4,6 +4,7 @@
 // for the document's life. Everything the editor hands out (an export, the library's backup) arrives as a `lightcraft:save` event and is
 // kept here for the caller, never downloaded. Loosely typed on purpose: it only reads what the editor answers.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { editorLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { commandKey, sendTheme, type EditorTheme } from "../../../vendor/craft/host-theme";
 import { LIBRARY, magicOf } from "../shared/library";
 import { toBytes, type GlueLoader } from "./editor";
@@ -304,6 +305,7 @@ export class LightEditor implements LightLike {
 
   start(base: string, load?: GlueLoader, files = { glue: LIBRARY.glue, wasm: LIBRARY.wasm, font: LIBRARY.font }): Promise<void> {
     if (this.#starting !== undefined) return this.#starting;
+    this.canvas.lang = editorLanguage();
     this.#set("loading");
     this.#starting = (async () => {
       this.#draw();

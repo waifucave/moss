@@ -1,4 +1,4 @@
-import { shownText } from "../../../packages/protocol/src/shown-text";
+import { shownText } from "@waifucave/moss-plugin-sdk/shift-jis";
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { windowLanguage, MossIcon, openChannel, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import type { EditProps } from "../../../vendor/craft/edit";
@@ -24,7 +24,7 @@ export function DataEdit({ props }: { props: EditProps }) { return <Editor key={
 export function DataOpen({ props }: { props: { path: string } }) { return <Open path={props.path} kind="datapage" title={L.data} />; }
 export function DataView({ props }: { props: ViewProps }) {
   if (["csv", "json"].includes(extension(props.name))) {
-    return <Preview key={props.id} props={props} parse={shownText}>{text => {
+    return <Preview key={props.id} props={props} parse={bytes => shownText(bytes)}>{text => {
       try { return <Report d={fromText({ name: props.name }, String(text))} />; }
       catch { return <pre>{String(text)}</pre>; }
     }}</Preview>;

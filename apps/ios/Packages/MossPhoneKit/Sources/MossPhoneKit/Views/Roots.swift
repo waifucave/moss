@@ -195,7 +195,7 @@ public struct AppLaunch {
     public var startNew = false
     public var confirmUnpair = false
     /// For pictures: with `-screen pairWords`, open the app the way a pairing link does (the same call the system's open makes: the
-    /// screen that asks first), or, for `-pairLinkOther`, with the other app's link (told to open there).
+    /// words, as after a scan), or, for `-pairLinkOther`, with the other app's link (told to open there).
     public var pairLink = false
     public var pairLinkOther = false
     /// Opens conversations at their first message (for the picture of the top).
@@ -1265,7 +1265,7 @@ public struct MossCodeRoot: View {
             .environment(\.sessionControls, SessionControls(row: s, open: { sidebarOpen = true }, create: { path = [] }, openSession: openRow, cards: cards, opens: { panel in
                 switch panel {
                 case .changes: sessions.openingChanges = s.id
-                case .sideChat(let chat, let unsent): sessions.unsent[chat] = unsent; sessions.openingSideChat = chat
+                case .sideChat(let chat, let unsent): sessions.keepQuestion(unsent, in: chat); sessions.openingSideChat = chat
                 case .ask(let about): sessions.askingBeside = .init(session: s.id, about: about)
                 case .version(let id, let at, let unsent): Task { await openVersion(id, at: at, unsent: unsent) }
                 case .model, .permissions: break

@@ -87,6 +87,14 @@ struct MessageMatches: View {
     }
 }
 
+extension Array where Element: Identifiable {
+    /// The list with those of `more` it doesn't hold yet.
+    func adding(_ more: [Element]) -> [Element] {
+        var seen = Set(map(\.id))
+        return self + more.filter { seen.insert($0.id).inserted }
+    }
+}
+
 private struct EarlierSessions: View {
     let client: EngineClient
     @State private var query = ""
@@ -120,8 +128,8 @@ private struct EarlierSessions: View {
                 if !query.isEmpty { try await Task.sleep(for: .milliseconds(300)) }
                 let page = try await client.earlierSessions(query, cursor: next)
                 try Task.checkCancellation()
-                if next == nil { items = [] }
-                items += page.sessions; cursor = page.cursor
+                // This page runs again when one comes back to it: what is listed already is not listed twice.
+                items = (next == nil ? [] : items).adding(page.sessions); cursor = page.cursor
             } catch { if !Task.isCancelled { failed = true } }
             if !Task.isCancelled { loading = false }
         }
@@ -313,7 +321,7 @@ private struct UsageList: View {
             async let page = try? client.usageRows(on: computer, from: since, to: until, cursor: nil)
             let (current, total, byModel, first) = await (p, t, m, page)
             guard !Task.isCancelled else { return }
-            plans = current; amounts = total; models = byModel; rows = first?.rows ?? []; cursor = first?.next
+            plans = current; amounts = total; models = group == .model ? total : byModel; rows = first?.rows ?? []; cursor = first?.next
             failed = total == nil || first == nil; loading = false
             if group == .session { names = Dictionary(sessions.rows.map { ($0.id, $0.title ?? $0.untitled) }, uniquingKeysWith: { a, _ in a }) }
             if let total, group == .bot || group == .session { await details(total, split: group) }

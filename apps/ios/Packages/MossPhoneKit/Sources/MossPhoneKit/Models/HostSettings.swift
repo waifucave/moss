@@ -56,13 +56,13 @@ public struct HostPlugin: Identifiable, Hashable, Sendable {
     public var removable: Bool { !part && source != "bundled" && source != "dev" }
     public var stateWords: String {
         switch state {
-        case .found: return "Waits for your OK"
-        case .refused: return "Refused"
-        case .invalid: return "Invalid"
-        case .off: return "Off"
-        case .waiting: return "Waiting"
-        case .running: return "On"
-        case .stopped: return "Stopped after an error"
+        case .found: return phoneText("Waits for your OK")
+        case .refused: return phoneText("Refused")
+        case .invalid: return phoneText("Invalid")
+        case .off: return phoneText("Off")
+        case .waiting: return phoneText("Waiting")
+        case .running: return phoneText("On")
+        case .stopped: return phoneText("Stopped after an error")
         }
     }
 }

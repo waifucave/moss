@@ -1,3 +1,5 @@
+import { actorField } from "./session-level";
+import { botLevel } from "../bots/level";
 // The MOSS folder on the person's phone as a part of the folder tree: `home/<Phone>/…` is that folder, reached over `files.phone`
 // (`phone-link.ts`). A phone only does what it is asked, inside its folder. What a computer's own holder decides for its files is
 // decided here, on the computer the session runs on, by the same functions:
@@ -95,7 +97,8 @@ export class PhoneHolder implements Holder {
   async judged<T>(call: HolderCall, change: TreeChange, effect: ActionEffect, run: () => Promise<T>): Promise<T> {
     if (call.as.kind === "user" || call.as.kind === "core" || call.as.kind === "plugin" || call.approved === true) return run();
     if (call.level === undefined) throw new ContractError("invalid", "a change on a phone says its level");
-    const computer = this.o.name(), own = this.o.level();
+    const computer = this.o.name(), raw = this.o.level();
+    const own = actorField(call.as).actor === "bot" ? botLevel(raw) : raw;
     const level = strictestLevel(own === undefined ? [call.level] : [own, call.level])!;
     if (levelDecision(level, effect) === "deny") throw new ContractError("refused", `nothing on ${computer} can be changed at this level (${level})`);
     await withAnswer(call.answer === undefined ? this.o.ask : undefined, askContextOf(call), (answer) => judgePeer({

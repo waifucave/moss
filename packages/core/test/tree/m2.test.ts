@@ -15,6 +15,7 @@ import { answersFor, makePhone, type Phone } from "./answer-support";
 import { Cluster, until, type ClusterOptions } from "./cluster-support";
 import { JUDGED } from "./here-support";
 
+const CODING = { kind: "session", sessionId: "s_code", sessionKind: "coding" } as const;
 const BOT = { kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" } as const;
 const rejection = async (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e);
 const code = async (p: Promise<unknown>) => ((await rejection(p)) as { code?: string } | undefined)?.code ?? "ok";
@@ -136,7 +137,7 @@ describe("the direct path: copies, and mv and cp in Bash (item 89)", () => {
     const { studio, laptop, phone } = await two({ levels: { Laptop1: "read-only" } });
     mkdirSync(join(studio.home, "proj"));
     writeFileSync(join(studio.home, "proj", "a.txt"), "a");
-    expect(await code(studio.node.tree.move("home/Studio/proj", "home/Laptop1/proj", { as: BOT }))).toBe("refused");
+    expect(await code(studio.node.tree.move("home/Studio/proj", "home/Laptop1/proj", { as: CODING }))).toBe("refused");
     expect(phone.shown).toEqual([]);
     expect(existsSync(join(laptop.home, "proj"))).toBe(false);
     expect(readdirSync(laptop.home).filter((n) => n.startsWith(".moss-receiving-"))).toEqual([]);
@@ -162,7 +163,7 @@ describe("the direct path: copies, and mv and cp in Bash (item 89)", () => {
     const { studio, laptop, phone } = await two({ levels: { Studio: "read-only" } });
     mkdirSync(join(studio.home, "proj"));
     writeFileSync(join(studio.home, "proj", "a.txt"), "a");
-    expect(await code(laptop.node.tree.move("home/Studio/proj", "home/Laptop1/proj", { as: BOT }))).toBe("refused");
+    expect(await code(laptop.node.tree.move("home/Studio/proj", "home/Laptop1/proj", { as: CODING }))).toBe("refused");
     expect(phone.shown).toEqual([]);
     expect(existsSync(join(studio.home, "proj", "a.txt"))).toBe(true);
     expect(existsSync(join(laptop.home, "proj"))).toBe(false);

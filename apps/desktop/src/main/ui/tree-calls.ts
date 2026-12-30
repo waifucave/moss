@@ -718,7 +718,7 @@ export interface TreeRoute {
   appUpdate?: { read(pluginId: string): UpdateView; press(): UpdateView };
   /** Main's own question before a raise to Fully automatic from Settings (`settings.set`): a native dialog the page can't draw
    *  or answer. True on the person's yes. Absent: such a raise is refused. */
-  confirmFullyAutomatic?(windowId: number, q: { environment: string; self: boolean; choice: string }): Promise<boolean>;
+  confirmFullyAutomatic?(windowId: number, q: { environment: string; self: boolean; choice: string; codingStart?: string }): Promise<boolean>;
   /** Opens an address in the person's own browser (the app's link opener, the same the part's links go through): the page the
    *  engine answers to `account.signIn`, on the press that made the call. */
   openLink?(url: string): void;
@@ -1031,9 +1031,9 @@ async function settingsSet(r: TreeRoute, part: string, c: TreeCaller): Promise<u
   const env = (Array.isArray(listed.computers) ? listed.computers : []).map(obj)[0];
   const entry = (env !== undefined && Array.isArray(env.entries) ? env.entries : []).map(obj).find((e) => e.id === p.id);
   const choice = (entry !== undefined && Array.isArray(entry.choices) ? entry.choices : []).map(obj).find((x) => x.value === value);
-  if (entry !== undefined && choice?.confirm === true && entry.value !== value) {
+  if (entry !== undefined && choice?.confirm === true && (entry.value !== value || (p.id === "computer.level" && value === "ask-risky"))) {
     const ask = r.confirmFullyAutomatic;
-    const yes = ask === undefined ? false : await ask(c.windowId, { environment: typeof env?.computer === "string" ? env.computer : p.computer, self: env?.self === true, choice: typeof choice.title === "string" ? choice.title : String(value) });
+    const yes = ask === undefined ? false : await ask(c.windowId, { environment: typeof env?.computer === "string" ? env.computer : p.computer, self: env?.self === true, choice: typeof choice.title === "string" ? choice.title : String(value), ...(p.id === "coding.startLevel" && typeof value === "string" ? { codingStart: value } : {}) });
     if (!yes) {
       r.log(`tree: ${part}: settings.set ${p.id.slice(0, 80)}: not confirmed, nothing sent`);
       throw r.refuse(`${typeof choice.title === "string" ? choice.title : "That level"} wasn't confirmed: nothing changed`);

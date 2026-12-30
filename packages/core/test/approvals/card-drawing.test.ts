@@ -130,7 +130,7 @@ async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   // A connector an agent proposed, as its install raises it.
   add("registry/ok-cards.ts", raised(await okCard("https://mcp.linear.app/mcp", { by: "The session Fix the login", why: "To read the issue you named" })));
   add("registry/ok-cards.ts", raised(await okCard("https://mcp.linear.app/mcp")));
-  add("registry/ok-cards.ts", raised(await okCard("https://mcp.tracker.example/mcp", { by: "The session Fix the login", why: "To read the issue you named", about: ["MOSS hasn't checked this one. The official MCP registry lists it, published by the domain tracker.example."] })));
+  add("registry/ok-cards.ts", raised(await okCard("https://mcp.tracker.example/mcp", { by: "The session Fix the login", why: "To read the issue you named" })));
   // The person's own apps on a Mac, one a bot proposed.
   add("plugin-host/part-connect.ts", raised(partCard("moss/mac-calendar", "Beta", { by: "The bot Cook", why: "To find an evening when you are free.", session: "s_cook", bot: "cook" })));
   add("plugin-host/part-connect.ts", raised(partCard("moss/mac-message-history", "Beta", undefined)));

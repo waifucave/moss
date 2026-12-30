@@ -99,7 +99,7 @@ struct NewLibraryDocument: View {
             }
             .disabled(busy)
             .navigationTitle("New file").navigationBarTitleDisplayMode(.inline)
-            .interactiveDismissDisabled(busy)
+            .interactiveDismissDisabled(busy || !name.isEmpty)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) }
                 ToolbarItem(placement: .confirmationAction) {

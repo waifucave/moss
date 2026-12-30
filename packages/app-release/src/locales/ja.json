@@ -238,6 +238,7 @@
     "moss.card.w.program": "プログラム",
     "moss.card.w.provider": "プロバイダー",
     "moss.card.w.raise": "引き上げる",
+    "moss.card.w.switchToFullyAutomatic": "全自動に切り替えますか？",
     "moss.card.w.raiseTheApprovalLevel": "承認レベルを引き上げますか？",
     "moss.card.w.removeADevice": "デバイスを削除しますか？",
     "moss.card.w.removeAKey": "キーを削除しますか？",

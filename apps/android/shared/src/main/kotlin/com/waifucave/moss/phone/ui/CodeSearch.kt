@@ -144,7 +144,7 @@ internal fun UsagePanel(sessions: SessionsListModel) {
         }
         CodeRead(group, {
             val totals = code.usage(host, from, to, group.key)
-            val models = if (group == UsageSplit.Model) totals else workReply { code.usage(host, from, to, UsageSplit.Model.key) } ?: totals
+            val models = if (group == UsageSplit.Model) totals else workReply { code.usage(host, from, to, UsageSplit.Model.key) }
             // Fetch details for the rows that can appear under either measure.
             val names = when (group) {
                 UsageSplit.Bot -> workReply { sessions.client.bots() }.orEmpty().associate { it.id to it.name }
@@ -173,7 +173,7 @@ internal fun UsagePanel(sessions: SessionsListModel) {
                 val (large, beside, note) = totals.headline(measure, models)
                 AmountLine(large, beside, note = note)
             }
-            totals.lines(group, totals.drawn(measure, models), names, own, parts).forEachIndexed { i, line ->
+            totals.lines(group, totals.drawn(measure, models ?: totals), names, own, parts).forEachIndexed { i, line ->
                 AmountLine(line.title, line.words, line.own || line.service, share = line.share.takeUnless { line.service }, tag = if (i == 0) "usage-line-first" else if (line.service) "usage-service" else null)
             }
         }
