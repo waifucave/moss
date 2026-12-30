@@ -270,16 +270,21 @@ describe("the acceptance unit's verdict", () => {
     expect(v.problems.some((p) => p.includes("8.3 s with no named step"))).toBe(true);
   });
 
-  test("run.ts's own loop-held and stall-watch lines are merged into the runner-stall print, and the unit still fails over 5 s", () => {
+  test("run.ts's own loop-held and stall-watch lines are merged into the lateness: over 5 s fails unless the machine stood", () => {
     const block = (s: number, from: string) => `[loop] the event loop was blocked ${s.toFixed(1)} s from ${from}; this process used 2.9 s of CPU in the time; no named step ran in it; no sync call`;
     const rec = (s: number) => `[loop] the longest block in this run: ${s.toFixed(1)} s (2.9 s CPU), no named step; the last point before it: plugin MCP: a server answered its listing (2.3 s before it); the most a block had with no named step: ${s.toFixed(1)} s; the longest named step: 2.0 s (plugin MCP: refresh)`;
 
-    // 11.6 s engine block with harness held 20.7 s in the same window -> runner stall is printed and the unit still fails.
+    // 11.6 s engine block with harness held 20.7 s over it: the machine stood, said in its line and not counted as the engine's.
     const starvedLogs = [{ file: "daemon-1.log", text: [block(11.6, "2026-12-18T18:54:50.000Z"), rec(11.6)].join("\n") }];
     const starvedProgress = `acceptance: this process's own loop was held 20.7 s from 2026-12-18T18:54:45.200Z, in no step (before the first one)\n${OK_PROGRESS}`;
     const starved = judge({ exit: 0, table: TABLE, progress: starvedProgress, logs: starvedLogs });
-    expect(starved.ok).toBe(false);
-    expect(starved.problems.some((p) => p.includes("11.6 s with no named step"))).toBe(true);
+    expect(starved.ok).toBe(true);
+    expect(starved.blocks).toContain("daemon-1.log: the machine stood: the witness was late too: 11.6 s with no named step, counted as the machine's");
+    // The same, with the engine's own witness on time: the engine was blocked, and the unit fails.
+    const onTime = "[loop] the witness of a block of 11.6 s with 11.6 s unnamed: it lost 0.0 s; the processors were 6% busy, 2% of that this process";
+    expect(judge({ exit: 0, table: TABLE, progress: starvedProgress, logs: [{ file: "daemon-1.log", text: `${starvedLogs[0]!.text}\n${onTime}` }] }).ok).toBe(false);
+    // A second long block the test program was on time for keeps the unit red.
+    expect(judge({ exit: 0, table: TABLE, progress: starvedProgress, logs: [{ file: "daemon-1.log", text: `${starvedLogs[0]!.text}\n${block(6.0, "2026-12-18T19:10:00.000Z")}` }] }).ok).toBe(false);
     expect(starved.blocks).toContain("daemon-1.log: a block of 11.6 s from 2026-12-18T18:54:50.000Z: the runner stalled too (the harness was late 20.7 s)");
 
     // 6.0 s engine block with harness loop fine -> fails with no runner-stall line.
