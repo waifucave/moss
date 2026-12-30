@@ -6,6 +6,7 @@ import { VRMLoaderPlugin, type VRM } from "@pixiv/three-vrm";
 import type { Mesh } from "three";
 import { FACE_TARGETS, OUTFITS, PLACEHOLDER_NAME, makePlaceholderVrm } from "../src/placeholder/model";
 import { GltfBuilder, glbJson, withJson, withoutAnimations } from "../src/vrm/glb";
+import { fitted, FittedImages, longestSide } from "../src/vrm/textures";
 import { MAX_VRM_BYTES, VRM_BUDGETS, validateVrm } from "../src/vrm/validate";
 import { AvatarScene, clampStep, outfitParts, OUTFIT_PARTS_MAX, SPRING_MAX_STEP, type AvatarRenderer } from "../src/vrm/scene";
 import { Object3D } from "three";
@@ -555,5 +556,55 @@ describe("the avatar's scene", () => {
     expect(clampStep(-1)).toBe(0);
     expect(clampStep(Number.NaN)).toBe(0);
     expect(clampStep(0.01)).toBe(0.01);
+  });
+});
+
+describe("a texture budget", () => {
+  const images = (sizes: [number, number, number?][]) => ({ morphElements: 0, imageSizes: sizes.map(([width, height, uploads = 1]) => ({ width, height, uploads })) });
+  const MiB = 1024 * 1024;
+  test("is held for the largest model the checks let through: its images are made smaller until they fit, the small ones as they are", () => {
+    // Four of 4096 x 4096: 341 MiB with their smaller copies.
+    expect(longestSide(images([[4096, 4096], [4096, 4096], [4096, 4096], [4096, 4096]]), 64)).toBe(1024);
+    expect(longestSide(images([[4096, 4096]]), 96)).toBe(4096);
+    expect(longestSide(images([[2048, 2048, 20]]), 64)).toBe(512);
+    expect(longestSide(images([[512, 512], [1024, 512]]), 64)).toBe(4096);
+    for (const many of [[[4096, 4096, 3], [4096, 1024], [256, 256]], [[4096, 4096], [4096, 4096], [2048, 2048, 8]]] as [number, number, number?][][]) {
+      const side = longestSide(images(many), 64)!;
+      const bytes = images(many).imageSizes.reduce((sum, i) => { const f = fitted(i, side); return sum + f.width * f.height * 4 * (4 / 3) * i.uploads; }, 0);
+      expect(bytes).toBeLessThanOrEqual(64 * MiB);
+    }
+    expect(fitted({ width: 4096, height: 1024 }, 1024)).toEqual({ width: 1024, height: 256 });
+  });
+  test("a model whose shapes alone take more is refused, and one that can't be made smaller here", async () => {
+    expect(longestSide({ morphElements: 5_000_000, imageSizes: [] }, 64)).toBeUndefined();
+    const scene = new AvatarScene(document.createElement("canvas"), { createRenderer: fakeRenderer().create });
+    const b = new GltfBuilder("test");
+    b.json.extensions.VRMC_vrm = { specVersion: "1.0", meta: { name: "M", authors: ["A"], licenseUrl: "https://vrm.dev/licenses/1.0/" }, humanoid: { humanBones: {} } };
+    b.use("VRMC_vrm");
+    (b.json as Record<string, unknown>).images = [1, 2, 3, 4].map(() => ({ bufferView: b.view(pngHeader(4096, 4096)), mimeType: "image/png" }));
+    // A browser that can't read an image smaller: none is read whole either.
+    const had = globalThis.createImageBitmap;
+    globalThis.createImageBitmap = undefined as never;
+    try {
+      await expect(scene.load(buffer(b.toGlb()), { textureBudget: 64 })).rejects.toThrow("don't fit in 64 MiB");
+    } finally { globalThis.createImageBitmap = had; }
+  });
+  test("its images are read one after another, each at the size that fits", async () => {
+    const asked: ImageBitmapOptions[] = [];
+    let open = 0, most = 0;
+    const reader = new FittedImages(1024, async (_image, options) => {
+      most = Math.max(most, ++open);
+      await Bun.sleep(5);
+      open -= 1;
+      asked.push(options);
+      return {} as ImageBitmap;
+    });
+    // (The test's page reads no `blob:` address: the addresses here are the sizes.)
+    const page = globalThis.fetch;
+    globalThis.fetch = (async (at: string) => { const [w, h] = at.split("x").map(Number); return { blob: async () => new Blob([buffer(pngHeader(w!, h!))]) }; }) as never;
+    try {
+      await Promise.all(["4096x2048", "512x512", "2048x4096"].map((at) => new Promise((done, failed) => reader.load(at, done, undefined, failed))));
+    } finally { globalThis.fetch = page; }
+    expect([most, asked.map((o) => [o.resizeWidth, o.resizeHeight])]).toEqual([1, [[1024, 512], [undefined, undefined], [512, 1024]]]);
   });
 });

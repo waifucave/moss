@@ -22,7 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** A bot or a session behind the app's icon. [bot]: it has a face, and stands in the share sheet too. */
-internal data class ShortcutPlace(val id: String, val name: String, val bot: Boolean, val face: BotFaceSpec? = null)
+internal data class ShortcutPlace(val id: String, val name: String, val bot: Boolean, val face: BotFaceSpec? = null, val portrait: String? = null)
 
 /** The app icon's shortcuts (a long press): something new, then the last bots or sessions. The bots stand in the share sheet as well. */
 internal object AppShortcuts {
@@ -53,11 +53,18 @@ internal object AppShortcuts {
     private fun shortcut(context: Context, host: String, p: ShortcutPlace, rank: Int): ShortcutInfoCompat {
         val key = key(host, p.id)
         val name = p.name.trim().take(40).ifEmpty { if (p.bot) phoneText("Bot") else phoneText("Session") }
-        val icon = if (p.bot) IconCompat.createWithAdaptiveBitmap(faceIcon(p.name, p.face)) else IconCompat.createWithResource(context, R.drawable.ic_shortcut_session)
+        val icon = if (p.bot) IconCompat.createWithAdaptiveBitmap(BotPortraits.picture(p.portrait)?.let(::portraitIcon) ?: faceIcon(p.name, p.face)) else IconCompat.createWithResource(context, R.drawable.ic_shortcut_session)
         val b = ShortcutInfoCompat.Builder(context, key).setShortLabel(name).setRank(rank).setIcon(icon)
             .setIntent(door(context, DoorActivity.OPEN).putExtra(DoorActivity.PLACE, key))
         if (p.bot) b.setLongLived(true).setCategories(setOf(SHARE)).setPerson(Person.Builder().setName(name).setIcon(icon).setKey(key).setBot(true).build())
         return b.build()
+    }
+
+    /** Its character's picture, in the middle the system shows of an icon. */
+    internal fun portraitIcon(picture: Bitmap): Bitmap {
+        val bitmap = Bitmap.createBitmap(324, 324, Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(bitmap).apply { drawColor(android.graphics.Color.WHITE); drawBitmap(picture, null, android.graphics.Rect(54, 54, 270, 270), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)) }
+        return bitmap
     }
 
     /** The bot's face at rest, as the system cuts an icon out of it: 108 dp, of which the middle 72 show, round: a square face fits with its corners. */

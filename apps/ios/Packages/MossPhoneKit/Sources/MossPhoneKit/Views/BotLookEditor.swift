@@ -158,8 +158,12 @@ struct BotLookEditor: View {
         CardList {
             Section {
                 HStack {
-                    BotFaceView(name: name, face: face, mood: .listening, size: 78, tracksScroll: true)
-                        .padding(.trailing, 10)
+                    // (A bot with a character shows its picture here too, as in every place.)
+                    Group {
+                        if BotPortraits.picture(bot.portrait) != nil { BotPicture(bot: bot, size: 78) }
+                        else { BotFaceView(name: name, face: face, mood: .listening, size: 78, tracksScroll: true) }
+                    }
+                    .padding(.trailing, 10)
                     VStack(alignment: .leading, spacing: 5) {
                         Text("Name").font(.footnote).foregroundStyle(Theme.subtle)
                         TextField("Name", text: $draft)

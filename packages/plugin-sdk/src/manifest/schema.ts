@@ -372,6 +372,19 @@ export const ServiceSchema = z.strictObject({
   ...declares,
 });
 
+/** A `figures` entry: a bot's character on the person's phones. `page` is one module of the plugin's that draws it (built as a page of its own, with
+ *  everything it needs inside); `handler` answers `{ bot }` with which character that bot has: `{ point, plugin, entry, field, name, about? }`, an entry of
+ *  a point this plugin's own tree declares and the field of it that names the character's file, or null for none. The files are the ones that point lets
+ *  an entry bring (its `files`). `about` (at most 16 KB) reaches the page as it is. */
+export const FigureSchema = z.strictObject({
+  id: EntryId,
+  page: Path,
+  /** The part of this plugin (its folder under `plugins/`) whose host has the handler; without it, this plugin's own. */
+  plugin: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).optional(),
+  handler: HandlerName,
+  ...declares,
+});
+
 /** A `relays` entry (§8.3): a service, and whether its handler keeps sync mail (`putMail`, `takeMail`, `ackMail`): only
  *  a relay that says so is the memory mailbox, and only those count when MOSS asks how many mail relays are on. */
 export const RelaySchema = z.strictObject({
@@ -480,6 +493,7 @@ export const CORE_CONTRIBUTION_SCHEMAS = {
   relays: z.array(RelaySchema).max(16),
   notifiers: z.array(ServiceSchema).max(16),
   companions: z.array(ServiceSchema).max(16),
+  figures: z.array(FigureSchema).max(4),
   themes: z.array(ThemeEntrySchema).max(256),
   locales: z.array(LocaleEntrySchema).max(512),
   ui: z.array(UiSchema).max(1000),
@@ -507,6 +521,7 @@ export const ContributionsSchema = z.object({
   relays: CORE_CONTRIBUTION_SCHEMAS.relays.optional(),
   notifiers: CORE_CONTRIBUTION_SCHEMAS.notifiers.optional(),
   companions: CORE_CONTRIBUTION_SCHEMAS.companions.optional(),
+  figures: CORE_CONTRIBUTION_SCHEMAS.figures.optional(),
   themes: CORE_CONTRIBUTION_SCHEMAS.themes.optional(),
   locales: CORE_CONTRIBUTION_SCHEMAS.locales.optional(),
   ui: CORE_CONTRIBUTION_SCHEMAS.ui.optional(),

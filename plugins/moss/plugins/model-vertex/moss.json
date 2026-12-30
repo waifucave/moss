@@ -1,9 +1,33 @@
 {
   "manifest": 1,
   "name": "Google Vertex AI",
-  "description": "Google Vertex AI's models, through its own adapter. Generated from the SDK's catalog; its host module is hand-written.",
+  "description": "Google Vertex AI's models, through its own adapter, and a voice to talk with for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
   "engines": {
     "moss": "^1.0.0"
+  },
+  "settings": {
+    "projectId": {
+      "type": "string",
+      "title": "Project ID",
+      "description": "Only to talk with Gemini: the project your key belongs to.",
+      "required": false
+    },
+    "talkLocation": {
+      "type": "enum",
+      "title": "Where a talk runs",
+      "description": "Only to talk with Gemini. The other models don't use it.",
+      "default": "us-central1",
+      "options": [
+        {
+          "value": "us-central1",
+          "title": "Iowa"
+        },
+        {
+          "value": "asia-south1",
+          "title": "Mumbai"
+        }
+      ]
+    }
   },
   "host": {
     "entry": "host/index.ts",
@@ -56,6 +80,23 @@
           }
         ],
         "adapter": "adapter"
+      }
+    ],
+    "moss.voice.conversations": [
+      {
+        "id": "vertex",
+        "name": "Google Cloud",
+        "talk": "talk",
+        "ready": "ready",
+        "models": [
+          {
+            "id": "gemini-3.8-live",
+            "title": "Gemini 3.8 Live",
+            "words": "itself",
+            "detail": "$3 per million tokens heard, $12 spoken",
+            "help": "It talks by itself and hands work to the agent. Billed by tokens on your own Google Cloud account (as of 30 December 2026), beside what the agent costs. MOSS doesn't count what a talk cost. A connection lasts about ten minutes; then MOSS begins the next one by itself."
+          }
+        ]
       }
     ]
   }

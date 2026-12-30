@@ -1,5 +1,5 @@
 {
-  "$comment": "The site's switches. release.state: 'unreleased' shows 'not released yet' and the repository; 'released' shows a download per system and architecture, named by scripts/release/artifacts.ts for the version in the repository's VERSION file. contact: who answers for the privacy policy, the owner's to say; a released site is not built without a name, an email address and the day the policy holds from. homebrew and winget: true once the owner has published the cask to waifucave/homebrew-moss and the manifests to winget (docs/release-by-hand.md).",
+  "$comment": "The site's switches. release.state: 'unreleased' shows 'not released yet' and the repository; 'released' shows a download per system and architecture, named by scripts/release/artifacts.ts for the version in the repository's VERSION file. contact: always empty here, because this repository is public; who answers for the privacy policy comes from the file MOSS_SITE_CONTACT names (README.md), and a released site is not built without a name, an email address and the day the policy holds from. homebrew and winget: true once the owner has published the cask to waifucave/homebrew-moss and the manifests to winget (docs/release-by-hand.md).",
   "release": {
     "state": "unreleased",
     "homebrew": false,

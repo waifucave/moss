@@ -171,13 +171,13 @@ async function shoot(cdp: Cdp, s: Shot): Promise<void> {
 const scratch = mkdtempSync(join(process.env.MOSS_SITE_SCRATCH ?? tmpdir(), "moss-site-render-"));
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
-const base = readConfig();
+const base = readConfig(undefined, null);
 const builds = {
   unreleased: await buildSite({ out: join(scratch, "unreleased"), config: withSwitches(base, { state: "unreleased" }) }),
   released: await buildSite({ out: join(scratch, "released"), config: withSwitches(base, {
     state: "released",
     // What only the owner can say, made up: who answers for the policy, and where a phone app is got.
-    contact: { name: "Example Maker", address: "1 Sample Street, Sampletown", email: "privacy@example.com", since: "2 January 2030" },
+    contact: { name: "Example Maker", address: "1 Sample Street, Sampletown", email: "privacy@example.com", since: "2030-01-02" },
     phones: { state: "released", apple: { moss: "https://testflight.apple.com/join/sample1", code: "https://testflight.apple.com/join/sample2" } },
   }) }),
 };

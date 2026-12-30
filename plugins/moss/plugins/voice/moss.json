@@ -227,13 +227,16 @@
                   },
                   "help": {
                     "type": "string"
+                  },
+                  "onlyAsked": {
+                    "type": "boolean"
                   }
                 }
               }
             }
           }
         },
-        "doc": "A provider that holds a live spoken conversation, for a talk the person opens with one session. `talk` names an object of handlers: `open({ talk, model, voice?, language?, instructions?, history?, sampleRate, playbackDelayMs })` answers what comes out as one stream of frames (a byte for the kind, four for the length, little-endian, then the frame: 1 is 16-bit mono sound at 24 kHz, 0 an event as JSON), and `open({ talk, again: true })` takes the same conversation up when that stream ended before it; `hear({ talk, audio })` takes the microphone's sound, `answer({ talk, answer, ask?, text?, flush?, end?, drop? })` the agent's text as it is written, `tell({ talk, stop: true })` ends it. The runtime package's `speechConversationHandlers` is all of it, with the events it sends. `ready` answers `{ ready }`, with `why` when it isn't. A model's `words`: `agent` speaks the agent's own words, `itself` talks by itself and hands work over; its `detail` is its price.",
+        "doc": "A provider that holds a live spoken conversation, for a talk the person opens with one session. `talk` names an object of handlers: `open({ talk, model, voice?, language?, instructions?, history?, sampleRate, playbackDelayMs })` answers what comes out as one stream of frames (a byte for the kind, four for the length, little-endian, then the frame: 1 is 16-bit mono sound at 24 kHz, 0 an event as JSON), and `open({ talk, again: true })` takes the same conversation up when that stream ended before it; `hear({ talk, audio })` takes the microphone's sound, `answer({ talk, answer, ask?, text?, flush?, end?, drop? })` the agent's text as it is written, `tell({ talk, stop: true })` ends it. The runtime package's `speechConversationHandlers` is all of it, with the events it sends. `ready` answers `{ ready }`, with `why` when it isn't. A model's `words`: `agent` speaks the agent's own words, `itself` talks by itself and hands work over; its `detail` is its price. `onlyAsked`: it can say nothing but the answer to what it asked for, so what the agent says by itself stays written; its `help` says so.",
         "title": "Spoken conversations",
         "label": { "en": "Voice", "ja": "音声" },
         "fills": {

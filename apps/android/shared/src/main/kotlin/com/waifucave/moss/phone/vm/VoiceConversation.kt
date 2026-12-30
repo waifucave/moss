@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone.vm
 
 import com.waifucave.moss.phone.model.PhoneTalk
+import com.waifucave.moss.phone.model.VoiceLevels
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,6 +13,8 @@ internal interface TalkSound {
     suspend fun play(pcm: ByteArray)
     fun flush()
     fun close()
+    /** How many seconds of sound wait before what is played next. */
+    fun ahead(): Double = 0.0
 }
 
 /** One press, one session, one connection. The pending read and the microphone have the same lifetime. */
@@ -47,6 +50,8 @@ internal class VoiceConversation(private val link: PhoneTalk, private val sound:
                     var queued = 0
                     fun playQueue() = launch {
                         for (pcm in queue) {
+                            // (For who moves a mouth to it.)
+                            if (VoiceLevels.heard) VoiceLevels.say(session, VoiceLevels.measure(pcm, PhoneTalk.RATE, sound.ahead()))
                             sound.play(pcm)
                             queued -= pcm.size
                         }
@@ -63,6 +68,7 @@ internal class VoiceConversation(private val link: PhoneTalk, private val sound:
                                 while (queue.tryReceive().isSuccess) { /* discard the old answer */ }
                                 queued = 0
                                 sound.flush()
+                                VoiceLevels.say(session, emptyList(), cut = true)
                                 player = playQueue()
                             }
                             if (pcm != null) {
@@ -79,6 +85,7 @@ internal class VoiceConversation(private val link: PhoneTalk, private val sound:
             }
         } finally {
             connected.value = false
+            VoiceLevels.say(session, emptyList(), cut = true)
             try { sound.close() } finally {
                 withContext(NonCancellable) { runCatching { link.end(talk.id) } }
             }

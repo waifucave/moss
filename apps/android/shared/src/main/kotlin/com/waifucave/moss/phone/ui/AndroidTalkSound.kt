@@ -30,6 +30,8 @@ internal class AndroidTalkSound(context: Context, private val interrupted: () ->
     private var player: AudioTrack? = null
     private var focus: AudioFocusRequest? = null
     private var listening = false
+    /** Samples handed to the player since it last began anew. */
+    private var written = 0L
     private val unplugged = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) = interrupted()
     }
@@ -92,13 +94,15 @@ internal class AndroidTalkSound(context: Context, private val interrupted: () ->
         val track = requireNotNull(player)
         var at = 0
         while (at < pcm.size) {
-            val written = track.write(pcm, at, pcm.size - at, AudioTrack.WRITE_NON_BLOCKING)
-            check(written >= 0)
-            if (written == 0) delay(8) else at += written
+            val taken = track.write(pcm, at, pcm.size - at, AudioTrack.WRITE_NON_BLOCKING)
+            check(taken >= 0)
+            if (taken == 0) delay(8) else { at += taken; written += taken / 2 }
         }
     }
+    override fun ahead() = player?.let { (written - it.playbackHeadPosition.toLong()).coerceAtLeast(0) / PhoneTalk.RATE.toDouble() } ?: 0.0
     override fun flush() {
         player?.let { it.pause(); it.flush(); it.play() }
+        written = 0
     }
     override fun close() {
         player?.let { runCatching { it.pause(); it.flush() }; it.release() }

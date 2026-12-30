@@ -316,7 +316,7 @@ internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineCli
         Dialog(onDismissRequest = { taken = null }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             val context = LocalContext.current
             Stands(kept, displays, put = { held = OpenScreens.Held(bot.id, displays.on) }, gone = { held = null })
-            // (Not while the window starts again: the page that comes then takes it once more, and nobody is told to go on in between.)
+            // (Not while the window starts again: the environment waits a few seconds for the page that comes then, which takes it once more, and nobody is told to go on.)
             DisposableEffect(displays) { onDispose { if (!context.startsAgain()) CoroutineScope(Dispatchers.Main).launch { displays.giveBack(); screen.look() } } }
             Box(Modifier.coversFaces()) { ScreenFlow(displays, bot.name, leave = phoneText("Give back")) { taken = null } }
         }
@@ -437,7 +437,7 @@ internal fun AgentsPage(client: EngineClient, cards: CardsModel, hostID: String,
                             val shown = shownAgents(group.agents, group.bot.id in whole, if (beside == 2) 4 else AGENTS_FIRST)
                             Column(Modifier.testTag("agents-" + group.bot.id), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
-                                    BotFace(group.bot.name, group.bot.face, (group.bot.state ?: BotState.idle).faceMood, 28.dp)
+                                    BotPicture(group.bot, (group.bot.state ?: BotState.idle).faceMood, 28.dp)
                                     Spacer(Modifier.width(10.dp))
                                     NameText(group.bot.name, MossType.chat.copy(fontWeight = FontWeight.SemiBold), c.text)
                                 }

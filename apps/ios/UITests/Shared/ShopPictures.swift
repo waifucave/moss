@@ -152,6 +152,9 @@ final class ShopPictures: XCTestCase {
             XCTAssertTrue(says("All right, I sent nothing."))
             write("Set up the weather forecast")
             XCTAssertTrue(says("Save Weather service key?")); try picture("demo-key-light")
+            app.buttons["Where it is kept"].firstMatch.tap()
+            XCTAssertTrue(says("Nothing you type here is kept.")); try picture("demo-key-where-light")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
             let field = app.secureTextFields["private-entry-field"]
             XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 15)); field.tap(); field.typeText("made-up")
             app.buttons["Save"].firstMatch.tap()
@@ -246,9 +249,9 @@ final class ShopPictures: XCTestCase {
             let button = app.buttons[tab].firstMatch
             guard button.waitForExistence(timeout: 10) else { XCTAssertTrue(UIDevice.current.userInterfaceIdiom == .pad, tab); continue }
             button.tap(); try picture("demo-tab-\(tab.lowercased())-light")
-            for words in ["Try again", "Can't reach", "Can’t reach", "Connecting"] {
-                XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.exists, "\(tab): \(words)")
-            }
+            // All four are looked for in one reading of the page: a busy iPad simulator takes long over each.
+            let words = ["Try again", "Can't reach", "Can’t reach", "Connecting"].map { NSPredicate(format: "label CONTAINS %@", $0) }
+            XCTAssertFalse(app.descendants(matching: .any).matching(NSCompoundPredicate(orPredicateWithSubpredicates: words)).firstMatch.exists, tab)
         }
     }
 

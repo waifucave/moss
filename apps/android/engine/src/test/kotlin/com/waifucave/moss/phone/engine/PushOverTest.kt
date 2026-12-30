@@ -13,4 +13,9 @@ class PushOverTest {
         assertEquals(listOf(tag("one", "luna"), tag("one", "alpha"), tag("one", "s_1")), PhonePush.over(tray, "one", emptyList()))
         assertEquals(emptyList<String>(), PhonePush.over(tray, "one", listOf("luna", "alpha", "s_1")))
     }
+
+    @Test fun aBotsNextNotificationTakesThePlaceOfItsLast() {
+        assertEquals(PhonePush.place("luna", 7), PhonePush.place("luna", 8))
+        assertEquals(listOf(7, 8), listOf(PhonePush.place("", 7), PhonePush.place("", 8)))
+    }
 }

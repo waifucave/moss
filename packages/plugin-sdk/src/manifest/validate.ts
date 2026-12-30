@@ -227,6 +227,7 @@ function collectPaths(m: Record<string, unknown>): { path: Seg[]; value: string;
   list("agents").forEach((e, i) => (typeof e === "string" ? add(["contributes", "agents", i], e, "entry") : isObject(e) && add(["contributes", "agents", i, "instructions"], e.instructions, "entry")));
   list("themes").forEach((e, i) => isObject(e) && add(["contributes", "themes", i, "file"], e.file, "entry"));
   list("locales").forEach((e, i) => isObject(e) && add(["contributes", "locales", i, "file"], e.file, "entry"));
+  list("figures").forEach((e, i) => isObject(e) && add(["contributes", "figures", i, "page"], e.page, "entry"));
   list("ui").forEach((e, i) => {
     if (!isObject(e)) return;
     add(["contributes", "ui", i, "style"], e.style, "entry");
@@ -676,6 +677,8 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     const js = (p: unknown) => typeof p !== "string" || /\.(?:js|mjs)$/.test(p);
     if (isObject(top.host) && !js(top.host.entry)) f.error("plugin", "built_entry", ["host", "entry"], `a built plugin's host entry is a .js module, not "${shown(top.host.entry)}"`);
     if (isObject(top.client) && !js(top.client.entry)) f.error("plugin", "built_entry", ["client", "entry"], `a built plugin's client entry is a .js module, not "${shown(top.client.entry)}"`);
+    const figures = isObject(top.contributes) && Array.isArray(top.contributes.figures) ? (top.contributes.figures as unknown[]) : [];
+    figures.forEach((e, i) => { if (isObject(e) && !js(e.page)) f.error("plugin", "built_entry", ["contributes", "figures", i, "page"], `a built plugin's page is a .js module, not "${shown(e.page)}"`); });
   }
 
   // Paths stay inside the folder (§5.9), lexically.
@@ -1014,14 +1017,14 @@ interface CoreCtx {
 
 const LIST_KEYS = new Set<CoreContributionKey>([
   "models", "skills", "agents", "agentBackends", "hooks", "commands", "triggers", "computerProviders",
-  "relays", "notifiers", "companions", "themes", "locales", "ui",
+  "relays", "notifiers", "companions", "figures", "themes", "locales", "ui",
   "turns",
 ]);
 
 /** The field each list point's entries are unique by within one plugin (§5.1 "Entry ids"). */
 const UNIQUE_BY: Partial<Record<CoreContributionKey, string>> = {
   models: "provider", agentBackends: "id", hooks: "id", commands: "name", triggers: "type",
-  computerProviders: "id", relays: "id", notifiers: "id", companions: "id", themes: "id", locales: "lang",
+  computerProviders: "id", relays: "id", notifiers: "id", companions: "id", figures: "id", themes: "id", locales: "lang",
   turns: "name",
 };
 
@@ -1282,6 +1285,9 @@ function checkEntry(f: Findings, key: CoreContributionKey, e: Record<string, unk
     case "notifiers":
     case "companions":
       return needHost("handler");
+    case "figures":
+      // (A part's handler is that part's host's.)
+      return e.plugin !== undefined || needHost("handler");
     case "computerProviders":
       return needHost("handler") && checkAuthHandlers(f, e.auth, [...at, "auth"], ctx);
     case "ui":
