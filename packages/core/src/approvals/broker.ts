@@ -294,8 +294,11 @@ export class MossApprovalBroker implements ApprovalBroker {
     if (auto) return auto;
     // Stopped while the reviewer judged it: no card is raised, so none is left open (#267's review item 3).
     if (opts.signal?.aborted) return { allowed: false, by: "cancelled" };
-    await addRows(req as MossApprovalRequest, opts.signal);
-    if (opts.signal?.aborted || this.#closed) return { allowed: false, by: "cancelled" };
+    // Only a request with rows of its own waits for them: any other card is raised at once.
+    if ((req as MossApprovalRequest).says !== undefined) {
+      await addRows(req as MossApprovalRequest, opts.signal);
+      if (opts.signal?.aborted || this.#closed) return { allowed: false, by: "cancelled" };
+    }
     return whileCardWaits(() => this.#showCard(req, opts.signal, opts.onCard, opts.held === true));
   }
 
