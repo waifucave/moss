@@ -270,6 +270,13 @@ public enum SampleData {
         EngineNotice(id: "n1", text: "A file was moved aside because another environment changed it too.", names: "\"Laptop\" · \"notes.md\"", more: 2, first: ago(86400), at: ago(5400), seen: true),
     ]
 
+    /// What a bot or a coding session said before it went to the computer.
+    static func usesComputer(role: MessageRole) -> [ChatMessage] {
+        let bot = role == .bot
+        return [ChatMessage(id: "u1", role: .user, text: bot ? "Book me the 9:40 to the coast on Friday, two seats together, and put it in my notes." : "Open the booking page and check that two seats can be picked.", at: ago(60)),
+                ChatMessage(id: "u2", role: role, text: bot ? "On it. I'll use the browser for the seats." : "I'll open it in the browser and go through it like a visitor would.", at: ago(40))]
+    }
+
     /// A conversation with a message waiting for the next turn, one dropped with the engine's reason, and one the person's Stop dropped.
     public static func deliveryConversation(role: MessageRole) -> [ChatMessage] {
         [
