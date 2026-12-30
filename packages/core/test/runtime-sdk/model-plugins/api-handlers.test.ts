@@ -107,3 +107,16 @@ describe("the model plugins' calls behind B's gate", () => {
     expect(w.sent).toEqual([]);
   });
 });
+
+describe("a provider whose address takes a label from its settings", () => {
+  const hosts = {
+    "azure-openai": "team.openai.azure.com", "azure-anthropic": "team.services.ai.azure.com",
+    "alibaba-us": "studio.us-east-1.maas.aliyuncs.com",
+  };
+  for (const [provider, host] of Object.entries(hosts)) test(`${provider} is reached at the address its settings name`, async () => {
+    const shipped = JSON.parse(await Bun.file(new URL(`../../../../../plugins/moss/plugins/model-${provider}/moss.json`, import.meta.url)).text()) as { capabilities: string[] };
+    const w = await world([{ id: "acme", manifest: manifest("acme", { capabilities: shipped.capabilities }), source: "local" }]);
+    expect(await (await w.call("acme", "net.fetch", [`https://${host}/v1/x`]) as Response).text()).toBe("ok");
+    expect(w.sent.map((s) => [s.url, s.headers.authorization])).toEqual([[`https://${host}/v1/x`, "Bearer ACME-OWN-KEY"]]);
+  });
+});

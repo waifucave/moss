@@ -175,7 +175,9 @@ export function authEntriesOf(record: Pick<PluginRecord, "manifest">): Map<strin
 
 /** A plugin's `network:` hosts. */
 export function networkHostsOf(record: Pick<PluginRecord, "capabilities">): string[] {
-  return record.capabilities.filter((c) => c.startsWith("network:")).map((c) => c.slice("network:".length));
+  // One that takes a label from a setting (`${setting:resource}.openai.azure.com`) names no host here, and the keyed
+  // fetch refuses a whole list for it: the plugin's other entries say which hosts it reaches.
+  return record.capabilities.filter((c) => c.startsWith("network:") && !c.includes("${")).map((c) => c.slice("network:".length));
 }
 
 function keyedInit(init: RequestInit | undefined): KeyedFetchInit {
