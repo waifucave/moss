@@ -53,6 +53,7 @@ final class LibraryModel {
     func follow() async {
         while !Task.isCancelled {
             let asking = await load()
+            if client is DemoEngineClient { return }
             guard (try? await Task.sleep(for: asking ? again.asking : again.open)) != nil else { return }
         }
     }

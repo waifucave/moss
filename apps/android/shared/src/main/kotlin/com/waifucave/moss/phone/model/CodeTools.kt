@@ -73,7 +73,10 @@ data class HistoryHits(val hits: List<HistoryHit>, val reading: Boolean, val cut
 data class OlderRow(val id: String, val title: String, val detail: String)
 data class OlderPage(val items: List<OlderRow>, val cursor: String?)
 data class OutsideChoices(val rows: List<OlderRow>, val failed: List<String>)
-data class TokenAmount(val title: String, val input: Long, val output: Long, val usd: Double?, val at: Long? = null)
+/** [speed]: of a model, how fast it usually answers the bots. */
+data class TokenAmount(val title: String, val input: Long, val output: Long, val usd: Double?, val at: Long? = null, val speed: AnswerSpeed? = null)
+/** The medians of the last four weeks, whatever the period, and how many answers they rest on. */
+data class AnswerSpeed(val tokensPerSecond: Double?, val firstWordMs: Long?, val answers: Long)
 data class UsagePage(val rows: List<TokenAmount>, val next: String?)
 
 data class TerminalTab(val id: String, val title: String, val running: Boolean, val away: Boolean)

@@ -19,7 +19,7 @@ import { dirname } from "node:path";
 import { ownersOf, readsOf, runsOnMacos, tracked } from "./test-reads";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
-import { acceptanceUnits, alsoDispatchFor, areasFor, CI_AREA_NAMES, OWN_OUTPUTS, ownAreasFor, ownScopeOf, type CiArea, type OwnScope, type ReadFile } from "../ci-changes";
+import { acceptanceUnits, besideFor, areasFor, CI_AREA_NAMES, OWN_OUTPUTS, ownAreasFor, ownScopeOf, type CiArea, type OwnScope, type ReadFile } from "../ci-changes";
 import { ON_GITHUB } from "./acceptance-units";
 import type { Texts } from "./mac-jobs";
 import { partsOf, sensitiveParts } from "./short-first";
@@ -329,7 +329,7 @@ if (import.meta.main) {
     }
   } else p = planForFiles(changed, event, flag("--only") ?? "all", ROOT, parked);
   console.log(`${p.checks} checks start (${p.macos} on macOS, ${p.windows} on Windows), ${p.skipped.length} jobs skipped; areas: ${p.areas.join(" ") || "none"}; acceptance units: ${p.units.length} of ${ON_GITHUB.length}`);
-  const also = alsoDispatchFor(changed ?? (Array.isArray(parkedDiff) ? parkedDiff : undefined), ROOT);
-  if (also.length > 0) console.log(`also dispatch on this head by hand (the diff hits their paths; not part of this run): ${also.join(", ")}`);
+  const also = besideFor(changed ?? (Array.isArray(parkedDiff) ? parkedDiff : undefined), ROOT);
+  if (also.length > 0) console.log(`beside it, on a lane's branch started with it and read by its gates: ${also.join(", ")}`);
   if (argv.includes("--list")) for (const j of p.jobs) console.log(`  ${j.id}\t${j.checks}\t${j.macos} macOS`);
 }

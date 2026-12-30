@@ -64,6 +64,7 @@ export const S = {
   turnThinking: (bot: string) => t("moss.conversation.turnThinking", { bot }),
   turnWorking: (bot: string) => t("moss.conversation.turnWorking", { bot }),
   turnWaiting: (bot: string) => t("moss.conversation.turnWaiting", { bot }),
+  get turnLoading() { return t("moss.conversation.turnLoading"); },
   get turnCompacting() { return t("moss.conversation.turnCompacting"); },
   codeRetry: (attempt: number, max: number) => t("moss.conversation.codeRetry", { attempt, max }),
   get connectionProblem() { return t("moss.conversation.connectionProblem"); },

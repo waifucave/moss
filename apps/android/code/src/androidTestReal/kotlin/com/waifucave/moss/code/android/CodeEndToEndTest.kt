@@ -79,6 +79,15 @@ class CodeEndToEndTest {
     @get:Rule val compose = createEmptyComposeRule()
     private val TAG = "CodeE2E"
 
+    /** Once on this phone the page of where messages go comes first; whichever of the rows opens the app first agrees. */
+    private fun pastTheFirstPage(then: SemanticsMatcher) {
+        val agree = hasTestTag("messages-go-agree")
+        fun there(what: SemanticsMatcher) = compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty()
+        compose.waitUntil(60_000) { there(agree) || there(then) }
+        // The opening lies over it for a moment and takes what is pressed.
+        if (there(agree)) { Thread.sleep(4_000); compose.onNode(agree).performClick() }
+    }
+
     /** In the app's own screen: an answer is held and asked about in a side chat, which carries its words over the question and is answered; the
      *  session it stands beside has nothing of it. [cannot]: a session whose agent can't hold one. */
     private suspend fun asksBeside(ctx: android.content.Context, client: EngineClient, like: SessionRow, cannot: String) {
@@ -96,6 +105,7 @@ class CodeEndToEndTest {
 
         ActivityScenario.launch<MainActivity>(android.content.Intent(ctx, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)).use {
             val mine = hasContentDescription("Asked beside.", substring = true)
+            pastTheFirstPage(mine)
             there(mine)
             compose.onAllNodes(mine)[0].performClick()
             // What can be done beside the session is known a moment after its words are there; the marks under the answer show then.
@@ -299,6 +309,7 @@ class CodeEndToEndTest {
                 putExtra("startNew", true); putExtra("screen", "session"); putExtra("open", "$sessionId"); putExtra("newBotName", INJECTED)
             }
             val scenario = ActivityScenario.launch<MainActivity>(hostile)
+            pastTheFirstPage(hasContentDescription("Phone test session.", substring = true))
             compose.waitUntil(60_000) { compose.onAllNodes(hasContentDescription("Phone test session.", substring = true)).fetchSemanticsNodes().isNotEmpty() }
             // The person opens the conversation, as the hostile scenario wanted: nothing is sent, typed or staged.
             compose.onAllNodes(hasContentDescription("Phone test session.", substring = true))[0].performClick()

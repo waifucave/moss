@@ -6,11 +6,12 @@ import { tenantProfile, tenantRoute } from "../../../src/runtime-sdk/model-plugi
 import { generateModelPlugins } from "../../../src/runtime-sdk/model-plugins/generate";
 import { catalogModelListings } from "../../../src/runtime-sdk/models-list";
 
-test("the seven new and returning providers have their own key and only their own settings", () => {
+test("the new and returning providers have their own key and only their own settings", () => {
   const all = generateModelPlugins();
   const expected = {
     "alibaba-us": ["modelId", "workspaceId"], "azure-anthropic": ["deployments", "resource"],
-    "azure-openai": ["apiVersion", "deployments", "resource"],
+    "azure-openai": ["apiVersion", "deployments", "resource", "websocket"],
+    "cloudflare-workers-ai": ["accountId"], "snowflake-cortex": ["accountIdentifier"],
     "stepfun-intl": [], "tencent-tokenhub-intlsite": [], "tencent-tokenhub-intlsite-anthropic": [],
     "hyperbolic": [], "siliconflow-cn": [],
   };
@@ -41,6 +42,14 @@ test("each Azure model carries its own deployment and an Alibaba workspace lists
   expect(tenantRoute("azure-anthropic", "claude-opus-5-6", foundry)).toMatchObject({ model: "work", allowUnlisted: true });
   const azure = tenantProfile("azure-openai", { resource: "team", deployments: "gpt-4o=chat,gpt-4.1=work" });
   expect(tenantRoute("azure-openai", "gpt-4o", azure)?.connection).toMatchObject({ deployments: { "gpt-4o": "chat", "gpt-4.1": "work" } });
+});
+
+test("a Snowflake account and a Cloudflare one are the person's own; what can't be one makes no address", () => {
+  expect(tenantProfile("snowflake-cortex", { accountIdentifier: " MyOrg-Account1 " })).toEqual({ baseUrl: "https://myorg-account1.snowflakecomputing.com/api/v2/cortex/v1" });
+  for (const accountIdentifier of ["", "my_account", "a.b", "myorg/account"]) expect(tenantProfile("snowflake-cortex", { accountIdentifier })).toBeUndefined();
+  const id = "0123456789abcdef0123456789abcdef";
+  expect(tenantProfile("cloudflare-workers-ai", { accountId: id })).toEqual({ baseUrl: `https://api.cloudflare.com/client/v4/accounts/${id}/ai/v1` });
+  for (const accountId of ["", "account", `${id}/../x`]) expect(tenantProfile("cloudflare-workers-ai", { accountId })).toBeUndefined();
 });
 
 test("the SiliconFlow China picker uses the signed-in account’s advertised model ids", () => {

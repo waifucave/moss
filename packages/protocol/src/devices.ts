@@ -312,8 +312,11 @@ export const DEVICES_METHODS = {
       v: z.literal(1), status: z.enum(["setup", "ready", "registered", "off"]),
       account: z.string().optional(), device: DeviceId.optional(), phone: DeviceId.optional(),
       kid: utf16(22, 22).optional(), key: utf16(43, 43).optional(),
+      /** With `front`: how many things wait for the person in this phone's app, for its icon, and what they are about (a bot's id, else a session's): a
+       *  notification about anything else is over. Without `waits` there are too many to name. */
+      badge: z.number().int().nonnegative().optional(), waits: z.array(utf16(200, 1)).max(40).optional(),
     }),
-    doc: "A paired phone reports presence, requests the signing context, registers for sealed alerts or withdraws.",
+    doc: "A paired phone reports presence and hears what waits for the person, requests the signing context, registers for sealed alerts or withdraws.",
   }),
   deviceList: defineMethod({
     name: "device.list", owner: "H", roles: ["app", "cli", "remote", "layer"], capability: "devices.read",

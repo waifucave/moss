@@ -28,6 +28,7 @@ struct EnvironmentScreenRow: View {
 }
 
 struct EnvironmentScreenSheet: View {
+    @Environment(\.demoExamples) private var examples
     let model: EnvironmentScreenModel
     let appName: String
     let app: PhoneApp
@@ -36,7 +37,8 @@ struct EnvironmentScreenSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        if let pairing {
+        if examples != nil { NavigationStack { DemoConnection() } }
+        else if let pairing {
             PairingScreen(model: pairing, appName: appName, simulatedCamera: simulatedCamera, onCancel: { self.pairing = nil }, onPaired: { added in
                 self.pairing = nil
                 model.paired(added)

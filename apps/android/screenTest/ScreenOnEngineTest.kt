@@ -185,6 +185,11 @@ class ScreenOnEngineTest {
     private fun openScreen() {
         val settings = hasContentDescription("Settings") and hasClickAction()
         val panel = hasContentDescription("Open the side panel") and hasClickAction()
+        // Once on this phone, before anything can be sent.
+        val agree = hasTestTag("messages-go-agree")
+        compose.waitUntil(60_000) { isThere(agree) || isThere(settings) || isThere(panel) }
+        // The opening lies over it for a moment and takes what is pressed.
+        if (isThere(agree)) { Thread.sleep(4_000); press(agree) }
         compose.waitUntil(60_000) { isThere(settings) || isThere(panel) }
         if (isThere(panel)) press(panel)
         press(settings)

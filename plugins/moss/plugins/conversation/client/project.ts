@@ -315,6 +315,10 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         turn = { running: true, phase: "working" };
         break;
       }
+      // A code session's step says one thing: that the model MOSS runs itself is being loaded, and then that it is there.
+      case "turn_step":
+        if (options.coding && turn.running) turn = str(e.text) ? { running: true, phase: "loading" } : turn.phase === "loading" ? { running: true, phase: "thinking" } : turn;
+        break;
       // Old engines report retries live without a saved interruption. Never show provider text from a retry frame.
       case "provider_retry": {
         const attempt = num(e.attempt), maxRetries = num(e.maxRetries);
@@ -575,6 +579,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         }
         // No internet: the model MOSS runs itself answered, or the message waits. The runtime's other notices aren't shown here.
         const text = str(e.text)?.trim();
+        if (e.warning === "runtime_notice" && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text: saidWords(text), tone: "warning" });
         if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended" || e.warning === "project_rules_unfinished") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, notice: e.warning, tone: "info" });
         break;
       }

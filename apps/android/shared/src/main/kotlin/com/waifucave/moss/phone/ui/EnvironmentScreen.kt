@@ -56,7 +56,10 @@ internal fun EnvironmentScreenHost(shown: MutableState<EnvironmentScreenModel?>,
         Box(Modifier.fillMaxSize()) {
             // What lies under it is neither read out nor touched meanwhile, and is there again when it closes.
             Box(if (open == null) Modifier.fillMaxSize() else Modifier.fillMaxSize().clearAndSetSemantics {}) { content() }
-            open?.let { EnvironmentScreenPage(it, client, app, appName, sampleCode) { open = null } }
+            open?.let {
+                if (LocalDemoExamples.current != null) DemoConnection({ open = null })
+                else EnvironmentScreenPage(it, client, app, appName, sampleCode) { open = null }
+            }
         }
     }
 }

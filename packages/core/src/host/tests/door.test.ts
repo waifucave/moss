@@ -737,7 +737,7 @@ test("B2, never nowhere: a card placed elsewhere (nothing draws the island) take
   const clock = new FakeClock();
   const router = new EngineCardRouter({ clock, hostLive: false });
   router.report({ connId: 1, program: "code" }, { windows: [{ window: "main", focused: false, visible: true, showing: null }] } as Parameters<EngineCardRouter["report"]>[1]);
-  expect(router.pending({ id: "card_1" })).toEqual({ kind: "elsewhere" });
+  expect(router.pending({ id: "card_1" })).toEqual({ kind: "elsewhere", tells: "code" });
   expect(router.mayPress("card_1", { kind: "window", program: "code", window: "main" })).toBe(true);
   expect(router.mayPress("card_1", { kind: "window", program: "moss", window: "main" })).toBe(false);
   expect(router.mayPress("card_1", { kind: "island" })).toBe(false);
@@ -754,7 +754,7 @@ test("B2: the press gate takes a press on an elsewhere card from MOSS Code's rep
   const win = { windows: [{ window: "main", focused: false, visible: true, showing: null }] } as Parameters<EngineCardRouter["report"]>[1];
   router.report({ connId: 1, program: "code" }, win);
   router.report({ connId: 2, program: "moss" }, win);
-  expect(router.pending({ id: "card_1" })).toEqual({ kind: "elsewhere" });
+  expect(router.pending({ id: "card_1" })).toEqual({ kind: "elsewhere", tells: "code" });
   expect(cardPressGate({ door, router }, 1, "card_1")).toBeUndefined();
   expect(cardPressGate({ door, router }, 2, "card_1")).toBe("this card isn't drawn on this environment now");
   // A code connection that reports no window (it draws no fallback card) is refused.

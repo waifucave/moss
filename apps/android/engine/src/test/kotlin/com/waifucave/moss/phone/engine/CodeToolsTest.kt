@@ -337,6 +337,11 @@ class CodeToolsTest {
             read(""","last":[$over],"unread":["antigravity"]"""))
     }
 
+    @Test fun aModelsUsualSpeedIsRead() = runBlocking {
+        val calls = EngineCalls({ _, _ -> Decode.parse("""{"groups":[{"key":"a/b","inputTokens":5,"outputTokens":2,"speed":{"tokensPerSecond":62.3,"firstWordMs":1430,"answers":120}},{"key":"a/c","inputTokens":1,"outputTokens":1,"speed":{"firstWordMs":900,"answers":1}},{"key":"a/d","inputTokens":1,"outputTokens":1}]}""") }) { it }
+        assertEquals(listOf(AnswerSpeed(62.3, 1430, 120), AnswerSpeed(null, 900, 1), null), calls.usage(null, 0, 9, "model").map { it.speed })
+    }
+
     @Test fun usageIsAskedForOneBotOnlyWhereOneIsNamed() = runBlocking {
         val asked = mutableListOf<String>()
         val calls = EngineCalls({ method, params ->

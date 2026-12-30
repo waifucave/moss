@@ -39,7 +39,7 @@ async function accessToken(config: FcmConfig, now: number, timeout: number): Pro
 }
 
 /** `still`: whether the phone is still there to be sent to, asked before a second send: it may have been removed while the first was on its way. */
-export async function sendFcm(env: Env, target: FcmTarget, sealed: Sealed | undefined, now: number, still: () => boolean = () => true): Promise<SendOutcome> {
+export async function sendFcm(env: Env, target: FcmTarget, sealed: Sealed | undefined, now: number, quiet = false, still: () => boolean = () => true): Promise<SendOutcome> {
   const config = fcmConfig(env);
   if (!config || !sealed) return { ok: false, gone: false, status: 0, reason: "not_configured" };
   const timeout = pushTimeoutMs(env);
@@ -52,7 +52,7 @@ export async function sendFcm(env: Env, target: FcmTarget, sealed: Sealed | unde
     const response = await fetch("https://fcm.googleapis.com/v1/projects/" + config.project_id + "/messages:send", {
       method: "POST", signal: AbortSignal.timeout(timeout), redirect: "manual",
       headers: { authorization: "Bearer " + access, "content-type": "application/json" },
-      body: JSON.stringify({ message: { token: target.token, data: sealed, android: { priority: "HIGH", ttl: "86400s" } } }),
+      body: JSON.stringify({ message: { token: target.token, data: quiet ? { ...sealed, quiet: "1" } : sealed, android: quiet ? { priority: "NORMAL", ttl: "86400s", collapse_key: "quiet" } : { priority: "HIGH", ttl: "86400s" } } }),
     });
     if (response.ok) return { ok: true };
     status = response.status;

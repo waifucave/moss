@@ -200,6 +200,8 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
       ...(detail ? { failureDetail: detail } : {}), ...(shorten ? { recovery: "shorten" } : retry ? {} : { recovery: "none" }) };
   }
   // No internet: the model MOSS runs itself answered, or the message waits.
+  // The runtime's own warning: that the conversation can't be saved any more, for one.
+  if (e.type === "continuity_warning" && e.warning === "runtime_notice" && typeof e.text === "string" && e.text.trim() !== "") return { id, from: "note", text: saidWords(e.text.trim()).slice(0, 2_000), at };
   if (e.type === "continuity_warning" && e.warning === "project_rules_unfinished" && typeof e.text === "string") return { id, from: "note", text: e.text, at };
   if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: saidWords(e.text.slice(0, 500)), at, warning: e.warning };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
@@ -731,6 +733,13 @@ export class MossEngine {
     return n;
   }
 
+  /** Hears each time the cards that wait are known anew (a connection's first list). */
+  onCardsListed(fn: () => void): () => void {
+    this.cardsListedListeners.add(fn);
+    return () => this.cardsListedListeners.delete(fn);
+  }
+  private cardsListedListeners = new Set<() => void>();
+
   /** Whether a card still waits for its answer. */
   cardWaits(id: string): boolean { return this.sealed.isPending(id); }
 
@@ -764,6 +773,8 @@ export class MossEngine {
       }
     }
     if (place.kind !== "elsewhere") return;
+    // (MOSS Code got the engine's own notification about it, and shows that: a card has one. An older engine doesn't say.)
+    if (place.tells !== undefined && place.tells !== "moss") return;
     if (this.elsewhereSaid.has(id) || !this.sealed.isPending(id)) return;
     MossEngine.remember(this.elsewhereSaid, id);
     const c = this.cards.get(id);
@@ -1210,7 +1221,7 @@ export class MossEngine {
     for (const c of listed?.cards ?? []) { const id = (c as { id?: unknown } | null)?.id; if (typeof id === "string" && this.resolvedCards.has(id)) continue; this.cardArrived(c); }
     const placed = await this.loadPlacements();
     const ok = listed !== undefined && placed;
-    if (ok) this.listed.cards = true;
+    if (ok) { this.listed.cards = true; for (const l of this.cardsListedListeners) l(); }
     return ok;
   }
 
