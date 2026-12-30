@@ -19,7 +19,7 @@ On both environments, open **Settings** and **Devices**, then find **Pair a devi
 
 That's it: the two environments are paired. In a terminal it is `moss device pair` on the first, where you type the four words to confirm, and `moss device pair --join` on the second, which asks only for the code. A code that ran out says *The code stopped working*; show a new one to try again. **Cancel** stops a pairing you started.
 
-On [iPhone and Android](/docs/phones/), scan the QR code, in the app or with the phone's own camera, and compare the four words. Confirm on the environment that showed the code: the phone asks you nothing, says which environment it joins and waits. **Cancel** there stops it. Pair once for both apps. The second app joins automatically when you open it on the same phone. Scanning the code of an environment your phone is paired with already doesn't add it twice: the phone finds it again and opens it.
+On [iPhone and Android](/docs/phones/), scan the QR code, in the app or with the phone's own camera, and compare the four words. Confirm on the environment that showed the code: the phone asks you nothing, says which environment it joins and waits. **Cancel** there stops it. To enter it manually on your phone, choose **Copy pairing text** on the computer showing the QR code and paste the full text into **Enter a code**. The short code is for another computer. Pair once for both apps. The second app joins automatically when you open it on the same phone. Scanning the code of an environment your phone is paired with already doesn't add it twice: the phone finds it again and opens it.
 
 ## Your devices
 

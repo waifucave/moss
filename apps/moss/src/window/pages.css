@@ -194,10 +194,8 @@
 .ma2-pair__body .cl-settings__segment[aria-checked="true"] { background: var(--surface); box-shadow: var(--seg-shadow); font-weight: 600; }
 .ma2-pair__qr { display: block; width: min(196px, 100%); aspect-ratio: 1; height: auto; border-radius: 8px; }
 .ma2-pair__text { min-width: 0; max-width: 100%; }
-.ma2-pair__text > summary { display: flex; justify-content: center; align-items: center; gap: 5px; cursor: pointer; list-style: none; }
-.ma2-pair__text > summary::-webkit-details-marker { display: none; }
-.ma2-pair__text[open] > summary svg { transform: rotate(90deg); }
-.ma2-pair__text [data-pair-text] { margin-top: 8px; padding: 8px 12px; text-align: left; background: var(--field); border-radius: 8px; font-size: 12px; }
+.ma2-pair__copy { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.ma2-pair__text [data-pair-text] { margin-top: 8px; padding: 8px 12px; text-align: left; background: var(--field); border-radius: 8px; font-size: 12px; max-height: 4.5em; overflow: auto; overflow-wrap: anywhere; user-select: text; }
 .ma2-pair__actions { display: flex; justify-content: flex-end; width: 100%; }
 .ma2-pair__actions button { font-size: 13px; font-weight: 500; }
 .ma2-pair__body [data-pair-expiry] { font-size: 12px; }

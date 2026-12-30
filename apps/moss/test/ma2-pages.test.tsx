@@ -845,7 +845,8 @@ describe("Settings", () => {
       expect(find(".banner [data-pairing]")).toBeNull();
       expect(find(".conversation__head") === header).toBe(true);
       expect(find("[data-chat-pair]")?.previousElementSibling?.lastElementChild?.classList.contains("bubble-row--bot")).toBe(true);
-      expect(find("details.ma2-pair__text")?.hasAttribute("open")).toBe(false);
+      expect(find("[data-chat-pair] [data-pair-text]")?.textContent).toBe(engine.view().pairing!.qr!);
+      expect(find("[data-chat-pair] [data-pair-copy]")?.textContent).toBe("Copy pairing text");
       await act(async () => { fireEvent.click(find("[data-pair-cancel]")!); });
       await until(() => !!find("[data-pair-ended]"));
       expect(find("[data-pair-ended]")?.textContent).toBe("Pairing cancelled.");
@@ -927,6 +928,16 @@ describe("Settings", () => {
     const shownCode = engine.view().pairing!.qr!;
     expect(r.container.querySelector("[data-pair-qr]")?.getAttribute("data-qr-text")).toBe(`https://moss.waifucave.com/pair/moss#${shownCode}`);
     expect(r.container.querySelector("[data-pair-text]")?.textContent).toBe(shownCode);
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writes: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { writes.push(value); } } });
+    try {
+      await act(async () => { fireEvent.click(r.container.querySelector("[data-pair-copy]")!); });
+      expect(writes).toEqual([shownCode]);
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
     await act(async () => { fireEvent.click(r.container.querySelector("[data-pair-app-choice=code]")!); });
     expect(r.container.querySelector("[data-pair-qr]")?.getAttribute("data-qr-text")).toBe(`https://moss.waifucave.com/pair/code#${shownCode}`);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-pair-app-choice=moss]")!); });

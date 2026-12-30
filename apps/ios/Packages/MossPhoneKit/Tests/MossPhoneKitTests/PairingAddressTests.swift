@@ -73,6 +73,13 @@ final class PairingAddressTests: XCTestCase {
 
     // MARK: Through the same flow as a scan
 
+    func testShortCodeExplainsHowToCopyThePhoneText() async {
+        let model = PairingModel(client: fake(), app: .moss)
+        await model.scanned("ABCD-2345-6789-ABCD-2345-6789")
+        guard case .failed(let error) = model.step else { return XCTFail("Expected instructions for a phone") }
+        XCTAssertTrue(error.message.contains("Copy pairing text"))
+    }
+
     func testAScannedLinkPairsLikeARawCode() async {
         let c = fake()
         let m = PairingModel(client: c, app: .code)
@@ -197,7 +204,7 @@ final class PairingAddressTests: XCTestCase {
             await scanned.scanned(text)
             XCTAssertEqual(scanned.step, .failed(.unreadableCode), text)
         }
-        XCTAssertEqual(PairingError.unreadableCode.message, "That isn't a MOSS pairing code. Scan the code your environment shows.")
+        XCTAssertEqual(PairingError.unreadableCode.message, "Scan the QR code or choose Copy pairing text on your computer and paste the full text here. The short code is for computers.")
         let dials = await c.pairingDials
         XCTAssertEqual(dials, 0)
     }

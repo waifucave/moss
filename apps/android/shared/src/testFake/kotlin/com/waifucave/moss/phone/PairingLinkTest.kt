@@ -40,6 +40,13 @@ class PairingLinkTest {
     private fun link(app: String, code: String) = "https://moss.waifucave.com/pair/$app#$code"
     private fun fake() = FakeEngineClient(Scenario.unpaired)
 
+    @Test fun shortCodeExplainsHowToCopyThePhoneText() = runTest {
+        val model = PairingModel(fake(), PhoneApp.moss)
+        model.scanned("ABCD-2345-6789-ABCD-2345-6789")
+        val failed = model.step as PairingModel.Step.Failed
+        assertTrue(failed.error.message.contains("Copy pairing text"))
+    }
+
     // ---- Reading
 
     @Test fun theLinkForItsOwnAppGivesTheCodeExactly() {
@@ -221,7 +228,7 @@ class PairingLinkTest {
             scanned.scanned(text)
             assertEquals(text, PairingModel.Step.Failed(PairingError.unreadableCode), scanned.step)
         }
-        assertEquals("That isn't a MOSS pairing code. Scan the code your environment shows.", PairingError.unreadableCode.message)
+        assertEquals("Scan the QR code or choose Copy pairing text on your computer and paste the full text here. The short code is for computers.", PairingError.unreadableCode.message)
         assertEquals(0, c.pairingDials)
     }
 

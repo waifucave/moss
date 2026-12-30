@@ -1935,6 +1935,7 @@
 "On this environment, %@" = "On this environment, %1$@";
 "On this environment, %lld" = "On this environment, %1$lld";
 "On this phone" = "On this phone";
+"On your computer, choose Copy pairing text beside the QR code. Paste the full text here." = "On your computer, choose Copy pairing text beside the QR code. Paste the full text here.";
 "On {0}" = "On {0}";
 "On %@" = "On %1$@";
 "On %lld" = "On %1$lld";
@@ -2501,6 +2502,7 @@
 "Saving" = "Saving";
 "Scan a code" = "Scan a code";
 "Scan instead" = "Scan instead";
+"Scan the QR code or choose Copy pairing text on your computer and paste the full text here. The short code is for computers." = "Scan the QR code or choose Copy pairing text on your computer and paste the full text here. The short code is for computers.";
 "Scanning isn't supported on this device." = "Scanning isn't supported on this device.";
 "Schedule" = "Schedule";
 "Scheduled" = "Scheduled";
@@ -2898,7 +2900,6 @@
 "That file couldn't be read." = "That file couldn't be read.";
 "That file is empty." = "That file is empty.";
 "That folder can't be used. Choose a folder outside the MOSS directory on your environment." = "That folder can't be used. Choose a folder outside the MOSS directory on your environment.";
-"That isn't a MOSS pairing code. Scan the code your environment shows." = "That isn't a MOSS pairing code. Scan the code your environment shows.";
 "That may not have been saved. Close this and look before you try again." = "That may not have been saved. Close this and look before you try again.";
 "That may not have been saved. Look before you try again." = "That may not have been saved. Look before you try again.";
 "That may not have been saved. Pull down to see how it stands." = "That may not have been saved. Pull down to see how it stands.";

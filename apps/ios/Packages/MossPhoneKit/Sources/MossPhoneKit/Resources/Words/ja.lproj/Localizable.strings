@@ -1935,6 +1935,7 @@
 "On this environment, %@" = "この環境にあります（%1$@）";
 "On this environment, %lld" = "この環境にあります（%1$lld）";
 "On this phone" = "このスマートフォン";
+"On your computer, choose Copy pairing text beside the QR code. Paste the full text here." = "コンピュータのQRコードの横にある「ペアリング用テキストをコピー」を選んで、全文をここに貼り付けてください。";
 "On {0}" = "{0}上";
 "On %@" = "%1$@上";
 "On %lld" = "%1$lld上";
@@ -2501,6 +2502,7 @@
 "Saving" = "保存中";
 "Scan a code" = "コードを読み取る";
 "Scan instead" = "カメラで読み取る";
+"Scan the QR code or choose Copy pairing text on your computer and paste the full text here. The short code is for computers." = "QRコードを読み取るか、コンピュータで「ペアリング用テキストをコピー」を選んで全文をここに貼り付けてください。短いコードはコンピュータ用です。";
 "Scanning isn't supported on this device." = "このデバイスでは読み取りを使えません。";
 "Schedule" = "スケジュール";
 "Scheduled" = "予約済み";
@@ -2898,7 +2900,6 @@
 "That file couldn't be read." = "ファイルを読み込めませんでした。";
 "That file is empty." = "このファイルは空です。";
 "That folder can't be used. Choose a folder outside the MOSS directory on your environment." = "このフォルダは使用できません。環境のMOSSディレクトリの外にあるフォルダを選んでください。";
-"That isn't a MOSS pairing code. Scan the code your environment shows." = "MOSSのペアリングコードではありません。環境に表示されたコードを読み取ってください。";
 "That may not have been saved. Close this and look before you try again." = "保存できていない可能性があります。画面を閉じて結果を確認してから、もう一度お試しください。";
 "That may not have been saved. Look before you try again." = "保存できていない可能性があります。結果を確認してから、もう一度お試しください。";
 "That may not have been saved. Pull down to see how it stands." = "保存できていない可能性があります。下に引いて状態を確認してください。";

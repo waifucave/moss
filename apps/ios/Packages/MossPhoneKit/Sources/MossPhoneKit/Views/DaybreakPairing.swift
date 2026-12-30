@@ -19,7 +19,7 @@ struct DaybreakPairing: View {
     var body: some View {
         DaybreakPage(app: model.app, phase: .welcome,
                      title: manual ? phoneText("Enter the pairing code") : phoneText("Pair this phone"),
-                     detail: phoneText("Open {0} in your environment and choose Show a code.", model.app.displayName)) {
+                     detail: manual ? phoneText("On your computer, choose Copy pairing text beside the QR code. Paste the full text here.") : phoneText("Open {0} in your environment and choose Show a code.", model.app.displayName)) {
             if manual {
                 SecureField("Pairing code", text: $model.typedCode)
                     .textContentType(.oneTimeCode)

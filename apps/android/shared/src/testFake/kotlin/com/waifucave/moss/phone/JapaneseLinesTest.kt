@@ -46,7 +46,7 @@ class JapaneseLinesTest {
         val model = PairingModel(FakeEngineClient(Scenario.unpaired), PhoneApp.moss)
         model.opened("https://example.com/nothing")
         compose.setContent { MossTheme { PairingScreen(model, "MOSS") {} } }
-        compose.onNodeWithText(japanese("That isn't a MOSS pairing code. Scan the code your environment shows.")).assertExists()
+        compose.onNodeWithText(japanese("Scan the QR code or choose Copy pairing text on your computer and paste the full text here. The short code is for computers.")).assertExists()
     }
 
     @Test fun theKindsOfANewFileAreNamed() {
