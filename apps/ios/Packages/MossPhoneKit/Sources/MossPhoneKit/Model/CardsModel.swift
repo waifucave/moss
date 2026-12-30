@@ -286,14 +286,16 @@ public final class CardsModel {
     private func replace(with next: [Card]) {
         let new = next.filter { !putAway.contains(Self.key($0)) }
         let old = cards
-        var moved: [String] = []
+        var moved: [String] = [], anew = false
         for (i, c) in new.enumerated() {
             if let j = old.firstIndex(where: { $0.id == c.id }) {
-                if old[j] != c { moved.append(c.id); opened[c.id] = nil; for k in [Self.key(old[j])] { sighted.remove(k); ended.remove(k) } }
+                if old[j] != c { moved.append(c.id); opened[c.id] = nil; anew = true; for k in [Self.key(old[j])] { sighted.remove(k); ended.remove(k) } }
                 else if j != i { moved.append(c.id) }
             } else if loaded { moved.append(c.id) }
         }
         cards = new
+        // A card read again has to be seen again. Where nothing of it moved no view would say so by itself: each place settles anew and its cards report again.
+        if anew { for id in surfaces.keys { unsettle(id) } }
         for gone in old where !new.contains(where: { $0.id == gone.id }) { sighted.remove(Self.key(gone)); ended.remove(Self.key(gone)); beside.remove(Self.key(gone)) }
         for id in Set(old.map(\.id)).subtracting(new.map(\.id)) { opened[id] = nil; settleTasks[id]?.cancel(); settleTasks[id] = nil; settling.remove(id) }
         settle(moved)
