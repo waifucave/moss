@@ -65,7 +65,7 @@ const PURPOSE: readonly [RegExp, string][] = [
   [/^resources\/daemon\/moss-mount/, "live folders"],
   [/^resources\/local-model/, "the local model: its engine, its weights"],
   [/editors\/wordcraft-web/, "the Documents panel"], [/editors\/gridcraft-web/, "the Sheets panel"], [/editors\/deckcraft-web/, "the Slides panel"],
-  [/editors\/gridcraft-cli/, "Sheets for bots, without the panel"],
+  [/editors\/gridcraft-cli/, "Sheets for bots, without the panel"], [/editors\/wordcraft-cli/, "Documents for bots, without the panel"], [/editors\/deckcraft-cli/, "Slides for bots, without the panel"], [/editors\/photocraft-cli/, "Photo for bots, without the panel"],
   [/editors\/vectorcraft-web/, "the Vector panel"], [/editors\/pdfcraft-web/, "the PDF panel"], [/editors\/figcraft-web/, "the Design panel"], [/editors\/lightcraft-web/, "the Photo library panel"],
   [/editors\/filmcraft-web/, "the Video panel"], [/editors\/effectcraft-web/, "the Motion panel"],
   [/^resources\/plugins\/mochi-maker/, "the Mochi Maker panel"],

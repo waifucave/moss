@@ -166,9 +166,3 @@ export const PHOTO = {
   own: "pcraft",
   copies: ["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif", "psd"],
 } as const;
-
-/** The program's downloads (the manifest's `photocraft-cli-<platform>`), by name: their archives' sizes in bytes, for the card that
- *  asks before one is fetched. A test holds them equal to the manifest's. */
-export const PHOTO_SIZES: Record<string, number> = {
-  "photocraft-cli-darwin-arm64": 142933916, "photocraft-cli-linux-x64": 208252657, "photocraft-cli-linux-arm64": 199586125, "photocraft-cli-windows-x64": 216408913,
-};

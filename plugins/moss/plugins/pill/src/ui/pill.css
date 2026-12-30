@@ -341,7 +341,7 @@
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   font-size: var(--moss-font-size-large, 15px);
   font-weight: 500;
   line-height: 20px;
@@ -406,7 +406,7 @@
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
-  text-overflow: ellipsis;
+  text-overflow: clip;
 }
 
 .clp-card-trailing {
@@ -739,7 +739,7 @@
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   font-size: var(--moss-font-size-label, 13px);
   font-weight: 500;
 }

@@ -69,6 +69,7 @@ describe("the manifest", () => {
     for (const file of ["popup.html", "page.html", "words.ts", "status.ts"]) expect({ file, named: /winter/i.test(readFileSync(join(src, file), "utf8")) }).toEqual({ file, named: false });
     expect(JSON.stringify([extensionManifest("store"), extensionManifest("edge"), WAITING_LABEL])).not.toMatch(/winter/i);
     expect(drawOverlay.toString()).toContain("An agent is working");
+    expect(groupTitle("x".repeat(90))).toBe("Agent · " + "x".repeat(40));
     expect([groupTitle("Fix it", WINTER_CLIENT.group), groupTitle("Fix it", OPENSKY_CLIENT.group)]).toEqual(["Agent · Fix it", "OpenSky · Fix it"]);
   });
 });

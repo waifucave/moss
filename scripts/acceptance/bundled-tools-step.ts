@@ -181,8 +181,8 @@ const HONEST: Record<string, RegExp> = {
   ...Object.fromEntries(["OfficeOpen", "OfficeCommands", "OfficeInspect", "OfficeExecute", "OfficeRequest", "OfficeScreenshot", "OfficeSave"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|no Office editor opens|document is open without the panel|panel showing/])),
   // The Creative tools when no Creative panel is open, or its editor isn't downloaded or started.
   ...Object.fromEntries(["CreativeOpen", "CreativeCommands", "CreativeInspect", "CreativeExecute", "CreativeRequest", "CreativeScreenshot", "CreativeSave"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|no Creative editor opens/])),
-  // The Photo tools say so when the program isn't downloaded yet, no picture is open, or the file isn't one it opens.
-  ...Object.fromEntries(["PhotoOpen", "PhotoCommands", "PhotoInspect", "PhotoExecute", "PhotoSave"].map((t) => [t, /isn't downloaded yet|no picture is open|doesn't open \.txt files|doesn't exist/])),
+  // The Photo tools say so when the program that comes with MOSS isn't there (a run from source that staged none), no picture is open, or the file isn't one it opens.
+  ...Object.fromEntries(["PhotoOpen", "PhotoCommands", "PhotoInspect", "PhotoExecute", "PhotoSave"].map((t) => [t, /program it edits pictures with is missing|no picture is open|doesn't open \.txt files|doesn't exist/])),
   // The Media tools when no Media panel is open (with two editors and none named, the answer says so), or the editor isn't downloaded or started.
   ...Object.fromEntries(["MediaOpen", "MediaCommands", "MediaInspect", "MediaExecute", "MediaSave", "MediaScreenshot", "MediaExport"].map((t) => [t, /no Media panel is open|panel isn't open|isn't downloaded yet|still (?:downloading|checking|starting)|open but not showing|no Media editor takes/])),
   // The Photo library tools when its panel isn't open, or its editor isn't downloaded or started; a call that never reaches the panel says what it takes.

@@ -4,7 +4,7 @@
 import { isPicked } from "../shared/picked";
 import { fitted, fittedCells } from "../shared/fit";
 import { changedText, hashOf, IN_A_PANEL } from "../shared/last-saved";
-import type { DownloadStatus, ToolCaller } from "@waifucave/moss-plugin-sdk";
+import type { ToolCaller } from "@waifucave/moss-plugin-sdk";
 import { APPS, appForFile, appNamed, baseName, extOf, samePath, type OfficeApp } from "../shared/apps";
 import { copyFormat, looksLike } from "../shared/save";
 import type { SaveAnswer, ToPanel } from "../shared/wire";
@@ -22,7 +22,6 @@ export interface ToolDeps {
   files: FileCalls;
   /** What each open document held when it was opened (a write back to its file is checked against it). */
   guards: SaveGuards;
-  downloads: { status(name: string): Promise<DownloadStatus> };
   /** The session whose call is served (`tools.currentCaller`): its own panel and its own copies are what the call means. */
   caller?: () => Promise<string | ToolCaller>;
   /** The tools without a panel (headless.ts): absent, a panel that isn't showing is refused as it always was. */
@@ -50,7 +49,7 @@ const REPLACE_PARAM = { type: "boolean", description: "Write over a file that is
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length > 0 ? { required } : {}), additionalProperties: false });
 
 export const TOOLS: readonly ToolDef[] = [
-  { name: "OfficeStatus", description: "Which Office editors (Documents, Sheets, Slides) are downloaded, which panels are open and showing, and each one's open file and unsaved state.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
+  { name: "OfficeStatus", description: "Which Office panels (Documents, Sheets, Slides) are open and showing, and each one's open file and unsaved state.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
   { name: "OfficeOpen", description: "Opens a .docx/.odt/.doc, .xlsx/.xls/.ods or .pptx/.ppt file. In this session's own panel when it has one. Without one: a copy of the session's own, which the editor's command-line program works on (OfficeExecute, OfficeSave), or, with show: true, the panel the person has in view. The answer says which. A file held by a panel that isn't showing is refused.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a document with unsaved changes (they are lost)." }, show: SHOW_PARAM }, ["path"]) },
   { name: "OfficeCommands", description: "The editor's commands (ids, titles and parameters), optionally only those matching `search`. Use them with OfficeExecute.", inputSchema: obj({ app: APP_PARAM, search: { type: "string" }, path: DOC_PARAM }, ["app"]), annotations: { readOnlyHint: true } },
   { name: "OfficeInspect", description: "The open document's structure (`what: \"document\"`, the default), a sheet's cells (`\"cells\"`, Sheets only) or the editor's interface state (`\"ui\"`), as JSON.", inputSchema: obj({ app: APP_PARAM, what: { type: "string", enum: ["document", "cells", "ui"] }, params: { type: "object", description: "With cells: range (\"A1:D10\"; without it the used range), sheet (its name; without it the one shown), formulas: true for formulas, formatted: true for the text as shown." }, path: DOC_PARAM }, ["app"]), annotations: { readOnlyHint: true } },
@@ -277,7 +276,7 @@ export async function runTool(deps: ToolDeps, name: string, raw: unknown): Promi
           }
           if (holder !== undefined || (waits !== undefined && samePath(waits, path))) refuse(notShowing(app, path));
           if (!(show && inView === undefined && alone)) {
-            const said = await h.open(app, path, discard, true, by);
+            const said = await h.open(app, path, discard, by);
             return text(`${said}${inView !== undefined ? ` The person doesn't see it: OfficeOpen with show: true opens it in ${panelOf(d, app, inView)}, in place of ${fileOf(inView)}.` : ""}`);
           }
         }
@@ -381,11 +380,9 @@ const agoOf = (ms: number): string => (ms < 120_000 ? `${Math.max(0, Math.round(
 export async function status(d: Served): Promise<unknown> {
   const out: Record<string, unknown> = {};
   for (const app of APPS) {
-    const fetched = app.bundled !== undefined ? "comes with MOSS" : await d.downloads.status(app.id).then((s) => s.state, (e) => `unknown (${message(e)})`);
     const p = d.frames.pending(app.id);
     out[app.panel] = {
       editor: `${app.editor} ${app.version}`,
-      downloaded: fetched,
       panels: await Promise.all(d.frames.list(app.id).map(async (f) => ({
         ...(f.session !== undefined ? { session: f.session } : {}),
         editor: f.state === undefined ? "not reported yet" : f.state.ready ? "ready" : f.state.fetched === "ready" ? "starting" : f.state.fetched,

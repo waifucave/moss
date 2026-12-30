@@ -47,7 +47,7 @@ export function SavedSecret({ name }: { name: string }) {
   return <div className="basic-reply secret-saved" data-part="links" data-secret-saved>
     <div className="basic-session" role="note" aria-label={windowText("moss.bots.secret.saved", { name })}>
       <span className="basic-session__mark"><MossIcon name="key" size={20} /></span>
-      <span className="basic-session__words"><bdi className="basic-session__name">{name}</bdi></span>
+      <span className="basic-session__words"><bdi className="basic-session__name" title={name}>{name}</bdi></span>
       <MossIcon name="check-circle" size={18} />
     </div>
   </div>;

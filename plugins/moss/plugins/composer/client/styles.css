@@ -1663,8 +1663,8 @@ span.cl-composer__plugin-mark {
 @keyframes cl-fade-end {
   from,
   to {
-    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
-    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    -webkit-mask-image: linear-gradient(var(--cl-fade-to, to right), var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(var(--cl-fade-to, to right), var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
   }
 }
 
@@ -1700,4 +1700,9 @@ span.cl-composer__plugin-mark {
   white-space: nowrap;
   animation: cl-fade-end linear both;
   animation-timeline: scroll(self inline);
+}
+
+:is(.cl-composer__pill-label, .cl-composer__slash-result-text):dir(rtl) { --cl-fade-to: to left; }
+.cl-composer__slash-result-text[data-cut] {
+  mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - 1lh), transparent);
 }

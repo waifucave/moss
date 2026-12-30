@@ -101,5 +101,5 @@ export function renderDoc(source: string, file: string, blocks: Blocks = {}): Re
 
 /** One short piece of `text` around the first place `words` appear, for a search hit. */
 export function snippet(text: string, max = 160): string {
-  return esc(text.length <= max ? text : `${text.slice(0, max).replace(/\s+\S*$/, "")}…`);
+  return esc(text.length <= max ? text : text.slice(0, max).replace(/\s+\S*$/, ""));
 }

@@ -1037,11 +1037,11 @@ describe("statusChromeModel — the pin: one line; two when tasks run; never mor
     expect(lineText(lines[0]!)).toContain("2 running: fixer, bun test --watch");
   });
 
-  test("long labels are shortened to 20 chars with an ellipsis", () => {
+  test("long labels are shortened to 20 chars without dots", () => {
     const { lines } = statusChromeModel(chromeBase({
       bgTasks: [{ taskId: "bg1", command: "x".repeat(40) }],
     }));
-    expect(lineText(lines[0]!)).toContain(`1 running: ${"x".repeat(19)}…`);
+    expect(lineText(lines[0]!)).toContain(`1 running: ${"x".repeat(20)}`);
   });
 
   test("the work line's spinner glyph comes from the shared cycle and animates with nowMs", () => {

@@ -183,7 +183,7 @@ const DrawFiles = memo(function DrawFiles(props: FileProps) {
                 <MossIcon name="file" size={20} />
               </span>
               <span className="attachment__text">
-                <span className="attachment__name">{f.title ?? (word === undefined ? shortName(f.name) : f.name)}</span>
+                <span className="attachment__name" dir="auto">{f.title ?? (word === undefined ? shortName(f.name) : f.name)}</span>
                 <span className="attachment__kind">{word ?? f.caption ?? kindOf(f.name)}</span>
               </span>
               {elsewhere && word === undefined && <span className="reply-files__get" aria-hidden="true"><MossIcon name="download" size={16} /></span>}

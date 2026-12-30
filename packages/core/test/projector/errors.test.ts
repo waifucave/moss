@@ -139,7 +139,8 @@ describe("projector/errors: an error message can NEVER carry opaque provider sta
 
   test("a long detail is bounded, so a megabyte of provider prose can never reach the phone's frame cap", () => {
     const detail = sanitizeDetail("x".repeat(5000));
-    expect(detail!.length).toBe(AGENT_ERROR_DETAIL_MAX + 1);
+    expect(detail).toBe("x".repeat(AGENT_ERROR_DETAIL_MAX));
+    expect(detail!.length).toBe(AGENT_ERROR_DETAIL_MAX);
     expect(AGENT_ERROR_DETAIL_MAX).toBeLessThanOrEqual(400);
   });
 
@@ -398,7 +399,7 @@ describe("status-less provider failures are classed by the runtime's own code (a
     const c = classifyResult(midStream("bad_request", "invalid_request_error", vendor));
     expect(c.message).toBe(`${CLASS_MESSAGE.bad_request}: ${vendor}`);
     const huge = classifyResult(res({ terminal_reason: "api_error", api_error_status: null, result: `provider request failed (bad_request): ${"y".repeat(5000)}` }));
-    expect(huge.message.length).toBeLessThanOrEqual(CLASS_MESSAGE.bad_request.length + 2 + AGENT_ERROR_DETAIL_MAX + 1);
+    expect(huge.message.length).toBeLessThanOrEqual(CLASS_MESSAGE.bad_request.length + 2 + AGENT_ERROR_DETAIL_MAX);
   });
 
   test("an opaque marker in the vendor's text still refuses the detail", () => {

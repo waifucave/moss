@@ -280,7 +280,7 @@ public struct ScreenWatchScreen: View {
             control(.undo, leave, "screen-done") { dismiss() }
         } else if let leave {
             Button { dismiss() } label: {
-                Text(verbatim: leave).font(.footnote.weight(.semibold)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
+                Text(verbatim: leave).font(.footnote.weight(.semibold)).multilineTextAlignment(.center).modifier(FadingLines(lines: 2)).minimumScaleFactor(0.8)
                     .dynamicTypeSize(...DynamicTypeSize.xLarge).frame(width: 50).frame(minHeight: 48).contentShape(.rect(cornerRadius: 18))
             }
             // (The system's glass button adds room of its own, and then it is wider than its strip.)

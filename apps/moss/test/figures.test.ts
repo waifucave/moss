@@ -3,7 +3,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Figures, headOf } from "../src/main/figures";
+import { Figures, headOf, Pace } from "../src/main/figures";
 
 const home = mkdtempSync(join(tmpdir(), "mf-"));
 afterAll(() => rmSync(home, { recursive: true, force: true }));
@@ -70,4 +70,14 @@ test("only the frame in the window's page asks, and only the calls of the plugin
   expect(() => handlers.get("moss:figure-info")!(from({ ...frame, url: "moss-app://app/" }))).toThrow();
   expect(() => handlers.get("moss:figure-api")!(from(frame), "acme/fox", "plugin.layer.call", {})).toThrow("Unknown request");
   expect(() => handlers.get("moss:figure-api")!(from(frame), "moss/live2d", "plugin.install", {})).toThrow("Unknown request");
+});
+
+test("a plugin's calls go on in their order, only so many at a time, and another plugin's don't wait for them", async () => {
+  const pace = new Pace(3, 200), from = performance.now(), went: [string, number][] = [];
+  const go = (plugin: string, name: string) => pace.turn(plugin).then(() => { went.push([name, performance.now() - from]); });
+  await Promise.all([...["1", "2", "3", "4", "5", "6", "7"].map((n) => go("acme/kit", n)), go("acme/spine", "other")]);
+  const own = went.filter(([n]) => n !== "other");
+  expect(own.map(([n]) => n)).toEqual(["1", "2", "3", "4", "5", "6", "7"]);
+  for (let i = 3; i < own.length; i++) expect(own[i]![1] - own[i - 3]![1]).toBeGreaterThan(180);
+  expect(went.findIndex(([n]) => n === "other")).toBeLessThan(4);
 });

@@ -56,7 +56,7 @@ export interface IconTask {
 export function iconWords(row: Pick<IconRow, "title" | "news">): string {
   const flat = row.title.replace(/\s+/g, " ").trim();
   const chars = [...flat];
-  const title = chars.length > TITLE_MAX ? `${chars.slice(0, TITLE_MAX - 1).join("").trimEnd()}…` : flat;
+  const title = chars.length > TITLE_MAX ? chars.slice(0, TITLE_MAX).join("").trimEnd() : flat;
   return row.news === undefined ? title : `${title} · ${row.news}`;
 }
 

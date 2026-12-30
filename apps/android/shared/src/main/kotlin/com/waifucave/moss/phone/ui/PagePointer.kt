@@ -98,7 +98,7 @@ internal fun PointControls(model: TabWatchModel, page: PageReading, added: () ->
     val c = MossTheme.colors
     val chosen = model.chosen
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(when (chosen) {
+        FadingText(when (chosen) {
             null -> phoneText("Choose a part of the page, or drag over an area. It goes into your message.")
             is PageChoice.Part -> PagePoints.nameOf(page.parts.getOrNull(chosen.index))
             is PageChoice.Marked -> PagePoints.nameOf(null)

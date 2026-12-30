@@ -52,6 +52,7 @@ interface Facts {
   freeComposer: string | null;
   panel: number;
   picture: number;
+  pictureLogo: number;
   hello: { surface: string | null; mountPoints: string[] | null; release: unknown };
   visibleWindows: number;
   name: string;
@@ -160,6 +161,7 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       expect(f.fromBell?.says).toStartWith("Kite: ");
       // The strip on the right: the live picture, and in its place every bot's routines, Juniper's five and Fern's two.
       expect(f.picture).toBe(1);
+      expect(f.pictureLogo).toBe(1);
       expect(f.panel).toBe(7);
       // MOSS registered its own key, said where it is, and reported its presence showing Juniper.
       const methods = e.calls().map((c) => c.method);

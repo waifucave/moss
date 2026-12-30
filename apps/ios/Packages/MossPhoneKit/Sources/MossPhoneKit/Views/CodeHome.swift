@@ -120,10 +120,17 @@ struct CodeHome: View {
                     }.accessibilityLabel("Choose a folder")
                 }
                 let hint = DictationButton.hint(dictation, else: model.chat ? phoneText("Ask or tell me anything") : compact ? phoneText("Work on {0}", model.environment ?? host.name) : phoneText("Message"))
-                TextField(hint, text: $model.firstMessage, prompt: Text(hint).foregroundStyle(Theme.subtle), axis: .vertical)
+                TextField("", text: $model.firstMessage, prompt: roomy ? Text(hint).foregroundStyle(Theme.subtle) : nil, axis: .vertical)
                     .focused($focused)
                     .lineLimit(1...(roomy ? 5 : 1))
                     .multilineTextAlignment(focused || !model.firstMessage.isEmpty ? .leading : .center)
+                    .accessibilityLabel(hint)
+                    .overlay {
+                        if !roomy && model.firstMessage.isEmpty {
+                            Text(verbatim: hint).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
                 if listens || model.firstMessage.isEmpty || roomy {
                     DictationButton(dictation: dictation, slot: 44) {
                         spoken = true

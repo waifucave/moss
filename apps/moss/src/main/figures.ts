@@ -67,8 +67,31 @@ export function headOf(plugins: readonly UiPluginView[], settings: Settings, lan
   return undefined;
 }
 
+/** The calls of one plugin's documents go on in the order they came, at most `most` in `per` ms: under the 20 a second the engine takes from all of a
+ *  plugin's pages, so one that starts (some twenty calls at once) waits a moment and is never turned away. */
+export class Pace {
+  private readonly went = new Map<string, number[]>();
+  private readonly last = new Map<string, Promise<void>>();
+  constructor(private readonly most = 16, private readonly per = 1_200) {}
+  turn(plugin: string): Promise<void> {
+    const mine = (this.last.get(plugin) ?? Promise.resolve()).then(async () => {
+      const went = this.went.get(plugin) ?? [], first = went.length < this.most ? undefined : went.shift()!;
+      const wait = first === undefined ? 0 : first + this.per - performance.now();
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      went.push(performance.now());
+      this.went.set(plugin, went);
+    });
+    this.last.set(plugin, mine);
+    return mine;
+  }
+}
+/** What the engine counts, but for the two calls it doesn't. */
+const counted = (method: string, params: unknown): boolean =>
+  method === "plugin.layer.watch" || (method === "plugin.layer.call" && !["streams.write", "streams.ack"].includes(String((params as { call?: unknown } | null)?.call)));
+
 export class Figures {
   private readonly frames = new Map<string, Open>();
+  private readonly pace = new Pace();
   constructor(private readonly deps: Deps) {}
 
   private url(id: string): string { return `${FIGURE_SCHEME}://${id}/`; }
@@ -162,7 +185,10 @@ export class Figures {
       const doc = bound(e);
       if (typeof method !== "string" || !CALLS.has(method) || ![doc.info.head, ...doc.info.parts].some((p) => p.plugin === plugin)) throw new Error("Unknown request");
       // Nothing the person presses is here: a page's word that they did (`byHand`) goes no further.
-      return doc.links.call(plugin as string, method, method === "plugin.layer.call" ? { ...(params as object), byHand: undefined } : params);
+      const call = () => doc.links.call(plugin as string, method, method === "plugin.layer.call" ? { ...(params as object), byHand: undefined } : params);
+      if (!counted(method, params)) return call();
+      // (One that was taken away while its call waited opens no connection again.)
+      return this.pace.turn(plugin as string).then(() => { if (this.frames.get(this.url(doc.info.id)) !== doc) throw new Error("This character isn't shown"); return call(); });
     });
   }
 }

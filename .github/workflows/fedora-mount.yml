@@ -21,6 +21,7 @@ on:
     paths: ["native/mount/**", "packaging/**", "scripts/build-packages.ts", "apps/*/electron-builder.yml", ".github/workflows/fedora-mount.yml", "packages/core/src/mount/engine-mounts.ts", "packages/cli/src/linux-sandbox-check.ts"]
 
 permissions:
+  actions: read
   contents: read
   packages: read
 
@@ -56,13 +57,15 @@ jobs:
       - name: rpmbuild, the dependencies, and MOSS Code's rpm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A plugin's build file may pin a CI artifact until its release is out (the editors' programs): it is read with this token.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
           bash scripts/ci/apt-retry.sh update -qq
           bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends rpm
           bash scripts/ci/bun-install-retry.sh --frozen-lockfile
           # The mount is what is looked at here, so the local model (1.2 GB, minutes to pack) is left out.
-          MOSS_LOCAL_MODEL=off bun scripts/build-packages.ts --arch x64 --formats rpm
+          MOSS_LOCAL_MODEL=off bun scripts/build-packages.ts --arch x64 --formats rpm --allow-ci-artifacts
           ls -la apps/desktop/out/dist/*.rpm
       # What the archive holds, by size and checksum: the jobs that install it check it.
       - name: The list of the package to keep

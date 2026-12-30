@@ -1,0 +1,41 @@
+diff --git a/crates/engine/src/export/place.rs b/crates/engine/src/export/place.rs
+--- a/crates/engine/src/export/place.rs
++++ b/crates/engine/src/export/place.rs
+@@ -10,1 +10,24 @@
++#[cfg(target_arch = "wasm32")]
++pub fn write_file(path: &str, bytes: &[u8]) -> Result<(), String> {
++    let save = BROWSER_EXPORT.with_borrow(Clone::clone).ok_or_else(|| "No page is ready to receive this export.".to_string())?;
++    save(path, bytes)
++}
++
++#[cfg(target_arch = "wasm32")]
++type BrowserExport = std::rc::Rc<dyn Fn(&str, &[u8]) -> Result<(), String>>;
++
++#[cfg(target_arch = "wasm32")]
++std::thread_local! {
++    static BROWSER_EXPORT: std::cell::RefCell<Option<BrowserExport>> = const { std::cell::RefCell::new(None) };
++}
++
++#[cfg(target_arch = "wasm32")]
++impl crate::Session {
++    /// Complete in-memory exports belong to the same page writer as interactive downloads.
++    pub fn install_browser_export(writer: impl Fn(&str, &[u8]) -> Result<(), String> + 'static) {
++        BROWSER_EXPORT.replace(Some(std::rc::Rc::new(writer)));
++    }
++}
++
++#[cfg(not(target_arch = "wasm32"))]
+ pub fn write_file(path: &str, bytes: &[u8]) -> Result<(), String> {
+diff --git a/apps/lightcraft-web/src/web.rs b/apps/lightcraft-web/src/web.rs
+--- a/apps/lightcraft-web/src/web.rs
++++ b/apps/lightcraft-web/src/web.rs
+@@ -547,3 +547,9 @@
+     fn new(cc: &eframe::CreationContext<'_>, boot: Boot, chinese_font: Vec<u8>) -> Self {
+         moss_symbols::install(&cc.egui_ctx);
++        // Keep the host alive for engine exports, just as for interactive saves.
++        let export_host = boot.bridge.clone();
++        lightcraft_engine::Session::install_browser_export(move |path, bytes| match &export_host {
++            Some(host) => host.save(path, bytes),
++            None => download(path, bytes),
++        });
+         if lightcraft_ui_egui::moss::embedded()

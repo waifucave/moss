@@ -26,7 +26,7 @@ export function engineSentence(err: unknown): string | undefined {
   if (typeof code !== "string" || !PERSON_CODES.has(code)) return undefined;
   const text = err.message.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim();
   if (text === "") return undefined;
-  return text.length <= MAX ? text : `${text.slice(0, MAX - 1).trimEnd()}…`;
+  return text.length <= MAX ? text : text.slice(0, MAX).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
 }
 
 /** The call `user.send` makes for the user's words. A refusal of the engine's with a sentence for the person is thrown as that

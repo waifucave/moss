@@ -49,7 +49,7 @@ class CommandApprovalTest {
         assertNull(said(Outcome.Other("exploded")))
     }
 
-    @Test fun theCommandIsItsFirstLineShortenedAt120() {
+    @Test fun theCommandIsItsWholeFirstLine() {
         assertEquals("ls -la", CommandApproval(Outcome.Allowed, command = "ls -la\nrm -rf x").commandLine)
         assertEquals("echo hi there", CommandApproval(Outcome.Allowed, command = "  echo\u0001hi\tthere \u007f").commandLine)
         assertNull(CommandApproval(Outcome.Allowed, command = "").commandLine)
@@ -61,8 +61,8 @@ class CommandApprovalTest {
         val exactly = "a".repeat(120)
         assertEquals(exactly, CommandApproval(Outcome.Allowed, command = exactly).commandLine)
         val cut = CommandApproval(Outcome.Allowed, command = "b".repeat(121)).commandLine
-        assertEquals("b".repeat(119) + "…", cut)
-        assertEquals(120, cut!!.length)
+        assertEquals("b".repeat(121), cut)
+        assertEquals(121, cut!!.length)
     }
 
     @Test fun aNoteWithoutApprovalIsUnchanged() {

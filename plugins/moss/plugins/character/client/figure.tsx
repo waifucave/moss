@@ -105,6 +105,8 @@ export const SMALL_TEXTURES = 96;
 /** How often, and how many times, the figure asks its renderer to say its names again before they arrive. */
 const ASK_EVERY_MS = 1_000;
 const ASK_TIMES = 15;
+/** How long what the controllers are told waits for more of it. */
+const TELL_MS = 300;
 /** The longest a model may take to load. */
 export const LOAD_MS = 60_000;
 
@@ -236,9 +238,15 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
     void api.host.call("answered", { id: v.id, result }).catch(() => undefined);
   }), [api]);
   const catalogue = useMemo(() => JSON.stringify({ catalogue: catalogueOf(link.report) ?? null, box: boxOrDefault(link.report?.box) ?? null }), [link.report]);
+  // What the model has is told at once; what changes around it (nothing known yet, where the figure stands) together, in one word.
+  const toldNames = useRef<FigureNames | undefined>(undefined), modelNames = link.report?.names;
   useEffect(() => {
-    void api.points.send(FIGURE_POINT, JSON.parse(catalogue)).catch(() => undefined);
-  }, [api, catalogue]);
+    const tell = (): void => void api.points.send(FIGURE_POINT, JSON.parse(catalogue)).catch(() => undefined);
+    if (modelNames !== undefined && modelNames !== toldNames.current) { toldNames.current = modelNames; return tell(); }
+    toldNames.current = modelNames;
+    const t = setTimeout(tell, TELL_MS);
+    return () => clearTimeout(t);
+  }, [api, catalogue, modelNames]);
 
   // The activity feed: the session beside it, or on the screen the latest change (bots too, when the person allows).
   const followBots = (followBotsSetting || bot !== undefined) && place !== "panel";

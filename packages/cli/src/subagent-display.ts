@@ -17,7 +17,7 @@ export function subagentGlyph(status: string): string {
 }
 
 /** description (trimmed) if non-empty, else the prompt's FIRST line capped at 40 UNICODE CODE
- *  POINTS with a trailing "…" (39 kept + ellipsis; exactly 40 fits untruncated). Code points
+ *  POINTS. Code points
  *  (not UTF-16 units, not grapheme clusters) count identically in TS (`Array.from`) and Swift
  *  (`unicodeScalars`) and never split a surrogate pair. */
 export function subagentLabel(description: string | undefined, prompt: string): string {
@@ -25,7 +25,7 @@ export function subagentLabel(description: string | undefined, prompt: string): 
   if (desc.length > 0) return desc;
   const firstLine = prompt.split("\n", 1)[0] ?? "";
   const cps = Array.from(firstLine);
-  return cps.length > 40 ? `${cps.slice(0, 39).join("")}…` : firstLine;
+  return cps.length > 40 ? cps.slice(0, 40).join("") : firstLine;
 }
 
 export function anySubagentAlive(statuses: string[]): boolean {

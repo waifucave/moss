@@ -30,11 +30,11 @@ describe("routinePromptHead", () => {
     expect(routinePromptHead("first line\nsecond line that is totally different")).toBe("first line");
   });
 
-  test("a first line over 60 chars is truncated to 59 chars + an ellipsis marker", () => {
+  test("a first line over 60 chars is truncated to 60 characters", () => {
     const long = "a".repeat(80);
     const head = routinePromptHead(long);
-    expect(head).toBe(`${"a".repeat(59)}…`);
-    expect(head.length).toBe(60); // 59 chars + 1 ellipsis glyph
+    expect(head).toBe(`${"a".repeat(60)}`);
+    expect(head.length).toBe(60);
   });
 
   test("exactly 60 chars is NOT truncated (boundary — no ellipsis)", () => {
@@ -44,7 +44,7 @@ describe("routinePromptHead", () => {
 
   test("61 chars IS truncated", () => {
     const over = "b".repeat(61);
-    expect(routinePromptHead(over)).toBe(`${"b".repeat(59)}…`);
+    expect(routinePromptHead(over)).toBe(`${"b".repeat(60)}`);
   });
 
   test("empty prompt -> empty string", () => {
@@ -71,7 +71,7 @@ describe("formatRoutineDetail", () => {
 
   test("long prompt is truncated via routinePromptHead", () => {
     const detail = formatRoutineDetail(routine({ prompt: "x".repeat(90) }));
-    expect(detail).toContain(`${"x".repeat(59)}…`);
+    expect(detail).toContain(`${"x".repeat(60)}`);
     expect(detail).not.toContain("x".repeat(90));
   });
 });
