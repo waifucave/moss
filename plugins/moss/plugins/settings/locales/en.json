@@ -601,6 +601,8 @@
     "moss.settings.list.large": "large",
     "moss.settings.list.suggestedMessages": "Suggested messages",
     "moss.settings.list.underAnAgentsAnswerUpTo": "Under an agent's answer, up to three short messages you might write next, made by a light model. A click puts one into the box and sends nothing.",
+    "moss.settings.list.keepAConnectionOpen": "Keep a connection open",
+    "moss.settings.list.aConversationStaysOnOneConnection": "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own.",
     "moss.settings.list.anApprovalOrAQuestionWaiting": "An approval or a question waiting for your answer.",
     "moss.settings.list.whenAnAgentFinishes": "When an agent finishes",
     "moss.settings.list.anAgentABotStartedHas": "An agent a bot started has finished its work.",

@@ -545,6 +545,8 @@
     "moss.plugin-index.known.chooseTheRegionYouUseTo": "Choose the Region you use to connect to Amazon Bedrock.",
     "moss.plugin-index.known.whereClaudeRuns": "Where Claude runs",
     "moss.plugin-index.known.geographicAndSingleRegionRequestsCost": "Geographic and single-Region requests cost 10% more than Anywhere. Choosing Anywhere saves about 9%.",
+    "moss.plugin-index.known.keepAConnectionOpen": "Keep a connection open",
+    "moss.plugin-index.known.aConversationStaysOnOneConnection": "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own.",
     "moss.plugin-index.known.accountid": "accountId",
     "moss.plugin-index.known.yourCloudflareWorkersAiAccountidAs": "Your Cloudflare Workers AI accountId, as its endpoint names it (https://api.cloudflare.com/client/v4/accounts/<account-id>/ai/v1).",
     "moss.plugin-index.known.region": "region",

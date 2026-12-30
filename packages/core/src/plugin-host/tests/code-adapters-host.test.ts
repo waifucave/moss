@@ -12,8 +12,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { anthropicFake, bedrockFake, codexFake, geminiFake, openaiResponsesFake, startFake, sseResponse, vertexFake, type FakeServer } from "@waifucave/clover-provider-conformance/fakes";
-import type { ProviderAdapter, ProviderEvent, TurnRequest } from "@waifucave/clover-provider-runtime";
+import { anthropicFake, bedrockFake, codexFake, geminiFake, openaiResponsesFake, responsesWsFake, startFake, sseResponse, vertexFake, type FakeServer } from "@waifucave/clover-provider-conformance/fakes";
+import { defaultWsConnect, type ProviderAdapter, type ProviderEvent, type TurnRequest } from "@waifucave/clover-provider-runtime";
 import { startXaiChatFake } from "@waifucave/clover-provider-runtime/testing";
 import type { SecretStore as DaemonSecretStore } from "../../auth/secret-store";
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
@@ -49,6 +49,8 @@ const daemonStore = new DaemonStore();
 const sent: Sent[] = [];
 /** Each provider host's fake, by host name. */
 const wires = new Map<string, FakeServer>();
+/** Each provider host's fake of its WebSocket, likewise; a host without one refuses the connection. */
+const socketWires = new Map<string, responsesWsFake.ResponsesWsFake>();
 const lines: string[] = [];
 let refreshed = 0;
 /** The user's settings, as the daemon holds them live: `providers.<id>.baseUrl` is read at each call. */
@@ -73,6 +75,8 @@ async function text(events: AsyncIterable<ProviderEvent>): Promise<string> {
   for await (const e of events) {
     if (e.type === "error") throw new Error(`${e.error.code}: ${e.error.message}`);
     if (e.type === "text_delta") out += e.text;
+    // A session's own reader leaves here (the runtime's `foldProviderStream`), which must not cost the conversation its connection.
+    if (e.type === "done") break;
   }
   return out;
 }
@@ -103,6 +107,10 @@ beforeAll(async () => {
   ph = await startPluginHost({ home, computer: "Studio", registry: opened.registry, secrets, bundledDigests: staged.digests, userEndpoint });
   started = await startModelPlugins({
     registry: opened.registry, host: ph.host, pluginSecrets: ph.pluginSecrets, home, secrets: daemonStore,
+    socketConnect: (host, _port, o) => {
+      const fake = socketWires.get(host);
+      return fake === undefined ? Promise.reject(new Error(`no socket fake for ${host}`)) : defaultWsConnect("127.0.0.1", Number(new URL(fake.url).port), { ...o, tls: false });
+    },
     fetch: wire, addApiHandlers: (h) => ph.addApiHandlers(h), serveCodeAdapters: true, log: (l) => lines.push(l), userEndpoint,
     // Codex's sign-in renews as the daemon's refresher does: a newer access token in its slot.
     refreshers: { "codex-oauth:default": async () => { refreshed += 1; daemonStore.values.set("codex-oauth:default", JSON.stringify({ kind: "oauth", accessToken: codexFake.FAKE_REFRESHED_ACCESS_TOKEN, accountId: codexFake.FAKE_ACCOUNT_ID })); } },
@@ -183,6 +191,43 @@ describe("the bundled code adapters through a real plugin host", () => {
     const last = sent.filter((s) => s.path.endsWith("/responses")).at(-1)!;
     expect(last.headers["chatgpt-account-id"]).toBe(codexFake.FAKE_ACCOUNT_ID);
     expect(last.headers["originator"]).toBe("moss");
+  }, 60_000);
+
+  test("Codex: a conversation's steps go over one WebSocket of the plugin's, said once in the log; it closes when the plugin stops", async () => {
+    const ws = responsesWsFake.startResponsesWsFake({ path: "/backend-api/codex/responses", requiredBeta: "responses_websockets=2026-02-06" });
+    socketWires.set("chatgpt.com", ws);
+    try {
+      sent.length = 0;
+      const conversation = { cacheKey: "s_codexsocket" };
+      expect(await text(adapterOf("codex-oauth").streamTurn({ ...turn("gpt-5.6-luna"), ...conversation }, ctxOf("codex-oauth")))).toBe("ok");
+      const more = { ...turn("gpt-5.6-luna"), ...conversation, messages: [{ role: "user", content: "hi" }, { role: "assistant", content: [{ type: "text", text: "ok" }] }, { role: "user", content: "more" }] } as TurnRequest;
+      expect(await text(adapterOf("codex-oauth").streamTurn(more, ctxOf("codex-oauth")))).toBe("ok");
+      expect([ws.opened, sent]).toEqual([1, []]);
+      const frames = ws.received.map((r) => JSON.parse(r) as { previous_response_id?: string; input: unknown[] });
+      expect(frames.map((f) => [f.previous_response_id, f.input.length])).toEqual([[undefined, 1], ["resp_fake_1", 1]]);
+      expect(ws.handshakes[0]!.headers).toMatchObject({ "chatgpt-account-id": codexFake.FAKE_ACCOUNT_ID, originator: "moss" });
+      expect(lines.filter((l) => l.includes("s_codexsocket"))).toEqual(["[models] codex-oauth: conversation s_codexsocket goes over its WebSocket"]);
+      // Its switch, read for each turn: the same conversation goes on as ordinary requests, and back.
+      const http = () => codexFake.startCodexFake({ scenarios: { "gpt-5.6-luna": [openaiResponsesFake.responsesStream({ text: ["over", " http"] })] } });
+      await wires.get("chatgpt.com")?.close();
+      wires.set("chatgpt.com", await http());
+      ph.settings.set("moss/model-codex-oauth", "websocket", false);
+      expect(await text(adapterOf("codex-oauth").streamTurn(more, ctxOf("codex-oauth")))).toBe("over http");
+      ph.settings.set("moss/model-codex-oauth", "websocket", undefined);
+      expect(await text(adapterOf("codex-oauth").streamTurn(more, ctxOf("codex-oauth")))).toBe("ok");
+      expect(lines.filter((l) => l.includes("s_codexsocket")).slice(1).map((l) => l.replace(/.*socket /, ""))).toEqual(["goes as ordinary requests: the WebSocket is turned off in this provider's settings", "goes over its WebSocket"]);
+      // Stopped, the plugin's connections go with it; another conversation without one goes the ordinary way and says why.
+      await ph.host.stop!("moss/model-codex-oauth", "the test");
+      await ph.host.restart!("moss/model-codex-oauth");
+      socketWires.delete("chatgpt.com");
+      await wires.get("chatgpt.com")?.close();
+      wires.set("chatgpt.com", await http());
+      expect(await text(adapterOf("codex-oauth").streamTurn({ ...turn("gpt-5.6-luna"), cacheKey: "s_other" }, ctxOf("codex-oauth")))).toBe("over http");
+      expect(lines.filter((l) => l.includes("s_other"))).toEqual(["[models] codex-oauth: conversation s_other goes as ordinary requests: the connection didn't open"]);
+    } finally {
+      socketWires.delete("chatgpt.com");
+      ws.close();
+    }
   }, 60_000);
 
   test("Bedrock: in a Bun process of its own, it reads its secret with secrets.get and signs each request (SigV4), which the fake verifies", async () => {

@@ -542,6 +542,8 @@
     "moss.plugin-index.known.chooseTheRegionYouUseTo": "Amazon Bedrock への接続に使うリージョンを選んでください。",
     "moss.plugin-index.known.whereClaudeRuns": "Claude の実行場所",
     "moss.plugin-index.known.geographicAndSingleRegionRequestsCost": "地域やリージョンを指定すると「指定なし」より料金が10%高くなります。「指定なし」を選ぶと約9%節約できます。",
+    "moss.plugin-index.known.keepAConnectionOpen": "接続を開いたままにする",
+    "moss.plugin-index.known.aConversationStaysOnOneConnection": "会話はひとつの接続（WebSocket）を使い続け、新しい内容だけを送ります。手順の多い作業が速くなります。このプロバイダーの返答が止まったり失敗したりするときは、オフにしてください。各手順が個別のリクエストになります。",
     "moss.plugin-index.known.accountid": "アカウントID",
     "moss.plugin-index.known.yourCloudflareWorkersAiAccountidAs": "Cloudflare Workers AIのアカウントIDです。エンドポイントのURL（https://api.cloudflare.com/client/v4/accounts/<account-id>/ai/v1）に含まれています。",
     "moss.plugin-index.known.region": "リージョン",

@@ -44,6 +44,8 @@ export interface HostedRecord extends InstallRecord {
   verified?: VerifiedFiles;
   /** What `api.plugin` says in its worker: its namespace and version (and this device's id, when known). */
   self?: { namespace: string; version: string; device?: string };
+  /** It brings models: its sockets are a conversation each (`MODEL_SOCKET_LIMITS`). */
+  models?: true;
 }
 
 export interface CorePluginHostOptions {
@@ -143,6 +145,7 @@ export class CorePluginHost implements PluginHost {
           ...(this.#o.fetchLimits !== undefined ? { fetchLimits: this.#o.fetchLimits } : {}),
           // A plugin this connection's process hosts, by the core's record: its own tree for an `own` process.
           owns: (id) => this.processOf(id) === h.process && (h.process !== "own" || topPluginIdOf(id) === topPluginIdOf(pluginId)),
+          models: (id) => this.#o.record(id)?.models === true,
         });
         for (const [method, fn] of Object.entries(channel.methods)) peer.handle(method, (params) => fn(params, { caller: { kind: "core" } }));
         peer.handle("pluginHost.log", (x: { pluginId: string; lines: string[] }) => {

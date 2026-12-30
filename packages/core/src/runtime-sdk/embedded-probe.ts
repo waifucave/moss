@@ -28,6 +28,7 @@ import { FileSecretStore } from "../auth/secret-store";
 import { startDaemon, type RunningDaemon } from "../daemon";
 import { USAGE_INERT } from "../usage/wiring";
 import { isCompiledDaemon } from "./embedded";
+import { tellTurnWays } from "./turn-way-thread";
 
 export type EmbeddedProbeResult =
   | {
@@ -40,6 +41,9 @@ export type EmbeddedProbeResult =
       turn: string[];
       /** How many embedded Workers the host still listed after `stop()` resolved (must be 0). */
       workersAfterStop: number;
+      /** A `WebSocket` made as a session's thread makes one carried its headers and a message both ways: what a conversation's connection to
+       *  its model needs of the Bun inside the binary. */
+      socketCarriesHeaders: boolean;
     }
   | { ok: false; error: string; code?: "probe_home_refused" };
 
@@ -125,6 +129,31 @@ async function connect(socketPath: string): Promise<{ call<T>(method: string, pa
   };
 }
 
+/** One connection of the kind a session keeps with its model, to a server of the probe's own on loopback. */
+async function socketCarriesHeaders(): Promise<boolean> {
+  let heard: string | null = null;
+  const server = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    fetch(req, s) { heard = req.headers.get("authorization"); return s.upgrade(req) ? undefined : new Response("?", { status: 400 }); },
+    websocket: { message(ws, m) { ws.send(m); } },
+  });
+  const scope = { WebSocket: globalThis.WebSocket, fetch: globalThis.fetch };
+  tellTurnWays(() => {}, scope);
+  const ws = new (scope.WebSocket as unknown as new (url: string, init: { headers: Record<string, string> }) => WebSocket)(`ws://127.0.0.1:${server.port}/v1/responses`, { headers: { authorization: "Bearer probe" } });
+  try {
+    const said = await new Promise<unknown>((resolve) => {
+      setTimeout(() => resolve(undefined), 5_000);
+      ws.onopen = () => ws.send("probe");
+      ws.onmessage = (e) => resolve(e.data);
+      ws.onerror = () => resolve(undefined);
+    });
+    return said === "probe" && heard === "Bearer probe";
+  } finally {
+    ws.close();
+    void server.stop(true);
+  }
+}
+
 export async function runEmbeddedProbe(input: { home: string | undefined; homedirFn?: () => string; tmpRoot?: string }): Promise<EmbeddedProbeResult> {
   if (!input.home) return { ok: false, error: "MOSS_HOME is required (the probe never touches a real home)" };
   const home = input.home;
@@ -169,7 +198,7 @@ export async function runEmbeddedProbe(input: { home: string | undefined; homedi
       const stopping = daemon.stop();
       daemon = undefined;
       await stopping;
-      return { ok: true, compiled: isCompiledDaemon(), backendSessionId, workerLive, turn, workersAfterStop: host.live().length };
+      return { ok: true, compiled: isCompiledDaemon(), backendSessionId, workerLive, turn, workersAfterStop: host.live().length, socketCarriesHeaders: await socketCarriesHeaders() };
     } finally {
       client.close();
     }

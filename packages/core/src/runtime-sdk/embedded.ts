@@ -45,6 +45,9 @@ import { EMBEDDED_KILL_GRACE_MS, spawnEmbeddedWorker, type EmbeddedWorkerProcess
 import { RUNTIME_VERSION } from "@waifucave/clover-agent-runtime/version";
 import { WORKFLOW_WORKER_BRIDGE_FLAG } from "@waifucave/clover-agent-runtime/workflow-worker";
 import { REQUIRED_WINTER_AGENT_SDK } from "./versions";
+import { TurnWays } from "./model-plugins/turn-ways";
+import { providerOfTurn } from "./model-plugins/websocket-switch";
+import type { TurnWayMessage } from "./turn-way-thread";
 import type { RunnableSessionMode } from "../sessions/session-mode";
 
 /** The modes that run embedded: every runnable mode (code since A-M1), Dispatch's child sessions included. */
@@ -485,6 +488,13 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
       throw new EmbeddedRuntimeUnavailable("protected Cowork storage requires complete embedded file/context policy coverage; this embedded host is unavailable");
     }
   };
+  const ways = new TurnWays(log);
+  /** A turn a session's thread sent itself: one of a provider that takes the WebSocket, at its own address, and no other. */
+  const turnWay = (sessionId: string, m: TurnWayMessage): void => {
+    const p = typeof m.url === "string" ? providerOfTurn(m.url) : undefined;
+    if (p === undefined) return;
+    ways.note(p.id, typeof m.conversation === "string" ? m.conversation : sessionId, p.off && m.way?.over === "http" ? { over: "http", reason: "off" } : m.way);
+  };
   const workerProcess = (options: SpawnRuntimeOptions, perCommand?: EmbeddedPerCommand): EmbeddedWorkerProcess => {
     assertUnprotectedSpawn(options);
     const sessionId = sessionIdOf(options.args);
@@ -525,6 +535,7 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
         }
       };
       w.addEventListener("message", receive);
+      w.addEventListener("message", ({ data }: MessageEvent) => { if ((data as { kind?: unknown } | null)?.kind === "moss-turn-way") turnWay(sessionId, data as TurnWayMessage); });
       return w;
     };
     const prepared: ProtectedWorkerOptions = {

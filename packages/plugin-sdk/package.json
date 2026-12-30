@@ -43,6 +43,7 @@
     "./message-watch": "./src/message-watch/index.ts",
     "./message-watch/testing": "./src/message-watch/testing.ts",
     "./own-address": "./src/api/own-address.ts",
+    "./model-socket": "./src/api/model-socket.ts",
     "./plain": "./src/plain-text.ts",
     "./shift-jis": "./src/shift-jis.ts",
     "./session-words": "./src/session-words.ts",

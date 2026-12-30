@@ -464,7 +464,8 @@ import { pluginHookSpawner } from "./runtime-sdk/turn-loop/plugin-hook-spawn";
 import { MCP_FIRST_LISTING_WAIT_MS, MCP_RELIST_DEBOUNCE_MS, PluginMcp, hostServersOf, localMcpRunner, serversNamingSetting } from "./runtime-sdk/turn-loop/plugin-mcp";
 import { agentBackendOf, agentPageAgain, agentPageEntries, agentToolJudge, lateAgentPlugins, type AgentPluginReachDeps } from "./agents/plugin-reach";
 import { NET_FETCH_CROSSES_PLUGIN_HOST, NET_FETCH_GAP } from "./contracts/plugin-host";
-import { mappedNamesSeam, pinnedFetch, type PinnedFetchSeam } from "./plugin-host/pinned-fetch";
+import { closeResponsesWebSockets } from "@waifucave/clover-provider-runtime";
+import { mappedNamesSeam, seamConnect, pinnedFetch, type PinnedFetchSeam } from "./plugin-host/pinned-fetch";
 import { HttpMcpOpener } from "./computers/http-mcp";
 import { RESOURCES_DESCRIPTION, RESOURCES_NAME, RESOURCES_SCHEMA, runResources, withResources } from "./runtime-sdk/turn-loop/mcp-resources";
 import { PartConnects } from "./plugin-host/part-connect";
@@ -6167,6 +6168,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The model plugins' keyed fetch and secrets ride B's router as handlers (`addApiHandlers`), behind B's gate.
       const startAbort = new AbortController();
       modelPluginsAbort = startAbort;
+      const outside = opts.pluginFetch ?? (typeof __MOSS_TEST_BUILD__ === "string" ? mappedNamesSeam(process.env.MOSS_TEST_OUTSIDE_WORLD) : undefined);
       modelPluginsStarting = startModelPlugins({
         signal: startAbort.signal, starts, settings: host.settings,
         registry: host.registry, host: host.host, pluginSecrets: host.pluginSecrets, home: mossHome, secrets, refreshers: credentialRefreshers, oauth: oauthRenewal,
@@ -6175,7 +6177,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         addApiHandlers: (h) => host.addApiHandlers(h),
         // A test build only (compiled out of a real one): the acceptance run's own outside world, its fake search
         // backend and public site on loopback, by name; every other name keeps every rule (pinned-fetch.ts).
-        fetch: pinnedFetch(opts.pluginFetch ?? (typeof __MOSS_TEST_BUILD__ === "string" ? mappedNamesSeam(process.env.MOSS_TEST_OUTSIDE_WORLD) : undefined)),
+        fetch: pinnedFetch(outside),
+        // What stands in for the network there stands in for it under the plugins' sockets too.
+        ...(outside !== undefined ? { socketConnect: seamConnect(outside) } : {}),
         // A `network:public` fetch (the web plugin's WebFetch): one audit line each, the user's dangerous domains.
         audit: (line) => audit.append(line),
         dangerousAdded: () => dangerousDomainsAdded() ?? [],
@@ -8398,6 +8402,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // A daemon with no runtime SDK still built the embedded host, and the host's storage-policy consumer is process-global: its
       // shutdown() unregisters it synchronously (nothing is live without a runtime), so call it here too and keep stop() synchronous.
       if (runtimeSdk === undefined) void embeddedSessions.shutdown(EMBEDDED_SHUTDOWN_BUDGET_MS).catch(() => {});
+      // This thread's own conversations with a model, where one keeps a connection; a session's thread and a plugin's worker close theirs.
+      closeResponsesWebSockets();
       const mossDone = runtimeSdk === undefined
         ? undefined
         : tracked("the runtime's sessions (runtimeSdk.dispose)", runtimeSdk.dispose())

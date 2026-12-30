@@ -45,6 +45,8 @@ export interface StartModelPluginsOptions {
   addApiHandlers?: (handlers: ApiHandlers) => () => void;
   /** The platform fetch under the keyed fetch (a test seam). */
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
+  /** The connection under the plugins' sockets (a test seam: one that stands in for the network stands in for them too). */
+  socketConnect?: ModelPluginApiOptions["socketConnect"];
   /** A `network:public` fetch's audit sink and the user's dangerous-domain additions (public-fetch.ts). */
   audit?: (line: Record<string, unknown>) => void;
   dangerousAdded?: () => readonly string[];
@@ -116,6 +118,7 @@ export async function startModelPlugins(opts: StartModelPluginsOptions): Promise
   await credentials.prime();
   const removeHandlers = opts.addApiHandlers?.(modelPluginApiHandlers({
     registry: opts.registry, tokens: credentials.tokens, secret: credentials.secret, ...(opts.fetch !== undefined ? { fetch: opts.fetch } : {}),
+    ...(opts.socketConnect !== undefined ? { socketConnect: opts.socketConnect } : {}),
     ...(opts.audit !== undefined ? { audit: opts.audit } : {}), ...(opts.dangerousAdded !== undefined ? { dangerousAdded: opts.dangerousAdded } : {}),
     ...(opts.log !== undefined ? { log: opts.log } : {}),
     ...(opts.userEndpoint !== undefined ? { userEndpoint: opts.userEndpoint } : {}),

@@ -1214,14 +1214,16 @@ export const PLUGINS_METHODS = {
       options: z.object({ auth: z.union([utf16(256), z.literal(false)]).optional(), idleTimeoutMs: z.number().optional(), bytes: z.boolean().optional() }).optional(),
       invocation: utf16(128, 1).optional(),
     }),
-    /** The sub-protocol the server agreed to ("" for none): nothing else of its answer. */
-    result: z.object({ protocol: utf16(256) }),
+    /** The sub-protocol the server agreed to ("" for none): nothing else of its answer. For a plugin that brings models, how
+     *  long a message may be and how much all its sockets may hold at once; absent, the limits of every other plugin. */
+    result: z.object({ protocol: utf16(256), messageBytes: z.number().int().min(1).optional(), heldBytes: z.number().int().min(1).optional() }),
     doc: "A plugin's net.socket: opens a WebSocket to a host its OK names (§5.4).",
   }),
   pluginHostSocketSend: defineMethod({
     name: "pluginHost.socketSend", owner: "B", roles: ["plugin-host"],
-    /** One whole message, a text or bytes, of at most 1 MiB. */
-    params: z.object({ pluginId: AnyPluginId, socketId: utf16(128, 1), text: z.string().optional(), bytes: z.instanceof(Uint8Array).optional() }),
+    /** One whole message, a text or bytes, of at most 1 MiB (16 MiB from a plugin that brings models). `utf8`: a long text,
+     *  as its UTF-8, which goes to the server as a text. */
+    params: z.object({ pluginId: AnyPluginId, socketId: utf16(128, 1), text: z.string().optional(), bytes: z.instanceof(Uint8Array).optional(), utf8: z.instanceof(Uint8Array).optional() }),
     result: Ok,
     doc: "A plugin's message to the server, within the window.",
   }),

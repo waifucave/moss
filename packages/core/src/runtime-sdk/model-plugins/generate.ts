@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { LOCAL_PROVIDER_ID } from "../../local-model/address";
 import { bedrockSettings } from "./bedrock";
+import { takesWebSocket, websocketSettings } from "./websocket-switch";
 import { CLAUDE_ON_GOOGLE, claudeOnGoogleManifest } from "./google-cloud";
 import { GENERIC_ENDPOINT_ADAPTERS, loadCatalog, modelPluginForProvider, settingKeysOfTemplate, type WinterCatalog } from "@waifucave/clover-provider-catalog";
 import { API_KEY_SECRET, BUNDLED_CHILDREN_DIR, CODE_PLUGINS, keyPlacementFor, modelPluginFolder, type AuthEntry } from "./bundled";
@@ -100,8 +101,8 @@ export function modelPluginFiles(catalog: WinterCatalog, providerId: string): Ge
       description: own.description ?? `${name}'s models, on its ${entry.endpoint.protocol} endpoint. Generated from the SDK's catalog.`,
       ...(own.engines !== undefined ? { engines: own.engines } : {}),
       ...(own.host !== undefined ? { host: own.host } : {}),
-      ...(keys.length > 0
-        ? { settings: Object.fromEntries(keys.map((k) => [k, { type: "string", title: k, description: `Your ${name} ${k}, as its endpoint names it (${provider.endpointTemplate}).`, required: true }])) }
+      ...(keys.length > 0 || takesWebSocket(provider)
+        ? { settings: { ...Object.fromEntries(keys.map((k) => [k, { type: "string", title: k, description: `Your ${name} ${k}, as its endpoint names it (${provider.endpointTemplate}).`, required: true }])), ...(takesWebSocket(provider) ? websocketSettings : {}) } }
         : {}),
       ...(capabilities.length > 0 ? { capabilities } : {}),
       contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: declarativeAuth(provider.id, provider.authKinds, entry.endpoint.protocol, name), endpoint: entry.endpoint }], ...own.contributes },
@@ -114,6 +115,7 @@ export function modelPluginFiles(catalog: WinterCatalog, providerId: string): Ge
       description: own.description ?? `${name}'s models, through its own adapter. Generated from the SDK's catalog; its host module is hand-written.`,
       engines: { moss: "^1.0.0" },
       ...(providerId === "bedrock" ? { settings: bedrockSettings } : {}),
+      ...(takesWebSocket(provider) ? { settings: websocketSettings } : {}),
       ...(providerId === CLAUDE_ON_GOOGLE ? claudeOnGoogleManifest : {}),
       host: { entry: "host/index.ts", runtime: "bun", ...(code.process !== undefined ? { process: code.process } : {}) },
       capabilities: [...new Set([...code.capabilities, ...(own.capabilities ?? [])])],

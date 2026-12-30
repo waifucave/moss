@@ -8,6 +8,7 @@ import { setHostLinuxConfinementLauncher } from "@waifucave/clover-agent-runtime
 import { isMainThread } from "node:worker_threads";
 import { isCompiledBinary } from "../build-kind";
 import { EMBEDDED_HERE, EMBEDDED_LOADED, EMBEDDED_THERE } from "./embedded-loaded";
+import { closeTurnSockets, tellTurnWays } from "./turn-way-thread";
 import "@waifucave/clover-agent-runtime/embedded-worker";
 
 // The runtime gets our own workflow worker command. On Linux it also needs
@@ -42,5 +43,9 @@ if (!isMainThread) {
     receipt(option);
     setImmediate(() => { if (opening && n === setting) receipt("tick"); });
   });
+  tellTurnWays((m) => thread.postMessage(m));
+  // Its end: asked for (`abort`; the engine's stop among them), or its own.
+  thread.addEventListener("message", (e) => { if ((e.data as { kind?: unknown } | null)?.kind === "abort") closeTurnSockets(); });
+  process.on("exit", closeTurnSockets);
   thread.postMessage(EMBEDDED_LOADED);
 }

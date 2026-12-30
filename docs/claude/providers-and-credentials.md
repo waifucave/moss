@@ -12,6 +12,15 @@
 - With no provider at all, MOSS can answer with a small model of its own ([local-model.md](../local-model.md)).
 - MOSS's own coding agent and the bots take their credentials the same way as the sessions below. Another maker's agent uses that program's own sign-in, which MOSS never reads.
 
+## A conversation over one WebSocket
+
+- Four providers take the Responses API's WebSocket mode, by their catalog row (`websocket: "responses"`): `openai`, `xai`, `codex-oauth`, `azure-openai`. The runtime's adapter runs it (`responses-websocket.ts` in clover-sdk) and falls back to ordinary requests by itself.
+- **OpenAI and xAI** run in the session's own thread, on that thread's `WebSocket`. **Codex and Azure** run in their plugin, on the core's `net.socket`: `plugin-host/socket-daemon.ts` with `MODEL_SOCKET_LIMITS` (`socket-wire.ts`), which any plugin with a `models` entry gets. A refusal of MOSS's own carries status 403, which the adapter counts for that one turn alone; any other refusal counts against the provider.
+- **The switch** is the plugin setting `websocket` (`runtime-sdk/model-plugins/websocket-switch.ts`), generated into the manifest of each provider that takes the mode. A code plugin reads it for each turn (`overWebSocket`, `packages/plugin-sdk/src/api/model-socket.ts`). For the other two the sessions' catalog leaves the mode out, and with it `continuity`, without which the catalog is refused whole.
+- **The log** has one line for each change of a conversation, `[models] <provider>: conversation <id> goes over its WebSocket` or `goes as ordinary requests: <why>` (`turn-ways.ts`; from a session's thread, `turn-way-thread.ts`).
+- After the computer slept, a model's connection is not written to: the core (or the thread) ends it, and the next turn opens another.
+- Runtime 0.0.165 closes an OpenAI or xAI connection after every step (`websocket-sessions.test.ts` has the row that turns red once that is mended). Codex and Azure aren't touched.
+
 ## Inventory (`packages/core/src/runtime-sdk/keychain.ts`)
 
 - `credentialInventory()` is DERIVED from the pinned catalog: every provider with `api-key` in `authKinds`, `risk.class` not `blocked`, no `requiresUserEndpoint` gets slot `<providerId>:default`. Four pinned rows first — `openai`, `codex-oauth`, `anthropic` (`anthropic:default`), `console` (`anthropic:console`); the order never selects a provider (it orders `credential.list` rows; the head is pinned by `keychain.test.ts`).
