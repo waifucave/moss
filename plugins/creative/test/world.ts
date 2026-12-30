@@ -483,7 +483,9 @@ export interface World {
   fs: ReturnType<typeof disk>;
   frames: Frames;
   streams: ReturnType<typeof fakeStreams>;
-  /** The hands are off the document for a while: its copy is made. */
+  /** The hands are off the document for a while. */
+  away(): void;
+  /** The same, and its copy is made. */
   rest(): Promise<void>;
   /** `late`: the press came too late for MOSS's picker. */
   picks: { late?: boolean; save?: FilePickResult; open?: { name: string; token: string; size: number } };
@@ -541,6 +543,7 @@ export async function world(appId: AppId, files: Record<string, Uint8Array>, o: 
     const r = await runTool({ ...deps, ...(session !== undefined ? { caller: async () => session } : {}) }, name, args);
     return { text: (r.content[0] as { text: string }).text, error: r.isError === true };
   };
-  const rest = async () => { clock.skew += 30_000; for (let i = 0; i < 400 && ctl.view.copied !== "current"; i++) await new Promise((r) => setTimeout(r, 10)); if (ctl.view.copied !== "current") throw new Error("no copy was made"); };
-  return { app, ctl, editor, craft, fs, frames, picks, tool, streams, rest };
+  const away = () => { clock.skew += 30_000; };
+  const rest = async () => { away(); for (let i = 0; i < 400 && ctl.view.copied !== "current"; i++) await new Promise((r) => setTimeout(r, 10)); if (ctl.view.copied !== "current") throw new Error("no copy was made"); };
+  return { app, ctl, editor, craft, fs, frames, picks, tool, streams, away, rest };
 }
