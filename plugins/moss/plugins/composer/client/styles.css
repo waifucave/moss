@@ -1370,8 +1370,9 @@
 }
 
 /* Sent, edited or taken back: its line keeps its place for a moment, and nothing in it can be pressed. */
+.cl-composer__waits[data-done],
 .cl-composer__waits[data-done] > * {
-  opacity: 0.45;
+  color: var(--moss-color-text-placeholder);
   cursor: default;
 }
 
