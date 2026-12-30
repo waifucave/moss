@@ -253,6 +253,11 @@ fi
 # Same conversations, app builds and text sizes on the phone and tablet, before and after.
 title_pictures() {
   local SIM="$1" device="$2" look="$3"
+  if [ "$LABEL" = after ]; then
+    shoot "$look" moss "$MOSS" "private-entry-$device" -screen conversation -scenario privateEntry -open alpha
+    shoot "$look" moss "$MOSS" "private-entry-$device-ja" -screen conversation -scenario privateEntry -open alpha -moss.phone.language system -AppleLanguages '(ja,en)'
+    shoot "$look" moss "$MOSS" "private-entry-$device-largest" -screen conversation -scenario privateEntry -open alpha -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  fi
   shoot "$look" moss "$MOSS" "title-$device" -screen conversation -scenario longNames -open longbot -scrollTop
   shoot "$look" code "$CODE" "title-$device" -screen session -scenario longNames -open ln1 -scrollTop
   shoot "$look" moss "$MOSS" "title-$device-largest" -screen conversation -scenario longNames -open longbot -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
@@ -1098,7 +1103,7 @@ if [ "$readable" != none ]; then
   if [ "$readable" = all ]; then alone "$PAD" "$SIM"; fi
 fi
 
-if [[ "${PICTURES_ONLY:-}" == *title-pad* || "${PICTURES_ONLY:-}" == *table-pad* || "${PICTURES_ONLY:-}" == *reply-read* ]]; then
+if [[ "${PICTURES_ONLY:-}" == *private-entry* || "${PICTURES_ONLY:-}" == *title-pad* || "${PICTURES_ONLY:-}" == *table-pad* || "${PICTURES_ONLY:-}" == *reply-read* ]]; then
   PAD="$(Scripts/pick-sim.sh "iPad Pro 11-inch (M5)" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
   alone "$SIM" "$PAD"
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true

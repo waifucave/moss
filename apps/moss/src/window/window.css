@@ -507,6 +507,27 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .error-card + .error-card { margin-top: 0; }
 /* The card of a computer in use and its page are both apps' (the screen-view plugin's sheet), in this window's own greys. */
 .cl-use-card, .cl-use-screen { --cl-use-rim: var(--card-rim); --cl-use-bar: var(--bot-bg); font-family: inherit; }
+/* A secret a bot asks for: a card in the chat with a field. */
+.secret-card { align-self: flex-start; flex: none; display: grid; gap: 12px; box-sizing: border-box; width: 420px; max-width: 100%; margin: 6px 0 2px; padding: 16px; border: 1px solid var(--card-rim); border-radius: 24px; background: var(--bot-bg); color: var(--text); font-size: var(--moss-font-size-body, 15px); line-height: 1.4; }
+.secret-card h2, .secret-card p { margin: 0; font-size: inherit; overflow-wrap: anywhere; }
+.secret-card > div:first-child { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }
+.secret-card h2 { font-weight: 600; } .secret-card > div:first-child > p { grid-column: 1 / -1; }
+.secret-card__why { anchor-name: --secret-why; display: grid; place-items: center; width: 26px; height: 26px; margin: -3px -4px -3px 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.secret-card__why:hover { background: var(--hover); color: var(--text); }
+.secret-card .secret-card__where { position: fixed; position-anchor: --secret-why; inset: auto; bottom: calc(anchor(top) + 6px); justify-self: anchor-center; padding: 8px 14px; border: 1px solid var(--card-rim); border-radius: 18px; background: var(--bot-bg); color: var(--text); font-size: 13px; box-shadow: var(--shadow); }
+.secret-card small { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+/* The field is a question's row (`.ask__option`). */
+.secret-card input { min-width: 0; cursor: text; }
+.secret-card input:focus-visible { outline: 2px solid var(--approve); outline-offset: 1px; }
+.secret-card input::placeholder { color: var(--muted); }
+.secret-card__answers { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.secret-card__answers button { height: 36px; padding: 0 12px; border: 0; border-radius: 18px; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--muted); font: inherit; cursor: pointer; }
+.secret-card__answers button:enabled:hover { background: color-mix(in srgb, var(--text) 16%, transparent); }
+.secret-card__answers button[type="submit"]:enabled { background: var(--approve); color: var(--approve-ink); }
+.secret-card__answers button[type="submit"]:enabled:hover { background: color-mix(in srgb, var(--approve) 88%, var(--text)); }
+.secret-card__answers button:disabled { cursor: default; }
+.secret-saved { align-self: flex-start; flex: none; margin: 6px 0 2px; }
+.secret-saved .basic-session { --bubble-x: 16px; min-height: 42px; padding-block: 8px; box-shadow: none; cursor: default; }
 .error-card > [data-moss-icon] { margin-top: 1.5px; }
 .error-card > :not([data-moss-icon], .error-card__words) { grid-column: 2; justify-self: start; }
 .error-card .text-button { padding: 0; border: 0; min-height: 0; background: none; color: inherit; font: inherit; font-weight: 600; }
@@ -921,7 +942,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .conversation[data-floating] .bubble-row { --bubble-y: 10px; --bubble-x: 16px; max-width: min(571px, 78%); margin-top: 0; }
 .conversation[data-floating] { --moss-bubble-radius: 24px; }
 /* A message's corner, on its files, pictures and cards too: 24, in Apple's continuous shape (corners.ts says how far and how square). */
-.conversation[data-floating] :is(.bubble, .attachment, .ask, .basic-session, .cl-use-card, .cl-use-card__view, .reply-files__img, .basic-photos__open, .basic-map__view) { border-radius: var(--corner, 24px); corner-shape: superellipse(var(--square, 1)); }
+.conversation[data-floating] :is(.bubble, .attachment, .ask, .basic-session, .cl-use-card, .cl-use-card__view, .secret-card, .reply-files__img, .basic-photos__open, .basic-map__view) { border-radius: var(--corner, 24px); corner-shape: superellipse(var(--square, 1)); }
 /* A message without a rim has Apple's outline itself (corners.ts), where the browser can draw one. */
 .conversation[data-floating] .bubble:not(:has(> .bubble__rim)) { border-shape: var(--outline, none); }
 .conversation[data-floating] .bubble__rim { corner-shape: inherit; }

@@ -360,6 +360,11 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         return SettingsEntry(id: id, section: "keys", title: "Token", kind: "secret", set: value != nil)
     }
     func secretPending() async throws -> [PrivatePrompt] { privateRequests }
+    func secretRefuse(request: String) async throws -> Bool {
+        guard privateRequests.contains(where: { $0.id == request }) else { return false }
+        privateRequests.removeAll { $0.id == request }
+        return true
+    }
     func secretSubmit(request: String, value: String) async throws -> Bool {
         privateWrites += 1
         return privateRequests.contains { $0.id == request } && !value.isEmpty
@@ -1557,6 +1562,20 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(conn.privateWrites, 2)
         XCTAssertTrue(conn.settingsSetCalls.isEmpty)
         XCTAssertFalse(conn.calls.contains { $0.1.contains(value) })
+    }
+
+    func testNotNowConsumesOnlyTheRequestShownOnThisLink() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        let prompt = PrivatePrompt(request: UUID().uuidString, bot: "alpha", name: "Forecast", purpose: "Weather", replacing: false)
+        _ = await c.pairedComputer
+        conn.privateRequests = [prompt]
+        do { _ = try await c.secretRefuse(prompt); XCTFail("unseen request") } catch is PrivateEntryUnavailable {}
+        _ = try await c.secretPending()
+        let refused = try await c.secretRefuse(prompt)
+        XCTAssertTrue(refused && conn.privateRequests.isEmpty)
+        do { _ = try await c.secretRefuse(prompt); XCTFail("repeated request") } catch is PrivateEntryUnavailable {}
+        XCTAssertEqual(conn.privateWrites, 0)
     }
 
     func testPrivateEntryRequiresTheShownRequestOnTheLiveLink() async throws {

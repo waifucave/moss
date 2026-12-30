@@ -12,10 +12,12 @@ export const used = (name: string) => ({ owner: { kind: "device" as const }, nam
 
 export const SavedSecretValue = z.object({ value: z.string().min(1).max(8192), purpose: z.string().max(500) });
 
+type Decision = "app" | "ios" | "android" | "refused";
+
 interface Entry {
   prompt: SecretPrompt;
   granted(): boolean;
-  finish(saved: boolean): void;
+  finish(saved: boolean, decision?: Decision): void;
 }
 
 // The waiting tool only receives a boolean. Neither the event stream nor the pending map holds entered text.
@@ -23,15 +25,16 @@ export class SecretPrompts {
   readonly pending = new Map<string, Entry>();
   constructor(readonly store: SecretStore, readonly changed: () => void) {}
 
-  async ask(bot: string, name: string, purpose: string, granted: () => boolean, signal?: AbortSignal): Promise<boolean> {
+  async ask(bot: string, name: string, purpose: string, granted: () => boolean, signal?: AbortSignal, decided?: (decision: Decision) => void): Promise<boolean> {
     if (!isConversationKey(ref(name).name)) return false;
     const replacing = (await this.store.get(ref(name))) !== null;
     if (signal?.aborted || !granted()) return false;
     const request = randomUUID();
     return new Promise(resolve => {
-      const finish = (saved: boolean) => {
+      const finish = (saved: boolean, decision?: Decision) => {
         signal?.removeEventListener("abort", cancel);
         resolve(saved);
+        if (decision !== undefined) decided?.(decision);
       };
       const cancel = () => {
         if (this.pending.delete(request)) { finish(false); this.changed(); }
@@ -74,10 +77,11 @@ export class SecretPrompts {
   }
 
   methods(phoneMay: PhoneMay, changed: () => void = () => {}) {
-    const guard = (ctx: MethodContext) => {
+    const guard = (ctx: MethodContext): Exclude<Decision, "refused"> => {
       const user = requireUser(ctx, "enter a secret");
       if (user.client !== "app" && user.client !== "ios" && user.client !== "android") throw new ContractError("refused", "Use the entry card.");
       requirePairedPhone(user, phoneMay, "enter a secret");
+      return user.client;
     };
     // The person's own list in Settings: from an app's window or a paired phone.
     const own = async <T>(ctx: MethodContext, run: () => Promise<T>): Promise<T> => {
@@ -103,7 +107,7 @@ export class SecretPrompts {
         return { prompts: Array.from(this.pending.values(), e => e.prompt) };
       }),
       [methods.secretSubmit.name]: handler(methods.secretSubmit, async ({ request, value }, ctx) => {
-        guard(ctx);
+        const via = guard(ctx);
         const e = this.pending.get(request);
         if (!e) return { saved: false };
         this.pending.delete(request);
@@ -116,7 +120,7 @@ export class SecretPrompts {
             changed();
           }
         } catch { /* No storage error, including its cause, crosses the RPC boundary. */ }
-        finally { e.finish(saved); this.changed(); }
+        finally { e.finish(saved, saved ? via : value === null ? "refused" : undefined); this.changed(); }
         return { saved };
       }),
     };

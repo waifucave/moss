@@ -239,6 +239,7 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     const said = body.trim();
     if (said === "" && label === "") return undefined;
     if ((e.from as { kind?: unknown } | undefined)?.kind === "core") {
+      if (label === "Saved secret" && /^[A-Za-z0-9._-]{1,96}$/.test(said)) return { id, from: "note", text: said, at, savedSecret: said };
       // The person's plan is nearly used up: no bot says it.
       if (label === "Paused by itself" && said !== "") return { id, from: "note", text: said.slice(0, 500), at, warning: "plan" };
       // An older engine still sends the person two that only its bot needs.

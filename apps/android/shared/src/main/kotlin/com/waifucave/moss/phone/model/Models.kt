@@ -260,6 +260,7 @@ data class ChatMessage(
     val warning: Warning? = null,
     /** The same in a coding session, which says it as a line of its own. */
     val lineWarning: Warning? = null,
+    val savedSecret: String? = null,
     /** The person's own message: it waits for the next turn, or it was dropped. `null`: nothing is drawn. */
     val delivery: Delivery? = null,
     /** The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words. */

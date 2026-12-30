@@ -696,6 +696,7 @@
 "Couldn’t confirm creation" = "作成を確認できませんでした";
 "Couldn’t confirm the chat was closed" = "チャットが閉じたことを確認できませんでした";
 "Couldn’t confirm the save. Check the environment before trying again." = "保存を確認できませんでした。再試行の前に環境を確認してください。";
+"Couldn’t confirm your answer. Try again." = "回答を確認できませんでした。もう一度お試しください。";
 "Couldn’t delete the session" = "セッションを削除できませんでした";
 "Couldn’t dismiss that reminder." = "リマインダーを閉じられませんでした。";
 "Couldn’t export the session." = "セッションを書き出せませんでした。";
@@ -1398,6 +1399,7 @@
 "Keeping sessions current" = "セッションを最新に保つ";
 "Keeps working longer on difficult tasks. This can cost more." = "難しい作業に時間をかけて取り組み続けます。費用が増えることがあります。";
 "Kept" = "保存済み";
+"Kept in your keychain, not in the chat." = "チャットには残らず、キーチェーンに保存されます。";
 "Kept planning" = "計画を続行しました";
 "Kept {0} days" = "{0}日間保存";
 "Kept %@ days" = "%1$@日間保存";
@@ -2158,6 +2160,7 @@
 "Paste a key" = "キーを貼り付ける";
 "Paste it first, up to 8,192 characters." = "先に8,192文字以内で貼り付けてください。";
 "Paste it here" = "ここに貼り付け";
+"Paste or type it here" = "ここに貼り付けるか入力してください";
 "Paste the new one" = "新しい値を貼り付け";
 "Paste {0} lines?" = "{0}行を貼り付けますか？";
 "Paste %@ lines?" = "%1$@行を貼り付けますか？";
@@ -2382,6 +2385,9 @@
 "Replace {0}" = "{0}を置き換える";
 "Replace %@" = "%1$@を置き換える";
 "Replace %lld" = "%1$lldを置き換える";
+"Replace {0}?" = "{0}を置き換えますか？";
+"Replace %@?" = "%1$@を置き換えますか？";
+"Replace %lld?" = "%1$lldを置き換えますか？";
 "Reply" = "返信";
 "Reply to {0}. " = "{0}に返信。";
 "Reply to %@. " = "%1$@に返信。";
@@ -2511,6 +2517,9 @@
 "Save {0}" = "{0}を保存";
 "Save %@" = "%1$@を保存";
 "Save %lld" = "%1$lldを保存";
+"Save {0}?" = "{0}を保存しますか？";
+"Save %@?" = "%1$@を保存しますか？";
+"Save %lld?" = "%1$lldを保存しますか？";
 "Saved" = "保存済み";
 "Saved secrets" = "保存済みのシークレット";
 "Saved to your environment’s keychain. The value stays out of chat and isn’t sent to the model." = "環境のキーチェーンに保存しました。値はチャットにもモデルにも送信されません。";
@@ -3497,6 +3506,7 @@
 "When %@ uses a tool that shows its work, like the browser, you can watch it here." = "%1$@がブラウザなどの作業を表示できるツールを使うと、ここで確認できます。";
 "When %lld uses a tool that shows its work, like the browser, you can watch it here." = "%1$lldがブラウザなどの作業を表示できるツールを使うと、ここで確認できます。";
 "Where Claude runs" = "Claude の実行場所";
+"Where it is kept" = "保存先";
 "Where it runs" = "実行する場所";
 "Which environment becomes the main one?" = "どの環境をメインにしますか？";
 "White" = "白";
@@ -4264,6 +4274,9 @@
 "{0}, remove" = "{0}を外す";
 "%@, remove" = "%1$@を外す";
 "%lld, remove" = "%1$lldを外す";
+"{0}, saved" = "{0}を保存しました";
+"%@, saved" = "%1$@を保存しました";
+"%lld, saved" = "%1$lldを保存しました";
 "{0}, {1} added, {2} removed" = "{0}、{1}行追加、{2}行削除";
 "%@, %@ added, %@ removed" = "%1$@、%2$@行追加、%3$@行削除";
 "%@, %@ added, %lld removed" = "%1$@、%2$@行追加、%3$lld行削除";

@@ -2,6 +2,13 @@
   "locale": 1,
   "lang": "en",
   "strings": {
+    "moss.bots.secret.save": "Save {name}?",
+    "moss.bots.secret.replace": "Replace {name}?",
+    "moss.bots.secret.where": "Where it is kept",
+    "moss.bots.secret.placeholder": "Paste or type it here",
+    "moss.bots.secret.help": "Kept in your keychain, not in the chat.",
+    "moss.bots.secret.failed": "Couldn’t confirm your answer. Try again.",
+    "moss.bots.secret.saved": "{name}, saved",
     "moss.bots.editor.noPreview": "No preview for this file.",
     "moss.bots.editor.changed": "The file changed on disk.",
     "moss.bots.editor.keepBoth": "The file changed on disk. Save your changes as a copy to keep both versions.",

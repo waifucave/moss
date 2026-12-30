@@ -1357,8 +1357,10 @@ class CoreEngineClient(
     }
 
     // Consume a request issued to this link. The typed core call never dials or replays.
-    override suspend fun submitSecret(prompt: SecretPrompt, value: String): Boolean = io {
-        require(app == PhoneApp.moss && value.length in 1..8192)
+    override suspend fun refuseSecret(prompt: SecretPrompt) = answerSecret(prompt, null)
+    override suspend fun submitSecret(prompt: SecretPrompt, value: String) = answerSecret(prompt, value)
+    private suspend fun answerSecret(prompt: SecretPrompt, value: String?): Boolean = io {
+        require(app == PhoneApp.moss && (value == null || value.length in 1..8192))
         val link = lock.withLock {
             val current = checkNotNull(conn)
             check(generation == prompt.generation && current.state() == LinkState.UP)
@@ -1369,7 +1371,7 @@ class CoreEngineClient(
             }
             current
         }
-        try { link.secretSubmit(prompt.request, value) }
+        try { if (value == null) link.secretRefuse(prompt.request) else link.secretSubmit(prompt.request, value) }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { throw IllegalStateException("Private entry unavailable") }
     }

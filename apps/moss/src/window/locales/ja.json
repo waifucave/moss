@@ -2,6 +2,13 @@
   "locale": 1,
   "lang": "ja",
   "strings": {
+    "moss.bots.secret.save": "{name}を保存しますか？",
+    "moss.bots.secret.replace": "{name}を置き換えますか？",
+    "moss.bots.secret.where": "保存先",
+    "moss.bots.secret.placeholder": "ここに貼り付けるか入力してください",
+    "moss.bots.secret.help": "チャットには残らず、キーチェーンに保存されます。",
+    "moss.bots.secret.failed": "回答を確認できませんでした。もう一度お試しください。",
+    "moss.bots.secret.saved": "{name}を保存しました",
     "moss.bots.editor.noPreview": "このファイルはプレビューできません。",
     "moss.bots.editor.changed": "ファイルが更新されました。",
     "moss.bots.editor.keepBoth": "ファイルが更新されました。変更を残すには別名で保存してください。",

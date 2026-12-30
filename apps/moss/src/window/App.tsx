@@ -13,7 +13,6 @@ import { createRoot } from "react-dom/client";
 import { onCaughtError } from "../../../../packages/app-release/src/reply-log";
 import { bridge, receiveFiles } from "./bridge";
 import { BotList, needsYou, type Page } from "./list/BotList";
-import { SecretEntry } from "./conversation/SecretEntry";
 import { Conversation } from "./conversation/Conversation";
 import { Strip } from "./cards/CardFrame";
 import { MossIcon, OverWaitsLine, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
@@ -274,6 +273,7 @@ export function App() {
   const inDialog = !dialogOpen ? [] : shownView.cards.filter((c) => (c.own === true || c.mine === true) && !cardsAtOpen.current!.has(c.id));
   const inConversation = bot === undefined ? [] : shownView.cards.filter(c => !inDialog.includes(c)).filter(c =>
     (c.place === "conversation" && c.bot === bot.id) || (c.own && view.pairing?.bot === bot.id));
+  const secret = bot === undefined ? undefined : view.secretPrompts?.find((p) => p.bot === bot.id);
   // Every bot's waiting cards go behind the bell. Keep the person's own confirmations in reach, even without a chat.
   // What the person started stands over the window as it does over Settings: the card alone in the middle, the window dimmed under it.
   const overWindow = dialogOpen || !stripShown ? [] : shownView.cards.filter((c) => (c.own === true || (c.mine === true && !putAside.has(c.id))) && !inConversation.includes(c));
@@ -376,7 +376,6 @@ export function App() {
         {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}{shownView.connection.kind === "behind" ? installButton : null}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
         {shownView.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={shownView.setup.signedOut} notRunning={shownView.setup.signedOutWhy === "not-running"} {...(shownView.setup.localNotHere !== undefined ? { localNotHere: shownView.setup.localNotHere } : {})} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
-        {bot && (!dialogOpen || dialogAside) && view.secretPrompts?.filter(p => p.bot === bot.id).map(p => <SecretEntry key={p.request} prompt={p} />)}
         {shownView.update?.text !== undefined && shownView.connection.kind === "connected" && !(updateLater && shownView.update.button !== undefined) ? <p className="banner banner--notice" role="status" data-update>{shownView.update.text}{installButton}{installButton !== null ? <> <button type="button" className="text-button" onClick={() => setUpdateLater(true)}>{windowText("moss.bots.release.later")}</button></> : null}</p> : null}
         {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}
         {front !== undefined ? <FilePage key={front.key} open={front} {...(MAC && bot !== undefined ? { corner } : {})} strip={strip} /> : null}
@@ -385,7 +384,7 @@ export function App() {
             <FilePreview.Provider value={openFile}><FilesOf.Provider value={bot.id}><Conversation {...(small ? { smallStop } : {})} onScreen={() => setSide((s) => ({ ...s, open: true, at: "screen" }))} onCustomize={() => { fromMenu.current = false; setLook(bot.id); }} away={front !== undefined} {...(front?.bot === bot.id ? { about: shownFile(front) } : {})} {...(brought?.bot === bot.id ? { brought } : {})} onBrought={() => setBrought(undefined)} corner={MAC && front === undefined ? corner : undefined}
             pairing={pairing}
             {...(seek?.bot === bot.id ? { seek } : {})} onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
-            () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} {...(shownView.setup?.localNotHere !== undefined ? { localNotHere: shownView.setup.localNotHere } : {})} cards={inConversation} strip={strip} onVoiceSettings={() => setSettings({ section: "voice" })} panelOpen={side.open} onPanel={() => setSide((s) => ({ open: !s.open }))} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} /></FilesOf.Provider></FilePreview.Provider>
+            () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} {...(shownView.setup?.localNotHere !== undefined ? { localNotHere: shownView.setup.localNotHere } : {})} cards={inConversation} {...(secret !== undefined && (!dialogOpen || dialogAside) ? { secret } : {})} strip={strip} onVoiceSettings={() => setSettings({ section: "voice" })} panelOpen={side.open} onPanel={() => setSide((s) => ({ open: !s.open }))} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} /></FilesOf.Provider></FilePreview.Provider>
           </>
           : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? windowText("moss.bots.waitingForTheEngineSBots") : shownView.botsLoading === true ? windowText("moss.bots.loadingYourBots") : windowText("moss.bots.makeABotWithToStart")}</p></main>}
       </div>

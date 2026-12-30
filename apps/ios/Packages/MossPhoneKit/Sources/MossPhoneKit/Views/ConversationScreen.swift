@@ -240,6 +240,13 @@ public struct ConversationScreen: View {
                             Task { if let url = await model.fetchReplyFile(f, in: m) { openFile = url } }
                         }).equatable()
                     }
+                    if let topBot {
+                        ForEach(privateRequests) { prompt in
+                            PrivateEntryCard(prompt: prompt, entries: cards.privateEntries, accent: CardPalette.botAccent(name: topBot.name, face: topBot.face))
+                                .padding(.top, ChatRhythm.extra(after: model.messages.last?.stands, before: .bot))
+                                .transition(.opacity)
+                        }
+                    }
 
                     // A question whose message isn't among the loaded ones stands at the end.
                     if let q = chatQuestion, !messages.contains(where: { $0.question?.callId == q.callId }) {
@@ -247,9 +254,6 @@ public struct ConversationScreen: View {
                             .padding(.top, ChatRhythm.extra(after: messages.last?.stands, before: .bot))
                     }
                     if cards.loaded, let place = AnswerThere.place(of: sessionControls?.row, linked: linkedEnvironment, cards: cards.cards) { AnswerThere(environment: place) }
-                    if let topBot {
-                        PrivateEntryCards(bot: topBot, entries: cards.privateEntries)
-                    }
                     if writing {
                         HStack {
                             if topBot != nil {

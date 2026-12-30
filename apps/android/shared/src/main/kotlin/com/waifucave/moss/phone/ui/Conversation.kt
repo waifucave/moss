@@ -805,7 +805,7 @@ fun ConversationScreen(
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) }, accent = replyAccent,
                                 model = cards, onOpened = { scope.launch { showWhole(item.card.id) } }, modifier = Modifier.fingers(item.card.id, { if (cards.note(item.card) == null) hold.down(item.card, live.value) }, hold::up).testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
                             is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt) {
-                                PrivateEntryCard(item.prompt, bot.name, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null)
+                                PrivateEntryCard(item.prompt, replyAccent, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null)
                             }
                             Item.New -> NewLine()
                             is Item.Question -> Box(Modifier.padding(top = 12.dp).moves(room, after, comes = room?.makes == true)) {
@@ -1426,7 +1426,8 @@ internal fun MessageRow(
         }
         MessageRole.note -> {
             val said = message.approval?.sentence(speaker)
-            if (message.approval != null && said != null) {
+            if (message.savedSecret != null) SavedSecretBlock(message.savedSecret, modifier)
+            else if (message.approval != null && said != null) {
                 // A command that waited for the person: their own words for how it stands, and the command below in code.
                 Column(modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(said, style = MossType.footnote, color = c.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)

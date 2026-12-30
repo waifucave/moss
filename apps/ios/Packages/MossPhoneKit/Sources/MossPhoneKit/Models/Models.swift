@@ -281,6 +281,12 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
 
     /// What the bot can't say itself about the connection, a plan or its model: a card like a failed turn's, orange, or red when the model has ended.
     public enum Warning: Sendable { case internet, localModel, allowance, plan, modelEnded }
+    public var savedSecret: String?
+    public static func receipt(id: String, name: String, at: Int64) -> ChatMessage {
+        var row = ChatMessage(id: id, role: .note, text: name, at: at)
+        row.savedSecret = name
+        return row
+    }
     public var warning: Warning?
     /// The same in a coding session, which says it as a line of its own.
     var lineWarning: Warning?
