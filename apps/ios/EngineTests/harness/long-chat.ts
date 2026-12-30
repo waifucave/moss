@@ -7,14 +7,35 @@ const LINES = [
   "- the first of three\n- the second of three\n- the third, with a little more to it than the others",
   "Longer still: it says what was done, what was found on the way, and what is left to do after it, so that the row stands some lines high and the list has rows of many heights to lay out as it is read back.",
 ];
+const ASKED = "Tell me all of it";
 
-export async function longChat(o: {
-  ok: <T>(method: string, params?: unknown) => Promise<T>;
-  say: (session: string, m: { text: string }) => Promise<unknown> | unknown;
-}, name: string, messages: number): Promise<{ id: string; mainSession: string }> {
-  const { bot } = await o.ok<{ bot: { id: string; mainSession: string } }>("bot.create", { name });
-  for (let i = 1; i <= messages; i++) await o.say(bot.mainSession, { text: `Message ${i}. ${LINES[i % LINES.length]}` });
-  return bot;
+type Said = (session: string, m: { text: string }) => Promise<{ message: unknown } | { why: string }>;
+
+/** A bot says something only while it has a turn, so the whole chat is said in one: the harness's driver hands each turn here first (`turn`). */
+export class LongChatHarness {
+  readonly #asked = new Map<string, { messages: number; said(): void; failed(e: Error): void }>();
+
+  /** True: this turn was the one a long chat is said in. */
+  async turn(input: { text?: string }, o: { session: string; say: Said }): Promise<boolean> {
+    const asked = this.#asked.get(o.session);
+    if (asked === undefined || !String(input.text ?? "").includes(ASKED)) return false;
+    this.#asked.delete(o.session);
+    for (let i = 1; i <= asked.messages; i++) {
+      const r = await o.say(o.session, { text: `Message ${i}. ${LINES[i % LINES.length]}` });
+      if ("why" in r) { asked.failed(new Error(`the long chat's message ${i} wasn't taken: ${r.why}`)); return true; }
+    }
+    asked.said();
+    return true;
+  }
+
+  /** A new bot, and once this returns, `messages` of its own in its conversation. */
+  async make(ok: <T>(method: string, params?: unknown) => Promise<T>, name: string, messages: number): Promise<{ id: string; mainSession: string }> {
+    const { bot } = await ok<{ bot: { id: string; mainSession: string } }>("bot.create", { name });
+    const said = new Promise<void>((done, failed) => this.#asked.set(bot.mainSession, { messages, said: done, failed }));
+    await ok("session.send", { id: bot.mainSession, message: { text: ASKED, clientMessageId: `long-chat-${bot.id}` } });
+    await said;
+    return bot;
+  }
 }
 
 export interface Program { name: "app" | "page" | "graphics"; pid: number; /** Seconds of processor it has used. */ cpu: number; /** What it takes of the memory, in MB. */ mb: number }

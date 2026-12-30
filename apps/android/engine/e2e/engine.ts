@@ -68,7 +68,8 @@ const { ConnectorPageHarness } = await import(join(repo, "apps/ios/EngineTests/h
 const connectorPage = new ConnectorPageHarness();
 const { CharacterHarness } = await import(join(repo, "apps/ios/EngineTests/harness/character"));
 const character = new CharacterHarness();
-const { longChat } = await import(join(repo, "apps/ios/EngineTests/harness/long-chat"));
+const { LongChatHarness } = await import(join(repo, "apps/ios/EngineTests/harness/long-chat"));
+const longChat = new LongChatHarness();
 const { PhoneBrowserHarness } = await import(join(repo, "apps/ios/EngineTests/harness/phone-browser"));
 const { ScreenHarness } = await import(join(repo, "apps/ios/EngineTests/harness/screen"));
 const screen = new ScreenHarness();
@@ -137,6 +138,7 @@ class EchoDriver {
       this.failOnce = false;
       return { reason: "failed" as const, failure: "error" as const };
     }
+    if (this.bot !== undefined && await longChat.turn(input, { session: this.bot, say: (id: string, m: { text: string }) => daemon.mossParts.bots()!.host.say(id, m) })) return { reason: "end_turn" as const };
     if (this.bot !== undefined && await connectorPage.turn(input, { session: this.bot, pages: daemon.mossParts.pages(), say: (id: string, m: { text: string }) => daemon.mossParts.bots()!.host.say(id, m), record: (e) => ctl.record(e) })) return { reason: "end_turn" as const };
     if (this.reports && testCoding) {
       const host = daemon.mossParts.bots()!.host;
@@ -441,7 +443,7 @@ Bun.serve({
         case "/folder/read": return json({ text: await phoneFolder.read(u.searchParams.get("path")!) });
         case "/screen/show": return json(await screen.show());
         case "/screen/came": return json({ came: screen.take() });
-        case "/longchat": return json(await longChat({ ok, say: (id: string, m: { text: string }) => daemon.mossParts.bots()!.host.say(id, m) }, u.searchParams.get("name")!, Number(u.searchParams.get("messages"))));
+        case "/longchat": return json(await longChat.make(ok, u.searchParams.get("name")!, Number(u.searchParams.get("messages"))));
         case "/character": return json({ given: character.give(u.searchParams.get("bot")!, u.searchParams.get("figure") ?? undefined) ?? null });
         case "/page/told": return json({ told: connectorPage.told() });
         case "/folder/names": return json({ names: await phoneFolder.names() });

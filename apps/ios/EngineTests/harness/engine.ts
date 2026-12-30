@@ -48,7 +48,8 @@ const connectorPage = new ConnectorPageHarness();
 const phoneFolder = new PhoneFolderHarness();
 const { CharacterHarness } = await import(join(import.meta.dir, "character"));
 const character = new CharacterHarness();
-const { longChat, programs } = await import(join(import.meta.dir, "long-chat"));
+const { LongChatHarness, programs } = await import(join(import.meta.dir, "long-chat"));
+const longChat = new LongChatHarness();
 const { BotScreenHarness } = await import(join(import.meta.dir, "bot-screen"));
 const botScreen = new BotScreenHarness();
 const { PhoneBrowserHarness } = await import(join(import.meta.dir, "phone-browser"));
@@ -95,6 +96,7 @@ class ReplyDriver {
   async turn(input: { from?: string; text?: string }, ctl: { record(e: { type: string; [k: string]: unknown }): void; signal: AbortSignal }) {
     await Bun.sleep(150);
     if (ctl.signal.aborted) return { reason: "interrupted" as const };
+    if (await longChat.turn(input, { session: this.sessionId, say: (id: string, m: { text: string }) => daemon.mossParts.bots()!.host.say(id, m) })) return { reason: "end_turn" as const, text: "" };
     if (await connectorPage.turn(input, { session: this.sessionId, pages: daemon.mossParts.pages(), say: (id: string, m: { text: string }) => daemon.mossParts.bots()!.host.say(id, m), record: (e) => ctl.record(e) })) return { reason: "end_turn" as const };
     if (await botScreen.turn(input, { session: this.sessionId, screens: daemon.mossParts.botScreens(), signal: ctl.signal, record: (e: { type: string; text: string }) => ctl.record(e) })) return { reason: "end_turn" as const, text: "" };
     if (String(input.text ?? "").trim() === "ask me") {
@@ -351,7 +353,7 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       return true;
     }
     case "longChat":
-      return longChat({ ok, say: (id, m) => daemon.mossParts.bots()!.host.say(id, m) }, String(cmd.name), Number(cmd.messages));
+      return longChat.make(ok, String(cmd.name), Number(cmd.messages));
     case "programs":
       return programs();
     case "giveCharacter":
