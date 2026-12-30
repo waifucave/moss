@@ -335,6 +335,13 @@ describe("the Usage section of Settings", () => {
     expect(container.querySelector(".cl-usage__day:last-child")?.getAttribute("aria-label")).toContain("$0.12");
   });
 
+  test("a priced call and an unpriced reply make one partial service row", async () => {
+    const voice = { ...use("voice1", "Voice"), provider: "plugin:sample", session: "s_alpha", inputTokens: 0, outputTokens: 0 };
+    const { container } = render(<UsageView api={memoryUsage([voice, { ...voice, id: "voice2", costUsd: 0.12 }])} now={() => NOW} by="session" />);
+    await settle();
+    expect([...container.querySelectorAll("tr[data-own]")].map((r) => r.children[3]?.textContent)).toEqual(["$0.12 + ?"]);
+  });
+
   test("a local server beside a paid provider: the paid sum alone, the server's own row Free", async () => {
     const both = await page([use("l:1", "ollama-local/qwen3:8b", 0), use("p:1", "anthropic/claude-sonnet-5-5", 0.5)]);
     expect([both.hero, both.costs]).toEqual(["$0.50", ["$0.50", "Free"]]);

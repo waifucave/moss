@@ -366,6 +366,7 @@ export interface BreakdownRow {
   inputTokens: number;
   outputTokens: number;
   costUsd?: number;
+  partlyPriced?: boolean;
   /** Its share of the metric over the period, 0 to 1. */
   share: number;
 }

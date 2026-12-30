@@ -84,6 +84,21 @@ const partRow = (row: BreakdownRow, own: UsageGroup, metric: Metric): BreakdownR
   return { key: `${row.key} ${own.key}${OWN}`, title: own.key === "own" ? t("moss.usage.own") : groupTitle(own.key, "kind"), inputTokens: own.inputTokens, outputTokens: own.outputTokens, costUsd: own.costUsd, share: value(row) > 0 ? row.share * value(own) / value(row) : 0 };
 };
 
+/** A single service may have both a receipt and uses with no price. */
+function parts(row: BreakdownRow, details: UsageGroup[], metric: Metric): BreakdownRow[] {
+  const result = new Map<string, BreakdownRow>();
+  for (const part of details) {
+    const key = part.key.replace(/^unpriced:/, "service:");
+    const before = result.get(key);
+    if (!before) result.set(key, partRow(row, part, metric));
+    else {
+      const sum = totals([before, part]);
+      result.set(key, { ...partRow(row, { key, ...sum }, metric), partlyPriced: sum.partlyPriced });
+    }
+  }
+  return [...result.values()];
+}
+
 export function UsageView(props: UsageViewProps): ReactElement {
   useUsageStyles();
   const { api, now = Date.now } = props;
@@ -195,12 +210,12 @@ export function UsageView(props: UsageViewProps): ReactElement {
                 </tr>
               </thead>
               <tbody>
-                {rows.flatMap((row) => [row, ...(own.get(row.key) ?? []).map((part) => partRow(row, part, drawn))]).map((row) => (
+                {rows.flatMap((row) => [row, ...parts(row, own.get(row.key) ?? [], drawn)]).map((row) => (
                   <tr key={row.key} data-own={row.key.endsWith(OWN) || undefined}>
                     <td title={row.title}>{row.title}</td>
                     <td>{tokensOf(row) === 0 ? "—" : compactCount(row.inputTokens)}</td>
                     <td>{tokensOf(row) === 0 ? "—" : compactCount(row.outputTokens)}</td>
-                    <td>{costWords(row)}</td>
+                    <td>{costWords(row)}{row.partlyPriced ? " + ?" : ""}</td>
                     {(drawn === "cost" && row.costUsd === undefined || drawn === "tokens" && !tokensOf(row)) ? <td>—</td> : <td>
                       <span className="cl-usage__share" aria-hidden="true">
                         <span style={{ width: `${row.share * 100}%` }} />

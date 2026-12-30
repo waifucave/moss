@@ -693,6 +693,7 @@ async function speakReply(o: Parameters<typeof say>[0]): Promise<Said> {
     return { speaking: true };
   } catch (err) {
     mine.delete(abort);
+    if (abort.signal.aborted) return { speaking: true };
     abort.abort();
     return { speaking: false, note: cannot(err) };
   }

@@ -41,6 +41,9 @@ test("a service reports once, with its bot and session, and a missing charge nev
     ]);
   }
   expect(() => invoke("recordCost", { ...paid, costUsd: -1 })).toThrow();
+  invoke("recordCost", { ...paid, id: "free", session: "b_beta", costUsd: 0 });
+  invoke("recordCost", { id: "other", label: "Audio", session: "b_beta" });
+  expect(ledger.totals({ session: "b_beta" }).costUsd).toBeUndefined();
   invoke("recordCost", { ...paid, id: "private-use", session: "c_private" });
   expect(ledger.rows({ since: 0, session: PRIVATE_CHATS_USAGE }).rows[0]).toMatchObject({ at: new Date(at).setHours(0, 0, 0, 0) });
 });

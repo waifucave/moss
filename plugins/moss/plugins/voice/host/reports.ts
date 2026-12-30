@@ -23,6 +23,8 @@ export function problem(api: HostPluginApi, session: string, reason?: string): v
       ? ["The voice service is busy or has reached its limit.", "音声サービスが混み合っているか、利用上限に達しました。"]
       : /install|turned off|only listens|doesn't speak/i.test(reason)
       ? ["The selected voice is unavailable.", "選んだ音声は使えません。"]
+      : /no component|player|audio device/i.test(reason)
+      ? ["The audio player isn't available.", "音声プレーヤーが使えません。"]
       : /timeout|timed out|connect|offline|network/i.test(reason)
       ? ["The voice service didn't respond.", "音声サービスから応答がありません。"]
       : ["The voice service couldn't produce the audio.", "音声サービスで音声を作成できませんでした。"];
