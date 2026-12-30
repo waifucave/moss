@@ -587,7 +587,7 @@ export const PLUGINS_METHODS = {
     doc: "The user removes a picked file or folder from a plugin (its page in Settings): the plugin no longer reaches it.",
   }),
   pluginGrantList: defineMethod({
-    name: "plugin.grant.list", owner: "A", roles: ["app", "remote"], userOnly: true,
+    name: "plugin.grant.list", owner: "A", roles: ["app", "remote"],
     params: z.object({ pluginId: AnyPluginId }),
     result: z.object({ grants: z.array(PluginGrantView).max(256) }),
     doc: "The files and folders the user picked for a plugin, for its page in Settings. Kept until the user removes them or the plugin.",
