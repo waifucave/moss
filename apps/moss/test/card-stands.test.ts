@@ -39,6 +39,19 @@ describe("the card's page in the message box", () => {
     expect(main(page({ stands: "box", say }))).not.toContain("foot-price");
     expect(main(page({ say, fields: costs }))).not.toContain("own-read");
   });
+  test("its height is its words' and its answers', whatever the frame has; a small card about an app has no part that scrolls, and is as high as it is", () => {
+    const html = page({ stands: "box", say }), code = html.slice(html.indexOf("const whole = () =>"), html.indexOf('addEventListener("resize", () => size())'));
+    const height = (parts: Record<string, number>, room: number) => {
+      const own = { dataset: {} as Record<string, string>, getBoundingClientRect: () => ({ height: parts[".own"] ?? 0 }) };
+      const at = (name: string) => name === ".own" ? own : parts[name] === undefined ? null : { getBoundingClientRect: () => ({ height: parts[name]! }), scrollTop: 0, clientHeight: 100, scrollHeight: parts[name] };
+      return [new Function("document", "innerHeight", `${code}; return whole();`)({ querySelector: at }, room), own.dataset];
+    };
+    const parts = { ".own": 300, ".own-read": 300, ".own-all": 350, ".own-foot": 140 };
+    expect(height(parts, 900)).toEqual([503, { low: "no", long: "no", more: "no" }]);
+    expect(height({ ...parts, ".foot-price": 20, ".own-foot": 160 }, 400)).toEqual([503, { low: "no", long: "yes", more: "yes" }]);
+    expect(height(parts, 200)[1]).toMatchObject({ low: "yes" });
+    expect(height({ ".own": 96, ".own-foot": 40 }, 400)).toEqual([96, {}]);
+  });
   test("behind the bell the line over it has the question, so the page has the sentence alone", () => {
     const html = main(page({ stands: "bell", say }));
     expect(html).not.toContain("<h1");

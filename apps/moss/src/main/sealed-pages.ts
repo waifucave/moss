@@ -613,7 +613,7 @@ ${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.words))}<
   // a width, and it is said when it does (the observer fires as the body takes its width).
   let sized = false;
   const size = () => { try { if (window.innerWidth < 120) return; b.size?.(Math.ceil(${pinned ? `whole()` : input.stands !== undefined ? `document.querySelector(".own").getBoundingClientRect().height` : `document.documentElement.scrollHeight`})); sized = true; } catch (e) { /* no window to tell */ } };
-${pinned ? PINNED_SCRIPT : ""}  addEventListener("DOMContentLoaded", () => { ${pinned ? `const o = new ResizeObserver(size); for (const part of document.querySelectorAll(".own-all, .own-foot")) o.observe(part);` : `new ResizeObserver(size).observe(${input.stands !== undefined ? `document.querySelector(".own")` : `document.body`});`} size(); });
+${pinned ? PINNED_SCRIPT : ""}  addEventListener("DOMContentLoaded", () => { ${pinned ? `const o = new ResizeObserver(size); for (const part of document.querySelectorAll(".own-all, .own-foot, .own:not(:has(> .own-read))")) o.observe(part);` : `new ResizeObserver(size).observe(${input.stands !== undefined ? `document.querySelector(".own")` : `document.body`});`} size(); });
   addEventListener("load", size);
   // The page's own "ready to answer" (body[data-ready]); a real press before it says to press again, never nothing.
   const isReady = () => pointerEntered && Date.now() - openedAt >= 1000;
@@ -795,6 +795,8 @@ function priceHtml(fields: Readonly<Record<string, unknown>>, language?: string)
  *  answers alone, the page scrolls as one. */
 const PINNED_SCRIPT = `  const whole = () => {
     const own = document.querySelector(".own"), all = document.querySelector(".own-all"), read = document.querySelector(".own-read"), foot = document.querySelector(".own-foot"), price = document.querySelector(".foot-price");
+    // A small card about an app is as high as it is.
+    if (read === null) return own.getBoundingClientRect().height;
     const words = all.getBoundingClientRect().height, answers = foot.getBoundingClientRect().height, again = price === null ? 0 : price.getBoundingClientRect().height;
     own.dataset.low = innerHeight < answers + 85 ? "yes" : "no";
     const long = words + answers - again + 13 > innerHeight + 1;
@@ -803,7 +805,7 @@ const PINNED_SCRIPT = `  const whole = () => {
     return words + answers - again + 13;
   };
   addEventListener("resize", () => size());
-  addEventListener("DOMContentLoaded", () => document.querySelector(".own-read").addEventListener("scroll", () => size(), { passive: true }));
+  addEventListener("DOMContentLoaded", () => document.querySelector(".own-read")?.addEventListener("scroll", () => size(), { passive: true }));
 `;
 
 /** The control over what a card knows beside its question. */
