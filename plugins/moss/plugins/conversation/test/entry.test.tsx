@@ -89,6 +89,14 @@ describe("project", () => {
     expect(project([...begun, ev("turn_completed", { stopReason: "end_turn" }), asked(3)]).turn.running).toBe(false);
   });
 
+  test("a code session says that the local model is being loaded while it is, then that it thinks", () => {
+    const begun = [ev("user_message", { text: "go" }), ev("turn_started")], loads = ev("turn_step", { text: "Loading the local model" }), there = ev("turn_step", { text: null });
+    const phase = (...events: CoreEvent[]) => project([...begun, ...events], { coding: true }).turn.phase;
+    expect([phase(loads), phase(loads, there), phase(ev("assistant_delta", { delta: "Yes" }), there)]).toEqual(["loading", "thinking", "working"]);
+    expect(project([...begun, loads], { coding: true }).items).toHaveLength(1);
+    expect(project([...begun, ev("turn_completed", { stopReason: "end_turn" }), loads], { coding: true }).turn.running).toBe(false);
+  });
+
   test("a session opened while it writes shows the answer from its first word, goes on in the same row, and is never shortened by the same news told again", () => {
     const said = (events: CoreEvent[]) => project(events).items.filter((i): i is BotItem => i.kind === "bot").map((i) => [i.text, i.streaming === true]);
     const opened = [ev("turn_started"), ev("reply_bubble", { first: true, text: "Year one. The shop" }), ev("assistant_delta", { delta: " opened" })];

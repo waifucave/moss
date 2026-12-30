@@ -75,6 +75,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`window: visible-on-xvfb asked for but not taken \((?:not Linux|CI is not true|no DISPLAY|the server on \S+ is (?:not known|\S+), not Xvfb)\); the windows stay as a headless run has them`),
   kp(String.raw`window ${N} (?:stayed unresponsive: restarting in safe mode|went unresponsive; not answering: (?:none|${REF}(?:, ${REF})*))`),
   kp(String.raw`window ${N}: every document answers; it has ${N} s to come back`),
+  kp(String.raw`layers: (?:MOSS's parts answered nothing after a page ended: their process is ended and they are loaded again|could not look at MOSS's parts)`),
   kp(String.raw`audio: (?:muted \(a headless run or a test build\)|NOT muted in a headless run or a test build|all plugin sound (?:muted|unmuted) from the tray)`),
   kp(String.raw`smoke: the restart is left out`),
   kp(String.raw`smoke click: sent to a surface window \(visible=(?:true|false)\)`),

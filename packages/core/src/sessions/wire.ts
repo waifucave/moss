@@ -42,6 +42,7 @@ import { ThinkingBlocks } from "../projector/thinking";
 import { savedRequestFailure } from "../projector/failure-words";
 import { toolDisplay, toolDisplayTitle } from "../runtime-sdk/tool-display";
 import { contextTokensOf } from "./compaction";
+import { saidOfAnyWait } from "../local-model/load-status";
 import { MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT, messageOf, reactionsOn, type BotMessage } from "../bots/messages/ledger";
 import { CORE_ONLY_EVENT_TYPES, INPUTS_DROPPED_EVENT, INPUTS_WITHDRAWN_EVENT } from "./durable-host";
 
@@ -310,6 +311,7 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
     case "status":
       return undefined;
     case "driver": {
+      if (saidOfAnyWait(record.event)) return undefined;
       // A setting the agent could not take belongs in the conversation even when the turn succeeds.
       if ((opts.kind === "coding" || opts.kind === "agent") && record.event.type === "agent_started" && record.event.noEffort === true) {
         return { type: "note", ...envelope, from: { kind: "core" }, label: "", text: "This agent doesn't offer an effort setting for this model. MOSS cleared your choice." };

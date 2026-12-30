@@ -2,11 +2,13 @@
 // It writes each request to FAKE_LOG, so a test sees what the model would be given. No model, no network.
 //   "read <path>"  asks for a Read of that path; after a tool result it answers with the result's first line
 //   FAKE_WINDOW    a request longer than so many characters is refused as the real one refuses what its context doesn't hold
+//   FAKE_LOADS     it is loading as long as this file is there
+//   FAKE_SLOW      it reads this long (ms) before it answers
 //   FAKE_DIES      it ends at its start and says this
 //   FAKE_CRASH     it ends without a word when it is asked
 //   anything else  answers "Local: <the last line asked>"
 import { createServer } from "node:http";
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const args = process.argv.slice(2);
@@ -18,7 +20,7 @@ const chunk = (delta, finish = null) => ({ id: "c1", object: "chat.completion.ch
 const textOf = (c) => typeof c === "string" ? c : (c ?? []).map((p) => p.text ?? `[${p.type}]`).join("\n");
 
 const server = createServer(async (req, res) => {
-  if (req.url === "/health") return void res.end("{}");
+  if (req.url === "/health") { if (process.env.FAKE_LOADS && existsSync(process.env.FAKE_LOADS)) res.statusCode = 503; return void res.end("{}"); }
   if (req.headers.authorization !== `Bearer ${key}`) { res.statusCode = 401; return void res.end("{}"); }
   if (req.url === "/props") return void res.end("{}");
   let body = "";
@@ -33,6 +35,7 @@ const server = createServer(async (req, res) => {
   }
   say(`ask ${body}`);
   if (process.env.FAKE_CRASH) process.exit(9);
+  if (process.env.FAKE_SLOW) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_SLOW)));
   const { messages } = JSON.parse(body);
   if (process.env.FAKE_WINDOW && JSON.stringify(messages).length > Number(process.env.FAKE_WINDOW)) {
     res.writeHead(400, { "content-type": "application/json" });

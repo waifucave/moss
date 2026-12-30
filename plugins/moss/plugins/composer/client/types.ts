@@ -290,7 +290,7 @@ export interface ComposerProps {
   renderAction?: (id: ComposerActionId, standard: ReactNode) => ReactNode;
   /** The buttons plugins add (`composer.action` entries under keys of their own), in the spot's order, before stop and send. */
   added?: ReactNode;
-  /** The microphone button (a voice plugin's `composer.action` entry, handed here by the entry): it stands before Stop and Send,
+  /** The microphone button (a voice plugin's `composer.action` entry, handed here by the entry): it stands between Stop and Send,
    *  whatever is in the box, and with nothing to send it stands alone. */
   mic?: ReactNode;
   /** The wave (a voice plugin's button, handed here by the entry) beside the microphone: it opens a talk with this session, and ends it. */

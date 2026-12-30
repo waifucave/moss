@@ -288,6 +288,24 @@ describe("at the top of its bot's chat", () => {
       expect(cues()).toEqual(["curious", "shy", "warm-smile", "rest"]);
     } finally { globalThis.setTimeout = real; }
   });
+  test("with less motion asked for it stands still: the renderer is told, no state moves it, its expression stays; a change of it counts at once", async () => {
+    const real = globalThis.matchMedia, heard = new Set<() => void>();
+    let less = true;
+    globalThis.matchMedia = ((q: string) => ({ media: q, get matches() { return less && q.includes("reduced-motion"); }, addEventListener: (_t: string, l: () => void) => heard.add(l), removeEventListener: (_t: string, l: () => void) => heard.delete(l) })) as never;
+    try {
+      const m = await mount({ bots: { juniper: { botFigure: FOX } }, activity: [bot("juniper", "thinking", 1)], part: <BotFigure bot="juniper" stands={() => {}} /> });
+      const id = m.drawn()!.mount, told = () => (m.drawn() as { reducedMotion?: boolean }).reducedMotion;
+      const cues = () => m.api.sent.filter((s) => s.point === RENDERER).flatMap((s) => { const c = (s.value as { mount?: string; cue?: { type: string; name?: string } }); return c.mount !== id || c.cue === undefined || c.cue.type === "pace" ? [] : [c.cue.name ?? c.cue.type]; });
+      expect(told()).toBe(true);
+      await m.say({ names: { expressions: ["curious", "happy"], motions: ["thinking", "done"], outfits: [] } });
+      expect(cues()).toEqual(["curious"]);
+      less = false;
+      await act(async () => { for (const l of [...heard]) l(); await settle(4); });
+      expect([told(), cues()]).toEqual([undefined, ["curious"]]);
+      await act(async () => { m.activity(bot("juniper", "done", 2)); await settle(4); });
+      expect(cues()).toEqual(["curious", "done", "happy"]);
+    } finally { globalThis.matchMedia = real; }
+  });
   test("a character that is gone, with another of its kind there: no figure, no shape, no clicks taken", async () => {
     const m = await mount({ bots: { juniper: { botFigure: FOX } }, activity: [bot("juniper", "idle", 1)] });
     await m.say({ names: { expressions: [], motions: [], outfits: [] }, box: { canvas: { width: 200, height: 300 }, figure: { x: 10, y: 10, width: 100, height: 200 } }, shape: { columns: 2, rows: 2, cells: "1111" } });

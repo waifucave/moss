@@ -202,6 +202,9 @@
                 "maxFps": {
                   "type": "object"
                 },
+                "reducedMotion": {
+                  "type": "boolean"
+                },
                 "bot": {
                   "type": "string"
                 }
@@ -209,7 +212,7 @@
             },
             "title": "Figure renderers",
             "label": { "en": "Avatar renderer", "ja": "アバター描画" },
-            "doc": "Draws the figure, keyed by its model's format (`vrm`, `live2d`, or a renderer plugin's own, which it declares in `moss.character.formats`). Props: `mount` (this drawing's id), `src` (the model's entry file, as a URL), `format`, `name`, `portrait?`, `framing?` (`{ mode?, crop?, headroom? }`; `mode`: `full`, `bust`, `waist`, or `face`, the face and a little more, for a circle), `face?` (where the pack says the face is: `{ x, y, width }`, its middle and width as shares of the drawing), `shape?`, `picture?` (draw a picture of the figure at rest, that many pixels a side, and send it once), `maxFps?` and `textureBudget?` (MiB) for a small figure, `bot?` (whose figure it is: its mouth moves with that bot's voice alone). The avatar plugin sends the renderer `{ mount, cue }` as point messages (`points.onMessage(\"moss.character.renderer\")`), and the renderer sends back `{ mount, names?, box?, shape?, picture? }` (`points.send`): what its model answers to, where the figure stands and, where the prop `shape` asks for it, which cells of its own frame it draws in (`{ columns, rows, cells }`, at most 128 a side, `1` where something is drawn), twice a second at most: on the screen, clicks pass through everywhere else. Its mouth comes from MOSS Voice's `moss.voice.speech`, which a renderer fills itself.",
+            "doc": "Draws the figure, keyed by its model's format (`vrm`, `live2d`, or a renderer plugin's own, which it declares in `moss.character.formats`). Props: `mount` (this drawing's id), `src` (the model's entry file, as a URL), `format`, `name`, `portrait?`, `framing?` (`{ mode?, crop?, headroom? }`; `mode`: `full`, `bust`, `waist`, or `face`, the face and a little more, for a circle), `face?` (where the pack says the face is: `{ x, y, width }`, its middle and width as shares of the drawing), `shape?`, `picture?` (draw a picture of the figure at rest, that many pixels a side, and send it once), `maxFps?` and `textureBudget?` (MiB) for a small figure, `reducedMotion?` (the person asked for less motion: it stands still, with its expression and a blink alone), `bot?` (whose figure it is: its mouth moves with that bot's voice alone). The avatar plugin sends the renderer `{ mount, cue }` as point messages (`points.onMessage(\"moss.character.renderer\")`), and the renderer sends back `{ mount, names?, box?, shape?, picture? }` (`points.send`): what its model answers to, where the figure stands and, where the prop `shape` asks for it, which cells of its own frame it draws in (`{ columns, rows, cells }`, at most 128 a side, `1` where something is drawn), twice a second at most: on the screen, clicks pass through everywhere else. Its mouth comes from MOSS Voice's `moss.voice.speech`, which a renderer fills itself.",
             "fills": {
               "ok": "it draws the figure the avatar plugin shows: it is handed the figure's model files and the avatar plugin's cues"
             }
@@ -263,6 +266,9 @@
                 "maxFps": {
                   "type": "object"
                 },
+                "reducedMotion": {
+                  "type": "boolean"
+                },
                 "bot": {
                   "type": "string"
                 }
@@ -270,7 +276,7 @@
             },
             "title": "Figure renderers",
             "label": { "en": "Avatar renderer", "ja": "アバター描画" },
-            "doc": "Draws the figure, keyed by its model's format (`vrm`, `live2d`, or a renderer plugin's own, which it declares in `moss.character.formats`). Props: `mount` (this drawing's id), `src` (the model's entry file, as a URL), `format`, `name`, `portrait?`, `framing?` (`{ mode?, crop?, headroom? }`; `mode`: `full`, `bust`, `waist`, or `face`, the face and a little more, for a circle), `face?` (where the pack says the face is: `{ x, y, width }`, its middle and width as shares of the drawing), `shape?`, `picture?` (draw a picture of the figure at rest, that many pixels a side, and send it once), `maxFps?` and `textureBudget?` (MiB) for a small figure, `bot?` (whose figure it is: its mouth moves with that bot's voice alone). The avatar plugin sends the renderer `{ mount, cue }` as point messages (`points.onMessage(\"moss.character.renderer\")`), and the renderer sends back `{ mount, names?, box?, shape?, picture? }` (`points.send`): what its model answers to, where the figure stands and, where the prop `shape` asks for it, which cells of its own frame it draws in (`{ columns, rows, cells }`, at most 128 a side, `1` where something is drawn), twice a second at most: on the screen, clicks pass through everywhere else. Its mouth comes from MOSS Voice's `moss.voice.speech`, which a renderer fills itself.",
+            "doc": "Draws the figure, keyed by its model's format (`vrm`, `live2d`, or a renderer plugin's own, which it declares in `moss.character.formats`). Props: `mount` (this drawing's id), `src` (the model's entry file, as a URL), `format`, `name`, `portrait?`, `framing?` (`{ mode?, crop?, headroom? }`; `mode`: `full`, `bust`, `waist`, or `face`, the face and a little more, for a circle), `face?` (where the pack says the face is: `{ x, y, width }`, its middle and width as shares of the drawing), `shape?`, `picture?` (draw a picture of the figure at rest, that many pixels a side, and send it once), `maxFps?` and `textureBudget?` (MiB) for a small figure, `reducedMotion?` (the person asked for less motion: it stands still, with its expression and a blink alone), `bot?` (whose figure it is: its mouth moves with that bot's voice alone). The avatar plugin sends the renderer `{ mount, cue }` as point messages (`points.onMessage(\"moss.character.renderer\")`), and the renderer sends back `{ mount, names?, box?, shape?, picture? }` (`points.send`): what its model answers to, where the figure stands and, where the prop `shape` asks for it, which cells of its own frame it draws in (`{ columns, rows, cells }`, at most 128 a side, `1` where something is drawn), twice a second at most: on the screen, clicks pass through everywhere else. Its mouth comes from MOSS Voice's `moss.voice.speech`, which a renderer fills itself.",
             "fills": {
               "ok": "it draws the figure the avatar plugin shows: it is handed the figure's model files and the avatar plugin's cues"
             }
@@ -340,6 +346,9 @@
                 "maxFps": {
                   "type": "object"
                 },
+                "reducedMotion": {
+                  "type": "boolean"
+                },
                 "bot": {
                   "type": "string"
                 }
@@ -347,7 +356,7 @@
             },
             "title": "Figure renderers",
             "label": { "en": "Avatar renderer", "ja": "アバター描画" },
-            "doc": "Draws the figure, keyed by its model's format (`vrm`, `live2d`, or a renderer plugin's own, which it declares in `moss.character.formats`). Props: `mount` (this drawing's id), `src` (the model's entry file, as a URL), `format`, `name`, `portrait?`, `framing?` (`{ mode?, crop?, headroom? }`; `mode`: `full`, `bust`, `waist`, or `face`, the face and a little more, for a circle), `face?` (where the pack says the face is: `{ x, y, width }`, its middle and width as shares of the drawing), `shape?`, `picture?` (draw a picture of the figure at rest, that many pixels a side, and send it once), `maxFps?` and `textureBudget?` (MiB) for a small figure, `bot?` (whose figure it is: its mouth moves with that bot's voice alone). The avatar plugin sends the renderer `{ mount, cue }` as point messages (`points.onMessage(\"moss.character.renderer\")`), and the renderer sends back `{ mount, names?, box?, shape?, picture? }` (`points.send`): what its model answers to, where the figure stands and, where the prop `shape` asks for it, which cells of its own frame it draws in (`{ columns, rows, cells }`, at most 128 a side, `1` where something is drawn), twice a second at most: on the screen, clicks pass through everywhere else. Its mouth comes from MOSS Voice's `moss.voice.speech`, which a renderer fills itself.",
+            "doc": "Draws the figure, keyed by its model's format (`vrm`, `live2d`, or a renderer plugin's own, which it declares in `moss.character.formats`). Props: `mount` (this drawing's id), `src` (the model's entry file, as a URL), `format`, `name`, `portrait?`, `framing?` (`{ mode?, crop?, headroom? }`; `mode`: `full`, `bust`, `waist`, or `face`, the face and a little more, for a circle), `face?` (where the pack says the face is: `{ x, y, width }`, its middle and width as shares of the drawing), `shape?`, `picture?` (draw a picture of the figure at rest, that many pixels a side, and send it once), `maxFps?` and `textureBudget?` (MiB) for a small figure, `reducedMotion?` (the person asked for less motion: it stands still, with its expression and a blink alone), `bot?` (whose figure it is: its mouth moves with that bot's voice alone). The avatar plugin sends the renderer `{ mount, cue }` as point messages (`points.onMessage(\"moss.character.renderer\")`), and the renderer sends back `{ mount, names?, box?, shape?, picture? }` (`points.send`): what its model answers to, where the figure stands and, where the prop `shape` asks for it, which cells of its own frame it draws in (`{ columns, rows, cells }`, at most 128 a side, `1` where something is drawn), twice a second at most: on the screen, clicks pass through everywhere else. Its mouth comes from MOSS Voice's `moss.voice.speech`, which a renderer fills itself.",
             "fills": {
               "ok": "it draws the figure the avatar plugin shows: it is handed the figure's model files and the avatar plugin's cues"
             }

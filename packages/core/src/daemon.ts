@@ -50,6 +50,7 @@ import { personMessages, recordsAsTheyStand } from "./bots/messages/host";
 import { TALKING_NAMES } from "./bots/messages/tools";
 import { UPLOAD_TOOL } from "./bots/messages/upload";
 import { LocalModelService, type LocalModelServiceOptions } from "./local-model/service";
+import { setLoadingHeard } from "./local-model/loading";
 import { smallSession } from "./local-model/small-session";
 import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/bot-child";
 import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
@@ -4064,7 +4065,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
   });
   installAccountTiers(accountTierLists);
-  // The model MOSS runs itself (`local-model/service.ts`): nothing starts until a turn needs it.
+  // The model MOSS runs itself (`local-model/service.ts`): nothing starts until a turn needs it. While it is loaded, whoever follows the session is told.
+  setLoadingHeard((is, on) => daemonParts?.bots?.host.modelLoads(is, on));
   let localModelMoved: (() => void) | undefined;
   const localModels = new LocalModelService({
     home: mossHome,

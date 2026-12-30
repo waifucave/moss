@@ -34,7 +34,7 @@ import { WAITING_NOTE, WAITING_TEXT } from "../../local-model/offline";
 import { isLocalModel, localAddress, localModelGone, LOCAL_PROVIDER_ID, localModel, type LocalModelPresence } from "../../local-model/address";
 import { ALLOWANCE_NOTE, ledBy, type AllowanceWait } from "../../allowance-wait";
 import { DATA_RETENTION_TEXT, DATA_SHARING_TEXT, isDataRetentionRefusal, isDataSharingRefusal, type RetentionOffer } from "../../model-retention";
-import { loadFailure, loadNotice, LOADING } from "../../local-model/load-status";
+import { loadFailure } from "../../local-model/load-status";
 import { alreadySaid, endedRefusalText, isModelRefusal, MODEL_ENDED_NOTE, movedOn, movedText, saidEnded, type EndedModelDeps } from "../../model-ended";
 import { LOCAL_MODEL_NOTE, localModelNoteText } from "../../local-model/bot-driver";
 import { caughtUp, type Meanwhile } from "../../local-model/meanwhile";
@@ -516,16 +516,6 @@ export class MossCodeBackend implements AgentBackend {
       const stoppedNow = input.late === true || input.text.trimStart().startsWith("/") ? undefined : this.#deps.tasks?.takeCut?.(spec.sessionId);
       const asked = stoppedNow === undefined ? input : { ...input, text: `${stoppedNow}\n\n${input.text}` };
       /** A turn on its own model, with a refusal for want of data retention said in plain words, or offered another model when it only runs on the default. */
-      const whileLoading = async (tag: string, turn: Parameters<AcpAgentSession["prompt"]>[0]) => {
-        const done = loadNotice(tag, () => {
-          if (!stopped) for (const fn of listeners) fn({ type: "notice", warning: LOCAL_MODEL_NOTE, text: LOADING });
-        });
-        const off = current.onEvent(e => {
-          if (e.type === "text" || e.type === "thought" || e.type === "tool_call" || e.type === "written") done();
-        });
-        try { return await current.prompt(turn); }
-        finally { off(); done(); }
-      };
       const onOwn = async (turn: Parameters<AcpAgentSession["prompt"]>[0]): ReturnType<AcpAgentSession["prompt"]> => {
         if (stopped) return { stopReason: "cancelled", text: "" };
         const ended = this.#deps.ended, to = moved();
@@ -545,7 +535,7 @@ export class MossCodeBackend implements AgentBackend {
         const led = ledBy(turn, wait?.goesOn(spec.sessionId));
         let worked = led !== turn;
         const heard = free ? current.onEvent((e) => { if (e.type === "text" || e.type === "tool_call") worked = true; }) : undefined;
-        const end = await whileLoading(asks, led).finally(() => heard?.());
+        const end = await current.prompt(led).finally(() => heard?.());
         if (free && end.stopReason === "error" && wait!.heard(asks, end.error ?? end.text)) return waits(worked);
         if (ended !== undefined && end.stopReason === "error" && isModelRefusal(end.text)) {
           const asked = to?.model ?? model ?? this.#deps.defaultModel();
@@ -574,7 +564,7 @@ export class MossCodeBackend implements AgentBackend {
         return end;
       }
       if (away) for (const fn of listeners) fn({ type: "notice", warning: LOCAL_MODEL_NOTE, text: localModelNoteText(own.now()!.name) });
-      const end = await whileLoading(LOCAL_PROVIDER_ID, asked);
+      const end = await current.prompt(asked);
       full = (end.contextTokens ?? 0) > RENEW_AT_TOKENS || (end.stopReason === "error" && chatTooLong(end.error ?? end.text));
       // Only what was asked of the session's own model is told to it later: what was written to the local model itself stays here.
       if (away && end.stopReason === "end_turn") kept.add({ asked: input.text, answered: end.text });

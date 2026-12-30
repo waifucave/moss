@@ -1008,7 +1008,8 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .conversation[data-floating] .composer__box > button svg { width: auto; height: auto; }
 .conversation[data-floating] .composer__box > .icon-button, .conversation[data-floating] .composer__box > .mic { background: transparent; color: var(--text); }
 .conversation[data-floating] .composer__box > .icon-button:hover { background: var(--hover); }
-.conversation[data-floating] .composer__box > .stop, .conversation[data-floating] .composer__box > .stop:hover { background: var(--primary); color: var(--on-primary); order: 3; }
+/* Stop stands to the microphone's left, where it is written: after it, the microphone would move when an answer ends and Stop goes. */
+.conversation[data-floating] .composer__box > .stop, .conversation[data-floating] .composer__box > .stop:hover { background: var(--primary); color: var(--on-primary); }
 .conversation[data-floating] .composer__box > .mic.is-on { background: var(--live); color: var(--on-live); }
 
 
