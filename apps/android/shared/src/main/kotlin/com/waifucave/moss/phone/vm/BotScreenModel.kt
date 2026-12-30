@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.ui.AgentLook
 import com.waifucave.moss.phone.ui.decodeTabJpeg
 import com.waifucave.moss.phone.ui.phoneText
 import kotlinx.coroutines.CancellationException
@@ -16,10 +17,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * What a bot does on a screen, for its page: the newest picture it took itself, about one a second at most, and where it can be taken over. Nothing is streamed
+ * What a bot or a coding session does on a screen, for its page: the newest picture it took itself, about one a second at most, and where it can be taken over. Nothing is streamed
  * for it.
  */
-class BotScreenModel(val bot: Bot, private val client: EngineClient, private val decode: suspend (ByteArray) -> TabPicture? = { decodeTabJpeg(it) }) {
+class BotScreenModel(/** Whose it is: the bot, or a coding session in its place, under its agent's name. */ val bot: Bot, private val client: EngineClient,
+    private val decode: suspend (ByteArray) -> TabPicture? = { decodeTabJpeg(it) }, private val session: Boolean = false,
+    /** The environment the card that opened the page is about: it alone is asked, so that the page never shows another one than the card did. */ private val at: String? = null) {
+    constructor(source: ConversationModel.Source, client: EngineClient, at: String? = null) : this(
+        when (source) {
+            is ConversationModel.Source.OfBot -> source.bot
+            is ConversationModel.Source.OfSession -> source.session.let { Bot(id = it.id, name = AgentLook.of(it.backend).name, computer = it.computer, mainSession = it.id) }
+        }, client, session = source is ConversationModel.Source.OfSession, at = at)
+
     /** What it does now; null: it uses no app and no screen. */
     var now by mutableStateOf<BotScreenNow?>(null)
         private set
@@ -35,9 +44,9 @@ class BotScreenModel(val bot: Bot, private val client: EngineClient, private val
     /** The environment whose screen it is, by its name, where that isn't the one the phone is connected to. */
     var on by mutableStateOf<String?>(null)
         private set
-    /** There is a screen to take over there. One that is refused counts as well: the page it opens says why. */
-    var canTakeOver by mutableStateOf(false)
-        private set
+    /** There is a screen to take over there, and no other device of the person has it. One that is refused counts as well: the page it opens says why. */
+    val canTakeOver: Boolean get() = offered && now?.work?.taken?.mine != false
+    private var offered by mutableStateOf(false)
     private var learned = false
     private var number: Long? = null
     private var asking = false
@@ -58,6 +67,11 @@ class BotScreenModel(val bot: Bot, private val client: EngineClient, private val
         asking = true
         try {
             val before = shows
+            if (at != null) {
+                val place = at.takeUnless { a -> client.hosts().firstOrNull { it.isActive }?.name.equals(a, ignoreCase = true) }
+                when (val told = ask(place)) { is Told.Here -> show(told.found, place); Told.Nothing -> rest(false, before); Told.Away -> rest(true, before) }
+                return
+            }
             if (now != null) {
                 // Where it works now, alone.
                 val place = on
@@ -93,7 +107,7 @@ class BotScreenModel(val bot: Bot, private val client: EngineClient, private val
     /** The environment the phone is connected to said that something changed there. It is heard while the others are still asked. */
     private suspend fun heard() {
         if (!asking) return look()
-        if (now == null || on == null) (ask(null) as? Told.Here)?.let { show(it.found, null) }
+        if (at == null && (now == null || on == null)) (ask(null) as? Told.Here)?.let { show(it.found, null) }
     }
 
     private sealed interface Told {
@@ -103,9 +117,12 @@ class BotScreenModel(val bot: Bot, private val client: EngineClient, private val
     }
 
     private suspend fun ask(place: String?): Told =
-        try { client.botScreen(bot.id, if (place == on) number else null, place)?.let { Told.Here(it) } ?: Told.Nothing }
+        try {
+            val after = if (place == on) number else null
+            (if (session || at != null) atWork(after, place) else client.botScreen(bot.id, after, place))?.let { Told.Here(it) } ?: Told.Nothing
+        }
         catch (e: CancellationException) { throw e }
-        catch (e: ScreenNotOffered) { Told.Nothing } catch (e: ScreenRefused) { Told.Nothing }
+        catch (e: ScreenNotOffered) { Told.Nothing } catch (e: ScreenRefused) { if (at == null) Told.Nothing else Told.Away }
         catch (e: Exception) { if (place != null) missed[place] = System.nanoTime(); Told.Away }
 
     private val missed = mutableMapOf<String, Long>()
@@ -114,7 +131,7 @@ class BotScreenModel(val bot: Bot, private val client: EngineClient, private val
     /** It uses nothing anywhere, as far as was heard; not when something was shown meanwhile. */
     private fun rest(gone: Boolean, before: Int) {
         if (shows != before) return
-        now = null; picture = null; number = null; on = null; canTakeOver = false; learned = false
+        now = null; picture = null; number = null; on = null; offered = false; learned = false
         away = gone; read = true
     }
     private var shows = 0
@@ -129,23 +146,39 @@ class BotScreenModel(val bot: Bot, private val client: EngineClient, private val
     private suspend fun show(found: BotScreenNow, place: String?) {
         val new = found.picture?.let { decode(it) }
         shows++
-        if (place != on) { picture = null; number = null; canTakeOver = false; learned = false }
+        if (place != on) { picture = null; number = null; offered = false; learned = false }
         on = place
         if (new != null) { picture = new; number = found.number }
         now = found
         away = false; read = true
     }
 
+    /** Whose work it is, as the environments name it. */
+    private val worker get() = if (session) ScreenWorker.OfSession(bot.id) else ScreenWorker.OfBot(bot.id)
+
+    /** What a coding session, or the bot of a card, does there. In MOSS's own browser it is shown as that tab, and not here. */
+    private suspend fun atWork(after: Long?, place: String?): BotScreenNow? {
+        val got = client.screenWork(worker, after, place) ?: return null
+        val work = got.now
+        return if (work.on == ScreenWork.On.browser) null
+        else BotScreenNow(work.on == ScreenWork.On.screen, work.app, work.doing, got.picture?.number ?: work.picture, got.picture?.jpeg, work.pointer, work.taken != null, work)
+    }
+
     /** Asked once for as long as the bot is at work there; again when it couldn't be asked. */
     suspend fun learn() {
         val place = on
         val can = try { client.computerDisplays(place).displays.isNotEmpty() } catch (e: CancellationException) { throw e } catch (e: ScreenNotOffered) { false } catch (e: ScreenRefused) { true } catch (e: Exception) { return }
-        if (now != null && on == place) { canTakeOver = can; learned = true }
+        if (now != null && on == place) { offered = can; learned = true }
     }
 
     /** The screen it works on, as the person takes it over. */
-    fun takeOver() = ScreenDisplaysModel(client, on, bot.id)
+    fun takeOver() = ScreenDisplaysModel(client, on, worker)
 
-    /** What it does, in one line; where the bot said none, what it uses. */
-    val title: String get() = now?.doing ?: now?.app?.let { phoneText("Using {0}", it) } ?: phoneText("Using this environment")
+    /** What it does, in one line; where the bot said none, what it uses; and while a device of the person has it, that. */
+    val title: String get() {
+        val work = now?.work
+        val taken = work?.taken
+        if (work != null && taken != null) return if (taken.mine) phoneText("{0} waits until you give it back", bot.name) else ComputerInUse.words(bot.name, work)
+        return now?.doing ?: now?.app?.let { phoneText("Using {0}", it) } ?: phoneText("Using this environment")
+    }
 }
