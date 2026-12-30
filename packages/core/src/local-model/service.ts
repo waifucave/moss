@@ -224,7 +224,9 @@ export class LocalModelService {
       if (what === "keep") await this.#files.keep();
       if (what === "again") {
         const now = this.#files.state(), here = now.at === "here" || ("beside" in now && now.beside === true);
-        const how = here ? await this.#files.again(first) : "first";
+        // An earlier build's model can be running while this build's files are still coming.
+        // Resume those files in their own folder, leaving the working model in place.
+        const how = here ? await this.#files.again(first) : "beside";
         if (typeof how === "object") { why = how.why; return; }
         if (how === "first") await this.#gone();
       }

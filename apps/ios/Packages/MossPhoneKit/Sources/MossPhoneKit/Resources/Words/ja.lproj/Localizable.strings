@@ -3038,7 +3038,7 @@
 "There is a routine named %lld on %@ already." = "%2$@には「%1$lld」という名前のルーチンがすでにあります。";
 "There is a routine named %lld on %lld already." = "%2$lldには「%1$lld」という名前のルーチンがすでにあります。";
 "There is no other environment to move it to." = "移動先にできる環境がありません。";
-"There is no room for a second copy. Choose it once more to remove this one first." = "2つ分の空き容量がありません。もう一度選ぶと、今あるものを先に削除します。";
+"There is no room for a second copy. Open Settings on that environment to remove the current model first." = "2つ分の空き容量がありません。その環境の設定で今あるモデルを先に削除してください。";
 "There is no room for both. MOSS removes the local model on {1}, then downloads it again ({0})." = "2つ分の空き容量がありません。{1}のローカルモデルを削除してから、もう一度ダウンロードします（{0}）。";
 "There is no room for both. MOSS removes the local model on %@, then downloads it again (%@)." = "2つ分の空き容量がありません。%2$@のローカルモデルを削除してから、もう一度ダウンロードします（%1$@）。";
 "There is no room for both. MOSS removes the local model on %lld, then downloads it again (%@)." = "2つ分の空き容量がありません。%2$lldのローカルモデルを削除してから、もう一度ダウンロードします（%1$@）。";

@@ -29,6 +29,7 @@ import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline }
 /** How a setter was reached: the person's terminal on this environment, or a press that carried its confirmation. */
 export interface SetHow {
   terminal: boolean;
+  localApp?: boolean;
   confirmed: boolean;
 }
 
@@ -446,7 +447,9 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
         if (value === files.at) return;
         if (value !== "on" && value !== "paused" && value !== "removed" && value !== "again" && value !== "keep") throw new ContractError("invalid", "Choose download, pause or remove.");
         if (own.state === "off" && value !== "removed") throw new ContractError("invalid", "The local model is off. Turn it on first.");
-        await s.setLocalFiles!(value, how.confirmed || how.terminal);
+        // An older phone confirms the download size alone. Only the local app confirms removal.
+        const first = files.at === "here" && files.tight === true && how.localApp === true && how.confirmed;
+        await s.setLocalFiles!(value, first);
       }, (value) => value === "on" && (files.at === "coming" || files.at === "here"));
     }
   } else if (own?.reason !== undefined && own.name !== undefined) {

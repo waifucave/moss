@@ -3038,7 +3038,7 @@
 "There is a routine named %lld on %@ already." = "There is a routine named %1$lld on %2$@ already.";
 "There is a routine named %lld on %lld already." = "There is a routine named %1$lld on %2$lld already.";
 "There is no other environment to move it to." = "There is no other environment to move it to.";
-"There is no room for a second copy. Choose it once more to remove this one first." = "There is no room for a second copy. Choose it once more to remove this one first.";
+"There is no room for a second copy. Open Settings on that environment to remove the current model first." = "There is no room for a second copy. Open Settings on that environment to remove the current model first.";
 "There is no room for both. MOSS removes the local model on {1}, then downloads it again ({0})." = "There is no room for both. MOSS removes the local model on {1}, then downloads it again ({0}).";
 "There is no room for both. MOSS removes the local model on %@, then downloads it again (%@)." = "There is no room for both. MOSS removes the local model on %2$@, then downloads it again (%1$@).";
 "There is no room for both. MOSS removes the local model on %lld, then downloads it again (%@)." = "There is no room for both. MOSS removes the local model on %2$lld, then downloads it again (%1$@).";

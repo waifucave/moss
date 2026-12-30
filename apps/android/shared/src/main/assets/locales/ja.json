@@ -2520,7 +2520,7 @@
   "Themes": "テーマ",
   "There is a routine named {0} on {1} already.": "{1}には「{0}」という名前のルーチンがすでにあります。",
   "There is no other environment to move it to.": "移動先にできる環境がありません。",
-  "There is no room for a second copy. Choose it once more to remove this one first.": "2つ分の空き容量がありません。もう一度選ぶと、今あるものを先に削除します。",
+  "There is no room for a second copy. Open Settings on that environment to remove the current model first.": "2つ分の空き容量がありません。その環境の設定で今あるモデルを先に削除してください。",
   "There is no room for both. MOSS removes the local model on {1}, then downloads it again ({0}).": "2つ分の空き容量がありません。{1}のローカルモデルを削除してから、もう一度ダウンロードします（{0}）。",
   "There isn't enough free memory for the local model right now. Close something, then try again.": "現在、ローカルモデルに使える空きメモリが足りません。使っていないアプリを閉じてから、もう一度お試しください。",
   "There's no model to answer with yet: add a model provider (a key or a sign-in), sign in again to your default model's provider, or pick a default model, in Settings or the setup guide.": "返信に使うモデルがまだありません。設定またはセットアップガイドで、モデルのプロバイダーを追加するか（キーまたはログイン）、既定のモデルのプロバイダーにもう一度ログインするか、既定のモデルを選んでください。",

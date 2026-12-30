@@ -53,6 +53,8 @@ interface Outage {
   endpoint: string | undefined;
   answer?: "local" | "wait";
   card?: { id: string; session: string };
+  /** A dismissed card stays dismissed until the choice or the model's availability changes. */
+  offered?: true;
   timer: ReturnType<typeof setInterval>;
 }
 
@@ -148,7 +150,7 @@ export class Offline {
       try { writeJsonAtomic(this.#file(), { answer: at.answer }); } catch { /* asked again after a restart */ }
       if (allow) this.#release();
     });
-    if (id !== undefined) at.card = { id, session };
+    if (id !== undefined) { at.card = { id, session }; at.offered = true; }
   }
 
   /** Lets go what waits: his own messages, or `all`, a routine's turns too. */
@@ -187,6 +189,12 @@ export class Offline {
     for (const [s, h] of [...this.#held]) if (!this.#d.stillWaits(s) || !needsInternet(h.endpoint()) || (h.routine === true && routines)) { this.#held.delete(s); gone = true; }
     const setting = this.#d.setting();
     if (at.card !== undefined && (setting !== "ask" || !this.#d.canAnswer() || !this.#heWaits())) { const { id } = at.card; delete at.card; this.#d.withdraw(id); }
+    if (setting !== "ask" || !this.#d.canAnswer()) delete at.offered;
+    else if (!at.offered && at.card === undefined && at.answer === undefined) {
+      // A message held before the model became available hasn't had its question yet.
+      const waiting = [...this.#held].findLast(([id, h]) => this.#his(id, h));
+      if (waiting) this.#ask(at, waiting[0]);
+    }
     if (this.#allowed(at) && this.#heWaits()) this.#release();
     else if (gone) this.#d.resume();
   }

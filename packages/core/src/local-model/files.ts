@@ -44,7 +44,7 @@ export const WRONG_FILE_TEXT = "What arrived isn't the right file, so it was thr
 export const UNREACHABLE_TEXT = "GitHub can't be reached now. MOSS tries again by itself.";
 /** Where a proxy is named and there is no way out beside it: a fetch of MOSS's own never goes through one (`pinned-fetch.ts`). */
 export const NOT_BY_PROXY_TEXT = "MOSS's downloads don't go through your proxy, and GitHub can't be reached without it.";
-export const NO_ROOM_FOR_BOTH_TEXT = "There is no room for a second copy. Choose it once more to remove this one first.";
+export const NO_ROOM_FOR_BOTH_TEXT = "There is no room for a second copy. Open Settings on that environment to remove the current model first.";
 /** What the disk itself refuses: the person can put that right, and GitHub has no part in it. (Of a very long path its end: the line is one of the settings
  *  list's, 200 characters at most.) */
 export const cantSaveText = (dir: string): string => `It can't be saved in ${dir.length <= 110 ? dir : dir.slice(-110).replace(/^[^/\\\\]*/, "").toWellFormed()}. See whether that disk works and MOSS may write there.`;

@@ -200,6 +200,26 @@ describe("no internet, and no local model here", () => {
     await until(() => c.asked.own.length === 1, "sent");
     expect(c.asked.own).toEqual(["one"]);
   });
+  test("turning on the local model offers it for a waiting message, including Send now, only once", async () => {
+    for (const press of [false, true]) {
+      const c = computer({ lookMs: 60_000 });
+      c.s.local = false;
+      await c.say("luna", "held");
+      await until(() => c.host.waiting("b_luna") === 1 && c.notes("luna").length === 1, "kept");
+      expect(c.cards).toHaveLength(0);
+      c.s.local = true;
+      const seq = c.host.history("b_luna").find((r) => r.type === "input")!.seq;
+      if (press) await c.host.sendWaiting("b_luna", seq);
+      else await c.offline.look();
+      await c.offline.look();
+      expect(c.cards.map((card) => card.session)).toEqual(["b_luna"]);
+      expect(c.asked.small).toEqual([]);
+      c.open()[0]!.answer(true);
+      await until(() => c.asked.small.length === 1, "answered");
+      expect(c.asked).toEqual({ own: [], small: ["held"] });
+    }
+  });
+
   test("Send now, and a further message, look for the connection at once instead of at the next look", async () => {
     for (const how of ["press", "write"] as const) {
       const c = computer({ lookMs: 60_000 });
