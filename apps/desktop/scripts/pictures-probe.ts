@@ -486,12 +486,13 @@ async function shootSurface(cdp: Cdp, nn: string, scene: string, surface: "pill"
       await cdp.evaluate(page.session, `(() => { document.documentElement.style.background = ${JSON.stringify(scheme === "dark" ? "#303030" : "#e8e8e8")}; return true; })()`).catch(() => undefined);
       // (Under this run the pill's window is never shown, and a hidden window's page keeps the size it opened with: it is given the size the pill asks for.)
       const asks = surface === "pill" ? await docWith(cdp, ".clp-surface") : undefined;
-      const [width, height] = asks === undefined ? [0, 0] : (await cdp.evaluate(asks.session, "(() => { const e = document.querySelector('.clp-surface'); return [e.offsetWidth, e.offsetHeight]; })()").catch(() => [0, 0])) as [number, number];
+      const [width, height] = asks === undefined ? [0, 0] : (await cdp.evaluate(asks.session, "(() => { const e = document.querySelector('.clp-surface'); return [parseInt(e.style.width), parseInt(e.style.height)]; })()").catch(() => [0, 0])) as [number, number];
       if (surface === "pill") {
-        // The app gave the pill's window that very size (its last line about it): a window left smaller would cut the pill off.
+        // The app gives the pill's window that very size (its last line about it): a window left smaller would cut the pill off. A page that is
+        // hidden has its timers once a minute, and what the pill says to its window goes by one: that long is waited here.
         const given = () => [...readFileSync(join(logsFolder, "app.log"), "utf8").matchAll(/surface: pill bounds (\d+x\d+)/g)].at(-1)?.[1];
         if (width === 0) throw new Error("the pill's own part wasn't found");
-        await until(`the pill's window as large as the pill (${width}x${height}; given ${given() ?? "nothing"})`, 10_000, () => (given() === `${width}x${height}` ? true : undefined));
+        await until(`the pill's window as large as the pill (${width}x${height}; given ${given() ?? "nothing"})`, 90_000, () => (given() === `${width}x${height}` ? true : undefined)).catch((e: unknown) => { say(`the app's last lines about its surfaces: ${readFileSync(join(logsFolder, "app.log"), "utf8").split("\n").filter((l) => /surface: /.test(l)).slice(-12).join(" ~ ")}`); throw e; });
         await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false }, page.session);
       }
       await sleep(1_200);
@@ -1362,7 +1363,7 @@ export async function run(ctx: Ctx): Promise<void> {
 
   // 6: the message pill, called with a four-finger tap (it rests off the screen until then), empty and with words in it, as MOSS Code's own
   // process draws it (no background host under this run), and put away again.
-  await scene(cdp, "06", "the message pill, called", 2 * 60_000, async () => {
+  await scene(cdp, "06", "the message pill, called", 6 * 60_000, async () => {
     if (SCREEN === undefined) throw new Error("PROBE_APP_ENV names no screen seam: the pill can't be called");
     const appLog = () => readFileSync(join(ctx.logs, "app.log"), "utf8");
     let taps = 0;
