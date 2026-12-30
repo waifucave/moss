@@ -273,8 +273,8 @@ enum AuditRunner {
         if let box = boxCutting(element, within: within) { return box }
         // (The clock's zone over a page's bar is under the same bar, as in `underChrome`.)
         guard bars.contains(where: { bar in
-            let over = bar.elementType == .searchField ? footOf(bar) : bar.elementType == .navigationBar ? CGRect(x: bar.frame.minX, y: min(0, bar.frame.minY), width: bar.frame.width, height: bar.frame.maxY - min(0, bar.frame.minY) + topBarSoftEdge) : bar.frame
-            return (bar.identifier == "phone-tabs" || bar.elementType == .navigationBar || bar.elementType == .searchField) && over.intersects(element.frame) && !within.contains { $0.identifier == bar.identifier && $0.frame == bar.frame }
+            let over = bar.elementType == .searchField ? footOf(bar) : bar.elementType == .keyboard ? wholeKeys(bar) : bar.elementType == .navigationBar ? CGRect(x: bar.frame.minX, y: min(0, bar.frame.minY), width: bar.frame.width, height: bar.frame.maxY - min(0, bar.frame.minY) + topBarSoftEdge) : bar.frame
+            return (bar.identifier == "phone-tabs" || bar.elementType == .navigationBar || bar.elementType == .keyboard || bar.elementType == .searchField) && over.intersects(element.frame) && !within.contains { $0.identifier == bar.identifier && $0.frame == bar.frame }
         }),
               let box = within.first(where: { scrolls.contains($0.elementType) }) else { return nil }
         return ScrollingBox(frame: box.frame, inner: descendants(box).filter { scrolls.contains($0.elementType) }.map(\.frame))
@@ -284,12 +284,14 @@ enum AuditRunner {
     static func openPart(of box: CGRect, under bars: [XCUIElementSnapshot]) -> CGRect {
         var low = box.minY, high = box.maxY
         for bar in bars where bar.frame.intersects(box) && !bar.frame.insetBy(dx: -1, dy: -1).contains(box) {
-            if bar.elementType == .searchField { high = min(high, footOf(bar).minY) } else if bar.frame.midY > box.midY { high = min(high, bar.frame.minY - (bar.identifier == "chrome-composer" ? composerFadeHeight : 0)) } else { low = max(low, bar.frame.maxY + (bar.elementType == .navigationBar ? topBarSoftEdge : 0)) }
+            if bar.elementType == .searchField { high = min(high, footOf(bar).minY) } else if bar.elementType == .keyboard { high = min(high, wholeKeys(bar).minY) } else if bar.frame.midY > box.midY { high = min(high, bar.frame.minY - (bar.identifier == "chrome-composer" ? composerFadeHeight : 0)) } else { low = max(low, bar.frame.maxY + (bar.elementType == .navigationBar ? topBarSoftEdge : 0)) }
         }
         return high > low ? CGRect(x: box.minX, y: low, width: box.width, height: high - low) : box
     }
+    /// The keyboard with its upper edge or its strip of suggestions, which the frame it gives leaves out.
+    static func wholeKeys(_ keys: XCUIElementSnapshot) -> CGRect { CGRect(x: keys.frame.minX, y: keys.frame.minY - 44, width: keys.frame.width, height: keys.frame.height + 44) }
     static func bars(_ root: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
-        descendants(root).filter { $0.elementType == .navigationBar || ["chrome-composer", "phone-tabs"].contains($0.identifier) } + searchAtFoot(root, half: root.frame.midY)
+        descendants(root).filter { $0.elementType == .navigationBar || $0.elementType == .keyboard || ["chrome-composer", "phone-tabs"].contains($0.identifier) } + searchAtFoot(root, half: root.frame.midY)
     }
     /// The search fields in the lower half of the screen; one that scrolls with a list lies over nothing.
     static func searchAtFoot(_ node: XCUIElementSnapshot, half: CGFloat) -> [XCUIElementSnapshot] {
