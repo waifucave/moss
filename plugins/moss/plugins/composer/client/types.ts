@@ -258,6 +258,8 @@ export interface ComposerProps {
   onContextOpen?: () => void;
   /** The meter comes with the session's first answer: its room is kept until then, so nothing in the row moves under the pointer. */
   contextLater?: boolean;
+  /** Its session is still being read: the row under the box keeps its room, so the box stands from its first drawing where it stays. */
+  rowLater?: boolean;
   /** What the branch's name can do; none: the name alone. There with no branch in `place`: the folder is on a commit alone. */
   branches?: ComposerBranches;
   /** The plugins this session has, in the + menu, each with a switch for this session; the way to their page. */

@@ -1173,6 +1173,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         ...(compacting !== undefined ? { compacting } : {}), ...(full.compactedAt !== undefined ? { compactedAt: full.compactedAt } : {}),
         leads: { ...(props.onOpenMemory !== undefined ? { memoryFiles: props.onOpenMemory } : {}), ...(props.onOpenPlugins !== undefined ? { skills: () => props.onOpenPlugins!(), agents: () => props.onOpenPlugins!() } : {}) },
       } } : sizes !== undefined && context && host ? { context: { used: 0, limit, compactAt: { size, sizes: sizes.sizes, later: chosenLate, onChange: choose } } } : kind === "coding" && host ? { contextLater: true } : {})}
+      {...(session === undefined && api.sessions !== undefined && props.task !== true ? { rowLater: true } : {})}
       {...(branches && !beside && !lead ? { branches } : {})}
       {...(folder && !beside && !lead ? { folder } : {})}
       {...(plugins ? { plugins } : {})}

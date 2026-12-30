@@ -318,7 +318,12 @@ describe("the Coding agent page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open: tests.md" }));
     await settle();
     expect((screen.getByRole("textbox", { name: "tests.md" }) as HTMLTextAreaElement).value).toBe("about tests.md");
-    fireEvent.click(screen.getByRole("button", { name: "Remove tests.md" }));
+    // Remove keeps its place at the row's end while its question stands before it, so a second press there answers nothing.
+    const remove = screen.getByRole("button", { name: "Remove tests.md" }) as HTMLButtonElement;
+    fireEvent.click(remove);
+    expect([remove.isConnected, remove.disabled, [...remove.closest(".cl-settings__row")!.querySelectorAll("button")].at(-1) === remove]).toEqual([true, true, true]);
+    fireEvent.click(remove);
+    expect(of("coding.set")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Remove for good" }));
     await settle();
     expect(of("coding.set")).toEqual([{ project: "/p/web", text: "Run make quick." }, { project: "/p/web", note: "tests.md", text: null }]);
@@ -552,6 +557,26 @@ describe("private files", () => {
     await settle();
     expect(of("reads.remove")).toEqual([{ rule: "Read(~/Private/**)" }]);
     expect(screen.queryByText("~/Private")).toBeNull();
+  });
+
+  test("one removed with the pointer keeps its place, greyed, until the pointer leaves the list: the next isn't under a second press", async () => {
+    const { of } = mount("privacy");
+    await settle();
+    fireEvent.change(screen.getByRole("textbox", { name: "Folder or file" }), { target: { value: "~/taxes.pdf" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await settle();
+    const row = (place: string) => screen.getByRole("button", { name: `Remove ${place}` }) as HTMLButtonElement;
+    const first = row("~/Private");
+    fireEvent.click(first, { detail: 1 });
+    await settle();
+    expect([first.isConnected, first.disabled, row("~/taxes.pdf").disabled]).toEqual([true, true, false]);
+    fireEvent.click(first, { detail: 2 });
+    fireEvent.pointerMove(row("~/taxes.pdf"));
+    await settle();
+    expect([of("reads.remove"), first.isConnected]).toEqual([[{ rule: "Read(~/Private/**)" }], true]);
+    fireEvent.pointerMove(document.body);
+    await settle();
+    expect([screen.queryByText("~/Private"), row("~/taxes.pdf").disabled]).toEqual([null, false]);
   });
 
   test("a rule reads as the place it names", () => {

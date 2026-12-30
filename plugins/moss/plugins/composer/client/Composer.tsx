@@ -140,6 +140,7 @@ export function Composer(props: ComposerProps) {
     place,
     context,
     contextLater = false,
+    rowLater = false,
     onContextOpen,
     branches,
     folder,
@@ -830,7 +831,7 @@ export function Composer(props: ComposerProps) {
         )}
         {dragging && <div className="cl-composer__drop">{S.dropHere}</div>}
       </UltraThinMaterial>
-      {!controlsInside && (placeItems || contextButton || levelButton || attachedButton || modelButton || optionButtons.length > 0) && (
+      {!controlsInside && (rowLater || placeItems || contextButton || levelButton || attachedButton || modelButton || optionButtons.length > 0) && (
         <div className="cl-composer__under" ref={footerRow}>
           {placeItems}
           {attachedButton}
