@@ -78,7 +78,7 @@ export function midWorkOf(busy: readonly string[]): MidWork {
 }
 
 /** The one sentence the person reads when the engine could not confirm its own background program: what is off, what is still there, what to try. */
-export const HOST_UNCONFIRMED_NOTICE = "The menu bar or tray icon, the pill and the island are off: MOSS couldn't confirm its own background program. Its windows work as usual. Open MOSS again; if that doesn't help, install it again.";
+export const HOST_UNCONFIRMED_NOTICE = "The menu bar or tray icon and the pill are off: MOSS couldn't confirm its own background program. Its windows work as usual. Open MOSS again; if that doesn't help, install it again.";
 
 /** An app at a session, for the host, which has no window: MOSS Code shows it, MOSS its bot. A bot that MOSS doesn't show, or that the person has no longer, leaves
  *  MOSS where it was. */

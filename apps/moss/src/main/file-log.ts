@@ -42,7 +42,7 @@ const KEEP: RegExp[] = [
   new RegExp(`^updater: (?:installing ${V}(?: now the daemon is idle| at the user's Quit)?|the daemon can't be asked whether it is idle; the update waits|the daemon refused the update's exit; ${V} waits for the next idle moment|no GitHub publish settings in app-update\\.yml; this build doesn't update itself)$`),
   // An update that didn't work (updater.ts, install-attempts.ts).
   new RegExp(`^updater: (?:an install of ${V} came to nothing; it isn't tried again by itself yet|no engine runs, so nothing can be cut off|the try can't be noted; nothing installs by itself until it can|the person went back from ${V}; it waits for their press|${V} takes the place of ${V}|${V} is installed|${V} can't be taken: (?:this copy runs from a disk image|the disk is full)|the download stopped moving; the next check starts it anew|the update server can't be reached)$`),
-  /^sealed: answer refused \((?:no such sealed button|the password wasn't taken|MOSS didn't learn where the press landed|the button was covered or not shown at the press|no visibility reading came with the press(?: \((?:no press|another press|another page load|already used|over the bound|no report)\))?|the router hasn't placed this card|the card is placed (?:on the island|elsewhere|in another window)|MOSS's window isn't showing|MOSS's window isn't in front|not MOSS's window|no device|no option named|MOSS saw no press of its own land in this button \([^()]{1,200}\))\)$/,
+  /^sealed: answer refused \((?:no such sealed button|the password wasn't taken|MOSS didn't learn where the press landed|the button was covered or not shown at the press|no visibility reading came with the press(?: \((?:no press|another press|another page load|already used|over the bound|no report)\))?|the router hasn't placed this card|the card is placed (?:elsewhere|in another window)|MOSS's window isn't showing|MOSS's window isn't in front|not MOSS's window|no device|no option named|MOSS saw no press of its own land in this button \([^()]{1,200}\))\)$/,
   /^sealed: answer refused \(MOSS's answer key isn't registered \((?:refused|waiting|[a-z-]{1,24})\)\)$/,
 ];
 
@@ -75,8 +75,7 @@ const REDUCE: [RegExp, string][] = [
   [/^updater: pair\.exiting\{update\} refused or not answered\b.*/, "updater: pair.exiting{update} refused or not answered"],
   [/^updater: the install threw\b.*/, "updater: the install threw"],
   [/^updater: install\.json not written\b.*/, "updater: install.json not written"],
-  [/^card: \S+ is drawn nowhere now; the notification ".*" (shown|\(not shown: (?:off|headless|no notifications)\))$/, "card: a card is drawn nowhere now; the notification $1"],
-  [/^card: \S+ \(a change the person made\) left the window as it was; notification (shown|not shown \((?:switched off|headless|no notifications)\))$/, "card: a card (a change the person made) left the window as it was; notification $1"],
+  [/^card: \S+ left the window as it was; notification (shown|not shown \((?:switched off|headless|no notifications)\))$/, "card: a card left the window as it was; notification $1"],
   [/^sealed: a press over .* reached no sealed page; it says press again$/, "sealed: a press reached no sealed page; it says press again"],
   [/^sealed: press on \S+: fresh report (uncovered|none in time|covered) after (\d+) ms$/, "sealed: a press: fresh report $1 after $2 ms"],
   [/^sealed: press on \S+: .*/, "sealed: a press: (the page's word not kept)"],

@@ -1861,11 +1861,9 @@ function enginePlaced(cardId: string, place: CardPlacement, from: "event" | "sna
   else if (heldOffFallbacks.delete(cardId) && sealed.isPending(cardId)) void armFallback(cardId);
   if (cardPlaces.has(cardId)) placeCardNow(cardId);
   if (isOwnChange(cardId)) tellNotices();
-  if (isOwnChange(cardId)) {
-    // One notification for each card: this program's goes when another one tells it.
-    if (!tellsHere(cardId)) { ownChangeNotifier.forget(cardId); ownChangeNotices.withdraw(cardId); }
-    else if (place.kind === "elsewhere") notifyOwnChange(cardId);
-  }
+  // One notification for each card: this program's goes when another one tells it.
+  if (!tellsHere(cardId)) { ownChangeNotifier.forget(cardId); ownChangeNotices.withdraw(cardId); }
+  else if (place.kind === "elsewhere") tellCard(cardId);
   // A card's place changed: the buttons that showed it in the old place don't count in the new one.
   if (from === "event" && sealed.isPending(cardId) && !fallbacks.isLive(cardId) && !buttonsInPlace(cardId) && fallbackHere(cardId)) void armFallback(cardId);
   tellGuideAside();
@@ -1904,7 +1902,7 @@ function drawnInWindow(cardId: string): void {
 function isOwnChange(cardId: string): boolean {
   return isOwnChangeCard(sealed.get(cardId));
 }
-/** What the person started themselves (a plugin added in a terminal, a device from another computer) never raises, restores, shows,
+/** A card (what the person started themselves, such as a plugin added in a terminal, and what a session asks) never raises, restores, shows,
  *  focuses or opens a window by itself: when no window of ours is in front, one silent system notification is shown
  *  instead, whose click brings MOSS Code's window forward (the card keeps waiting for the window's strip). */
 const ownChangeNotices = new CardNotices<Notification>();
@@ -1959,16 +1957,16 @@ function openOwnCard(cardId: string): void {
 const appsHere = async (): Promise<("moss" | "code")[] | undefined> =>
   (await pair?.client?.request<{ apps?: ("moss" | "code")[] }>("host.status", {}, 3_000).catch(() => undefined))?.apps;
 const tellsHere = (cardId: string): boolean => tellsOwnChange(program, enginePlaces.get(cardId), hostOwnsScreen(hostStateNow));
-function notifyOwnChange(cardId: string): void {
+/** Says with a notification that a card waits, where this program is the one to say it (`tellsHere`) and the engine's own notices don't (`notifierTells`). */
+function tellCard(cardId: string): void {
   const card = sealed.get(cardId);
-  if (!isOwnChangeCard(card) || !sealed.isPending(cardId)) return;
-  const notice = pairJoinNotice(card!.fields, (name) => joinWords(runtime.coreStrings(), name));
-  // One in a bot's conversation has the bot's own notification.
-  if (notice === undefined && notifierTells(card!)) return;
-  const botName = card!.bot !== undefined ? botNames.get(card!.bot) : undefined;
+  if (card === undefined || !sealed.isPending(cardId)) return;
+  const notice = pairJoinNotice(card.fields, (name) => joinWords(runtime.coreStrings(), name));
+  if (notice === undefined && notifierTells(card)) return;
+  const botName = card.bot !== undefined ? botNames.get(card.bot) : undefined;
   void (async () => {
     // The host opens one of the apps: a coding session's card is MOSS Code's, any other MOSS's, and each the other's where that one isn't installed.
-    const app = program !== "host" ? undefined : appThere(card!.session !== undefined && card!.bot === undefined ? "code" : "moss", await appsHere()) === "code" ? "MOSS Code" : "MOSS";
+    const app = program !== "host" ? undefined : appThere(card.session !== undefined && card.bot === undefined ? "code" : "moss", await appsHere()) === "code" ? "MOSS Code" : "MOSS";
     await ownChangeNotifier.notify({ id: cardId, ...(notice !== undefined ? { notice } : {}), ...(botName !== undefined ? { botName } : {}), ...(app !== undefined ? { app } : {}) });
   })();
 }
@@ -1981,8 +1979,8 @@ function placeCardNow(cardId: string): void {
   if (cardPlaces.size > 256) cardPlaces.delete(cardPlaces.keys().next().value!);
   log(placeLine(cardId, now, before));
   dimUnderCards();
+  if (program === "code" && ownChangeMayDraw(enginePlaces.get(cardId))) tellCard(cardId);
   if (isOwnChange(cardId)) {
-    if (program === "code" && ownChangeMayDraw(enginePlaces.get(cardId))) notifyOwnChange(cardId);
     tellBell();
     if (!ownChangeMayDock(program, sealed.get(cardId), enginePlaces.get(cardId))) { disarmFallback(cardId); return; }
   }
@@ -2035,7 +2033,7 @@ function cardArrivedNow(card: { id: string; kind: string; change?: string }, wai
   armFallback(card.id);
   if (isOwnChange(card.id)) tellNotices();
   placeArrivedCard(card.id);
-  if (enginePlaces.get(card.id)?.kind === "elsewhere" && tellsHere(card.id)) notifyOwnChange(card.id);
+  if (enginePlaces.get(card.id)?.kind === "elsewhere" && tellsHere(card.id)) tellCard(card.id);
   log(`card: a ${card.kind} card ${card.id} arrived${waiting ? " (waiting when the app connected)" : ""}`);
 }
 function cardWaitingAtConnect(c: unknown): void {

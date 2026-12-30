@@ -1,6 +1,6 @@
 // The app's windows (spec §3.1, decision 86): the main window with an inset title bar over the window's material —
 // the sidebar material (`vibrancy`) on macOS, acrylic (`backgroundMaterial`) on Windows 11, a solid colour on Linux —
-// and the surface windows (the island, the pill: `app.surface` entries with `window`). Pure: the options are data,
+// and the surface windows (the pill: `app.surface` entries with `window`). Pure: the options are data,
 // unit-tested; index.ts creates the windows.
 import type { BrowserWindowConstructorOptions } from "electron";
 import { windowBackdrops } from "@waifucave/moss-plugin-sdk/ui/bridge";
@@ -41,12 +41,12 @@ export function webPreferences(input: { preload: string; partition: string; head
   };
 }
 
-/** Whether a surface's window (the island, the pill, a drawer, a plugin's on-screen part) draws offscreen: in a headless run
+/** Whether a surface's window (the pill, a plugin's on-screen part) draws offscreen: in a headless run
  *  that captures (`--moss-capture`, as before) and in the background host's headless run, never in a measuring one
  *  (`MOSS_TEST_INVISIBLE`, whose windows are shown at opacity 0 and composited as a person's are). The host's headless
  *  surfaces are never shown, and a never-shown window is not a sure place to draw: on every GitHub macOS runner (and on a
- *  loaded Mac) the host's never-shown island stopped producing frames for 10 s and more after it was resized while holding a
- *  plugin's frames, while two never-shown windows of the same process (one made with the island's own options) drew at 60 fps
+ *  loaded Mac) a never-shown surface of the host stopped producing frames for 10 s and more after it was resized while holding a
+ *  plugin's frames, while two never-shown windows of the same process (one made with that surface's own options) drew at 60 fps
  *  throughout (lane HV, run 44377956545); a press on its card then read nothing in time. An offscreen window paints from its
  *  own frame clock, whatever the window server says of it: what every window a headless run presses in already was (a capture
  *  run's main window and surfaces, the fallback card drawn for a test's press). MOSS Code's other headless runs (the UI tests)
@@ -176,15 +176,15 @@ export function surfaceWindowPlan(input: { surface: SurfaceWindow; webPreference
     transparent: input.surface.transparent === true,
     backgroundColor: input.surface.transparent === true ? "#00000000" : undefined,
     alwaysOnTop: input.surface.alwaysOnTop === true,
-    // On macOS a floating overlay is a non-activating panel: a click on the island or the pill never activates MOSS or brings
+    // On macOS a floating overlay is a non-activating panel: a click on the pill never activates MOSS or brings
     // its main window forward, and (with the all-Spaces setting the app gives it) it stands over another app's full-screen
     // Space, which an ordinary window of an app with a Dock icon can't. The main window is never one.
     ...(panel ? { type: "panel" as const } : {}),
-    // macOS pushes every window's frame down below the menu bar (and the notch) whatever its level, so the island, which
-    // hangs from the very top edge of the screen, came up 33 px low with a gap above it. This option turns that frame
+    // macOS pushes every window's frame down below the menu bar (and the notch) whatever its level, so a surface that
+    // hangs from the very top edge of the screen came up 33 px low with a gap above it. This option turns that frame
     // constraint off; only a floating overlay (the `moss` tree's surfaces) asks for it, and the app keeps its bounds on its display.
     ...(overlay && input.surface.alwaysOnTop === true && (input.platform ?? process.platform) === "darwin" ? { enableLargerThanScreen: true } : {}),
-    // A click on the pill's field or an island question's field types into the window. On a Mac the panel may become the key
+    // A click on the pill's field types into the window. On a Mac the panel may become the key
     // window without making MOSS the active app. On Windows and Linux an always-on-top overlay takes the keyboard when it is
     // clicked (it is still shown without focus, so only a click brings MOSS forward). Any other overlay never takes the keyboard.
     focusable: !overlay || panel || (overlay && input.surface.alwaysOnTop === true && (input.platform ?? process.platform) !== "darwin"),

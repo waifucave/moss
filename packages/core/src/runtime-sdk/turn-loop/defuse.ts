@@ -30,7 +30,7 @@ const HYPHEN = new Set(["-", "‐", "‑", "‒", "–", "—", "―", "−", "�
 const INVISIBLE = /^[\p{Cf}͏ᅟᅠ឴឵᠋-᠏ㅤ︀-️ﾠ]$|^[\u{E0100}-\u{E01EF}]$/u;
 
 /** Letters the SDK's map lacks: Cyrillic Komi sje, which reads as a G. Everything else is the SDK's `lookalikeOf`, the
- *  map the plugin name check (`foldTitle`) and the island read names with, so the two never disagree. */
+ *  map the plugin name check (`foldTitle`) reads names with, so the two never disagree. */
 const EXTRA: Record<string, string> = { "Ԍ": "g", "ԍ": "g" };
 
 /** What a look-alike of an `i` or an `l` reads as: either. The SDK reads Greek `Ι` and Cyrillic `І`, `Ї` and `Ӏ` as an

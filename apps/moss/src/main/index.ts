@@ -1810,30 +1810,11 @@ function wireBridge(): void {
   });
   engine.onMessage((bot, m) => { mainWindow?.webContents.send("moss:message", bot, m); menuPanel?.window?.webContents.send("moss:message", bot, m); });
   engine.onConversationReset((bot) => { mainWindow?.webContents.send("moss:conversation-reset", bot); menuPanel?.window?.webContents.send("moss:conversation-reset", bot); });
-  // Never nowhere: a bot's card no window or island draws (no host, MOSS not in front) is told with one notification;
-  // its click brings MOSS forward at that bot, where the router then places the card in the conversation to be pressed.
+  // Never nowhere: a card that waits while MOSS isn't in front is told with one notification, by MOSS where neither the engine nor the
+  // background host does. MOSS never raises, restores, shows, focuses or opens the window by itself; the notification's click brings it
+  // forward, and the card is there.
   const notices = new CardNotices<Notification>();
   engine.onView(() => notices.settle((card) => engine.cardWaits(card)));
-  engine.onElsewhere((card) => {
-    const who = card.botName ?? windowText("moss.bots.notice.bot");
-    // The person's needsYou switch off: no notification (said in the log as the other reasons are).
-    void needsYouShown(() => engine.notifications()).then((on) => { needsYou(card.id, who, on, card.bot); });
-  });
-  const needsYou = (id: string, who: string, on: boolean, bot?: string): void => {
-    const card = { id };
-    if (!engine.cardWaits(id)) return;
-    if (!on || headless || !Notification.isSupported()) { log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" (not shown: ${!on ? "off" : headless ? "headless" : "no notifications"})`); return; }
-    log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" shown`);
-    try {
-      const n = new Notification({ title: windowText("moss.bots.dynamic.needsYou", { name: who }), body: windowText("moss.bots.engine.openToAnswer"), silent: true });
-      notices.show(id, n);
-      n.on("click", () => { if (bot !== undefined && engine.hasBot(bot)) showInWindow({ bot }); else bringWindowForward(() => mainWindow, openWindow); });
-      n.show();
-    } catch { /* the desktop has no notifications */ }
-  };
-  // A change the person made themselves (a device added from another computer, say): never raises, restores, shows,
-  // focuses or opens the window by itself; when the window is not in front, one silent notification is shown instead,
-  // whose click brings the window forward (the card keeps waiting in the window's strip).
   const ownChange = new OwnChangeNotifier({
     headless,
     notificationsSupported: () => Notification.isSupported(),
@@ -1845,7 +1826,11 @@ function wireBridge(): void {
       return s !== undefined && s.visible && !s.minimized && s.focused;
     },
     tells: (card) => engine.tellsOwn(card),
-    bringForward: (card) => { bringWindowForward(() => mainWindow, openWindow); if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send("moss:show", { card } satisfies ShowWhat); },
+    bringForward: (card) => {
+      const bot = engine.botAsking(card);
+      if (bot !== undefined) { showInWindow({ bot }); return; }
+      bringWindowForward(() => mainWindow, openWindow); if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send("moss:show", { card } satisfies ShowWhat);
+    },
     showNotification: (payload, onClick, card) => {
       if (!engine.cardWaits(card)) return;
       const n = new Notification(payload);
@@ -1888,7 +1873,7 @@ const cardStands = new Map<string, "box" | "bell">();
 /** The OS-wide half of the overlap check (overlap.ts, R12): which of our programs' windows lies over the place the person
  *  just pressed in MOSS's window (another app's window never counts), named by which, or undefined. With no window list
  *  (Windows, Linux, a Mac without the add-on built) the in-page reading stands alone (said once). A headless run (a test's,
- *  among other runs' windows) counts its own windows only. MOSS has no surfaces of its own (no island, no pill). */
+ *  among other runs' windows) counts its own windows only. MOSS has no surfaces of its own (no pill). */
 let windowList: WindowList | undefined | null = null;
 let overlapUnread = false;
 const overlapSaid = { read: false, failed: false };
@@ -2021,7 +2006,7 @@ function wireSealed(): void {
     const press = parsePressRef(a?.press);
     if (s === undefined || typeof a.seen !== "boolean" || press === undefined) return;
     sealed.noteFresh(s.token, press, a.seen);
-    // How long the page took for the reading a press asked for, as the island's copy logs it: a limit that is too short shows in the log.
+    // How long the page took for the reading a press asked for, as MOSS Code logs it: a limit that is too short shows in the log.
     const ms = typeof a.ms === "number" && Number.isFinite(a.ms) ? Math.max(0, Math.min(60_000, Math.round(a.ms))) : undefined;
     if (ms !== undefined) log(`sealed: press on ${sealed.cardOf(s.token) ?? "?"}: fresh report ${a.seen ? "uncovered" : ms >= FRESH_LIMIT_MS ? "none in time" : "covered"} after ${ms} ms`);
   });

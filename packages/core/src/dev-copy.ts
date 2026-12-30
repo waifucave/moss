@@ -1,9 +1,8 @@
 // The dev copy (`bun run dev:copy`, scripts/dev-copy.ts): MOSS Dev and MOSS Code Dev built from one pushed commit and run next to
 // the installed apps on the dev profile's own home. The command sets `MOSS_DEV_COPY=1` for the engine it starts; that engine then
-// leaves the island out: no window or host draws one, and the router puts each card in the dev window (its fallback card when the
-// window isn't in front), as it does for a host the engine gave up on. It also has the plugins that wait only for their service to be live
-// (`tryServices`, contracts/plugin-registry-rules.ts), so that the service can be tried. Two engines would otherwise each draw an island at the same
-// notch. Honoured only on the dev profile and never in a release build (`DIST_BUILD`), whatever the environment says.
+// draws nothing beside its windows, as with a host the engine gave up on. It also has the plugins that wait only for their service to be live
+// (`tryServices`, contracts/plugin-registry-rules.ts), so that the service can be tried. Two engines would otherwise each draw the pill in the same
+// place. Honoured only on the dev profile and never in a release build (`DIST_BUILD`), whatever the environment says.
 import { statSync } from "node:fs";
 import type { MossProfile } from "./profile";
 
@@ -26,7 +25,7 @@ export function engineAbout(o: { build?: string; env: Record<string, string | un
   return { ...(builtAt !== undefined ? { builtAt } : {}), ...(mark !== undefined && mark.length > 0 && mark.length <= 120 ? { mark } : {}) };
 }
 
-/** Whether this engine is the dev copy's, which draws no island: the variable is `1`, the profile is dev, the build isn't a release. */
-export function devCopyNoIsland(env: Record<string, string | undefined>, profile: MossProfile, distBuild: boolean): boolean {
+/** Whether this engine is the dev copy's, which draws nothing beside its windows: the variable is `1`, the profile is dev, the build isn't a release. */
+export function isDevCopy(env: Record<string, string | undefined>, profile: MossProfile, distBuild: boolean): boolean {
   return !distBuild && profile === "dev" && env[DEV_COPY_ENV] === "1";
 }

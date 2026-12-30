@@ -16,7 +16,7 @@ export interface ClickableWindow {
 }
 
 /** Whether a card is about what the person started themselves (a plugin, a setting, a device: `personsCard`). It shows in a window of the app that is
- *  open, or waits: never on the island, never in a window of its own over other apps. */
+ *  open, or waits: never in a window of its own over other apps. */
 export function isOwnChangeCard(card: { kind: string; origin?: string; change?: string; session?: string; bot?: string } | undefined): boolean {
   return card !== undefined && personsCard(card);
 }
@@ -173,7 +173,7 @@ export class OwnChangeNotifier {
       : undefined;
 
     if (reason !== undefined) {
-      this.log(`card: ${card.id} (a change the person made) left the window as it was; notification not shown (${reason})`);
+      this.log(`card: ${card.id} left the window as it was; notification not shown (${reason})`);
       return false;
     }
     if (this.deps.isFront() || this.deps.tells?.(card.id) === false) {
@@ -188,10 +188,10 @@ export class OwnChangeNotifier {
 
     try {
       this.deps.showNotification(payload, () => this.deps.bringForward(card.id, card.app), card.id);
-      this.log(`card: ${card.id} (a change the person made) left the window as it was; notification shown`);
+      this.log(`card: ${card.id} left the window as it was; notification shown`);
       return true;
     } catch {
-      this.log(`card: ${card.id} (a change the person made) left the window as it was; notification not shown (no notifications)`);
+      this.log(`card: ${card.id} left the window as it was; notification not shown (no notifications)`);
       return false;
     }
   }

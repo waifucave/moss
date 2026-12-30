@@ -1,5 +1,5 @@
-// What the person started themselves (a plugin, a setting, a device) is never placed on the island: with no window focused it goes to a
-// window that is open, else it waits where no island draws it. What a session asks in its work still goes to the island.
+// A card goes to a window that is open, in front or not, else it waits: what the person started themselves (a plugin, a setting, a device)
+// and what a session asks in its work alike.
 import { describe, expect, test } from "bun:test";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { EngineCardRouter } from "../card-router";
@@ -7,18 +7,18 @@ import { routeBrokerCards } from "../routing";
 
 const open = (focused: boolean) => ({ windows: [{ window: "main", focused, visible: true, showing: null }] });
 
-describe("where a change the person made is drawn", () => {
-  test("no window open: it waits, never on the island; an agent's card still goes to the island", () => {
+describe("where a card is drawn", () => {
+  test("no window open: it waits, the person's and an agent's alike", () => {
     const router = new EngineCardRouter({ clock: new FakeClock() });
     expect(router.pending({ id: "card_own111", own: true })).toEqual({ kind: "elsewhere", tells: "host" });
-    expect(router.pending({ id: "card_ask111", session: "s_1" })).toEqual({ kind: "island" });
+    expect(router.pending({ id: "card_ask111", session: "s_1" })).toEqual({ kind: "elsewhere", tells: "host" });
   });
 
   test("an open window that is not in front draws it in its strip, and it follows the window coming and going", () => {
     const router = new EngineCardRouter({ clock: new FakeClock() });
     router.report({ connId: 1, program: "code" }, open(false));
     expect(router.pending({ id: "card_own111", own: true })).toEqual({ kind: "strip", program: "code", window: "main" });
-    expect(router.pending({ id: "card_ask111", session: "s_1" })).toEqual({ kind: "island" });
+    expect(router.pending({ id: "card_ask111", session: "s_1" })).toEqual({ kind: "strip", program: "code", window: "main" });
     router.report({ connId: 1, program: "code" }, { windows: [] });
     expect(router.placementOf("card_own111")).toEqual({ kind: "elsewhere", tells: "host" });
     router.report({ connId: 1, program: "code" }, open(true));
@@ -69,7 +69,7 @@ describe("where a change the person made is drawn", () => {
     expect(moves).toEqual(["moss", "code", "elsewhere"]);
   });
 
-  test("no background host, both apps open, a plugin added in a terminal (neither is in front): in the window that was in front last, never nowhere and never on the island, also as a host comes and goes", () => {
+  test("no background host, both apps open, a plugin added in a terminal (neither is in front): in the window that was in front last, never nowhere, also as a host comes and goes", () => {
     for (const last of ["moss", "code"] as const) {
       const router = new EngineCardRouter({ clock: new FakeClock(), hostLive: false });
       const conns = { moss: { connId: 1, program: "moss" as const }, code: { connId: 2, program: "code" as const } };
@@ -105,8 +105,9 @@ describe("where a change the person made is drawn", () => {
     router.dropped(1);
     router.dropped(2);
     expect([moves, told()]).toEqual([["moss", "host", "moss", "code", undefined], undefined]);
-    // What an agent asks names nobody: its own notification says it.
-    expect(router.pending({ id: "card_ask", session: "s_1" })).toEqual({ kind: "elsewhere" });
+    // What an agent asks is told as the person's own is.
+    router.hostLive(true);
+    expect(router.pending({ id: "card_ask", session: "s_1" })).toEqual({ kind: "elsewhere", tells: "host" });
   });
 
   test("in the conversation it belongs to when the window shows that, in front or not", () => {

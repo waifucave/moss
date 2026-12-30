@@ -840,7 +840,6 @@
     "moss.bots.engine.invalidQuestion": "Not a question.",
     "moss.bots.engine.skipPress": "A question is skipped only right after your own click.",
     "moss.bots.engine.stopPress": "Stop goes only right after your own click.",
-    "moss.bots.engine.openToAnswer": "Open MOSS to answer.",
     "moss.bots.engine.noReview": "This card can't be reviewed here.",
     "moss.bots.engine.reviewFailed": "The review couldn't start.",
     "moss.bots.engine.update": "A MOSS update is ready",

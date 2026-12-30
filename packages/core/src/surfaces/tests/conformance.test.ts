@@ -1,5 +1,5 @@
 // The three contracts' conformance suites against the engine's real door, router and program-key table (lane RT), and
-// the cases the suites leave out: the island that crashes and comes back, the table kept on disk, a hand-over.
+// the cases the suites leave out: the host that stops and comes back, the table kept on disk, a hand-over.
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,29 +24,25 @@ runProgramAnswerKeysConformance(() => {
 const shows = (window: string, focused: boolean, showing: PresenceReport["windows"][number]["showing"]): PresenceReport => ({ windows: [{ window, focused, visible: true, showing }] });
 
 describe("the engine's router, beyond the suite", () => {
-  test("the island crashes and comes back: elsewhere during the gap, the island on its return", () => {
-    const router = new EngineCardRouter({ clock: new FakeClock(), hostLive: true });
+  test("the host stops and comes back: a waiting card names nobody during the gap, and the host again on its return", () => {
+    const router = new EngineCardRouter({ clock: new FakeClock(), hostLive: false });
     const door = new EngineSurfaceDoor({ legacy: false });
-    const sync = () => router.hostLive(door.islandLive());
-    door.watch(sync);
+    door.watch(() => router.hostLive(door.hostLive()));
     door.admit({ connId: 1, role: "app", surface: "host" });
-    sync();
-    router.pending({ id: "card_aaaaaa", bot: "alpha" });
-    expect(router.placementOf("card_aaaaaa")).toEqual({ kind: "island" });
+    expect(router.pending({ id: "card_aaaaaa", bot: "alpha" })).toEqual({ kind: "elsewhere", tells: "host" });
     door.closed(1);
     expect(router.placementOf("card_aaaaaa")).toEqual({ kind: "elsewhere" });
-    // Restarted after its backoff (safe mode or not: the host's mount draws cards either way).
     door.admit({ connId: 2, role: "app", surface: "host" });
-    expect(router.placementOf("card_aaaaaa")).toEqual({ kind: "island" });
+    expect(router.placementOf("card_aaaaaa")).toEqual({ kind: "elsewhere", tells: "host" });
   });
 
-  test("until the host is built, today's code window draws the island; MOSS's window alone draws none", () => {
+  test("only the background host counts as the host: an app's window doesn't", () => {
     const door = new EngineSurfaceDoor();
     door.admit({ connId: 1, role: "app", surface: "moss" });
-    expect(door.islandLive()).toBe(false);
     door.admit({ connId: 2, role: "app" });
-    expect(door.islandLive()).toBe(true);
-    expect(new EngineSurfaceDoor({ legacy: false }).islandLive()).toBe(false);
+    expect(door.hostLive()).toBe(false);
+    door.admit({ connId: 3, role: "app", surface: "host" });
+    expect(door.hostLive()).toBe(true);
   });
 
   test("a window's own windows: the server reads the connection's own report", () => {

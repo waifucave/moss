@@ -485,7 +485,7 @@ export function routineNewOf(v: unknown): RoutineNew | undefined {
 }
 
 /** What MOSS says when the engine gave up starting the background host (MOSS Code's `host-down`, MOSS's own words). */
-export const HOST_DOWN_NOTICE = "The island couldn't start: MOSS tried several times and stopped. Cards show in this window while it's in front; when it isn't, MOSS tells you a bot needs you and brings this window forward when you click. Quit and open MOSS again to try once more.";
+export const HOST_DOWN_NOTICE = "MOSS's background part couldn't start: it tried several times and stopped. The message pill and plugins' parts on the screen are off; this window works as usual. Quit and open MOSS again to try once more.";
 
 /** A routine as the side panel shows it. */
 export function routineRowOf(x: RoutineView): RoutineRow {
@@ -537,10 +537,6 @@ export class MossEngine {
   private hostGaveUp = false;
   /** The background host is there: it tells the person of what waits while no window is open. */
   private hostHere = false;
-  /** Cards the router placed `elsewhere` (no window in front and no host drawing the island): each said once, so the
-   *  person is told a bot needs them and can bring MOSS forward to answer it (never nowhere). */
-  private elsewhereSaid = new Set<string>();
-  private elsewhereListeners = new Set<(card: { id: string; bot?: string; botName?: string }) => void>();
   private messageListeners = new Set<(bot: string, m: Message) => void>();
   /** The window reads a bot's conversation again (`RebaseWatch`). */
   private resetListeners = new Set<(bot: string) => void>();
@@ -723,47 +719,28 @@ export class MossEngine {
     return n;
   }
 
+  /** The bot whose session asks, for a card that isn't about what the person started: its conversation shows the card. */
+  botAsking(card: string): string | undefined { const c = this.cards.get(card); return c?.mine !== true && c?.bot !== undefined && this.hasBot(c.bot) ? c.bot : undefined; }
+
   /** Whether a card still waits for its answer. */
   cardWaits(id: string): boolean { return this.sealed.isPending(id); }
 
-  /** A card no window or island draws now (`elsewhere`): main tells the person (a notification that brings MOSS forward). */
-  /** A change the person made themselves (a device added from another computer, say): when MOSS's window is not in front,
-   *  MOSS leaves the window as it is and shows a silent notification instead; the island never draws it. */
+  /** A card waits, and MOSS is the one to say it (`tellsOwn`; the engine's own notices don't, `notifierTells`): when MOSS's window is not in
+   *  front, MOSS leaves the window as it is and shows a silent notification instead. */
   onOwnChange(fn: (id: string, notice?: { title: string; body: string }, botName?: string) => void): () => void {
     this.ownChangeListeners.add(fn);
     return () => this.ownChangeListeners.delete(fn);
   }
   private ownChangeListeners = new Set<(id: string, notice?: { title: string; body: string }, botName?: string) => void>();
-  onElsewhere(fn: (card: { id: string; bot?: string; botName?: string }) => void): () => void {
-    this.elsewhereListeners.add(fn);
-    return () => this.elsewhereListeners.delete(fn);
+
+  /** A placement heard (an event or a snapshot). One notification for each card: MOSS's goes when another program tells it. */
+  private placedAt(id: string): void {
+    if (!this.cards.has(id)) return;
+    if (!this.tellsOwn(id)) { for (const l of this.ownElsewhereListeners) l(id); return; }
+    if (this.sealed.isPending(id)) this.tellOwnChange(id);
   }
 
-  /** A placement heard (an event or a snapshot): an `elsewhere` card of MOSS's is said once. */
-  private placedAt(id: string, place: CardPlacement): void {
-    // One notification for each card: MOSS's goes when another program tells it.
-    if (this.cards.get(id)?.mine === true && !this.tellsOwn(id)) for (const l of this.ownElsewhereListeners) l(id);
-    if (place.kind === "strip" && place.program === "moss") {
-      if (this.cards.get(id)?.mine === true && this.sealed.isPending(id)) this.tellOwnChange(id);
-      return;
-    }
-    if (place.kind === "elsewhere") {
-      // What the person started themselves (a plugin, a setting, a device) waits for a window: MOSS leaves the window as it is and shows a notification (the
-      // background host does while there is one); once the person opens MOSS, the router places the card in its strip.
-      if (this.cards.get(id)?.mine === true && this.sealed.isPending(id)) {
-        if (this.tellsOwn(id)) this.tellOwnChange(id);
-        return;
-      }
-    }
-    if (place.kind !== "elsewhere") return;
-    if (this.elsewhereSaid.has(id) || !this.sealed.isPending(id)) return;
-    MossEngine.remember(this.elsewhereSaid, id);
-    const c = this.cards.get(id);
-    const botName = c?.bot === undefined ? undefined : this.records.get(c.bot) === undefined ? undefined : textOf(this.records.get(c.bot)!.name);
-    for (const l of this.elsewhereListeners) l({ id, ...(c?.bot !== undefined ? { bot: c.bot } : {}), ...(botName !== undefined ? { botName } : {}) });
-  }
-
-  /** Whether MOSS says with a notification that the person's card waits: one in its window, and with no window open where the engine names MOSS (an older engine
+  /** Whether MOSS says with a notification that a card waits: one in its window, and with no window open where the engine names MOSS (an older engine
    *  names nobody: MOSS then, without a background host). */
   tellsOwn(id: string): boolean {
     const place = this.placements.get(id);
@@ -779,7 +756,6 @@ export class MossEngine {
   private tellOwnChange(id: string): void {
     const bot = this.cards.get(id)?.bot, record = bot === undefined ? undefined : this.records.get(bot);
     const card = this.sealed.get(id), notice = pairJoinNotice(card?.fields ?? {}, joinWords);
-    // One in a bot's conversation has the bot's own notification.
     if (notice === undefined && card !== undefined && notifierTells(card)) return;
     for (const l of this.ownChangeListeners) l(id, notice, record === undefined ? undefined : textOf(record.name));
   }
@@ -789,8 +765,8 @@ export class MossEngine {
     if (typeof h.state !== "string") return;
     const had = this.hostHere;
     this.hostHere = h.state !== "absent" && h.state !== "stopped";
-    // The host that would have told of the person's cards is gone: those that wait for a window are told here.
-    if (had && !this.hostHere) for (const [id, place] of this.placements) if (place.kind === "elsewhere") this.placedAt(id, place);
+    // The host that would have told of the cards is gone: those that wait for a window are told here.
+    if (had && !this.hostHere) for (const [id, place] of this.placements) if (place.kind === "elsewhere") this.placedAt(id);
     const gaveUp = h.state === "absent" && h.gaveUp === true;
     if (gaveUp !== this.hostGaveUp) {
       this.hostGaveUp = gaveUp;
@@ -1215,7 +1191,7 @@ export class MossEngine {
     for (const p of r.placements) {
       if (this.placedByEvent.has(p.card) || this.resolvedCards.has(p.card)) continue;
       const place = CardPlacement.safeParse(p.place);
-      if (place.success) { this.placements.set(p.card, place.data); this.placedAt(p.card, place.data); }
+      if (place.success) { this.placements.set(p.card, place.data); this.placedAt(p.card); }
     }
     return true;
   }
@@ -1243,7 +1219,7 @@ export class MossEngine {
     // Placement can arrive before card_requested. The snapshot deliberately
     // skips event-owned placements, so finish the notification decision here.
     const place = this.placements.get(c.id);
-    if (place && this.cards.get(c.id)?.mine === true) this.placedAt(c.id, place);
+    if (place) this.placedAt(c.id);
   }
 
   /** The engine's notifications on MOSS's connection: core events and picture frames. */
@@ -1401,9 +1377,7 @@ export class MossEngine {
         if (typeof e.card === "string" && place.success) {
           this.placements.set(e.card, place.data);
           MossEngine.remember(this.placedByEvent, e.card);
-          // Placed somewhere drawn again: a later `elsewhere` is said again.
-          if (place.data.kind !== "elsewhere") this.elsewhereSaid.delete(e.card);
-          this.placedAt(e.card, place.data);
+          this.placedAt(e.card);
         }
         break;
       }

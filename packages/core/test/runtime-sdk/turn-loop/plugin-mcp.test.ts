@@ -338,7 +338,7 @@ test("a session that used the screen is said to be done with it, once; one that 
   }
 });
 
-test("a call that may work with the screen says who makes it, another plugin's doesn't; the island's place reaches the ones that used the screen", async () => {
+test("a call that may work with the screen says who makes it, another plugin's doesn't; the place of a card on the screen reaches the ones that used the screen", async () => {
   const registry = fakeRegistry([entry("moss/opensky", "opensky", { type: "host" }), entry("moss", "web", { type: "host" })], { moss: "/nonexistent", "moss/opensky": "/nonexistent" });
   const fake = fakeHost();
   const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", appAccess: { meta: "x", version: 1, answer: async () => "cancel", who: async ({ session }) => ({ "opensky/who": { name: session } }) } });

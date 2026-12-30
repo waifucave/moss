@@ -1,8 +1,7 @@
 // The engine notice for a credential file MOSS can't hold back from commands (win-tool-env.ts `stampableStoreSecrets`): a moved store's file the person
 // can't change the permissions of (an administrator's npm prefix). The notice's contract (protocol `EngineNotice`): the sentence is MOSS's own fixed words,
 // never a name a command or another computer chose; the file goes in `where.file`, shown beside the sentence as a name. Both apps draw `text` and `where`
-// and never the kind (apps/moss/src/window/list/Notices.tsx, apps/desktop/src/core/notices.ts), so a new kind needs no registering there; the island
-// has a line per kind with a general one for the rest (engine-notices/island.ts).
+// and never the kind (apps/moss/src/window/list/Notices.tsx, apps/desktop/src/core/notices.ts), so a new kind needs no registering.
 import type { NoticeInput } from "../engine-notices/store";
 
 export const CREDENTIAL_NOTICE_KIND = "windows-credential-undenied";

@@ -265,7 +265,7 @@ export interface WindowStanding {
 /** The stacking rule (4): the router's place for the card is this window, and the window is in front of the person. */
 export function stackingRule(placement: CardPlacement | undefined, w: WindowStanding): string | undefined {
   if (placement === undefined) return "the router hasn't placed this card";
-  if (!pressMatchesPlacement(placement, { kind: "window", program: "moss", window: w.window })) return `the card is placed ${placement.kind === "island" ? "on the island" : placement.kind === "elsewhere" ? "elsewhere" : "in another window"}`;
+  if (!pressMatchesPlacement(placement, { kind: "window", program: "moss", window: w.window })) return `the card is placed ${!("program" in placement) ? "elsewhere" : "in another window"}`;
   if (!w.visible || w.minimized) return "MOSS's window isn't showing";
   if (!w.focused) return "MOSS's window isn't in front";
   return undefined;

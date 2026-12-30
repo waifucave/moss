@@ -220,7 +220,7 @@ export class SealedFrames {
    *  binding carries the frame that may answer (a part's token hangs on its document's own frame; the fallback's
    *  `own` on its window's main frame), the window it sits in, and the part's `card.*` tokens (the page's own tokens
    *  go in alone, the part's resolved ones). Same element, same card, same document's frame: replaces the older token
-   *  (two documents placing the same card's button, the island's and the conversation's, each keep their own: a token
+   *  (two documents placing the same card's button, the pill's and the conversation's, each keep their own: a token
    *  bound to one frame never answers for another). A card past its non-user expiry, or resolved, mints none. */
   mint(cardId: string, element: string, bind?: FrameKey, windowId?: number, tokens?: Readonly<Record<string, TokenValue>>, look?: "label" | "check" | "cross" | "open"): { token: string; card: SealedCard } | undefined {
     if (this.resolved.has(cardId) || this.answered.has(cardId)) return undefined;

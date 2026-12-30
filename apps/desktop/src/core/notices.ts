@@ -2,7 +2,7 @@
 // under them the engine's notices (the engine has things to tell the person that are neither a card nor a message): one small bell, docked outside the stage while an approval waits, only while there is something in it, with a small dot while a
 // session waits or a notice is unseen (how many is in its tooltip, in what is read aloud and in the list). It opens a short list: each notice's sentence, where it is about and when, a dismiss for one and for all. Opening
 // it marks them seen. Core code, plain DOM and no inline styles (the root's CSP); no colour of its own; every word is set as
-// text, never as markup. The dot wears the person's own colour for this window (root.ts sets it). Draws in the main window only, never a surface's: the island is for when no window is in front.
+// text, never as markup. The dot wears the person's own colour for this window (root.ts sets it). Draws in the main window only, never a surface's.
 import { iconElement } from "@waifucave/moss-plugin-sdk/ui/icon-element";
 import { saidWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import type { Call, Translate } from "./pages";

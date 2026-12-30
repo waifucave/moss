@@ -82,12 +82,6 @@ importers:
       '@waifucave/moss-plugin-delegation':
         specifier: workspace:*
         version: link:../../plugins/moss/plugins/delegation
-      '@waifucave/moss-plugin-devices':
-        specifier: workspace:*
-        version: link:../../plugins/moss/plugins/devices
-      '@waifucave/moss-plugin-island':
-        specifier: workspace:*
-        version: link:../../plugins/moss/plugins/island
       '@waifucave/moss-plugin-live2d':
         specifier: workspace:*
         version: link:../../plugins/moss/plugins/live2d
@@ -794,40 +788,6 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
-  plugins/moss/plugins/devices:
-    dependencies:
-      '@waifucave/moss-plugin-sdk':
-        specifier: workspace:*
-        version: link:../../../../packages/plugin-sdk
-    devDependencies:
-      '@happy-dom/global-registrator':
-        specifier: 21.0.4
-        version: 21.0.4
-      '@testing-library/dom':
-        specifier: 10.4.2
-        version: 10.4.2
-      '@testing-library/react':
-        specifier: 16.3.3
-        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@types/bun':
-        specifier: 1.4.4
-        version: 1.4.4
-      '@types/react':
-        specifier: 19.3.0
-        version: 19.3.0
-      '@types/react-dom':
-        specifier: 19.3.0
-        version: 19.3.0(@types/react@19.3.0)
-      react:
-        specifier: 19.3.1
-        version: 19.3.1
-      react-dom:
-        specifier: 19.3.1
-        version: 19.3.1(react@19.3.1)
-      typescript:
-        specifier: 5.9.3
-        version: 5.9.3
-
   plugins/moss/plugins/elevenlabs:
     dependencies:
       '@waifucave/clover-provider-catalog':
@@ -890,40 +850,6 @@ importers:
       '@types/bun':
         specifier: 1.4.4
         version: 1.4.4
-      typescript:
-        specifier: 5.9.3
-        version: 5.9.3
-
-  plugins/moss/plugins/island:
-    dependencies:
-      '@waifucave/moss-plugin-sdk':
-        specifier: workspace:*
-        version: link:../../../../packages/plugin-sdk
-    devDependencies:
-      '@happy-dom/global-registrator':
-        specifier: 21.0.4
-        version: 21.0.4
-      '@testing-library/dom':
-        specifier: 10.4.2
-        version: 10.4.2
-      '@testing-library/react':
-        specifier: 16.3.3
-        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@types/bun':
-        specifier: 1.4.4
-        version: 1.4.4
-      '@types/react':
-        specifier: 19.3.0
-        version: 19.3.0
-      '@types/react-dom':
-        specifier: 19.3.0
-        version: 19.3.0(@types/react@19.3.0)
-      react:
-        specifier: 19.3.1
-        version: 19.3.1
-      react-dom:
-        specifier: 19.3.1
-        version: 19.3.1(react@19.3.1)
       typescript:
         specifier: 5.9.3
         version: 5.9.3

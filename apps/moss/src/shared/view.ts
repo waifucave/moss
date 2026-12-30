@@ -124,7 +124,7 @@ export interface MossView {
   /** Moves when a routine changed (its file, or MOSS asked in a chat): an open Routines tab reads them again. */
   routinesRev?: number;
   /** The engine's notices for the person, newest first, and how many are unseen. Absent while there are none (or while the engine
-   *  has none to give). The window shows a small count and a short list; the island shows the newest one when no window is in front. */
+   *  has none to give). The window shows a small count and a short list. */
   notices?: { unseen: number; items: NoticeRow[] };
   /** Who runs the bots now (the engine's lease, `main.get` and `lease_changed`), when known. Absent before the first read. `name` is that computer's name when this computer knows it. */
   botsRun?: BotsRunRow;

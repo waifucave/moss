@@ -47,7 +47,6 @@ test("the shipping manifests offer each built-in route", async () => {
   const read = (folder: string) => JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins", folder, "moss.json"), "utf8"));
   const child = (name: string) => read("moss/plugins/" + name);
   const declares = (name: string, point: string) => child(name).contributes.ui.some((e: { declares?: Record<string, unknown> }) => !!e.declares?.[point]);
-  expect(declares("island", "island.line")).toBe(true);
   expect(declares("usage", "usage.sources")).toBe(true);
   expect(declares("pill", "pill.target")).toBe(true);
   expect(spotInfo("pill.target")?.acceptsText).toBe(true);
@@ -60,8 +59,8 @@ test("the shipping manifests offer each built-in route", async () => {
   expect(simulatorOffer(registryOf([plugin("preview", read("preview").contributes.ui)]))?.handlers)
     .toEqual({ status: "status", open: "phoneOpen", input: "phoneInput", close: "close" });
   expect(child("conversation").capabilities).toContain("audio");
-  const points = declaredPointWords(["voice", "character", "island", "usage"].map(child));
-  for (const [folder, label] of [["moss/plugins/vrm", "Avatar renderer"], ["moss/plugins/live2d", "Avatar renderer"], ["moss/plugins/fish-audio", "Voice"], ["moss/plugins/alpha-figure", "Avatar pack"], ["alpha", "Island line"], ["usage-codex", "Usage source"]] as const)
+  const points = declaredPointWords(["voice", "character", "usage"].map(child));
+  for (const [folder, label] of [["moss/plugins/vrm", "Avatar renderer"], ["moss/plugins/live2d", "Avatar renderer"], ["moss/plugins/fish-audio", "Voice"], ["moss/plugins/alpha-figure", "Avatar pack"], ["usage-codex", "Usage source"]] as const)
     expect(contributionLabels([read(folder)], points)).toContain(label);
 });
 

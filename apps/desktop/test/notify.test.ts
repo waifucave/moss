@@ -177,7 +177,7 @@ describe("MOSS Code never raises, restores, focuses or opens a window when a car
     expect(w.calls).toEqual([]);
     expect(h.openCalls()).toBe(0);
     expect(h.shown.map((s) => s.payload)).toEqual([{ ...JOIN_NOTICE, silent: true }]);
-    expect(h.logs).toEqual(["card: card_h1 (a change the person made) left the window as it was; notification shown"]);
+    expect(h.logs).toEqual(["card: card_h1 left the window as it was; notification shown"]);
   });
 
   test("(2) window minimized + card arrives: no show/restore/focus/open call, one silent notification", async () => {
@@ -255,7 +255,7 @@ describe("MOSS Code never raises, restores, focuses or opens a window when a car
     expect(w.calls).toEqual([]);
     expect(h.openCalls()).toBe(0);
     expect(h.shown).toEqual([]);
-    expect(h.logs).toEqual(["card: card_hl1 (a change the person made) left the window as it was; notification not shown (headless)"]);
+    expect(h.logs).toEqual(["card: card_hl1 left the window as it was; notification not shown (headless)"]);
   });
 
   test("needsYou switched off or notifications unsupported: leaves window as it is and logs truthfully", async () => {
@@ -264,14 +264,14 @@ describe("MOSS Code never raises, restores, focuses or opens a window when a car
     expect(await hOff.notifier.notify({ id: "card_off", notice: JOIN_NOTICE })).toBe(false);
     expect(w1.calls).toEqual([]);
     expect(hOff.shown).toEqual([]);
-    expect(hOff.logs).toEqual(["card: card_off (a change the person made) left the window as it was; notification not shown (switched off)"]);
+    expect(hOff.logs).toEqual(["card: card_off left the window as it was; notification not shown (switched off)"]);
 
     const w2 = fakeWindow({ visible: false, minimized: false, focused: false });
     const hNo = ownChangeHarness({ window: w2, supported: false });
     expect(await hNo.notifier.notify({ id: "card_no", notice: JOIN_NOTICE })).toBe(false);
     expect(w2.calls).toEqual([]);
     expect(hNo.shown).toEqual([]);
-    expect(hNo.logs).toEqual(["card: card_no (a change the person made) left the window as it was; notification not shown (no notifications)"]);
+    expect(hNo.logs).toEqual(["card: card_no left the window as it was; notification not shown (no notifications)"]);
   });
 
   test("main's own-change path routes through OwnChangeNotifier and never raises or opens a window on card arrival", () => {

@@ -36,8 +36,7 @@ export function refusalMessage(r: ReleaseRefusal): string {
 
 /**
  * The admission of a connection that holds the release door only (an app AHEAD of the engine). It is NOT put in the surface
- * door's live set: an inert app must not hold the one host slot, count as the island's drawer (the router would place cards on
- * a window that can't draw them), be compared with the live copies of its program (it would make the working older copy
+ * door's live set: an inert app must not hold the one host slot, be compared with the live copies of its program (it would make the working older copy
  * quit before the engine is switched), or report presence. The program is still the signed identity where there is one, and a
  * surface that isn't it is still refused, so `release.bring` and `release.record` key on a program the OS vouched for.
  */

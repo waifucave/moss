@@ -435,7 +435,7 @@ describe("Glossary", () => {
       entries: (point: string) => {
         if (point === "skills") return [{ point, pluginId: "pdfkit", ref: "skills/0", value: "skills/*/SKILL.md", state: "active" }];
         if (point === "agents") return (extra.agents ?? []).map((value, i) => ({ point, pluginId: "pdfkit", ref: `agents/${i}`, value, state: "active" }));
-        if (point === "island.tab") return [{ point, pluginId: "weather", ref: "ui/0", value: {}, state: "active" }];
+        if (point === "pill.target") return [{ point, pluginId: "weather", ref: "ui/0", value: {}, state: "active" }];
         return [];
       },
       get: (id: string) => (id === "pdfkit" ? { id, folder } : undefined),
@@ -453,16 +453,16 @@ describe("Glossary", () => {
       tools: () => [{ name: "Glob", description: "Find files by name pattern" }, { name: "mcp__blender__Render", description: "Render a scene", inputSchema: { properties: { scene: {} } } }],
       registry: registry(folder, {
         agents: ["reviewer.md", { id: "fixer", name: "Fixer", backend: "claude-code", model: "opus" }],
-        points: [{ name: "island.tab", shape: "list", declaredBy: "core", spot: true, active: true, decl: { replaces: true } }],
+        points: [{ name: "pill.target", shape: "list", declaredBy: "core", spot: true, active: true, decl: { replaces: true } }],
       }),
     });
-    const r = await tool.run({ query: ["pdf forms", "render scene", "pull requests", "island tab"], load: ["pdfkit:fill-forms", "Glob", "pdfkit:fixer", "island.tab", "nope"] });
+    const r = await tool.run({ query: ["pdf forms", "render scene", "pull requests", "pill target"], load: ["pdfkit:fill-forms", "Glob", "pdfkit:fixer", "pill.target", "nope"] });
     expect(r.isError).toBe(false);
     expect(r.text).toContain("- pdfkit:fill-forms (skill): Fill PDF forms");
     expect(r.text).toContain("- pdfkit (plugin)");
     expect(r.text).toContain("- mcp__blender__Render (tool)");
     expect(r.text).toContain("- pdfkit:reviewer (agent): Reviews pull requests");
-    expect(r.text).toContain("- island.tab (point)");
+    expect(r.text).toContain("- pill.target (point)");
     expect(r.text).toContain('<skill name="pdfkit:fill-forms">\nRun pdftk.\n</skill>');
     expect(r.text).toContain("backend claude-code, model opus");
     expect(r.text).toContain("Filled now by: weather.");

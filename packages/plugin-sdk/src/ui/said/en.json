@@ -20,7 +20,7 @@
     "moss.kit.said.anotherMossWindowLiesOverThe": "another MOSS window lies over the button: move it away and press again",
     "moss.kit.said.thisEnvironmentsAnswerKeyForMoss": "this environment's answer key for MOSS isn't registered yet",
     "moss.kit.said.computerUseIsActingRightNow": "computer use is acting right now",
-    "moss.kit.said.theIslandCouldntStartMossTried": "The island couldn't start: MOSS tried several times and stopped. Cards show in this window while it's in front; when it isn't, MOSS tells you a bot needs you and brings this window forward when you click. Quit and open MOSS again to try once more.",
+    "moss.kit.said.mossBackgroundPartCouldntStart": "MOSS's background part couldn't start: it tried several times and stopped. The message pill and plugins' parts on the screen are off; this window works as usual. Quit and open MOSS again to try once more.",
     "moss.kit.said.talkingWaitsForTheEnginesVoice": "Talking waits for the engine's voice plugin list.",
     "moss.kit.said.voiceIsStillStartingTryAgain": "Voice is still starting. Try again in a moment.",
     "moss.kit.said.noVoicePluginIsOnSo": "No voice plugin is on, so there's nothing to talk to. Turn one on in Plugins.",

@@ -299,7 +299,7 @@ export async function listCardsUntilRead(
  *  always applies (the core sends one for every move after the program subscribed, in the order it made them); a
  *  `card.placement` snapshot only fills in a card no event has placed on this connection, because its answer can come after
  *  a newer event (the CI lane's plugin-app step 65: the card moved to the window's strip, a snapshot asked a moment before
- *  came back with the island 56 ms later and put the card there, the router saw no change to send, and the card sat with no
+ *  came back with the place before it 56 ms later and put the card there, the router saw no change to send, and the card sat with no
  *  surface drawing it). A new connection starts the book afresh. */
 export class PlacementBook {
   readonly #places = new Map<string, CardPlacement>();
