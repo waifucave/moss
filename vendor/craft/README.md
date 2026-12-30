@@ -146,6 +146,11 @@ three controls at panel and desktop widths.
 sets of names. The importer already reads the page's drawing commands without consulting the metadata. Its existing
 limits on which pages can become layers still apply.
 
+`photocraft/patches/0022-save-a-copy.patch` (`crates/ui-egui/src/app/files.rs`, `control.rs`, `control/dispatch.rs`,
+`save_identity_tests.rs`): the page's `file.saveCopy {path}` hands over the document as it stands, under the name Vector and Video
+have for it. The document keeps its own path, unsaved mark, undo steps and status line; `app.save` changes the first two. The copy
+comes as a file asked for (`id: "asked"`). Why: MOSS keeps a copy of unsaved work. The program has it as `file.saveACopy`, unchanged.
+
 ### FigCraft
 
 `figcraft/patches/0001-page-palette.patch` adds `crates/ui-egui/src/moss.rs`. It keeps the host's modifier,
@@ -330,6 +335,12 @@ derived from the accent seed), `0008-neutral-solid.patch` makes the solid pin it
 each group's hue, and `0009-neutral-visuals.patch` pins egui's own selection, link and widget-state visuals to
 the host's selected fill and text colours (the resolved accent can still carry a hue), and
 `0010-theme-received-test.patch` is a regression test that the host theme is received with its accent neutral.
+
+PdfCraft `0013-save-a-copy.patch` (`crates/ui-egui/src/control/requests.rs`, `editing/save.rs`, `app.rs`, `lib.rs`,
+`tests/it/control.rs`; `apps/pdfcraft-web/src/main.rs`): `file.saveCopy {path}` writes the document in front as it stands: its last
+saved file with the changes since, checked to open again. Its path, unsaved mark, undo steps and Will Save actions are left alone,
+and nothing is asked about a signature, as its own Save does. What is still being typed in an open field isn't in it yet. A page
+gets it with `id: "asked"`, which a save never carries; elsewhere it is written to the path whole or not at all.
 
 LightCraft `0001-page-palette.patch` paints the host's palette over its tokens (the photo's surround keeps the
 light pins in both appearances) and carries the theme over its own `lightcraft:theme` message; the hosted library

@@ -127,6 +127,17 @@ try {
       await page.keyboard.press("Control+s");
       await page.waitForFunction(() => document.querySelector("canvas").dataset.interactive === "8BPS");
       assert.equal(await dirty(), true, "the page did not store the interactive save");
+      // A copy the panel asks for: its bytes come as asked for, and the document is as unsaved as it was, under its own name.
+      const standing = async () => { const s = await run("session.inspect"), d = s.documents[s.active]; return [d.name, d.path, d.dirty]; };
+      const before = await standing();
+      const copied = await page.evaluate(async () => {
+        const canvas = document.querySelector("canvas");
+        delete canvas.dataset.asked;
+        const reply = await window.photocraft.request("file.saveCopy", { path: "控え.psd" });
+        return [canvas.dataset.asked, (reply.result ?? reply).path];
+      });
+      assert.deepEqual(copied, ["8BPS", "控え.psd"]);
+      assert.deepEqual(await standing(), before);
       await ask();
       assert.equal(await dirty(), false, "the panel can still collect the edited document");
       console.log("Photo kept the interactive save unsaved until the panel collected it");

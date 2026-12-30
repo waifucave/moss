@@ -6,8 +6,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-/** One call: its arguments, what its answer must hold, the file it makes and how that file begins. */
-export interface Call { args: string[]; says?: string; makes?: string; begins?: string }
+/** One call: its arguments, what its answer must hold, the file it makes and how that file begins, and one it must leave as it is. */
+export interface Call { args: string[]; says?: string; makes?: string; begins?: string; keeps?: string }
 
 const cmd = (id: string, params: unknown): string => `${id}=${JSON.stringify(params)}`;
 
@@ -41,6 +41,8 @@ export const CALLS: Readonly<Record<string, readonly Call[]>> = {
     { args: ["info", "next.pcraft"], says: "layers" },
     { args: ["convert", "next.pcraft", "copy.psd"], makes: "copy.psd", begins: "8BPS" },
     { args: ["convert", "next.pcraft", "copy.jpg"], makes: "copy.jpg", begins: "\u00ff\u00d8" },
+    // A copy of the open document at a path of its own: the picture it was opened from stays as it is.
+    { args: ["run", "next.pcraft", "--cmd", "layer.new.layer", "--cmd", "file.saveACopy", "--params", JSON.stringify({ path: "kept.psd" })], makes: "kept.psd", begins: "8BPS", keeps: "next.pcraft" },
     { args: ["commands"], says: "image.adjustments.invert" },
   ],
 };
@@ -48,7 +50,9 @@ export const CALLS: Readonly<Record<string, readonly Call[]>> = {
 /** One text on a page or a picture as each program draws it, ending with it in `out.png`: the program's own calls, or another
  *  program's (Sheets draws only a PDF, so the runner's `pdftoppm` makes the picture; it is asked on Linux alone). */
 export const DRAWS: Readonly<Record<string, (text: string) => { with?: string; args: string[] }[]>> = {
-  gridcraft: (text) => [{ args: ["run", "--cmd", cmd("cell.set", { cell: "A1", input: text }), "--out", "one.xlsx"] }, { args: ["convert", "one.xlsx", "one.pdf"] },
+  gridcraft: (text) => [{ args: ["run", "--cmd", cmd("cell.set", { cell: "A1", input: text }), "--out", "one.xlsx"] },
+    // Sheets cuts a text at the edge of what is printed: a value further right leaves it room.
+    { args: ["run", "--in", "one.xlsx", "--cmd", cmd("cell.set", { cell: "F1", input: "42" }), "--out", "wide.xlsx"] }, { args: ["convert", "wide.xlsx", "one.pdf"] },
     { with: "pdftoppm", args: ["-png", "-singlefile", "-r", "144", "-W", "1100", "-H", "260", "one.pdf", "out"] }],
   wordcraft: (text) => [{ args: ["run", "--cmd", cmd("edit.pasteText", { text }), "--save", "one.docx"] }, { args: ["render", "one.docx", "out.png"] }],
   deckcraft: (text) => [{ args: ["run", "--cmd", cmd("slide.new", { layout: "titleOnly", title: text }), "--export", "out.png"] }],
@@ -119,11 +123,13 @@ export function check(editor: string, exe: string, log: (line: string) => void =
   const dir = mkdtempSync(join(tmpdir(), "moss-program-"));
   try {
     for (const call of calls) {
+      const held = call.keeps === undefined ? undefined : readFileSync(join(dir, call.keeps));
       const at = performance.now();
       const r = Bun.spawnSync([exe, ...call.args], { cwd: dir, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
       const said = r.stdout.toString();
       if (r.exitCode !== 0) throw new Error(`${call.args.join(" ")} ended with ${r.exitCode}: ${(r.stderr.toString() || said).trim().slice(0, 600)}`);
       if (call.says !== undefined && !said.includes(call.says)) throw new Error(`${call.args.join(" ")} doesn't say ${call.says}: ${said.slice(0, 600)}`);
+      if (held !== undefined && !held.equals(readFileSync(join(dir, call.keeps!)))) throw new Error(`${call.args.join(" ")} changed ${call.keeps}`);
       let size = "";
       if (call.makes !== undefined) {
         const bytes = readFileSync(join(dir, call.makes));

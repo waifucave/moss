@@ -35,7 +35,7 @@ describe.skipIf(process.platform === "win32")("the check of a staged program", (
     }
   };
   const works = `case "$1" in
-  run) for last; do :; done; printf '\\211PNG' > "$last" ;;
+  run) for last; do :; done; case "$last" in *kept.psd*) printf 8BPS > kept.psd ;; *) printf '\\211PNG' > "$last" ;; esac ;;
   convert) case "$3" in *.psd) printf 8BPS > "$3" ;; *) printf '\\377\\330' > "$3" ;; esac ;;
   info) echo '{"layers":[]}' ;;
   commands) echo image.adjustments.invert ;;
