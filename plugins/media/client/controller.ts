@@ -8,7 +8,7 @@
 // own report confirmed it; the media a project records are loaded only through the host half's fence (files in the project's own
 // folder or below it, by the name recorded) and never written; the panel's unsaved state is the shown project's own report, minus
 // what the panel itself loaded for it.
-import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
+import { openChannel, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, OPEN_MAX, type MediaApp } from "../shared/apps";
 import { classifyMedia, findRecorded } from "../shared/fence";
@@ -20,8 +20,9 @@ import type { Bundled } from "../../../vendor/craft/bundle";
 import { onSaveKey, pickRefused, savesInPage } from "../../../vendor/craft/save-key";
 import { renamedPath } from "../../creative/shared/rename";
 import { readFromPage } from "../../creative/client/large";
-import { KeptWork, type KeptCopy, type KeptOffer } from "../../office/client/kept";
+import { KeptWork, keptNot, type KeptCopy, type KeptOffer } from "../../office/client/kept";
 import { keptBack } from "../../office/client/kept-offer";
+import { inWords } from "../../office/client/said";
 
 export interface MissingMedia { name: string; recorded: string; why: string }
 
@@ -171,7 +172,7 @@ export class PanelController {
         const file = target?.kind === "path" ? target.path : target?.token;
         return {
           name, bytes: relocateMedia(r.bytes, this.#loaded).bytes, tookMs, ...(file !== undefined ? { file } : {}), ...(this.#was !== undefined ? { was: this.#was } : {}),
-          target: { to: target, footage: this.#openedFootage, media: this.#loaded.map((m) => m.tree) },
+          target: { to: target, footage: this.#openedFootage, media: this.#loaded.map((m) => m.tree), picked: this.#picked },
         };
       }),
       restore: (copy) => this.#serial(() => this.#restore(copy)),
@@ -180,15 +181,21 @@ export class PanelController {
         const w = this.#work;
         this.#update({ offer: w.offer, kept: w.state });
       },
+      large: () => this.#update({ note: { text: keptNot(this.view.name ?? a.untitled) } }),
     });
   }
 
+  /** Media picked with Import… since the project was opened: where they lie is known to MOSS alone, which gives them again to this permission while it lasts. */
+  #picked: { name: string; token: string }[] = [];
+  /** Those of them that a project that came back couldn't get again. */
+  #lost: string[] = [];
+
   /** The copy is the project from now on, unsaved, with the file it is of as its own. Its media are read again from where they are: those beside the
-   *  project, and those that were brought in from MOSS's folders. One picked with Import… is named as missing. */
+   *  project, those that were brought in from MOSS's folders, and those picked with Import… while their permission lasts. One that can't be read is named. */
   async #restore(copy: KeptCopy): Promise<string | undefined> {
     if (this.view.offer === undefined && this.view.name !== undefined) return "another project was opened";
     if (this.view.dirty) return "something here isn't saved";
-    const said = (copy.target ?? {}) as { to?: Target; footage?: boolean; media?: string[] };
+    const said = (copy.target ?? {}) as { to?: Target; footage?: boolean; media?: string[]; picked?: { name: string; token: string }[] };
     const r = await this.#o.editor.open(copy.name, copy.bytes, false);
     if (!r.opened) return r.reason;
     this.#openedAt = (this.#o.now ?? Date.now)();
@@ -201,27 +208,46 @@ export class PanelController {
     const beside = said.to?.kind === "path" ? said.to.path : undefined;
     await this.#loadMedia(beside, new TextDecoder().decode(copy.bytes)).catch((e: unknown) => this.#step(`media: ${message(e)}`));
     const files = this.#o.api.files, e = this.#o.editor, called = (path: string) => baseName(path).toLowerCase();
-    if (this.#o.app.relinks && files !== undefined && this.view.missing.length > 0) for (const tree of said.media ?? []) {
+    this.#picked = said.picked ?? [];
+    const again = [
+      ...(said.media ?? []).map((tree) => ({ name: baseName(tree), tree, read: () => readFromPage(files!, tree) })),
+      ...this.#picked.map((p) => ({ name: p.name, tree: undefined, read: () => this.#readPicked(p) })),
+    ];
+    if (this.#o.app.relinks && files !== undefined && this.view.missing.length > 0) for (const { name, tree, read } of again) {
       try {
-        const row = (await e.mediaRows()).find((x) => x.status !== "online" && x.status !== "generated" && called(x.path || x.name) === called(tree));
+        const row = (await e.mediaRows()).find((x) => x.status !== "online" && x.status !== "generated" && called(x.path || x.name) === called(name));
         if (row === undefined) continue;
-        const imp = await e.importMedia(baseName(tree), await readFromPage(files, tree));
+        const imp = await e.importMedia(name, await read());
         if (!(await e.relink(row.item, imp.path)).online) continue;
         await e.dropImported(imp.items.filter((id) => id !== row.item)).catch(() => undefined);
-        this.#loaded = [...this.#loaded, { virtual: imp.path, tree }];
-        this.#update({ missing: this.view.missing.filter((x) => called(x.recorded || x.name) !== called(tree)) });
+        if (tree !== undefined) this.#loaded = [...this.#loaded, { virtual: imp.path, tree }];
+        this.#update({ missing: this.view.missing.filter((x) => called(x.recorded || x.name) !== called(name)) });
       } catch (err) {
-        this.#step(`${tree}: ${message(err)}`);
+        this.#step(`${tree ?? name}: ${message(err)}`);
       }
     }
+    const from = new Set(this.#picked.map((p) => called(p.name)));
+    this.#lost = this.view.missing.filter((x) => from.has(called(x.recorded || x.name))).map((x) => x.name);
+    if (this.#lost.length > 0) this.#update({ missing: this.view.missing.map((x) => (from.has(called(x.recorded || x.name)) ? { ...x, why: "it was picked with Import… and can't be read any more" } : x)), note: { text: this.#pickAgain(), error: true } });
     this.#fromEditor();
     return undefined;
+  }
+
+  /** What a project that came back says of the media it couldn't get again. */
+  #pickAgain(): string { return `${this.#lost.join(", ")} came from your own files and can't be read any more: pick it again with Import…`; }
+
+  async #readPicked(p: { name: string; token: string }): Promise<Uint8Array> {
+    const url = this.#o.api.files?.url;
+    if (url === undefined) throw new Error("no way to read it");
+    const res = await fetch(url(p.token));
+    if (!res.ok) throw new Error(`reading ${p.name} failed (${res.status})`);
+    return new Uint8Array(await res.arrayBuffer());
   }
 
   /** The editor is up and the host half answers: work that wasn't saved in this tab comes back. */
   #back(): void {
     if (this.#channel === undefined || this.view.editor !== "ready") return;
-    void this.#work.connected().then((at) => { if (at !== undefined) this.#update({ note: { text: keptBack(at) } }); }, () => undefined);
+    void this.#work.connected().then((at) => { if (at !== undefined) this.#update({ note: this.#lost.length > 0 ? { text: [keptBack(at), inWords(this.#pickAgain())].join(windowLanguage().startsWith("ja") ? "" : " "), error: true } : { text: keptBack(at) } }); }, () => undefined);
   }
 
   /** Which tab the panel is in, and whether its chat is a private one (not known: it is taken for one). */
@@ -482,6 +508,8 @@ export class PanelController {
     this.#openedFootage = this.#o.app.saveGuard?.recordsFootage(bytes) === true;
     this.#stale = false;
     this.#loaded = [];
+    this.#picked = [];
+    this.#lost = [];
     this.#steps = [];
     this.#was = was;
     this.#update({ name, dirty: this.#o.editor.dirty, missing: [], note: { text: `Opened ${name}.` }, ...(target !== undefined ? { target } : { target: undefined }) });
@@ -652,10 +680,11 @@ export class PanelController {
           continue;
         }
         this.#update({ busy: `Importing ${g.name}…` });
-        const res = await fetch(files.url(g.token));
-        if (!res.ok) throw new Error(`reading ${g.name} failed (${res.status})`);
-        const bytes = new Uint8Array(await res.arrayBuffer());
-        await this.#serial(() => this.#importOne(g.name, bytes));
+        const bytes = await this.#readPicked(g);
+        await this.#serial(async () => {
+          await this.#importOne(g.name, bytes);
+          this.#picked = [...this.#picked.filter((p) => p.name !== g.name), { name: g.name, token: g.token }];
+        });
       }
     } catch (e) {
       this.#update({ note: { text: message(e), error: true } });

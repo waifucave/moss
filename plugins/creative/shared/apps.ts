@@ -41,9 +41,9 @@ export interface CreativeApp {
   /** The media types the Files panel's preview sends here. */
   mediaTypes: readonly string[];
   untitled: string;
-  /** Unsaved work has its copy on this environment (plugins/office/client/kept.ts). Not of a PDF: the editor hands its file over only by its own Save, which ends the typing, may
-   *  ask about a signature and takes the document for saved. Not of a photo: its editor packs every layer at once, seconds in which the page stands still. */
-  keeps?: true;
+  /** A copy of unsaved work (plugins/office/client/kept.ts) may hold the page for seconds, as a photo's does, whose editor packs every layer at once: none is
+   *  made while the person works on it. */
+  slowCopies?: true;
   /** The largest file it opens, where that is more than OPEN_MAX. */
   openMax?: number;
 }
@@ -66,7 +66,7 @@ export const APPS: readonly CreativeApp[] = [
     source: "github.com/storytold/vectorcraft", version: "0.25.3", size: 192841636,
     glue: "vectorcraft-web-7bfc91cd38f74009.js", wasm: "vectorcraft-web-7bfc91cd38f74009_bg.wasm", canvasId: "vectorcraft_canvas",
     opens: ["svg", "ai", "eps", "pdf", "vectorcraft"], inPlace: [], copies: ["svg"], exports: [], refusals: {},
-    mediaTypes: [], untitled: "Drawing", keeps: true,
+    mediaTypes: [], untitled: "Drawing",
   },
   {
     id: "pdfcraft", bundled: "editors/pdfcraft-web", panel: "pdf", title: "PDF", editor: "PdfCraft", kind: "a PDF editor",
@@ -81,7 +81,7 @@ export const APPS: readonly CreativeApp[] = [
     glue: "figcraft-web-22ac0e7faa817e29.js", wasm: "figcraft-web-22ac0e7faa817e29_bg.wasm", canvasId: "figcraft_canvas",
     opens: ["figcraft", "fig", "json"], inPlace: ["figcraft"], copies: ["figcraft"], exports: ["fig", "png", "jpg", "webp", "svg", "pdf"],
     refusals: { fig: FIG_COPY, json: JSON_READ_ONLY },
-    mediaTypes: [], untitled: "Design", keeps: true,
+    mediaTypes: [], untitled: "Design",
   },
   {
     id: "photocraft", bundled: "editors/photocraft-web", panel: "photo", title: "Photo", editor: "PhotoCraft", kind: "a photo editor",
@@ -90,7 +90,7 @@ export const APPS: readonly CreativeApp[] = [
     opens: ["psd", "png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif"], inPlace: ["psd"], copies: ["psd"],
     exports: ["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif"], refusals: {},
     beside: ["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif"],
-    mediaTypes: [], untitled: "Picture",
+    mediaTypes: [], untitled: "Picture", slowCopies: true,
     // A photo of 24 megapixels is 72 MB a layer, before the .psd packs it.
     openMax: 512 * 1024 * 1024,
   },

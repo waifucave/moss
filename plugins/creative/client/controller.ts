@@ -21,7 +21,7 @@ import { canWriteLarge, heldBy, readFromPage, writeFromPage } from "./large";
 import { onSaveKey, pickRefused, savesInPage } from "../../../vendor/craft/save-key";
 import { DIFFERENT_DOCUMENT, unsavedReason } from "./identity";
 import { renamedPath } from "../shared/rename";
-import { KeptWork, type KeptCopy, type KeptOffer } from "../../office/client/kept";
+import { KeptWork, keptNot, type KeptCopy, type KeptOffer } from "../../office/client/kept";
 import { keptBack } from "../../office/client/kept-offer";
 
 export interface PanelView {
@@ -129,7 +129,7 @@ export class PanelController {
   readonly #undo: (() => void)[] = [];
   /** What the document's own file held when it was opened or last saved here: handed back with a save. */
   #was?: string;
-  /** The copy of what isn't saved (`CreativeApp.keeps`); none for a file that is only looked at. */
+  /** The copy of what isn't saved; none for a file that is only looked at. */
   readonly #work?: KeptWork;
   /** Files the host half sent that the editor hasn't shown yet, and a bot's calls it is answering. */
   #arriving = 0;
@@ -142,7 +142,7 @@ export class PanelController {
     this.view = { fetched: "checking", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty, ...(o.aside === true ? { aside: true as const } : {}) };
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
     if (o.view === true) return;
-    if (o.app.keeps === true) this.#work = this.#keeping();
+    this.#work = this.#keeping();
     // The person's own Save inside the editor (Ctrl/Cmd+S): the file is written through MOSS and the editor told it is stored.
     const person = o.editor.onPersonSave?.((save) => void this.#personSave(save));
     if (person !== undefined) this.#undo.push(person);
@@ -166,6 +166,17 @@ export class PanelController {
     }));
   }
 
+  /** The editor gives copies: an older build of PDF's and Photo's has no command for it, and their documents go without. Asked when the first is due, and
+   *  again while it doesn't say. */
+  #gives?: boolean;
+  #asking = false;
+  #copies(): boolean {
+    if (this.#gives === undefined && !this.#asking) {
+      this.#asking = true;
+      void this.#o.editor.givesCopies().then((yes) => { this.#gives = yes; }, () => undefined).finally(() => { this.#asking = false; });
+    }
+    return this.#gives === true;
+  }
   #keeping(): KeptWork {
     const o = this.#o, a = o.app;
     const doc = o.doc ?? (typeof document === "undefined" ? undefined : document);
@@ -173,7 +184,7 @@ export class PanelController {
       app: a.id, ...(doc !== undefined ? { doc } : {}), ...(o.now !== undefined ? { now: o.now } : {}),
       unsaved: () => this.view.dirty,
       empty: () => o.awaits !== true && this.#arriving === 0 && this.view.target === undefined && this.view.name === undefined && !this.view.dirty,
-      ready: () => this.view.editor === "ready" && this.view.busy === undefined && this.view.sheet === undefined && this.#relaying === 0 && this.#arriving === 0,
+      ready: () => this.view.editor === "ready" && this.view.busy === undefined && this.view.sheet === undefined && this.#relaying === 0 && this.#arriving === 0 && this.#copies(),
       take: () => this.#serial(async () => {
         if (!this.view.dirty) return undefined;
         const format = a.copies[0]!, name = baseName(this.view.name ?? a.untitled), target = this.view.target;
@@ -193,6 +204,8 @@ export class PanelController {
         const w = this.#work!;
         this.#update({ offer: w.offer, copied: w.state });
       },
+      large: () => this.#update({ note: { text: keptNot(this.view.name ?? a.untitled) } }),
+      ...(a.slowCopies === true ? { slow: true as const } : {}),
     });
   }
 
