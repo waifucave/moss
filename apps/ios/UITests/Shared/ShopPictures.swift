@@ -249,9 +249,9 @@ final class ShopPictures: XCTestCase {
             let button = app.buttons[tab].firstMatch
             guard button.waitForExistence(timeout: 10) else { XCTAssertTrue(UIDevice.current.userInterfaceIdiom == .pad, tab); continue }
             button.tap(); try picture("demo-tab-\(tab.lowercased())-light")
-            for words in ["Try again", "Can't reach", "Can’t reach", "Connecting"] {
-                XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.exists, "\(tab): \(words)")
-            }
+            // All four are looked for in one reading of the page: a busy iPad simulator takes long over each.
+            let words = ["Try again", "Can't reach", "Can’t reach", "Connecting"].map { NSPredicate(format: "label CONTAINS %@", $0) }
+            XCTAssertFalse(app.descendants(matching: .any).matching(NSCompoundPredicate(orPredicateWithSubpredicates: words)).firstMatch.exists, tab)
         }
     }
 
