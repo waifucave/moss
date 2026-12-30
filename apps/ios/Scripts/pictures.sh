@@ -417,7 +417,7 @@ for AP in light dark; do
   shoot $AP code $CODE chat-shard -screen settings -settingsTab shard
   # The Account tab and what else the desktop's Settings has: after only, the pages are new.
   if [ "$LABEL" = after ]; then
-    for page in "tab account" "setup account|setup" "file account|file" "others coding|others" "plugins plugins" "relay devices"; do
+    for page in "tab account" "setup account|setup" "file account|file" "others coding|others" "plugins plugins" "relay devices" "about about"; do
       set -- $page
       shoot $AP code $CODE "own-$1" -screen settings -scenario work -settingsTab "$2"
       shoot $AP code $CODE "own-$1-ja" -screen settings -scenario work -settingsTab "$2" -moss.phone.language ja
@@ -1337,7 +1337,8 @@ if [[ "${PICTURES_ONLY:-}" == *code-ipad-ring* ]] || { [ "$LABEL" = after ] && [
   [[ "$PICTURES_ONLY" == *code-ipad-agents* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testAgents" "-only-testing:MOSSCodeUITests/CodePadPictures/testAgentSummary")
   [[ "$PICTURES_ONLY" == *code-ipad-usage* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testUsage")
   [[ "$PICTURES_ONLY" == *code-ipad-ring* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testPlanRing")
-  [[ "$PICTURES_ONLY" == *code-ipad-panels* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testPanelsBesideTheChat" "-only-testing:MOSSCodeUITests/CodePadPictures/testASessionsOwnWindow")
+  [[ "$PICTURES_ONLY" == *code-ipad-panels* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testPanelsBesideTheChat")
+  [[ "$PICTURES_ONLY" == *code-ipad-window* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testWindowOfASession")
   [[ "$PICTURES_ONLY" == *code-ipad-rest* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodeRestUITests")
   [ "${#pad_tests[@]}" -gt 0 ] || pad_tests=("-only-testing:MOSSCodeUITests/CodePadPictures")
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true

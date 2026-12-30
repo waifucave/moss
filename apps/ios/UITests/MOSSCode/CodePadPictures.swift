@@ -131,8 +131,8 @@ final class CodePadPictures: XCTestCase {
             XCTAssertTrue(tab.waitForNonExistence(timeout: 10))
         }
     }
-    /// A session goes to a window of its own, and the app's window stays.
-    func testASessionsOwnWindow() throws {
+    /// A session goes to a window of its own, and the app's window stays. (The last row here by its name: the system opens both windows again.)
+    func testWindowOfASession() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")

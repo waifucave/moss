@@ -789,14 +789,30 @@ public struct MossRoot: View {
 }
 
 /// The windows of MOSS Code on an iPad: the app's own, and those that hold one session each.
-@MainActor public enum CodeWindows {
+@MainActor @Observable public final class CodeWindows {
     public static let session = "session"
-    /// How many of the app's own there are: a notification leads to one of them, and to a session's window only where there is none.
-    static var own = 0
+    static let shared = CodeWindows()
+    /// The one that answers what comes from outside (a notification, a link, Siri): the app's own that was used last, and a session's only where there is none.
+    fileprivate(set) var lead: UUID?
     /// What is written and not sent is the same in every window.
     static let drafts = HostDraftStore()
     /// Another window is still in front: the link stays.
     static var inFront: Bool { UIApplication.shared.connectedScenes.contains { [.foregroundActive, .foregroundInactive].contains($0.activationState) } }
+}
+
+private struct OneOfTheWindows: ViewModifier {
+    let me: UUID
+    /// The app's own, not a session's.
+    let own: Bool
+    @Environment(\.scenePhase) private var phase
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: CodeWindows.shared.lead, initial: true) { _, lead in if lead == nil { CodeWindows.shared.lead = me } }
+            .onChange(of: phase, initial: true) { _, phase in
+                if phase == .active, own || UIApplication.shared.connectedScenes.count == 1 { CodeWindows.shared.lead = me }
+            }
+            .onDisappear { if CodeWindows.shared.lead == me { CodeWindows.shared.lead = nil } }
+    }
 }
 
 private extension View {
@@ -809,6 +825,8 @@ public struct MossCodeRoot: View {
     /// This window holds this session (an iPad's, beside the app's own).
     private let window: String?
     @State private var windowOpened = false
+    @State private var me = UUID()
+    private var leads: Bool { CodeWindows.shared.lead == me }
     @State private var client: any EngineClient
     @State private var sessions: SessionsListModel
     @State private var notices: NoticesModel
@@ -1413,7 +1431,7 @@ public struct MossCodeRoot: View {
         .only(window == nil) { page in page
             .opensPairingLinks(pairing, appName: "MOSS Code", checked: checked, paired: paired != nil)
             .modifier(OutsideDoors(app: .code, client: client, ready: ready(for: PhoneDoors.shared.asked?.door), listed: outside, keep: real,
-                                   places: listedSessions.map { FilePlace(id: $0.id, name: $0.title ?? $0.untitled) },
+                                   places: listedSessions.map { FilePlace(id: $0.id, name: $0.title ?? $0.untitled) }, leads: leads,
                                    open: open, choose: chose))
         }
         .environment(\.nowMs, real ? nil : Fake.now)
@@ -1453,8 +1471,7 @@ public struct MossCodeRoot: View {
                 }
             }
         }
-        .onAppear { if window == nil { CodeWindows.own += 1 } }
-        .onDisappear { if window == nil { CodeWindows.own -= 1 } }
+        .modifier(OneOfTheWindows(me: me, own: window == nil))
         // A window of a session's own opens at it once its environment's list is there; one that isn't in it any more leaves the start page.
         .task(id: window == nil || !checked ? nil : paired?.id) {
             guard real, let window, checked, paired != nil, !windowOpened else { return }
@@ -1462,8 +1479,8 @@ public struct MossCodeRoot: View {
             await sessions.load()
             if let row = sessions.sessions.first(where: { $0.id == window }) { openRow(row) }
         }
-        .task(id: checked ? AlertDestination.shared.route?.id : nil) {
-            guard real, checked, window == nil || CodeWindows.own == 0, let route = AlertDestination.shared.route,
+        .task(id: checked && leads ? AlertDestination.shared.route?.id : nil) {
+            guard real, checked, leads, let route = AlertDestination.shared.route,
                   let host = try? await client.selectHost(id: route.host), !Task.isCancelled else { return }
             switchToHost(host)
             showSettings = false

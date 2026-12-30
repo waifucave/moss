@@ -416,7 +416,7 @@ fun SettingsScreen(
                         key(entry.id) {
                             if (idx > 0) RowLine(16.dp)
                             val request = remember { BringIntoViewRequester() }
-                            Box(Modifier.bringIntoViewRequester(request)) {
+                            Box(Modifier.testTag("settings-row-${entry.id}").bringIntoViewRequester(request)) {
                                 // An app in OpenSky's list wears its own icon.
                                 if (entry.id.startsWith("opensky:")) {
                                     val on = model.selectedList?.computer

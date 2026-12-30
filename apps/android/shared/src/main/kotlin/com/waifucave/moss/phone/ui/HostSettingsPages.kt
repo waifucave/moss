@@ -340,7 +340,7 @@ private fun PluginPage(id: String, model: SettingsModel, field: @Composable (Set
     ToolsOfPlugin(model, id)
     if (model.app == PhoneApp.code && there == null && "plugins" in model.client.code.controls.collectAsState().value.features) {
         var advanced by remember { mutableStateOf(false) }
-        TextButton({ advanced = true }, Modifier.padding(horizontal = 16.dp)) { Text(phoneText("Version and access")) }
+        TextButton({ advanced = true }, Modifier.padding(horizontal = 16.dp).testTag("settings-plugin-access")) { Text(phoneText("Version and access")) }
         if (advanced) PluginAccess(model, plugin) { advanced = false }
         if ("pluginLog" in model.client.code.controls.collectAsState().value.features) {
             var showingLog by remember(id) { mutableStateOf(false) }

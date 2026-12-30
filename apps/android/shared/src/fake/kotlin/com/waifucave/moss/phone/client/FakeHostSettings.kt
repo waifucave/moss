@@ -292,7 +292,7 @@ internal class FakeHostSettings(private val name: String, now: Long) {
                 "active" to json("pluginId" to notesApp, "entryId" to "notes"),
                 "fillers" to list(listOf("moss/mac-notes" to "Apple Notes", "mcp-notes" to "Notes").map { json("pluginId" to it.first, "entryId" to "notes", "name" to it.second) })))))
             "point.active.set" -> { notesApp = p.getJSONObject("entry").getString("pluginId"); answer("ok" to true) }
-            "plugin.grant.list" -> answer("grants" to list(pickedFiles.map { json("token" to it.first, "path" to it.second, "kind" to "file", "access" to it.third, "addedAt" to 1_766_000_000_000) }))
+            "plugin.grant.list" -> answer("grants" to list((if (p.getString("pluginId") == "weather") pickedFiles else emptyList()).map { json("token" to it.first, "path" to it.second, "kind" to "file", "access" to it.third, "addedAt" to 1_766_000_000_000) }))
             "plugin.grant.remove" -> answer("removed" to pickedFiles.removeAll { it.first == p.getString("token") })
             "reads.list" -> ruleList()
             "reads.deny" -> {

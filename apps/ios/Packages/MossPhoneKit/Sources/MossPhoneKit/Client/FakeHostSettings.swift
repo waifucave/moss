@@ -231,7 +231,7 @@ struct FakeHostSettings {
             return .json(json(["points": [["point": "notes.app", "title": ["en": "Where notes go"], "declaredBy": "core", "active": ["pluginId": notesApp, "entryId": "notes"],
                                            "fillers": fillers.map { ["pluginId": $0.0, "entryId": $0.1, "name": $0.2] }]]]))
         case "point.active.set": notesApp = (p["entry"] as? [String: Any])?["pluginId"] as? String ?? notesApp; return .json(ok)
-        case "plugin.grant.list": return .json(json(["grants": pickedFiles.map { ["token": $0.0, "path": $0.1, "kind": "file", "access": $0.2, "addedAt": 1_766_000_000_000] as [String: Any] }]))
+        case "plugin.grant.list": return .json(json(["grants": (p["pluginId"] as? String == "weather" ? pickedFiles : []).map { ["token": $0.0, "path": $0.1, "kind": "file", "access": $0.2, "addedAt": 1_766_000_000_000] as [String: Any] }]))
         case "plugin.grant.remove":
             let before = pickedFiles.count
             pickedFiles.removeAll { $0.0 == p["token"] as? String }
