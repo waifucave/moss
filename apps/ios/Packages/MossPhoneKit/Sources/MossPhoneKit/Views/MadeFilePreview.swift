@@ -28,6 +28,18 @@ struct MadeFilePreview: ViewModifier {
     }
 }
 
+private extension View {
+    /// The open file's name over its page, said as what it is: a name with its ending alone reads as a slip.
+    func fileTitle(_ name: String) -> some View {
+        navigationTitle(Sealed.visible(name)).navigationBarTitleDisplayMode(.inline).toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(verbatim: Sealed.visible(name)).font(.headline).fadesWhenLong(wrapLines: 1)
+                    .accessibilityElement(children: .ignore).accessibilityLabel(phoneText("File {0}", Sealed.visible(name))).accessibilityAddTraits([.isHeader, .isStaticText])
+            }
+        }
+    }
+}
+
 /// A file as it is read, and Edit. What was saved is what the page shows afterwards.
 private struct EditableFile: View {
     let url: URL
@@ -46,7 +58,7 @@ private struct EditableFile: View {
                         edit.drop()
                         editing = false
                     }
-                    .navigationTitle(Sealed.visible(edit.name)).navigationBarTitleDisplayMode(.inline)
+                    .fileTitle(edit.name)
                 }.tint(.primary)
             } else if made { MadeFilePage(url: url, onEdit: begin) }
             else { NativeFilePage(url: url, textFile: true, onEdit: begin) }
@@ -90,7 +102,7 @@ private struct NativeFilePage: View {
                     } description: { Text("Save the file or open it with an app that supports this format.") }
                 } else { ProgressView("Opening file") }
             }
-            .navigationTitle(Sealed.visible(url.lastPathComponent)).navigationBarTitleDisplayMode(.inline)
+            .fileTitle(url.lastPathComponent)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 if let onEdit { ToolbarItem(placement: .primaryAction) { Button("Edit", action: onEdit).accessibilityIdentifier("edit-file") } }
@@ -152,7 +164,7 @@ private struct MadeFilePage: View {
                     ContentUnavailableView { Label(phoneText("Couldn’t preview this file"), moss: .warning, size: 44) }
                 } else { ProgressView("Opening file") }
             }
-            .navigationTitle(Sealed.visible(url.lastPathComponent)).navigationBarTitleDisplayMode(.inline)
+            .fileTitle(url.lastPathComponent)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 if let onEdit { ToolbarItem(placement: .primaryAction) { Button("Edit", action: onEdit).accessibilityIdentifier("edit-file") } }

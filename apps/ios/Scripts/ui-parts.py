@@ -30,6 +30,8 @@ SKIPS = {
     "MOSSCodeUITests/ConnectorPageUITests/testAPageThatIsGoneCanBeAskedForAgain": "a page in a bot's chat: MOSS has it",
     "MOSSCodeUITests/ConnectorPageUITests/testJapaneseActionsWhenAPageIsGoneOrTheConversationNeedsShortening": "a page in a bot's chat: MOSS has it",
     "MOSSUITests/ConnectorPageUITests/testOpenFromSessionConnectors": "a session's own connectors: MOSS Code has them",
+    "MOSSCodeUITests/ShopPictures/testMakeADemoBot": "a bot is made in MOSS",
+    "MOSSUITests/ShopPictures/testDemoSessionPanels": "the panels of a session: MOSS Code has them",
 }
 # Classes with rows for one kind of device. Such a row may be skipped on the other kind; skipped on its own it fails.
 ONLY_ON = {

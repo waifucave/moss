@@ -106,7 +106,7 @@ final class CodePadPictures: XCTestCase {
 
     /// Several panels in a column beside the chat, which stays in use; upright they come over it, as on an iPhone.
     func testPanelsBesideTheChat() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         defer { XCUIDevice.shared.orientation = .portrait }
@@ -134,7 +134,7 @@ final class CodePadPictures: XCTestCase {
     }
     /// A session goes to a window of its own, and the app's window stays. (The last row here by its name: the system opens both windows again.)
     func testWindowOfASession() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         app.launchArguments = ["-screen", "session", "-open", "c1", "-stillMotion"]
