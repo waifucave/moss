@@ -876,6 +876,19 @@ describe("pairing's edges", () => {
       expect(b.registry.get(a.key.id)).toBeUndefined();
     });
 
+    test("the joining app hears that the host's code expired even if its own clock is behind", async () => {
+      const net = new MemoryNetwork();
+      const host = new FakeClock(), joining = new FakeClock();
+      const a = await computer(net, "Studio", 60_000, undefined, { clock: host });
+      const b = await computer(net, "Laptop", undefined, undefined, { clock: joining });
+      const { view } = await showWords(a, b, app);
+      await waitFor(() => a.broker.cards().length === 1);
+      host.advance(60_000);
+      await waitFor(() => b.pairing.get(view.pairingId)?.status === "failed");
+      expect(b.events.at(-1)).toMatchObject({ type: "pairing_changed", step: "expired" });
+      expect(b.registry.get(a.key.id)).toBeUndefined();
+    });
+
     test("a pairing at its words step with its add card up ends at the expiry too, and the card is withdrawn: a yes on it adds nothing", async () => {
       const net = new MemoryNetwork();
       const fake = new FakeClock();

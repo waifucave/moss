@@ -514,6 +514,28 @@ impl Pairing {
     }
 }
 
+// Compare only the engine's fixed expiry reason. The local deadline also
+// covers transports that report the end of the stream without a reason.
+fn waiting_error(error: CoreError, closed: Option<&str>, elapsed: bool) -> CoreError {
+    if elapsed || closed == Some("expired") {
+        CoreError::refused("the pairing has expired")
+    } else if closed.is_some() {
+        CoreError::refused("the computer ended the pairing (its person said the words differ, or said no)")
+    } else {
+        error
+    }
+}
+
+#[test]
+fn expiry_is_distinct_from_declining_the_card() {
+    for (reason, elapsed) in [(Some("expired"), false), (None, true)] {
+        let e = waiting_error(CoreError::offline("closed"), reason, elapsed);
+        assert!(matches!(e, CoreError::Refused { reason } if reason == "the pairing has expired"));
+    }
+    let declined = waiting_error(CoreError::offline("closed"), Some("denied"), false);
+    assert!(matches!(declined, CoreError::Refused { reason } if reason.contains("said no")));
+}
+
 async fn confirm(mut s: Agreed, storage: Arc<dyn SecretStorage>, identity: Arc<Identity>, app: PhoneApp, stop: Arc<Notify>) -> Result<PairedComputer, CoreError> {
     // The keys this pairing began with must still be the phone's: a pairing never completes under keys since replaced.
     let stored = storage.load(crate::identity::DEVICE_KEY.into())?.map(zeroize::Zeroizing::new);
@@ -549,10 +571,8 @@ async fn confirm(mut s: Agreed, storage: Arc<dyn SecretStorage>, identity: Arc<I
         Ok(Ok(m)) => m,
         // The computer closed the pairing (its words differed, its card was denied): say why, in its own short words.
         Ok(Err(e)) => {
-            return Err(match s.conn.close_reason() {
-                Some(_) => CoreError::refused("the computer ended the pairing (its person said the words differ, or said no)"),
-                None => e,
-            })
+            let reason = s.conn.close_reason().map(|e| net::close_of(&e).1);
+            return Err(waiting_error(e, reason.as_deref(), now_ms() >= s.offer.expires_at));
         }
         Err(_) => return Err(CoreError::refused("the computer went away")),
     };

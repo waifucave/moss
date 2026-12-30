@@ -185,6 +185,8 @@ interface Pending {
   fresh?: boolean;
   stream?: WireStream;
   conn?: WireConn;
+  /** The other clock reached this code's expiry before ours did. */
+  peerExpired?: true;
   ownConfirm?: { pairSig: Bytes; admit?: Bytes };
   peerConfirm?: { pairSig: Bytes; admit?: Bytes };
   proof?: PairingProof;
@@ -743,7 +745,7 @@ export class PairingService {
       try {
         m = await this.#next(p, p.expiresAt - this.#o.clock.now() + STEP_TIMEOUT_MS);
       } catch {
-        if (p.status !== "paired") this.#fail(p, p.error ?? "the other device went away");
+        if (p.status !== "paired") this.#fail(p, p.error ?? (p.peerExpired || p.expiresAt <= this.#o.clock.now() ? "expired" : "the other device went away"));
         return;
       }
       if (m[0] === "cancel") {
@@ -818,7 +820,7 @@ export class PairingService {
       // Gone, or silent past the code's life.
     }
     if (p.ownConfirm) return;
-    this.#fail(p, why);
+    this.#fail(p, p.peerExpired || p.expiresAt <= this.#o.clock.now() ? "expired" : why);
     p.conn?.close(why === "protocol" ? CLOSE_PROTOCOL : CLOSE_NORMAL, why);
   }
 
@@ -1191,6 +1193,9 @@ export class PairingService {
 
   #bind(p: Pending, stream: WireStream, reader = new FrameReader(64 * 1024), early: readonly Uint8Array[] = []): void {
     p.stream = stream;
+    void p.conn?.closed.then(({ local, reason }) => {
+      if (!local && reason === "expired") p.peerExpired = true;
+    });
     const queue: unknown[][] = [];
     const deliver = (m: unknown[]) => {
       const w = p.waiters.shift();
