@@ -258,8 +258,8 @@ function patient(fs: EngineFs, platform: NodeJS.Platform): Steps {
 
 /** Places a copy: stages `moss-core.new`, each sidecar's `.new` and `plugins.new` beside their places, checks every staged file
  *  (`verifyStaged` the engine, `verifySidecar` each sidecar: the bytes that will run are the ones checked), moves the old ones
- *  aside (`.old`: a running binary can be renamed on every OS but not overwritten on Windows; the new engine removes them
- *  after its first full start, `set-aside.ts`, and the next install removes what is still there), moves the new ones in (sidecars, tree, engine) and writes the marker. Synchronous: a half-placed
+ *  aside (`.old`: a running binary can be renamed on every OS but not overwritten on Windows; a good start of the new engine
+ *  removes them, cli/self-update.ts `bootWasGood`, and the next install what is still there), moves the new ones in (sidecars, tree, engine) and writes the marker. Synchronous: a half-placed
  *  copy is never visible to a second caller, which waits on the install lock. The sources must be regular files whose real
  *  paths are inside `root` (a link out of the bundle names nothing) and a sidecar must sit beside the engine. Throws on any
  *  failure, leaving the old set as it was (a failed rename is undone) or restorable from `.old`. */

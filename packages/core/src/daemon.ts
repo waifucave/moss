@@ -377,7 +377,6 @@ import { readInstallMarker } from "./update/install-marker";
 import { EngineReleaseHome } from "./update/release-home";
 import { ENGINE_BUILD } from "./engine-build";
 import { defaultPlace, ReleaseService, releaseHandlers } from "./update/release-service";
-import { removeSetAsideEngine } from "./update/set-aside";
 import { UPDATE_RESTART_EXIT_CODE } from "./platform/login/supervise";
 import { appPeerRequirement } from "./platform/peer-signature";
 import { DEVELOPER_ID_CLAUSES } from "./bundled-identities";
@@ -8298,15 +8297,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       listWhileStarting = undefined;
       settleSignInGate(); partsBrokerSettled(daemonParts?.broker); partsStartEnded(); partsDoorsIn();
     }));
-  // What the last update set aside goes once this engine is fully up: plugins staged and a conversation can be opened
-  // (update/set-aside.ts). Nothing waits on it.
-  void Promise.all([pluginsStarted, partsReady]).then(async ([registry]) => {
-    if (partsStopping || registry === undefined || daemonParts === undefined) return;
-    await during("update: remove the old engine copy", () => removeSetAsideEngine({
-      home: dirs.home, release: engineRelease, ...(ENGINE_BUILD !== undefined ? { build: ENGINE_BUILD } : {}), execPath: process.execPath,
-      log: (line) => console.error(line),
-    }));
-  }).catch((err: unknown) => console.error(`update: the old engine copy wasn't removed (${(err as NodeJS.ErrnoException)?.code ?? "unknown"}); tried again at the next start`));
   // The old install's home, offered once on a fresh home (or the notice after its copy), on the parts' broker: the core's
   // own card, no plugin's. Only where `oldHomeFor` names one: the real profile, or a test's or the acceptance run's override.
   {

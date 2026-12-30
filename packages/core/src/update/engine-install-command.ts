@@ -124,8 +124,8 @@ export async function runEngineReset(env: Pick<EngineInstallEnv, "home" | "platf
   try {
     const bin = engineBinaryPath(env.home, platform);
     const tree = engineTreePath(env.home);
-    const sidecars = engineSidecars(platform).flatMap((s) => { const f = join(dirname(bin), s.file); return [f, `${f}.new`, `${f}.old`, `${f}.gone`]; });
-    const targets = [bin, `${bin}.new`, `${bin}.old`, `${bin}.gone`, ...sidecars, tree, `${tree}.new`, `${tree}.old`, `${tree}.gone`, join(env.home, "bin", LOCAL_MODEL_FOLDER), join(env.home, ENGINE_MARKER), join(env.home, "bin", ".restarted-into.json"), join(env.home, "bin", CODE_CHECKS_FILE), join(env.home, STAGING_NOTES), ...MOSS_PROGRAMS.map((p) => join(env.home, APP_RECORDS_DIR, `${p}.json`))];
+    const sidecars = engineSidecars(platform).flatMap((s) => { const f = join(dirname(bin), s.file); return [f, `${f}.new`, `${f}.old`]; });
+    const targets = [bin, `${bin}.new`, `${bin}.old`, ...sidecars, tree, `${tree}.new`, `${tree}.old`, join(env.home, "bin", LOCAL_MODEL_FOLDER), join(env.home, ENGINE_MARKER), join(env.home, "bin", ".restarted-into.json"), join(env.home, "bin", CODE_CHECKS_FILE), join(env.home, STAGING_NOTES), ...MOSS_PROGRAMS.map((p) => join(env.home, APP_RECORDS_DIR, `${p}.json`))];
     try { for (const e of readdirSync(join(env.home, "bin"))) if (e.startsWith(".verify-")) targets.push(join(env.home, "bin", e)); } catch { /* no bin/ */ }
     const held = heldWait({ platform });
     for (const t of targets) if (existsSync(t)) { held(t, () => rmSync(t, { recursive: true, force: true })); removed.push(t.slice(env.home.length + 1)); }
