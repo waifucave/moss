@@ -1,4 +1,4 @@
-import { categories, cleanBatch, cleanRow, maxBytes, maxCount, maxRows, startupRange, type Category, type FailurePlace, type Row } from "@waifucave/moss-service-shared/telemetry";
+import { categories, cleanBatch, cleanRow, maxBytes, maxCount, maxRows, speedRange, startupRange, type Category, type FailurePlace, type Row } from "@waifucave/moss-service-shared/telemetry";
 import { CORE_VERSION } from "./version";
 
 // Set only in a release after the owner has deployed and checked the service.
@@ -49,6 +49,13 @@ export class Telemetry implements Reporting {
   tool = (name: string, failed: boolean) => {
     if (this.#enabled.has("tools")) this.#add({ kind: "tools", tool: name, result: failed ? "failed" : "ok", count: 1 });
   };
+  /** `own`: its provider answers at an address of the person's own, so neither name is MOSS's to tell. */
+  answer({ model, tokensPerSecond, firstWordMs }: { model: string; tokensPerSecond?: number; firstWordMs?: number }, own: boolean) {
+    if (!this.#enabled.has("speed") || tokensPerSecond === undefined || firstWordMs === undefined) return;
+    const slash = own ? -1 : model.indexOf("/");
+    this.#add({ kind: "speed", provider: slash < 0 ? "other" : model.slice(0, slash), model: slash < 0 ? "other" : model.slice(slash + 1),
+      tokensPerSecond: speedRange(tokensPerSecond), firstWord: startupRange(firstWordMs), count: 1 });
+  }
   failure(place: FailurePlace, error: unknown) {
     if (!this.#enabled.has("failures")) return;
     try {

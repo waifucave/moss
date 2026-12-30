@@ -2,7 +2,7 @@
 // Made from a fixed seed and a fixed "now", so every picture and every count is the same on every run. Sample data,
 // never a user's.
 
-import type { PlanReading, PlansRead, UsageRow, UsageSource } from "./model/usage";
+import type { PlanReading, PlansRead, UsageRow, UsageSource, UsualSpeed } from "./model/usage";
 
 /** 2026-11-05 15:20 UTC. */
 export const NOW = Date.UTC(2026, 10, 5, 15, 20, 0);
@@ -93,3 +93,10 @@ export const SAMPLE_PLANS: PlanReading[] = [
   { source: "claude-code", computer: "Studio", plan: "Max", window: "weekly", usedPercent: 94, resetsAt: NOW + 26 * HOUR, readAt: NOW - 2 * 60_000 },
   { source: "antigravity", computer: "Studio", plan: "Free", window: "other@1440", usedPercent: 100, resetsAt: NOW + 9 * HOUR, readAt: NOW - 9 * HOUR },
 ];
+
+/** How fast the bots' models answer; one of them reports no tokens. */
+export const SAMPLE_SPEEDS: Readonly<Record<string, UsualSpeed>> = {
+  "claude-sonnet-4-6": { tokensPerSecond: 62.3, firstWordMs: 1430, answers: 412 },
+  "gpt-5.4-mini": { tokensPerSecond: 141, firstWordMs: 620, answers: 87 },
+  "grok-4-fast": { firstWordMs: 2100, answers: 9 },
+};

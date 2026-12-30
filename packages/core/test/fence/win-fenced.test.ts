@@ -10,7 +10,7 @@ import { windowsDriveHint } from "../../src/fence/win-network-drive";
 import { MossFence } from "../../src/fence/fence";
 import { agentShellTools, answerWindowsTask, backgroundEndText, backgroundLabel, endWindowsBackgroundOf, endWindowsBackgroundOn, escapedSandbox, stopWindowsBackground, windowsBackgroundOf, windowsShellTools, WIN_SHELL_BACKGROUND_ENGINE, WIN_SHELL_BACKGROUND_PER_SESSION } from "../../src/fence/win-shell-tools";
 import {
-  existingDenies, existingDeniesOf, WRITE_WALK_SKIPS, grantsConflict, parsePersistentRoots, parseProfileExclusions, strayRoots, treeWithin, planFromPolicy, planFromSettings, profileExcludeCandidates, quarantineWin, shellArgv, winChainIsClean, winChildEnv, winExecArgv, lateFenceStep, profileBusy, PROFILE_BUSY_WAIT_LINE, watchedReadDenies, winFencedSpawner, windowsRoots, windowsShells, WIN_ARGV_LIMIT,
+  existingDenies, existingDeniesOf, WRITE_WALK_SKIPS, grantsConflict, parsePersistentRoots, parseProfileExclusions, strayRoots, treeWithin, planFromPolicy, planFromSettings, profileExcludeCandidates, quarantineWin, shellArgv, psCommand, PS_UTF8, winChainIsClean, winChildEnv, winExecArgv, lateFenceStep, profileBusy, PROFILE_BUSY_WAIT_LINE, watchedReadDenies, winFencedSpawner, windowsRoots, windowsShells, WIN_ARGV_LIMIT,
   type WinFencedDeps,
 } from "../../src/fence/win-fenced";
 import { formatInstallMarker, poolStateFiles, type LeaseStore } from "../../src/fence/win-sandbox";
@@ -34,8 +34,13 @@ describe("the shells", () => {
   });
 
   test("PowerShell starts without profiles and never interactively; bash takes the command whole", () => {
-    expect(shellArgv("powershell", "ps.exe", "Get-Date; whoami")).toEqual(["ps.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "Get-Date; whoami"]);
+    expect(shellArgv("powershell", "ps.exe", "Get-Date; whoami")).toEqual(["ps.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", `${PS_UTF8}\nGet-Date; whoami`]);
     expect(shellArgv("bash", "bash.exe", "echo a && echo b")).toEqual(["bash.exe", "-c", "echo a && echo b"]);
+  });
+
+  test("a PowerShell script whose first statement must be its own is handed over as written", () => {
+    for (const c of ["using namespace System.IO\n[Path]::GetTempPath()", "# mine\n  param($a = 1)\n$a", "<# mine #>\n[CmdletBinding()]\nparam()", "[OutputType([string])]\nparam($a)\n$a", "[CmdletBinding(DefaultParameterSetName = 'a')][OutputType([int])] param()", "begin { $n = 0 }\nprocess { $n++ }\nend { $n }", "process { $_ }"]) expect(psCommand(c), c).toBe(c);
+    for (const c of ["Get-Date", "Write-Output 'using namespace'", "$param = 1; $param", "[Console]::WriteLine('x')", "[System.IO.Path]::GetTempPath()", "Get-Process (Get-Date)"]) expect(psCommand(c), c).toBe(`${PS_UTF8}\n${c}`);
   });
 });
 

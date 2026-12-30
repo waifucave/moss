@@ -22,6 +22,7 @@ import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "no
 import { fileURLToPath } from "node:url";
 import { APP_METHODS, BOT_FILES_MAX, IMAGE_ATTACH_MAX_LONG_EDGE, shortAccessCardOf, unlockGivenOf, BotFace as ProtocolBotFace, CORE_EVENT_NOTIFICATION, MessageReplyOn, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
 import { adoptHomeEngine, afterAdopt, cliLauncher, engineResetCommand, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
+import { engineRoomMissing, roomText, startRoomMissing } from "@waifucave/moss-app-release/room";
 import { BRING_ANSWER_MS, createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallAttempts, InstallGate, MOSS_APP_FEED_PREFIX, runsFromImage, startUpdater, updateNotice, WentBack, type Updater } from "@waifucave/moss-app-release/updater";
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
@@ -36,7 +37,7 @@ import { answerAside, SmallWindow, useShown } from "@waifucave/moss-app-release/
 import { reviewAnswer } from "../../../../packages/app-release/src/card-review";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
 import { watchAway, WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WINDOW_RESTING_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
-import { bringWindowForward, CardNotices, needsYouShown, OwnChangeNotifier } from "./needs-you";
+import { bringWindowForward, cardNotice, CardNotices, cardOver, needsYouShown, OwnChangeNotifier, systemId, takeLeft } from "./needs-you";
 import { MESSAGE_MAX, NOTIFICATION_KEYS, type NotificationKey } from "../shared/view";
 import { fileLine } from "./file-log";
 import { REPLY_FAILURE } from "../../../../packages/app-release/src/reply-log";
@@ -343,6 +344,7 @@ async function startEngine(): Promise<boolean> {
 /** The release notice now (behind: updating, offline, can't; ahead: waiting, switching, engine down), or none. */
 let releaseNow: ReleaseNotice | undefined;
 const { catchUp, event: releaseEvent, bringWatch } = createRelease({
+  engineRoom: (bundlePath) => { const missing = engineRoomMissing(bundlePath, home); return missing === undefined ? undefined : roomText(missing); },
   ...((typeof __MOSS_TEST_BUILD__ === "string") ? { stand: { outcome: process.env.MOSS_TEST_UPDATE_OUTCOME, retryMs: process.env.MOSS_TEST_RELEASE_RETRY_MS } } : {}),
   updater: () => updater,
   updaterReady: () => updaterStarts,
@@ -389,6 +391,7 @@ const editors = new Editors({
 const figures = new Figures({ client: () => connection.client, token: appToken, home, assets: join(here, "..", "renderer", "figure"), version: app.getVersion(), window: () => mainWindow, log });
 engine.onConnectionLost(() => { editors.disconnect(); figures.disconnect(); });
 const connection = new EngineConnection({
+  noRoom: () => { const missing = startRoomMissing(home); return missing === undefined ? undefined : roomText(missing); },
   endpoint: daemonEndpoint(home),
   token: appToken,
   release,
@@ -1113,7 +1116,9 @@ function personPressed(w: BrowserWindow, what = "a write"): boolean {
 const TALK_WRITTEN_MS = 200_000;
 /** The system's own page of who may use the microphone; Linux has none. */
 const MICROPHONE_SETTINGS = ({ darwin: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone", win32: "ms-settings:privacy-microphone" } as Partial<Record<NodeJS.Platform, string>>)[process.platform];
-const talk = new Talk(async (held, bot) => {
+// What is said of a press made while the last words are still being written down.
+const talkWaitLines = () => ({ held: windowText("moss.bots.engine.listeningHold"), "let-go": windowText("moss.bots.engine.listeningAgain") });
+const talk: Talk = new Talk(async (held, bot) => {
   const client = connection.client;
   // The active voice plugin's own held command (voice.ts `talkCommandOf`), read from the plugins' declarations.
   const command = engine.talkCommand();
@@ -1134,7 +1139,7 @@ const talk = new Talk(async (held, bot) => {
       }
       if (held === "down") return true;
       if (result?.waiting === true && Date.now() < until) {
-        if (typeof result.why === "string") engine.talkSaid({ bot, why: result.why.slice(0, 300) });
+        if (typeof result.why === "string" && !talk.waiting) engine.talkSaid({ bot, why: result.why.slice(0, 300) });
         continue;
       }
       if (held === "cancel") return true;
@@ -1150,7 +1155,10 @@ const talk = new Talk(async (held, bot) => {
     if (held !== "cancel") engine.talkSaid({ bot, why: windowText("moss.bots.engine.again") });
     return false;
   }
-}, log);
+}, log, (bot, waited) => {
+  if (waited === "over") engine.talkWaitOver(Object.values(talkWaitLines()));
+  else engine.talkSaid({ bot, why: talkWaitLines()[waited] });
+});
 
 function wireBridge(): void {
   // Text survives an outside click but is never written to preferences or the log. One draft per bot, kept here in
@@ -1836,6 +1844,7 @@ function wireBridge(): void {
   // its click brings MOSS forward at that bot, where the router then places the card in the conversation to be pressed.
   const notices = new CardNotices<Notification>();
   engine.onView(() => notices.settle((card) => engine.cardWaits(card)));
+  if (process.platform === "darwin" && !headless && Notification.isSupported()) engine.onCardsListed(() => void takeLeft(Notification, cardOver((card) => engine.cardWaits(card))));
   engine.onElsewhere((card) => {
     const who = card.botName ?? windowText("moss.bots.notice.bot");
     // The person's needsYou switch off: no notification (said in the log as the other reasons are).
@@ -1847,7 +1856,7 @@ function wireBridge(): void {
     if (!on || headless || !Notification.isSupported()) { log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" (not shown: ${!on ? "off" : headless ? "headless" : "no notifications"})`); return; }
     log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" shown`);
     try {
-      const n = new Notification({ title: windowText("moss.bots.dynamic.needsYou", { name: who }), body: windowText("moss.bots.engine.openToAnswer"), silent: true });
+      const n = new Notification({ ...(process.platform === "darwin" ? { id: systemId(cardNotice(id)) } : {}), title: windowText("moss.bots.dynamic.needsYou", { name: who }), body: windowText("moss.bots.engine.openToAnswer"), silent: true });
       notices.show(id, n);
       n.on("click", () => { if (bot !== undefined && engine.hasBot(bot)) showInWindow({ bot }); else bringWindowForward(() => mainWindow, openWindow); });
       n.show();
@@ -1870,7 +1879,7 @@ function wireBridge(): void {
     bringForward: (card) => { bringWindowForward(() => mainWindow, openWindow); if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send("moss:show", { card } satisfies ShowWhat); },
     showNotification: (payload, onClick, card) => {
       if (!engine.cardWaits(card)) return;
-      const n = new Notification(payload);
+      const n = new Notification({ ...(process.platform === "darwin" ? { id: systemId(cardNotice(card)) } : {}), ...payload });
       notices.show(card, n);
       n.on("click", onClick);
       n.show();
@@ -2240,7 +2249,7 @@ if (!app.requestSingleInstanceLock()) {
     // headless or test run (no network from those). A downloaded update installs through the idle gate (`installs`), which
     // stops the engine and the host first, since MOSS's bundle may be the one the host runs from.
     if (app.isPackaged && !headless && !(typeof __MOSS_TEST_BUILD__ === "string")) {
-      const say = (title: Parameters<typeof windowText>[0], body: Parameters<typeof windowText>[0], version: string) => new Notification({ title: windowText(title, { version }), body: windowText(body, { version }) }).show();
+      const say = (title: Parameters<typeof windowText>[0], body: Parameters<typeof windowText>[0], version: string, missing = "") => new Notification({ title: windowText(title, { version }), body: windowText(body, { version, missing }) }).show();
       updaterStarts = startUpdater({
         packaged: true, home, fixedPlace: runsFromImage(ownBundle()), resourcesPath: process.resourcesPath, feedPrefix: MOSS_APP_FEED_PREFIX, log,
         onReady: (version) => {
@@ -2250,7 +2259,7 @@ if (!app.requestSingleInstanceLock()) {
         },
         onFound: (version) => installs.newer(version),
         onNone: () => installs.gone(),
-        onCannot: (version, why) => why === "place" ? say("moss.bots.pages.updatePlaceTitle", "moss.bots.pages.updatePlace", version) : say("moss.bots.pages.updateRoomTitle", "moss.bots.pages.updateRoom", version),
+        onCannot: (version, why, missing) => why === "place" ? say("moss.bots.pages.updatePlaceTitle", "moss.bots.pages.updatePlace", version) : say("moss.bots.pages.updateRoomTitle", missing === undefined ? "moss.bots.pages.updateRoom" : "moss.bots.pages.updateRoomBy", version, missing),
       }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${err instanceof Error ? err.message : String(err)}`));
     }
     startClock.at("first dial");

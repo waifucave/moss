@@ -2228,7 +2228,7 @@ private actor PushKeys: PhonePushBridge {
     let removed: Count
     init(removed: Count) { self.removed = removed }
     func register(_ link: ConnectionLink, host: String) async {}
-    func presence(_ link: ConnectionLink, front: Bool, off: Bool) async {}
+    func presence(_ link: ConnectionLink, host: String, front: Bool, off: Bool) async {}
     func remove(host: String, last: Bool) async { removed.add() }
 }
 

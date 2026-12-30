@@ -15,7 +15,7 @@ curl -fsSL --retry 3 "$SUMS" -o "$T/SUMS"
 want="$(grep -F "$img" "$T/SUMS" | head -1 | awk '{print $1}')"
 [ -n "$want" ] || { echo "::error::no checksum for $img in $SUMS"; exit 1; }
 echo "$want  $T/$img" | "${ALG}sum" -c -
-qemu-img create -q -f qcow2 -F qcow2 -b "$T/$img" "$T/vm.qcow2" 10G
+qemu-img create -q -f qcow2 -F qcow2 -b "$T/$img" "$T/vm.qcow2" 20G
 ssh-keygen -q -t ed25519 -N '' -f "$T/vmkey"
 printf '%s\n' '#cloud-config' 'users:' '  - name: ci' '    sudo: ALL=(ALL) NOPASSWD:ALL' '    shell: /bin/bash' '    ssh_authorized_keys:' "      - $(cat "$T/vmkey.pub")" > "$T/user-data"
 cloud-localds "$T/seed.iso" "$T/user-data"

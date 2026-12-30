@@ -98,6 +98,7 @@ const KEPT: string[] = [
   "updater: an install of 0.125.0 came to nothing; it isn't tried again by itself yet",
   "updater: no engine runs, so nothing can be cut off",
   "updater: the try can't be noted; nothing installs by itself until it can",
+  "release: the new engine has no room: 1.7 GB more is needed",
   "release: the try can't be noted; nothing is installed until it can",
   "updater: the person went back from 0.125.0; it waits for their press",
   "release: the person went back from 0.126.0; 0.125.0 waits for their press",
@@ -380,6 +381,7 @@ const REDUCED: [string, string][] = [
   [`card: the fallback card for ${CARD} was put away before it was shown`, "card: the fallback card was put away before it was shown"],
   [`card: the fallback card for ${CARD} was not drawn (its answer is on its way to the core)`, "card: the fallback card was not drawn (its answer is on its way to the core)"],
   [`card: ${CARD} is the window's own to draw`, "card: a card is the window's own to draw"],
+  [`card: ${CARD} waits for the window to draw it`, "card: a card waits for the window to draw it"],
   [`card: ${CARD} waits behind what is open over its window`, "card: a card waits behind what is open over its window"],
   [`card: the window's strip for ${CARD} waits until the window is in front`, "card: the window's strip waits until the window is in front"],
   [`card: the window's strip for ${CARD} is another program's to draw (island)`, "card: the window's strip is another program's to draw (island)"],
@@ -556,7 +558,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 236, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 237, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 8, "tray.ts": 1, "ui/electron.ts": 19, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 18, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
@@ -574,7 +576,7 @@ describe("what MOSS Code writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(?<![A-Za-z0-9_])(?:[#\w.]*\.)?log\(\s*[`"]/g)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "engine-gone.ts": 1, "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "install-attempts.ts": 2, "leaving.ts": 1, "release.ts": 12, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 24, "went-back.ts": 1 });
+    expect(counts).toEqual({ "engine-gone.ts": 1, "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "install-attempts.ts": 2, "leaving.ts": 1, "release.ts": 13, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 24, "went-back.ts": 1 });
   });
 
   test("the shell's panel lines are kept as they are, and one that carries free text is not", () => {

@@ -159,7 +159,7 @@ io.github.huarangmeng:latex-parser:1.9.1
 io.github.huarangmeng:latex-renderer-android:1.9.1
 io.github.huarangmeng:latex-renderer:1.9.1
 javax.inject:javax.inject:1
-net.java.dev.jna:jna:5.15.0
+net.java.dev.jna:jna:5.17.0
 org.jetbrains.androidx.lifecycle:lifecycle-common:2.9.6
 org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.9.6
 org.jetbrains.androidx.lifecycle:lifecycle-runtime:2.9.6

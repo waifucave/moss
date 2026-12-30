@@ -10,9 +10,12 @@ with static assets, or any static host, serves at `/` and `/docs/`. Why it looks
 
 * `release.state`: `"unreleased"` shows "not released yet" and the repository; `"released"` shows a download button
   for each app, system and architecture, named by the release scripts' own artifact table
-  (`scripts/release/artifacts.ts`) for `release.version`.
+  (`scripts/release/artifacts.ts`) for the version in the repository's `VERSION`.
 * `release.homebrew`, `release.winget`: `true` once the casks are in `waifucave/homebrew-moss` and the manifests in
   winget, which adds their install lines.
+* `phones.state`, `phones.apple`, `phones.play`: the phone apps' part of the download area (`#phones`, where the Android app leads for a newer version).
+  The APKs are at the release; an address that is empty is "Not out yet".
+* `contact`: who answers for the privacy policy ([`content/legal/`](content/legal)). A site with a `released` state isn't built without it.
 
 ## Commands
 

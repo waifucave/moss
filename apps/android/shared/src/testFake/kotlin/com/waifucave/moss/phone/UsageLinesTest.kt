@@ -48,6 +48,16 @@ class UsageLinesTest {
         assertEquals(UsageLine("3 others", "6 in · 0 out · $6.00", 11), lines.last())
     }
 
+    @Test fun howFastAModelAnswers() {
+        assertEquals("62 tokens a second · first word after 1.4 s · 120 answers", AnswerSpeed(62.3, 1430, 120).words)
+        assertEquals("9.4 tokens a second · 1,000 answers", AnswerSpeed(9.42, null, 1000).words)
+        assertEquals("first word after 12 s · 1 answer", AnswerSpeed(null, 12_300, 1).words)
+        val opus = of("anthropic/claude-opus", 10, 1, 1.0).copy(speed = AnswerSpeed(62.3, 1430, 120))
+        assertEquals("62 tokens a second · first word after 1.4 s · 120 answers", listOf(opus).lines(UsageSplit.Model).single().speed)
+        assertEquals(null, listOf(opus).lines(UsageSplit.Source).single().speed)
+        assertEquals(null, listOf(of("m", 1, 0, 0.0)).lines(UsageSplit.Model).single().speed)
+    }
+
     @Test fun missingModelTotalsNeverMakeTheCostLookComplete() {
         val sources = listOf(of("source", 100, 40, 3.0))
         for (measure in UsageMeasure.entries) {
