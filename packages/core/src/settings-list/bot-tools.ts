@@ -312,7 +312,7 @@ async function runAction(d: SettingsTools, a: Action, p: Params, signal?: AbortS
   // The person told it to: the plugin's record says who added it for them.
   if (who === undefined && a === "plugin.install" && d.bot !== undefined) return underWish({ by: `The bot ${d.nameOf?.("bot", d.bot) ?? d.bot}`, asked: true }, () => act(d, a, p, signal));
   if (who === undefined || reads) return act(d, a, p, signal);
-  if (await engineAsks(d, a, p)) return underWish(who, () => act(d, a, p, signal));
+  if (await engineAsks(d, a, p)) return underWish({ by: who, wantedByOther: true }, () => act(d, a, p, signal));
   // One card: a change that has one of ours in any turn (`act`) gets this one instead of it.
   return act(d, a, p, signal, async () => {
     const { title, rows } = await changeWords(d, a, p);

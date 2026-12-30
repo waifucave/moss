@@ -473,7 +473,7 @@ import { partPicture, pictureNow } from "./plugin-host/part-pictures";
 import { CONNECTOR_PICTURES } from "./registry/connector-pictures";
 import { CONNECTOR_ROW } from "./registry/ok-words";
 import { SUGGEST_DESCRIPTION, SUGGEST_NAME, SUGGEST_SCHEMA, Suggestions, lastSaid, type SuggestDeps } from "./registry/suggest";
-import { underWish } from "./approvals/wanted-by";
+import { conversationWish, underWish } from "./approvals/wanted-by";
 import { DOWNLOAD_LIMITS, httpsFetch, INDEX_FETCH_TIMEOUT_MS } from "./registry/indexes/client";
 import { announceAuthOnOrigins, createPluginAuth, pluginAuthMethods, type PluginAuth, modelsCovered } from "./runtime-sdk/plugin-auth";
 import { credentialDisplayNameFor, evictSessionsForCredential, evictSessionsForModelCatalog } from "./runtime-sdk/credentials";
@@ -5847,6 +5847,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       grants: (pluginId) => grantsInForce(opened.registry.get(pluginId)),
       approvals: { pending: () => daemonParts?.broker?.pending() ?? [], watch: (fn) => pluginsBroker.watch(fn) },
       desktop: desktopPort, log: (line) => console.error(line),
+      inSight: ({ bot, session }) => { const r = mossServer?.surfaces.router; return r !== undefined && ((bot !== undefined && r.botInSight(bot)) || (session !== undefined && r.inSight(session))); },
     });
     notifyService = notify;
     // What the plugin processes left in their temp folders before this start is cleared first, before any process starts.
@@ -6122,7 +6123,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // Always somebody: the person didn't add it.
       return v?.bot !== undefined ? (who === "" ? "One of your bots" : `The bot ${who}`) : who === "" ? "A session of yours" : `The session ${who}`;
     };
-    const wishOf = (session: string, wish: { why: string; about?: string[] }) => { const bot = suggestHost()?.get(session)?.bot; return { by: wisher(session), session, ...(bot === undefined ? {} : { bot }), ...wish }; };
+    const wishOf = (session: string, wish: { why: string; about?: string[] }) => conversationWish(suggestHost(), session, wisher(session), wish);
     suggestions = new Suggestions({
       connectPart: async (session, plugin, wish) => { await underWish(wishOf(session, wish), () => partConnects!.card(plugin)); },
       setUp: async (session, plugin, wish) => { await underWish(wishOf(session, wish), () => setUpCards.card(plugin)); },
@@ -6546,7 +6547,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const letGo = e.type === "bot_removed" && e.reason !== "off";
           if (letGo || e.type === "bot_deleted") connectorCards.botGone(e.id);
           if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); appAccess.botGone(e.id); browserChoice.botGone(e.id); screenLock.botGone(e.id); accessLink?.botGone(e.id); }
-          if (e.type === "session_removed") { talks.sessionRemoved(e.id); connectorCards.sessionEnded(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); screenLock.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
+          // The notices of what the person read, archived or deleted go with it.
+          if (letGo || e.type === "bot_deleted") notifyService?.answered(e.id);
+          if (e.type === "bot_summary_changed" && !e.summary.unread) coreNotices?.read(e.summary.id);
+          if (e.type === "session_removed") { coreNotices?.gone(e.id); talks.sessionRemoved(e.id); connectorCards.sessionEnded(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); screenLock.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
           if (letGo || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
           if (e.type === "bot_deleted") { shellGrants?.forgetBot(e.id); void partsBroker.then((b) => b?.forgetBot(e.id)); }
@@ -7655,9 +7659,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       self: () => daemonLinks?.links?.key.id,
       log: (line) => console.error(line),
       onMany: (text) => {
-        engineNotices.add({ kind: "two-relays", text });
-        try { notifyService?.send(BUNDLED_ROOT_PLUGIN, { title: "Relays", body: text }); } catch (err) { console.error(`[memory] the two-relays notice wasn't shown: ${(err as Error).message}`); }
+        // Said once for as long as it lasts, a restart included; it goes when one of them is turned off.
+        const known = engineNotices.stands("two-relays") !== undefined;
+        engineNotices.stand({ kind: "two-relays", text }, { of: "" });
+        if (!known) try { notifyService?.send(BUNDLED_ROOT_PLUGIN, { title: "Relays", body: text }); } catch (err) { console.error(`[memory] the two-relays notice wasn't shown: ${(err as Error).message}`); }
       },
+      onOver: () => { engineNotices.ended("two-relays"); engineNotices.drop("two-relays"); },
     });
     // The links are offered once the bundled trees are staged (staging is off the event loop; a start whose staging never runs settles it too).
     const stagingWaitFrom = performance.now();

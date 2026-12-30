@@ -149,6 +149,12 @@ test("an app at a session, for the host: MOSS Code shows it, MOSS its bot; a bot
   expect(went).toEqual([["code", { kind: "session", session: "agent_1" }], ["moss", { kind: "bot", bot: "luna" }], ["moss", { kind: "window" }], ["moss", { kind: "bot", bot: "nova" }], ["moss", { kind: "window" }]]);
 });
 
+test("the host hears which of the two apps are there, so it names and opens one that is", async () => {
+  const t = setup({ apps: () => ["code"] });
+  await t.supervisor.boot();
+  expect(await t.call(conn("host").c, "host.status", {})).toMatchObject({ apps: ["code"] });
+});
+
 test("the host menu carries a selected session or the request for a new one to Code", async () => {
   const calls: unknown[] = [];
   const t = setup({ openApp: async (app, target) => { calls.push([app, target]); } });

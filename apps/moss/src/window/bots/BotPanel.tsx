@@ -31,10 +31,11 @@ export const pluginTab = (pluginId: string): string => `plugin:${pluginId}`;
 
 /** The panel: a dialog over the window, its own close and Escape; it steps aside (hidden, kept) while a card waits in the window.
  *  `tab`: the tab to open at (a link that means one subject); without it, the first. */
-export function BotPanel(props: { bot: BotRow; onClose: () => void; aside?: boolean; /** The line that says a bot waits for the person under it. */ waits?: ReactNode; tab?: string; /** Moves when a setting changed anywhere: the panel reads the bot's again. */ rev?: number }) {
+export function BotPanel(props: { bot: BotRow; onClose: () => void; aside?: boolean; /** The line that says a bot waits for the person under it. */ waits?: ReactNode; /** What the person started and has to confirm, over the panel. */ asks?: ReactNode; tab?: string; /** Moves when a setting changed anywhere: the panel reads the bot's again. */ rev?: number }) {
   return (
     <div className="settings-layer" hidden={props.aside === true} data-bot-panel-layer onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
       <BotSettings key={props.bot.id} bot={props.bot} onClose={props.onClose} rev={props.rev ?? 0} {...(props.tab !== undefined ? { tab: props.tab } : {})} />
+      {props.asks}
       {props.waits}
     </div>
   );

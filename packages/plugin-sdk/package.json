@@ -48,6 +48,7 @@
     "./session-words": "./src/session-words.ts",
     "./work-labels": "./src/ui/work-labels.ts",
     "./own-day": "./src/own-day.ts",
+    "./card-starter": "./src/card-starter.ts",
     "./chat-versions": "./src/chat-versions.ts",
     "./sealed-look": "./src/sealed-look.ts",
     "./scroll-bars": "./src/scroll-bars.ts",

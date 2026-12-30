@@ -859,6 +859,24 @@ describe("what a conversation's inner spots need is the data's own kind (spec re
     expect(s.rt.sealedFrameOf(shell.shellFrame, conv.mount, "card_code", "field:what")).toStartWith("moss-sealed://card/");
   });
 
+  test("the whole page of a card (its boxes, its review, its answers) is placed by MOSS's own part, for what the person started, bound to the document that placed it; no other card's, and no other plugin's part, whatever it holds", () => {
+    const { s, shell, conv } = conversationPart();
+    const store = s.rt.sealed = new SealedFrames();
+    const plug = (id: string): SealedCard => ({
+      id, kind: "plugin-ok", pluginId: "pack", computer: null, origin: "user", issuedAt: 1, expiresAt: null, hash: "b".repeat(64), fields: { title: { type: "text", text: "Add this plugin?" } },
+      children: [{ id: "pack/one", label: "One", checked: true }], options: [{ id: "approve", kind: "approve", label: "Turn on" }, { id: "deny", kind: "deny", label: "Don't" }],
+    } as SealedCard);
+    for (const id of ["card_his", "card_bots"]) store.fromCore(plug(id));
+    s.rt.personsOwn = (id) => id === "card_his";
+    const url = s.rt.sealedFrameOf(shell.shellFrame, conv.mount, "card_his", "own")!;
+    expect(url).toStartWith("moss-sealed://card/card_his/own?token=");
+    const token = new URL(url).searchParams.get("token")!;
+    expect([store.boundOf(token), store.windowOf(token)]).toEqual([`p:${shell.shellFrame.processId}:${shell.shellFrame.routingId}`, WIN]);
+    expect(s.rt.serveSeal(token)?.html).toContain('data-id="pack/one"');
+    expect(store.keepTicks(token, [])).toBe(true);
+    expect(() => s.rt.sealedFrameOf(shell.shellFrame, conv.mount, "card_bots", "own")).toThrow("MOSS's own to place");
+  });
+
   test("the conversation part (the moss layer) says the session's kind: a code session's add-ons come from sessions.read plugins only, a bot's from conversation.read ones only, an archived one's from neither", () => {
     const { s, shell, conv } = conversationPart();
     const ask = (session: string | undefined) => refs(s.rt.resolve(shell.shellFrame, conv.mount, "conversation.message.extra", undefined, session === undefined ? {} : { session }));
@@ -1720,6 +1738,9 @@ describe("a plugin's sealed frames: its own cards only (the core's `ownedBy`: it
   test("with approvals.all a plugin places any card, another bot's and a card of no bot too, whoever it is (no id decides it)", () => {
     const { s, docFrame, mount } = placed(false, true);
     for (const id of ["card_own", "card_other", "card_none", "card_named"]) expect(s.rt.sealedFrameOf(docFrame, mount, id, "button:allow_once")).toMatch(/^moss-sealed:\/\/card\//);
+    // A card's whole page is MOSS's own part's alone.
+    s.rt.personsOwn = () => true;
+    expect(() => s.rt.sealedFrameOf(docFrame, mount, "card_own", "own")).toThrow("MOSS's own to place");
   });
 
   test("the add-a-device card's four words stay in main's sealed store: a part that places it (approvals.all, the widest) is given a frame url and nothing of the card's text", () => {

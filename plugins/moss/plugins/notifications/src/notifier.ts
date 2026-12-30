@@ -7,7 +7,7 @@
 //
 // One notification per bot and kind, replaced as more arrive, so a busy bot never stacks a column of banners; how many
 // things wait is the core's own count (`unseen`), never one this notifier keeps (the core coalesces updates, so a
-// notifier sees gaps); the user catching up (`clear`) takes every one of them away. Nothing shows while the
+// notifier sees gaps); the user catching up with a bot (`clear`) takes that bot's away and no other's. Nothing shows while the
 // app says the user is already looking (the island and the app show it there). The OS draws the banner and decides
 // its sound; this plugin only asks the local app to show it, through `DesktopNotifications` (lane E's app, a port
 // until its API exists).
@@ -102,6 +102,8 @@ const KINDS_THAT_WAIT = new Set<NotifierUpdate["kind"]>(["card", "question"]);
 /** A plugin's title and body are shown as they are, cut to what a banner holds. */
 const MAX_TITLE = 120;
 const MAX_BODY = 400;
+/** The banners remembered, to be taken away: the oldest is let go past this. */
+const MAX_SHOWN = 200;
 
 /** Bidi controls a shown name may not carry (one would turn the title around its colon). */
 const BIDI = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
@@ -155,8 +157,8 @@ export function noticeId(update: NotifierUpdate): string {
 }
 
 export class DesktopNotifier {
-  /** Since the user last caught up: which banners show. */
-  private readonly shown = new Set<string>();
+  /** The banners shown and not yet taken away, each with the bot it is about. */
+  private readonly shown = new Map<string, string | undefined>();
   private lastSeq = -1;
 
   constructor(private readonly options: DesktopNotifierOptions) {}
@@ -182,18 +184,21 @@ export class DesktopNotifier {
         urgent: KINDS_THAT_WAIT.has(update.kind),
         silent: !prefs.sounds,
       });
-      this.shown.add(id);
+      this.shown.delete(id);
+      this.shown.set(id, update.bot);
+      if (this.shown.size > MAX_SHOWN) this.shown.delete(this.shown.keys().next().value!);
     } catch (error) {
       // A banner that could not show is not worth more than a line in the plugin's log; never its words.
       this.options.log?.("warn", `a desktop notification could not show (${update.kind}): ${error instanceof Error ? error.name : "error"}`);
     }
   }
 
-  /** The `clear` handler: the user caught up, so every banner goes. */
-  async clear(): Promise<void> {
-    const ids = [...this.shown];
-    this.shown.clear();
-    for (const id of ids) {
+  /** The `clear` handler: the user caught up with one bot, whose banners go; with no name (an older core), every one. */
+  async clear(who?: { bot?: string; session?: string } | null): Promise<void> {
+    const everyone = who?.bot === undefined && who?.session === undefined;
+    for (const [id, bot] of [...this.shown]) {
+      if (!everyone && (bot === undefined || bot !== who?.bot)) continue;
+      this.shown.delete(id);
       try {
         await this.options.desktop.close(id);
       } catch {

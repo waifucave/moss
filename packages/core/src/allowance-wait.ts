@@ -117,7 +117,8 @@ export class AllowanceWait {
   /** A bot's message waits: said behind the bell too. */
   tell(model: string): void {
     const provider = providerOfTag(model) ?? "", now = this.#now(), until = this.#until.get(provider) ?? now;
-    this.#d.tell?.({ warning: ALLOWANCE_NOTE, ...usedUpNotice({ name: this.#d.name(provider), until, now, local: this.#d.local() }), of: provider, until });
+    const words = () => usedUpNotice({ name: this.#d.name(provider), until, now: this.#now(), local: this.#d.local() });
+    this.#d.tell?.({ warning: ALLOWANCE_NOTE, ...words(), of: provider, until, words });
   }
 
   /** What leads the message of a session that was cut off, once. */

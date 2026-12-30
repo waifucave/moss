@@ -1,6 +1,7 @@
 // MOSS's window under happy-dom, with a stub bridge: what a bot wrote is drawn as text and never as markup (the
 // reviewer's list for lane MA, item 4), every face has its mood in words beside it, a piece the engine doesn't serve
 // yet shows as waiting, and the cards go where the router placed them (the conversation's own, else the strip).
+import { CARD_SEEN_MS } from "@waifucave/moss-plugin-sdk/card-starter";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -1202,6 +1203,55 @@ describe("MOSS's window", () => {
     } finally {
       Object.defineProperty(window, "innerHeight", { configurable: true, value: realHeight });
     }
+  });
+
+  test("a plugin added in a terminal stands alone over the dimmed window, with no band and no heading; with Settings open it is asked there, and Settings stays", async () => {
+    const card = { id: "card_plug", kind: "plugin-ok", mine: true as const, place: "strip" as const, title: "Add this plugin?" };
+    const r = await draw(view({ cards: [card] }), { bot: "juniper", hasMore: false, messages: [] });
+    expect(r.container.querySelectorAll("[data-dialog-cards=window] [data-card=card_plug]").length).toBe(1);
+    expect([r.container.querySelectorAll("[data-card=card_plug]").length, r.container.querySelector(".conversation .strip")]).toEqual([1, null]);
+    // It can wait: a press beside it, or Escape, puts it behind the bell, and nothing lies over the window; its notification brings it back.
+    const over = () => r.container.querySelector<HTMLElement>("[data-dialog-cards=window]");
+    const waits = () => [over(), r.container.querySelector(".conversation .strip"), r.container.querySelector(".bell > button [data-new]") !== null];
+    await act(async () => { over()!.querySelector("[data-card]")!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(over()).not.toBeNull();
+    // (A press that was on its way as the card came was meant for what is under it: the card stays.)
+    const beside = () => act(async () => { over()!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    await beside();
+    expect(over()).not.toBeNull();
+    await act(async () => { await new Promise((r) => setTimeout(r, CARD_SEEN_MS)); });
+    await beside();
+    expect(waits()).toEqual([null, null, true]);
+    await act(async () => { for (const fn of showTo) fn({ card: "card_plug" }); });
+    expect(over()).not.toBeNull();
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(waits()).toEqual([null, null, true]);
+    // Settings and a bot's panel stay as they are and ask it themselves, once; another bot's card in the strip is not theirs.
+    viewTo = [];
+    r.unmount();
+    const s = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
+    const at = (cards: readonly object[]) => act(async () => { for (const f of viewTo) f(view({ cards: cards as never })); await new Promise((res) => setTimeout(res, 10)); });
+    await act(async () => { for (const fn of showTo) fn({ page: "settings" }); await new Promise((res) => setTimeout(res, 30)); });
+    await at([card]);
+    const layer = s.container.querySelector<HTMLElement>("[data-settings-layer]")!;
+    expect([layer.hidden, layer.querySelectorAll("[data-dialog-cards] [data-card=card_plug]").length, s.container.querySelectorAll("[data-card=card_plug]").length]).toEqual([false, 1, 1]);
+    await at([]);
+    expect([layer.hidden, layer.querySelector("[data-dialog-cards]")]).toEqual([false, null]);
+    s.unmount();
+    // One that waited already never stands in the way of Settings: it waits behind the bell, and is over the window again when they close them.
+    viewTo = [];
+    const w = await draw(view({ cards: [card] }), { bot: "juniper", hasMore: false, messages: [] });
+    await act(async () => { for (const fn of showTo) fn({ page: "settings" }); await new Promise((res) => setTimeout(res, 30)); });
+    expect([w.container.querySelector<HTMLElement>("[data-settings-layer]")!.hidden, w.container.querySelector("[data-dialog-cards]")]).toEqual([false, null]);
+    expect(w.container.querySelector("[data-card=card_plug]")).toBeNull();
+    const bell = w.container.querySelector<HTMLButtonElement>(".bell > button")!;
+    expect(bell.querySelector("[data-new]")).not.toBeNull();
+    await act(async () => { bell.click(); });
+    expect(w.container.querySelector(".notification__title")!.textContent).toBe("Add this plugin?");
+    // Its notification pressed: they came for it, so it stands over Settings.
+    await act(async () => { for (const fn of showTo) fn({ card: "card_plug" }); await new Promise((res) => setTimeout(res, 10)); });
+    expect(w.container.querySelectorAll("[data-settings-layer] [data-dialog-cards] [data-card=card_plug]").length).toBe(1);
+    w.unmount();
   });
 
   test("a change the person made themselves (a device added) stands in the strip with no \"needs you\" over it", async () => {

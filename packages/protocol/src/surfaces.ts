@@ -150,7 +150,10 @@ export const CardPlacement = z.discriminatedUnion("kind", [
   /** On the island, on the background host: no window of the product is focused. */
   z.object({ kind: z.literal("island") }),
   /** No surface on this computer (no window, no host): the card waits for a device or the CLI. */
-  z.object({ kind: z.literal("elsewhere") }),
+  z.object({ kind: z.literal("elsewhere"),
+    /** For what the person started: the one program that says with a notification that it waits (the background host, without one MOSS, without that MOSS Code).
+     *  None runs, and nobody does. */
+    tells: z.enum(MOSS_PROGRAMS).optional() }),
 ]);
 export type CardPlacement = z.infer<typeof CardPlacement>;
 
@@ -161,10 +164,11 @@ export const RoutedCard = z.object({
   session: SessionId.optional(),
   bot: BotId.optional(),
   askedFrom: z.object({ program: WindowProgram, window: WindowId }).optional(),
-  /** A change the person made themselves (a device added, a computer made main: a `change` card of origin `user`). It is never
-   *  placed on the island, which is for what an agent or a bot asks: with no window focused it goes to a window that is open
-   *  (its strip), else it waits `elsewhere` until one is. */
+  /** What the person started themselves (`personsCard`, card-starter.ts). It is never placed on the island, which is for what
+   *  an agent or a bot asks: with no window focused it goes to a window that is open, else it waits `elsewhere` until one is. */
   own: z.literal(true).optional(),
+  /** Among those, a device's add card: its four words stay in one window while the person compares them, whichever is focused. */
+  pairing: z.literal(true).optional(),
 });
 export type RoutedCard = z.infer<typeof RoutedCard>;
 

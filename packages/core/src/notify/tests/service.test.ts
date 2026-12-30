@@ -214,6 +214,77 @@ test("a notifier gets one update at a time; a newer one replaces the one waiting
   expect(w.invoked.map((r) => (r.args as NotifierUpdate).notification!.title)).toEqual(["1", "3"]);
 });
 
+/** The service over a notifier that takes its time, with what it is asked, in order. */
+function busy(o: { inSight?: (about: { bot?: string; session?: string }) => boolean } = {}) {
+  const home = mkdtempSync(join(tmpdir(), "moss-notify-busy-"));
+  temps.push(home);
+  const calls: string[] = [], shown: string[] = [];
+  let release = () => {};
+  const w = { hold: false };
+  const service: NotifyService = new NotifyService({
+    home, computer: "Studio", clock: { now: () => 1_800_000_000_000 },
+    registry: { get: () => undefined, entries: (point: string) => (point === "notifiers" ? [{ point, pluginId: NOTIFIER, ref: "notifiers/0", value: { id: "desktop", handler: "notifier" }, state: "active" }] : []) as never },
+    host: () => ({
+      invoke: (async (req: InvokeRequest) => {
+        const u = req.args as NotifierUpdate & { bot?: string; session?: string };
+        calls.push(req.method === "clear" ? `clear ${u.bot ?? u.session}` : `${u.kind} ${u.bot ?? u.session} ${u.unseen}`);
+        if (w.hold) await new Promise<void>((r) => (release = r));
+        if (req.method === "notify") await service.apiHandlers()["desktop.show"]!({ pluginId: NOTIFIER, process: "moss" } as never, [{ id: `${u.kind}:${u.bot}`, title: String(u.bot), session: u.session }]);
+        return undefined;
+      }) as never,
+    }),
+    desktop: { notify: (n) => (shown.push(n.id.slice(NOTIFIER.length + 1)), true), close: () => {} },
+    ...o,
+  });
+  const go = async () => { w.hold = false; release(); await new Promise((r) => setTimeout(r, 5)); };
+  return { service, calls, shown, w, go };
+}
+
+test("many at once: each bot's card and message reaches the notifier, in order; only a newer one about the same thing takes its place", async () => {
+  const b = busy();
+  b.w.hold = true;
+  b.service.core({ kind: "message", bot: "b0", session: "s0" });
+  for (let i = 1; i <= 50; i++) b.service.core({ kind: i % 2 === 0 ? "card" : "message", bot: `b${i}`, session: `s${i}` });
+  b.service.core({ kind: "card", bot: "b2", session: "s2" });
+  await b.go();
+  expect(b.calls).toHaveLength(51);
+  expect(new Set(b.shown).size).toBe(51);
+  expect(b.calls.filter((c) => c.startsWith("card b2 "))).toEqual(["card b2 2"]);
+  expect(b.calls.at(-1)).toBe("card b2 2");
+});
+
+test("the person answers one bot: the notifier hears which, after what it was busy with; what waits for the others is still told", async () => {
+  const b = busy();
+  b.w.hold = true;
+  b.service.core({ kind: "card", bot: "luna", session: "b_luna" });
+  b.service.core({ kind: "message", bot: "luna", session: "b_luna" });
+  b.service.core({ kind: "card", bot: "alpha", session: "b_alpha" });
+  b.service.answered("luna");
+  await b.go();
+  expect(b.calls).toEqual(["card luna 1", "clear luna", "card alpha 1"]);
+  // Its count starts again; nothing to clear is no call.
+  b.service.answered("luna");
+  b.service.core({ kind: "message", bot: "luna", session: "b_luna" });
+  b.service.core({ kind: "card", sessionKind: "coding", session: "s_1" });
+  await b.go();
+  b.service.answered("s_1");
+  await b.go();
+  expect(b.calls.slice(3)).toEqual(["message luna 1", "card s_1 1", "clear s_1"]);
+});
+
+test("the bot in front of the person: no banner of it; another bot's shows", async () => {
+  let front: string | undefined = "luna";
+  const b = busy({ inSight: ({ bot }) => bot === front });
+  b.service.core({ kind: "message", bot: "luna", session: "b_luna" });
+  b.service.core({ kind: "message", bot: "alpha", session: "b_alpha" });
+  await b.go();
+  expect(b.shown).toEqual(["message:alpha"]);
+  front = undefined;
+  b.service.core({ kind: "message", bot: "luna", session: "b_luna" });
+  await b.go();
+  expect(b.shown).toEqual(["message:alpha", "message:luna"]);
+});
+
 test("a UI layer's notify.send is its connection's plugin's, through the same router", async () => {
   // Lane A's request gate first: on a layer's connection, notify.send needs the plugin's notify grant.
   expect(capabilityRefusal("layer", { kind: "plugin", pluginId: "luna" }, "notify.send", [])?.code).toBe(MOSS_ERR.CAPABILITY_REFUSED);

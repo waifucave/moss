@@ -11,7 +11,7 @@ import type { MossProfile } from "../profile";
 import { type AwayTabs, hostDoor, type HostDoor } from "./door";
 import { EngineHostSupervisor } from "./supervisor";
 import { EngineTabFrames } from "./tab-frames";
-import { engineHostWorld, hostLockHolder, launchApp, recordedHostPid } from "./world";
+import { appRecordsSource, engineHostWorld, hostLockHolder, launchApp, recordedHostPid } from "./world";
 import { hostOwnsScreen } from "./mounts";
 import { hostImageCheck } from "./host-image";
 import { botSource } from "../bots/source";
@@ -142,6 +142,7 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     ...(input.releaseTab !== undefined ? { releaseTab: (id: string) => input.releaseTab!(id) } : {}),
     // The views follow lane BT's switch: MOSS Code shows the bots until they are served as records.
     botsShownIn: () => (botSource(input.env) === "plugins" ? "code" : "moss"),
+    apps: () => (["moss", "code"] as const).filter((p) => input.connections().some((c) => c.role === "app" && c.program === p && !c.releaseDoor) || appRecordsSource(input.home, undefined, p) !== undefined),
     openApp: async (program, target) => {
       if (input.openPlace !== undefined && target !== undefined && "session" in target) return openAtSession({ openPlace: input.openPlace, botOf: input.botOf, log }, program, target.session);
       const connected = () => input.connections().find(c => c.role === "app" && c.program === program && !c.releaseDoor);

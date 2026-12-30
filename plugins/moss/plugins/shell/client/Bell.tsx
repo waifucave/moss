@@ -21,6 +21,14 @@ export function waitedWords(w: WaitingSession, now: number = Date.now()): string
   return today ? then.toLocaleTimeString(windowLanguage(), hour) : then.toLocaleDateString(windowLanguage(), { month: "short", day: "numeric" });
 }
 
+/** Where a press on a row leads: its session, or, for a card about what the person started (a plugin, a device), Settings, which asks it. */
+export function waitingPlace(open: string, cards: readonly { id: string; kind: string; subject?: string }[]): { route: string; params: Record<string, string> } {
+  if (!open.startsWith("card:")) return { route: "agent", params: { session: open } };
+  const id = open.slice("card:".length), card = cards.find((c) => c.id === id);
+  const section = card?.kind === "plugin-ok" || card?.subject?.startsWith("plugin-") === true ? "plugins" : card?.subject?.startsWith("device-") === true ? "devices" : undefined;
+  return { route: "settings", params: { ...(section === undefined ? {} : { section }), card: id } };
+}
+
 export function Bell({ waiting, notices, fresh = false, overSidebar, shown, onGo }: {
   waiting: readonly WaitingSession[];
   /** The engine has notices, which wait with their bell. */

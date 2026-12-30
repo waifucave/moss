@@ -1,3 +1,4 @@
+import { personsCard } from "@waifucave/moss-plugin-sdk/card-starter";
 import { saidWords, MossIcon, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The default shell: the `app.root` entry. It holds the route (what `main` shows) and the panels open on each tab, and
 // it places every spot it declares (spec §5.5): the sidebar, `main` keyed by route, the panel host keyed by panel, the
@@ -52,7 +53,7 @@ import { TasksView } from "./TasksView";
 import { Waiting, waitingSessions } from "./Waiting";
 import { SessionTabs, markOf, type OpenTab } from "./SessionTabs";
 import { CloseConfirm, useCloseGuard } from "./close-guard";
-import { Bell } from "./Bell";
+import { Bell, waitingPlace } from "./Bell";
 import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { FoundKind } from "./find";
 import { type Held, useStill } from "./held";
@@ -153,6 +154,10 @@ export interface ShellProps {
   noticesNew?: boolean;
   /** There while the app's own bell is away (an approval card waits, or something dims the window): the shell draws it, with the sessions that wait for the person. */
   waiting?: readonly WaitingSession[];
+  /** What the person started and has to confirm, placed in this window (cards' ids). */
+  ownCards?: readonly string[];
+  /** Every card of the person's placed in this window: its Settings ask these alone, never one another window has. */
+  placedCards?: readonly string[];
   /** What of a panel floats in a small window now, as the app last said, and whether this system can (`cannot`: why not). */
   floating?: FloatingNow;
   /** What this window had open when it was last closed (`kept-window.ts`); a reload of its document has its own, newer. */
@@ -564,9 +569,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const taskShown = inTasks !== undefined && inTasks.of === tabSession && model.shown && T.frontTab(model)?.kind === "tasks" ? inTasks.session : undefined;
   const chatShown = model.shown ? T.frontTab(model)?.chat : undefined;
   const showing = new Set([tabSession, agent, taskShown, chatShown].filter((s): s is string => s !== undefined));
-  // A change the person made themselves (a device added, a level changed: a `change` card of origin `user` with its subject) is placed by Settings
+  // What the person started themselves (a device or a plugin added, a level changed: `personsCard`, as Settings reads it) is placed by Settings
   // itself, over its body, or by the window's strip when Settings is shut: it never holds a dialog shut, and it never closes one.
-  const ownChange = (c: (typeof cards)[number]) => c.kind === "change" && c.origin === "user" && c.subject !== undefined;
+  const ownChange = (c: (typeof cards)[number]) => personsCard(c) && (c.kind !== "change" || c.subject !== undefined);
   // On the page that starts a session: the sessions that wait, and the one whose request the person opened there (a card this window draws).
   const [below, setBelow] = useState<HTMLElement | null>(null);
   const [openedRequest, openRequest] = useState<string | undefined>();
@@ -611,6 +616,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   waitsGo.current = () => { const first = waits[0]; if (first !== undefined) navigate({ route: "agent", params: { session: first.ids[0]! } }, first.ids[0]!); };
   const first = waits[0]?.title, more = waits.length - 1, aside = looks.length;
   const overState = useMemo(() => ({ aside, ...(first === undefined ? {} : { waits: { who: first, more, go: () => waitsGo.current() } }) }), [aside, first, more]);
+  // (Settings asks them itself while it is open.)
+  const [laidAside, setLaidAside] = useState<readonly string[]>([]);
+  const ownHere = useMemo(() => (props.ownCards ?? []).filter((id) => !laidAside.includes(id) && cards.some((c) => c.id === id && ownChange(c))), [props.ownCards, cards, laidAside]);
   const conversationCard = cards.some((c) => !ownChange(c) && (c.session === undefined || c.session === tabSession));
   // The split comes (and goes again) only once the person has let go of what they hold: it moves the panel's page under their pointer.
   const cardSplits = useStill(conversationCard, props.held, tabSession ?? "");
@@ -1584,7 +1592,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       ) } } : {})}
       sidebarNotice={sidebarNotice}
       notices={props.notices === true && !small}
-      bell={props.waiting === undefined || small ? undefined : <Bell waiting={props.waiting} notices={props.notices === true} fresh={props.noticesNew === true} overSidebar={!sidebarCollapsed} shown={session?.id} onGo={(id) => navigate({ route: "agent", params: { session: id } })} />}
+      bell={props.waiting === undefined || small ? undefined : <Bell waiting={props.waiting} notices={props.notices === true} fresh={props.noticesNew === true} overSidebar={!sidebarCollapsed} shown={session?.id} onGo={(open) => navigate(waitingPlace(open, cards))} />}
       plainBar={onNew}
       title={title}
       tabs={small ? undefined : strip}
@@ -1599,8 +1607,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       panelFull={panelFull}
       panel={kind && model.shown ? <PanelHost kind={kind} views={views} front={model.front} row={row} options={optionsPage} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} /> : undefined}
       hiddenPanel={keptTerminals.length > 0 ? <PanelHost hidden kind="coding" views={keptTerminals} front={null} row={null} options={null} /> : undefined}
-      dialog={dialog ?? keptDialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: (dialog ?? keptDialog)!.params, navigate, close: closeDialog }} /> : undefined}
+      dialog={dialog ?? keptDialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: (dialog ?? keptDialog)!.params, navigate, close: closeDialog, ...(props.placedCards !== undefined ? { cardsHere: props.placedCards } : {}) }} /> : undefined}
       dialogAside={dialog === undefined}
+      ownCards={dialog === undefined && ownHere.length > 0 ? <Spot name="main" spotKey="settings" props={{ route: "settings", ownCards: ownHere }} /> : undefined}
+      onOwnAside={() => setLaidAside((was) => [...was, ...ownHere])}
       onCloseDialog={closeDialog}
       status={status}
     >

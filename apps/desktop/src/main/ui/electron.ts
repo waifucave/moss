@@ -1271,7 +1271,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const s = sender(event);
     const mount = str(a.mount, 32);
     const cardId = str(a.cardId, 64);
-    const element = typeof a.element === "string" && (a.element.startsWith("field:") || a.element.startsWith("button:")) && a.element.length <= 80 ? a.element : undefined;
+    const element = typeof a.element === "string" && (a.element.startsWith("field:") || a.element.startsWith("button:") || a.element === "own") && a.element.length <= 80 ? a.element : undefined;
     if (mount === undefined || cardId === undefined || element === undefined) throw new LayerError("bad sealed frame");
     const look = typeof a.look === "string" && a.look.length <= 8 ? a.look : undefined;
     // The part's own `card.*` style values: names of the card's own family, plain values, a handful (the page keeps only
@@ -1388,23 +1388,25 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     if (runtime.boundOf(token) !== `m:${f.processId}:${f.routingId}`) return;
     hooks.sealedSize(token, height);
   });
-  // The person ticked or unticked a box on the app's own card page: like the size, only its own window's main frame, on its own token.
+  // The key the mint bound a page to: the document that placed it, or its own window's main frame.
+  const keyOf = (f: Electron.WebFrameMain): string => (f.parent !== null && !f.parent.detached ? `p:${f.parent.processId}:${f.parent.routingId}` : `m:${f.processId}:${f.routingId}`);
+  // The person ticked or unticked a box on a card's whole page (in its own window, or placed in MOSS Code's): only that page, on its own token.
   on("moss:sealed-ticks", (event, a) => {
     const f = event.senderFrame;
-    if (f === null || f.detached || f.parent !== null || !f.url.startsWith("moss-sealed://") || inRender(event)) return;
+    if (f === null || f.detached || !f.url.startsWith("moss-sealed://") || inRender(event)) return;
     const token = str(a.token, 128);
     if (token === undefined || !Array.isArray(a.children) || !a.children.every((c: unknown) => typeof c === "string")) return;
-    if (new URL(f.url).searchParams.get("token") !== token || runtime.boundOf(token) !== `m:${f.processId}:${f.routingId}`) return;
+    if (new URL(f.url).searchParams.get("token") !== token || runtime.boundOf(token) !== keyOf(f)) return;
     runtime.keepTicks(token, a.children as readonly string[]);
   });
-  // The Review on the app's own card page: like the size, only its own window's main frame, on its own token, bound to
-  // that frame (a plugin's sealed frame, a part's, can't ask for a review's report).
+  // The Review on a card's whole page: only that page, on its own token, bound to where it stands (a field's or a button's frame, which any
+  // part may place, can't ask for a review's report: `sealedReview` asks for the whole page's element).
   handle("moss:sealed-review", (event, a) => {
     const f = event.senderFrame;
-    if (f === null || f.detached || f.parent !== null || !f.url.startsWith("moss-sealed://")) throw new LayerError("not the app's own card page");
+    if (f === null || f.detached || !f.url.startsWith("moss-sealed://") || inRender(event)) throw new LayerError("not the app's own card page");
     const token = str(a.token, 128);
     const urlToken = new URL(f.url).searchParams.get("token");
-    if (token === undefined || urlToken === null || urlToken !== token || runtime.boundOf(token) !== `m:${f.processId}:${f.routingId}`) throw new LayerError("not the app's own card page");
+    if (token === undefined || urlToken === null || urlToken !== token || runtime.boundOf(token) !== keyOf(f)) throw new LayerError("not the app's own card page");
     return hooks.sealedReview(token, a.peek === true);
   });
   // The root's own calls: only from a window's main frame on the core's origin.

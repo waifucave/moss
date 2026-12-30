@@ -1832,6 +1832,14 @@ export class UiRuntime {
     }
   }
 
+  /** Whether a card is the person's own (what they started): MOSS's own part may place its whole page (`own`) in the window, so it needs no window. */
+  personsOwn?: (cardId: string) => boolean;
+
+  /** The whole page of a card (every field, its boxes, its Review and its buttons) goes to MOSS's own part alone, and only for what the person started. */
+  #wholePageFor(part: Mount, cardId: string): void {
+    if (!isOwn(part.plugin) || this.personsOwn?.(cardId) !== true) throw new LayerError("a card's whole page is MOSS's own to place, for what the person started");
+  }
+
   /** Opens the app's own page for a card (index.ts's fallback window), for a part's Review control. */
   onCardPage?: (cardId: string) => Promise<boolean>;
 
@@ -1894,6 +1902,7 @@ export class UiRuntime {
     const card = this.sealed.get(cardId);
     if (card === undefined) return undefined;
     if (!this.#mayPlace(part.plugin, card)) throw new LayerError("placing a sealed frame takes a card of this plugin's own tools, or the approvals.all capability");
+    if (element === "own") this.#wholePageFor(part, cardId);
     if (element.startsWith("field:") && !this.hasField(card, element.slice("field:".length), part)) return "";
     const tokens: Record<string, TokenValue> = {};
     for (const [name, value] of Object.entries(part.tokens)) if (name.startsWith("card.")) tokens[name] = value;
@@ -1933,6 +1942,7 @@ export class UiRuntime {
     if (this.sealed === undefined) throw new LayerError("the sealed frames aren't there");
     const card = this.sealed.get(cardId);
     if (card === undefined) return undefined;
+    if (element === "own") this.#wholePageFor(part, cardId);
     // A card is its own plugin's to place (the core sends a plugin only those, and this holds the rule where the frame is made): a
     // plugin with `approvals.all` places any card, every other plugin the cards its `ownedBy` names (a call to its own tool, in any
     // session or bot's turn; its moved bot's). Any other card (a core tool's, a plugin's OK, a change from Settings) is
