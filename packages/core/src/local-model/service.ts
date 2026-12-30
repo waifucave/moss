@@ -131,14 +131,20 @@ export class LocalModelService {
     return (this.#looking ??= this.#find().catch(() => undefined).finally(() => { this.#looked = true; this.#looking = undefined; }));
   }
 
-  async #find(): Promise<void> {
-    const o = this.#o;
-    this.#server = undefined;
+  async #program(): Promise<string | undefined> {
     for (const dir of this.#folders()) {
       const server = join(dir, "engine", SERVER);
-      if (await stat(server).then((s) => s.isFile(), () => false)) { this.#server = server; break; }
+      if (await stat(server).then((s) => s.isFile(), () => false)) return server;
     }
-    if (this.#server === undefined) return;
+    return undefined;
+  }
+
+  async #find(): Promise<void> {
+    const o = this.#o;
+    // What was found before stands until this look has ended: meanwhile Settings has its rows, and a download goes on.
+    const server = await this.#program();
+    this.#server = server;
+    if (server === undefined) return;
     this.#had = true;
     const m = await this.#files.whole();
     if (m === undefined) return;

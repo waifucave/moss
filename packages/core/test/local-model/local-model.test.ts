@@ -424,6 +424,25 @@ describe("the local model on this computer", () => {
     expect(await ask()).toBe(200);
   }, 60_000);
 
+  test("while it looks for its files, at each change of a setting, Settings has the download's row all along, and a press counts", async () => {
+    const s = await fileServer({ "small.gguf": madeUp("small.gguf"), "eyes.gguf": madeUp("eyes.gguf") });
+    s.status = 503;
+    const f = fakeLocalModel({ files: { fetch: s.fetch, conditions: async () => undefined, free: async () => 100 * 1024 ** 3, waits: { firstMs: 60_000, lookMs: 1, brokeMs: 60_000 } } });
+    await f.service.apply();
+    expect(f.service.files()?.at).toBe("waiting");
+    let over = false;
+    const seen = new Set<string>();
+    const looking = f.service.apply().finally(() => { over = true; });
+    while (!over) { seen.add(`${f.service.state().state} ${f.service.files()?.at}`); await new Promise<void>((next) => setImmediate(next)); }
+    await looking;
+    expect([...seen]).toEqual(["coming waiting"]);
+    s.status = undefined;
+    const press = [f.service.apply(), f.service.filesAre("on")];
+    await Promise.all(press);
+    await until(() => f.service.files()?.at === "here" && localModel() !== undefined);
+    expect(f.service.state().state).toBe("ready");
+  }, 30_000);
+
   test("an app that is moved or being replaced when a turn comes: its engine is found again by itself, and the next turn is answered", async () => {
     const f = fakeLocalModel();
     await f.service.apply();
