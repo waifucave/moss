@@ -145,6 +145,7 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
             val out = number("50th percentile") to number("90th percentile")
             Log.i("MossE2E", "long chat, $what: ${number("Total frames rendered")} frames, middle ${out.first} ms, slowest tenth ${out.second} ms")
             assertTrue("$what: the chat didn't move", number("Total frames rendered") > 30)
+            assertTrue("$what: no frame was measured", out.first > 0)
             return out
         }
         fun opened(figure: String?, block: () -> Unit) {
@@ -174,22 +175,19 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         val scale = String(shell("settings get global animator_duration_scale")).trim()
         try {
             shell("settings put global animator_duration_scale 1")
-            var without = 0 to 0
+            // One start differs from another by more than she costs: three of each, by turns, and the middle one of each three is judged.
+            val kinds = listOf<Pair<String?, String?>>(null to null, "alpha" to "MOSS", "alpha-vrm" to "MOSS (3D)"); val took = kinds.associateWith { mutableListOf<Int>() }
+            fun called(k: Pair<String?, String?>) = k.second?.let { "$it at the top" } ?: "without her"
+            repeat(3) { for (k in kinds) opened(k.first) { stands(k.second, "before"); took.getValue(k) += frames(called(k)).first; stands(k.second, "read back") } }
+            fun middle(k: Pair<String?, String?>) = took.getValue(k).sorted()[1]
+            for (k in kinds) Log.i("MossE2E", "long chat, ${called(k)}: the middle frame of three reads back ${took.getValue(k).joinToString()} ms, judged by ${middle(k)} ms")
+            for (k in kinds.drop(1)) assertTrue("${called(k)}: the chat's frames take longer while she draws: $took", middle(k) <= middle(kinds[0]) + 17)
             opened(null) {
-                without = frames("without her")
                 val short = used(pkg, false).second
                 allOfIt()
                 Log.i("MossE2E", "long chat, without her: the app $short MB with 60 messages, ${used(pkg, false).second} MB with 240")
             }
             for ((figure, says) in listOf("alpha" to "MOSS", "alpha-vrm" to "MOSS (3D)")) {
-                var with = 0 to 0
-                // One start differs from another by more than she costs: red only when it is slower with her three times.
-                for (round in 1..3) {
-                    opened(figure) { stands(says, "before"); with = frames("$says at the top"); stands(says, "read back") }
-                    if (with.first <= without.first + 17) break
-                    opened(null) { without = frames("without her") }
-                }
-                assertTrue("$says: the chat's frames take longer while she draws: $with ms, $without ms without her", with.first <= without.first + 17)
                 opened(figure) {
                     stands(says, "before")
                     val short = used(pkg, false).second; val shortPage = used(pkg, true).second

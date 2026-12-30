@@ -124,7 +124,7 @@ final class CharacterOnEngineUITests: XCTestCase {
         element("rail-bot-" + id).tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Message 240.'")).firstMatch.waitForExistence(timeout: 60), app.debugDescription)
 
-        func readsBack(_ figure: String?, says: String?, _ name: String) async throws -> (middle: Int, slow: Int) {
+        func readsBack(_ figure: String?, says: String?, _ name: String) async throws -> Int {
             _ = try await harness.run("giveCharacter", figure.map { ["bot": id, "figure": $0] } ?? ["bot": id])
             app.terminate()
             app.launchArguments = ["-readBack", "1000", "-readBackAfter", "30"]
@@ -137,18 +137,19 @@ final class CharacterOnEngineUITests: XCTestCase {
             stands(says, "\(name), read back")
             func number(_ after: String) -> Int { report.label.range(of: after).flatMap { Int(report.label[$0.upperBound...].prefix { $0.isNumber }) } ?? -1 }
             XCTAssertGreaterThan(number("went "), 500, "\(name): it scrolled")
-            return (number("middle "), number("over 50: "))
+            XCTAssertGreaterThan(number("middle "), 0, "\(name): no frame was measured: \(report.label)")
+            return number("middle ")
         }
-        var without = try await readsBack(nil, says: nil, "without her")
-        for (figure, says, name) in [("alpha", "MOSS", "2D"), ("alpha-vrm", "MOSS (3D)", "3D")] {
-            // One start differs from another by more than she costs: red only when it is slower with her three times.
-            var with = try await readsBack(figure, says: says, name)
-            for _ in 0..<2 where with.middle > without.middle + 17 {
-                without = try await readsBack(nil, says: nil, "without her")
-                with = try await readsBack(figure, says: says, name)
-            }
-            XCTAssertLessThanOrEqual(with.middle, without.middle + 17, "\(name): the chat's frames take longer while she draws")
+        // One start differs from another by more than she costs: three of each, by turns, and the middle one of each three is judged.
+        let kinds: [(figure: String?, says: String?, name: String)] = [(nil, nil, "without her"), ("alpha", "MOSS", "2D"), ("alpha-vrm", "MOSS (3D)", "3D")]
+        var took: [String: [Int]] = [:]
+        for _ in 0..<3 { for k in kinds { took[k.name, default: []].append(try await readsBack(k.figure, says: k.says, k.name)) } }
+        func middle(_ name: String) -> Int { took[name, default: []].sorted()[1] }
+        for k in kinds { print("IW long chat, \(k.name): the middle frame of three reads back \(took[k.name, default: []].map(String.init).joined(separator: ", ")) ms, judged by \(middle(k.name)) ms") }
+        for k in kinds.dropFirst() { XCTAssertLessThanOrEqual(middle(k.name), middle("without her") + 17, "\(k.name): the chat's frames take longer while she draws: \(took)") }
 
+        for (figure, says, name) in [("alpha", "MOSS", "2D"), ("alpha-vrm", "MOSS (3D)", "3D")] {
+            _ = try await readsBack(figure, says: says, name)
             // All of the chat, and what it takes.
             let short = try await used(harness)
             for _ in 0..<3 {
