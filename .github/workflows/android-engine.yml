@@ -391,6 +391,8 @@ jobs:
           echo "--- keep-alive timing"; grep -h "KEEPALIVE" "$RUNNER_TEMP/logcat.txt" || true
           echo "--- logcat"; cat "$RUNNER_TEMP/logcat.txt" || true
           [ "${{ inputs.only }}" = screen ] && { echo "--- as it came"; tail -400 "$RUNNER_TEMP/logcat-live.txt"; } || true
+          # An emulator that went away leaves no log of its own to ask for: what it said until then, and whether the runner ended it.
+          [ -s "$RUNNER_TEMP/logcat.txt" ] || { echo "--- as it came, until the emulator went"; tail -400 "$RUNNER_TEMP/logcat-live.txt"; free -m; sudo dmesg | grep -iE "out of memory|killed process|segfault|traps:" | tail -20; } || true
           find apps/android -path '*androidTest-results*' -name '*.xml' -exec cat {} \; 2>/dev/null | head -400 || true
       # A by-hand run that writes the checksums: also resolve what android.yml's tests and pictures use (Robolectric and
       # Roborazzi) and the build's own plugins, so one file covers both workflows. Their results don't matter here.
