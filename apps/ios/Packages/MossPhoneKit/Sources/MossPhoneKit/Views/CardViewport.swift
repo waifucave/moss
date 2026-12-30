@@ -75,6 +75,8 @@ private struct CardViewportReader: ViewModifier {
     @Environment(\.cardsCovered) private var coveredAbove
     @State private var surface = UUID().uuidString
     @State private var visible: CGRect = .zero
+    /// The layout told last: a place that was put away and comes back as it was hears no change of it, and tells it again itself.
+    @State private var told: CardsModel.SurfaceLayout?
     /// A drag or its deceleration is in progress: the person is moving it, and looking.
     @State private var userScrolling = false
     @State private var framing: Task<Void, Never>?
@@ -96,6 +98,7 @@ private struct CardViewportReader: ViewModifier {
                                                                 width: max(0, v.width - i.leading - i.trailing), height: max(0, v.height - i.top - i.bottom)))
             } action: { _, new in
                 visible = new.visible
+                told = new
                 model.layout(surface, new, userScrolling: userScrolling)
             }
             .onScrollPhaseChange { _, p in
@@ -112,7 +115,10 @@ private struct CardViewportReader: ViewModifier {
                 framing?.cancel()
                 framing = model.frames(for: surface, from: ticket) { await FrameClock.presented() }
             }
-            .onAppear { model.surface(surface, inFront: inFront) }
+            .onAppear {
+                model.surface(surface, inFront: inFront)
+                if let told { model.layout(surface, told, userScrolling: false) }
+            }
             .onDisappear { framing?.cancel(); model.surfaceGone(surface) }
     }
 }
