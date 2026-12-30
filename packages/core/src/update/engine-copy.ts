@@ -44,7 +44,7 @@
 //     A sidecar the list marks optional (Windows' moss-conpty.exe) is placed when the bundle has it and skipped when it hasn't:
 //     a bundle without it is still a whole engine (its terminal runs on pipes), and an installed one is left as it is.
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { compareReleases, type AppInstallRecord } from "@waifucave/moss-protocol";
 import { DEVELOPER_ID_CLAUSES, MOSS_TEAM_ID, engineSidecars, type SidecarSpec } from "../bundled-identities";
@@ -54,6 +54,7 @@ import type { EngineCopy } from "../contracts/release-home";
 import { programAnswer } from "../platform/program-answer";
 import { heldSteps, isHeldError, runHeld, runHeldAsync, type Waits } from "../platform/rename-retry";
 import { Staging, type StagingFs } from "./staging";
+import { bytesText, freeBytesOn } from "../computers/copy-room";
 
 export const ENGINE_MARKER = join("bin", "engine.json");
 const MAX_MARKER_BYTES = 4096;
@@ -212,8 +213,38 @@ export interface EngineFs extends StagingFs {
   remove(path: string): void;
   sleep?(ms: number): void;
   pause?(ms: number): Promise<unknown>;
+  /** What is free on the disk holding `dir` (default: the disk's own answer), and whether a copy from `from` to there takes no room. */
+  free?(dir: string): number | undefined;
+  clones?(from: string, dir: string): boolean;
 }
 const realEngineFs: EngineFs = { rename: renameSync, remove: (p) => rmSync(p, { recursive: true, force: true }) };
+
+/** What must stay free beyond the copy itself, for what the engine writes at its start. */
+const ROOM_OVER = 100 * 1024 ** 2;
+
+/** A copy refused before it began: the disk it goes to has too little room, by `missing` bytes. */
+export class NoRoomForEngine extends Error {
+  readonly code = "ENOSPC";
+  constructor(readonly missing: number, dir: string) {
+    super(`there isn't room for MOSS's engine on the disk holding ${dir}: free ${bytesText(missing)} more`);
+  }
+}
+
+/** The bytes of a file, or of a folder with all it holds; a link counts as itself, and what isn't there as nothing. */
+function sizeOf(path: string): number {
+  let st;
+  try { st = lstatSync(path); } catch { return 0; }
+  return st.isDirectory() ? readdirSync(path).reduce((n, name) => n + sizeOf(join(path, name)), 0) : st.size;
+}
+
+/** Whether a copy from `from` into `dir` is a clone, which takes no room (`staging.ts` asks for one): APFS on one volume, and btrfs. */
+function clonesTo(from: string, dir: string, platform: NodeJS.Platform): boolean {
+  try {
+    if (platform === "darwin") return statSync(from).dev === statSync(dir).dev;
+    if (platform === "linux") return [from, dir].every((p) => statfsSync(p).type === 0x9123683e);
+  } catch { /* the disk can't say: the room is asked for */ }
+  return false;
+}
 
 /** The steps on a copy's files, each waiting for a held one. */
 interface Steps { rename(from: string, to: string): Waits<void>; remove(path: string): Waits<void>; check(path: string, step: () => void): Waits<void> }
@@ -305,6 +336,13 @@ function* stageSet(home: string, src: EngineSource, copy: EngineCopy, platform: 
     if (d.folder) yield* remove(`${d.dest}.new`);
   }
   try {
+    // Asked before the first byte, so a full disk is said with what is missing and not found out half way through.
+    if (!(fs.clones ?? ((a, b) => clonesTo(a, b, platform)))(from.binary, dirname(bin))) {
+      const whole = [from.binary, ...sidecars.map((s) => s.from), ...(from.tree !== undefined ? [from.tree] : [])].reduce((n, p) => n + sizeOf(p), 0);
+      const need = whole - staged.reduce((n, d) => n + sizeOf(`${d}.new`), 0) + ROOM_OVER;
+      const free = (fs.free ?? freeBytesOn)(dirname(bin));
+      if (free !== undefined && need > free) throw new NoRoomForEngine(need - free, dirname(bin));
+    }
     yield* staging.file(basename(bin), from.binary, `${bin}.new`, 0o755);
     // The bytes that will run are the ones checked: the staged copy, not the path it came from. (The check starts it: held, it is waited for.)
     if (verifyStaged !== undefined) yield* check(`${bin}.new`, () => verifyStaged(`${bin}.new`));

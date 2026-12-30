@@ -70,6 +70,7 @@ const KEPT: string[] = [
   "updater: an install of 0.125.0 came to nothing; it isn't tried again by itself yet",
   "updater: no engine runs, so nothing can be cut off",
   "updater: the try can't be noted; nothing installs by itself until it can",
+  "release: the new engine has no room: 1.7 GB more is needed",
   "release: the try can't be noted; nothing is installed until it can",
   "updater: the person went back from 0.125.0; it waits for their press",
   "release: the person went back from 0.126.0; 0.125.0 waits for their press",
