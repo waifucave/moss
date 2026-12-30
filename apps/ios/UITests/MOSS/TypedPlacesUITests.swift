@@ -157,7 +157,10 @@ final class TypedPlacesUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, whole)
         XCTAssertGreaterThan(field.frame.height, before + 10, "it goes on under itself")
         let keys = app.keyboards.firstMatch.frame
-        XCTAssertLessThanOrEqual(field.frame.maxY, keys.minY + 1, "its end, where it is typed, stands over the keys")
+        // The strip of suggestions over the keys, which the keyboard's own frame leaves out.
+        let strip: CGFloat = app.keys.firstMatch.frame.minY - keys.minY < 30 ? 44 : 0
+        print("IW ADDRESS \(look): field \(field.frame) keyboard \(keys) first key \(app.keys.firstMatch.frame)")
+        XCTAssertLessThanOrEqual(field.frame.maxY, keys.minY - strip + 1, "its end, where it is typed, stands over the keys and their suggestions")
         let save = app.buttons["Save"].firstMatch
         XCTAssertTrue(save.exists, "not saved yet")
         picture("address-\(look)")

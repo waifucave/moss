@@ -504,6 +504,8 @@ public struct SettingsScreen: View {
                 try? await Task.sleep(for: .milliseconds(350))
                 withAnimation { proxy.scrollTo(focus, anchor: .center) }
             }
+            // One that is typed in and grows keeps its end over the keys.
+            .environment(\.settingGrew) { id in Task { @MainActor in withAnimation { proxy.scrollTo(id, anchor: .bottom) } } }
         }
         .navigationTitle(phoneText(section?.title ?? SettingsModel.sectionTitle(for: id)))
         .navigationBarTitleDisplayMode(.inline)
@@ -613,12 +615,19 @@ private struct KeyField: View {
     }
 }
 
+extension EnvironmentValues {
+    /// A setting's field became taller under the person's fingers.
+    @Entry var settingGrew: (String) -> Void = { _ in }
+}
+
 struct SettingEntryRow: View {
     @State private var report: String?
     @Bindable var model: SettingsModel
     let entry: SettingsEntry
     let onHelp: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.settingGrew) private var grew
+    @FocusState private var typed: Bool
 
     private var editable: Bool { model.canEdit(entry) }
     private var hereLine: String? { entry.change == .here ? entry.hereLine : nil }
@@ -763,6 +772,8 @@ struct SettingEntryRow: View {
                             .multilineTextAlignment(ownLine || dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                             .frame(minHeight: ownLine ? 44 : nil)
                             .submitLabel(manyLines ? .return : .done)
+                            .focused($typed)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { was, now in if typed, now > was { grew(entry.id) } }
                             .onChange(of: currentDraft) { old, new in
                                 guard !manyLines, new != storedText, let line = Self.oneLine(old, new) else { return }
                                 model.setDraft(line.words, for: entry)

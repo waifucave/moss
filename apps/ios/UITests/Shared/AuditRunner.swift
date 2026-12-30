@@ -441,7 +441,7 @@ enum AuditRunner {
     }
 
     @discardableResult
-    static func run(bundleID: String, scene: (String, [String]), size: String?, in test: XCTestCase, next: ((XCUIApplication, Found?) throws -> Bool)? = nil) throws -> [String] {
+    static func run(bundleID: String, scene: (String, [String]), size: String?, in test: XCTestCase, opens: ((XCUIApplication) throws -> Void)? = nil, next: ((XCUIApplication, Found?) throws -> Bool)? = nil) throws -> [String] {
         var found = Found()
         var scrolled: [String] = []
         test.continueAfterFailure = true
@@ -465,6 +465,8 @@ enum AuditRunner {
                 print("IW audit launch \(bundleID) \(name) \(size ?? "default"): launched once more, foreground \(up) after \(String(format: "%.1f", Date().timeIntervalSince(launchStart))) s, state \(app.state.rawValue)")
                 XCTAssertTrue(up, "\(name): the app did not come to the foreground after two launches")
             }
+            // What no launch argument leads to is opened as a person does.
+            try opens?(app)
             try stand(app, name: name, size: size)
             var elements = descendants(try app.snapshot())
             let labels = elements.filter { [.button, .staticText, .textField, .switch, .searchField].contains($0.elementType) && !$0.label.isEmpty }.map(\.label)

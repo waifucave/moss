@@ -1,0 +1,126 @@
+import XCTest
+
+/// The way to MOSS Code's panels in the sample app, for the tests of what they do and for their audits.
+@MainActor
+struct CodePanels {
+    let app: XCUIApplication
+    static let session = ["-screen", "session", "-open", "c3", "-scenario", "work", "-stillMotion", "-moss.phone.language", "en"]
+    static let list = ["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace", "-stillMotion", "-searchOpen", "-moss.phone.language", "en"]
+
+    /// A panel of the session on the screen, by its line in the session's menu.
+    func open(_ panel: String) {
+        let menu = app.buttons["session-more"].firstMatch
+        XCTAssertTrue(app.buttons["view-live-output"].firstMatch.waitForExistence(timeout: 40))
+        menu.tap()
+        let rows = app.descendants(matching: .any)["session-menu"].firstMatch
+        // The files stand in the menu itself, the other panels behind its last row.
+        for name in panel == "Files" ? [panel] : ["More", panel] {
+            let line = rows.buttons[name].firstMatch
+            XCTAssertTrue(line.waitForExistence(timeout: 10), name)
+            Thread.sleep(forTimeInterval: 0.8)
+            line.tap()
+        }
+    }
+    func newTerminal() {
+        let new = app.buttons["New terminal"].firstMatch
+        XCTAssertTrue(new.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        // The sheet is still on its way up.
+        Thread.sleep(forTimeInterval: 0.8)
+        new.tap()
+        XCTAssertTrue(app.staticTexts["terminal-screen"].firstMatch.waitForExistence(timeout: 10), "the terminal is open")
+    }
+    /// The sample's file, its words ready to be changed.
+    func editFile() {
+        open("Files")
+        app.buttons["Sources"].firstMatch.tap()
+        let file = app.buttons["Retry.swift"].firstMatch, edit = app.buttons["edit-file"].firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 10)); file.tap()
+        XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 10)); edit.tap()
+        XCTAssertTrue(app.textViews["file-editor"].firstMatch.waitForExistence(timeout: 10))
+    }
+    /// A sample page the session opened, watched.
+    func watchPage() {
+        open("Browser")
+        let address = app.textFields["browser-address"].firstMatch
+        XCTAssertTrue(address.waitForExistence(timeout: 10))
+        address.tap(); address.typeText("https://example.com/reports/q3")
+        app.buttons["Open in session"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["tab-point"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 20))
+    }
+    /// A new routine's form, from the list of sessions.
+    func newRoutine() {
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 40))
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { search.tap() }
+        search.typeText(">Routines")
+        let place = app.buttons["Routines"].firstMatch
+        XCTAssertTrue(place.wait(for: \.isHittable, toEqual: true, timeout: 10)); place.tap()
+        let new = app.buttons["New routine"].firstMatch
+        XCTAssertTrue(new.wait(for: \.isHittable, toEqual: true, timeout: 10)); new.tap()
+        XCTAssertTrue(app.textFields["code-routine-name"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    }
+}
+
+/// The accessibility audit of those panels, each opened by hand: at the usual text size, in the dark, and at the largest.
+@MainActor
+final class CodePanelsAudits: XCTestCase {
+    private func audit(_ name: String, _ arguments: [String], _ look: String, _ opens: @escaping (CodePanels) -> Void) throws {
+        try AuditRunner.run(bundleID: "com.waifucave.moss.code.ios", scene: (look == "dark" ? name + "-dark" : name, arguments + (look == "dark" ? ["-dark"] : [])),
+                            size: look == "largest" ? AuditRunner.largest : nil, in: self, opens: { opens(CodePanels(app: $0)) })
+    }
+
+    func testDefaultSize_terminal() throws { try terminal("light") }
+    func testDark_terminal() throws { try terminal("dark") }
+    func testLargestAccessibilitySize_terminal() throws { try terminal("largest") }
+    private func terminal(_ look: String) throws {
+        try audit("terminal", CodePanels.session, look) { panels in
+            panels.open("Terminal"); panels.newTerminal()
+            XCTAssertTrue(panels.app.keyboards.firstMatch.waitForExistence(timeout: 20))
+            panels.app.typeText("ls\n")
+        }
+    }
+
+    func testDefaultSize_fileEditor() throws { try fileEditor("light") }
+    func testDark_fileEditor() throws { try fileEditor("dark") }
+    func testLargestAccessibilitySize_fileEditor() throws { try fileEditor("largest") }
+    private func fileEditor(_ look: String) throws {
+        try audit("fileEditor", CodePanels.session, look) { panels in
+            panels.editFile()
+            let words = panels.app.textViews["file-editor"].firstMatch
+            words.tap(); words.typeText("// ")
+        }
+    }
+
+    func testDefaultSize_pagePointing() throws { try pagePointing("light") }
+    func testDark_pagePointing() throws { try pagePointing("dark") }
+    func testLargestAccessibilitySize_pagePointing() throws { try pagePointing("largest") }
+    private func pagePointing(_ look: String) throws {
+        try audit("pagePointing", CodePanels.session, look) { panels in
+            panels.watchPage()
+            panels.app.buttons["tab-point"].firstMatch.tap()
+            let page = panels.app.descendants(matching: .any)["page-pointer"].firstMatch
+            XCTAssertTrue(page.waitForExistence(timeout: 10))
+            page.coordinate(withNormalizedOffset: CGVector(dx: 120.0 / 640, dy: 262.0 / 400)).tap()
+            XCTAssertTrue(panels.app.staticTexts["page-chosen-name"].firstMatch.waitForExistence(timeout: 10))
+        }
+    }
+
+    func testDefaultSize_pageAsAPhones() throws { try pageAsAPhones("light") }
+    func testDark_pageAsAPhones() throws { try pageAsAPhones("dark") }
+    func testLargestAccessibilitySize_pageAsAPhones() throws { try pageAsAPhones("largest") }
+    private func pageAsAPhones(_ look: String) throws {
+        try audit("pageAsAPhones", CodePanels.session, look) { panels in
+            panels.watchPage()
+            let device = panels.app.buttons["page-device"].firstMatch
+            device.tap()
+            let phone = panels.app.buttons["Phone"].firstMatch
+            XCTAssertTrue(phone.wait(for: \.isHittable, toEqual: true, timeout: 10)); phone.tap()
+            XCTAssertTrue(phone.waitForNonExistence(timeout: 10))
+        }
+    }
+
+    func testDefaultSize_codeRoutine() throws { try codeRoutine("light") }
+    func testDark_codeRoutine() throws { try codeRoutine("dark") }
+    func testLargestAccessibilitySize_codeRoutine() throws { try codeRoutine("largest") }
+    private func codeRoutine(_ look: String) throws { try audit("codeRoutine", CodePanels.list, look) { $0.newRoutine() } }
+}

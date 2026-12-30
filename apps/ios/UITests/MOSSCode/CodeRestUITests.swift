@@ -26,30 +26,14 @@ final class CodeRestUITests: XCTestCase {
         print("IW @@END \(file)")
     }
 
+    private var panels: CodePanels { CodePanels(app: app) }
     /// A panel of the sample session `c3`, by its line in the session's menu.
     private func open(_ panel: String, _ more: [String] = []) {
-        app.launchArguments = ["-screen", "session", "-open", "c3", "-scenario", "work", "-stillMotion", "-moss.phone.language", "en"] + more
+        app.launchArguments = CodePanels.session + more
         app.launch()
-        let menu = app.buttons["session-more"].firstMatch
-        XCTAssertTrue(app.buttons["view-live-output"].firstMatch.waitForExistence(timeout: 40))
-        menu.tap()
-        let rows = app.descendants(matching: .any)["session-menu"].firstMatch
-        // The files stand in the menu itself, the other panels behind its last row.
-        for name in panel == "Files" ? [panel] : ["More", panel] {
-            let line = rows.buttons[name].firstMatch
-            XCTAssertTrue(line.waitForExistence(timeout: 10), name)
-            Thread.sleep(forTimeInterval: 0.8)
-            line.tap()
-        }
+        panels.open(panel)
     }
-    private func newTerminal() {
-        let new = app.buttons["New terminal"].firstMatch
-        XCTAssertTrue(new.wait(for: \.isHittable, toEqual: true, timeout: 10))
-        // The sheet is still on its way up.
-        Thread.sleep(forTimeInterval: 0.8)
-        new.tap()
-        XCTAssertTrue(app.staticTexts["terminal-screen"].firstMatch.waitForExistence(timeout: 10), "the terminal is open")
-    }
+    private func newTerminal() { panels.newTerminal() }
     /// Whether the keys come to stand on the screen, or leave it. An iPad's stay in the test tool's tree under the screen's edge, on their way up too.
     private func keysStand(_ there: Bool, within time: TimeInterval) -> Bool {
         let screen = app.windows.firstMatch.frame, end = Date().addingTimeInterval(time)
@@ -187,12 +171,9 @@ final class CodeRestUITests: XCTestCase {
 
     /// A sample page the session opened, watched.
     private func watchPage(_ more: [String]) {
-        open("Browser", more)
-        let address = app.textFields["browser-address"].firstMatch
-        XCTAssertTrue(address.waitForExistence(timeout: 10))
-        address.tap(); address.typeText("https://example.com/reports/q3")
-        app.buttons["Open in session"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["tab-point"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 20))
+        app.launchArguments = CodePanels.session + more
+        app.launch()
+        panels.watchPage()
     }
 
     /// A part of the page, or an area of it, goes into the message.
@@ -255,8 +236,41 @@ final class CodeRestUITests: XCTestCase {
         // It has the cursor already, behind its last digit.
         width.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "412")
         XCTAssertEqual(width.value as? String, "412", "the new width stands there")
+        try probeApply()
         app.buttons["Apply"].firstMatch.tap(); says("412 × 390")
         press("Fit"); says("Fit")
+    }
+
+    private func probeApply() throws {
+        func note(_ step: String) {
+            let apply = app.buttons.matching(identifier: "Apply"), ask = app.alerts.firstMatch
+            var words = "IW SIZE \(step): question \(ask.exists) \(ask.exists ? "\(ask.frame)" : "") device \(app.buttons["page-device"].firstMatch.value ?? "none")"
+            for i in 0..<apply.count { let b = apply.element(boundBy: i); words += " | Apply \(i) \(b.frame) enabled \(b.isEnabled) hittable \(b.isHittable)" }
+            words += " | keyboard \(app.keyboards.count) \(app.keyboards.firstMatch.exists ? "\(app.keyboards.firstMatch.frame)" : "")"
+            words += " | menus \(app.menuItems.count) popovers \(app.popovers.count) sheets \(app.sheets.count) windows \(app.windows.count) scale \(app.windows.firstMatch.frame)"
+            print(words)
+            if ask.exists { for line in ask.debugDescription.split(separator: "\n") { print("IW SIZE TREE \(step): \(line)") } }
+        }
+        note("typed"); try shot("size-1-typed")
+        app.buttons["Apply"].firstMatch.tap()
+        Thread.sleep(forTimeInterval: 0.3); try shot("size-2-pressed"); note("pressed")
+        Thread.sleep(forTimeInterval: 3); try shot("size-3-later"); note("later")
+        if app.alerts.firstMatch.exists {
+            app.buttons["Apply"].firstMatch.tap()
+            Thread.sleep(forTimeInterval: 1.5); try shot("size-4-pressed-again"); note("pressed again")
+        }
+        if app.alerts.firstMatch.exists {
+            let at = app.buttons["Apply"].firstMatch.frame
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at.midX, dy: at.midY)).press(forDuration: 0.2)
+            Thread.sleep(forTimeInterval: 1.5); try shot("size-5-held"); note("held where it stands")
+        }
+        if app.alerts.firstMatch.exists { app.buttons["Cancel"].firstMatch.tap(); Thread.sleep(forTimeInterval: 1.5); note("cancel") }
+        if !app.alerts.firstMatch.exists {
+            app.buttons["page-device"].firstMatch.tap(); app.buttons["Size"].firstMatch.tap()
+            _ = app.textFields["Width"].firstMatch.waitForExistence(timeout: 10); Thread.sleep(forTimeInterval: 1.5); note("asked again, nothing typed")
+            app.buttons["Apply"].firstMatch.tap(); Thread.sleep(forTimeInterval: 1.5); try shot("size-6-untouched"); note("pressed, nothing typed")
+        }
+        XCTFail("the probe ends here")
     }
 
     /// A routine is set up with pickers: when it runs, its folder, and the agent with its model.
@@ -264,18 +278,10 @@ final class CodeRestUITests: XCTestCase {
     func testARoutineIsSetUpDark() throws { try routine("dark", ["-dark"]) }
     func testARoutineIsSetUpLargestText() throws { try routine("largest", largest) }
     private func routine(_ look: String, _ more: [String]) throws {
-        app.launchArguments = ["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace", "-stillMotion", "-searchOpen", "-moss.phone.language", "en"] + more
+        app.launchArguments = CodePanels.list + more
         app.launch()
-        let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 40))
-        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { search.tap() }
-        search.typeText(">Routines")
-        let place = app.buttons["Routines"].firstMatch
-        XCTAssertTrue(place.wait(for: \.isHittable, toEqual: true, timeout: 10)); place.tap()
-        let new = app.buttons["New routine"].firstMatch
-        XCTAssertTrue(new.wait(for: \.isHittable, toEqual: true, timeout: 10)); new.tap()
+        panels.newRoutine()
         let name = app.textFields["code-routine-name"].firstMatch
-        XCTAssertTrue(name.wait(for: \.isHittable, toEqual: true, timeout: 10))
         name.tap(); name.typeText("Morning look")
         let told = app.descendants(matching: .any)["code-routine-instructions"].firstMatch
         told.tap(); told.typeText("Look over the open changes")
