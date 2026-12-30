@@ -661,27 +661,20 @@ describeWithEmbeddedRuntime("a bot on the local model, through the real runtime"
     }
   }, 60_000);
 
-  test("two chats ask when the engine has ended: that is one start that ended, not two", async () => {
+  test("two chats ask on while the engine ends each time it answers: it is started three times in all, each chat hears why, and a later message begins anew", async () => {
     const f = fakeLocalModel({ crashes: true });
     await f.service.apply();
     // An answer that breaks off is asked again by the runtime; a 422 is the last word on it.
-    const ask = async (): Promise<number | undefined> => {
-      const res = await fetch(`${localModel()!.baseUrl}/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "small", messages: [{ role: "user", content: "hello" }] }) }).catch(() => undefined);
+    const ask = async (chat: string): Promise<number | undefined> => {
+      const res = await fetch(`${localModel()!.addressOf!(chat)}/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "small", messages: [{ role: "user", content: "hello" }] }) }).catch(() => undefined);
       await res?.text().catch(() => "");
       return res?.status;
     };
-    const stopped = (answers: (number | undefined)[]) => answers.includes(422);
-    // A broken HTTP connection can be observed before the host receives the child's exit.
-    // Ask both chats together on each ended start, never while it is still running.
-    for (const n of [1, 2, 3]) {
-      const answers = n === 1 ? [await ask()] : await Promise.all([ask(), ask()]);
-      expect(stopped(answers)).toBe(false);
-      await until(() => f.exits() >= n);
-      expect([f.starts(), f.exits()]).toEqual([n, n]);
-    }
+    const askOn = async (chat: string): Promise<number | undefined> => { for (let i = 0; i < 40; i++) if ((await ask(chat)) === 422) return 422; return undefined; };
+    expect(await Promise.all([askOn("one"), askOn("two")])).toEqual([422, 422]);
     expect(f.starts()).toBe(3);
-    expect(stopped([await ask()])).toBe(true);
-    expect(f.starts()).toBe(3);
+    expect(await ask("one")).not.toBe(422);
+    expect(f.starts()).toBe(4);
   }, 60_000);
 
   test("a picture in the first message of a conversation begun anew: it comes with the person's words alone, what was said before is in the prompt", async () => {
