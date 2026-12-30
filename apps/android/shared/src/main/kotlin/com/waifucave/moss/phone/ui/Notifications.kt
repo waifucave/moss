@@ -44,6 +44,7 @@ internal fun NotificationsSheet(cards: CardsModel, notices: NoticesModel, bot: (
     var linked by remember { mutableStateOf<ConversationModel?>(null) }
     val openLinked: suspend (String) -> Boolean = { id -> linked = session(id); linked != null }
     ModalBottomSheet(onDismissRequest = onDone, sheetState = sheet, containerColor = drawerColor()) {
+        SheetOverFaces()
         CompositionLocalProvider(LocalOpenCardSession provides openLinked) {
             NotificationsPage(cards, notices, bot, who, accent, opens, opened = { scope.launch { sheet.expand() } }) { onDone() }
         }

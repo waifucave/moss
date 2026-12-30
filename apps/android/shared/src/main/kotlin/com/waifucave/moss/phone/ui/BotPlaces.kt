@@ -312,7 +312,7 @@ internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineCli
     taken?.let { displays ->
         Dialog(onDismissRequest = { taken = null }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             DisposableEffect(displays) { onDispose { CoroutineScope(Dispatchers.Main).launch { displays.giveBack(); screen.look() } } }
-            ScreenFlow(displays, bot.name, leave = phoneText("Give back")) { taken = null }
+            Box(Modifier.coversFaces()) { ScreenFlow(displays, bot.name, leave = phoneText("Give back")) { taken = null } }
         }
     }
 }

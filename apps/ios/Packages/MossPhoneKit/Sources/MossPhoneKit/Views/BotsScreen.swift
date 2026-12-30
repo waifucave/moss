@@ -318,7 +318,7 @@ private struct FoundGround: ViewModifier {
             }
             .animation(.smooth(duration: leaving ? 0.16 : 0.24), value: up && !leaving)
             .onAppear { up = true }
-            .presentationBackground(.clear)
+            .presentationBackground(.clear).modifier(SeenThrough())
         } else {
             content.presentationBackground(Color(uiColor: .systemBackground))
         }
