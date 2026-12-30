@@ -1067,6 +1067,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       onSend={(message, o) => {
         // The user's own words, from inside this key press or click: the app's one door for them (`pill.send`).
         if (!send || sending || coming) return;
+        // Settle the typing batch before the send. Its receipt must not leave the previous
+        // prefix on disk if the engine answers faster than the next save.
+        if (!leavesNothing) stands.flushBox(id);
         setNotice(undefined);
         // The bytes were read when they were attached: this await is already settled by send time, so the send still rides
         // this press. A refused send keeps the words and what is attached here.
