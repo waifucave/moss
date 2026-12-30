@@ -41,6 +41,9 @@ import { buildModelPluginSet, buildModelPluginSetSliced, planModelPluginReads, S
 import { buildInputsOf, finishBuildInputs, planBuildInputs, readKeptCatalog, readPlannedInputsAsync, sdkCatalogIdentity, sdkCatalogIdentityMade, setFromKept, writeKeptCatalog, type BuildInputs, type InputsPlan } from "./kept-catalog";
 import { modelPluginId } from "./bundled";
 import { CLAUDE_ON_GOOGLE, CLAUDE_ON_GOOGLE_PLUGIN, googleChoice, placeKey as googlePlaceKey, projectKey, withGoogleChoice, type GoogleChoice } from "./google-cloud";
+import { TurnWays } from "./turn-ways";
+import { withoutWebSocket } from "./websocket-switch";
+import { WEBSOCKET_SETTING } from "@waifucave/moss-plugin-sdk/model-socket";
 import { TENANTS, tenantProfile, type TenantProfile } from "./tenant";
 import { BEDROCK_PLUGIN, bedrockChoice, bedrockRoute, regionKey, placeKey, withBedrockChoice, type BedrockChoice } from "./bedrock";
 import type { PluginSettings } from "../../plugin-host/api/settings";
@@ -82,6 +85,8 @@ export interface ModelPluginsOptions {
   /** After each rebuild (the daemon's: `modelCatalogMaybeChanged`, which tells the sessions when what they are given
    *  moved). */
   changed?: () => void;
+  /** The person switched a provider's connection off or on (`websocket-switch.ts`): told at once, before the catalog that says so. */
+  connectionSwitched?: (provider: string, off: boolean) => void;
   /** Fills what a code adapter reads off its connection beside the key (a sign-in's account id), per plugin. */
   connectionFor?: (pluginId: string, connection: HostModelAdapterContextConnection) => HostModelAdapterContextConnection | Promise<HostModelAdapterContextConnection>;
   readFile?: (path: string) => string;
@@ -395,7 +400,11 @@ export class ModelPlugins {
       rebuild();
     });
     const offHost = this.#o.host.watch((s) => { if ((s.state === "running" || s.state === "stopped") && this.#rested.delete(s.pluginId)) rebuild(); });
-    const offSettings = this.#o.settings?.watch(({ pluginId }) => { if (pluginId === BEDROCK_PLUGIN || pluginId === CLAUDE_ON_GOOGLE_PLUGIN || TENANTS.some(id => modelPluginId(id) === pluginId)) rebuild(); });
+    const offSettings = this.#o.settings?.watch(({ pluginId, key }) => { if (pluginId === BEDROCK_PLUGIN || pluginId === CLAUDE_ON_GOOGLE_PLUGIN || TENANTS.some(id => modelPluginId(id) === pluginId) || key === WEBSOCKET_SETTING) rebuild();
+      if (key !== WEBSOCKET_SETTING) return;
+      const off = this.#o.settings?.valuesOf(pluginId).account?.[WEBSOCKET_SETTING] === false;
+      for (const [provider, e] of this.snapshot?.set.byProvider ?? []) if (e.input.pluginId === pluginId) this.#o.connectionSwitched?.(provider, off);
+    });
     this.#off = () => { offRegistry(); offHost(); offSettings?.(); };
     return this.refresh();
   }
@@ -962,14 +971,16 @@ export class ModelPlugins {
       if (profile) tenants[id] = profile;
     }
     const connection = { tenants, ...(bedrock ? { bedrock } : {}), ...(google ? { google } : {}) };
-    const key = JSON.stringify([unserved, off, bedrock, google?.place]);
+    // The providers whose WebSocket the person turned off: their plugin's own switch.
+    const plain = [...set.byProvider].filter(([, e]) => this.#o.settings?.valuesOf(e.input.pluginId).account?.[WEBSOCKET_SETTING] === false).map(([provider]) => provider).sort();
+    const key = JSON.stringify([unserved, off, bedrock, google?.place, plain]);
     // Nothing is overridden while no model plugin is on and none was turned off (a test daemon's own store).
     const override = set.byProvider.size > 0 || off.length > 0;
     const m = this.#merged;
     if (m !== undefined && m.set === set && m.key === key && sizeOf(m.path) === m.size) {
       return { ...connection, set: { ...set, catalog: m.merged }, catalogPath: m.path, catalogSha256: m.sha256, served, refused, override, describing };
     }
-    const merged = withGoogleChoice(withBedrockChoice(mergeWithCompiled(set, served, turnedOff), bedrock), google);
+    const merged = withoutWebSocket(withGoogleChoice(withBedrockChoice(mergeWithCompiled(set, served, turnedOff), bedrock), google), plain);
     const { path, sha256, size } = blocking("model plugins: write the catalog", () => this.#writeCatalog(merged));
     this.#merged = { set, key, merged, path, sha256, size };
     return { ...connection, set: { ...set, catalog: merged }, catalogPath: path, catalogSha256: sha256, served, refused, override, describing };
@@ -1049,6 +1060,7 @@ export class ModelPlugins {
   }
 
   #written: string[] = [];
+  readonly #ways = new TurnWays((line) => this.#o.log?.(line));
 
   /** What a session on `provider` is given now (`providerKeyIn`): its catalog rows and how its adapter is served. */
   providerKey(provider: string): string {
@@ -1084,7 +1096,7 @@ export class ModelPlugins {
       if (s === undefined) return undefined;
       const named = this.#o.registry.get(s.pluginId)?.manifest?.name;
       const name = (typeof named === "string" ? named : named?.en) ?? s.pluginId;
-      const adapter = pluginHostModelAdapter(this.#o.host, { pluginId: s.pluginId, handler: s.handler }, { caller: opts.caller, ...(opts.session !== undefined ? { session: opts.session } : {}), countTokens: s.description.countTokens, name });
+      const adapter = pluginHostModelAdapter(this.#o.host, { pluginId: s.pluginId, handler: s.handler }, { caller: opts.caller, ...(opts.session !== undefined ? { session: opts.session } : {}), countTokens: s.description.countTokens, name, went: (conversation, way) => this.#ways.note(s.provider, conversation, way) });
       const bedrock = s.pluginId === BEDROCK_PLUGIN ? snap.bedrock : undefined;
       const google = s.pluginId === CLAUDE_ON_GOOGLE_PLUGIN ? snap.google : undefined;
       if (connectionFor === undefined && !bedrock && !google) return adapter;

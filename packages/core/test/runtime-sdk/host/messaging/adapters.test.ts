@@ -76,6 +76,21 @@ describe("the Winter adapter", () => {
     expect(String(world.peerCalls[0]?.prompt)).toContain("wake up");
   });
 
+  test("the sender has its answer as the turn begins, and the turn runs to its end", async () => {
+    const read: string[] = [];
+    const turn = [{ type: "assistant" }, { type: "assistant" }, { type: "result" }] as SdkMessage[];
+    const told = Object.assign([...turn], { *[Symbol.iterator]() {
+      try { for (const m of turn) { read.push(m.type); yield m; } read.push("end"); } finally { read.push("closed"); }
+    } });
+    const world = bedWith({}, told as SdkMessage[]);
+    await world.directory.record(sessionEntry("sender"));
+    await world.directory.record(sessionEntry("gone", { status: "exited", backendSessionId: "backend-9" }));
+    const outcome = await world.messaging.send({ from: sessionAddress("sender"), to: "session:gone", body: "wake up", originToolCallId: "t1" });
+    expect(outcome.status).toBe("resumed_and_delivered");
+    for (let i = 0; i < 100 && !read.includes("closed"); i++) await Bun.sleep(5);
+    expect(read).toEqual(["assistant", "assistant", "result", "end", "closed"]);
+  });
+
   test("a cold resume with NO backend session id is non-retryably unavailable, and opens nothing", async () => {
     const world = bedWith();
     await world.directory.record(sessionEntry("sender"));

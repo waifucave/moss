@@ -23,6 +23,13 @@
       "title": "API version",
       "description": "Leave blank for OpenAI v1. For a classic deployment, enter its API version.",
       "required": false
+    },
+    "websocket": {
+      "type": "boolean",
+      "title": "Keep a connection open",
+      "description": "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own. A classic deployment (with an API version) never uses one.",
+      "scope": "account",
+      "default": true
     }
   },
   "host": {

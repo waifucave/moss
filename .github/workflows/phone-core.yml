@@ -1,8 +1,8 @@
 name: phone core
 
 # The phone apps' shared core (native/phone-core, lane PC): its Rust tests against a real engine, the Android proof
-# in an emulator, and the iPhone build. Not part of CI's gate (like the Linux acceptance jobs): it runs only when the
-# core, or what it is checked against, changes.
+# in an emulator, and the iPhone build. It runs only when the
+# core, or what it is checked against, changes: beside a lane's own run and the round, whose gates are red with it (scripts/ci/lane-runs.ts COVERED).
 on:
   push:
     # The integration branch (lane-int/moss) runs this twice a day from nightly-lane-int.yml (workflow_dispatch); a push to it does not start it.
@@ -27,6 +27,10 @@ on:
       - .github/workflows/phone-core.yml
   workflow_dispatch:
     inputs:
+      linux_only:
+        description: "true: without the iPhone's build (a lane's own run starts it so; the round and the all-day run build it)"
+        type: boolean
+        default: false
       previous_phone:
         description: "Also pair the Code phone core from version 1394 with this engine and follow a coding session"
         type: boolean
@@ -306,6 +310,7 @@ jobs:
   # the iPhone simulator that pairs with an engine running on this runner through the binding.
   ios:
     name: phone core · iphone · simulator
+    if: ${{ !inputs.linux_only }}
     runs-on: macos-15
     timeout-minutes: 60
     steps:

@@ -222,6 +222,7 @@
     "moss.composer.eachAsks": "Each of them asks before every action.",
     "moss.composer.refusal": "{sentence} Your message is still here.",
     "moss.composer.cost": "It cost about {cost}",
+    "moss.composer.unpriced": "No price is known for it",
     "moss.composer.goBackAbout": {
       "one": "This file goes back to how it was then; what was written in it since is undone.",
       "other": "These {count} files go back to how they were then; what was written in them since is undone."

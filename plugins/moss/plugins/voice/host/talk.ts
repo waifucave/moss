@@ -123,7 +123,7 @@ export class TalkHost {
       return {
         words: h.model.words, row: {
           id: h.id, name: `${h.name} ${h.model.title}`, ready: not === undefined, ...(not !== undefined ? { why: not.why } : {}), ...(not?.needs !== undefined ? { needs: not.needs } : {}),
-          ...(h.id === chosen ? { chosen: true as const } : {}), ...(h.model.help !== undefined ? { about: h.model.help } : {}), ...(h.model.detail !== undefined ? { price: h.model.detail } : {}),
+          ...(h.id === chosen ? { chosen: true as const } : {}), ...(h.model.help !== undefined ? { about: h.model.help } : {}), price: h.model.detail ?? "No price is known.",
           ...(used?.id === h.id ? { used: true as const } : {}),
         },
       };
