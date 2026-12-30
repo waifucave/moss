@@ -6,6 +6,9 @@ import com.waifucave.moss.phone.files.MossFolder
 import com.waifucave.moss.phone.ui.PhoneWords
 import com.waifucave.moss.phone.ui.failure
 import com.waifucave.moss.phone.ui.notice
+import com.waifucave.moss.phone.ui.alertBody
+import com.waifucave.moss.phone.ui.told
+import com.waifucave.moss.phone.model.Told
 import com.waifucave.moss.phone.ui.choiceWords
 import com.waifucave.moss.phone.ui.modelWords
 import com.waifucave.moss.phone.ui.phoneText
@@ -132,6 +135,15 @@ class PhoneWordsTest {
             }
             assertEquals("A later engine's sentence.", PhoneWords.notice("waiting_for_internet", "A later engine's sentence."))
             assertEquals("No internet", PhoneWords.notice(null, "No internet"))
+            // By its key: the sentence that comes with it can be one this build has never read.
+            assertEquals("ボットが自分で作ったルーチンは、利用枠が新しくなるまで（1月1日 18:00）待ちます。それ以外は今までどおり動きます。",
+                PhoneWords.told(Told("notice.planSaidUntil", mapOf("until" to "Fri, 1 Jan 2027, 18:00")), "Later words.", "plan"))
+            assertEquals("Fernがホームフォルダに\"/a/.zshrc\"を作ったため（ログインシェルが起動のたびに実行するファイル）、MOSSが隔離しました。自分で作ったもの（インストーラやログインなど）なら、ターミナルで次を実行してください：moss-core quarantine restore q-7",
+                PhoneWords.told(Told("said.madeInYourHomeAndMossPut", mapOf("a" to "Fern", "b" to "\"/a/.zshrc\"", "c" to "your login shell runs this file at every start", "d" to "q-7")), "Later words."))
+            assertEquals("Later words.", PhoneWords.told(Told("said.aLaterOne"), "Later words."))
+            assertEquals("インターネット接続なし", PhoneWords.told(null, "No internet", "waiting_for_internet"))
+            assertEquals("承認が必要です", alertBody(app, "alert.card", "Needs your OK"))
+            assertEquals("Needs your OK", alertBody(app, null, "Needs your OK"))
             assertEquals(body, PhoneWords.failure(null, body))
             PhoneWords.choose("en")
             assertEquals(body, PhoneWords.failure("billing", body))

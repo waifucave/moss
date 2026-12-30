@@ -9,6 +9,7 @@ targetTemplates:
     sources:
       - Notifications/NotificationService.swift
       - Packages/MossEngineCore/Sources/MossEngineCore/AlertEnvelope.swift
+      - Packages/MossEngineCore/Sources/MossEngineCore/AlertCatalog.swift
     settings:
       base:
         CODE_SIGN_STYLE: Manual

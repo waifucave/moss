@@ -9,6 +9,8 @@ private actor PushStore: PhonePushBridge {
     static let shared = PushStore()
     private let signing = KeychainItems(service: "moss.phone.push.signing")
     private let items = KeychainItems(service: AlertEnvelope.service, group: AlertEnvelope.group)
+    private let languages = KeychainItems(service: AlertEnvelope.languageService, group: AlertEnvelope.group)
+    private var language: String?
     private var address: String?
     private var revision = 0
 
@@ -43,6 +45,8 @@ private actor PushStore: PhonePushBridge {
     }
 
     func presence(_ link: ConnectionLink, host: String, front: Bool, off: Bool) async {
+        let now = await MainActor.run { PhoneLanguage.current }
+        if now != language, (try? languages.save("language", Data(now.utf8))) != nil { language = now }
         guard let link = link as? ConnectionImpl, link.state() == .up else { return }
         guard let said = try? await link.c.pushPresence(front: front, off: off) else { return }
         try? await UNUserNotificationCenter.current().setBadgeCount(Int(said.badge))

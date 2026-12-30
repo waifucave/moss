@@ -6,8 +6,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Glob } from "bun";
 import ts from "typescript";
-import { toldOf } from "@waifucave/moss-plugin-sdk/told";
-import { errorWords, saidWords, setWindowStrings, toldWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { alertOf, toldOf } from "@waifucave/moss-plugin-sdk/told";
+import { alertWords, errorWords, saidWords, setWindowStrings, toldWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import said from "../../../packages/plugin-sdk/src/ui/said/en.json" with { type: "json" };
 import saidJa from "../../../packages/plugin-sdk/src/ui/said/ja.json" with { type: "json" };
 import { UNSAVED } from "../../../packages/core/src/devices/json-file";
@@ -37,6 +37,7 @@ import { compactionNoticeText } from "../../../packages/core/src/projector/index
 import { knownWords } from "../../../plugins/moss/plugins/plugin-index/client/known-words";
 import { sentence } from "../../../plugins/moss/plugins/settings/client/listed-words";
 import cards from "../../../packages/app-release/src/locales/en.json" with { type: "json" };
+import notifier from "../../../plugins/moss/plugins/notifications/locales/en.json" with { type: "json" };
 import plugins from "../../../plugins/moss/plugins/plugin-index/locales/en.json" with { type: "json" };
 import pluginsJa from "../../../plugins/moss/plugins/plugin-index/locales/ja.json" with { type: "json" };
 import settings from "../../../plugins/moss/plugins/settings/locales/en.json" with { type: "json" };
@@ -320,6 +321,24 @@ test("what the engine puts behind the bell by itself, and a project's rules that
   const byKey = (t: string): string => toldWords(toldOf(t), "Words of a later engine.");
   expect(lines.filter(([t, holds]) => !JAPANESE.test(byKey(t)) || holds.some((h) => !byKey(t).includes(h))).map(([t]) => t)).toEqual([]);
   expect(toldWords({ key: "said.aLaterOne" }, "Words of a later engine.")).toBe("Words of a later engine.");
+});
+
+test("a system notification goes with the keys of MOSS's own words, and the app says them; a bot's own words and a session's name stay", () => {
+  const say = (title: string, body?: string, lang = "ja") => alertWords(lang, { title, ...(body === undefined ? {} : { body }), ...(alertOf(title, body) === undefined ? {} : { told: alertOf(title, body)! }) });
+  expect(say("Alpha", "Needs your OK")).toEqual({ title: "Alpha", body: "承認が必要です" });
+  expect(say("Alpha", "Sent you a message · 3 unseen")).toEqual({ title: "Alpha", body: "メッセージが届きました・未読3件" });
+  expect(say("3 coding sessions", "Garden: needs your OK\nOrchard: is done\nand 2 more")).toEqual({ title: "コーディングセッション3件", body: "Garden：承認が必要です\nOrchard：完了しました\nほか2件" });
+  expect(say("Relays", TWO_RELAYS_NOTICE)).toEqual({ title: "中継", body: saidWords(TWO_RELAYS_NOTICE) });
+  for (const [title, body] of [["Garden: is done", "I found the tickets."], ["Alpha", "Needs your OK\nand here is why"]] as const) expect(say(title, body)).toEqual({ title, body });
+  expect(say("Alpha", "Needs your OK", "en-US")).toEqual({ title: "Alpha", body: "Needs your OK" });
+  expect(alertWords("ja", { title: "Alpha", body: "Needs your OK" })).toEqual({ title: "Alpha", body: "Needs your OK" });
+});
+
+test("every word the engine and the notifier write for a notification has its key", () => {
+  const written = given("packages/core/src/notify/phone-push.ts", new Set(["message", "card", "question", "agent-finished"])).concat(given("packages/core/src/notify/desk-notices.ts", new Set(["question", "card", "failed", "done"])),
+    ["message", "card", "question", "routine", "agent"].map((k) => (notifier.strings as Record<string, unknown>)[`moss.notifications.${k}`] as string));
+  expect(written).toHaveLength(12);
+  expect(written.filter((w) => toldOf(w, "alert") === undefined)).toEqual([]);
 });
 
 /** The sentences a file gives under some names (`title`, `help`, `why`). */

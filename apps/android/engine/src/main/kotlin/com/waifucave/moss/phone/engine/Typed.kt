@@ -54,7 +54,8 @@ object Typed {
 
     /** An engine notice: counts clamped into an Int (the core caps a list at 200; a count is the engine's own number). */
     fun notice(n: CNotice) = EngineNotice(n.id, n.text, n.names, n.more?.toLong()?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt(), n.first, n.at,
-        n.count.toLong().coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), n.seen, n.warning?.let(::warning), n.said)
+        n.count.toLong().coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), n.seen, n.warning?.let(::warning), n.said, n.told?.let(::told), n.toldSaid?.let(::told))
+    private fun told(t: com.waifucave.moss.phonecore.Told) = com.waifucave.moss.phone.model.Told(t.key, t.names.associate { it.name to it.value })
 
     fun bot(b: CBot) = Bot(b.id, b.name, b.model, b.effort, face(b.face), state(b.state), b.computer, b.mainSession)
 

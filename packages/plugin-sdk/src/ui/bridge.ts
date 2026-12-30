@@ -13,6 +13,7 @@ import type { TokenValue } from "../catalogs/tokens";
 import type { StringTable } from "./strings";
 
 export * from "./strings";
+export { alertWords } from "./alert-words";
 export { toldIn, toldWords } from "./notice-words";
 export { errorWords, saidBy, saidWords } from "./said-words";
 export { windowBackdrops } from "./window-material";

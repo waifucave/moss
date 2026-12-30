@@ -25,6 +25,13 @@ extension PhoneWords {
         return message
     }
 
+    /// What the engine tells by itself, by its key and the names in it. An engine that sends no key, or one this build doesn't know: by the sentence.
+    func told(_ told: Told?, _ message: String, _ code: String? = nil) -> String {
+        guard language == "ja", let told, let known = NoticeCatalog.told[told.key] else { return notice(code, message) }
+        // What stands for a name can be a sentence too (where a file was put away from).
+        return text(known.0, known.1.map { name in told.names[name].map { $0.contains(" ") ? timeWords(text($0)) : $0 } ?? "" })
+    }
+
     /// What stands in a pattern's numbered slots, or nothing where the sentence is another one.
     static func values(of pattern: String, in said: String) -> [String]? {
         var parts = [""], rest = Substring(pattern)

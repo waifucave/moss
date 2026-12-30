@@ -267,8 +267,14 @@ public enum SampleData {
     public static let notices: [EngineNotice] = [
         EngineNotice(id: "n3", text: "This reply couldn't be spoken. The voice service needs a working key or sign-in. Check Voice in Settings.", first: ago(600), at: ago(120)),
         EngineNotice(id: "n2", text: "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", first: ago(7200), at: ago(1800), count: 3),
-        EngineNotice(id: "n1", text: "A file was moved aside because another environment changed it too.", names: "\"Laptop\" · \"notes.md\"", more: 2, first: ago(86400), at: ago(5400), seen: true),
+        EngineNotice(id: "n1", text: "Your theme and text size were changed on two of your environments at about the same time; the ones from the environment shown are kept.", names: "\"Laptop\"", more: 2, first: ago(86400), at: ago(5400), seen: true),
     ]
+    /// The plain one of them as an engine sends it, with its key.
+    static var keyedNotice: EngineNotice {
+        var n = notices[notices.count - 1]
+        n.told = Told(key: "said.yourWereChangedOnTwoOf", names: ["a": "theme and text size"])
+        return n
+    }
 
     /// What a bot or a coding session said before it went to the computer.
     static func usesComputer(role: MessageRole) -> [ChatMessage] {

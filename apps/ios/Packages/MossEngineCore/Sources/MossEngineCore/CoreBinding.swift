@@ -329,10 +329,15 @@ enum Records {
     static func replyFile(_ f: MossPhoneCore.ReplyFile) -> MossPhoneKit.ChatReplyFile {
         MossPhoneKit.ChatReplyFile(n: Int(f.n), name: f.name, picture: f.picture, state: f.state, size: f.size.map { Int64(clamping: $0) }, preview: f.preview, file: f.file, shown: f.width.flatMap { w in f.height.map { CGSize(width: Double(w), height: Double($0)) } }, title: f.title, caption: f.caption)
     }
+    private static func told(_ t: MossPhoneCore.Told) -> MossPhoneKit.Told {
+        MossPhoneKit.Told(key: t.key, names: Dictionary(t.names.map { ($0.name, $0.value) }, uniquingKeysWith: { first, _ in first }))
+    }
     static func notice(_ n: MossPhoneCore.Notice) -> MossPhoneKit.EngineNotice {
         var notice = MossPhoneKit.EngineNotice(id: n.id, text: n.text, names: n.names, more: n.more.map { Int(clamping: $0) }, first: n.first, at: n.at, count: Int(clamping: n.count), seen: n.seen)
         notice.warning = n.warning.map(warning)
         notice.said = n.said
+        notice.told = n.told.map(told)
+        notice.toldSaid = n.toldSaid.map(told)
         return notice
     }
     static func settingValue(_ v: MossPhoneCore.SettingValue) -> MossPhoneKit.SettingValue {

@@ -56,6 +56,9 @@ internal object PhoneWords {
         system = systemTag
     }
 
+    /** For what speaks while no window is open (a push): the language the app was left in. */
+    fun ready(context: Context) { if (preferences == null) bind(context, Locale.getDefault().toLanguageTag()) }
+
     fun chooseInApp(context: Context, value: String) {
         if (Build.VERSION.SDK_INT >= 33) {
             context.getSystemService(LocaleManager::class.java)?.let { manager ->

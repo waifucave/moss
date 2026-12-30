@@ -47,6 +47,10 @@ export const NOTICES_MAX = 200;
 export const Told = z.object({ key: utf16(100, 1).regex(/^[a-z]+\.[A-Za-z0-9]+$/), names: z.record(utf16(40, 1), utf16(400)).optional() });
 export type Told = z.infer<typeof Told>;
 
+/** A notification's words by their keys: its title, and its body line by line. Each only where every word of it is one of the lists'. */
+export const AlertTold = z.object({ title: Told.optional(), body: z.array(Told).max(16).optional() });
+export type AlertTold = z.infer<typeof AlertTold>;
+
 /** One engine notice (spec: things the engine has to tell the person that are neither a card nor a message): a plain
  *  sentence already written for a person, with where it is about. The same kind and where, said again, is the same
  *  notice (`count` goes up, `at` moves), never a flood. */
@@ -494,7 +498,7 @@ export const APP_METHODS = {
   appNotify: defineMethod({
     name: "app.notify", owner: "G", roles: ["app"], direction: "from-daemon",
     /** No buttons: a banner's click only brings the app forward (at `session`, when given). `silent`: no sound. */
-    params: z.object({ id: utf16(128, 1), title: utf16(256), body: utf16(4000).optional(), session: SessionId.optional(), urgent: z.boolean().optional(), silent: z.boolean().optional() }).strict(),
+    params: z.object({ id: utf16(128, 1), title: utf16(256), body: utf16(4000).optional(), session: SessionId.optional(), urgent: z.boolean().optional(), silent: z.boolean().optional(), told: AlertTold.optional() }).strict(),
     /** `shown: false` when the app showed nothing because it is in front showing that session already. */
     result: z.object({ shown: z.boolean() }),
     doc: "A desktop notification for the bundled desktop notifier on this computer (`NotifierContext.desktop`); the same `id` replaces it.",

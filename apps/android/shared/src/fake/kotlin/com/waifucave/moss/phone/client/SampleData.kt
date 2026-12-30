@@ -282,7 +282,8 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
     val notices: List<EngineNotice> = listOf(
         EngineNotice("n3", "This reply couldn't be spoken. The voice service needs a working key or sign-in. Check Voice in Settings.", first = ago(600), at = ago(120)),
         EngineNotice("n2", "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", first = ago(7200), at = ago(1800), count = 3),
-        EngineNotice("n1", "A file was moved aside because another environment changed it too.", names = "\"Laptop\" · \"notes.md\"", more = 2, first = ago(86400), at = ago(5400), seen = true),
+        EngineNotice("n1", "Your theme and text size were changed on two of your environments at about the same time; the ones from the environment shown are kept.", names = "\"Laptop\"", more = 2,
+            told = Told("said.yourWereChangedOnTwoOf", mapOf("a" to "theme and text size")), first = ago(86400), at = ago(5400), seen = true),
     )
 
     /**

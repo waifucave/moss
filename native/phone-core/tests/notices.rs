@@ -65,6 +65,20 @@ fn what_a_bot_cant_say_itself_has_its_kind_and_its_sentence_and_an_unknown_kind_
 }
 
 #[test]
+fn the_words_come_with_their_keys_and_the_names_in_them_and_one_of_another_shape_is_left_out() {
+    let mut v = one("a");
+    assert_eq!((engine::notice(&v).unwrap().told, engine::notice(&v).unwrap().told_said), (None, None));
+    v["told"] = json!({ "text": { "key": "notice.planTitle", "names": { "percent": "95", "plan": "Claude" } }, "said": { "key": "notice.planSaid" } });
+    let n = engine::notice(&v).unwrap();
+    let told = n.told.unwrap();
+    assert_eq!(told.key, "notice.planTitle");
+    assert_eq!(told.names.iter().map(|x| (x.name.as_str(), x.value.as_str())).collect::<Vec<_>>(), [("percent", "95"), ("plan", "Claude")]);
+    assert_eq!(n.told_said, Some(engine::Told { key: "notice.planSaid".into(), names: vec![] }));
+    v["told"] = json!({ "text": { "key": 5 }, "said": "x" });
+    assert_eq!((engine::notice(&v).unwrap().told, engine::notice(&v).unwrap().told_said), (None, None));
+}
+
+#[test]
 fn gone_is_read_and_defaults_to_false() {
     let (_, gone) = engine::notice_change(&json!({ "type": "notice_changed", "gone": true, "notices": [one("a")] })).unwrap();
     assert!(gone);

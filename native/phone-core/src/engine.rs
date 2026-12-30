@@ -3054,6 +3054,21 @@ pub const NOTICES_MAX: usize = 200;
 /// The longest a name is shown before it is cut in the middle (the desktop's `asName`).
 const NOTICE_NAME_MAX: usize = 40;
 
+/// One of the engine's own sentences by its key in the apps' lists and the names in it: the app says it in the person's language, or draws the English
+/// sentence that comes with it where it doesn't know the key.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct Told { pub key: String, pub names: Vec<ToldName> }
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ToldName { pub name: String, pub value: String }
+
+fn told(v: &Value, k: &str) -> Option<Told> {
+    let t = get(v, "told").and_then(|t| get(t, k))?;
+    let names = get(t, "names").and_then(Value::as_object);
+    let names = names.map(|m| m.iter().filter_map(|(n, x)| Some(ToldName { name: n.clone(), value: text_of(Some(x).filter(|x| x.is_string()), 400)? })).collect());
+    Some(Told { key: value(t, "key", 100)?, names: names.unwrap_or_default() })
+}
+
 /// One engine notice. `names` is the places it is about as the desktop shows them: each name (computer, folder, file,
 /// bot, in that order) in quotes and cut in the middle at 40 characters, joined by " · "; None when it names none.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -3073,6 +3088,9 @@ pub struct Notice {
     /// What a bot can't say itself: `text` is its few words, `said` the sentence under them.
     pub warning: Option<WarningKind>,
     pub said: Option<String>,
+    /// `text` and `said` by their keys; none from an older engine.
+    pub told: Option<Told>,
+    pub told_said: Option<Told>,
 }
 
 /// `notices.list`: the notices, newest first, and how many are unseen (counted over the notices read).
@@ -3136,7 +3154,7 @@ pub fn notice(v: &Value) -> Option<Notice> {
     let count = int(v, "count").filter(|c| *c >= 1).map_or(1, |c| c.min(u32::MAX as i64) as u32);
     let warning = if raw_str(v, "warning") == Some("plan") { Some(WarningKind::Plan) } else { warning_kind(v) };
     let said = crate::engine::text(v, "said", 500).filter(|t| !t.trim().is_empty());
-    Some(Notice { id, kind, text, names, more, first, at, count, seen: boolean(v, "seen").unwrap_or(false), warning, said })
+    Some(Notice { id, kind, text, names, more, first, at, count, seen: boolean(v, "seen").unwrap_or(false), warning, said, told: told(v, "text"), told_said: told(v, "said") })
 }
 
 /// A notice array read for display: the bad ones dropped, a repeated id kept once, at most `NOTICES_MAX`.
