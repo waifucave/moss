@@ -4,7 +4,7 @@ name: pictures-code
 # into the job's log, so a reviewer reads them through the API (no artifact). One job: MOSS Code built from source (the acceptance
 # build: its appearance and front-window test seams), a real engine on a throwaway home with the acceptance run's fake model
 # provider (scripts/acceptance/ui-probe.ts), and apps/desktop/scripts/pictures-probe.ts walking the scenes: the first open, a
-# lived-in home, the model menu, every Settings section, the cards, the island and the pill.
+# lived-in home, the model menu, every Settings section, the cards and the pill.
 #
 # The log format, per picture (the same as pictures.yml's): `@@BEGIN <label> <name> <bytes> <sha256>`, lines `@@D <base64>`,
 # `@@END <label> <name>`; a JPEG made with sips (quality 85) to keep the log small.
@@ -275,7 +275,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pc-seams" "$RUNNER_TEMP/pc-logs" "$RUNNER_TEMP/pc-out"
           printf 'system' > "$RUNNER_TEMP/pc-seams/appearance"
           printf 'front' > "$RUNNER_TEMP/pc-seams/front"
-          export PROBE_APP_ENV="{\"MOSS_TEST_APPEARANCE_FILE\":\"$RUNNER_TEMP/pc-seams/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$RUNNER_TEMP/pc-seams/front\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
+          : > "$RUNNER_TEMP/pc-seams/screen"
+          export PROBE_APP_ENV="{\"MOSS_TEST_APPEARANCE_FILE\":\"$RUNNER_TEMP/pc-seams/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$RUNNER_TEMP/pc-seams/front\",\"MOSS_TEST_SCREEN_FILE\":\"$RUNNER_TEMP/pc-seams/screen\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
           export PROBE_LOGS="$RUNNER_TEMP/pc-logs"
           export PICTURES_OUT="$RUNNER_TEMP/pc-out"
           export PICTURES_BUDGET_MS=2400000

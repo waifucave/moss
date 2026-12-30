@@ -7,7 +7,7 @@ import type { Unsubscribe } from "../contracts/common";
 import { topPluginIdOf, type Card, type CardMeta } from "@waifucave/moss-protocol";
 import type { CoreEventInput, CoreEventOptions } from "../ipc/core-events";
 
-/** Who hears a card (the owner's ruling for plain `approvals`, 2026-11-17): a plugin holding `approvals.all` (what the island,
+/** Who hears a card (the owner's ruling for plain `approvals`, 2026-11-17): a plugin holding `approvals.all` (what a notifier,
  *  the pill and the window's own parts hold: every card), and with `approvals` alone, a plugin the card's `ownedBy` names, by
  *  top-level id: the plugin whose tool's call raised it, in any session or bot's turn, and the plugin its bot was moved from.
  *  A card the core's own tools raised, a session's card of no plugin's tool, a plugin's OK or a change from Settings reaches

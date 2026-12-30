@@ -916,6 +916,88 @@ describe("the composer entry", () => {
       expect(waiting.map((w) => w.seq)).toEqual([7, 10]);
     });
 
+    /** Three that wait; the engine's answers wait for `answer`. */
+    const three = async (o: { refuse?: true } = {}) => {
+      const asked: unknown[] = [];
+      let waiting = [7, 8, 9].map((seq) => ({ seq, text: `message ${seq}`, images: 0, files: 0 }));
+      let release: (() => void)[] = [];
+      const go = (name: string) => async (p: unknown) => {
+        const seq = (p as { seq: number }).seq;
+        asked.push([name, seq]);
+        await new Promise<void>((done) => { release.push(done); });
+        if (o.refuse) throw new Error("not now");
+        waiting = waiting.filter((w) => w.seq !== seq);
+        return { text: "" };
+      };
+      await mount(WORKS, { calls: { ...agent({}), "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting }), "session.takeBack": go("back"), "session.sendWaiting": go("send") } as Parameters<typeof fakeCore>[0] });
+      const button = (n: number, name: string) => within(screen.getByText(`message ${n}`).closest("li")!).getByRole("button", { name });
+      const rows = () => screen.queryAllByRole("listitem").map((r) => `${r.textContent}${r.hasAttribute("data-done") ? " (over)" : ""}`);
+      return { asked, button, rows, answer: () => act(async () => { for (const f of release) f(); release = []; await settle(); }) };
+    };
+
+    for (const [name, what] of [["Take back", "back"], ["Send it in after the next step", "send"]] as const) {
+      test(`${name} pressed with the pointer: its row keeps its place, greyed, until the pointer has left the list, and a second press does nothing`, async () => {
+        const w = await three();
+        const at = w.button(8, name);
+        fireEvent.click(at, { detail: 1 });
+        fireEvent.click(at, { detail: 2 });
+        expect(w.rows()).toEqual(["message 7", "message 8 (over)", "message 9"]);
+        await w.answer();
+        fireEvent.click(at, { detail: 1 });
+        fireEvent.pointerMove(w.button(9, name));
+        await act(() => settle());
+        expect([w.rows(), w.asked]).toEqual([["message 7", "message 8 (over)", "message 9"], [[what, 8]]]);
+        fireEvent.pointerMove(box());
+        await act(() => settle());
+        expect(w.rows()).toEqual(["message 7", "message 9"]);
+        // The last ones too: the list stands until then, though nothing waits any more.
+        for (const n of [7, 9]) { fireEvent.click(w.button(n, name), { detail: 1 }); await w.answer(); }
+        expect(w.rows()).toEqual(["message 7 (over)", "message 9 (over)"]);
+        fireEvent.pointerMove(box());
+        await act(() => settle());
+        expect(w.rows()).toEqual([]);
+      });
+
+      test(`${name} pressed with a key: the focus goes to the next row's same button once it is done and the key is up, and a held key presses once`, async () => {
+        const w = await three();
+        const first = w.button(7, name);
+        first.focus();
+        fireEvent.keyDown(first, { key: "Enter" });
+        fireEvent.click(first);
+        await w.answer();
+        // Done, and the key still down: its repeats press the same greyed row.
+        fireEvent.keyDown(first, { key: "Enter", repeat: true });
+        fireEvent.click(first);
+        await act(() => settle());
+        expect([document.activeElement === first, w.rows(), w.asked]).toEqual([true, ["message 7 (over)", "message 8", "message 9"], [[what, 7]]]);
+        fireEvent.keyUp(first, { key: "Enter" });
+        await act(() => settle());
+        expect([document.activeElement === w.button(8, name), w.rows()]).toEqual([true, ["message 8", "message 9"]]);
+        // Up before the engine has answered: it waits for that.
+        const second = w.button(8, name);
+        fireEvent.keyDown(second, { key: " " });
+        fireEvent.keyUp(second, { key: " " });
+        fireEvent.click(second);
+        await act(() => settle());
+        expect([document.activeElement === second, w.rows()]).toEqual([true, ["message 8 (over)", "message 9"]]);
+        await w.answer();
+        expect([document.activeElement === w.button(9, name), w.rows()]).toEqual([true, ["message 9"]]);
+        fireEvent.click(w.button(9, name));
+        await w.answer();
+        expect([document.activeElement === box(), w.rows()]).toEqual([true, []]);
+      });
+    }
+
+    test("a refused one can be pressed again", async () => {
+      const w = await three({ refuse: true });
+      fireEvent.click(w.button(8, "Take back"), { detail: 1 });
+      await w.answer();
+      expect(w.rows()).toEqual(["message 7", "message 8", "message 9"]);
+      fireEvent.click(w.button(8, "Take back"), { detail: 1 });
+      expect(w.asked).toEqual([["back", 8], ["back", 8]]);
+      await w.answer();
+    });
+
     test("one the agent has meanwhile: said, and the row goes", async () => {
       let waiting = [{ seq: 7, text: "x", images: 0, files: 0 }];
       await mount(WORKS, { calls: { ...agent({}), "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting }), "session.takeBack": () => { waiting = []; throw new Error("that message isn't waiting any more"); } } as Parameters<typeof fakeCore>[0] });

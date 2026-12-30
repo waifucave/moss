@@ -136,6 +136,26 @@ internal class FakeHostSettings(private val name: String, now: Long) {
     private fun wire(form: List<RoutineTrigger.Field>) = JSONArray(form.map { f ->
         JSONObject().put("key", f.key).put("title", f.title).put("required", if (f.required) true else null).put("example", f.example).put("max", f.max).put("only", f.only) })
 
+    /** Who is signed in there, by name. */
+    var account: String? = "Sam"
+    private var settingsText = """
+        {
+          "schemaVersion": 3,
+          "model": { "default": "fireworks/kimi-k3" },
+          "ui": { "appearance": "system", "language": "en" },
+          "mcpServers": {
+            "notes": {
+              "url": "https://example.com/notes",
+              "headers": { "Authorization": "••••••" }
+            }
+          }
+        }
+    """.trimIndent()
+    private var settingsAt = 1_766_000_000_000
+    private var notesApp = "moss/mac-notes"
+    /** What the person picked for a plugin: its token, its place and what the plugin may do with it. */
+    private val pickedFiles = mutableListOf(Triple("g_1", "/Users/me/Documents/forecast.csv", "read"))
+
     /** Each bot's instructions, by its id. */
     val instructions = mutableMapOf("alpha" to "Plan our meals for the week and write the shopping list. We don't eat fish.")
 
@@ -253,6 +273,27 @@ internal class FakeHostSettings(private val name: String, now: Long) {
                 }
                 answer("ok" to true)
             }
+            "account.status" -> account?.let { answer("signedIn" to true, "provider" to "discord", "user" to json("id" to "u_1", "name" to it)) } ?: answer("signedIn" to false)
+            // Its page opens there: the next look says who signed in.
+            "account.signIn" -> { account = "Sam"; answer("opened" to true) }
+            "account.signOut" -> { account = null; answer("ok" to true) }
+            "settings.file" -> answer("text" to settingsText, "size" to settingsText.encodeToByteArray().size, "modified" to settingsAt, "hidden" to 1)
+            "settings.saveFile" -> {
+                val text = p.getString("text")
+                val was = p.optJSONObject("was")
+                if (was != null && was.getLong("modified") != settingsAt) answer("saved" to false, "why" to "changed")
+                else if (runCatching { JSONObject(text) }.isFailure) answer("saved" to false, "why" to "invalid", "say" to "Line 3: a comma is missing.")
+                else { settingsText = text; settingsAt++; answer("saved" to true, "size" to text.encodeToByteArray().size, "modified" to settingsAt) }
+            }
+            "others.look" -> Answer.Json(OTHERS)
+            "others.take" -> answer("done" to list(p.getJSONArray("ids").let { a -> (0 until a.length()).map(a::getString) }.map {
+                if (it == "o_docs") json("id" to it, "ok" to false, "why" to "It changed since you looked. Look again.") else json("id" to it, "ok" to true) }))
+            "point.active.list" -> answer("points" to list(listOf(json("point" to "notes.app", "title" to json("en" to "Where notes go"), "declaredBy" to "core",
+                "active" to json("pluginId" to notesApp, "entryId" to "notes"),
+                "fillers" to list(listOf("moss/mac-notes" to "Apple Notes", "mcp-notes" to "Notes").map { json("pluginId" to it.first, "entryId" to "notes", "name" to it.second) })))))
+            "point.active.set" -> { notesApp = p.getJSONObject("entry").getString("pluginId"); answer("ok" to true) }
+            "plugin.grant.list" -> answer("grants" to list((if (p.getString("pluginId") == "weather") pickedFiles else emptyList()).map { json("token" to it.first, "path" to it.second, "kind" to "file", "access" to it.third, "addedAt" to 1_766_000_000_000) }))
+            "plugin.grant.remove" -> answer("removed" to pickedFiles.removeAll { it.first == p.getString("token") })
             "reads.list" -> ruleList()
             "reads.deny" -> {
                 val typed = p.getString("rule")
@@ -286,6 +327,14 @@ internal class FakeHostSettings(private val name: String, now: Long) {
         }
     }
 }
+
+/** What Claude Code has set up there, as the engine finds it. The iPhone's own. */
+private const val OTHERS = """{"found":[{"agent":"claude-code","items":[
+  {"id":"o_rules","kind":"instructions","name":"CLAUDE.md","about":"Write short answers. Run the tests before you say it is done."},
+  {"id":"o_notes","kind":"connector","name":"notes","about":"https://example.com/notes","asksForKey":true},
+  {"id":"o_docs","kind":"skill","name":"write-docs","about":"How we write a page of the handbook"},
+  {"id":"o_review","kind":"command","name":"review","here":true}],
+  "not":[{"kind":"deny","what":"Bash(git push:*)","why":"MOSS has no such rule."}],"mode":{"was":"acceptEdits","near":"accept-edits"}}]}"""
 
 /** A connector of 25 tools: what only reads starts at Always allow, the rest at Ask; one of each was changed, one is new, a card kept two. The iPhone's own. */
 private fun connectorTools(here: String): List<FakeHostSettings.Tool> {

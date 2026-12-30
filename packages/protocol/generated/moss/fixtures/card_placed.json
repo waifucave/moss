@@ -3,7 +3,8 @@
   "ts": 1781270000000,
   "card": "card_abcdef",
   "place": {
-    "kind": "island"
+    "kind": "elsewhere",
+    "tells": "host"
   },
   "before": {
     "kind": "strip",

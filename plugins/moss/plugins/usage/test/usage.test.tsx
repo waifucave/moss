@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import {
   agoWords,
-  amountWords,
   breakdown,
   compactCount,
   dayBars,
@@ -14,7 +13,6 @@ import {
   rangeOf,
   sourceTitle,
   speedWords,
-  startOfDay,
   totals,
   windowTitle,
   type UsageApi,
@@ -24,10 +22,9 @@ import { memoryUsage } from "../src/fake";
 import ja from "../locales/ja.json" with { type: "json" };
 import { setLanguage, setTranslator } from "../src/strings";
 import { NOW, LAST_KNOWN, SAMPLE_PLANS, SAMPLE_SPEEDS, sampleRows } from "../src/fixtures";
-import { UsageTab } from "../src/ui/UsageTab";
 import { UsageView } from "../src/ui/UsageView";
 import { REREAD } from "../src/ui/data";
-import { UsageHostContext, UsageSection, UsageTabEntry } from "../src/ui/host";
+import { UsageHostContext, UsageSection } from "../src/ui/host";
 import manifest from "../moss.json" with { type: "json" };
 import * as client from "../client/index";
 
@@ -196,11 +193,9 @@ describe("totals, days and the breakdown", () => {
     expect(breakdown([{ key: "-", inputTokens: 1, outputTokens: 0 }], "bot", "tokens")[0]!.title).toBe("No bot");
   });
 
-  test("ranges end now; a day's line", () => {
+  test("ranges end now", () => {
     expect(rangeOf("week", NOW)).toEqual({ from: NOW - 7 * DAY, to: NOW });
     expect(rangeOf("all", NOW)).toEqual({ from: 0, to: NOW });
-    expect(amountWords({ inputTokens: 1_000_000, outputTokens: 200_000, costUsd: 3.4 })).toBe("1.2M tokens · $3.40");
-    expect(amountWords({ inputTokens: 900, outputTokens: 0 })).toBe("900 tokens");
   });
 });
 
@@ -224,49 +219,7 @@ describe("the in-memory usage.read", () => {
 
 const settle = () => act(async () => {});
 
-describe("the island's Usage tab", () => {
-  test("plans with their bars and words, then today by source", async () => {
-    const api = memoryUsage(sampleRows(), SAMPLE_PLANS);
-    const { container } = render(<UsageTab api={api} now={() => NOW} />);
-    await settle();
-    expect([...container.querySelectorAll(".clv-group-title > span:first-child")].map((e) => e.textContent)).toEqual(["Plans", "Today"]);
-    const meters = [...container.querySelectorAll(".clv-usage-bar")];
-    expect(meters.map((m) => [m.getAttribute("data-level"), m.getAttribute("aria-valuenow")])).toEqual([
-      ["high", "94"],
-      ["near", "81"],
-      ["ok", "46"],
-      ["ok", "23"],
-      ["out", "100"],
-    ]);
-    expect(screen.getByText("Limit reached")).toBeTruthy();
-    // The stale reading says when it was read, at rest; a fresh one's reset shows under the pointer.
-    expect(screen.getByText("Read 9 h ago")).toBeTruthy();
-    expect(screen.queryByText("Resets in 2 h 14 min")).toBeNull();
-    fireEvent.mouseEnter(meters[1]!.closest(".clv-row")!);
-    expect(screen.getByText("Resets in 2 h 14 min")).toBeTruthy();
-    const today = await api.summary({ from: startOfDay(NOW), to: NOW, groupBy: "source" });
-    expect(container.querySelectorAll(".clv-row")).toHaveLength(5 + today.length);
-  });
-
-  test("re-reads when new usage arrives; nothing yet says so", async () => {
-    const api = memoryUsage([], []);
-    const { container } = render(<UsageTab api={api} now={() => NOW} />);
-    await settle();
-    expect(screen.getByText("No usage yet")).toBeTruthy();
-    await act(async () => api.add([{ id: "x:1", computer: "Studio", source: "codex", at: NOW - 60_000, inputTokens: 1200, outputTokens: 300 }]));
-    expect(container.querySelector(".clv-row .clv-row-title")?.textContent).toBe("Codex");
-    expect(screen.getAllByText("1.5k tokens")).toHaveLength(2);
-  });
-
-  test("a read that fails says so", async () => {
-    const api: UsageApi = { ...memoryUsage(), plans: () => Promise.reject(new Error("down")) };
-    render(<UsageTab api={api} now={() => NOW} />);
-    await settle();
-    expect(screen.getByText("Usage could not be read")).toBeTruthy();
-  });
-});
-
-test("the page and the island's tab draw a window that is over and an app never read as words, without a bar", async () => {
+test("the page draws a window that is over and an app never read as words, without a bar", async () => {
   const api = memoryUsage(sampleRows(), LAST_KNOWN.readings, LAST_KNOWN);
   const page = render(<UsageView api={api} now={() => NOW} timeZone="UTC" />);
   await settle();
@@ -275,13 +228,6 @@ test("the page and the island's tab draw a window that is over and an app never 
   expect(plans.slice(2).map((p) => p.textContent)).toEqual(["Codex · Pro · 5-hour80% at 13:20", "AntigravityNot read yet"]);
   expect(page.container.textContent).not.toContain("No plans read yet");
   page.unmount();
-  const tab = render(<UsageTab api={api} now={() => NOW} timeZone="UTC" />);
-  await settle();
-  expect(tab.container.querySelectorAll('[role="meter"]')).toHaveLength(2);
-  // Its age stands there at rest, as a stale one's does.
-  expect(tab.getByText("Resets in 3 days · Read 2 h ago")).toBeTruthy();
-  expect([...tab.container.querySelectorAll('.clv-row[data-quiet="true"]')].map((r) => r.textContent)).toEqual(["Codex · Pro5-hour80% at 13:20", "AntigravityNot read yet"]);
-  tab.unmount();
   const none = render(<UsageView api={memoryUsage([], [], { unread: ["codex", "antigravity"] })} now={() => NOW} />);
   await settle();
   expect(none.getByText("No plans read yet")).toBeTruthy();
@@ -504,16 +450,14 @@ describe("the entries the manifest names", () => {
   });
 
   test("they read the host; without one they draw nothing", async () => {
-    expect(render(<UsageTabEntry props={{ expanded: true }} />).container.innerHTML).toBe("");
+    expect(render(<UsageSection props={{}} />).container.innerHTML).toBe("");
     const api = memoryUsage(sampleRows(), SAMPLE_PLANS);
     const { container } = render(
       <UsageHostContext.Provider value={{ usage: api, now: () => NOW }}>
-        <UsageTabEntry props={{ expanded: true }} />
         <UsageSection props={{}} />
       </UsageHostContext.Provider>,
     );
     await settle();
-    expect(container.querySelector(".clv-usage-bar")).toBeTruthy();
     expect(container.querySelector(".cl-usage__hero")).toBeTruthy();
   });
 });

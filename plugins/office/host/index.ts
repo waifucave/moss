@@ -66,10 +66,12 @@ export function servePanel(channel: Channel, files: () => FileCalls, held: SaveG
     if (by !== undefined) return void (await reply({ ok: false, refused: { kinds: "", how: "changed", by } } satisfies WriteAnswer));
     if (m.to.kind === "path") {
       const w = await writeInPlace(files(), held, m.to.path, bytes, m.to.path, undefined, m.replace ? undefined : m.was);
+      if (w.written) await copies.saved(channel, m.kept);
       const answer: WriteAnswer = w.written ? { ok: true, bytes: bytes.length, was: hashOf(bytes) } : { ok: false, refused: w.refused };
       return void (await reply(answer));
     }
     await writeDocument(files(), m.to.token, bytes, undefined, m.replace ? undefined : m.was);
+    await copies.saved(channel, m.kept);
     await reply({ ok: true, bytes: bytes.length, was: hashOf(bytes) } satisfies WriteAnswer);
   });
 }

@@ -30,19 +30,19 @@ export function runPluginRegistryConformance(makeRaw: PluginRegistryFactory): vo
   const m = (over: Partial<Manifest> = {}): Manifest => ({ manifest: 1, name: "A plugin", ...over });
   const hashOf = (reg: PluginRegistryHarness, id: string) => reg.get(id)!.treeHash!;
 
-  const island: FakePluginInput = {
-    id: "island",
+  const pill: FakePluginInput = {
+    id: "pill",
     manifest: m({
-      name: "Island",
+      name: "Pill",
       client: { entry: "client/index.tsx" },
       contributes: {
-        ui: [{ spot: "app.surface", id: "island", component: "Island", declares: { "island.tab": { shape: "list", props: {}, doc: "A tab in the island" } } }],
+        ui: [{ spot: "app.surface", id: "pill", component: "Pill", declares: { "pill.target": { shape: "list", props: {}, doc: "A target of the pill" } } }],
       },
     }),
   };
   const usageTab: FakePluginInput = {
     id: "usage-tab",
-    manifest: m({ name: "Usage tab", client: { entry: "client/index.tsx" }, contributes: { ui: [{ spot: "island.tab", id: "usage", component: "UsageTab" }] } }),
+    manifest: m({ name: "Usage tab", client: { entry: "client/index.tsx" }, contributes: { ui: [{ spot: "pill.target", id: "usage", component: "UsageTab" }] } }),
   };
   const forwarder: FakePluginInput = {
     id: "forwarder",
@@ -153,9 +153,9 @@ export function runPluginRegistryConformance(makeRaw: PluginRegistryFactory): vo
     });
 
     test("an install from anywhere lands found with its sealed OK card, and nothing runs before its yes (F-M2's review, S1)", async () => {
-      const reg = make({ plugins: [{ ...webhook, approved: false }, { ...island, approved: false }, { id: "deck", manifest: m({ name: "Deck" }), approved: false }, { ...forwarder, approved: false }] });
+      const reg = make({ plugins: [{ ...webhook, approved: false }, { ...pill, approved: false }, { id: "deck", manifest: m({ name: "Deck" }), approved: false }, { ...forwarder, approved: false }] });
       // The app's index, the CLI, a bot, a paste: each raises the same kind of card, and none is the OK.
-      const ids = ["webhook", "island", "deck", "forwarder"] as const;
+      const ids = ["webhook", "pill", "deck", "forwarder"] as const;
       const froms = ["app", "cli", "bot", "layer"] as const;
       const cards: string[] = [];
       for (const [i, id] of ids.entries()) {
@@ -168,11 +168,11 @@ export function runPluginRegistryConformance(makeRaw: PluginRegistryFactory): vo
       expect(reg.entries("triggers")).toEqual([]);
       expect(reg.entries("webhook.ingress")).toEqual([]);
       // Only the user's yes on the card loads it.
-      expect(await reg.approve("island", hashOf(reg, "island"))).toBe("approved");
-      expect(reg.get("island")?.state).toBe("running");
+      expect(await reg.approve("pill", hashOf(reg, "pill"))).toBe("approved");
+      expect(reg.get("pill")?.state).toBe("running");
       expect(reg.okCards().map((c) => c.id)).toEqual(["webhook", "deck", "forwarder"]);
       // An install of a plugin already OK'd for this tree raises no card.
-      expect(await reg.installed("island", "cli")).toEqual({ state: "running" });
+      expect(await reg.installed("pill", "cli")).toEqual({ state: "running" });
     });
 
     test("a plugin's granted capabilities are its OK's: none before it, after a refusal or when invalid (F-M3's text gate)", async () => {
@@ -196,7 +196,7 @@ export function runPluginRegistryConformance(makeRaw: PluginRegistryFactory): vo
       const reg = make({
         plugins: [
           { ...webhook, approved: false },
-          { ...island },
+          { ...pill },
           { id: "moss", manifest: m({ name: "MOSS" }), source: "bundled" },
           { id: "bad", manifest: m({ name: "Bad" }), invalid: "no manifest format" },
           { id: "no", manifest: m({ name: "No" }), approved: false },
@@ -208,10 +208,10 @@ export function runPluginRegistryConformance(makeRaw: PluginRegistryFactory): vo
       expect(reg.get("webhook")?.state).toBe("found");
       expect(reg.entries("triggers")).toEqual([]);
       // A plugin OK'd and only switched off comes back on at once.
-      expect(await reg.setEnabled("island", false)).toEqual({ applied: true });
-      expect(reg.get("island")?.state).toBe("off");
-      expect(await reg.setEnabled("island", true)).toEqual({ applied: true });
-      expect(reg.get("island")?.state).toBe("running");
+      expect(await reg.setEnabled("pill", false)).toEqual({ applied: true });
+      expect(reg.get("pill")?.state).toBe("off");
+      expect(await reg.setEnabled("pill", true)).toEqual({ applied: true });
+      expect(reg.get("pill")?.state).toBe("running");
       // Refused: refused and invalid plugins, either way, and switching MOSS's own plugin off.
       await reg.refuse("no");
       for (const [id, on] of [["bad", true], ["bad", false], ["no", true], ["no", false], ["moss", false]] as const) {
@@ -236,25 +236,35 @@ export function runPluginRegistryConformance(makeRaw: PluginRegistryFactory): vo
 
     test("a UI spot exists while the entry that declares it is active; the app's own spots always do", () => {
       const reg = make({ plugins: [usageTab] });
-      expect(reg.entries("ui")).toMatchObject([{ state: "waiting", reason: "waiting for `island.tab`" }]);
-      reg.put(island);
-      expect(reg.entries("ui").map((c) => [c.pluginId, c.state])).toEqual([["usage-tab", "active"], ["island", "active"]]);
-      expect(reg.points().find((p) => p.name === "island.tab")).toMatchObject({ spot: true, declaredBy: { pluginId: "island", ref: "ui/0" } });
+      expect(reg.entries("ui")).toMatchObject([{ state: "waiting", reason: "waiting for `pill.target`" }]);
+      reg.put(pill);
+      expect(reg.entries("ui").map((c) => [c.pluginId, c.state])).toEqual([["usage-tab", "active"], ["pill", "active"]]);
+      expect(reg.points().find((p) => p.name === "pill.target")).toMatchObject({ spot: true, declaredBy: { pluginId: "pill", ref: "ui/0" } });
+    });
+
+    test("an entry for a point nothing shows any more waits for nothing: its plugin runs, and a plugin that declares the point has it", () => {
+      const old: FakePluginInput = { id: "old-tab", manifest: m({ name: "Old tab", client: { entry: "client/index.tsx" }, contributes: { ui: [{ spot: "island.tab", id: "old", component: "Old" }] } }) };
+      const reg = make({ plugins: [old] });
+      expect(reg.get("old-tab")).toMatchObject({ state: "running" });
+      expect(reg.get("old-tab")?.waitingFor).toBeUndefined();
+      expect(reg.entries("ui")).toMatchObject([{ state: "off", reason: "nothing shows it any more" }]);
+      reg.put({ id: "bar", manifest: m({ name: "Bar", client: { entry: "client/index.tsx" }, contributes: { ui: [{ spot: "app.surface", id: "bar", component: "Bar", declares: { "island.tab": { shape: "list", props: {}, doc: "A tab of the bar" } } }] } }) });
+      expect(reg.entries("ui").map((c) => [c.pluginId, c.state])).toEqual([["old-tab", "active"], ["bar", "active"]]);
     });
 
     test("dependents stop before their declarer, and start after it", async () => {
-      const reg = make({ plugins: [island, usageTab] });
+      const reg = make({ plugins: [pill, usageTab] });
       const changes: RegistryChange[] = [];
       reg.watch((c) => changes.push(c));
-      await reg.setEnabled("island", false);
+      await reg.setEnabled("pill", false);
       expect(changes).toEqual([
         { type: "entries", point: "ui" },
         { type: "plugin", id: "usage-tab", state: "waiting" },
-        { type: "plugin", id: "island", state: "off" },
+        { type: "plugin", id: "pill", state: "off" },
       ]);
       changes.length = 0;
-      await reg.setEnabled("island", true);
-      expect(changes[0]).toMatchObject({ type: "plugin", id: "island" });
+      await reg.setEnabled("pill", true);
+      expect(changes[0]).toMatchObject({ type: "plugin", id: "pill" });
       expect(changes.at(-1)).toEqual({ type: "entries", point: "ui" });
     });
 

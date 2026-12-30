@@ -1,7 +1,7 @@
 // What each program runs from its mount list (lane HS).
 import { expect, test } from "bun:test";
 import { LEGACY_CODE_MOUNTS, SURFACE_MOUNTS } from "@waifucave/moss-protocol";
-import { fallbackHere, fallbackMayDraw, mountPlan, syncCodeTray } from "../src/main/mount-plan";
+import { fallbackMayDraw, mountPlan, syncCodeTray } from "../src/main/mount-plan";
 import { SystemKey } from "../src/main/system-key";
 
 test("after the host goes away MOSS Code takes its icon and new-session key back exactly once", () => {
@@ -43,41 +43,23 @@ test("MOSS Code's window: everything while no host runs; only its window once on
   expect(mountPlan("code", undefined).surfaces).toBe(true);
 });
 
-test("one card in one place: the host draws a fallback only for the island's cards, MOSS Code's window only for its own", () => {
-  const host = { drawsIsland: true, hasWindow: false };
-  const window = { drawsIsland: false, hasWindow: true };
-  const alone = { drawsIsland: true, hasWindow: true };
+test("one card in one place: MOSS Code's window draws a card placed in it, and the net before any placement; the host never draws one", () => {
   const strip = { kind: "strip", program: "code", window: "main" } as const;
   const conversation = { kind: "conversation", program: "code", window: "main" } as const;
-  expect([fallbackMayDraw({ kind: "island" }, host), fallbackMayDraw({ kind: "elsewhere" }, host), fallbackMayDraw(strip, host), fallbackMayDraw(conversation, host)]).toEqual([true, true, false, false]);
-  expect([fallbackMayDraw({ kind: "island" }, window), fallbackMayDraw(strip, window), fallbackMayDraw(conversation, window)]).toEqual([false, true, true]);
-  // MOSS's own window is another program: not this app's to draw.
-  expect(fallbackMayDraw({ kind: "strip", program: "moss", window: "main" }, window)).toBe(false);
-  // A window with no host draws both, as today; before any placement, either may (the net).
-  expect([fallbackMayDraw({ kind: "island" }, alone), fallbackMayDraw(strip, alone), fallbackMayDraw(undefined, host), fallbackMayDraw(undefined, window)]).toEqual([true, true, true, true]);
+  const elsewhere = [{ kind: "elsewhere" }, { kind: "strip", program: "moss", window: "main" }] as const;
+  expect([strip, conversation, undefined].map((p) => fallbackMayDraw(p, true))).toEqual([true, true, true]);
+  // One that waits for a window, and one in MOSS's own window, is not this app's to draw.
+  expect(elsewhere.map((p) => fallbackMayDraw(p, true))).toEqual([false, false]);
+  expect([strip, conversation, undefined, ...elsewhere].map((p) => fallbackMayDraw(p, mountPlan("host", undefined).mainWindow))).toEqual([false, false, false, false, false]);
 });
 
-test("a host the engine gave up on: the window takes back all but the island (cards in the window while it is in front)", () => {
+test("a host the engine gave up on: the window takes back all but the screen's surfaces", () => {
   const plan = mountPlan("code", undefined, "absent", true);
   expect(plan).toMatchObject({ mainWindow: true, surfaces: false, background: true, browser: true, drawsCards: true });
   expect(mountPlan("code", undefined, "absent", false).surfaces).toBe(true);
   // The fourth argument decides it (the reviewer's point 3): ignored, the gave-up plan would be today's whole list.
   expect(mountPlan("code", undefined, "absent", true)).not.toEqual(mountPlan("code", undefined, "absent"));
   expect(mountPlan("code", undefined, "absent")).toEqual(mountPlan("code", undefined));
-  // The engine names no island then either (its door's `noIsland`): the window keeps everything else, its tray included.
+  // The engine's door says the same (`noSurfaces`): the window keeps everything else, its tray included.
   expect(mountPlan("code", undefined, "absent", true)).toEqual({ ...mountPlan("code", undefined), surfaces: false });
-});
-
-test("B2, never nowhere: with the host given up and no window focused, the window keeps the fallback card for a card on the island or with no surface", () => {
-  const gaveUp = mountPlan("code", undefined, "absent", true);
-  expect(gaveUp.surfaces).toBe(false);
-  for (const place of [{ kind: "island" }, { kind: "elsewhere" }] as const) {
-    expect(fallbackMayDraw(place, fallbackHere(gaveUp, true))).toBe(true);
-    // Today's wiring (the island's drawer only) left it drawn by no program.
-    expect(fallbackMayDraw(place, { drawsIsland: gaveUp.surfaces, hasWindow: gaveUp.mainWindow })).toBe(false);
-  }
-  // A host that owns the screen: the window keeps only its own placements (B1 unchanged); the host draws the island's.
-  const owned = mountPlan("code", undefined, "running", false);
-  expect(fallbackMayDraw({ kind: "island" }, fallbackHere(owned, false))).toBe(false);
-  expect(fallbackMayDraw({ kind: "island" }, fallbackHere(mountPlan("host", undefined), false))).toBe(true);
 });

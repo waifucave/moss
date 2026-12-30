@@ -110,8 +110,12 @@ internal object PhonePush {
             .setContentTitle(alert.text.getString("title"))
             .setContentText(alert.text.getString("body")).setContentIntent(tap)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).build()
-        manager.notify(tag(alert.host, alert.text.optString("bot").ifEmpty { alert.text.optString("session") }), id, notification)
+        val about = alert.text.optString("bot").ifEmpty { alert.text.optString("session") }
+        manager.notify(tag(alert.host, about), place(about, id), notification)
     }
+
+    /** A bot or a session has one notification in the tray, its newest: the next takes its place. One about neither has its own. */
+    fun place(about: String, own: Int): Int = if (about.isEmpty()) own else 0
 
     private fun tag(host: String, about: String) = "moss-alert\n$host\n$about"
 

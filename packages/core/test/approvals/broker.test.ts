@@ -208,7 +208,7 @@ describe("the real broker's saved rules and records", () => {
     expect(events).toEqual([]);
   });
 
-  test("an immediate decline leaves no card on the island or in a later listener's list", async () => {
+  test("an immediate decline leaves no card at the router or in a later listener's list", async () => {
     const clock = clockAt(), b = new MossApprovalBroker({ clock, levels: () => "ask" });
     const first = answerNext(b, "deny");
     const router = new EngineCardRouter({ clock, hostLive: true });

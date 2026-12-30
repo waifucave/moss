@@ -28,8 +28,8 @@ describe("the labels a plugin shows for what it brings", () => {
   });
   test("each contribution gives its label, in the one order", () => {
     expect(contributionLabels([m({ bot: { name: "Luna" }, mcpServers: { s: { type: "host" } }, skills: ["skills/*"], themes: [{ id: "t", file: "t.json" }] })])).toEqual(["Bot", "Tools", "Skills", "Theme"]);
-    expect(contributionLabels([m({ ui: [{ spot: "island.tab", id: "a", component: "A" }, { spot: "sidebar.app", id: "b", component: "B" }, { spot: "settings.section", id: "s", component: "S" }] })]))
-      .toEqual(["Island tab", "App page", "Settings section"]);
+    expect(contributionLabels([m({ ui: [{ spot: "status", id: "a", component: "A" }, { spot: "sidebar.app", id: "b", component: "B" }, { spot: "settings.section", id: "s", component: "S" }] })]))
+      .toEqual(["App page", "Settings section", "Status line"]);
     expect(contributionLabels([m({ models: [{ id: "m" }], agents: ["agents/a.md"], triggers: [{ type: "x" }], hooks: [{ id: "h" }] })])).toEqual(["Agent", "Model", "Hooks", "Trigger"]);
   });
   test("a panel with a key that isn't a stock panel's is a Panel; replacing a stock one is not", () => {
@@ -38,10 +38,10 @@ describe("the labels a plugin shows for what it brings", () => {
   });
   test("a tree: the parent's labels include its children's, a child's are its own, repeats once", () => {
     const parent = m({ bot: { name: "Luna" } });
-    const child = m({ mcpServers: { s: { type: "host" } }, ui: [{ spot: "island.tab", id: "a", component: "A" }] });
+    const child = m({ mcpServers: { s: { type: "host" } }, ui: [{ spot: "sidebar.app", id: "a", component: "A" }] });
     const other = m({ mcpServers: { t: { type: "host" } } });
-    expect(contributionLabels([parent, child, other])).toEqual(["Bot", "Tools", "Island tab"]);
-    expect(contributionLabels([child])).toEqual(["Tools", "Island tab"]);
+    expect(contributionLabels([parent, child, other])).toEqual(["Bot", "Tools", "App page"]);
+    expect(contributionLabels([child])).toEqual(["Tools", "App page"]);
   });
   test("empty or unknown contributions give nothing, and a spot a person wouldn't name gives nothing", () => {
     expect(contributionLabels([m({}), m({ skills: [], mcpServers: {}, ui: [{ spot: "composer.action", key: "model", component: "C" }] }), { manifest: 1 }, undefined, null])).toEqual([]);

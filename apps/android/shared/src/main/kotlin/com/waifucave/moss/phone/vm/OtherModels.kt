@@ -83,6 +83,8 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
         cloning = null
         worktree = null
         errorText = null; typedFolder = ""; pickedFolder = null
+        // The one before's folders are not this one's, also while it is being read.
+        folders = emptyList()
         load()
     }
     /** The level it gets once it is there; none: the environment's. */
@@ -480,20 +482,25 @@ class SettingsModel(
     val tabs: List<SettingsSectionGroup>
         get() {
             val listed = appSections
-            if (!hostHere) return listed
+            // (Another environment's list, with who is signed in there and its settings file.)
+            if (!hostHere) return if (offersAccount && listed.none { it.id == "account" }) listOf(SettingsSectionGroup("account", sectionTitle("account"), emptyList())) + listed else listed
             val fields = listed.filter { it.id.startsWith("plugin:") && it.id !in ownPages }.flatMap { it.entries }
             val own = hostOrder.mapNotNull { id ->
                 if (id == "plugins") SettingsSectionGroup(id, sectionTitle(id), fields)
-                else listed.firstOrNull { it.id == id } ?: if (id in setOf("keys", "devices", "tools", "opensky", "privacy")) SettingsSectionGroup(id, sectionTitle(id), emptyList()) else null
+                else listed.firstOrNull { it.id == id } ?: if (id in setOf("keys", "devices", "tools", "opensky", "privacy") || id == "account" && offersAccount) SettingsSectionGroup(id, sectionTitle(id), emptyList()) else null
             }
             return own + listed.filter { it.id !in hostOrder && (!it.id.startsWith("plugin:") || it.id in ownPages) }
         }
+
+    /** Whether who is signed in on this environment, or its settings file, is looked at from here. */
+    val offersAccount: Boolean get() = editingBot == null && there == null && (host.offers("account") || host.offers("settingsFile")) && selectedList?.let { it.online && !it.older } == true
 
     /** The fields on one plugin's page. */
     fun fieldsOf(plugin: String) = if (there != null) appSections.firstOrNull { it.id == "plugin:$plugin" }?.entries.orEmpty() else tabs.firstOrNull { it.id == "plugins" }?.entries.orEmpty().filter { it.section == "plugin:$plugin" }
 
     /** The quiet line of a tab the environment's own pages fill, or null for the list's own line. */
     fun hostLine(id: String): String? = if (!hostHere) null else when (id) {
+        "account" -> host.accounts[""]?.let { if (it.signedIn) it.who ?: "Signed in" else "Not signed in" }
         "plugins" -> host.plugins.filter { !it.provider && !it.notYet }.joinToString(", ") { it.name }
         "privacy" -> if (host.rules.isEmpty()) "No private files yet" else host.rules.joinToString(", ") { it.place }
         "devices" -> host.devices.joinToString(", ") { it.name }
@@ -690,8 +697,9 @@ class SettingsModel(
     fun requestRemoveHost(host: PairedHost) { confirmingRemoveHost = host }
     fun cancelRemoveHost() { confirmingRemoveHost = null }
 
-    suspend fun confirmRemoveHost(): HostRemovalResult? {
-        val target = confirmingRemoveHost ?: return null
+    /** [id]: the environment whose name stood in the question, whatever became of the question since. */
+    suspend fun confirmRemoveHost(id: String? = confirmingRemoveHost?.id): HostRemovalResult? {
+        val target = hosts.firstOrNull { it.id == id } ?: run { confirmingRemoveHost = null; return null }
         confirmingRemoveHost = null
         hostError = null
         val wasActive = target.isActive
@@ -1025,6 +1033,7 @@ class SettingsModel(
 
         fun sectionTitle(sectionId: String, entries: List<SettingsEntry> = emptyList()): String = when (sectionId) {
             "account" -> "Account"
+            "coding" -> "Coding agent"
             "keys" -> "Keys and sign-ins"
             "devices" -> "Devices"
             "appearance" -> "Appearance"

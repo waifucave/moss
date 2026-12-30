@@ -72,6 +72,14 @@ final class CodePageSelection {
     var panel: (String, CodePanel)?
     var work: (String, WorkBoard.Place)?
     var settings: [SettingsPage] = []
+    /// How wide the window's page is, its panel column in it (an iPad's).
+    var room: CGFloat = 0
+    /// The panels that stand beside the chat: the window draws them, beside its tab row too.
+    var column: Column?
+    struct Column { let board: WorkBoard; let controls: SessionControls }
+    /// For pictures and tests (Debug, `-panels`): opened once the session's page is there.
+    @ObservationIgnored var opens: [String] = []
+    init(opens: [String] = []) { self.opens = opens }
 }
 
 extension EnvironmentValues {

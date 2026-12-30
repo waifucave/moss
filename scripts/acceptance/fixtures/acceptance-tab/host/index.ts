@@ -1,4 +1,4 @@
-// The acceptance fixture's host half: the one line this plugin puts on the island (its `island.line` entry `job`), which the
+// The acceptance fixture's host half: the one line this plugin has for the island (its `island.line` entry `job`, which nothing asks for any more), which the
 // run sets and clears with the command `acceptance-tab.say`. The line lives in the plugin's synced store, so the command's
 // handler and the point's handler agree whichever worker runs them.
 interface Api {
@@ -16,7 +16,7 @@ export async function say(args: { text?: string; progress?: number }, ctx: { api
   return { ok: true };
 }
 
-/** The island's `island.line` handler: the line as it is now, or nothing. */
+/** The `island.line` handler: the line as it is now, or nothing. */
 export async function islandLine(_args: unknown, ctx: { api?: Api }): Promise<unknown> {
   return (await store(ctx).get("line")) ?? undefined;
 }

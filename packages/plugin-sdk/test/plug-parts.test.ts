@@ -13,17 +13,16 @@ const ALPHA = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "alpha-p
 const engines = { moss: "^1.0.0" };
 
 describe("a plugin in today's shape keeps its meaning and its OK lines", () => {
-  test("Alpha: her UI, her stage server (scope `own-bot`), skills, agent, hooks and commands are inside her; her island line is beside; her OK lines are as they were", () => {
+  test("Alpha: her UI, her stage server (scope `own-bot`), skills, agent, hooks and commands are inside her; her line on another plugin's point is beside; her OK lines are as they were, less the line's (nothing shows it)", () => {
     const r = validateManifest(ALPHA, { bundled: true });
-    expect(r.issues.map((i) => `${i.severity}:${i.code}:${i.path}`)).toEqual(["error:spot_retired:/contributes/ui/2/spot", "error:spot_retired:/contributes/ui/3/spot", "error:spot_retired:/contributes/ui/4/spot", "warning:bot_layout_retired:/contributes/bot/layout"]);
+    expect(r.issues.map((i) => `${i.severity}:${i.code}:${i.path}`)).toEqual(["error:spot_retired:/contributes/ui/2/spot", "error:spot_retired:/contributes/ui/3/spot", "error:spot_retired:/contributes/ui/4/spot", "warning:bot_layout_retired:/contributes/bot/layout", "warning:point_unshown:/contributes/island.line"]);
     const parts = pluginParts(r.manifest);
-    // The island's point is the island's plug, not her tab: beside her, under the switch. Her stage tools are hers alone.
+    // Another plugin's point is not her tab: beside her, under the switch. Her stage tools are hers alone.
     expect(parts.beside.map((p) => p.ref)).toEqual(["island.line/0"]);
     expect(parts.inside.map((p) => p.ref)).toEqual(["ui/0", "ui/1", "ui/2", "locales/0", "locales/1", "mcpServers/stage", "skills/0", "agents/0", "hooks/0", "hooks/1", "hooks/2", "commands/0", "commands/1", "commands/2"]);
     expect(describeOk(r)).toEqual([
       "alpha runs code on your environments.",
       "It adds: bot, themes, mcpServers, hooks, island.line, skills, agents, commands, locales, ui.",
-      "It puts a line of text on the island, with its name beside it, in the island's own style, when MOSS isn't in front.",
       "It sees all your bots and their settings.",
       "It reads your conversations with all your bots.",
       "It lets its own buttons move around MOSS's window.",
@@ -66,19 +65,19 @@ describe("the new fields", () => {
       mcpServers: { stage: { type: "host", scope: "own-bot" }, notes: { type: "host" } },
       skills: [{ path: "skills/mine/SKILL.md", scope: "own-bot" }, "skills/shared/*/SKILL.md"],
       ui: [
-        { spot: "island.tab", id: "day", title: "Mika's day", component: "Day", app: true },
+        { spot: "sidebar.app", id: "day", title: "Mika's day", icon: "icon.svg", opens: "day", component: "Day", app: true },
         { spot: "panel", key: "browser", component: "MikaBrowser" },
         { spot: "panel", key: "agent", id: "agent", style: "tab/agent.json" },
       ],
     });
     expect(r.issues).toEqual([]);
     const parts = pluginParts(r.manifest);
-    expect(parts.beside.map((p) => p.key)).toEqual(["ui:island.tab#day", "mcpServers:notes", "skills:skills/shared/*/SKILL.md"]);
+    expect(parts.beside.map((p) => p.key)).toEqual(["ui:sidebar.app#day", "mcpServers:notes", "skills:skills/shared/*/SKILL.md"]);
     expect(parts.inside.map((p) => p.key)).toEqual(["ui:panel#panel[browser]", "ui:panel#agent[agent]", "mcpServers:stage", "skills:skills/mine/SKILL.md"]);
     // A restyle (`style`) replaces nothing; a component or a web view does.
-    expect(botPartLines(r.manifest)).toEqual(["Everywhere, with a switch of its own: an island tab, tools, skills.", "It replaces the Browser panel on Mika's tab."]);
+    expect(botPartLines(r.manifest)).toEqual(["Everywhere, with a switch of its own: a sidebar button, tools, skills.", "It replaces the Browser panel on Mika's tab."]);
     const lines = describeOk(r);
-    expect(lines.indexOf("Everywhere, with a switch of its own: an island tab, tools, skills.")).toBe(lines.indexOf("It adds: bot, mcpServers, skills, ui.") + 1);
+    expect(lines.indexOf("Everywhere, with a switch of its own: a sidebar button, tools, skills.")).toBe(lines.indexOf("It adds: bot, mcpServers, skills, ui.") + 1);
   });
 
   test("a row for its bot in the sidebar (`sidebar.bot`) is retired (G8), inside the bot or beside it", () => {
@@ -96,7 +95,7 @@ describe("the new fields", () => {
   });
 
   test("a plugin with no bot has no inside, no beside and no such line, whatever it marks", () => {
-    const r = validateManifest({ manifest: 1, id: "tarot", name: "Tarot", version: "0.1.0", engines, client: { entry: "c.tsx" }, contributes: { ui: [{ spot: "island.tab", title: "Tarot", component: "T", app: true }] } });
+    const r = validateManifest({ manifest: 1, id: "tarot", name: "Tarot", version: "0.1.0", engines, client: { entry: "c.tsx" }, contributes: { ui: [{ spot: "sidebar.app", title: "Tarot", icon: "icon.svg", opens: "tarot", component: "T", app: true }] } });
     expect(pluginParts(r.manifest)).toEqual({ inside: [], beside: [] });
     expect(botPartLines(r.manifest)).toEqual([]);
   });

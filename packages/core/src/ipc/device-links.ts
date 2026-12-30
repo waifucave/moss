@@ -48,6 +48,7 @@ import { mountPeerCall } from "../links/peer-call";
 import { watchNetwork } from "../platform/network-watch";
 import { laneMethodHandlers, type MossHandler } from "./moss";
 import { mountMossRemoteClients, type MossRemoteClientsOptions } from "./link-clients";
+import { point } from "../loop-watch";
 
 /** Until C-M3's broker: no card can be raised, so a change that needs one is refused. */
 export const refuseUntilBroker: CardOpener = async () => ({ allowed: Promise.resolve(false) });
@@ -130,6 +131,7 @@ export interface DaemonLinksInput {
   startingUntil?: Promise<unknown>;
   /** `KeptThere.carry`, once the sessions are up. */
   carry?: DevicesMethodsDeps["carry"];
+  openPage?: DevicesMethodsDeps["openPage"];
   /** The MOSS server's lane handlers, filled in once the links are up. */
   handlers: Record<string, MossHandler>;
   /** Opens a sensitive change's card (lane C's broker, `brokerCardOpener`); `refuseUntilBroker` until C-M3. */
@@ -220,6 +222,7 @@ export async function startDaemonLinks(input: DaemonLinksInput): Promise<DaemonL
   const publicTime = input.publicTime === undefined ? (localOnly ? undefined : new SntpTimeSource()) : input.publicTime ?? undefined;
   const driver = input.driver !== undefined ? input.driver : localOnly ? false : undefined;
   const openCard = input.openCard ?? refuseUntilBroker;
+  point("links: the account and the handshake are set up; the device links start");
   const sidecar: NonNullable<DeviceLinksOptions["sidecar"]> = { ...(input.sidecar ?? {}), binary: binary!, onLog: (l: string) => log(`[moss-link] ${l}`) };
   const links = await startDeviceLinks({
     home: input.home, store: input.store, clock: input.clock,
@@ -241,6 +244,7 @@ export async function startDaemonLinks(input: DaemonLinksInput): Promise<DaemonL
     ...(input.memoryMailbox ? { memory: { mailbox: input.memoryMailbox } } : {}),
     log,
   });
+  point("links: the device links are up; the computer node and its records next");
   const offs: Array<() => void> = [];
   try {
     const signedAccount = account?.account;
@@ -250,7 +254,7 @@ export async function startDaemonLinks(input: DaemonLinksInput): Promise<DaemonL
       ...(input.answerKeyRotation ? { answerKeyRotation: input.answerKeyRotation } : {}),
       ...(input.answerKeyServed ? { answerKey: false as const } : {}),
       ...(input.pairingApp ? { pairingApp: input.pairingApp } : {}),
-      ...(input.personAt ? { personAt: input.personAt } : {}), ...(input.carry ? { carry: input.carry } : {}),
+      ...(input.personAt ? { personAt: input.personAt } : {}), ...(input.carry ? { carry: input.carry } : {}), ...(input.openPage ? { openPage: input.openPage } : {}),
       terminalChanges: new TerminalChanges(input.home), log,
       ...(input.programKeys ? { programKeys: input.programKeys } : {}),
     })));

@@ -772,7 +772,7 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect(w.fs.store.get(A)).toEqual(a0);
       w.ctl.dispose();
       const x = await world(appId, {}, { of: w, tab: "s1/t" });
-      for (let i = 0; i < 200 && x.ctl.view.name === undefined; i++) await new Promise((r) => setTimeout(r, 10));
+      for (let i = 0; i < 200 && x.ctl.view.kept !== "current"; i++) await new Promise((r) => setTimeout(r, 10));
       expect(x.ctl.view).toMatchObject({ name: `A.${ext}`, target: { kind: "path", path: A }, dirty: true, kept: "current" });
       expect(x.ctl.view.note?.text).toMatch(/^Your changes from .* are back\. They aren't saved yet\.$/);
       expect(x.craft.shown.content).toBe("A-original+edit");

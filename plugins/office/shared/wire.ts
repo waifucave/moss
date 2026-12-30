@@ -60,7 +60,7 @@ export type ToHost =
    *  (`kinds`), that it kept all of it (`passed`), or that the round trip couldn't be made (`fallback`). */
   | { op: "checked"; path: string; id?: string; result: { kinds: string } | { passed: true } | { fallback: true; why?: string } }
   | import("../../creative/shared/rename").RenameMsg
-  | { op: "write"; to: { kind: "path"; path: string } | { kind: "grant"; token: string }; was?: string; replace?: boolean };
+  | { op: "write"; to: { kind: "path"; path: string } | { kind: "grant"; token: string }; was?: string; replace?: boolean; /** The copy of the unsaved work, which goes once this is written. */ kept?: string };
 
 /** The host half's answer to `{ op: "write" }`: written, or refused (the file is then as it was): the editor's file lacks
  *  content the document had when it was opened (`kinds`: what, as "pictures (2), comments"), or it couldn't be compared

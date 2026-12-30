@@ -43,5 +43,10 @@ struct MOSSCodeApp: App {
             #endif
         }
         .commands { CodeKeyCommands() }
+        // On an iPad a session can have a window of its own; links and files go to the app's.
+        WindowGroup(id: CodeWindows.session, for: String.self) { $session in
+            if let session { MossCodeRoot(engine: engine, window: session).phoneLanguage().id(session) }
+        }
+        .handlesExternalEvents(matching: [])
     }
 }

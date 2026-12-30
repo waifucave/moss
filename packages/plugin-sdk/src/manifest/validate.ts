@@ -12,14 +12,14 @@ import {
   BUNDLED_BOT_PLUGIN, BUNDLED_ROOT_PLUGIN, cutText, isAnyPluginId, isPluginId, type ValidationIssue,
 } from "@waifucave/moss-protocol";
 import { capabilityOkText, isCapability, parseCapability, parseSettingHost } from "../catalogs/capabilities";
-import { RETIRED_BOT_AVATAR, RETIRED_TAB_LAYOUT, retiredCapability, retiredMessage, retiredPoint } from "../catalogs/retired";
+import { RETIRED_BOT_AVATAR, RETIRED_TAB_LAYOUT, retiredCapability, retiredMessage, retiredPoint, UNSHOWN_POINTS, unshownMessage } from "../catalogs/retired";
 
 /** Extensions a data file is never: a document, a script, a style, SVG or wasm. */
 const ACTIVE_EXTENSIONS = /\.(html?|xhtml|xml|svgz?|m?js|cjs|mjs|ts|tsx|jsx|css|wasm|php|sh)$/i;
 import { TOOL_HOOK_EVENTS, type HookEvent } from "../catalogs/hooks";
 import { hookReadsStdinAsScript } from "./hook-command";
 import { CORE_POINTS, CORE_POINT_NAMES, WELL_KNOWN_POINT_NAMES, dataPointInfo, isPlatformDataPoint } from "../catalogs/points";
-import { OWN_PANEL_KEY_RE, SAME_ON_EVERY_TAB, SPOT_NAMES, botsOffer, foldTitle, isOwnPanelKey, isReservedPluginName, spotInfo } from "../catalogs/spots";
+import { OWN_PANEL_KEY_RE, SAME_ON_EVERY_TAB, SPOT_NAMES, botsOffer, isOwnPanelKey, isReservedPluginName, spotInfo } from "../catalogs/spots";
 import { holdsBot, marksAppParts, pluginParts, skillItem } from "./parts";
 import { treePathProblem } from "../formats/tree-hash";
 import { parseJsonc } from "../jsonc";
@@ -276,7 +276,7 @@ function checkInterpolated(f: Findings, path: Seg[], value: unknown, secrets: bo
   return true;
 }
 
-function checkSetting(f: Findings, key: string, s: Record<string, unknown>, hasHost: boolean, all: Record<string, unknown>): void {
+function checkSetting(f: Findings, key: string, s: Record<string, unknown>, hasHost: boolean, all: Record<string, unknown>, bundled: boolean): void {
   const at = ["settings", key];
   const type = s.type as string;
   const options = Array.isArray(s.options) ? s.options.map((o) => (typeof o === "string" ? o : isObject(o) && (typeof o.value === "string" || typeof o.value === "number") ? String(o.value) : "")) : undefined;
@@ -291,6 +291,8 @@ function checkSetting(f: Findings, key: string, s: Record<string, unknown>, hasH
   if (s.about === "portrait" && !(type === "string" && s.scope === "bot" && s.hidden === true && s.dependsOn !== undefined)) f.warn("setting_portrait", at, "`about: \"portrait\"` applies only to a `hidden` `string` of scope `bot` that names in `dependsOn` what it is a picture of");
   if (s.dependsOn !== undefined && !(perBot(s) && perBot(all[s.dependsOn as string]))) f.warn("setting_depends_on", at, "`dependsOn` names another setting of this plugin, and both are of scope `bot` or `bot-device`");
   if (s.userOnly === true && !(type === "boolean" && (s.scope === "device" || s.scope === "bot-device") && s.default !== true)) f.error("plugin", "setting_user_only", at, "`userOnly` is for a `boolean` setting of scope `device` or `bot-device` that isn't on by default: one that syncs would be switched on from another device");
+  if (s.page !== undefined && !bundled) f.warn("setting_page_bundled_only", [...at, "page"], "only a setting of the plugins MOSS ships can say on which page of Settings it stands; yours is on your plugin's own page");
+  if (s.page !== undefined && perBot(s)) f.warn("setting_page", at, "`page` applies only to a setting of scope `account` or `device`");
   if (s.default === undefined) return;
   if (type === "secret") {
     f.error("plugin", "setting_secret_default", [...at, "default"], "a secret has no default: secrets go to the credential store only");
@@ -610,7 +612,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     else if (capabilities.indexOf(c) !== i) f.warn("capability_duplicate", ["capabilities", i], `"${c}" is listed twice`);
   });
 
-  if (isObject(top.settings)) for (const [k, s] of Object.entries(top.settings)) if (isObject(s)) checkSetting(f, k, s, isObject(top.host), top.settings);
+  if (isObject(top.settings)) for (const [k, s] of Object.entries(top.settings)) if (isObject(s)) checkSetting(f, k, s, isObject(top.host), top.settings, opts.bundled === true);
   // A helper (§5.2): a macOS app in the plugin's tree that the engine starts through Launch Services and supervises,
   // which holds the OS permissions its plugin's programs need. macOS only, top-level only, and spoken to over the socket
   // the engine names (`--socket`): an app Launch Services starts has no pipes to anyone.
@@ -783,6 +785,11 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     f.warn("bot_layout_retired", ["contributes", "bot", "layout"], `${retiredMessage(RETIRED_TAB_LAYOUT)}; this is ignored`);
     delete (kept.bot as Record<string, unknown>).layout;
   }
+
+  // What it fills that nothing shows any more: accepted, and said once.
+  const spots = Array.isArray(kept.ui) ? kept.ui.map((e) => (isObject(e) ? e.spot : undefined)) : [];
+  const unshown = [...UNSHOWN_POINTS].filter((name) => spots.includes(name) || kept[name] !== undefined);
+  if (unshown.length > 0) f.warn("point_unshown", spots.includes(unshown[0]) ? ["contributes", "ui", spots.indexOf(unshown[0]), "spot"] : ["contributes", unshown[0]!], unshownMessage(unshown));
 
   // Tool names are unique within a top-level plugin and contain no `__` (§5.9, §6.7).
   const toolNames: string[] = [];
@@ -1355,7 +1362,6 @@ function checkUi(f: Findings, e: Record<string, unknown>, at: Seg[], ctx: CoreCt
     f.error("entry", "ui_window_not_surface", [...at, "window"], "`window` is for `app.surface` entries");
     return false;
   }
-  const bundledTree = ctx.topId === BUNDLED_ROOT_PLUGIN;
   if (isObject(e.window)) {
     // What a surface may do is what its plugin's OK card says (F4, the owner's ruling of 2026-11-15): no door checks a plugin's id.
     const needs = (field: string, cap: string, why: string): boolean => {
@@ -1364,15 +1370,7 @@ function checkUi(f: Findings, e: Record<string, unknown>, at: Seg[], ctx: CoreCt
       return false;
     };
     if (e.window.alwaysOnTop === true && !needs("alwaysOnTop", "overlay", "an always-on-top surface")) return false;
-    if (e.window.moves === true && e.window.cards === true) {
-      f.error("entry", "ui_window_moves", [...at, "window", "moves"], "a surface that draws the pending cards has its own place: the person doesn't move it");
-      return false;
-    }
-    if (e.window.cards === true && !needs("cards", "approvals.all", "a surface that draws the pending cards")) return false;
-    if (e.window.cards === true && !ctx.capabilities.includes("approvals")) {
-      f.error("entry", "ui_window_capability", [...at, "window", "cards"], "a surface that draws the pending cards needs the `approvals` capability");
-      return false;
-    }
+    if (e.window.cards === true) f.warn("surface_cards_unused", [...at, "window", "cards"], "a card that waits shows in MOSS's own windows now, so `cards` does nothing; the surface works as before");
   }
   if ((e.toggles !== undefined || e.command !== undefined) && spotName !== "app.tray") {
     f.error("entry", "ui_tray_field", [...at, e.toggles !== undefined ? "toggles" : "command"], "`toggles` and `command` are for `app.tray` entries");
@@ -1385,17 +1383,6 @@ function checkUi(f: Findings, e: Record<string, unknown>, at: Seg[], ctx: CoreCt
     }
     if ((e.toggles === undefined) === (e.command === undefined)) {
       f.error("entry", "ui_tray_field", [...at], "an `app.tray` entry has either `toggles` (the id of one of the plugin's own surfaces) or `command` (one of its own commands)");
-      return false;
-    }
-  }
-  if (spot?.reserved && !bundledTree) {
-    const id = typeof e.id === "string" ? e.id : spotName;
-    if (spot.reserved.ids.some((r) => foldTitle(r) === foldTitle(id))) {
-      f.error("entry", "ui_reserved", [...at, "id"], `"${id}" is reserved for MOSS's own ${spotName} entry`);
-      return false;
-    }
-    if (typeof e.title === "string" && spot.reserved.titles.some((t) => foldTitle(t) === foldTitle(e.title as string))) {
-      f.error("entry", "ui_reserved", [...at, "title"], `"${e.title}" is reserved for MOSS's own ${spotName} entry`);
       return false;
     }
   }
@@ -1682,9 +1669,6 @@ export function fillsOkLines(reports: readonly ManifestReport[], declared?: Fill
   return [...decls.filter((d) => d.warns === true), ...decls.filter((d) => d.warns !== true)].map(fillsLine);
 }
 
-/** A plugin that fills the island's `island.line` point (the owner's ruling, 2026-11-14): the card says it puts words on the
- *  island, so the user has seen that before it can. */
-export const ISLAND_LINE_OK_LINE = "It puts a line of text on the island, with its name beside it, in the island's own style, when MOSS isn't in front.";
 export const BACKGROUND_OK_LINE = "It keeps a part running in the background while MOSS is open.";
 /** The most `app.background` parts one plugin may have. */
 export const BACKGROUND_PARTS_MAX = 2;
@@ -1693,10 +1677,10 @@ export const BACKGROUND_PARTS_MAX = 2;
  *  language. One card covers a plugin and its children. */
 /** How the OK card names a part beside a bot (`pluginParts`): a `ui` entry by its spot, the rest by their point. */
 const BESIDE_LABELS: Readonly<Record<string, string>> = {
-  "island.tab": "an island tab", "sidebar.app": "a sidebar button", "settings.section": "a Settings section", main: "an app page",
+  "sidebar.app": "a sidebar button", "settings.section": "a Settings section", main: "an app page",
   status: "the status bar", "app.surface": "a window of its own", "app.background": "a part running in the background", "pill.target": "a Dispatch pill target", sidebar: "the sidebar",
   panel: "a panel", "panel.view": "a panel", locales: "translations", mcpServers: "tools", skills: "skills", hooks: "hooks",
-  agents: "agent definitions", commands: "commands", "island.line": "a line on the island",
+  agents: "agent definitions", commands: "commands",
 };
 /** The right panels Bots offers a bot to replace on its tab, as the OK card names them. */
 const PANEL_LABELS: Readonly<Record<string, string>> = { browser: "Browser", agent: "agent" };
@@ -1715,13 +1699,13 @@ export function botPartLines(manifest: Manifest | undefined): string[] {
   if (!holdsBot(manifest)) return [];
   const lines: string[] = [];
   if (marksAppParts(manifest)) {
-    const kinds = [...new Set(pluginParts(manifest).beside.map((p) => {
+    const kinds = [...new Set(pluginParts(manifest).beside.filter((p) => !UNSHOWN_POINTS.has(p.kind)).map((p) => {
       const label = BESIDE_LABELS[p.kind];
       if (label !== undefined) return label;
       // A spot of bots' tabs, dressed in every bot's tab (or the ones `when.bot` names).
       return SPOT_NAMES.has(p.kind) ? `${p.kind} in bots' tabs` : p.kind;
     }))];
-    lines.push(`Everywhere, with a switch of its own: ${kinds.join(", ")}.`);
+    if (kinds.length > 0) lines.push(`Everywhere, with a switch of its own: ${kinds.join(", ")}.`);
   }
   const bot = botNameOf(manifest) ?? "its bot";
   const replaced = new Set<string>();
@@ -1874,7 +1858,6 @@ export function describeOk(
   if (report.contributions.length > 0) lines.push(`It adds: ${report.contributions.map((c) => c.point).join(", ")}.`);
   lines.push(...botPartLines(report.manifest));
   lines.push(...ownPanelLines(report.manifest));
-  if (report.contributions.some((c) => c.point === "island.line")) lines.push(ISLAND_LINE_OK_LINE);
   if ((report.manifest?.contributes?.ui ?? []).some((e) => (e as { spot?: string; hide?: boolean }).spot === "app.background" && (e as { hide?: boolean }).hide !== true)) lines.push(BACKGROUND_OK_LINE);
   for (const cap of report.capabilities) {
     if (parseCapability(cap)?.kind === "network") continue;

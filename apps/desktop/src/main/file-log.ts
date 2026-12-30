@@ -47,7 +47,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`answer key: (?:the kept key couldn't be read; a new one is made|the core didn't say which card; the new key stays staged|replacing it waits on its card|kept \(the replacement's card is over\)|the core doesn't hold the new key yet; it stays staged|replaced|the new key stays staged in this environment's store until the next start|this environment's secret store is plain text \(no Secret Service\); the key stays in memory|the new key waits on the engine's card \(an earlier key of this program was lost\))`),
   kp(String.raw`answer key: (?:kept \(the replacement was ${W}\)|registered \(${W}\)|registered after ${N} tries|trying again \(in ${DEC} s, and on a growing wait while the core can't take it\))`),
   // host-runtime.ts and the host's lines in index.ts
-  kp(String.raw`host: (?:the installed MOSS runs: this one keeps its island and pill away|the installed MOSS doesn't run: this one shows its island and pill|MOSS or MOSS Code runs|neither MOSS nor MOSS Code runs|safe mode ends at its next start|stop everything: kept working|stop everything: (?:stopped|kept|no-engine)|ready(?: \(safe mode\))?|a window (?:is|is no longer) in front|the engine gave up starting the host \(the notice (?:not shown: (?:headless|no notifications)|shown)\))`),
+  kp(String.raw`host: (?:the installed MOSS runs: this one keeps its pill away|the installed MOSS doesn't run: this one shows its pill|MOSS or MOSS Code runs|neither MOSS nor MOSS Code runs|safe mode ends at its next start|stop everything: kept working|stop everything: (?:stopped|kept|no-engine)|ready(?: \(safe mode\))?|a window (?:is|is no longer) in front|the engine gave up starting the host \(the notice (?:not shown: (?:headless|no notifications)|shown)\))`),
   // pair: the app's connection to the engine
   kp(String.raw`pair: (?:main\.handOver at suspend: (?:ok|no)|ignored a (?:ui_settings_changed|card_requested|card_placed) event that isn't one|the daemon's UI settings aren't valid; the defaults apply|an empty UI list while a shell is showing; keeping it until it lasts|no plugin has UI yet; asking again in ${N} ms|connected after the window said MOSS can't start|the daemon went away without saying so|no daemon for ${N} s: the window says MOSS can't start; still trying|registered the daemon's login item: ${OKFAIL}|this app \(release ${V}\) is behind the engine \(${V}\); it updates to ${V} before it connects|this app is ahead of the engine \(${V}\); only the release door is open|the daemon doesn't serve [\w.]{1,60} yet; the app runs without it and asks again)`),
   kp(String.raw`updater: the engine was still (?:answering|closing) after ${N} s; update deferred`),
@@ -96,7 +96,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`send: refused \((?:not a place the user's words go|MOSS Code isn't running|the frame reported no user activation)\)(?: \(\d{1,6} like it left out\))?`),
   kp(String.raw`overlap: (?:the OS window list wasn't read for a press \((?:no window list here|no window id)\); the in-page check stands alone|the OS window list read for a press \(${N} above, ${N} of this program's own(?:; headless: its own only)?(?:; no point: a keyboard press)?\))`),
   // sealed pages and cards
-  kp(String.raw`sealed: answer refused \((?:the button was covered or not shown at the press|the press's pointer point wasn't known|the page's visibility report didn't come in time|no visibility report came with the press(?: \((?:no press|another press|another page load|already used|over the bound|no report)\))?|a press from a window that has closed|a press from (?:the island|MOSS Code's window|MOSS Code's own card) for a card the router (?:has not placed yet|placed (?:on the island|nowhere on this environment \(no window of MOSS's is in front\)|in (?:MOSS Code|MOSS)'s window, its (?:conversation|own card)))|no answer key|no client|no option|computer use acting)\)`),
+  kp(String.raw`sealed: answer refused \((?:the button was covered or not shown at the press|the press's pointer point wasn't known|the page's visibility report didn't come in time|no visibility report came with the press(?: \((?:no press|another press|another page load|already used|over the bound|no report)\))?|a press from a window that has closed|a press from (?:MOSS Code's window|MOSS Code's own card) for a card the router (?:has not placed yet|placed (?:nowhere on this environment \(no window of MOSS's is open\)|in (?:MOSS Code|MOSS)'s window, its (?:conversation|own card)))|no answer key|no client|no option|computer use acting)\)`),
   kp(String.raw`sealed: refusing a sealed load \((?:bad host|bad token|no channel)\)`),
   kp(String.raw`card: ${N} card\(s\) resolved while the connection was down, dropped`),
   // layers and plugins' parts (a plugin or mount is named by its id, one token)
@@ -112,7 +112,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`layers: ${REF}'s layer couldn't connect \([\w .,:'/()-]{1,120}\)`),
   kp(String.raw`files: ${REF}: the core keeps no grants yet; the page's token works for the media URL only`),
   // A surface put away, summoned or shown again, and how (the tray, or the four-finger tap).
-  kp(String.raw`surface: ${REF} (?:put away|summoned(?: over the main window)?|shown|back to its usual place(?: \(not shown: the main window is in front\))?) (?:from the tray|by the four-finger tap|by the person, (?:on it|in its settings))`),
+  kp(String.raw`surface: ${REF} (?:put away|summoned(?: over the main window)?|shown|back to its usual place(?: \(not shown: the main window is in front\))?) (?:from the tray|by the four-finger tap|by itself|by its setting|by the person, (?:on it|in its settings))`),
   kp(String.raw`files: ${REF}: (?:a drop gave ${N} grant\(s\)(?:, some refused)?|files\.pick(?:Open|Folder|Save) refused \(no key press or click of the user's just before\))`),
   kp(String.raw`layers: ${REF} \(${REF}\): refused a load of an address it replaced \(its frame has the newer one\)`),
   // a plugin's client changed while its frame holds unsaved work (it keeps its document); the quit seam and the unsaved-work question's answer: ids, a count and fixed words only (no panel title, no path)
@@ -138,17 +138,17 @@ export const KEEP: RegExp[] = [
   kp(String.raw`shell: w${N} press on the bar: ${REF} -> (?:open|closed)`),
   // surfaces, background parts, keys, tray
   kp(String.raw`surface: ${REF} wasn't moved \((?:no primary-button press of the user's just before|a sealed card is pending in this window|the press's place on the screen is unknown)\)`),
-  kp(String.raw`surface: ${REF} (?:closed|opened|bounds ${N}x${N}|sized to ${N}x${N}|(?:put away|summoned(?: over the main window)?|back to its usual place \(not shown: the main window is in front\)|shown) [a-z' -]{1,40}|hidden while a card is pending \(a plugin's on-screen part\)|back \((?:it draws the pending card|no card pending here)\))`),
+  kp(String.raw`surface: ${REF} (?:closed|opened|bounds ${N}x${N}|sized to ${N}x${N}|(?:put away|summoned(?: over the main window)?|back to its usual place \(not shown: the main window is in front\)|shown) [a-z' -]{1,40}|hidden while a card is pending \(a plugin's on-screen part\)|back \(no card pending here\))`),
   kp(String.raw`background: ${REF} (?:stopped|started(?: \(may play sound\))?)`),
   kp(String.raw`focus: ${REF} folded while key: key back to the window it took it from`),
-  kp(String.raw`focus: ${REF} shrank while key with no card: key handed back \(to (?:our window|the window under it)\)`),
   kp(String.raw`tray: ${REF} names a command ${REF} doesn't have`),
   kp(String.raw`keys: (?:${N} command key\(s\) bound|${REF} (?:down|up|repeat) from its key|${REF} ran from its key)`),
   kp(String.raw`touches: four-finger tap (?:turned (?:on|off)|listening|found no trackpad)`),
-  kp(String.raw`touches: (?:the trackpad is heard|a tap of four fingers: (?:${N} surface\(s\) put away or shown|nothing here answers it)|four fingers, no tap: ${N} ms, moved ${N}\.${N})`),
+  kp(String.raw`touches: (?:the trackpad is heard|a tap of four fingers: (?:${N} surface\(s\) put away or shown|the window of the card that waits comes to the front \((?:MOSS|MOSS Code)\)|nothing here answers it)|four fingers, no tap: ${N} ms, moved ${N}\.${N})`),
   kp(String.raw`menu: ${N} item\(s\) at ${SN},${SN} \(not shown: headless\)`),
   kp(String.raw`open: (?:a bot's conversation|[a-z-]{1,24}(?: [\w-]{1,40})?) for ${REF}`),
   kp(String.raw`quit \(${W}\): (?:MOSS Code only \(the engine and the host keep working\)|the system ends the app \(the engine is not told to quit\)|[a-z-]{1,24})`),
+  kp(String.raw`panel: ${REF} drawn for another device, ${N}x${N}`),
   kp(String.raw`float: nothing to show \((?:page|screen)\)`),
   kp(String.raw`browser: (?:the engine (?:starts|stops) a tab's stream [\w-]{1,40} \([\w.,-]{1,60}\)|the test seam pressed the panel at ${SN},${SN} \(${N} view\(s\)\)|a tab's stream [\w-]{1,40} started \([\w.-]{1,40}\))`),
   // The network filter's word on a connection: a port, a count and why, never a page or a host. Without it a page that didn't load can't be explained.
@@ -216,6 +216,7 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^card: a note for \S+ wasn't kept \(the card asks no more, or no session asks it\)$/, "card: a note wasn't kept (the card asks no more, or no session asks it)"],
   [/^card: \S+ is over and its note didn't go$/, "card: a card is over and its note didn't go"],
   [/^card: the session of \S+ is at [a-z-]+$/, "card: an answer raised its session's level"],
+  [/^card: the window of \S+ couldn't be brought forward: .*/s, "card: the window of a card that waits couldn't be brought forward"],
   [/^card: the session of \S+ keeps its level \(.*\)$/s, "card: an answer didn't raise its session's level"],
   [/^sealed: review opened for \S+$/, "sealed: a part's approve on a card with boxes opened MOSS Code's own card"],
   [new RegExp(`^sealed: ${CARD} (?:\\S{1,40}) (visible|not visible) in (${SURF})$`), "sealed: a card's button is $1 in $2"],
@@ -241,8 +242,8 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^card: the window's strip for \S+ waits until the window is in front$/, "card: the window's strip waits until the window is in front"],
   [/^card: the (window's strip|fallback card) for \S+ was not shown \(headless\)$/, "card: the $1 was not shown (headless)"],
   [/^card: the (window's strip|fallback card) for \S+ \(([a-z-]{1,24})\) is (drawn offscreen for the test's press \(not shown\)|shown)$/, "card: the $1 ($2) is $3"],
-  [/^card: \S+ (shown (?:in|on) the [a-z' ]{1,40} \([a-z ,]{1,60}\)|moved to the [a-z' ]{1,40}(?: \([a-z ]{1,30}\))? from the [a-z' ]{1,40}(?: \([a-z ]{1,30}\))?)$/, "card: a card $1"],
-  [/^card: \S+ \(a change the person made\) left the window as it was; notification (shown|not shown \((?:switched off|headless|no notifications)\))$/, "card: a card (a change the person made) left the window as it was; notification $1"],
+  [/^card: \S+ (shown in the [a-z' ]{1,40} \([a-z ,]{1,60}\)|waits for a window \(none is open\)|moved to (?:the [a-z' ]{1,40}|waiting for a window) from (?:the [a-z' ]{1,40}|waiting for a window))$/, "card: a card $1"],
+  [/^card: \S+ left the window as it was; notification (shown|not shown \((?:switched off|headless|no notifications)\))$/, "card: a card left the window as it was; notification $1"],
   [/^card: \S+ .*/, "card: a card (text not kept)"],
   [/^router: \S+ placed ([a-z-]{1,16})\b.*/, "router: a card was placed ($1)"],
   [/^notify: closed\b.*/, "notify: closed"],

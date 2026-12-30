@@ -77,7 +77,8 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
         }
         return
     }
-    BottomSheet(phoneText(page.title), "tools-" + page.name, ::close) {
+    val panel = page in setOf(CodePage.Terminal, CodePage.Browser, CodePage.Connectors)
+    BottomSheet(phoneText(page.title), "tools-" + page.name, ::close, under = { if (panel) PanelTabs(PanelTab.Own(page), Modifier.padding(horizontal = 16.dp)) }) {
         action.Status()
         when (page) {
             CodePage.Usage, CodePage.Projects, CodePage.MoveProject, CodePage.Memory, CodePage.Routines ->
@@ -106,7 +107,12 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
             }
             CodePage.Label -> {
                 var label by remember { mutableStateOf(model.turnInfo.label.orEmpty()) }
+                // Those that are in use already, to be used again.
+                var used by remember { mutableStateOf(emptyList<String>()) }
+                LaunchedEffect(id) { used = workReply { usedLabels(model.engine.codeDirectory().details.values.mapNotNull { it.turn?.label }) }.orEmpty() }
                 CodeField(phoneText("Label"), label, "session-label") { label = it }
+                val offered = used.filter { it != label.trim() }
+                if (offered.isNotEmpty()) SheetSection(phoneText("Labels")) { offered.forEach { name -> SheetRow(name, null, false, "label-use", enabled = !action.busy) { label = name } } }
                 TextButton(enabled = label.trim().length <= 40 && !action.busy, onClick = {
                     val value = label.trim().ifEmpty { null }
                     action.run { sessions.organize(id, SessionEdit.Label(value)); model.turnInfo = model.turnInfo.copy(label = value); close() }
@@ -114,6 +120,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
             }
             CodePage.Tools -> {
                 var query by remember { mutableStateOf("") }
+                if (!row.chat && "pluginPanels" in code.controls.collectAsState().value.features) LaunchedEffect(id) { workReply { model.engine.host(PanelCalls.list(id)) }?.let(model.panels::know) }
                 CodeField(phoneText("Find an action"), query, "action-search") { query = it }
                 SheetGroup {
                     val pages = listOfNotNull(CodePage.Overview.takeUnless { row.chat }, CodePage.Tasks.takeUnless { row.chat }, CodePage.Files, CodePage.Browser,
@@ -130,6 +137,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                         SheetRow(phoneText(to.title), null, false, "tool-" + to.name) { show(to) }
                     }
                     if (!row.chat && phoneText("Changes").contains(query, true)) SheetRow(phoneText("Changes"), null, false, "tool-changes") { close(); model.opens = BoxPanel.Changes }
+                    model.panels.added.filter { it.title.contains(query, true) }.forEach { added -> SheetRow(added.title, phoneText("From plugins"), false, "tool-plugin-" + added.id) { close(); model.pluginPanel = added } }
                     if (phoneText("Permissions").contains(query, true)) SheetRow(phoneText("Permissions"), null, false, "tool-level") { close(); model.opens = BoxPanel.Permissions }
                 }
                 box?.many?.let { group ->
@@ -189,6 +197,9 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
         }
     }
 }
+
+/** The labels in use, each once, in their order. */
+internal fun usedLabels(all: List<String>): List<String> = all.filter { it.isNotBlank() }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
 
 @Composable
 private fun ContextPanel(model: ConversationModel, id: String, action: SheetOperation) {

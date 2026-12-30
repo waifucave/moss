@@ -220,7 +220,7 @@ private struct OutsideList: View {
     }
 }
 
-private struct UsageList: View {
+struct UsageList: View {
     let client: EngineClient
     let sessions: SessionsListModel
     @State private var computer: String?

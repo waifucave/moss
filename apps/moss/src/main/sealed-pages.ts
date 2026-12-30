@@ -25,7 +25,7 @@ import { mainFieldNames, mainView, type CardSummary, type PreviewBlock } from ".
 /** What a sealed page says of a press, one word each: taken, or why not (the app logs it with the card's id). */
 /** How long a press waits for the visibility report it asks for (a new observer made at the press) before it is refused as not checked:
  *  FRESH_LIMIT_MS (below); the report itself takes about a frame. */
-/** A test build's switch (`MOSS_SMOKE_PIN_VISIBLE`, set by index.ts only in a test or acceptance build): the island button page's periodic verdict
+/** A test build's switch (`MOSS_SMOKE_PIN_VISIBLE`, set by index.ts only in a test or acceptance build): a card's button page's periodic verdict
  *  stays "visible" once seen, so a press reaches the fresh-report check and not the page's older gate. Off in every real build. */
 export const pinVisible = { on: false };
 
@@ -353,7 +353,7 @@ export function buttonPage(input: { language?: string; cardId: string; token: st
     }
     if (freshWatch !== null) freshWatch(entries);
   }, { threshold: [0, 0.25, 0.5, 0.75, 1], trackVisibility: true, delay: 200 });
-  // A part that takes its card's frames away (the island folding a card back into its strip) leaves nothing showing: the
+  // A part that takes its card's frames away (a surface closing over it) leaves nothing showing: the
   // page says so as it goes, so the fallback's timer runs again.
   window.addEventListener("pagehide", () => { visible = false; try { b.visible?.(false); } catch (e) { /* going */ } });
   window.addEventListener("DOMContentLoaded", () => {
@@ -376,7 +376,7 @@ export function buttonPage(input: { language?: string; cardId: string; token: st
   const mark = () => { if (document.body === null) return; document.body.dataset.ready = isReady() ? "yes" : "no"; };
   const markTimer = setInterval(mark, 100);
   window.addEventListener("pagehide", () => clearInterval(markTimer));
-  // The window holding this page hid and showed again (the pill steps aside for the main window; the island folds): a hidden
+  // The window holding this page hid and showed again (the pill steps aside for the main window): a hidden
   // page's intersection callbacks don't run, so what it knew of itself is stale. It forgets being seen, tells the main
   // process, and on showing starts both waits over (the 400 ms open delay and the 500 ms visible) and looks again.
   document.addEventListener("visibilitychange", () => {
@@ -936,7 +936,7 @@ ${body}
 
 /** The sealed pages' look: the card's own tokens first (a part's), then MOSS's own base theme (light and dark) where
  *  a token is not given, so a frame or the fallback card reads like the rest of the app. A diff's colours are the text
- *  colour mixed toward the mark's own, so they hold on the island's black as on a window's white. */
+ *  colour mixed toward the mark's own, so they hold on black as on a window's white. */
 const PAGE_CSS = `
 :root {
   color-scheme: light dark;
@@ -1029,7 +1029,7 @@ body:has(.seal-button.glyph) .state { display: none }
 .own .state.not-here { font-size: 0.9em; color: var(--moss-card-text, var(--seal-text)) }
 .hidden { visibility: hidden }
 /* The app's own card. */
-/* The card is the window: a frameless transparent window holds one rounded card with a hairline rim, as the island's card is, in the
+/* The card is the window: a frameless transparent window holds one rounded card with a hairline rim, in the
    same words and tokens; there is no bare window chrome around it. The header is where a hand takes it to move it. */
 .seal-own body, body:has(.own) { background: transparent }
 .own { box-sizing: border-box; min-height: 100vh; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 0; background: var(--seal-surface); border: 1px solid var(--seal-hairline); border-radius: 18px; overflow: clip }

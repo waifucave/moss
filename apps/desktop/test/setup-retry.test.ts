@@ -16,7 +16,7 @@ const harness = (fails: number, o: { goneAfter?: number } = {}) => {
   };
 };
 
-test("a reading that timed out once is asked again and the setup completes (builder-examples row 91: the island never connected)", async () => {
+test("a reading that timed out once is asked again and the setup completes (builder-examples row 91: a part never connected)", async () => {
   const h = harness(1);
   expect(await h.run()).toBe(true);
   expect(h.tries()).toBe(2);

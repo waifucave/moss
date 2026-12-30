@@ -1,17 +1,18 @@
 // The Dispatch pill, hosted: what the manifest's `app.surface` entry names. Its bots come through its own plugin API (`bots.read`), its
 // words through the SDK's user-send (`useUserSend`, under the `user.send` capability), its window through `useSurface`.
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import { useSpotEntries, useSurface, useSurfaceEnvironment, usePluginApi, useT, useUserSend, type EntryProps } from "@waifucave/moss-plugin-sdk/ui";
 import { PillApp as PillView, PillHostContext, type PillHost } from "./host";
 import { useCoalesced, type SurfaceHostApi } from "../surface/window";
 import { displayText } from "@waifucave/moss-plugin-sdk/plain";
 import type { PillBotMood } from "../model/targets";
 import { usePillBots } from "./pill-bots";
+import { useKeep } from "./rest";
 
 /* The pill's host ---------------------------------------------------------------------------------------------------
  * The pill's bots come through its own plugin API (`bots.read`), its words through the app's user-send (the gate
  * counts them inside the window's own transient activation and refuses otherwise, §5.5: a refusal puts the words back
- * in the field). With an environment the pill manages its window like the island's; without one it draws the simple
+ * in the field). With an environment the pill manages its window; without one it draws the simple
  * Dispatch pill. What it shows per target's turn is lane D's sessions through the same `usePluginApi()`; nothing is
  * provided for it in this first cut. */
 
@@ -21,7 +22,12 @@ export function PillHosted({ props, tokens }: EntryProps<Record<string, unknown>
   const t = useT();
   const live = useSurfaceEnvironment();
   const surface = useSurface();
-  const environment = live;
+  // Its window hears whether it rests off the screen before it hears that there is something to show.
+  const keep = useKeep(api.settings);
+  useEffect(() => { if (keep !== undefined) surface({ rests: !keep }); }, [keep, surface]);
+  const environment = keep === undefined ? undefined : live;
+  const called = keep === false && live?.called === true;
+  const leave = useCallback(() => surface({ away: true }), [surface]);
   const window: SurfaceHostApi = useCoalesced(surface);
   // Once per API object, then from `bot_changed` (a list bound afresh each render looped `bot.list`: ./pill-bots).
   const rawBots = usePillBots(api);
@@ -53,8 +59,10 @@ export function PillHosted({ props, tokens }: EntryProps<Record<string, unknown>
     ...(targets.length > 0 ? { targets } : {}),
     send: (to, text) => (send !== undefined ? send(to, text) : Promise.resolve()),
     ...(environment !== undefined ? { environment, window } : {}),
+    ...(called ? { leave } : {}),
     t,
   };
+  if (keep === undefined) return null;
   return <PillHostContext.Provider value={host}><PillView props={props as never} tokens={tokens} /></PillHostContext.Provider>;
 }
 

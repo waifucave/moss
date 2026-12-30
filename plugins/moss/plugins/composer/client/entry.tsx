@@ -672,12 +672,13 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     const attachments = w.images + w.files;
     const kept = went.current.find((x) => x.session === id && x.seq === w.seq);
     const words = kept?.words ?? (attachments === 0 ? w.text : wordsOf(w.text));
-    const act = (method: "session.takeBack" | "session.sendWaiting", then?: () => void) => () => {
+    const act = (method: "session.takeBack" | "session.sendWaiting", then?: () => void) => (): Promise<boolean> | undefined => {
       setNotice(undefined);
-      core?.call(method, { id: props.session, seq: w.seq }).then(() => {
+      return core?.call(method, { id: props.session, seq: w.seq }).then(() => {
         if (kept) went.current = went.current.filter((x) => x !== kept);
         then?.();
-      }, (err: unknown) => setNotice(/isn't waiting/.test(refusalText(err)) ? S.waitingGone : refusalText(err))).finally(again);
+        return true;
+      }, (err: unknown) => { setNotice(/isn't waiting/.test(refusalText(err)) ? S.waitingGone : refusalText(err)); return false; }).finally(again);
     };
     return {
       id: String(w.seq), text: words === "" ? w.text : words, attachments,
@@ -1126,6 +1127,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       running={running}
       whileRunning={kind === "coding" ? (offers === undefined ? null : offers.joins ? "joins" : "waits") : kind === "agent" ? null : "interrupts"}
       waiting={waiting}
+      waitingOf={id}
       {...(note !== undefined && !isAway(note, planOf!, away) ? { planNote: { note, onAway: () => setAway(putAway(note, planOf!)), ...(props.onOpenUsage !== undefined ? { onOpen: props.onOpenUsage } : {}) } } : {})}
       {...(props.task === true ? { task: true as const } : {})}
       onStop={host ? stop : undefined}
@@ -1173,6 +1175,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         ...(compacting !== undefined ? { compacting } : {}), ...(full.compactedAt !== undefined ? { compactedAt: full.compactedAt } : {}),
         leads: { ...(props.onOpenMemory !== undefined ? { memoryFiles: props.onOpenMemory } : {}), ...(props.onOpenPlugins !== undefined ? { skills: () => props.onOpenPlugins!(), agents: () => props.onOpenPlugins!() } : {}) },
       } } : sizes !== undefined && context && host ? { context: { used: 0, limit, compactAt: { size, sizes: sizes.sizes, later: chosenLate, onChange: choose } } } : kind === "coding" && host ? { contextLater: true } : {})}
+      {...(session === undefined && api.sessions !== undefined && props.task !== true ? { rowLater: true } : {})}
       {...(branches && !beside && !lead ? { branches } : {})}
       {...(folder && !beside && !lead ? { folder } : {})}
       {...(plugins ? { plugins } : {})}

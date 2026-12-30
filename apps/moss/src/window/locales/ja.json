@@ -841,7 +841,6 @@
     "moss.bots.engine.invalidQuestion": "質問ではありません。",
     "moss.bots.engine.skipPress": "質問のスキップは、自分でクリックした直後に限ります。",
     "moss.bots.engine.stopPress": "停止は、自分でクリックした直後に限ります。",
-    "moss.bots.engine.openToAnswer": "MOSSを開いて回答してください。",
     "moss.bots.engine.noReview": "ここではこのカードをレビューできません。",
     "moss.bots.engine.reviewFailed": "レビューを開始できませんでした。",
     "moss.bots.engine.update": "MOSSのアップデートの準備ができました",

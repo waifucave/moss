@@ -1,8 +1,8 @@
 // The dev copy's side in both apps (`bun run dev:copy`, scripts/dev-copy.ts): MOSS Dev and MOSS Code Dev built from one pushed
 // commit and run unpackaged next to the installed apps. The command sets `MOSS_DEV_COPY=1` and the mark (`MOSS_DEV_COPY_MARK`, the
 // branch when the ref was one, and the short commit: "lane/x · abc1234"). An app reads them only unpackaged on the dev profile, so a
-// packaged build never takes either: it then says what it is in its title and in one plain line at the window's bottom right. Its windows
-// draw no island; its background host does, unless the installed MOSS's own runs (the engine goes by the same, packages/core/src/dev-copy.ts).
+// packaged build never takes either: it then says what it is in its title and in one plain line at the window's bottom right. What stands
+// beside its windows is its background host's, less the pill while the installed MOSS's own host runs.
 // No Electron import.
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
@@ -30,7 +30,7 @@ export function devCopyOf(env: Record<string, string | undefined>, o: { packaged
   return mark !== undefined && mark.length <= MARK_MAX && MARK.test(mark) ? { mark } : {};
 }
 
-/** Whether the installed MOSS's background host runs (macOS): it draws an island and a pill of its own, so the dev copy keeps its own two away. Read only: the
+/** Whether the installed MOSS's background host runs (macOS): it draws a pill of its own, so the dev copy keeps its own away. Read only: the
  *  pid its host wrote under `~/.moss`, whether that process runs, and that its program is the installed host's. Its lock is never tried and nothing of it is
  *  touched. Nothing waits for it: `ps` is asked once for each pid. */
 export async function lookForInstalledHost(o: { userHome?: string; image?: (pid: number) => Promise<string | undefined>; alive?: (pid: number) => boolean } = {}): Promise<boolean> {

@@ -194,7 +194,7 @@ async function pageDrawn(ctx: ExampleCtx, url: string): Promise<string> {
   const appCli = ctx.appCli ?? fail("this run has no `moss-core app` command");
   // (The tab is the app's or, with the background host, the host's.)
   const heading = async () => {
-    for (const d of new Set([cdp, ctx.islandCdp ?? cdp])) {
+    for (const d of new Set([cdp, ctx.screenCdp ?? cdp])) {
       for (const f of await d.documents()) if (f.url === url) return String((await d.evaluate(f.session, "document.querySelector('h1')?.innerText ?? ''").catch(() => "")) ?? "");
     }
     return "no such page";

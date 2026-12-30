@@ -1,5 +1,5 @@
 // Lane XC: a paired computer's program answer keys (MOSS's, the host's, MOSS Code's where it has no single key) reach
-// the other computers over the link, so a yes pressed in MOSS on Alpha, or on the host's island there, is a signed
+// the other computers over the link, so a yes pressed in MOSS on Alpha, or on the host's own card there, is a signed
 // answer Beta checks itself. The holder takes a key only from that computer's own link, with the key's own registration
 // over a statement naming that device and that program; keeps the first key of a program; drops them at a revoke; takes
 // each message and each answer once; and an older peer, which serves no such notify, is unaffected.
@@ -214,7 +214,7 @@ describe("a yes pressed on Alpha, checked by Beta (lane XC)", () => {
     expect(await check(answer)).toBe("used");
   });
 
-  test("pressed on the host's island (the host's own key): Beta takes it", async () => {
+  test("pressed on the host's own card (the host's own key): Beta takes it", async () => {
     const { answer, check } = await answered("host");
     expect(await check(answer)).toBe("ok");
   });

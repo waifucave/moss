@@ -129,7 +129,7 @@ export const PluginSummary = z.object({
   icon: utf16(4096).optional(),
   version: utf16(256),
   state: PluginState,
-  /** Why it is in that state: "waiting for `island.tab`", "plugin stopped: …". */
+  /** Why it is in that state: "waiting for `pill.target`", "plugin stopped: …". */
   reason: utf16(2000).optional(),
   waitingFor: z.array(utf16(256)).max(64).optional(),
   enabled: z.boolean(),
@@ -142,7 +142,7 @@ export const PluginSummary = z.object({
   scope: z.union([Scope, z.literal("own-bot")]),
   adult: z.boolean(),
   children: z.array(AnyPluginId).max(MAX_CHILD_PLUGINS),
-  /** The small labels for what it brings (Bot, Tools, Island tab…), from its contributions; a top-level plugin's include its
+  /** The small labels for what it brings (Bot, Tools, App page…), from its contributions; a top-level plugin's include its
    *  children's, a child's are its own. The one derivation is the plugin SDK's `contributionLabels`. */
   labels: z.array(utf16(40)).max(40).optional(),
   /** What the person does once, by hand, before it works, for a client that can't read its manifest (a phone's Settings): its steps, the id its
@@ -158,7 +158,7 @@ export const PluginSummary = z.object({
   /** Its removal stopped part-way (the "removing" mark is kept for this install): it is switched off, and removing it again finishes the job. */
   partlyRemoved: z.literal(true).optional(),
   /** A plugin with a bot and parts beside it (§5.5, the owner's rule of November 14): their own switch (`plugin.setEnabled`
-   *  with `part: "app"`), and what they are (a `ui` entry's spot, else its point: `island.tab`, `mcpServers`, `skills`). */
+   *  with `part: "app"`), and what they are (a `ui` entry's spot, else its point: `sidebar.app`, `mcpServers`, `skills`). */
   parts: z.object({ app: z.object({ enabled: z.boolean(), has: z.array(utf16(256)).max(64), /** The bot's name (its `en` text), for the switch's words. */ bot: utf16(200).optional() }) }).optional(),
 });
 export type PluginSummary = z.infer<typeof PluginSummary>;
@@ -287,6 +287,8 @@ export const PluginSettingView = z.object({
   set: z.boolean(),
   /** A changed default waits for the user's OK (§5.6). */
   defaultPending: z.boolean().optional(),
+  /** The page of Settings it stands on in place of its plugin's own (the manifest's `page`). */
+  page: utf16(32, 1).optional(),
   /** Its value feeds what the plugin runs or reaches (a host, a server's arguments or environment, a hook's): the
    *  user's change to it asks on a sealed card first. */
   asks: z.literal(true).optional(),
@@ -580,14 +582,14 @@ export const PLUGINS_METHODS = {
     doc: "The app's main process registers a file or folder the user picked in a plugin's page (lane G's pickers), before the page gets its token: that plugin alone then reaches exactly it (§5.4). Refused, with a sentence to show, for the whole disk or home folder, MOSS's own folder, a secret place, a fenced place, or a folder holding one.",
   }),
   pluginGrantRemove: defineMethod({
-    name: "plugin.grant.remove", owner: "A", roles: ["app"], userOnly: true,
+    name: "plugin.grant.remove", owner: "A", roles: ["app", "remote"], userOnly: true,
     chat: { action: "plugin.grant.remove" },
     params: z.object({ pluginId: AnyPluginId, token: GrantToken }),
     result: z.object({ removed: z.boolean() }),
     doc: "The user removes a picked file or folder from a plugin (its page in Settings): the plugin no longer reaches it.",
   }),
   pluginGrantList: defineMethod({
-    name: "plugin.grant.list", owner: "A", roles: ["app"],
+    name: "plugin.grant.list", owner: "A", roles: ["app", "remote"],
     params: z.object({ pluginId: AnyPluginId }),
     result: z.object({ grants: z.array(PluginGrantView).max(256) }),
     doc: "The files and folders the user picked for a plugin, for its page in Settings. Kept until the user removes them or the plugin.",
@@ -983,13 +985,13 @@ export const PLUGINS_METHODS = {
     doc: "Every extension point, the core's and those plugins declare, with occupants and waiting entries.",
   }),
   pointActiveList: defineMethod({
-    name: "point.active.list", owner: "B", roles: ["app", "cli"], userOnly: true,
+    name: "point.active.list", owner: "B", roles: ["app", "cli", "remote"], userOnly: true,
     chat: "reads",
     params: Empty, result: z.object({ points: z.array(OneAtATimeView).max(256) }),
     doc: "Every point that takes one filler at a time (§5.4 \"One at a time\"), with its fillers, the active one and the user's choice: Settings draws a picker for each with two or more fillers, titled by the point's own title. The user's own view.",
   }),
   pointActiveSet: defineMethod({
-    name: "point.active.set", owner: "B", roles: ["app", "cli"], userOnly: true,
+    name: "point.active.set", owner: "B", roles: ["app", "cli", "remote"], userOnly: true,
     chat: { action: "point.active.set" },
     params: z.object({ point: utf16(128, 1), entry: ActiveFillerRef }),
     result: Ok,
@@ -1350,7 +1352,7 @@ export const PLUGINS_EVENTS = {
   }),
   pluginChanged: defineEvent({
     type: "plugin_changed", owner: "B", roles: ["app", "cli", "layer"], capability: "plugins.watch", schema: PluginChangedEvent,
-    fixture: { type: "plugin_changed", ts: 1781270000000, id: "luna/tarot-panel", state: "waiting", enabled: true, reason: "waiting for `island.tab`", waitingFor: ["island.tab"] },
+    fixture: { type: "plugin_changed", ts: 1781270000000, id: "luna/tarot-panel", state: "waiting", enabled: true, reason: "waiting for `pill.target`", waitingFor: ["pill.target"] },
     doc: "A plugin's state, switch or reason changed.",
   }),
   pluginRemoved: defineEvent({

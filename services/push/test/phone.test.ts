@@ -32,6 +32,8 @@ test("paired targets require the phone's signature for each account and deliver 
   expect(await send(a)).toMatchObject({ sent: 1 });
   const delivered = (await fakeLog()).filter(e => e.token === token);
   expect(delivered).toHaveLength(1);
+  // It hides no other: a card that waits stays when another bot writes.
+  expect(delivered[0]?.collapseId).toBeUndefined();
   expect(delivered[0]?.payload).toMatchObject({ aps: { alert: { title: "MOSS", body: "1 update" }, "mutable-content": 1 }, sealed: blob });
   expect(utf8(JSON.stringify(delivered[0]?.payload)).length).toBeLessThan(4096);
   // Something is over: the same phone hears the new number and what is sealed, and nothing is shown.

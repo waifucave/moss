@@ -11,7 +11,6 @@ const surfaces = {
   "Notification service": ["plugins/moss/plugins/notifications/src", "packages/core/src/notify", "packages/core/src/engine-notices"],
   "Web companion": ["services/web/src"],
   "Usage": ["plugins/moss/plugins/usage/src"],
-  "Island": ["plugins/moss/plugins/island/src"],
   "Pill": ["plugins/moss/plugins/pill/src"],
   "Stage": ["plugins/alpha/client", "plugins/alpha/tab", "plugins/alpha/server"],
   "Site": ["services/site/src/client", "services/site/src/style"],

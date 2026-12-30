@@ -276,10 +276,11 @@ class ConversationModel(
     /** A read failed while the link was down: the conversation is read again when it is back. */
     private var readAgain = false
 
-    private var sessionID: String = when (source) {
+    internal var sessionID: String = when (source) {
         is Source.OfBot -> source.bot.mainSession
         is Source.OfSession -> source.session.id
     }
+        private set
     private val listener = Listener()
 
     val kind: ConversationKind get() = if (source is Source.OfBot) ConversationKind.bot else ConversationKind.codingSession
@@ -785,7 +786,8 @@ class ConversationModel(
         val body = draft.trim()
         anew?.let { return sendAnew(body, it) }
         var waits = queue && isRunning && box != null
-        if (quote == null) SlashCommands.meant(body, commands)?.let { (command, rest) ->
+        // (A first question such as "/compact" was sent as words, though it reads as a command.)
+        if (quote == null && failed?.message?.text != body) SlashCommands.meant(body, commands)?.let { (command, rest) ->
             // A command of the agent's own is only ever a message of its own.
             val does = command.does as? SlashCommand.Does.Agent ?: return run(command, rest)
             waits = waits || (does.own && isRunning)
@@ -940,6 +942,13 @@ class ConversationModel(
         draft = was.kept
         errorText = null
     }
+    /** The side panel can be left while something is sent, or before it is: its composer keeps the words, what is attached and the result. */
+    val hasSideDraft: Boolean get() = sending || failed != null || draft.isNotEmpty() || quote != null || answering != null || staged.isNotEmpty() || stagedFiles.isNotEmpty()
+    /** The first question was sent before this conversation had a composer: another try is the same message. */
+    fun restoreQuestion(question: SideAskModel.Pending) {
+        failed = Failed(Outgoing(sessionID, question.words, emptyList(), emptyList(), null, null), question.id, false)
+        putBack(question.words)
+    }
     /** Words that didn't go when this version was begun: they are in its box. */
     fun putBack(words: String) { draft = words; errorText = "Your message wasn't sent. It is still here." }
     private var sendingAnew = false
@@ -970,6 +979,12 @@ class ConversationModel(
     /** What a command opens: the composer's sheets, or a panel of the session's. */
     var opens by mutableStateOf<BoxPanel?>(null)
     var page by mutableStateOf<CodePage?>(null)
+    /** The session's panels that are open, whichever of them is shown. */
+    val panels = OpenPanels()
+    /** The plugin's panel that is shown. */
+    var pluginPanel by mutableStateOf<PluginPanel?>(null)
+    /** What the session's own menu opened: a panel, or an edit of its row. */
+    internal var panelAction by mutableStateOf<com.waifucave.moss.phone.ui.CodeAction?>(null)
     var turnInfo by mutableStateOf(TurnInfo())
     var terminal by mutableStateOf<String?>(null)
     private val watch = Mutex()

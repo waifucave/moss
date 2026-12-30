@@ -1,10 +1,10 @@
 // The card-placing row: a third-party plugin with `approvals` places the approval card a call to its own tool raised (in a
 // code session of the user's: a plugin's own cards are its own tools' cards, the owner's ruling of 2026-11-17) in a page of
-// its own (not the conversation, not the island) with the SDK's card kit, and the run presses Approve there, in that frame,
+// its own (not the conversation) with the SDK's card kit, and the run presses Approve there, in that frame,
 // for real (a trusted click, which the main process sees as the person's): the tool runs. A second plugin that holds
 // `approvals` too, but has no claim on that card (none of its tools was called), is not told of it: it is mounted the whole
 // time (its badge says so, and says its own card list was answered), and it never lists it. With the first plugin's page out of the window, the card's buttons
-// are drawn by what else shows them (the island; the app's own fallback card when nothing visible does), and one of
+// are drawn by what else shows them (the app's own card page when nothing visible does), and one of
 // those is pressed: the tool runs again.
 //
 // Two fixtures (scripts/acceptance/fixtures/acceptance-cards-a, -b), each installed from its folder on the Plugins page.
@@ -15,7 +15,7 @@ import { clickTree, escape, fail, installFromPage, leave, SIDEBAR_ITEMS, sleep, 
 import { clickShown, openSettingsSection } from "./window-open";
 import { mainWindowRead } from "./window-read";
 
-export const CARDS_STEP = "a third-party plugin with `approvals` places the card its own tool's call raised in a code session in a page of its own and the run presses Approve in that frame (the tool runs); a second plugin with `approvals` and no claim on that card is mounted, lists its cards, and is never told of it; with the page out of the window the card is still pressable (the island's buttons or the app's fallback card)";
+export const CARDS_STEP = "a third-party plugin with `approvals` places the card its own tool's call raised in a code session in a page of its own and the run presses Approve in that frame (the tool runs); a second plugin with `approvals` and no claim on that card is mounted, lists its cards, and is never told of it; with the page out of the window the card is still pressable (the window's own buttons or the app's card page)";
 
 const FIXTURES = resolve(import.meta.dir, "fixtures");
 const A = "acceptance-cards-a";
@@ -177,7 +177,7 @@ async function run(ctx: ExampleCtx): Promise<string> {
   done.push("Approve pressed in A's own frame (accepted by the app and the core), and the tool ran (asked-ok)");
 
   // 5. A's page out of the window (B's page opens instead): the next card's buttons are drawn by what else shows them. The
-  // window back out of focus: the router puts the card on the island.
+  // window back out of focus: the card stays in the window all the same.
   ctx.setMainFront?.(false);
   await clickTree(cdp, "B's sidebar entry", SIDEBAR_ITEMS, "Acceptance cards B");
   await until("A's page gone", 20_000, async () => ((await attr(A, '[data-cards-a="main"]', "data-ids")) === undefined ? true : undefined));
@@ -191,7 +191,7 @@ async function run(ctx: ExampleCtx): Promise<string> {
   if (docs2.length === 0 && !fallback) fail(`with A's page out, nothing drew ${card2.id}'s buttons and no fallback card was logged`);
   await ctx.pressCard("the second card, pressed where it is drawn", (c) => c.id === card2.id);
   await until("the second turn to complete", 90_000, async () => ((await completedAfter(session, second.seq)) ? true : undefined));
-  done.push(`A's page out: ${card2.id} drawn as [${drawn}], app fallback card ${fallback ? "logged within 2.5 s" : "not logged (a visible button elsewhere, the island's, keeps it back)"}; pressed there, the tool ran again`);
+  done.push(`A's page out: ${card2.id} drawn as [${drawn}], app fallback card ${fallback ? "logged within 2.5 s" : "not logged (a visible button elsewhere in the window keeps it back)"}; pressed there, the tool ran again`);
 
   // 6. Settings -> Tools: the user's own press on the tool's "Always allow" in the window; the next turn calls the tool and no card is raised
   // (the tool runs); then "Always block": no card either, the tool does not run and the model is told the user blocked it in Settings.

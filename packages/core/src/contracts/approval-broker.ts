@@ -552,7 +552,7 @@ export async function verifySignedAnswer(
   if (card.options.find((o) => o.id === s.option)?.kind !== "approve") return "not-approve";
   if ((s.children ?? []).some((id) => !card.children?.some((x) => x.id === id))) return "not-approve";
   const device = c.devices.get(s.device);
-  // A program-signed answer (lane XC: a yes pressed in MOSS, MOSS Code or on the host's island) verifies with that
+  // A program-signed answer (lane XC: a yes pressed in MOSS, MOSS Code or on the host's own card) verifies with that
   // program's key on that device alone, over the input that names the program; one with no program, with the device's
   // single key, as before.
   if (s.program !== undefined) {

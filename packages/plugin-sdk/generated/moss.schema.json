@@ -380,6 +380,14 @@
           },
           "userOnly": {
             "type": "boolean"
+          },
+          "page": {
+            "type": "string",
+            "enum": [
+              "appearance",
+              "models",
+              "notifications"
+            ]
           }
         },
         "required": [
