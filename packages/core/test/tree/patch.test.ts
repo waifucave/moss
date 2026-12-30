@@ -17,6 +17,7 @@ import { answersFor, makePhone } from "./answer-support";
 import { Cluster, until, type ClusterOptions } from "./cluster-support";
 
 const BOT = { kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" } as const;
+const CODE = { kind: "session", sessionId: "s_code", sessionKind: "coding" } as const;
 const posix = process.platform !== "win32";
 
 let cluster: Cluster | undefined;
@@ -42,7 +43,7 @@ async function two(files: Files, o: { level?: "automatic" | "ask" | "accept-edit
   /** What stands in the folder, by name. */
   const stands = (): Files => Object.fromEntries((readdirSync(join(beta.home, "proj"), { recursive: true }) as string[]).filter((n) => statSync(at(n)).isFile()).map((n) => [n.replaceAll("\\", "/"), readFileSync(at(n), "utf8")]).sort());
   const kept = () => { const dir = join(beta.mossHome, "run", "tree-patches"); return existsSync(dir) ? readdirSync(dir) : []; };
-  const patch = (changes: TreePatchChange[]) => alpha.node.tree.patch(changes, { as: BOT }).then((r) => (r.already ? "already" : "done"), (e: { code?: string; message?: string }) => `${e.code}: ${e.message}`);
+  const patch = (changes: TreePatchChange[], as: typeof BOT | typeof CODE = BOT) => alpha.node.tree.patch(changes, { as }).then((r) => (r.already ? "already" : "done"), (e: { code?: string; message?: string }) => `${e.code}: ${e.message}`);
   const lost = new LostPatches();
   /** The same as a tool's patch text, by the way a script's (`oneByOne: false`) or a harness's goes. */
   const apply = (text: string[], oneByOne = false) => applyTreePatch(["*** Begin Patch", ...text, "*** End Patch"].join("\n"), alpha.node.tools.files({ session: "s_alpha", sessionKind: "bot", bot: "alpha", callId: "c1" }),
@@ -80,11 +81,32 @@ describe("a patch on another environment", () => {
     const files = { "a.txt": "a", "b.txt": "b" }, both = [change("a.txt", "a", "A"), change("b.txt", "b", "B")];
     for (const o of [{ level: "ask", deny: true }, { level: "read-only" }] as const) {
       const w = await two(files, o);
-      expect(await w.patch(both)).toStartWith("refused: ");
+      expect(await w.patch(both, o.level === "read-only" ? CODE : BOT)).toStartWith("refused: ");
+      expect(w.phone.shown).toHaveLength(o.level === "read-only" ? 0 : 1);
       expect(w.stands()).toEqual(files);
       cluster?.close();
     }
   });
+
+  for (const level of ["read-only", "automatic"] as const) {
+    test(`a bot’s patch at a saved ${level} respects the person’s read rules and uses the bot level for ordinary files`, async () => {
+      const files = { "a.txt": "a", "notes/diary.txt": "dear" };
+      const w = await two(files, {
+        level, beta: { personReads: (_name, home) => { const r = personReadRules({ user: ["Read(~/proj/notes/**)"], userHome: home, sdkHome: join(home, ".moss", "sdk") }); return () => r; } },
+      });
+      const edit = change("a.txt", "a", "A");
+      for (const name of ["notes/diary.txt", "notes/new.txt"]) {
+        const said = await w.patch([edit, change(name, name === "notes/new.txt" ? null : "dear", "x")]);
+        expect(said).toStartWith("fenced: ");
+        expect(said).toContain(P(name));
+      }
+      expect(w.stands()).toEqual(files);
+      expect(w.phone.shown).toHaveLength(0);
+      expect(await w.patch([edit])).toBe("done");
+      expect(w.phone.shown).toHaveLength(level === "automatic" ? 0 : 1);
+      expect(w.stands()).toEqual({ ...files, "a.txt": "A" });
+    });
+  }
 
   test("one file changed meanwhile, before it or while the card waits: nothing is written, and that file is named", async () => {
     let at = (_: string) => "";
@@ -105,7 +127,7 @@ describe("a patch on another environment", () => {
       level: "ask", beta: { personReads: (_name, home) => { const r = personReadRules({ user: ["Read(~/proj/notes/**)"], userHome: home, sdkHome: join(home, ".moss", "sdk") }); return () => r; } },
     });
     for (const [other, named] of [[change("notes/diary.txt", "dear", "x"), P("notes/diary.txt")], [change("notes/new.txt", null, "x"), P("notes/new.txt")], [{ path: "home/Beta/.moss/settings/settings.json", was: null, now: "{}" }, "home/Beta/.moss/settings/settings.json"]] as const) {
-      const said = await w.patch([change("a.txt", "a", "A"), other]);
+      const said = await w.patch([change("a.txt", "a", "A"), other], CODE);
       expect(said).toStartWith("fenced: ");
       expect(said).toContain(named);
     }
