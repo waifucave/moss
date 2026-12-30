@@ -2,8 +2,7 @@ name: Installed update
 on:
   workflow_dispatch:
   push:
-    branches: ["release/**", "lane/cx-real-update"]
-    paths: [".github/workflows/real-update.yml"]
+    branches: ["release/**"]
 
 permissions:
   contents: read
@@ -78,3 +77,52 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
+
+  installed:
+    name: Installed pair · ${{ matrix.format }}
+    needs: packages
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { format: dmg, os: mac, runner: macos-latest }
+          - { format: exe, os: win, runner: windows-latest }
+          - { format: deb, os: linux, runner: ubuntu-24.04 }
+          - { format: AppImage, os: linux, runner: ubuntu-24.04 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: pair-${{ matrix.os }}-A
+          path: ${{ runner.temp }}/pair/A
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: pair-${{ matrix.os }}-B
+          path: ${{ runner.temp }}/pair/B
+      - name: A private Linux desktop
+        if: matrix.os == 'linux'
+        run: |
+          bash scripts/ci/apt-retry.sh update -qq
+          bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring xvfb xauth libfuse2t64 fuse3
+          if [ "$(stat -c '%a' /opt)" = 777 ]; then sudo chmod 755 /opt; fi
+      - name: Install A, receive B, check the installed pair, reinstall and go back
+        run: |
+          cmd=(bun scripts/release/installed-update.ts "${{ matrix.format }}" "$RUNNER_TEMP/pair")
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a bash scripts/with-private-secret-service.sh "${cmd[@]}"
+          else
+            "${cmd[@]}"
+          fi
