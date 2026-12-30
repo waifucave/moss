@@ -337,6 +337,8 @@ class DemoTest {
         first(code)
         compose.waitForIdle()
         for (tab in tabs) {
+            // (The bots are read first: their tabs come with them.)
+            compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription(tab) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
             compose.onAllNodes(hasContentDescription(tab) and hasClickAction()).onLast().performClick()
             picture("demo-${if (code) "code" else "moss"}-android-tab-${tab.lowercase()}-light")
             for (words in listOf("Try again", "Can’t reach", "Can't reach", "Connecting")) assertEquals("$tab: $words", 0, compose.onAllNodesWithText(words, substring = true).fetchSemanticsNodes().size)
