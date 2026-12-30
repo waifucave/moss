@@ -16,6 +16,7 @@ import { MossEngine } from "../src/main/engine";
 import { settingsParams } from "../src/main/settings-calls";
 import { startAccountSignIn } from "../src/main/account-sign-in";
 import { SealedFrames } from "../src/main/sealed";
+import { CLIPBOARD_WRITE, COPY_PRESS_MS, copyAllowed, PressRecord } from "../src/main/press";
 import { mossHello } from "../src/main/connection";
 import { startFakeEngine, type FakeEngine } from "./fake-engine/engine";
 import type { BotSetting, MossBridge } from "../src/shared/view";
@@ -930,9 +931,17 @@ describe("Settings", () => {
     expect(r.container.querySelector("[data-pair-text]")?.textContent).toBe(shownCode);
     const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     const writes: string[] = [];
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { writes.push(value); } } });
+    const presses = new PressRecord();
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => {
+      if (!copyAllowed({ permission: CLIPBOARD_WRITE, isMainFrame: true, requestingUrl: "moss-app://app/index.html", pressed: presses.pressedWithin(1, COPY_PRESS_MS) }, "moss-app")) throw new Error("no press");
+      writes.push(value);
+    } } });
     try {
-      await act(async () => { fireEvent.click(r.container.querySelector("[data-pair-copy]")!); });
+      const click = () => act(async () => { fireEvent.click(r.container.querySelector("[data-pair-copy]")!); });
+      await click();
+      expect(writes).toEqual([]);
+      presses.mouseDown(1);
+      await click();
       expect(writes).toEqual([shownCode]);
     } finally {
       if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);

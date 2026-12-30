@@ -208,7 +208,7 @@ const clock = (ms: number): string => new Date(ms).toLocaleTimeString(windowLang
 
 /** Pairing a device without an account (§8.1): show a code here (and a picture of it for a phone), or enter the other device's. The
  *  joining screen shows the words to compare with the host's sealed card. */
-function CopyPairingText({ text }: { text: string }) {
+export function CopyPairingText({ text }: { text: string }) {
   const [result, setResult] = useState<"copied" | "failed">();
   useEffect(() => { setResult(undefined); }, [text]);
   const copy = async () => {
