@@ -38,7 +38,7 @@ private struct EmptyMenuPage: View {
                             Button("Seven") {}
                         }
                     }
-                } label: { Image(systemName: "ellipsis") }.accessibilityIdentifier("empty-menu") } }
+                } label: { MossGlyph(.more, size: 20) }.accessibilityIdentifier("empty-menu") } }
         }
     }
 }

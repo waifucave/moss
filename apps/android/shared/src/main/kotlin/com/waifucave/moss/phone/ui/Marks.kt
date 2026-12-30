@@ -174,7 +174,8 @@ internal object LivingFaces {
 internal class FaceClock(start: Long) {
     private var due = start
     fun advance(now: Long, interval: Long): Boolean {
-        if (now < due) return false
+        // (A display's times are rounded: one that comes a hair before the picture is due is the one it is due at, or a whole frame would go by.)
+        if (now + 500_000L < due) return false
         due = now + interval - (now - due) % interval
         return true
     }
