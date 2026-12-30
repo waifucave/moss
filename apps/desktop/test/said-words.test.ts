@@ -12,6 +12,7 @@ import saidJa from "../../../packages/plugin-sdk/src/ui/said/ja.json" with { typ
 import { usedUpNotice, usedUpText } from "../../../packages/core/src/allowance-wait";
 import { CONNECTORS, MAC_PARTS, setUpList } from "../../../packages/core/src/registry/connector-list";
 import { LOCAL_MODEL_LIMIT } from "../../../packages/core/src/local-model/model";
+import { activeCatalog } from "../../../packages/core/src/runtime-sdk/model-plugins/catalog-source";
 import { movedText } from "../../../packages/core/src/model-ended";
 import { compactionNoticeText } from "../../../packages/core/src/projector/index";
 import { knownWords } from "../../../plugins/moss/plugins/plugin-index/client/known-words";
@@ -89,6 +90,8 @@ const source = read();
 /** What the engine puts together from pieces, by the engine's own functions. */
 const NOW = 1_800_000_000_000;
 const made = [
+  // Speed labels in the settings list come from the model catalog.
+  ...activeCatalog().models.flatMap(m => m.variant?.value ? [m.variant.value.label] : []),
   ...[true, false].flatMap((local) => [NOW + 3_600_000, NOW + 9 * 86_400_000].flatMap((until) => { const o = { name: "MOSS Cloud", now: NOW, until, local }, n = usedUpNotice(o); return [usedUpText(o), n.title, n.said]; })),
   ...["manual", "auto"].flatMap((trigger) => [undefined, 180_000].flatMap((pre_tokens) => [[], ["a"], ["a", "b"]].map((uuids) => compactionNoticeText({ trigger, pre_tokens, preserved_messages: { uuids } })))),
   ...(["inferred", "stated"] as const).flatMap((confidence) => { const t = movedText({ models: [{ key: "x/old", displayName: "Old One", successor: { confidence } }] } as never, "x/old", "x/new"); return [t, t.slice(t.indexOf(" has ended. ") + " has ended. ".length)]; }),
@@ -249,6 +252,8 @@ test("the settings list's own Japanese and the Plugins page's stand for sentence
 const filled = (text: string): string => text.replace(/\{\}/g, "Fern");
 
 test("a refusal the engine writes as a whole sentence has its Japanese, or is listed as never shown", () => {
+  expect(saidWords("This session is archived. Restore it first.")).toBe("このセッションはアーカイブ済みです。先に「復元」を選んでください。");
+  expect(saidWords("Studio isn't a file this environment can reach.")).toBe("この環境からStudioを開けません。");
   const missing = source.refusals.filter((r) => /^[A-Z]/.test(r.text) && !NOT_FOR_A_PERSON.has(plain(r.text)) && !JAPANESE.test(saidWords(filled(r.text))));
   expect(missing.map((r) => `${r.at} ${r.text}`)).toEqual([]);
 });

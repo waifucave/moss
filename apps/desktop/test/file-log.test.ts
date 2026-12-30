@@ -584,7 +584,7 @@ describe("what MOSS Code writes to its log file", () => {
     expect(fileLine(`tree: acc-copy: ${made} refused (${made} isn't one of this door's)`)).toBe("tree: acc-copy: an unknown method refused");
     for (const w of ["went through", "ran"]) expect(fileLine(`tree: acc-copy: ${made} ${w}`)).toBe(`tree: acc-copy: an unknown method ${w}`);
     // Known methods (the table's, the layer door's, the ones it never takes) are named as before.
-    for (const known of ["ui.set", "session.resend", "card.answer", "session.send"]) expect(fileLine(`tree: acc-copy: ${known} refused (x)`)).toBe(`tree: acc-copy: ${known} refused`);
+    for (const known of ["ui.set", "session.resend", "card.answer", "session.send", "screen.work"]) expect(fileLine(`tree: acc-copy: ${known} refused (x)`)).toBe(`tree: acc-copy: ${known} refused`);
     expect(isKnownTreeMethod(made)).toBe(false);
     expect(loggedMethod(made)).toBe("an unknown method");
     expect(loggedMethod("ui.set")).toBe("ui.set");
@@ -592,7 +592,7 @@ describe("what MOSS Code writes to its log file", () => {
     // The source: every tree-call log line says the method through `loggedMethod`.
     const src = readFileSync(join(import.meta.dir, "..", "src", "main", "ui", "tree-calls.ts"), "utf8");
     expect(src).not.toMatch(/log\(`tree: \$\{part\}: \$\{r\.method\}/);
-    expect((src.match(/log\(`tree: \$\{part\}: \$\{loggedMethod\(r\.method\)\}/g) ?? []).length).toBe(7);
+    expect((src.match(/log\(`tree: \$\{part\}: \$\{loggedMethod\(r\.method\)\}/g) ?? []).length).toBe(8);
   });
 
   // The acceptance run reads this log as evidence in a build that writes the raw line, and a real build writes only what `fileLine` lets

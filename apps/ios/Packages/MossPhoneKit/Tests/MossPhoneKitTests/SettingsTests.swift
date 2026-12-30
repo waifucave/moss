@@ -77,6 +77,15 @@ final class SettingsTests: XCTestCase {
         XCTAssertNil(moss.typedChoice("   ", for: modelEntry))
         XCTAssertNil(moss.typedChoice("openai/gpt-5", for: modelEntry))
 
+        let reset = SettingChoice(value: .null, title: "Default")
+        var field = modelEntry
+        field.value = .text("default")
+        XCTAssertFalse(moss.isCurrent(reset, for: field))
+        field.value = .null
+        XCTAssertTrue(moss.isCurrent(reset, for: field))
+        field.value = nil
+        XCTAssertTrue(moss.isCurrent(reset, for: field))
+
         let botName = try XCTUnwrap(moss.entry(id: "bot:alpha.name"))
         await moss.setText(botName, text: "Alpha Prime")
         XCTAssertEqual(moss.entry(id: "bot:alpha.name")?.value, .text("Alpha Prime"))

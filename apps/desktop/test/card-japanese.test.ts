@@ -91,6 +91,12 @@ test("every fixed word of the engine's cards has its Japanese", () => {
   expect([...missing].map(([word, at]) => `${word}  (${at})`).sort()).toEqual([]);
 });
 
+test("a change from another environment says how many changes must go together", () => {
+  expect(cardSentence("Make this change?", "ja")).toBe("この変更を適用しますか？");
+  expect(cardSentence("Make these 12 changes? All of them are made, or none.", "ja")).toBe("この12件の変更を適用しますか？すべての変更をまとめて適用できなければ、どれも適用しません。");
+  expect(cardSentence("This will turn on a Claude-format plugin.", "ja")).toBe("Claude 形式のプラグインを有効にします。");
+});
+
 const page = { cardId: "card_japanese", token: "test", language: "ja" };
 const answers = [{ id: "approve", kind: "approve" as const, label: "Raise" }, { id: "deny", kind: "deny" as const, label: "Don't" }];
 const fields = {

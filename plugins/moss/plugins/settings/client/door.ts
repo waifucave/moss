@@ -82,7 +82,7 @@ export interface SettingsDoor {
   set(computer: string, id: string, value: SettingInput): Promise<string | undefined>;
   choices(computer: string, list: string): Promise<ListedChoice[]>;
   /** The same, with whether it is complete: beside one that isn't, a value of one's own may be typed. */
-  choiceList(computer: string, list: string): Promise<{ choices: ListedChoice[]; more?: true }>;
+  choiceList(computer: string, list: string): Promise<{ choices: ListedChoice[]; more?: true; reset?: true }>;
   /** An app's icon for its row, a small PNG in base64; none where the environment has none, is off or older. */
   icon?(computer: string, id: string): Promise<string | undefined>;
   /** A plugin's field that decides what the plugin runs or reaches: the engine asks on its card. */
@@ -119,8 +119,8 @@ export function settingsDoor(call: SettingsCall, o: { environments: readonly Lis
     await o.changed();
     return r?.applied === false ? S.cardNote : undefined;
   };
-  const listed = async (computer: string, list: string): Promise<{ choices: ListedChoice[]; more?: unknown }> => {
-    const r = (await call("settings.choices", { computer, list })) as { choices: (Omit<ListedChoice, "value"> & { value: unknown })[]; more?: unknown };
+  const listed = async (computer: string, list: string): Promise<{ choices: ListedChoice[]; more?: unknown; reset?: unknown }> => {
+    const r = (await call("settings.choices", { computer, list })) as { choices: (Omit<ListedChoice, "value"> & { value: unknown })[]; more?: unknown; reset?: unknown };
     return { ...r, choices: r.choices.map((c) => ({ ...c, value: String(c.value), title: c.value === "" ? label(c.title) : c.title })) };
   };
   const rules = (r: unknown): string[] => (r as { rules: string[] }).rules;
@@ -129,7 +129,7 @@ export function settingsDoor(call: SettingsCall, o: { environments: readonly Lis
     environments: o.environments,
     set: (computer, id, value) => change("settings.set", { computer, id, value }),
     choices: async (computer, list) => (await listed(computer, list)).choices,
-    choiceList: async (computer, list) => { const { choices, more } = await listed(computer, list); return { choices, ...(more === true ? { more } : {}) }; },
+    choiceList: async (computer, list) => { const { choices, more, reset } = await listed(computer, list); return { choices, ...(more === true ? { more } : {}), ...(reset === true ? { reset } : {}) }; },
     icon: async (computer, id) => { const png = ((await call("settings.icon", { computer, id })) as { png?: unknown } | undefined)?.png; return typeof png === "string" ? png : undefined; },
     setField: (id, key, value) => change("plugin.settings.set", { id, key, value }),
     ...(o.openKey ? { openKey: o.openKey } : {}),

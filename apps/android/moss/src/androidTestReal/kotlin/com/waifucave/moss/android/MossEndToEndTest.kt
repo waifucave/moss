@@ -495,6 +495,8 @@ class MossEndToEndTest {
 
             // Unpairing leaves nothing of the pairing or of this phone's identity in the store.
             val settings = SettingsModel(client, "test")
+            // (As the screen does: it reads which one is in use before it can unpair it.)
+            settings.load()
             settings.unpair()
             assertNull(client.pairedComputer())
             assertEquals(0, client.store.itemCount())

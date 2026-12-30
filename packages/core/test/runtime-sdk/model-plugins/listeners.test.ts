@@ -86,7 +86,8 @@ describe("a provider's plugin as a listener", () => {
       expect(entry!.about.match(/\./g)!.length).toBe(2);
       // It never stands in unasked. Where it speaks too, each of its voice models says the price the SDK's list has.
       const speaks = VOICE_MODELS.filter((m) => m.provider === id && m.built);
-      expect(Object.keys(entry!).sort()).toEqual(speaks.length > 0 ? ["about", "id", "listen", "models", "name", "ownVoice", "price", "ready", "speak"] : ["about", "id", "listen", "name", "price", "ready"]);
+      expect(Object.keys(entry!).sort()).toEqual(speaks.length > 0 ? ["about", "id", "listen", "models", "name", "ownVoice", "price", "ready", "speak", "voices"] : ["about", "id", "listen", "name", "price", "ready"]);
+      if (speaks.length > 0) expect(entry).toMatchObject({ voices: "voices" });
       for (const m of speaks) for (const p of m.price) expect(entry!.models!.find((x) => x.id === m.upstreamId)?.detail).toContain(`$${p.per === "hour" ? p.usd.toFixed(2) : p.usd}`);
       expect(entry!.price).toBe(`${estimated === true ? "About " : ""}$${price} an hour`);
     });

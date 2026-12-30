@@ -490,7 +490,7 @@ function Control(props: { row: BotSetting; onSet: (value: unknown) => void }) {
   if (r.type === "enum") {
     const opts = r.options ?? [];
     const value = typeof r.value === "string" ? r.value : "";
-    if (r.more === true) return <PickOrType row={r} value={value} onSet={props.onSet} />;
+    if (r.more === true || r.reset === true) return <PickOrType row={r} value={value} onSet={props.onSet} />;
     return (
       <Pick
         value={value} label={r.title} onSave={(v) => props.onSet(v)}
@@ -513,14 +513,15 @@ function Control(props: { row: BotSetting; onSet: (value: unknown) => void }) {
 function PickOrType({ row, value, onSet }: { row: BotSetting; value: string; onSet: (value: unknown) => void }) {
   const [typing, setTyping] = useState(false);
   const opts = row.options ?? [];
-  if (typing) return <Typed row={{ ...row, type: "string" }} onSet={(v) => { setTyping(false); onSet(typeof v === "string" ? v.trim() : v); }} />;
+  if (typing) return <Typed row={{ ...row, type: "string" }} onSet={(v) => { setTyping(false); onSet(typeof v === "string" ? (row.reset && !v.trim() ? null : v.trim()) : v); }} />;
   return (
     <span className="ma2-inline">
       <Pick
         value={value} label={row.title} onSave={onSet}
-        options={[...(opts.some((o) => o.value === value) ? [] : [value === "" ? { value, label: windowText("moss.bots.choose"), disabled: true } : { value, label: value }]), ...opts.map((o) => ({ value: o.value, label: o.detail !== undefined ? `${o.title} · ${o.detail}` : o.title, ...(o.help !== undefined ? { help: o.help } : {}) }))]}
+        options={[...(opts.some((o) => o.value === value) ? [] : [value === "" ? { value, label: row.reset ? windowText("moss.bots.dynamic.default") : windowText("moss.bots.choose"), disabled: true } : { value, label: value }]), ...opts.map((o) => ({ value: o.value, label: o.detail !== undefined ? `${o.title} · ${o.detail}` : o.title, ...(o.help !== undefined ? { help: o.help } : {}) }))]}
       />
-      <button type="button" className="text-button" onClick={() => setTyping(true)}>{windowText("moss.bots.typeAnother")}</button>
+      {row.more && <button type="button" className="text-button" onClick={() => setTyping(true)}>{windowText("moss.bots.typeAnother")}</button>}
+      {row.reset && value !== "" && <button type="button" className="text-button" onClick={() => onSet(null)}>{windowText("moss.bots.resetChoice")}</button>}
     </span>
   );
 }

@@ -12,7 +12,7 @@ import { glueLoaderOf, type Bundled, type EditorLike, type HeldFile } from "./ed
 import { DIFFERENT_DOCUMENT } from "./identity";
 import { onSaveKey, pickRefused, savesInPage } from "../../../vendor/craft/save-key";
 import { renamedPath } from "../../creative/shared/rename";
-import { KeptWork, type KeptCopy, type KeptOffer } from "./kept";
+import { KeptWork, keptNot, type KeptCopy, type KeptOffer } from "./kept";
 import { keptBack } from "./kept-offer";
 
 export interface PanelView {
@@ -201,6 +201,7 @@ export class PanelController {
         const w = this.#work!;
         this.#update({ offer: w.offer, kept: w.state });
       },
+      large: () => this.#update({ note: { text: keptNot(this.view.name ?? a.untitled) } }),
     });
   }
 

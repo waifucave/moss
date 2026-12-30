@@ -100,6 +100,8 @@
     "office.said.cantKeepKinds": "This document has content the editor can't keep: use Save as ({parts})",
     "office.said.cantKeep": "This document has content the editor can't keep: use Save as",
     "office.said.gone": "The file isn't there any more: it was moved or deleted while it was open here. Use Save as to keep your work in a new file",
+    "office.said.pickAgain": "{name} came from your own files and can't be read any more: pick it again with Import…",
+    "office.said.keptNot": "{name} takes more than {n} MB, so no copy of its unsaved changes is kept: save it often",
     "office.said.removes": "This save would remove content the original has ({parts}): if you removed it on purpose, use Save as",
     "office.said.unchecked": "MOSS couldn't check this save against the original, so it wasn't written: use Save as",
     "office.said.unreadable": "MOSS couldn't read this file to check a save against it, so saving it in place is refused here: use Save as",

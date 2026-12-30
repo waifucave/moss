@@ -162,6 +162,8 @@ export const S = {
   get cancel() { return t("moss.settings.cancel"); },
   get notSet() { return t("moss.settings.notSet"); },
   pickFind: (what: string) => t("moss.settings.pickFind", { what }),
+  get pickDefault() { return t("moss.settings.pickDefault"); },
+  get pickReset() { return t("moss.settings.pickReset"); },
   get pickNone() { return t("moss.settings.pickNone"); },
   pickTyped: (what: string) => t("moss.settings.pickTyped", { what }),
   pickMore: (n: number) => t("moss.settings.pickMore", { n }),
