@@ -286,15 +286,18 @@ describe("MOSS's window", () => {
       { id: "s:2", at: 2, from: "bot", text: "Between" },
       { id: "s:3", at: 3, from: "note", text: "SECOND", savedSecret: "SECOND" },
     ] });
-    expect([...r.container.querySelectorAll("[data-secret-saved] bdi")].map(el => el.textContent)).toEqual(["FIRST", "SECOND"]);
-    let refused = false;
-    window.moss!.submitSecret = async (id, value) => (refused = id === prompt.request && value === null);
-    const field = r.container.querySelector('input[type="password"]') as HTMLInputElement;
-    fireEvent.input(field, { target: { value: crypto.randomUUID() } });
-    await act(async () => { fireEvent.keyDown(field, { key: "Escape" }); });
-    expect(refused).toBe(true);
-    expect(field.value.length).toBe(0);
-    r.unmount();
+    try {
+      const stopsBefore = stopped.length;
+      expect([...r.container.querySelectorAll("[data-secret-saved] bdi")].map(el => el.textContent)).toEqual(["FIRST", "SECOND"]);
+      let refused = false;
+      window.moss!.submitSecret = async (id, value) => (refused = id === prompt.request && value === null);
+      const field = r.container.querySelector('input[type="password"]') as HTMLInputElement;
+      fireEvent.input(field, { target: { value: crypto.randomUUID() } });
+      await act(async () => { fireEvent.keyDown(field, { key: "Escape" }); });
+      expect(refused).toBe(true);
+      expect(field.value.length).toBe(0);
+      expect(stopped.length).toBe(stopsBefore);
+    } finally { r.unmount(); }
   });
 
   test("\"Open in MOSS\": the bot the engine asked the window to show is the one drawn, at load and while open", async () => {

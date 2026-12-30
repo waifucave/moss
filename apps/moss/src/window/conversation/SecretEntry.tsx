@@ -30,7 +30,7 @@ export function SecretEntry({ prompt, accent }: { prompt: SecretPrompt; /** The 
     return () => sizes.disconnect();
   }, []);
   return <form ref={form} className="secret-card" data-secret-card autoComplete="off" style={{ "--approve": look.fill, "--approve-ink": look.ink } as React.CSSProperties} onSubmit={e => { e.preventDefault(); submit(false); }}
-    onKeyDown={(e) => { if (e.key === "Escape" && !e.nativeEvent.isComposing) { e.preventDefault(); submit(true); } }}>
+    onKeyDown={(e) => { if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); submit(true); } }}>
     <div><h2 id={`secret-${prompt.request}`}>{prompt.replacing ? windowText("moss.bots.secret.replace", { name: prompt.name }) : windowText("moss.bots.secret.save", { name: prompt.name })}</h2><button type="button" className="secret-card__why" aria-label={windowText("moss.bots.secret.where")} popoverTarget={why}><MossIcon name="help" size={18} /></button><p><bdi>{prompt.purpose}</bdi></p></div>
     <input ref={field} className="ask__option" type="password" aria-labelledby={`secret-${prompt.request}`} placeholder={windowText("moss.bots.secret.placeholder")} onCopy={e => e.preventDefault()} onCut={e => e.preventDefault()} onDragStart={e => e.preventDefault()} maxLength={8192} autoComplete="new-password" spellCheck={false} disabled={busy} onInput={(e) => setFilled(e.currentTarget.value !== "")} />
     <p id={why} className="secret-card__where" popover="auto">{windowText("moss.bots.secret.help")}</p>
