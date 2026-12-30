@@ -18,6 +18,7 @@ Seen in App Store Connect on 2026-12-30:
 And decided:
 
 - [x] Who answers for the privacy policy: a company, with a postal address and a support address. Neither is ever written into this repository.
+- [x] The privacy page in English is read and approved for the beta, as built from `39cc284ac8` with the contact. The day it holds from is filled in when the beta goes out; nothing is deployed before.
 
 ## The owner's ten steps, in order
 
@@ -26,7 +27,7 @@ The times are estimates of the owner's own work, not of the waiting. Nobody can 
 | | What | At hand | Own time |
 |---|---|---|---|
 | 1 | **Decide.** Say yes to the beta and its commit on `main`. Choose: notifications or none (the usual iPhone build has none), where reported answers go (`reportAddress` in `phone-release.json`, empty: no report), and whether the demo stays (`demo`, on now) | This page, the pictures of `shop-pictures.yml` | 30 min |
-| 2 | **Read the legal pages.** `/privacy/` and `/delete-account/`, and `/support/` beside them, in English and Japanese; have them checked where that is wanted. The English is the one that counts | `services/site/content/legal/`; someone who knows the law, if wanted | 1 h, and the check |
+| 2 | **Read the other pages.** `/delete-account/` and `/support/` in English, and all three in Japanese; have them checked where that is wanted. The English is the one that counts | `services/site/content/legal/`; someone who knows the law, if wanted | 45 min, and the check |
 | 3 | **Make the desktop apps public and deploy the site** with the privacy page. A phone app alone shows only its demo. The contact goes into a small file outside the repository, with the day the policy holds from; the site is not deployed without it | [release-by-hand.md](release-by-hand.md), the contact's file ([how](../services/site/README.md#who-answers-for-the-privacy-policy)), the Cloudflare sign-in | The desktop release, then 30 min |
 | 4 | **Register and create.** Both app identifiers with Associated Domains, then both apps in App Store Connect. Confirm that `phones.appleTeamId` in `services/site/site.json` is the team that signs | The names in [phone-beta-texts.md](phone-beta-texts.md) | 30 min |
 | 5 | **Ask Apple** whether the demo and a film are enough, then **record the film** | A test computer, a phone, the scenes in [phone-film.md](phone-film.md) | 15 min to ask, 2 h to film |
