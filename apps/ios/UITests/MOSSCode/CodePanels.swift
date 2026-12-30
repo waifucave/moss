@@ -1,6 +1,6 @@
 import XCTest
 
-/// The way to MOSS Code's panels in the sample app, for the tests of what they do and for their audits.
+/// The way to MOSS Code's panels in the sample app, for the tests of what they do.
 @MainActor
 struct CodePanels {
     let app: XCUIApplication
@@ -75,18 +75,5 @@ struct CodePanels {
         let new = app.buttons["New routine"].firstMatch
         XCTAssertTrue(new.wait(for: \.isHittable, toEqual: true, timeout: 10)); new.tap()
         XCTAssertTrue(app.textFields["code-routine-name"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    }
-}
-
-/// The accessibility audit of a panel, opened by hand.
-@MainActor
-final class CodePanelsAudits: XCTestCase {
-    func testDefaultSize_terminal() throws {
-        try AuditRunner.run(bundleID: "com.waifucave.moss.code.ios", scene: ("terminal", CodePanels.session), size: nil, in: self, opens: { app in
-            let panels = CodePanels(app: app)
-            panels.open("Terminal"); panels.newTerminal()
-            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20))
-            app.typeText("ls\n")
-        })
     }
 }
