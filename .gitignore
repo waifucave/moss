@@ -91,3 +91,6 @@ plugins/office/editors/
 plugins/creative/editors/
 plugins/media/editors/
 plugins/mochi-maker/editors/
+
+# Python
+__pycache__/
