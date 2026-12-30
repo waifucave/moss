@@ -38,7 +38,7 @@ jobs:
           D=packages/core/node_modules/@waifucave/clover-provider-runtime
           grep -rl imagePluginHandlers "$D/" --include=*.js --include=*.d.ts | head
           mkdir -p out && for f in $(grep -rl "imagePluginHandlers\|image/" "$D/dist" --include=*.d.ts | head -12); do cp "$f" "out/$(basename "$(dirname "$f")")-$(basename "$f")"; done
-      - run: git add -A -- ':!out' && git diff --cached --binary > out/pin.patch && git diff --cached --stat | tail -40
+      - run: git add -A && git diff --cached --binary > out/pin.patch && git diff --cached --stat | tail -40
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: runtime-pin
