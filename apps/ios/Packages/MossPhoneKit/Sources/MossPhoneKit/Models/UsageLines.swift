@@ -57,7 +57,7 @@ extension UsageTotals.Total {
     var costWords: String { costUsd == 0 && tokens > 0 ? phoneText("Free of charge") : costUsd.map(UsageWords.money) ?? phoneText("Not priced") }
     var words: String { tokenWords + " · " + costWords }
     fileprivate func value(_ by: UsageMeasure) -> Double { by == .cost ? costUsd ?? 0 : Double(tokens) }
-    fileprivate func amount(_ by: UsageMeasure) -> String { by == .tokens ? phoneText("{0} tokens", UsageWords.compact(tokens)) : tokens == 0 ? UsageWords.money(costUsd ?? 0) : costWords }
+    fileprivate func amount(_ by: UsageMeasure) -> String { by == .tokens ? phoneText("{0} tokens", UsageWords.compact(tokens)) : costWords }
 }
 
 extension UsageTotals {

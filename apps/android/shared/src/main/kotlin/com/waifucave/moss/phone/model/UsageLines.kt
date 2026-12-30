@@ -48,7 +48,7 @@ internal val TokenAmount.tokenWords get() = phoneText("{0} in · {1} out", Usage
 internal val TokenAmount.costWords get() = if (usd == 0.0 && tokens > 0) phoneText("Free of charge") else usd?.let { UsageWords.money(it) } ?: phoneText("Not priced")
 internal val TokenAmount.words get() = "$tokenWords · $costWords"
 private fun TokenAmount.value(by: UsageMeasure) = if (by == UsageMeasure.Cost) usd ?: 0.0 else tokens.toDouble()
-private fun TokenAmount.amount(by: UsageMeasure) = if (by == UsageMeasure.Tokens) phoneText("{0} tokens", UsageWords.compact(tokens)) else if (tokens == 0L) UsageWords.money(usd ?: 0.0) else costWords
+private fun TokenAmount.amount(by: UsageMeasure) = if (by == UsageMeasure.Tokens) phoneText("{0} tokens", UsageWords.compact(tokens)) else costWords
 
 /** All together, and whether some of it has no known price: then the cost is at least this. */
 internal fun List<TokenAmount>.sum(): Pair<TokenAmount, Boolean> {
