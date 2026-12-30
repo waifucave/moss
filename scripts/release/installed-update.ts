@@ -1,6 +1,6 @@
 // Manual installation from unsigned packages on disposable runners. This cannot
 // certify OS signing, a production account or acceptance of a signed feed.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { chmodSync, copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -10,6 +10,8 @@ import { FeedRefused, MOSS_APP_FEED_PREFIX, verifyingExecutor } from "../../pack
 import { engineBinaryPath, readEngineMarker } from "../../packages/core/src/update/engine-copy";
 import { engineResetCommand } from "../../packages/app-release/src/engine-launch";
 import { replaceImage } from "../../packages/app-release/src/appimage-update";
+import { startFakeAnthropic } from "../acceptance/fake-anthropic";
+import { settingsWithFake } from "../acceptance/state";
 import { serveFeed } from "../acceptance/feed-update-step";
 import { appFeedFile, installersOf, type AppKey } from "./artifacts";
 import { parseUpdateInfo } from "./lib";
@@ -244,6 +246,7 @@ async function trial(kind: Format, folder: string) {
         console.log("Live processes", counts);
         check(counts.engines === 1 && counts.hosts <= 1, "wrong number of engines or hosts");
       }
+      if (providerAdded) check(must([bin, "credentials", "list", "anthropic"], env).includes("signed-in"), "provider login was lost");
       check([...live.values()].every(running), "an app exited while the other opened");
     } finally {
       try { for (const [key, proc] of live) await quit(key, proc); }
@@ -251,10 +254,15 @@ async function trial(kind: Format, folder: string) {
     }
   }
 
+  let providerAdded = false;
   // Start A through the installed Code app, after the NSIS installer has stopped
   // the old task. B's first window must then use release.bring, not a cold install.
   async function windowsSwitch() {
     await install(downloaded, ["moss"]);
+    const key = "sk-ant-acceptance-dummy-" + randomUUID();
+    const provider = startFakeAnthropic({ key, writePath: join(work, "unused"), writeContent: "", slowHoldMs: 35_000 });
+    const settings = join(home, "settings.json");
+    await Bun.write(settings, settingsWithFake(text(settings), provider.url));
     const code = start("code");
     let moss: ChildProcess | undefined;
     const ready = join(work, "held"), observed = join(work, "observed");
@@ -262,6 +270,11 @@ async function trial(kind: Format, folder: string) {
     const first = join(dirname(bin), "moss-plugin-bun.exe.old");
     try {
       await until("A and its background host", () => isUp(va) && roles().hosts === 1, 150_000);
+      const login = Bun.spawn([bin, "login", "anthropic"], {
+        env, stdin: new Blob([key + "\n"]), stdout: "ignore", stderr: "ignore", timeout: 30_000,
+      });
+      check(await login.exited === 0, "could not add the loopback provider");
+      providerAdded = true;
       check(!existsSync(first), "earlier rename would obscure this switch");
       const holder = spawn("powershell", ["-NoProfile", "-NonInteractive", "-Command", [
         "$ErrorActionPreference='Stop'",
@@ -278,13 +291,28 @@ async function trial(kind: Format, folder: string) {
           check(running(holder), "could not hold the sidecar");
           return existsSync(ready);
         });
+        // The user has a real reply in flight on A when the new app opens.
+        const turn = Bun.spawn([bin, "-p", "--model", "anthropic/claude-sonnet-5-5", "ACCEPTANCE-SLOW"], {
+          env, cwd: work, stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 90_000,
+        });
+        const output = new Response(turn.stdout).text();
+        await until("A to request a reply on loopback", () => {
+          check(turn.exitCode === null, "the print command exited before the reply");
+          return provider.requests.some(req => req.answered === "slow");
+        });
+        const since = Date.now();
         moss = start("moss");
+        await until("the newer app alongside the live turn", () => launched("moss", vb, since));
+        check(turn.exitCode === null && isUp(va) && !existsSync(first), "A was replaced during work");
+        check(await turn.exited === 0 && (await output).includes("ACCEPTANCE-SLOW-DONE"), "the update cut the reply");
+        console.log("The installed A finished its live reply with B already open");
         await until("a rename with the file held", () => existsSync(observed), 130_000);
         await until("B to answer after the hold", () => isUp(vb), 150_000);
         check(readEngineMarker(home)?.release === vb, "B did not commit its engine set");
         console.log("A had one host. Its first rename occurred with the next sidecar held. B answered after release.");
       } finally { await end(holder); }
     } finally {
+      provider.close();
       if (moss) await quit("moss", moss);
       await quit("code", code);
     }
