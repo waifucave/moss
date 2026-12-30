@@ -83,7 +83,7 @@ export const VERTEX_LOCATIONS: readonly string[] = [
 /** The seven providers whose adapter is their own, by provider id. */
 export const CODE_PLUGINS: Readonly<Record<string, CodePluginTemplate>> = {
   "azure-openai": {
-    capabilities: ["network:*.openai.azure.com", "network:*.cognitiveservices.azure.com"],
+    capabilities: ["network:${setting:resource}.openai.azure.com", "network:*.openai.azure.com", "network:*.cognitiveservices.azure.com"],
     auth: [{ method: "api-key", secret: API_KEY_SECRET, help: keyHelp("Azure OpenAI"), placement: { header: "api-key" } }],
   },
   google: {

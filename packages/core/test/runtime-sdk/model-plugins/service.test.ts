@@ -109,8 +109,8 @@ describe("the model plugins, loaded", () => {
     // The file the sessions read: content-addressed, and it is the catalog.
     const bytes = readFileSync(snap.catalogPath);
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(snap.catalogSha256);
-    // The bundled plugins' 221, and the model MOSS runs itself where the runtime has the engine (the core's own, no plugin's).
-    expect(JSON.parse(bytes.toString("utf8")).providers.filter((p: { id: string }) => p.id !== "local").length).toBe(221);
+    // The bundled plugins' 227, and the model MOSS runs itself where the runtime has the engine (the core's own, no plugin's).
+    expect(JSON.parse(bytes.toString("utf8")).providers.filter((p: { id: string }) => p.id !== "local").length).toBe(227);
     const option = plugins.sessionOption({ caller: { kind: "core" } })!;
     expect(option.catalog).toEqual({ path: snap.catalogPath, sha256: snap.catalogSha256 });
     expect(option.hostAdapters!.map((a) => a.id).sort()).toEqual([...snap.served.keys()].sort());

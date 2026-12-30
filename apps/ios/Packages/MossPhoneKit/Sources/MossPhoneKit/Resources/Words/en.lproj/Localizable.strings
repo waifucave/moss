@@ -97,6 +97,7 @@
 "A small model that answers when no provider is set up or there is no internet." = "A small model that answers when no provider is set up or there is no internet.";
 "A tool stopped with an error. Check what it finished before continuing." = "A tool stopped with an error. Check what it finished before continuing.";
 "A wave beside the microphone opens a talk with the session: you speak, its answer is said aloud, and one press ends it." = "A wave beside the microphone opens a talk with the session: you speak, its answer is said aloud, and one press ends it.";
+"API version" = "API version";
 "AWS Region" = "AWS Region";
 "About" = "About";
 "About " = "About ";
@@ -350,6 +351,7 @@
 "Avatar" = "Avatar";
 "Average" = "Average";
 "Awake" = "Awake";
+"Azure resource name" = "Azure resource name";
 "Back" = "Back";
 "Back beside the chat" = "Back beside the chat";
 "Back from Plugins" = "Back from Plugins";
@@ -848,6 +850,7 @@
 "Deleted when you close it or stay disconnected for a minute." = "Deleted when you close it or stay disconnected for a minute.";
 "Denied" = "Denied";
 "Deny" = "Deny";
+"Deployment names" = "Deployment names";
 "Description" = "Description";
 "Description from commits" = "Description from commits";
 "Design · FigCraft" = "Design · FigCraft";
@@ -970,7 +973,10 @@
 "Enter a value up to 8,192 characters." = "Enter a value up to 8,192 characters.";
 "Enter owner/repository to find another one." = "Enter owner/repository to find another one.";
 "Enter privately" = "Enter privately";
+"Enter the model ID enabled in this workspace." = "Enter the model ID enabled in this workspace.";
 "Enter the pairing code" = "Enter the pairing code";
+"Enter the resource name, without the rest of the address." = "Enter the resource name, without the rest of the address.";
+"Enter the workspace ID from your Virginia endpoint." = "Enter the workspace ID from your Virginia endpoint.";
 "Enter {0}'s password first." = "Enter {0}'s password first.";
 "Enter %@'s password first." = "Enter %1$@'s password first.";
 "Enter %lld's password first." = "Enter %1$lld's password first.";
@@ -1256,6 +1262,7 @@
 "I need the desktop app" = "I need the desktop app";
 "Icon" = "Icon";
 "Idle" = "Idle";
+"If the deployment differs from the model ID, enter model=deployment. Separate pairs with commas." = "If the deployment differs from the model ID, enter model=deployment. Separate pairs with commas.";
 "If you answered No when the app asked to find devices on your local network, turn Local Network on for this app in Settings > Privacy & Security > Local Network." = "If you answered No when the app asked to find devices on your local network, turn Local Network on for this app in Settings > Privacy & Security > Local Network.";
 "If you stop, nothing is left there." = "If you stop, nothing is left there.";
 "Image" = "Image";
@@ -1418,6 +1425,7 @@
 "Layout" = "Layout";
 "Learn more" = "Learn more";
 "Leave" = "Leave";
+"Leave blank for OpenAI v1. For a classic deployment, enter its API version." = "Leave blank for OpenAI v1. For a classic deployment, enter its API version.";
 "Leave it empty to use the project your key belongs to." = "Leave it empty to use the project your key belongs to.";
 "Leave off this environment" = "Leave off this environment";
 "Leave your devices" = "Leave your devices";
@@ -1591,6 +1599,7 @@
 "Mobile" = "Mobile";
 "Model" = "Model";
 "Model (optional)" = "Model (optional)";
+"Model ID" = "Model ID";
 "Model and effort" = "Model and effort";
 "Model providers" = "Model providers";
 "Model, {0}" = "Model, {0}";
@@ -3478,6 +3487,7 @@
 "Works without asking, as you would yourself." = "Works without asking, as you would yourself.";
 "Works without asking. Your secrets stay closed." = "Works without asking. Your secrets stay closed.";
 "Workspace" = "Workspace";
+"Workspace ID" = "Workspace ID";
 "Write the new name after /rename." = "Write the new name after /rename.";
 "Writing" = "Writing";
 "Written" = "Written";

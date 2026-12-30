@@ -5,8 +5,14 @@
   "settings": {
     "workspaceId": {
       "type": "string",
-      "title": "workspaceId",
-      "description": "Your Alibaba Cloud Model Studio US (Virginia) workspaceId, as its endpoint names it (https://<workspace-id>.us-east-1.maas.aliyuncs.com/compatible-mode/v1).",
+      "title": "Workspace ID",
+      "description": "Enter the workspace ID from your Virginia endpoint.",
+      "required": true
+    },
+    "modelId": {
+      "type": "string",
+      "title": "Model ID",
+      "description": "Enter the model ID enabled in this workspace.",
       "required": true
     }
   },

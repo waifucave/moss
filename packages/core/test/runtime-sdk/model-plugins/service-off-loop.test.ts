@@ -493,8 +493,8 @@ describe("the set built in slices", () => {
   test("it equals the one-step build on the full bundled set: the same catalog down to its bytes, digest, adapters, refusals", async () => {
     const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: bundled });
     const r = await both(registry);
-    expect(r.one.catalog.providers.length).toBe(221);
-    expect(r.slices).toBeGreaterThan(400); // the digest's 221 entries, the build's 221, and the rest
+    expect(r.one.catalog.providers.length).toBe(227);
+    expect(r.slices).toBeGreaterThan(400); // the digest's 227 entries, the build's 227, and the rest
     expect(r.finishes).toBe(1);
     expect(r.turns).toBe(r.slices); // one after every slice, so also before each of the two loops and before the finish
     expect(r.atOnce).toEqual([]);

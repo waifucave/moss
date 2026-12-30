@@ -31,9 +31,9 @@ describe("the bundled model plugins", () => {
     expect(real.flatMap((r) => (r.successor === undefined || keys.has(`bedrock/${r.successor.value}`) ? [] : [r.key]))).toEqual([]);
   });
 
-  test("one plugin per provider: 221 of them, 7 with code, the rest data on a generic adapter", () => {
+  test("one plugin per provider: 227 of them, 7 with code, the rest data on a generic adapter", () => {
     expect(generateModelPlugins().size).toBe(sdk.providers.length);
-    expect(sdk.providers.length).toBe(221);
+    expect(sdk.providers.length).toBe(227);
     const code = sdk.providers.filter((p) => !GENERIC_ADAPTER_IDS.has(p.adapterId)).map((p) => p.id).sort();
     expect(code).toEqual(Object.keys(CODE_PLUGINS).sort());
     for (const id of code) {
@@ -46,7 +46,7 @@ describe("the bundled model plugins", () => {
     const { report } = await pluginFromFolder(join(BUNDLED_CHILDREN_DIR, ".."), { bundled: true });
     const models = report.children.filter((c) => c.folder.startsWith("model-"));
     // MOSS Cloud beside them, which the SDK's catalog doesn't know (its own tests are in its folder).
-    expect(models.length).toBe(222);
+    expect(models.length).toBe(228);
     const bad = models.filter((c) => !c.ok || c.report.manifest === undefined).map((c) => c.folder);
     expect(bad).toEqual([]);
     for (const c of models.filter((m) => m.folder !== "model-moss-cloud")) {
