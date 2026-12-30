@@ -2316,7 +2316,11 @@ export class PluginMcp {
     // A file handed back by path (a `resource_link` to a `file:` address) is checked here, where the plugin and its temp
     // folder are known; only a `host` half's own process's folder counts. The router (or `localMcpRunner`) moves what passed.
     const checked = { ...capped, content: capped.content.map((c) => handedFile(c, tmp)) };
-    return outputs === undefined ? checked : (await this.#keepMade(checked, outputs, had, callId)).result;
+    if (outputs === undefined) return checked;
+    const made = await this.#keepMade(checked, outputs, had, callId);
+    // Stopped while they were put away: nobody hears this answer any more.
+    if (noted && signal?.aborted === true) await this.#showMade(outputs, made.paths);
+    return made.result;
   };
 
   /** Puts what a call made in its session's outputs folder; answers where each file is now. A session deleted meanwhile keeps nothing: its files go with it. */
@@ -2338,8 +2342,15 @@ export class PluginMcp {
     if (session === undefined || !isObject(answer) || !Array.isArray(answer.content)) return;
     try {
       const { paths } = await this.#keepMade({ content: (answer.content as McpResult["content"]).map((c) => handedFile(c, tmp)) }, session, had, callId);
-      if (paths.length > 0) await this.#o.showLate?.(session, paths);
+      await this.#showMade(session, paths);
     } catch (err) {
+      this.#o.log?.(`plugin MCP: what a stopped call had made couldn't be kept: ${err instanceof Error ? err.name : typeof err}`);
+    }
+  }
+
+  async #showMade(session: string, paths: readonly string[]): Promise<void> {
+    if (paths.length === 0) return;
+    try { await this.#o.showLate?.(session, paths); } catch (err) {
       this.#o.log?.(`plugin MCP: what a stopped call had made couldn't be shown: ${err instanceof Error ? err.name : typeof err}`);
     }
   }

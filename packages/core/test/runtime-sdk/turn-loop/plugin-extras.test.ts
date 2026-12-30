@@ -158,6 +158,16 @@ describe("a plugin tool's marks", () => {
     expect(s.spent).toEqual([{ provider: "google", model: "lite", usd: 0.03, estimate: true }, { provider: "google", model: "lite", usd: 0.03 }]);
   });
 
+  test("a stop while the picture is being put away shows it too, and with no stop it is shown by its answer alone", async () => {
+    for (const stops of [true, false]) {
+      const stopped = new AbortController(), shown: string[][] = [];
+      const s = server("host", async ({ spend }) => { await spend({ provider: "google", model: "lite", usd: 0.03 }); return { content: [s.handed("boat")] }; });
+      const mcp = await s.make({ preview: async () => { if (stops) stopped.abort(); return undefined; }, showLate: async (_session, paths) => void shown.push([...paths]) });
+      await run(mcp, {}, stopped.signal);
+      expect(shown).toEqual(stops ? [[join(s.out, readdirSync(s.out)[0]!)]] : []);
+    }
+  });
+
   test("a chat that was closed while its picture was drawn keeps nothing of it", async () => {
     let there = true;
     const s = server("host", () => { there = false; return { content: [s.handed("boat")] }; });
