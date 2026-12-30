@@ -152,6 +152,10 @@
                 "costUsd": {
                   "type": "number",
                   "minimum": 0
+                },
+                "estimate": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [

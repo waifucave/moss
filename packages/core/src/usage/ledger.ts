@@ -61,6 +61,8 @@ export interface LedgerRowInput {
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
   costUsd?: number;
+  /** The sum is what a plugin expected before it spent, with no answer yet (`settle`). */
+  estimate?: true;
 }
 
 /** The last record the counter read in a session's log: a turn's end, by its seq and its time. */
@@ -108,6 +110,7 @@ interface DbRow {
   cache_read: number | null;
   cache_write: number | null;
   cost_usd: number | null;
+  estimate: number | null;
 }
 
 const isCount = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
@@ -176,7 +179,9 @@ export class UsageLedger {
       PRAGMA user_version = ${LEDGER_SCHEMA_VERSION};
     `);
     // (Added later, and by name: a MOSS from before it goes on reading and writing the file.)
-    if (!(this.#db.query("PRAGMA table_info(rows)").all() as { name: string }[]).some((c) => c.name === "kind")) this.#db.exec("ALTER TABLE rows ADD COLUMN kind TEXT");
+    const columns = new Set((this.#db.query("PRAGMA table_info(rows)").all() as { name: string }[]).map((c) => c.name));
+    if (!columns.has("kind")) this.#db.exec("ALTER TABLE rows ADD COLUMN kind TEXT");
+    if (!columns.has("estimate")) this.#db.exec("ALTER TABLE rows ADD COLUMN estimate INTEGER");
     this.#db.query("INSERT OR IGNORE INTO meta (key, value) VALUES ('database', $v)").run({ $v: randomBytes(6).toString("hex") });
     this.database = (this.#db.query("SELECT value FROM meta WHERE key = 'database'").get() as { value: string }).value;
   }
@@ -234,8 +239,8 @@ export class UsageLedger {
   /** Adds rows, skipping any already counted, and moves the cursor of each session given, in one transaction. Returns the
    *  rows it added. */
   add(rows: readonly LedgerRowInput[], ...cursors: readonly (LedgerCursor & { session: string })[]): UsageRow[] {
-    const insert = this.#db.query(`INSERT OR IGNORE INTO rows (id, dedupe, computer, source, at, provider, model, bot, session, kind, input, output, cache_read, cache_write, cost_usd)
-      VALUES ($id, $dedupe, $computer, $source, $at, $provider, $model, $bot, $session, $kind, $input, $output, $cacheRead, $cacheWrite, $cost)`);
+    const insert = this.#db.query(`INSERT OR IGNORE INTO rows (id, dedupe, computer, source, at, provider, model, bot, session, kind, input, output, cache_read, cache_write, cost_usd, estimate)
+      VALUES ($id, $dedupe, $computer, $source, $at, $provider, $model, $bot, $session, $kind, $input, $output, $cacheRead, $cacheWrite, $cost, $estimate)`);
     const rename = this.#db.query("UPDATE rows SET id = $id WHERE n = $n");
     const added: UsageRow[] = [];
     this.#db.transaction(() => {
@@ -246,7 +251,7 @@ export class UsageLedger {
           $id: `pending:${r.dedupe}`, $dedupe: r.dedupe, $computer: this.computer, $source: r.source, $at: r.at,
           $provider: r.provider ?? null, $model: r.model ?? null, $bot: r.bot ?? null, $session: r.session ?? null, $kind: r.kind ?? null,
           $input: r.inputTokens, $output: r.outputTokens, $cacheRead: r.cacheReadTokens ?? null, $cacheWrite: r.cacheWriteTokens ?? null,
-          $cost: r.costUsd ?? null,
+          $cost: r.costUsd ?? null, $estimate: r.estimate === true ? 1 : null,
         });
         if (res.changes === 0) continue;
         const n = Number(res.lastInsertRowid);
@@ -255,7 +260,7 @@ export class UsageLedger {
         added.push(toWire({
           n, id, computer: this.computer, source: r.source, at: r.at, provider: r.provider ?? null, model: r.model ?? null,
           bot: r.bot ?? null, session: r.session ?? null, kind: r.kind ?? null, input: r.inputTokens, output: r.outputTokens,
-          cache_read: r.cacheReadTokens ?? null, cache_write: r.cacheWriteTokens ?? null, cost_usd: r.costUsd ?? null,
+          cache_read: r.cacheReadTokens ?? null, cache_write: r.cacheWriteTokens ?? null, cost_usd: r.costUsd ?? null, estimate: r.estimate === true ? 1 : null,
         }));
       }
       for (const cursor of cursors) {
@@ -263,13 +268,32 @@ export class UsageLedger {
       }
     })();
     this.#flushSoon();
-    if (added.length > 0) {
-      const since = added.reduce((min, r) => Math.min(min, r.at), Infinity);
-      for (const fn of [...this.#watchers]) {
-        try { fn(since); } catch { /* a watcher's failure is its own */ }
-      }
-    }
+    if (added.length > 0) this.#tell(added.reduce((min, r) => Math.min(min, r.at), Infinity));
     return added;
+  }
+
+  #tell(since: number): void {
+    for (const fn of [...this.#watchers]) {
+      try { fn(since); } catch { /* a watcher's failure is its own */ }
+    }
+  }
+
+  /** Puts what a charge came to in the place of its estimate; one that wasn't there is added. */
+  settle(row: LedgerRowInput): void {
+    if (row.costUsd !== undefined && !(Number.isFinite(row.costUsd) && row.costUsd >= 0)) throw new ContractError("invalid", `usage row ${row.dedupe}: a cost is a non-negative number`);
+    const { estimate: _e, ...sure } = row;
+    const res = this.#db.query("UPDATE rows SET provider = $provider, model = $model, cost_usd = $cost, estimate = NULL WHERE dedupe = $dedupe AND estimate = 1")
+      .run({ $provider: row.provider ?? null, $model: row.model ?? null, $cost: row.costUsd ?? null, $dedupe: row.dedupe });
+    if (res.changes === 0) return void this.add([sure]);
+    this.#flushSoon();
+    this.#tell(row.at);
+  }
+
+  /** Takes an estimate out again: nothing was billed. */
+  unspend(row: Pick<LedgerRowInput, "dedupe" | "at">): void {
+    if (this.#db.query("DELETE FROM rows WHERE dedupe = $dedupe AND estimate = 1").run({ $dedupe: row.dedupe }).changes === 0) return;
+    this.#flushSoon();
+    this.#tell(row.at);
   }
 
   /** Hears each time rows are added: the earliest time among them (a reader reads again from there). */
@@ -379,5 +403,6 @@ function toWire(r: DbRow): UsageRow {
     ...(r.cache_read === null ? {} : { cacheReadTokens: r.cache_read }),
     ...(r.cache_write === null ? {} : { cacheWriteTokens: r.cache_write }),
     ...(r.cost_usd === null ? {} : { costUsd: r.cost_usd }),
+    ...(r.estimate === 1 ? { estimate: true as const } : {}),
   };
 }

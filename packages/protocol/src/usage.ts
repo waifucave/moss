@@ -34,6 +34,8 @@ export const UsageRow = z.object({
   cacheWriteTokens: z.number().int().nonnegative().optional(),
   /** What the catalog prices it at; absent for a subscription or an unpriced model. */
   costUsd: z.number().nonnegative().optional(),
+  /** The sum is what a service was expected to cost before it was asked, and its answer hasn't come (or never will). */
+  estimate: z.literal(true).optional(),
 });
 export type UsageRow = z.infer<typeof UsageRow>;
 

@@ -49,8 +49,8 @@ import { listingKey, ownFiles, type KeptListings } from "./kept-listings";
 import { START_RANK, type StartLine, type StartRank } from "../../plugin-host/start-line";
 import type { Contribution, PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { NAMESPACE_RE, parseInterpolation } from "@waifucave/moss-plugin-sdk";
-import { handedFile, keepOutputFiles, mcpToolName, parseMcpToolName, placementFields, saveHandedFiles, type McpCaller, type McpFields, type McpResult, type McpServerPlacement, type McpToolDef, type ToolUi } from "../../computers/mcp";
-import { CARD_LINE_MAX, CARD_LINE_META, FIXED_META, INPUT_FILES_META, SENDS_META, SPEND_META, SPEND_NOTICE, callKey, inputRefs, readInputFields, readSpend, sendsLine, withInputPaths, type ToolSpend } from "./plugin-extras";
+import { handedFile, dropOutputFiles, keepOutputFiles, mcpToolName, parseMcpToolName, placementFields, saveHandedFiles, type McpCaller, type McpFields, type McpResult, type McpServerPlacement, type McpToolDef, type ToolUi } from "../../computers/mcp";
+import { CARD_LINE_MAX, CARD_LINE_META, COSTS_META, FIXED_META, INPUT_FILES_META, PRICE, PRICE_META, REFUSED_META, SENDS_META, SPEND_ASK, SPEND_META, callKey, inputRefs, priceLine, readInputFields, readSpend, sendsLine, withInputPaths, type ToolSpend } from "./plugin-extras";
 import { isBundledMoss } from "../model-plugins/load";
 import { macPart } from "../../registry/connector-list";
 import { toolDisplayTitle, displayText } from "../tool-display";
@@ -96,6 +96,10 @@ const INSTRUCTIONS_MAX_CHARS = 4_096;
 const HELD_SWEEP_MS = 60_000;
 /** How long a card waits for the plugin's sentence, and how many fixed cards are remembered at most. */
 const CARD_LINE_TIMEOUT_MS = 5_000;
+/** The same where the sentence says a price: the makers are asked one after another, and a card that spends money waits for what it costs. */
+const PRICE_TIMEOUT_MS = 60_000;
+/** How long the answer of a stopped call that may have spent money is waited for: what the maker had already sent is kept. */
+const PAID_ANSWER_MS = 20_000;
 const FIXED_MAX = 256;
 /** The most a tool call's result may hold, as JSON text; past it the content is cut and a marker added. */
 export const RESULT_MAX_CHARS = 1_048_576;
@@ -251,7 +255,7 @@ class ChannelClient {
   #off: Unsubscribe | undefined;
   #next = 1;
   #closed = false;
-  readonly #pending = new Map<number, { resolve(v: unknown): void; reject(e: unknown): void; notice?: (params: unknown) => void }>();
+  readonly #pending = new Map<number, { resolve(v: unknown): void; reject(e: unknown): void; notice?: (params: unknown) => void | Promise<void> }>();
 
   /** Which protocol the server speaks, once asked (`current-protocol.ts`). */
   #era: "current" | "older" | undefined;
@@ -386,8 +390,11 @@ class ChannelClient {
   #asked(channel: McpChannel, m: Record<string, unknown>): boolean {
     if (typeof m.method !== "string") return false;
     // What a call says it costs, told while it runs, so that it is known of a call that never answers.
-    if (m.method === SPEND_NOTICE && m.id === undefined && isObject(m.params) && typeof m.params.requestId === "number") {
-      this.#pending.get(m.params.requestId)?.notice?.(m.params);
+    if (m.method === SPEND_ASK && (typeof m.id === "number" || typeof m.id === "string")) {
+      const call = isObject(m.params) && typeof m.params.requestId === "number" ? this.#pending.get(m.params.requestId)?.notice : undefined;
+      const answer = (o: Record<string, unknown>) => { try { if (!channel.closed) channel.send({ jsonrpc: "2.0", id: m.id, ...o }); } catch { /* the server went */ } };
+      void Promise.resolve().then(() => { if (call === undefined) throw new Error("no such call"); return call(m.params); })
+        .then(() => answer({ result: {} }), () => answer({ error: { code: -32000, message: "it couldn't be written down" } }));
       return true;
     }
     const asks = this.asks;
@@ -409,7 +416,7 @@ class ChannelClient {
     else p.resolve(m.result);
   }
 
-  #send(channel: McpChannel, method: string, params: Record<string, unknown>, as: Caller | undefined, signal: AbortSignal | undefined, timeoutMs: number, headers?: Readonly<Record<string, string>>, notice?: (params: unknown) => void): Promise<unknown> {
+  #send(channel: McpChannel, method: string, params: Record<string, unknown>, as: Caller | undefined, signal: AbortSignal | undefined, timeoutMs: number, headers?: Readonly<Record<string, string>>, notice?: (params: unknown) => void | Promise<void>, late?: () => ((answer: unknown) => void) | undefined): Promise<unknown> {
     const id = this.#next++;
     return new Promise<unknown>((resolve, reject) => {
       const done = () => {
@@ -420,6 +427,13 @@ class ChannelClient {
       };
       const onAbort = () => {
         done();
+        // The call ends for who made it now. What it may have paid for is still taken, for a while.
+        const take = late?.();
+        if (take !== undefined) {
+          const over = afterRunning(PAID_ANSWER_MS, () => { this.#pending.delete(id); take(undefined); }, this.clock);
+          const end = (v: unknown) => { over(); take(v); };
+          this.#pending.set(id, { resolve: end, reject: () => end(undefined) });
+        }
         if (!channel.closed) channel.send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "cancelled" } });
         reject(new ContractError("cancelled", "the call was cancelled"));
       };
@@ -449,11 +463,11 @@ class ChannelClient {
 
   /** `tasks`: the caller can wait for a task or an answer of the person's. `schema`: the called tool's, for the headers it asks for. `pages`: a page
    *  can be shown to who asks. */
-  async request(method: string, params: Record<string, unknown>, o: { as?: Caller; signal?: AbortSignal; timeoutMs: number; tasks?: boolean; schema?: unknown; pages?: boolean; notice?: (params: unknown) => void }): Promise<unknown> {
+  async request(method: string, params: Record<string, unknown>, o: { as?: Caller; signal?: AbortSignal; timeoutMs: number; tasks?: boolean; schema?: unknown; pages?: boolean; notice?: (params: unknown) => void | Promise<void>; late?: () => ((answer: unknown) => void) | undefined }): Promise<unknown> {
     if (this.hasPages && o.pages !== true && this.#era === "older") return (this.#plain ??= new ChannelClient(this.open, this.handshakeMs, undefined, false, false, this.clock)).request(method, params, o);
     const channel = await this.#ready();
-    if (this.#era !== "current") return this.#send(channel, method, params, o.as, o.signal, o.timeoutMs, undefined, o.notice);
-    return this.#send(channel, method, currentParams(params, CLIENT_INFO, { tasks: o.tasks === true, pages: o.pages === true }), o.as, o.signal, o.timeoutMs, o.schema === undefined ? undefined : paramHeaders(o.schema, params.arguments), o.notice);
+    if (this.#era !== "current") return this.#send(channel, method, params, o.as, o.signal, o.timeoutMs, undefined, o.notice, o.late);
+    return this.#send(channel, method, currentParams(params, CLIENT_INFO, { tasks: o.tasks === true, pages: o.pages === true }), o.as, o.signal, o.timeoutMs, o.schema === undefined ? undefined : paramHeaders(o.schema, params.arguments), o.notice, o.late);
   }
 
   /** Whether the server speaks the current protocol; undefined before it was asked. */
@@ -509,7 +523,11 @@ export interface PluginMcpOptions {
   /** Puts the files that wait for room where they belong (`computers/held-files.ts`); asked once a minute. */
   sweepHeld?(): Promise<void>;
   /** What a call cost, as its plugin estimates it. */
-  spend?(session: string, callId: string, spend: ToolSpend): void;
+  spend?(session: string, callId: string, spend: ToolSpend | null, estimate: boolean): void | Promise<void>;
+  /** Whether the engine has the session. One it had as the call began and has no more was deleted: nothing is kept for it. */
+  has?(session: string): boolean;
+  /** Shows files a stopped call had made in its conversation. */
+  showLate?(session: string, paths: readonly string[]): Promise<void>;
   /** Copies of the session's pictures a call names (`moss/inputFiles`), in `into`; `by` names each copy. */
   inputFiles?(o: { as: Caller; session: string; refs: readonly string[]; into: string; signal?: AbortSignal }): Promise<{ by: ReadonlyMap<string, string> } | { refused: string }>;
   /** The waits after each failed listing before it is tried again by itself (default `LIST_RETRY_MS`); empty turns it off. */
@@ -1051,6 +1069,7 @@ export class PluginMcp {
           const marks = (c.value as HostServerEntry).type === "host" && isObject(t._meta) ? t._meta : undefined;
           const cardLine = typeof marks?.[CARD_LINE_META] === "string" ? marks[CARD_LINE_META] : undefined;
           const inputFiles = readInputFields(marks?.[INPUT_FILES_META]);
+          const costs = marks?.[COSTS_META] === true;
           return {
             name: t.name as string,
             ...(typeof t.description === "string" ? { description: t.description } : {}),
@@ -1061,6 +1080,7 @@ export class PluginMcp {
             ...(byLevel.texts === undefined ? {} : { descriptionByLevel: byLevel.texts }),
             ...(cardLine === undefined ? {} : { cardLine }),
             ...(inputFiles === undefined ? {} : { inputFiles }),
+            ...(costs ? { costs: true as const } : {}),
           };
         });
       }));
@@ -2247,14 +2267,22 @@ export class PluginMcp {
       }
     }
     const callId = randomUUID();
-    let noticed: unknown;
-    const spent = (answer: unknown) => {
-      if (!own || session === undefined) return;
-      const said = readSpend(isObject(answer) && isObject(answer._meta) ? answer._meta[SPEND_META] : undefined);
-      const spend = said === undefined ? readSpend(noticed) : said;
-      noticed = undefined;
-      if (spend !== undefined && spend !== null) this.#o.spend?.(session, callId, spend);
+    // What it costs is written down before the plugin asks for the money, and settled by its answer; with no answer the estimate stands.
+    let noted = false;
+    const spend = own && session !== undefined ? this.#o.spend : undefined;
+    const note = spend === undefined ? undefined : async (said: unknown) => {
+      const estimate = readSpend(said);
+      if (estimate === undefined || estimate === null) throw new Error("no spend");
+      await spend(session!, callId, estimate, true);
+      noted = true;
     };
+    const settle = (answer: unknown) => {
+      const said = readSpend(isObject(answer) && isObject(answer._meta) ? answer._meta[SPEND_META] : undefined);
+      if (spend === undefined || said === undefined || (said === null && !noted)) return;
+      void Promise.resolve().then(() => spend(session!, callId, said, false)).catch(() => {});
+    };
+    const outputs = own && session !== undefined && as.kind === "session" ? session : undefined;
+    const had = outputs !== undefined && this.#o.has?.(outputs) === true;
     const params = { name: tool, arguments: given, ...(Object.keys(meta).length === 0 ? {} : { _meta: meta }) };
     let r: unknown;
     const end = session !== undefined && actsOnScreen(l) ? new AbortController() : undefined;
@@ -2263,10 +2291,9 @@ export class PluginMcp {
     try {
       const stopped = session !== undefined && running !== undefined && this.#wordOf(server) !== undefined ? await this.#o.appAccess?.before?.({ as, session, input }) : undefined;
       if (stopped !== undefined) return { content: [{ type: "text", text: stopped }], isError: true };
-      r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", params, { pages: shown, tasks: later !== undefined, schema: def?.inputSchema, as, ...(until === undefined ? {} : { signal: until }), timeoutMs: this.#o.callTimeoutMs ?? CALL_TIMEOUT_MS, ...(own ? { notice: (p) => { noticed = p; } } : {}) });
-      spent(r);
+      r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", params, { pages: shown, tasks: later !== undefined, schema: def?.inputSchema, as, ...(until === undefined ? {} : { signal: until }), timeoutMs: this.#o.callTimeoutMs ?? CALL_TIMEOUT_MS, ...(note === undefined ? {} : { notice: note, late: () => (noted ? (answer) => { settle(answer); void this.#keepLate(answer, outputs, had, callId, tmp); } : undefined) }) });
+      settle(r);
     } catch (err) {
-      spent(undefined);
       if (end?.signal.reason instanceof EndedOnScreen && signal?.aborted !== true) return { content: [{ type: "text", text: end.signal.reason.message }], isError: true };
       if (l.entry.type === "http" && saysToolGone(err instanceof Error ? err.message : "")) void this.#listOne(server);
       // The server asked for a sign-in at this call (the first one, or the person's has ended).
@@ -2289,10 +2316,33 @@ export class PluginMcp {
     // A file handed back by path (a `resource_link` to a `file:` address) is checked here, where the plugin and its temp
     // folder are known; only a `host` half's own process's folder counts. The router (or `localMcpRunner`) moves what passed.
     const checked = { ...capped, content: capped.content.map((c) => handedFile(c, tmp)) };
-    const folder = own && session !== undefined && as.kind === "session" ? this.#o.outputs?.(session) : undefined;
-    if (folder === undefined) return checked;
-    return keepOutputFiles(checked, folder, { session: session!, callId: callId.slice(0, 8), preview: async (path) => this.#o.preview?.(path) });
+    return outputs === undefined ? checked : (await this.#keepMade(checked, outputs, had, callId)).result;
   };
+
+  /** Puts what a call made in its session's outputs folder; answers where each file is now. A session deleted meanwhile keeps nothing: its files go with it. */
+  async #keepMade(result: McpResult, session: string, had: boolean, callId: string): Promise<{ result: McpResult; paths: string[] }> {
+    const gone = () => had && this.#o.has?.(session) === false;
+    const drop = async (): Promise<{ result: McpResult; paths: string[] }> => ({ result: await dropOutputFiles(result), paths: [] });
+    if (gone()) return drop();
+    const folder = this.#o.outputs?.(session);
+    if (folder === undefined) return { result, paths: [] };
+    const paths: string[] = [];
+    const kept = await keepOutputFiles(result, folder, { session, callId: callId.slice(0, 8), preview: async (path) => this.#o.preview?.(path), kept: (path) => void paths.push(path) });
+    if (!gone()) return { result: kept, paths };
+    await Promise.all(paths.map((p) => rm(p, { force: true }).catch(() => {})));
+    return drop();
+  }
+
+  /** The answer of a call that was stopped, when it had paid already: its files are kept, and shown in its conversation. */
+  async #keepLate(answer: unknown, session: string | undefined, had: boolean, callId: string, tmp: string | undefined): Promise<void> {
+    if (session === undefined || !isObject(answer) || !Array.isArray(answer.content)) return;
+    try {
+      const { paths } = await this.#keepMade({ content: (answer.content as McpResult["content"]).map((c) => handedFile(c, tmp)) }, session, had, callId);
+      if (paths.length > 0) await this.#o.showLate?.(session, paths);
+    } catch (err) {
+      this.#o.log?.(`plugin MCP: what a stopped call had made couldn't be shown: ${err instanceof Error ? err.name : typeof err}`);
+    }
+  }
 
   #heldSweep: ReturnType<typeof setInterval> | undefined;
 
@@ -2300,17 +2350,18 @@ export class PluginMcp {
   readonly #fixed = new Map<string, unknown>();
 
   /** A tool's marks, by the name a session calls it by (`mcp__<server>__<tool>`); undefined where it has none. */
-  cardMarks(wire: string): { server: string; tool: string; plugin: string; cardLine?: string; inputFiles?: readonly string[] } | undefined {
+  cardMarks(wire: string): { server: string; tool: string; plugin: string; cardLine?: string; inputFiles?: readonly string[]; costs?: true } | undefined {
     const name = parseMcpToolName(wire);
     const server = name ? this.#resolve(name.server, name.tool) : undefined;
     const l = server === undefined ? undefined : this.#listed.get(server);
     const def = l === undefined || !name ? undefined : allTools(l).find((t) => t.name === name.tool);
-    if (l === undefined || server === undefined || def === undefined || (def.cardLine === undefined && def.inputFiles === undefined)) return undefined;
-    return { server, tool: def.name, plugin: l.plugin, ...(def.cardLine === undefined ? {} : { cardLine: def.cardLine }), ...(def.inputFiles === undefined ? {} : { inputFiles: def.inputFiles }) };
+    if (l === undefined || server === undefined || def === undefined || (def.cardLine === undefined && def.inputFiles === undefined && def.costs !== true)) return undefined;
+    return { server, tool: def.name, plugin: l.plugin, ...(def.cardLine === undefined ? {} : { cardLine: def.cardLine }), ...(def.inputFiles === undefined ? {} : { inputFiles: def.inputFiles }), ...(def.costs === true ? { costs: true as const } : {}) };
   }
 
-  /** The rows a call's card has from its tool's marks: the plugin's sentence, and, where the call names the session's pictures, who they go to. */
-  cardRows(wire: string, input: Record<string, unknown>, as: Caller): { first: boolean; ask(signal?: AbortSignal): Promise<{ field: "host" | "source"; label: string; text: string }[]> } | undefined {
+  /** The rows a call's card has from its tool's marks: what it costs, the plugin's sentence, and, where the call names the session's pictures, who they
+   *  go to. Or why the plugin says the call can't be made: then there is nothing to ask. */
+  cardRows(wire: string, input: Record<string, unknown>, as: Caller): { first: boolean; costs: boolean; ask(signal?: AbortSignal): Promise<{ field: "host" | "source"; label: string; text: string }[] | { refused: string }> } | undefined {
     const marks = this.cardMarks(wire);
     if (marks === undefined) return undefined;
     const pictures = marks.inputFiles === undefined ? 0 : new Set(inputRefs(input, marks.inputFiles)).size;
@@ -2318,25 +2369,29 @@ export class PluginMcp {
     const by = displayText(typeof name === "string" ? name : name?.en, 60) ?? marks.plugin;
     return {
       first: pictures > 0,
+      costs: marks.costs === true,
       ask: async (signal) => {
         const said = await this.cardLine(wire, input, as, signal);
+        if (said?.refused !== undefined) return { refused: said.refused };
         return [
           ...(pictures === 0 ? [] : [{ field: "host" as const, label: "Leaves your environment", text: sendsLine(pictures, said?.sendsTo ?? by) }]),
+          ...(marks.costs !== true ? [] : [{ field: "source" as const, label: PRICE, text: priceLine(said?.price) }]),
           ...(said?.text === undefined ? [] : [{ field: "source" as const, label: `${by} says`, text: said.text }]),
         ];
       },
     };
   }
 
-  /** What the plugin says a call would do, in one sentence of its own, and who its files go to. Asked with a short limit; no answer: nothing. */
-  async cardLine(wire: string, input: Record<string, unknown>, as: Caller, signal?: AbortSignal): Promise<{ text?: string; sendsTo?: string } | undefined> {
+  /** What the plugin says a call would do, in one sentence of its own, what it would cost, and who its files go to. Asked with a limit; no answer: nothing. */
+  async cardLine(wire: string, input: Record<string, unknown>, as: Caller, signal?: AbortSignal): Promise<{ text?: string; sendsTo?: string; price?: unknown; refused?: string } | undefined> {
     const marks = this.cardMarks(wire);
     if (marks?.cardLine === undefined || as.kind !== "session") return undefined;
     const l = this.#listed.get(marks.server)!;
     try {
-      const r = await this.#client(marks.server, l.plugin, l.name, l.entry.type).request("tools/call", { name: marks.cardLine, arguments: input, _meta: { [SESSION_META]: as.sessionId } }, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: CARD_LINE_TIMEOUT_MS });
-      if (!isObject(r) || r.isError === true) return undefined;
+      const r = await this.#client(marks.server, l.plugin, l.name, l.entry.type).request("tools/call", { name: marks.cardLine, arguments: input, _meta: { [SESSION_META]: as.sessionId } }, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: marks.costs === true ? PRICE_TIMEOUT_MS : CARD_LINE_TIMEOUT_MS });
+      if (!isObject(r)) return undefined;
       const meta = isObject(r._meta) ? r._meta : {};
+      if (r.isError === true && meta[REFUSED_META] !== true) return undefined;
       if (meta[FIXED_META] !== undefined) {
         this.#fixed.set(callKey(as.sessionId, marks.server, marks.tool, input), meta[FIXED_META]);
         while (this.#fixed.size > FIXED_MAX) this.#fixed.delete(this.#fixed.keys().next().value!);
@@ -2344,7 +2399,8 @@ export class PluginMcp {
       const first = Array.isArray(r.content) ? r.content.find((c) => isObject(c) && c.type === "text") : undefined;
       const text = displayText(isObject(first) ? first.text : undefined, CARD_LINE_MAX);
       const sendsTo = displayText(meta[SENDS_META], 60);
-      return { ...(text === undefined ? {} : { text }), ...(sendsTo === undefined ? {} : { sendsTo }) };
+      if (r.isError === true) return text === undefined ? undefined : { refused: text };
+      return { ...(meta[PRICE_META] === undefined ? {} : { price: meta[PRICE_META] }), ...(text === undefined ? {} : { text }), ...(sendsTo === undefined ? {} : { sendsTo }) };
     } catch {
       return undefined;
     }

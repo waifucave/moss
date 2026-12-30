@@ -11,7 +11,10 @@ import { handedFile, keepOutputFiles, saveFiles, type McpResult } from "../../..
 import { placeHeld, putNew } from "../../../src/computers/held-files";
 import { MossFence } from "../../../src/fence/fence";
 import { clearPluginTemp } from "../../../src/plugin-host/plugin-tmp-clear";
-import { toolSpendRow } from "../../../src/usage/counter";
+import { toolSpendRow, toolSpends } from "../../../src/usage/counter";
+import { botApprovalCheck } from "../../../src/approvals/bot-check";
+import { reviewInputOf } from "../../../src/approvals/request-reviewer";
+import { sessionSidePaths } from "../../../src/deletion/session-files";
 import { UsageLedger } from "../../../src/usage/ledger";
 import { fileById, fileIdsIn, withFileIds } from "../../../src/sessions/file-by-id";
 import { replyRefusal } from "../../../src/sessions/reply-files-deps";
@@ -19,7 +22,7 @@ import { Listeners } from "../../../src/contracts/common";
 import { FakeClock } from "../../../src/contracts/fakes/clock";
 import type { McpChannel } from "../../../src/contracts/plugin-host";
 import type { Contribution, PluginRecord, RegistryChange } from "../../../src/contracts/plugin-registry";
-import { callKey, inputRefs, readSpend, sendsLine, withInputPaths, type ToolSpend } from "../../../src/runtime-sdk/turn-loop/plugin-extras";
+import { callKey, inputRefs, priceLine, readSpend, sendsLine, withInputPaths, type ToolSpend } from "../../../src/runtime-sdk/turn-loop/plugin-extras";
 import { PluginMcp, type PluginMcpOptions } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
 import { copyInputPictures, INPUT_PICTURES_BYTES, type InputPicturesDeps } from "../../../src/sessions/input-pictures";
 import { hostOs } from "../../../src/tree/names";
@@ -33,24 +36,27 @@ const SESSION = { kind: "session", sessionId: "s1", sessionKind: "coding" } as C
 
 type Msg = Record<string, unknown>;
 /** One plugin's tool server: `Draw`, with every mark, answered by `answer`. */
-function server(type: "host" | "stdio", answer: (call: { name: string; args: Msg; meta: Msg; id: unknown; say(m: Msg): void }) => Msg | undefined) {
+function server(type: "host" | "stdio", answer: (call: { name: string; args: Msg; meta: Msg; id: unknown; say(m: Msg): void; spend(s: Msg): Promise<Msg> }) => Msg | undefined | Promise<Msg | undefined>, marks: Msg = {}) {
+  const cancelled = new Listeners<unknown>();
   const tmp = temp(), out = temp();
   const calls: { name: string; args: Msg; meta: Msg }[] = [];
   const open = async (): Promise<McpChannel> => {
     const heard = new Listeners<Msg>();
     let closed = false;
+    const written = new Map<string, (m: Msg) => void>();
     const say = (m: Msg) => queueMicrotask(() => { if (!closed) heard.emit({ jsonrpc: "2.0", ...m }); });
     return {
       send(m: Msg) {
         if (m.method === "server/discover") say({ id: m.id, error: { code: -32601, message: "Method not found" } });
         else if (m.method === "initialize") say({ id: m.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "p", version: "1" } } });
-        else if (m.method === "tools/list") say({ id: m.id, result: { tools: [{ name: "Draw", inputSchema: { type: "object" }, _meta: { "moss/cardLine": "quote", "moss/inputFiles": ["images"] } }] } });
+        else if (m.method === "tools/list") say({ id: m.id, result: { tools: [{ name: "Draw", inputSchema: { type: "object" }, _meta: { "moss/cardLine": "quote", "moss/inputFiles": ["images"], ...marks } }] } });
         else if (m.method === "tools/call") {
           const p = m.params as { name: string; arguments: Msg; _meta?: Msg };
           calls.push({ name: p.name, args: p.arguments, meta: p._meta ?? {} });
-          const result = answer({ name: p.name, args: p.arguments, meta: p._meta ?? {}, id: m.id, say });
-          if (result !== undefined) say({ id: m.id, result });
-        }
+          const spend = (s: Msg) => new Promise<Msg>((resolve) => { const id = `spend-${m.id}`; written.set(id, resolve); say({ id, method: "moss/spend", params: { requestId: m.id, ...s } }); });
+          void Promise.resolve(answer({ name: p.name, args: p.arguments, meta: p._meta ?? {}, id: m.id, say, spend })).then((result) => { if (result !== undefined) say({ id: m.id, result }); });
+        } else if (m.method === "notifications/cancelled") cancelled.emit(undefined);
+        else if (m.method === undefined) written.get(String(m.id))?.(m);
       },
       onMessage: (fn: (m: Msg) => void) => heard.add(fn),
       close() { closed = true; },
@@ -64,12 +70,12 @@ function server(type: "host" | "stdio", answer: (call: { name: string; args: Msg
     get: (id: string) => ({ id, name: { en: "Acme Pictures" }, source: "user", folder: tmp, enabled: true, state: "running", treeHash: "t", okHash: "t" }) as unknown as PluginRecord,
     watch: (fn: (c: RegistryChange) => void) => changes.add(fn),
   };
-  const spent: ToolSpend[] = [];
+  const spent: (ToolSpend & { estimate?: boolean } | null)[] = [];
   const make = async (more: Partial<PluginMcpOptions> = {}): Promise<PluginMcp> => {
     const host = { openMcp: open, tempFolderOf: () => tmp };
     const mcp = new PluginMcp({
       registry, host: host as never, stdio: host as never, self: () => "Studio", computers: () => ["Studio"],
-      outputs: () => ({ real: out }), preview: async () => "c21hbGw=", spend: (_s, _c, spend) => void spent.push(spend), ...more,
+      outputs: () => ({ real: out }), preview: async () => "c21hbGw=", spend: (_s, _c, spend, estimate) => void spent.push(spend === null ? null : { ...spend, ...(estimate ? { estimate } : {}) }), ...more,
     });
     await mcp.refresh();
     return mcp;
@@ -79,7 +85,7 @@ function server(type: "host" | "stdio", answer: (call: { name: string; args: Msg
     writeFileSync(path, PNG);
     return { type: "resource_link", uri: pathToFileURL(path).href, name, mimeType: "image/png", _meta: { "moss/output": true } };
   };
-  return { make, handed, calls, spent, tmp, out };
+  return { make, handed, calls, spent, tmp, out, cancelled };
 }
 const run = (mcp: PluginMcp, input: Msg = {}, signal?: AbortSignal) => mcp.call({ server: "acme-p", tool: "Draw", input, as: SESSION, session: "s1", ...(signal ? { signal } : {}) });
 
@@ -104,30 +110,59 @@ describe("a plugin tool's marks", () => {
     expect([readFileSync(join(dir, "c-0-boat.png"), "utf8"), existsSync(join(dir, "c-0-boat-2.png")), r.content.length]).toEqual(["kept", true, 1]);
   });
 
-  test("what a call cost is what its result says, or what it told before a stop; a server that isn't a plugin's own says nothing", async () => {
-    const said = server("host", () => ({ content: [], _meta: { "moss/spend": { provider: "google", model: "lite", usd: 0.03 } } }));
+  test("what a call costs is written down before it is spent, as an estimate until its answer; a server that isn't a plugin's own writes nothing", async () => {
+    const said = server("host", async ({ spend }) => {
+      const yes = await spend({ provider: "google", model: "lite", usd: 0.05 });
+      expect([yes.result, said.spent]).toEqual([{}, [{ provider: "google", model: "lite", usd: 0.05, estimate: true }]]);
+      return { content: [], _meta: { "moss/spend": { provider: "google", model: "lite", usd: 0.03 } } };
+    });
     await run(await said.make());
-    expect(said.spent).toEqual([{ provider: "google", model: "lite", usd: 0.03 }]);
+    await Bun.sleep(1);
+    expect(said.spent.at(-1)).toEqual({ provider: "google", model: "lite", usd: 0.03 });
 
+    // Stopped with no answer: the estimate stands.
     const stopped = new AbortController();
-    const stop = server("host", ({ id, say }) => {
-      say({ method: "notifications/moss/spend", params: { requestId: id, provider: "openai", model: "flare" } });
-      setTimeout(() => stopped.abort(), 5);
-      return undefined;
-    });
+    const stop = server("host", async ({ spend }) => { await spend({ provider: "openai", model: "flare" }); setTimeout(() => stopped.abort(), 5); return undefined; });
     await expect(run(await stop.make(), {}, stopped.signal)).rejects.toThrow("cancelled");
-    expect(stop.spent).toEqual([{ provider: "openai", model: "flare" }]);
+    expect(stop.spent).toEqual([{ provider: "openai", model: "flare", estimate: true }]);
 
-    const none = server("host", ({ id, say }) => {
-      say({ method: "notifications/moss/spend", params: { requestId: id, provider: "openai", model: "flare" } });
-      return { content: [], isError: true, _meta: { "moss/spend": { none: true } } };
-    });
+    const none = server("host", async ({ spend }) => { await spend({ provider: "openai", model: "flare" }); return { content: [], isError: true, _meta: { "moss/spend": { none: true } } }; });
     await run(await none.make());
-    expect(none.spent).toEqual([]);
+    await Bun.sleep(1);
+    expect(none.spent).toEqual([{ provider: "openai", model: "flare", estimate: true }, null]);
+
+    // Where it can't be written down, the plugin hears it.
+    const full = server("host", async ({ spend }) => ({ content: [{ type: "text", text: (await spend({ provider: "openai", model: "flare" })).error === undefined ? "yes" : "no" }] }));
+    expect((await run(await full.make({ spend: async () => { throw new Error("full"); } }))).content).toEqual([{ type: "text", text: "no" }]);
 
     const other = server("stdio", () => ({ content: [], _meta: { "moss/spend": { provider: "google", model: "lite", usd: 9 } } }));
     await run(await other.make());
     expect(other.spent).toEqual([]);
+  });
+
+  test("a call stopped just after the maker's answer keeps what was paid for, and it is shown", async () => {
+    const stopped = new AbortController(), shown: string[][] = [];
+    const s = server("host", async ({ spend }) => {
+      await spend({ provider: "google", model: "lite", usd: 0.03 });
+      const over = new Promise<void>((resolve) => s.cancelled.add(() => resolve()));
+      stopped.abort();
+      await over;
+      return { content: [s.handed("boat")], _meta: { "moss/spend": { provider: "google", model: "lite", usd: 0.03 } } };
+    });
+    const mcp = await s.make({ showLate: async (_session, paths) => void shown.push([...paths]) });
+    await expect(run(mcp, {}, stopped.signal)).rejects.toThrow("cancelled");
+    for (let i = 0; i < 200 && shown.length === 0; i++) await Bun.sleep(2);
+    const [name] = readdirSync(s.out);
+    expect(shown).toEqual([[join(s.out, name!)]]);
+    expect(readFileSync(join(s.out, name!))).toEqual(PNG);
+    expect(s.spent).toEqual([{ provider: "google", model: "lite", usd: 0.03, estimate: true }, { provider: "google", model: "lite", usd: 0.03 }]);
+  });
+
+  test("a chat that was closed while its picture was drawn keeps nothing of it", async () => {
+    let there = true;
+    const s = server("host", () => { there = false; return { content: [s.handed("boat")] }; });
+    const r = await run(await s.make({ has: () => there }));
+    expect([r.content, readdirSync(s.out), readdirSync(s.tmp).filter((f) => f.endsWith(".png"))]).toEqual([[], [], []]);
   });
 
   test("the card's rows are the plugin's sentence and who the pictures go to, and what it fixed comes back with the call", async () => {
@@ -149,6 +184,22 @@ describe("a plugin tool's marks", () => {
     expect((made.args.images as string[]).some((p) => existsSync(p))).toBe(false);
     await run(mcp, input);
     expect(s.calls.at(-1)!.meta["moss/fixed"]).toBeUndefined();
+  });
+
+  test("a tool that costs money has its price on the card, or that it isn't known; with nothing ready its plugin's word stands in for the card", async () => {
+    let answer: Msg = { content: [{ type: "text", text: "Lite from Google" }], _meta: { "moss/price": { usd: 0.0336 } } };
+    const s = server("host", () => answer, { "moss/costs": true });
+    const mcp = await s.make();
+    const ask = async () => mcp.cardRows("mcp__acme-p__Draw", { prompt: "x" }, SESSION)!.ask();
+    expect(mcp.cardRows("mcp__acme-p__Draw", { prompt: "x" }, SESSION)!.costs).toBe(true);
+    expect(await ask()).toEqual([{ field: "source", label: "Price", text: "About $0.034" }, { field: "source", label: "Acme Pictures says", text: "Lite from Google" }]);
+    answer = { content: [{ type: "text", text: "Flare from OpenAI" }] };
+    expect((await ask() as { text: string }[])[0]!.text).toBe("The price isn't known.");
+    answer = { content: [{ type: "text", text: "it broke" }], isError: true };
+    expect(await ask()).toEqual([{ field: "source", label: "Price", text: "The price isn't known." }]);
+    answer = { content: [{ type: "text", text: "No image model is ready." }], isError: true, _meta: { "moss/refused": true } };
+    expect(await ask()).toEqual({ refused: "No image model is ready." });
+    expect([priceLine({ usd: 0.004 }), priceLine({ usd: 1e9 }), priceLine(undefined)]).toEqual(["About $0.004", "The price isn't known.", "The price isn't known."]);
   });
 
   test("a picture that isn't handed over is said, and the tool isn't called", async () => {
@@ -196,6 +247,74 @@ describe("a plugin tool's marks", () => {
   });
 });
 
+describe("a tool that costs money asks as any spending does", () => {
+  const TOOL = "mcp__moss__GenerateImage";
+  const world = (level: "ask-risky" | "automatic" | "accept-edits" | "read-only", o: { unasked?: boolean; rows?: () => Promise<{ field: "source"; label: string; text: string }[] | { refused: string }> } = {}) => {
+    const read: string[] = [], pricing: boolean[] = [];
+    // A reviewer that would let everything through: money isn't its to give.
+    const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => level, localComputer: "Studio", reviewer: async (r) => { read.push(r.effect); return "safe"; } });
+    if (o.unasked === true) broker.setUnasked(() => true);
+    const check = botApprovalCheck(broker, {
+      localComputer: "Studio", unasked: () => o.unasked === true, pricing: (_s, _c, on) => void pricing.push(on),
+      pluginSays: (_ctx, tool) => (tool !== TOOL ? undefined : { first: false, costs: true, ask: o.rows ?? (async () => [{ field: "source", label: "Price", text: "About $0.03" }]) }),
+    })({ kind: "bot", botId: "luna", sessionId: "s1", computer: "Studio", caller: { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" }, paths: { scratch: temp(), root: temp() } } as never, () => (o.unasked === true ? "routine" : "user"));
+    const ask = () => check(TOOL, { prompt: "a boat" }, { signal: new AbortController().signal, toolUseID: "c1" } as never) as Promise<{ behavior: string; message?: string }>;
+    return { broker, ask, read, pricing };
+  };
+  const card = async (w: ReturnType<typeof world>): Promise<Card> => { for (let i = 0; i < 200 && w.broker.cards().length === 0; i++) await Bun.sleep(1); return w.broker.cards()[0]!; };
+
+  const answer = (w: ReturnType<typeof world>, c: Card, optionId: string) => w.broker.answer(c.id, { optionId, hash: c.hash, proof: { via: "sealed-frame", frame: w.broker.frameChannel(c.id)!, input: "click", at: 1 } }, { role: "app" });
+
+  test("at ask if risky a card comes with the price, whatever the reviewer would say, and an always holds from then on", async () => {
+    for (const level of ["ask-risky", "accept-edits"] as const) {
+      const w = world(level), asked = w.ask(), c = await card(w);
+      expect([c.fields.source, w.read, w.pricing]).toEqual([{ type: "rows", rows: [{ label: "Price", value: "About $0.03" }] }, [], [true, false]]);
+      expect(c.say!.line).toContain("wants to spend money with ");
+      expect(c.options.map((x) => x.id)).toContain("always");
+      await answer(w, c, "always");
+      expect((await asked).behavior).toBe("allow");
+      expect([(await w.ask()).behavior, w.broker.cards().length]).toEqual(["allow", 0]);
+    }
+  });
+
+  test("fully automatic asks nothing for what the person asked for; a turn the bot began by itself doesn't spend, at either level", async () => {
+    const w = world("automatic");
+    expect([(await w.ask()).behavior, w.broker.cards().length]).toEqual(["allow", 0]);
+    for (const level of ["automatic", "ask-risky"] as const) {
+      const alone = world(level, { unasked: true });
+      const r = await alone.ask();
+      expect([r.behavior, r.message, alone.broker.cards().length]).toEqual(["deny", expect.stringContaining("nobody asked for this turn"), 0]);
+    }
+    expect((await world("read-only").ask()).behavior).toBe("deny");
+  });
+
+  test("the card waits for a slow price; one that never comes is said to be unknown, and with nothing ready no card comes", async () => {
+    let come: (v: { field: "source"; label: string; text: string }[]) => void = () => {};
+    const slow = world("ask-risky", { rows: () => new Promise((resolve) => { come = resolve; }) }), asked = slow.ask();
+    await Bun.sleep(20);
+    expect([slow.broker.cards().length, slow.pricing]).toEqual([0, [true]]);
+    come([{ field: "source", label: "Price", text: "About $0.24" }]);
+    const c = await card(slow);
+    expect(c.fields.source).toEqual({ type: "rows", rows: [{ label: "Price", value: "About $0.24" }] });
+    await answer(slow, c, "deny");
+    expect((await asked).behavior).toBe("deny");
+
+    const lost = world("ask-risky", { rows: async () => { throw new Error("gone"); } });
+    void lost.ask();
+    expect((await card(lost)).fields.source).toEqual({ type: "rows", rows: [{ label: "Price", value: "The price isn't known." }] });
+
+    const none = world("ask-risky", { rows: async () => ({ refused: "No image model is ready." }) });
+    expect([await none.ask(), none.broker.cards().length]).toEqual([{ behavior: "deny", message: "No image model is ready." }, 0]);
+  });
+
+  test("a reviewer that reads a purchase reads what it costs first", () => {
+    const req = { kind: "tool", session: "s1", bot: "luna", origin: "user", computers: ["Studio"], effect: "purchase", fields: { what: { type: "code", code: TOOL }, detail: { type: "code", code: "x".repeat(900) } } } as never;
+    expect((reviewInputOf(req) as { precis: string }).precis).toStartWith("purchase: It spends the user's money (price not known). mcp__moss__GenerateImage");
+    const priced = { ...(req as object), fields: { source: { type: "rows", rows: [{ label: "Price", value: "About $0.03" }] } } } as never;
+    expect((reviewInputOf(priced) as { precis: string }).precis).toStartWith("purchase: It spends the user's money (About $0.03).");
+  });
+});
+
 describe("a picture that was paid for is never lost", () => {
   const made = (home: string) => {
     const tmp = join(home, "run", "plugin-tmp", "moss");
@@ -223,6 +342,14 @@ describe("a picture that was paid for is never lost", () => {
     expect([readFileSync(join(out, "c-0-boat.png")), existsSync(held)]).toEqual([PNG, false]);
   });
 
+  test("a deleted chat's waiting file is among what goes with it, and another's isn't", async () => {
+    const home = temp(), { tmp, link } = made(home);
+    await keepOutputFiles({ content: [link] } as McpResult, { real: join(home, "outputs", "s1") }, { session: "s1", callId: "c", preview: async () => undefined, put: full as never });
+    writeFileSync(join(tmp, "held~s10~x.png"), PNG);
+    const paths = sessionSidePaths(home, { id: "s1" });
+    expect([paths.includes(join(tmp, "held~s1~c-0-boat.png")), paths.some((p) => p.includes("held~s10~"))]).toEqual([true, false]);
+  });
+
   test("a name already there is never written over, and a copy that fails leaves the first whole", async () => {
     const from = temp(), dir = temp();
     writeFileSync(join(from, "a"), PNG);
@@ -248,9 +375,48 @@ describe("what a picture cost stands in the ledger the Usage page reads", () => 
     expect(rows.some((r) => r[0] === "s3")).toBe(false);
     // The groups the page reads: a sum nobody knows is no sum, never 0.
     const sums = (groupBy: "session" | "bot" | "model") => Object.fromEntries(ledger.summary({ from: 0, to: at + 1, groupBy }).map((g) => [g.key, g.costUsd]));
-    expect([sums("session").s2, sums("model").flare, sums("bot")["-"]]).toEqual([undefined, undefined, undefined]);
+    expect([sums("session").s2, sums("model")["unpriced:flare"], sums("bot")["-"]]).toEqual([undefined, undefined, undefined]);
     // (A private chat's amount still counts for its bot, as its turns do.)
     expect([sums("session").s1, sums("bot").luna]).toEqual([0.03, 0.53]);
+    ledger.close();
+  });
+});
+
+describe("a picture's cost from before it is asked for to its answer", () => {
+  const at = Date.parse("2026-05-02T08:30:00Z");
+  const open = (path = join(temp(), "moss.db")) => ({ path, ledger: new UsageLedger({ path, computer: "Studio", timeZone: "UTC" }) });
+
+  test("it is there after a crash, as an estimate; the answer settles it, and nothing billed takes it out", async () => {
+    const { path, ledger } = open();
+    const views: Record<string, { bot?: string; private?: boolean } | undefined> = { s1: { bot: "luna" }, p1: { private: true, bot: "luna" } };
+    const spend = toolSpends(ledger, (id) => views[id], () => at);
+    await spend("s1", "a", { provider: "google", model: "lite", usd: 0.05 }, true);
+    // Another opening of the file, as the next start reads it, with nothing closed here.
+    const next = new UsageLedger({ path, computer: "Studio", timeZone: "UTC" });
+    expect(next.rows({ since: 0 }).rows.map((r) => [r.session, r.bot, r.costUsd, r.estimate])).toEqual([["s1", "luna", 0.05, true]]);
+    next.close();
+    await spend("s1", "a", { provider: "google", model: "lite", usd: 0.03 }, false);
+    expect(ledger.rows({ since: 0 }).rows.map((r) => [r.costUsd, r.estimate])).toEqual([[0.03, undefined]]);
+    await spend("s1", "b", { provider: "google", model: "lite", usd: 0.05 }, true);
+    await spend("s1", "b", null, false);
+    expect(ledger.rows({ since: 0 }).rows.length).toBe(1);
+    // A private chat closed before the answer: still its amount alone, once.
+    await spend("p1", "c", { provider: "google", model: "lite", usd: 0.5 }, true);
+    delete views.p1;
+    await spend("p1", "c", { provider: "google", model: "lite", usd: 0.4 }, false);
+    expect(ledger.rows({ since: 0 }).rows.map((r) => [r.session, r.costUsd])).toEqual([["private-chats", 0.4], ["s1", 0.03]]);
+    ledger.close();
+  });
+
+  test("one with no price stands apart in its bot's and its session's line, beside those that have one", () => {
+    const { ledger } = open();
+    ledger.add([
+      toolSpendRow({ bot: "luna" }, "s1", "a", { provider: "google", model: "lite", usd: 0.03 }, at),
+      toolSpendRow({ bot: "luna" }, "s1", "b", { provider: "openai", model: "flare" }, at),
+    ]);
+    for (const of of [{ bot: "luna" }, { session: "s1" }]) {
+      expect(ledger.summary({ from: 0, to: at + 1, groupBy: "kind", ...of }).map((g) => [g.key, g.costUsd])).toEqual([["service:lite", 0.03], ["unpriced:flare", undefined]]);
+    }
     ledger.close();
   });
 });

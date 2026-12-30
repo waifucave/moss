@@ -58,8 +58,9 @@ export interface McpToolDef {
   description?: string;
   inputSchema: { type: "object"; properties?: Record<string, unknown>; required?: string[]; [k: string]: unknown };
   /** A `host` server's tool: the tool of the same server that says what a call would do (`moss/cardLine`), and the input fields that hold the session's
-   *  files (`moss/inputFiles`); from a local listing only (`runtime-sdk/turn-loop/plugin-extras.ts`). */
+   *  files (`moss/inputFiles`), and whether a call spends money (`moss/costs`); from a local listing only (`runtime-sdk/turn-loop/plugin-extras.ts`). */
   cardLine?: string;
+  costs?: true;
   inputFiles?: readonly string[];
   /** MCP Apps (`mcp-apps/`): the tool's `_meta.ui` as the engine keeps it, from a local listing only (a remote computer's
    *  listing carries none): the page it names (`ui://`, checked) and who may call it. */
@@ -133,7 +134,7 @@ export function placementFields(server: McpServerPlacement, tools: readonly McpT
     fields: { saveTo: field },
     tools: tools.map((t) => {
       // A plugin tool that says what a call would do, or is handed the session's files, stays with the session's environment: its own marks hold there alone.
-      if (t.cardLine !== undefined || t.inputFiles !== undefined) return structuredClone(t);
+      if (t.cardLine !== undefined || t.inputFiles !== undefined || t.costs === true) return structuredClone(t);
       const s = structuredClone(t.inputSchema);
       s.properties = { ...(s.properties ?? {}), [field]: { type: "string", description: "A folder in the tree (home/<Environment>/…) for the files this returns; the environment that holds it makes the call." } };
       return { ...structuredClone(t), inputSchema: s };
@@ -188,7 +189,7 @@ const shownOnly = new WeakSet<object>();
 /** A handed file its tool marked `moss/output` (a `host` server's alone: the caller's to hold to), moved into the session's outputs folder. The engine names it
  *  and picks a free name there, so nothing is written over and no path comes from the plugin. A picture is shown to the model too, as `preview` makes it
  *  small; the file stays whole. One that can't be put there is kept and said so, never removed (`held-files.ts`). Any other item is returned as it is. */
-export async function keepOutputFiles(result: McpResult, dir: { real: string; tree?: string }, o: { session: string; callId: string; preview(path: string): Promise<string | undefined>; put?: typeof putNew }): Promise<McpResult> {
+export async function keepOutputFiles(result: McpResult, dir: { real: string; tree?: string }, o: { session: string; callId: string; preview(path: string): Promise<string | undefined>; kept?(path: string): void; put?: typeof putNew }): Promise<McpResult> {
   const marked = (c: McpContent): boolean => handed.has(c) && (c as { _meta?: Record<string, unknown> })._meta?.["moss/output"] === true;
   if (!(result.content ?? []).some(marked)) return result;
   const out: McpContent[] = [];
@@ -209,6 +210,7 @@ export async function keepOutputFiles(result: McpResult, dir: { real: string; tr
       at = await holdFile(link.path, o.session, name);
       said = `A file was made but couldn't be put in the outputs folder: ${moveFailure(e)}. It is kept at ${at}, and is moved to the outputs folder once there is room. Don't make it again.`;
     }
+    o.kept?.(at);
     const small = /\.(png|jpe?g|webp|gif)$/i.test(at) ? await o.preview(at).catch(() => undefined) : undefined;
     if (small !== undefined) {
       const picture = { type: "image", data: small, mimeType: "image/jpeg" } as McpContent;
@@ -218,6 +220,13 @@ export async function keepOutputFiles(result: McpResult, dir: { real: string; tr
     out.push({ type: "text", text: said });
   }
   return { ...result, content: out };
+}
+
+/** What a call made for a session that was deleted meanwhile: the files are removed, and the result says nothing of them. */
+export async function dropOutputFiles(result: McpResult): Promise<McpResult> {
+  const files = (result.content ?? []).filter((c) => handed.has(c));
+  await Promise.all(files.map((c) => unlink(handed.get(c)!.path).catch(() => {})));
+  return { ...result, content: (result.content ?? []).filter((c) => !handed.has(c)) };
 }
 
 /** The text that stands for a file link that was not taken. */

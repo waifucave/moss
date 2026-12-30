@@ -4,7 +4,8 @@
 //   names, is it copied. A name already there is never written over.
 // * Where it can't be put there, it waits where it is, in the plugin process's temporary folder, under a name that says whose it is (`held~<session>~<name>`).
 //   The clearing at the engine's start leaves such a name (`plugin-host/plugin-tmp-clear.ts`), and it is put in the outputs folder once that works.
-import { constants, type Stats } from "node:fs";
+// * A deleted session's go with it, waiting or not (`deletion/session-files.ts`).
+import { constants, readdirSync, type Stats } from "node:fs";
 import { copyFile, link, lstat, mkdir, readdir, rename, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { outdirPath } from "../sessions/outdir";
@@ -46,6 +47,12 @@ export async function putNew(from: string, dir: string, name: string, env: { lin
 export async function holdFile(from: string, session: string, name: string): Promise<string> {
   const held = join(dirname(from), `${HELD_PREFIX}${session}~${name}`);
   return rename(from, held).then(() => held, () => from);
+}
+
+/** Where a session's files wait, for its deletion. */
+export function heldPaths(home: string, session: string): string[] {
+  const root = join(home, "run", "plugin-tmp"), names = (at: string): string[] => { try { return readdirSync(at); } catch { return []; } };
+  return names(root).flatMap((process) => names(join(root, process)).filter((f) => f.startsWith(`${HELD_PREFIX}${session}~`)).map((f) => join(root, process, f)));
 }
 
 /** Puts every waiting file that can be put into its session's outputs folder now; answers how many went. `tmpRoot`: `<home>/run/plugin-tmp`. */

@@ -667,6 +667,8 @@ export function botApprovalCheck(
     resultTitle?: (command: string) => string | undefined;
     /** What a plugin says of a call of its own tool, for the card (`runtime-sdk/turn-loop/plugin-extras.ts`). */
     pluginSays?: (ctx: BotSessionContext, tool: string, input: Record<string, unknown>) => MossApprovalRequest["says"];
+    /** Told while the price of a call is asked for, before its card: the conversation says so meanwhile. */
+    pricing?: (session: string, callId: string, on: boolean) => void;
     /** This computer's fence and its MOSS home: a path the fence refuses the bot (secrets, run/, writes to the
      *  permission, trust, settings and plugin files) is refused with no card, and a read or write inside the home the
      *  fence lets the bot make (the owner's ruling: reads anywhere in the home, writes to any bot's scratch, as lane C's
@@ -792,6 +794,9 @@ export function botApprovalCheck(
     const ctx: BotSessionContext = at === own || at === undefined ? session : Object.create(session, { level: { value: at, enumerable: true } }) as BotSessionContext;
     const hostTools = new Set(opts.hostTools?.(ctx) ?? []);
     let known = await knownEffect(ctx, tool, input, hostTools, opts);
+    // A plugin's tool that says it spends the person's money (`moss/costs`): a purchase, whatever else its plugin says of it.
+    const says = hostTools.has(tool) ? undefined : opts.pluginSays?.(ctx, tool, input);
+    if (says?.costs === true) { const { contained: _c, ...rest } = known; known = { ...rest, effect: "purchase" }; }
     // The turn's origin, read once: it is fixed when the turn starts (the driver sets it from the input that starts
     // the turn), so text folded in mid-turn from a plugin or another bot never changes it — and that is accepted,
     // because the card still goes to the user who started the turn. Unknown is not the user's.
@@ -1155,7 +1160,8 @@ export function botApprovalCheck(
       const set = opts.toolSetting?.(ctx, tool);
       if (set?.setting === "deny") return { behavior: "deny", message: set.message };
       const perApp = opts.askedPerApp?.(ctx, tool, input, req.level ?? opts.levelOf?.(ctx.computer)) === true;
-      if (set?.setting === "allow") {
+      // (Money is asked for in a turn nobody asked for, whatever the setting: it was set for what the person asks for.)
+      if (set?.setting === "allow" && !(says?.costs === true && opts.unasked?.(ctx.sessionId) === true)) {
         // The person's own setting for this tool runs a PAGE's call with no card too; so it is never invisible, one plain line.
         if (page !== undefined) opts.log?.(`mcp-apps: a page shown by ${plainOf(page.plugin).slice(0, 100)} ran ${plainOf(tool).slice(0, 200)} with no card (the tool is set to always allow in Settings)`);
         return { behavior: "allow", updatedInput: input };
@@ -1203,8 +1209,10 @@ export function botApprovalCheck(
       if (call.signal.aborted) return { behavior: "deny", message: `${tool} was refused: the turn was stopped.` };
       if (decision === undefined) return { behavior: "deny", message: deferred.ask(ctx, call.toolUseID, tool, input, req, levelNow) };
     }
-    const says = opts.pluginSays?.(ctx, tool, input);
-    if (says !== undefined) req.says = says;
+    if (says !== undefined) {
+      const tell = says.costs !== true || call.toolUseID === undefined ? undefined : (on: boolean) => { try { opts.pricing?.(ctx.sessionId, call.toolUseID, on); } catch { /* a notice never holds a card */ } };
+      req.says = tell === undefined ? says : { ...says, ask: async (signal) => { tell(true); try { return await says.ask(signal); } finally { tell(false); } } };
+    }
     try {
       decision ??= await broker.request(req, { signal: call.signal });
     } finally {
@@ -1232,6 +1240,7 @@ export function botApprovalCheck(
       : decision.by === "unasked" ? ASK_IN_WORDS
       : decision.by === "held" ? "that folder is one your shells run programs from by name (on the PATH) or a tool's own home, so a change there asks the person each time, and this turn wasn't started by the person, so nobody can answer"
       : "the person declined it";
+    if (decision.by === "unable" && decision.why !== undefined) return { behavior: "deny", message: decision.why };
     return { behavior: "deny", message: `${isBuiltinTool(tool, hostTools) ? tool : "The tool"} was refused: ${why}.` };
   };
 }

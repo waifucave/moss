@@ -2,15 +2,23 @@
 // connector's or a command's server gets none of them.
 //
 // * A handed file marked `moss/output` goes to the calling session's outputs folder (`computers/mcp.ts` `keepOutputFiles`).
-// * `moss/spend`: what a call cost, as the plugin estimates it. Told before the money is asked (`notifications/moss/spend`, with the call's request id), so
-//   a call that was stopped or ran out of time still writes it; the result's `_meta["moss/spend"]` replaces it (`{ "none": true }`: nothing was billed).
+// * `moss/spend`: what a call cost, as the plugin estimates it. Asked of the engine before the money is spent (a request `moss/spend` with the call's
+//   request id, answered once the ledger has it), so nothing that happens after loses it; an estimate until the result's `_meta["moss/spend"]` says the
+//   sum (`{ "none": true }`: nothing was billed, and it is taken out again).
+// * A listed tool's `moss/costs: true` says that a call spends the person's money. The engine then judges it as a purchase: a card at every level below
+//   fully automatic, and never without asking in a turn a bot began by itself. The card always has the price, or that it isn't known.
 // * A listed tool's `moss/cardLine` names a tool of the same server, never offered to a model, that says in one sentence what a call would do
 //   (the card shows it beside its own words). Its `moss/fixed` comes back with the call, so what the card said is what runs. `moss/sendsTo`: who the files go to.
+//   `moss/price` `{ "usd": 0.03 }`: what it would cost. An error marked `moss/refused` is why the call can't be made at all: it is said, with no card.
 // * A listed tool's `moss/inputFiles` names input fields that hold pictures of the session's: the engine reads them as the session does and hands the
 //   tool copies in its own temporary folder (`sessions/input-pictures.ts`).
 
 export const SPEND_META = "moss/spend";
-export const SPEND_NOTICE = "notifications/moss/spend";
+/** The request a plugin makes before it spends: answered once the engine has written it down. */
+export const SPEND_ASK = "moss/spend";
+export const COSTS_META = "moss/costs";
+export const PRICE_META = "moss/price";
+export const REFUSED_META = "moss/refused";
 export const CARD_LINE_META = "moss/cardLine";
 export const FIXED_META = "moss/fixed";
 export const SENDS_META = "moss/sendsTo";
@@ -33,6 +41,14 @@ export function readSpend(v: unknown): ToolSpend | null | undefined {
   if (provider === undefined || model === undefined) return undefined;
   const usd = typeof v.usd === "number" && Number.isFinite(v.usd) && v.usd > 0 && v.usd <= SPEND_MAX_USD ? v.usd : undefined;
   return { provider, model, ...(usd === undefined ? {} : { usd }) };
+}
+
+/** The price a card says, in the engine's own words: "about", since the maker's bill is what counts. */
+export const PRICE = "Price";
+export const PRICE_UNKNOWN = "The price isn't known.";
+export function priceLine(v: unknown): string {
+  const usd = obj(v) && typeof v.usd === "number" && Number.isFinite(v.usd) && v.usd > 0 && v.usd <= SPEND_MAX_USD ? v.usd : undefined;
+  return usd === undefined ? PRICE_UNKNOWN : `About $${usd < 0.01 ? Number(usd.toPrecision(2)).toString() : Number(usd.toFixed(3)).toString()}`;
 }
 
 /** The input fields a tool says hold files. */

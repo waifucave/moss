@@ -25,6 +25,7 @@ import { askUserQuestionBridge, ASK_USER_QUESTION_TOOL } from "./question-bridge
 import { consoleBridgeLogger, NO_PARK_TIMEOUT_MS, REVIEWER_ESCALATION_REASON, takeReviewerCleared, type BridgeLogger } from "./bridge-common";
 import type { BridgedPlanRequest } from "./plan-bridge";
 import { isHumanTurnOrigin } from "../sessions/turn-origins";
+import { PRICE, PRICE_UNKNOWN } from "./turn-loop/plugin-extras";
 import { bashLooksSafe, ReviewerNoRunnableModel } from "../agent/reviewer";
 import { coworkCardPrefix, coworkDeniedMessage, projectCoworkCall, type CoworkApprovalPorts } from "./cowork-approval";
 import { connectorDenialMessage, connectorFactsFor, connectorVerdict, isConnectorToolName, statedServerFromCanUseTool, type ConnectorPermissionSource } from "../agent/mcp/connector-permissions";
@@ -65,7 +66,7 @@ export interface BridgedApprovalRequest {
 
 export interface CanUseToolDeps {
   /** What a plugin says of a call of its own tool, for the card (`turn-loop/plugin-extras.ts`). */
-  pluginSays?: (toolName: string, input: Record<string, unknown>) => { ask(signal?: AbortSignal): Promise<readonly { label: string; text: string }[]> } | undefined;
+  pluginSays?: (toolName: string, input: Record<string, unknown>) => { costs?: boolean; ask(signal?: AbortSignal): Promise<readonly { label: string; text: string }[] | { refused: string }> } | undefined;
   /** The OWNING MOSS session — every event the bridge emits lands here. */
   sessionId: string;
   /** Defaults to `"main"`, matching `daemon.ts`'s `buildLeasePolicy`, the other non-engine
@@ -860,6 +861,9 @@ export function canUseToolFor(deps: CanUseToolDeps): ApprovalBridge {
       }
     }
 
+    // A plugin's tool that spends the person's money (`moss/costs`): their card, unless they let everything run.
+    if (decision === "allow" && policy !== "bypass" && deps.pluginSays?.(toolName, input)?.costs === true) decision = policy === "dont-ask" ? "deny" : "ask";
+
     // A POLICY deny is not a user rejection — today it is a plain `isError` tool result and the
     // turn continues (only `deniedByHuman` ends it, engine.ts:5876-5882). `decisionClassification`
     // is deliberately omitted on both policy paths: claiming `user_reject` for "plan mode forbids
@@ -1013,8 +1017,9 @@ async function raiseCard(
   const callId = ctx.toolUseID;
   // Asked first: nothing below may wait between the check for a pending card and the new one.
   const rows = deps.pluginSays?.(toolName, input);
-  const said = rows === undefined ? [] : await rows.ask(ctx.signal).catch(() => []);
+  const said = rows === undefined ? [] : await rows.ask(ctx.signal).catch(() => (rows.costs === true ? [{ label: PRICE, text: PRICE_UNKNOWN }] : []));
   if (ctx.signal.aborted) return { behavior: "deny", message: `${gateToolName} was not run: the turn was stopped.` };
+  if ("refused" in said) return { behavior: "deny", message: said.refused };
 
   // A second request for the SAME toolUseID (MOSS re-asking after a policy-version bump) would
   // otherwise orphan the first promise inside the broker's Map — `wait()` overwrites the entry,

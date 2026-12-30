@@ -2062,6 +2062,12 @@ export class DurableSessionHost implements SessionHost {
     this.#emitLive(s, { type: "provider_retry", threadId: "main", ...retry });
   }
 
+  /** The price of a call is asked for before its card, which can take a moment: said live beside the call, never kept. */
+  pricing(id: string, callId: string, on: boolean): void {
+    const s = this.#sessions.get(id);
+    if (s?.running !== undefined) this.#emitLive(s, { type: "tool_pricing", threadId: "main", callId, on });
+  }
+
   taskEnded(id: string, task: string, failed = false, killed = false): void {
     // Both a final update and a notification can arrive. Only a task that was running in the background gets a line.
     const s = this.#sessions.get(id);

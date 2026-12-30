@@ -136,7 +136,9 @@ import { CallThreads } from "./sessions/call-threads";
 import { reapEmptySessions } from "./sessions/reaper";
 import { ensureOutdir, outdirPath } from "./sessions/outdir";
 import { placeHeld } from "./computers/held-files";
-import { toolSpendRow } from "./usage/counter";
+import { toolSpends } from "./usage/counter";
+import { isPictureName } from "./sessions/reply-files";
+import { showFiles } from "./sessions/send-file-tool";
 import { writeDiff, type DiffHeader } from "./diffs/store";
 import type { ActivityDeriver, SessionSignalsDeriver } from "./sessions/activity";
 import { startIpcServer, type InternalSessionCreator, type IpcServer, type IpcServerOptions } from "./ipc/server";
@@ -5659,6 +5661,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // A-M3: the plugins' host MCP servers for bots (the web plugin's WebSearch and WebFetch first), over that host.
   let pluginMcp: PluginMcp | undefined;
   let pluginInputFiles: PluginMcpOptions["inputFiles"];
+  let toolCosts: ReturnType<typeof toolSpends> | undefined;
+  let showMade: PluginMcpOptions["showLate"];
   // The retired Browser tool's choices still decide availability. Both the attach gate and a
   // background page read respect off and always block, including the migrated setting.
   const browserSetting = () => {
@@ -6389,10 +6393,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         return { real, ...(tree ? { tree } : {}) };
       },
       preview: (path) => makePreview(path, { side: 1568, maxBytes: 700_000 }),
-      spend: (session, callId, spend) => {
-        // The ledger the Usage page reads (`moss.db`).
-        try { daemonParts?.usage?.add([toolSpendRow(daemonParts.bots?.host.get(session), session, callId, spend, Date.now())]); } catch (e) { console.error(`[usage] could not record a tool's cost: ${String(e)}`); }
+      spend: async (session, callId, spend, estimate) => {
+        // The ledger the Usage page reads (`moss.db`). A plugin that is told no asks for nothing.
+        try {
+          const ledger = daemonParts?.usage;
+          if (ledger === undefined) throw new Error("the usage ledger isn't open");
+          await (toolCosts ??= toolSpends(ledger, (id) => daemonParts?.bots?.host.get(id)))(session, callId, spend, estimate);
+        } catch (e) {
+          console.error(`[usage] could not record a tool's cost: ${String(e)}`);
+          throw e;
+        }
       },
+      has: (session) => daemonParts?.bots?.host.get(session) !== undefined,
+      showLate: async (session, paths) => { await showMade?.(session, paths); },
       sweepHeld: async () => { await placeHeld(mossHome); },
       inputFiles: async (o) => (pluginInputFiles === undefined ? { refused: "Pictures of yours can't be read here yet." } : pluginInputFiles(o)),
       // The user's tool setting: the one input to what a model is offered and to whether a call to a tool runs.
@@ -6864,6 +6877,17 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             },
           }, refs, into, signal);
         };
+        // What a call had made as it was stopped, shown in its conversation as `send_file` shows a file.
+        showMade = async (session, paths) => {
+          const sessions = side()?.host;
+          if (node === undefined || sessions?.get(session) === undefined) return;
+          const caller = sessions.callerOf(session), kept = sessions.get(session)?.private === true ? undefined : daemonParts?.keptFiles;
+          const checks = replyFilesDepsFor(
+            { tree: node.tree, fence, mossHome, userHome, self: node.registry.self().name, personReads, out: daemonParts?.outOf, records: () => sessions.history(session), kept: () => kept },
+            caller, caller.bot,
+          );
+          await showFiles({ checks, record: (files, caption) => sessions.recordReplyFiles(session, files, caption), resolve: async (path) => ({ place: { path }, picture: isPictureName(basename(path)) }) }, paths);
+        };
         // The person's tool homes too on macOS and Linux (`hostShellHeldFolders`, lane PW): never granted to a shell.
         const folderClass = (paths: readonly string[]) => pathsClassOnDisk(paths, {
           home: realOrSelfPath(userHome), os: hostOs(), mossHome: realOrSelfPath(mossHome),
@@ -7177,6 +7201,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           toolSetting: (_ctx, tool) => toolSettingFor(connectorPermissions, pluginMcp?.toolListing() ?? [], tool, (server, name) => toolSettings.availabilityOf(server, name)),
           seenUrl: (ctx, url) => seenUrls.seen(ctx.sessionId, url),
           pluginSays: (ctx, tool, input) => pluginMcp?.cardRows(tool, input, ctx.caller),
+          pricing: (session, callId, on) => side()?.host.pricing(session, callId, on),
           fetchBudget: (ctx, url) => seenUrls.take(ctx.sessionId, url),
           // Where a message goes (lane D's one resolution): the bot's own sessions, or a level no wider than its own.
           messageTarget: (ctx, to) => {
