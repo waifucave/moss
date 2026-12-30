@@ -113,7 +113,7 @@ export function checkMac(dist: string, version: string): void {
         // An unsigned build's engine runs no plugin (it asks for MOSS's team on the plugin Bun), so the installed program is asked itself, for what bots ask of it.
         if (key === "moss") {
           askProgram("wordcraft", join(copy, "Contents", "Resources", "plugins", "office", "editors", "wordcraft-cli", "wordcraft-cli"), (l) => console.log(`install-check: dmg: ${l}`));
-          must("dmg: the installed program opens, edits and prints a document", true);
+          console.log("install-check: ok: dmg: the installed program opens, edits and prints a document");
         }
         rmSync(installed, { recursive: true, force: true });
         must(`${app.product}.app is removed`, !existsSync(copy));
