@@ -175,7 +175,8 @@
         "0006-moss-symbols.patch": "7cf89898eebf05467dc4ec344aba919361f7c290cd60f6d22f01ec450f5c11d4",
         "0007-quiet.patch": "1989dab9de514e3b602e80da578e62099cbc6ef80c055206f3e6cb15cf1b47da",
         "0008-stays-whole.patch": "a0b5ce030a8b7864e3d0b8fdae577f53051475d7660a7ead9efc819ebe4b3964",
-        "0009-each-font-once.patch": "5aaaa4a311e2e1017ce81280d5c80a00916c3bb15cbed18ac7a379e59f662389"
+        "0009-each-font-once.patch": "5aaaa4a311e2e1017ce81280d5c80a00916c3bb15cbed18ac7a379e59f662389",
+        "0010-scripts-in-a-drawing.patch": "161beaaf02d7b99056f79c13538310963d1653dd87d84728bb109149536eeac0"
       },
       "craftFonts": true
     },
@@ -408,7 +409,8 @@
         "0002-moss-icons.patch": "e266c3fbf022733bb543e7f03d4c4f21e36281d39ee6eb8dc1be957b0a97272f",
         "0003-moss-symbols.patch": "1f00b2af72f7c71004e6c1bf95348a877b3b8d49f41072890bb7b6746bad907e",
         "0004-quiet.patch": "dd959700a9fadb3239fb46ebb936785df4d9a95c71eb729be8cf7d8796fcb2bb",
-        "0005-japanese-text-face.patch": "fcaa2346164a2182210d4e2b68ad745127caf03c6b073084cb1147c7dc86f507"
+        "0005-japanese-text-face.patch": "fcaa2346164a2182210d4e2b68ad745127caf03c6b073084cb1147c7dc86f507",
+        "0006-japanese-weight.patch": "b68647cb25bde1cfb0f852e6f1190498c63651ca31ac362066bc8a1f28c0e53f"
       },
       "assets": {
         "repo": "google/fonts",

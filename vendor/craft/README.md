@@ -533,6 +533,10 @@ The layer's own font, for pages with letters beyond Western European ones, is de
 Vector's page holds each font it fetches once (`vectorcraft/patches/0009-each-font-once.patch`: `crates/text`,
 `xtask/src/web_fonts.rs`): the documents read the interface's own files in `fonts/ui/`, where they had a second copy of each.
 Effects' page has its Japanese face once for its text and its interface (`effectcraft/patches/0005-japanese-text-face.patch`).
+That file holds every weight and is thinnest by default: where it fills in, `effectcraft/patches/0006-japanese-weight.patch` draws
+it at the weight of the text or the interface face it stands in for. Its Japanese characters are as wide in every weight.
+Vector's page also loads the Korean and Hindi faces its interface asks for into the document's fonts, once it runs, and a character
+no face has leaves its room empty in a drawing (`vectorcraft/patches/0010-scripts-in-a-drawing.patch`).
 
 Vector (`vectorcraft/patches/0007-quiet.patch`). `0008-stays-whole.patch` (`crates/ui-egui/src/canvas.rs`, `quiet.rs`, `quiet_tests.rs`,
 `state.rs`): a drawing opens with its whole artboard in the panel, whatever view it was saved with, and is fitted again when the
