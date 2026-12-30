@@ -201,10 +201,11 @@ export interface ComposerWaiting {
   text: string;
   /** How many files and pictures go with it. */
   attachments: number;
-  onSendNow: () => void;
-  onTakeBack: () => void;
+  /** Each says whether it was done: a refused one can be pressed again. */
+  onSendNow: () => void | Promise<boolean>;
+  onTakeBack: () => void | Promise<boolean>;
   /** Back into the box; absent where its files can't come with it. */
-  onEdit?: () => void;
+  onEdit?: () => void | Promise<boolean>;
 }
 
 export interface ComposerProps {
@@ -220,6 +221,8 @@ export interface ComposerProps {
   planNote?: ComposerPlanNote;
   /** The messages that wait for the turn's end, in the order they go. */
   waiting?: ComposerWaiting[];
+  /** Whose they are: another session's list keeps nothing of this one's. */
+  waitingOf?: string;
   /** A short line by the composer: why the last send did not go (the draft is still in the box). */
   /** Messages the person might write next, over an empty box. A press puts one into it. */
   next?: { messages: readonly string[]; onPick: (text: string) => void };
