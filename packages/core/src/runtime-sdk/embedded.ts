@@ -47,7 +47,7 @@ import { WORKFLOW_WORKER_BRIDGE_FLAG } from "@waifucave/clover-agent-runtime/wor
 import { REQUIRED_WINTER_AGENT_SDK } from "./versions";
 import { TurnWays } from "./model-plugins/turn-ways";
 import { addressOfTurns, providerOfTurn } from "./model-plugins/websocket-switch";
-import type { KeyReplacedMessage, TurnWayMessage } from "./turn-way-thread";
+import type { ConnectionSwitchedMessage, KeyReplacedMessage, TurnWayMessage } from "./turn-way-thread";
 import type { RunnableSessionMode } from "../sessions/session-mode";
 
 /** The modes that run embedded: every runnable mode (code since A-M1), Dispatch's child sessions included. */
@@ -171,6 +171,8 @@ export interface EmbeddedSessionHost {
   /** The person replaced or removed a provider's key: every session's thread lets go of the connections it opened to that
    *  provider with the old one, the idle ones now and a busy one after its answer. */
   keyReplaced(provider: string): void;
+  /** The person switched a provider's connection off or on: it counts from each session's next step. */
+  connectionSwitched(provider: string, off: boolean): void;
   /** The backend session ids (the runtime config's `sessionId`) that have a live Worker, oldest first. */
   live(): string[];
   /**
@@ -494,11 +496,14 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
   const ways = new TurnWays(log);
   /** Each live session's thread. */
   const threads = new Map<EmbeddedWorkerProcess, Worker>();
+  /** The addresses switched off since the engine started: a session that opens before its catalog says so is told as well. */
+  const switchedOff = new Set<string>();
+  const tellSwitch = (w: Worker, url: string, off: boolean): void => w.postMessage({ kind: "moss-connection-switched", url, off } satisfies ConnectionSwitchedMessage);
   /** A turn a session's thread sent itself: one of a provider that takes the WebSocket, at its own address, and no other. */
   const turnWay = (sessionId: string, m: TurnWayMessage): void => {
     const p = typeof m.url === "string" ? providerOfTurn(m.url) : undefined;
     if (p === undefined) return;
-    ways.note(p.id, typeof m.conversation === "string" ? m.conversation : sessionId, p.off && m.way?.over === "http" ? { over: "http", reason: "off" } : m.way);
+    ways.note(p.id, typeof m.conversation === "string" ? m.conversation : sessionId, (p.off || switchedOff.has(m.url)) && m.way?.over === "http" ? { over: "http", reason: "off" } : m.way);
   };
   const workerProcess = (options: SpawnRuntimeOptions, perCommand?: EmbeddedPerCommand): EmbeddedWorkerProcess => {
     assertUnprotectedSpawn(options);
@@ -530,6 +535,7 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
     const observe = (w: Worker) => {
       observed = w;
       if (own !== undefined) threads.set(own, w);
+      for (const url of switchedOff) tellSwitch(w, url, true);
       setting = "none";
       tick = aborted = prompted = false;
       const receive = ({ data }: MessageEvent) => {
@@ -641,6 +647,13 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
     keyReplaced(provider): void {
       const url = addressOfTurns(provider);
       if (url !== undefined) for (const w of threads.values()) w.postMessage({ kind: "moss-key-replaced", url } satisfies KeyReplacedMessage);
+    },
+    connectionSwitched(provider, off): void {
+      const url = addressOfTurns(provider);
+      if (url === undefined || switchedOff.has(url) === off) return;
+      if (off) switchedOff.add(url);
+      else switchedOff.delete(url);
+      for (const w of threads.values()) tellSwitch(w, url, off);
     },
     live(): string[] {
       return [...live.values()];

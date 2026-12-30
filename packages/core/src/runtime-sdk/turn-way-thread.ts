@@ -22,6 +22,13 @@ export interface KeyReplacedMessage {
   url: string;
 }
 
+/** Told to a session's thread: the person switched the connection of the provider at this address off, or on again. */
+export interface ConnectionSwitchedMessage {
+  kind: "moss-connection-switched";
+  url: string;
+  off: boolean;
+}
+
 const isTurn = (url: string): boolean => /^(https?|wss?):\/\/[^/?#]+\/[^?#]*\/responses$/.test(url);
 const bare = (url: string): string => url.replace(/[?#].*$/, "").replace(/^ws/, "http");
 
@@ -35,9 +42,11 @@ export function conversationIn(request: string): string | undefined {
   return to > from && to - from <= 256 ? request.slice(from, to) : undefined;
 }
 
-export function tellTurnWays(tell: (m: TurnWayMessage) => void, scope: { WebSocket: typeof WebSocket; fetch: typeof fetch } = globalThis as never): { keyReplaced(url: string): void } {
-  /** The connections open now, each by its address and what ends it once its key was replaced. */
-  const open = new Map<object, { at: string; oldKey(): void }>();
+export function tellTurnWays(tell: (m: TurnWayMessage) => void, scope: { WebSocket: typeof WebSocket; fetch: typeof fetch } = globalThis as never): { keyReplaced(url: string): void; switched(url: string, off: boolean): void } {
+  /** The addresses no connection is opened to: switched off since the session began. (One that began later has a catalog without the mode.) */
+  const off = new Set<string>();
+  /** The connections open now, each by its address and what ends it once its key was replaced or it was switched off. */
+  const open = new Map<object, { at: string; letGo(): void }>();
   /** The last socket of each conversation, and of each address for a turn whose conversation never got one open. */
   const traces = new Map<string, SocketTrace>();
   const keep = (key: string, trace: SocketTrace): void => {
@@ -58,10 +67,12 @@ export function tellTurnWays(tell: (m: TurnWayMessage) => void, scope: { WebSock
     #heard = sample();
     #opened = false;
     #asked = false;
-    #oldKey = false;
+    #last = false;
     #over = false;
 
     constructor(url: string | URL, init?: never) {
+      // The adapter takes this step to ordinary requests, as for one that doesn't open.
+      if (off.has(bare(String(url)))) throw new Error("this provider's connection is switched off");
       super(url, init);
       const at = (this.#at = String(url));
       if (!isTurn(bare(at))) return;
@@ -75,11 +86,11 @@ export function tellTurnWays(tell: (m: TurnWayMessage) => void, scope: { WebSock
         if (!this.#asked || !endsAnswer(e.data)) return;
         this.#asked = false;
         // Behind the adapter's own listener, which takes this message first.
-        if (this.#oldKey) setTimeout(() => this.#end(), 0);
+        if (this.#last) setTimeout(() => this.#end(), 0);
       });
       this.addEventListener("close", () => { open.delete(this); trace.closed(); });
-      open.set(this, { at: bare(at), oldKey: () => {
-        this.#oldKey = true;
+      open.set(this, { at: bare(at), letGo: () => {
+        this.#last = true;
         // One still opening is let go at its first request.
         if (this.#opened && !this.#asked) this.#end();
       } });
@@ -102,8 +113,8 @@ export function tellTurnWays(tell: (m: TurnWayMessage) => void, scope: { WebSock
       keep(key ?? bare(at), trace);
       // A connection from before the computer slept may be dead without a word, and the request on it would wait a minute for nothing: it is
       // let go with nothing sent, and the adapter opens another for it.
-      // One opened with a key the person has replaced since carries no further request either.
-      if (slept(this.#heard) || (this.#oldKey && !this.#asked)) {
+      // One opened with a key the person has replaced since, or switched off, carries no further request either.
+      if (slept(this.#heard) || (this.#last && !this.#asked)) {
         this.#end();
         return;
       }
@@ -130,7 +141,13 @@ export function tellTurnWays(tell: (m: TurnWayMessage) => void, scope: { WebSock
     return plain(input, init);
   };
   scope.fetch = Object.assign(looked, plain) as typeof fetch;
-  return { keyReplaced: (url) => { for (const s of [...open.values()]) if (s.at === url) s.oldKey(); } };
+  /** The idle ones close now, a busy one after its answer. */
+  const letGo = (url: string): void => { for (const s of [...open.values()]) if (s.at === url) s.letGo(); };
+  return { keyReplaced: letGo, switched: (url, isOff) => {
+    if (!isOff) return void off.delete(url);
+    off.add(url);
+    letGo(url);
+  } };
 }
 
 /** The session is ending: its conversations' connections close with a word to their servers, not with the thread. */

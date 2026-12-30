@@ -3,7 +3,8 @@
 //
 // Two ways to hear of it. The doors a key is typed or a sign-in made at tell `replaced` themselves. A key that came from another of the
 // person's computers, or that any other part of the engine wrote, is seen in the store: each write is told by name, and what the item now
-// holds says whether it is another key. A sign-in's own renewal is not: the same account's next token leaves the connections alone.
+// holds says whether it is another key than the engine found when it first read the item. (With one it never read no connection is open.) A
+// sign-in's own renewal is not: the same account's next token leaves the connections alone.
 import { createHash } from "node:crypto";
 import { readCredentialMaterial } from "../../auth/credential-material";
 import type { Unsubscribe } from "../../contracts/common";
@@ -15,7 +16,7 @@ import { installedModelPlugins } from "./index";
 
 export interface ReplacedKeysOptions {
   /** The providers' slots. */
-  named: Pick<NotifyingSecretStore, "get" | "onChange">;
+  named: Pick<NotifyingSecretStore, "get" | "onChange" | "onRead">;
   /** Other plugins' own secrets. */
   plugins: Pick<ContractSecretStore, "watch">;
   /** Whether a plugin's secret is a sign-in the engine renews: its writes are renewals, and its door tells the rest. */
@@ -54,20 +55,28 @@ export function watchReplacedKeys(o: ReplacedKeysOptions): ReplacedKeys {
     o.sessions.keyReplaced(provider);
   };
   const looks = new Map<string, Promise<void>>();
+  /** One after another for each item, so that what was read before a write is known before the write is looked at. */
+  const after = (name: string, then: () => Promise<void>): void => {
+    const next = (looks.get(name) ?? Promise.resolve()).then(then).catch(() => undefined).finally(() => { if (looks.get(name) === next) looks.delete(name); });
+    looks.set(name, next);
+  };
+  const providerOf = (name: string): string | undefined => credentialInventory().find((s) => s.secretName === name)?.provider;
   const look = async (name: string, provider: string): Promise<void> => {
     // One that can't be read now is another as far as anyone can tell.
     const now = await holderOf(o.named, name).catch(() => undefined);
     const before = held.get(name);
     if (now === undefined) held.delete(name);
     else held.set(name, now);
-    if (now === undefined || now !== before) replaced(provider);
+    if (before !== undefined && now !== before) replaced(provider);
   };
   const offs: Unsubscribe[] = [
     o.named.onChange((name) => {
-      const provider = credentialInventory().find((s) => s.secretName === name)?.provider;
-      if (provider === undefined) return;
-      const next = (looks.get(name) ?? Promise.resolve()).then(() => look(name, provider)).catch(() => undefined);
-      looks.set(name, next);
+      const provider = providerOf(name);
+      if (provider !== undefined) after(name, () => look(name, provider));
+    }),
+    o.named.onRead((name, value) => {
+      if (held.has(name) || providerOf(name) === undefined) return;
+      after(name, async () => { if (!held.has(name)) held.set(name, await holderOf({ get: async () => value }, name)); });
     }),
     o.plugins.watch((c) => {
       if ("status" in c || c.meta.ref.owner.kind !== "plugin") return;

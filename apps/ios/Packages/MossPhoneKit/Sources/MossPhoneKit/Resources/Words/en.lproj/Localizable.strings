@@ -78,6 +78,7 @@
 "A coding session" = "A coding session";
 "A conversation already running may keep it loaded until it ends." = "A conversation already running may keep it loaded until it ends.";
 "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own." = "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own.";
+"A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own. A classic deployment (with an API version) never uses one." = "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own. A classic deployment (with an API version) never uses one.";
 "A copy of another routine" = "A copy of another routine";
 "A copy of it" = "A copy of it";
 "A folder and a branch of its own, from the last commit." = "A folder and a branch of its own, from the last commit.";

@@ -275,6 +275,8 @@ describe("the cold resume runs on a run home too", () => {
     expect(forwarded["resume"]).toBe("backend-9");
     expect(forwarded["settingSources"]).toEqual(["user"]);
     expect((forwarded["env"] as Record<string, string>)["WINTER_HOME"]).toBe(built[0]!.dir);
+    // The turn goes on after the sender has its answer: the folder is there until it ends.
+    for (let i = 0; i < 200 && existsSync(built[0]!.dir); i++) await Bun.sleep(5);
     expect(existsSync(built[0]!.dir)).toBe(false);
     expect(sdk.runHomeOutcome(built[0]!.runId)).toBe("safe");
   });

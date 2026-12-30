@@ -241,6 +241,7 @@ function recordingEmbeddedHost(): EmbeddedSessionHost & { spawned: unknown[] } {
     },
     live: () => [],
     keyReplaced: () => {},
+    connectionSwitched: () => {},
     shutdown: async () => {},
   };
 }

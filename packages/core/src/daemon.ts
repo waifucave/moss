@@ -6247,7 +6247,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       modelPluginsAbort = startAbort;
       const outside = opts.pluginFetch ?? (typeof __MOSS_TEST_BUILD__ === "string" ? mappedNamesSeam(process.env.MOSS_TEST_OUTSIDE_WORLD) : undefined);
       modelPluginsStarting = startModelPlugins({
-        signal: startAbort.signal, starts, settings: host.settings,
+        signal: startAbort.signal, starts, settings: host.settings, connectionSwitched: (provider, off) => embeddedSessions.connectionSwitched(provider, off),
         registry: host.registry, host: host.host, pluginSecrets: host.pluginSecrets, home: mossHome, secrets, refreshers: credentialRefreshers, oauth: oauthRenewal,
         signingSecrets: contractSecrets,
         stopping: () => partsStopping || pluginHost !== host,

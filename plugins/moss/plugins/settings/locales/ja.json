@@ -651,6 +651,7 @@
     "moss.settings.list.underAnAgentsAnswerUpTo": "エージェントの回答の下に、次に送りそうな短いメッセージを最大3件表示します。候補は軽量モデルが作成します。クリックすると入力欄に入るだけで、送信はされません。",
     "moss.settings.list.keepAConnectionOpen": "接続を開いたままにする",
     "moss.settings.list.aConversationStaysOnOneConnection": "会話はひとつの接続（WebSocket）を使い続け、新しい内容だけを送ります。手順の多い作業が速くなります。このプロバイダーの返答が止まったり失敗したりするときは、オフにしてください。各手順が個別のリクエストになります。",
+    "moss.settings.list.aConversationStaysOnOneConnectionAzure": "会話はひとつの接続（WebSocket）を使い続け、新しい内容だけを送ります。手順の多い作業が速くなります。このプロバイダーの返答が止まったり失敗したりするときは、オフにしてください。各手順が個別のリクエストになります。従来のデプロイ（APIバージョンを入力したもの）では使われません。",
     "moss.settings.list.anApprovalOrAQuestionWaiting": "承認または質問が回答を待っています。",
     "moss.settings.list.whenAnAgentFinishes": "エージェントが完了したとき",
     "moss.settings.list.anAgentABotStartedHas": "ボットが起動したエージェントの作業が完了しました。",

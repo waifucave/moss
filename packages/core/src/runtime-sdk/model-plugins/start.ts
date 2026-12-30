@@ -27,6 +27,7 @@ import type { OAuthRenewal } from "./oauth-renewal";
 
 export interface StartModelPluginsOptions {
   settings?: ModelPluginsOptions["settings"];
+  connectionSwitched?: ModelPluginsOptions["connectionSwitched"];
   /** The line plugins start in by themselves (`plugin-host/start-line.ts`): the adapters are asked in it. */
   starts?: Pick<StartLine, "run">;
   registry: PluginRegistry;
@@ -146,6 +147,7 @@ export async function startModelPlugins(opts: StartModelPluginsOptions): Promise
     ...(opts.settings ? { settings: opts.settings } : {}),
     connectionFor: (pluginId, connection) => credentials.connectionFor(pluginId, connection),
     // Once installed, a rebuild that moves what the sessions are given tells them (the sessions reopen on it).
+    ...(opts.connectionSwitched !== undefined ? { connectionSwitched: opts.connectionSwitched } : {}),
     changed: () => { if (installedModelPlugins() === plugins) modelCatalogMaybeChanged(); },
     ...(serve ? {} : { serveCodeAdapters: false }),
     // The engine's catalog build that has to read its files in full reads them off the event loop.

@@ -85,6 +85,8 @@ export interface ModelPluginsOptions {
   /** After each rebuild (the daemon's: `modelCatalogMaybeChanged`, which tells the sessions when what they are given
    *  moved). */
   changed?: () => void;
+  /** The person switched a provider's connection off or on (`websocket-switch.ts`): told at once, before the catalog that says so. */
+  connectionSwitched?: (provider: string, off: boolean) => void;
   /** Fills what a code adapter reads off its connection beside the key (a sign-in's account id), per plugin. */
   connectionFor?: (pluginId: string, connection: HostModelAdapterContextConnection) => HostModelAdapterContextConnection | Promise<HostModelAdapterContextConnection>;
   readFile?: (path: string) => string;
@@ -398,7 +400,11 @@ export class ModelPlugins {
       rebuild();
     });
     const offHost = this.#o.host.watch((s) => { if ((s.state === "running" || s.state === "stopped") && this.#rested.delete(s.pluginId)) rebuild(); });
-    const offSettings = this.#o.settings?.watch(({ pluginId, key }) => { if (pluginId === BEDROCK_PLUGIN || pluginId === CLAUDE_ON_GOOGLE_PLUGIN || TENANTS.some(id => modelPluginId(id) === pluginId) || key === WEBSOCKET_SETTING) rebuild(); });
+    const offSettings = this.#o.settings?.watch(({ pluginId, key }) => { if (pluginId === BEDROCK_PLUGIN || pluginId === CLAUDE_ON_GOOGLE_PLUGIN || TENANTS.some(id => modelPluginId(id) === pluginId) || key === WEBSOCKET_SETTING) rebuild();
+      if (key !== WEBSOCKET_SETTING) return;
+      const off = this.#o.settings?.valuesOf(pluginId).account?.[WEBSOCKET_SETTING] === false;
+      for (const [provider, e] of this.snapshot?.set.byProvider ?? []) if (e.input.pluginId === pluginId) this.#o.connectionSwitched?.(provider, off);
+    });
     this.#off = () => { offRegistry(); offHost(); offSettings?.(); };
     return this.refresh();
   }

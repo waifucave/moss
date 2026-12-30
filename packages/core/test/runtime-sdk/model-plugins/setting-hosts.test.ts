@@ -155,6 +155,17 @@ describe("from the person's setting to the request that goes out", () => {
     } finally { plugins.stop(); w.stop(); }
   }, 30_000);
 
+  test("the switch of a provider's connection is told as the person turns it, and only that one", async () => {
+    const w = world(), told: [string, boolean][] = [];
+    const plugins = new ModelPlugins({ registry: w.registry, host: new FakePluginHost({ clock: new FakeClock() }), home: w.home, settings: w.settings, connectionSwitched: (p, off) => void told.push([p, off]) });
+    await plugins.start();
+    try {
+      await w.settings.setByUser(modelPluginId("openai"), "websocket", false);
+      await w.settings.setByUser(modelPluginId("openai"), "websocket", true);
+      expect(told).toEqual([["openai", true], ["openai", false]]);
+    } finally { plugins.stop(); w.stop(); }
+  });
+
   // These have no host code: a session's own thread asks them, so the address its connection carries is what counts.
   for (const provider of ["azure-anthropic", "alibaba-us", "snowflake-cortex", "cloudflare-workers-ai"]) test(`${provider}: a session's own thread`, async () => {
     const w = world(), c = ALL[provider]!;

@@ -97,6 +97,24 @@ test("a provider's key replaced: a live session's thread closes its idle connect
   expect(at.asked.map((a) => a.over)).toEqual(["ws", "ws"]);
 }, 60_000);
 
+test("switched off in the middle of a turn: the answer under way ends on its connection, and the next step is an ordinary request", async () => {
+  at.fates = ["hold"];
+  const turn = session("openai", "gpt-5.6-sol", catalogOf("openai"));
+  for (let i = 0; i < 1000 && at.asked.length === 0; i++) await Bun.sleep(10);
+  host.connectionSwitched("xai", true);
+  host.connectionSwitched("openai", true);
+  await Bun.sleep(100);
+  at.goOn();
+  expect(await turn).toBe("answer 2");
+  expect(at.asked.map((a) => a.over)).toEqual(["ws", "http"]);
+  expect(lines.filter((l) => l.startsWith("[models]")).at(-1)).toEndWith("goes as ordinary requests: the WebSocket is turned off in this provider's settings");
+  // A session that opens before its catalog says so is told too; switched on again, the next has its connection.
+  expect(await session("openai", "gpt-5.6-sol", catalogOf("openai"))).toBe("answer 4");
+  host.connectionSwitched("openai", false);
+  expect(await session("openai", "gpt-5.6-sol", catalogOf("openai"))).toBe("answer 6");
+  expect(at.asked.map((a) => a.over).slice(2)).toEqual(["http", "http", "ws", "ws"]);
+}, 60_000);
+
 for (const [provider, model] of [["openai", "gpt-5.6-sol"], ["xai", "grok-4.5"]] as const) {
   test(`${provider}: every step of a turn goes over the WebSocket, with the key on its handshake, and the log says so once`, async () => {
     expect(await session(provider, model, catalogOf(provider))).toBe("answer 2");

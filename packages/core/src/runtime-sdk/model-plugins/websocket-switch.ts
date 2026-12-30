@@ -1,13 +1,16 @@
 // The switch of a provider's WebSocket mode (`websocket` among its plugin's settings, on where nothing is set): one connection per
 // conversation, each step's new items alone sent. Every provider whose catalog says its Responses API takes the mode has it, and no other
-// (`generate.ts`). A code plugin reads its own (`overWebSocket`); for a provider a session reaches itself, the catalog the session is given
-// leaves the mode out, and the session opens again on it where it stands idle, as for every change of the catalog.
+// (`generate.ts`). A code plugin reads its own (`overWebSocket`); for a provider a session reaches itself, its thread is told and opens
+// no more connections from the next step on (`turn-way-thread.ts`), and the catalog the session is given leaves the mode out.
 import { loadCatalog, type WinterCatalog } from "@waifucave/clover-provider-catalog";
 import { WEBSOCKET_SETTING } from "@waifucave/moss-plugin-sdk/model-socket";
 import { activeCatalog } from "./catalog-source";
 
 export const websocketTitle = "Keep a connection open";
 export const websocketHelp = "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own.";
+
+/** Azure's: at a classic address there is no such connection. */
+export const azureWebsocketHelp = `${websocketHelp} A classic deployment (with an API version) never uses one.`;
 
 /** The setting, in the manifest of each plugin whose provider takes the mode. */
 export const websocketSettings = { [WEBSOCKET_SETTING]: { type: "boolean", title: websocketTitle, description: websocketHelp, scope: "account", default: true } };
