@@ -28,7 +28,7 @@ extension PhoneWords {
     /// What stands in a pattern's numbered slots, or nothing where the sentence is another one.
     static func values(of pattern: String, in said: String) -> [String]? {
         var parts = [""], rest = Substring(pattern)
-        while let slot = rest.firstMatch(of: /\{\d\}/) {
+        while let slot = rest.firstMatch(of: #/\{\d\}/#) {
             parts[parts.count - 1] = String(rest[..<slot.range.lowerBound])
             rest = rest[slot.range.upperBound...]
             parts.append("")
@@ -48,9 +48,9 @@ extension PhoneWords {
 
     /// The engine's words for a time: "tomorrow at 01:00", "1 January".
     private func timeWords(_ said: String) -> String {
-        if let m = said.wholeMatch(of: /tomorrow at (\d\d:\d\d)/) { return text("tomorrow at {0}", [String(m.1)]) }
+        if let m = said.wholeMatch(of: #/tomorrow at (\d\d:\d\d)/#) { return text("tomorrow at {0}", [String(m.1)]) }
         let months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
-        guard let m = said.wholeMatch(of: /(\d{1,2}) ([A-Z][a-z]+)/), let month = months.firstIndex(of: String(m.2)), let day = Int(m.1),
+        guard let m = said.wholeMatch(of: #/(\d{1,2}) ([A-Z][a-z]+)/#), let month = months.firstIndex(of: String(m.2)), let day = Int(m.1),
               let date = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2024, month: month + 1, day: day)) else { return said }
         return date.formatted(.dateTime.month(.wide).day().locale(Locale(identifier: language)))
     }
