@@ -1,5 +1,6 @@
 // What the engine says to a bot beside what reaches it (spec §6.4 "A bot's own thread"): which message this is and when it came, which one it answers, what the
 // person reacted to, and that anything else came into the bot's own thread. In the model's input only, never recorded, never shown.
+import { toolPreview } from "../../tool-preview";
 import type { TurnInput, UserInput } from "../../contracts/session-host";
 import type { BotMessage } from "./ledger";
 
@@ -12,7 +13,7 @@ export function timeOf(at: number, timeZone?: string): string {
   } catch { return new Date(0).toISOString(); }
 }
 
-const oneLine = (text: string, most: number): string => { const line = text.replace(/\s+/g, " ").trim(); return JSON.stringify(line.length <= most ? line : `${line.slice(0, most).toWellFormed()}…`); };
+const oneLine = (text: string, most: number): string => { const line = text.replace(/\s+/g, " ").trim(); return JSON.stringify(toolPreview(line, most)); };
 const wordsIn = (m: { text: string; files?: readonly string[] }, most: number): string => (m.text.trim() !== "" ? oneLine(m.text, most) : m.files !== undefined && m.files.length > 0 ? `the files ${m.files.join(", ")}` : "a message with no words");
 
 /** Said with each message of the person's, where the model reads it last: only what is sent reaches them. */

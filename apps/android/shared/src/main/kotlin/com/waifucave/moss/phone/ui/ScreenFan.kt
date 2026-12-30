@@ -248,7 +248,7 @@ internal fun ScreenFan(actions: List<ScreenFanAct>, typing: Boolean, state: Muta
                                 val nameY = y + end * (if (outside) 43 else 6)
                                 Box(Modifier.offset(nameX.dp, (nameY - 20).dp).widthIn(max = (maxWidth - nameX.dp - 4.dp).coerceAtLeast(1.dp))
                                     .height(40.dp).clearAndSetSemantics {}.clickable { select(action) }, contentAlignment = Alignment.CenterStart) {
-                                    Text(action.title(typing), Modifier.background(Color.Black.copy(alpha = 0.75f), CircleShape).padding(horizontal = 9.dp, vertical = 4.dp),
+                                    FadingText(action.title(typing), modifier = Modifier.background(Color.Black.copy(alpha = 0.75f), CircleShape).padding(horizontal = 9.dp, vertical = 4.dp),
                                         color = Color.White, style = MossType.footnote, maxLines = 1)
                                 }
                             }

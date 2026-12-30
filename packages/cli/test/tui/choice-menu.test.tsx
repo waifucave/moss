@@ -112,7 +112,7 @@ describe("ChoiceMenu (render)", () => {
     expect(frame).not.toContain("opt0 "); // scrolled away (trailing space avoids matching opt1x)
   });
 
-  test("a row longer than `columns` is hard-truncated with an ellipsis, never wrapped", () => {
+  test("a row longer than `columns` is faded without dots, never wrapped", () => {
     const { lastFrame } = render(
       <ChoiceMenu
         title="t"
@@ -124,7 +124,8 @@ describe("ChoiceMenu (render)", () => {
     const lines = stripAnsi(lastFrame() ?? "").split("\n").filter((l) => l.length > 0);
     expect(lines).toHaveLength(2); // title + ONE physical option row
     expect(lines[1]!.length).toBeLessThanOrEqual(24);
-    expect(lines[1]).toContain("…");
+    expect(lines[1]).not.toContain("…");
+    expect(lines[1]).toContain("a very");
   });
 
   test("the title itself is truncated to columns (stays one physical row)", () => {

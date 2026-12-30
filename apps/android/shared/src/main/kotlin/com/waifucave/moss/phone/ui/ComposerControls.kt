@@ -50,7 +50,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.ModelGroup
@@ -96,7 +95,7 @@ fun ModelEffortChip(model: String, effort: String?, onClick: () -> Unit, modifie
         NameText(model, MossType.line.copy(fontWeight = FontWeight.Medium), c.text, Modifier.weight(1f, fill = false))
         if (shown != null) {
             Spacer(Modifier.width(6.dp))
-            Text(shown, style = MossType.line, color = c.secondary, maxLines = 1, softWrap = false)
+            FadingText(shown, style = MossType.line, color = c.secondary, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -357,7 +356,7 @@ internal fun ConfirmSheet(chat: Boolean, confirm: () -> Unit, back: () -> Unit) 
                     Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(CircleShape).background(c.inverse)
                         .clickable(role = Role.Button) { confirm(); back() }.testTag("confirm-yes"),
                     contentAlignment = Alignment.Center,
-                ) { Text(phoneText("Switch to fully automatic"), style = MossType.body, color = c.onInverse, fontWeight = FontWeight.SemiBold, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
+                ) { FadingText(phoneText("Switch to fully automatic"), style = MossType.body.copy(fontWeight = FontWeight.SemiBold), color = c.onInverse, maxLines = 2, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
                 Box(
                     Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(CircleShape).background(c.softButton).clickable(role = Role.Button, onClick = back).testTag("confirm-no"),
                     contentAlignment = Alignment.Center,

@@ -64,16 +64,16 @@ describe("CommittedTranscript — tool block (d)", () => {
 });
 
 describe("formatArgsHead — the shared 160-char/2-line args cap (T3 review fix)", () => {
-  test("a 300-char single-line args string truncates to 160 chars + …", () => {
+  test("a 300-char single-line args string truncates to 160 chars", () => {
     const args = "x".repeat(300);
     const head = formatArgsHead(args);
-    expect(head).toBe("x".repeat(160) + "…");
+    expect(head).toBe("x".repeat(160));
   });
 
-  test("a 4-line args string shows only the first 2 lines + …", () => {
+  test("a 4-line args string shows only the first 2 lines", () => {
     const args = ["line-a", "line-b", "line-c", "line-d"].join("\n");
     const head = formatArgsHead(args);
-    expect(head).toBe("line-a\nline-b…");
+    expect(head).toBe("line-a\nline-b");
     expect(head).not.toContain("line-c");
     expect(head).not.toContain("line-d");
   });

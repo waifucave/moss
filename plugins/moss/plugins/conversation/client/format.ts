@@ -124,9 +124,9 @@ export function hostOf(url: string): string {
   }
 }
 
-/** Text cut to `max` characters with an ellipsis. */
+/** A bounded preview. Keep the final code point intact and leave the fade to the view. */
 export function clip(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
+  return text.length <= max ? text : text.slice(0, Math.max(0, max)).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
 }
 
 /** The first line that holds something. */

@@ -139,7 +139,7 @@ describe("an allowed command's run", () => {
     expect(soFar.output.length).toBeLessThanOrEqual(OUTPUT_MAX);
     expect(soFar.output.startsWith("h".repeat(14_900))).toBe(true);
     expect(soFar.output.endsWith("t".repeat(14_900))).toBe(true);
-    expect(soFar.output).toContain("(the middle is left out here)");
+    expect(soFar.output).toContain(`(${80_000 - 2 * Math.floor((OUTPUT_MAX - 80) / 2)} bytes left out here)`);
   });
 
   test("one task id runs once: a second run of the same id is refused (its log is made new)", async () => {

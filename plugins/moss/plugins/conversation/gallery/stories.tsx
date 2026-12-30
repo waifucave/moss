@@ -246,6 +246,14 @@ function SpeechBox({ item }: { item: BotItem; ctx: MessageContext; final?: boole
 }
 
 export const stories: Story[] = [
+  {
+    id: "conversation/fade-task",
+    title: "Long task names fade before the outcome in both directions",
+    width: 440,
+    render: () => <View items={["Compare the release notes for each of the supported desktop environments and check their captions", "مراجعة التغييرات في الملفات وإعداد تقرير مفصل عن نتائج الاختبارات في كل بيئة"].map((title, i) => ({
+      id: "failed-" + i, at: NOW + i, kind: "note" as const, text: title, finished: [{ title, status: "failed" as const }],
+    }))} />,
+  },
   { id: "conversation/math", title: "Math in a reply", render: () => (
     <div className="cl-conv-md"><MarkdownText text={"The roots of $ax^2+bx+c=0$ are\n\n$$x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}$$\n\n> Compare $5 and $10."} /></div>
   ) },

@@ -80,6 +80,6 @@ test("a column is padded by what a terminal draws", () => {
   expect(padColumns("設定", 6)).toBe("設定  ");
   expect(padColumns("設定です", 6)).toBe("設定です");
   expect(fitColumns("ab", 6)).toBe("ab    ");
-  expect(fitColumns("abcdefgh", 6)).toBe("abcde…");
-  expect(fitColumns("設定の一覧", 6)).toBe("設定… ");
+  expect(fitColumns("abcdefgh", 6)).toBe("abcdef");
+  expect(fitColumns("設定の一覧", 6)).toBe("設定の");
 });

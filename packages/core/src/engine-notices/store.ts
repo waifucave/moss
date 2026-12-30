@@ -65,7 +65,7 @@ function clean(s: unknown, max: number): string {
   if (typeof s !== "string") return "";
   const words = s.replace(UNSHOWN, " ").replace(/\s+/g, " ").trim();
   const chars = [...words];
-  return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : words;
+  return chars.length > max ? chars.slice(0, max).join("").trimEnd() : words;
 }
 
 /** A folder as a notice shows it. The confirmation card uses the full path from the unchecked list. */

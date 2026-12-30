@@ -97,7 +97,7 @@ function safeDetail(raw: string): string {
   // survive on its own. Over-stripping a URL path or a long slug is the accepted cost.
   const stripped = raw.replace(/[A-Za-z0-9_\-.+/=]{20,}/g, "[redacted]").trim();
   if (stripped.length === 0) return "the provider returned an unrecognized error";
-  return stripped.length <= DETAIL_MAX ? stripped : `${stripped.slice(0, DETAIL_MAX - 1)}…`;
+  return stripped.length <= DETAIL_MAX ? stripped : stripped.slice(0, DETAIL_MAX).replace(/[\uD800-\uDBFF]$/, "");
 }
 
 function retryAtFrom(input: Pick<ClassifyInput, "retryAfterMs" | "subscriptionQuota">, now: () => number): string | undefined {

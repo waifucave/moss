@@ -122,7 +122,7 @@ struct BotSideStrip: View {
         HStack(spacing: 12) {
             MossGlyph(icon, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap)
             if entry == nil {
-                Text(name).lineLimit(1).minimumScaleFactor(0.7).transition(.opacity)
+                Text(name).fadesWhenLong(alwaysFade: true).minimumScaleFactor(0.7).transition(.opacity)
                 Spacer(minLength: 0)
                 if leaves { MossGlyph(.arrowUpRight, size: 16).foregroundStyle(Theme.subtle).dynamicTypeSize(...ComposerMetrics.iconCap).transition(.opacity) }
             }
@@ -181,7 +181,7 @@ private struct SideListRow<Mark: View>: View {
         HStack(spacing: 12) {
             mark().frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: name).font(.subheadline.weight(.medium)).lineLimit(2)
+                Text(verbatim: name).font(.subheadline.weight(.medium)).modifier(FadingLines(lines: 2))
                 Text(verbatim: line).font(.footnote).foregroundStyle(Theme.subtle)
             }
             .multilineTextAlignment(.leading)
@@ -395,7 +395,7 @@ struct SideAgents: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 BotFaceView(name: group.bot.name, face: group.bot.face, mood: (group.bot.state ?? .idle).faceMood, size: 28)
-                Text(group.bot.name).font(.body.weight(.semibold)).lineLimit(1)
+                Text(group.bot.name).font(.body.weight(.semibold)).fadesWhenLong(alwaysFade: true)
             }
             .padding(.horizontal, 4).padding(.bottom, 10)
             .accessibilityElement(children: .ignore).accessibilityLabel(group.bot.name).accessibilityAddTraits(.isHeader)

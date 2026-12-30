@@ -27,7 +27,7 @@ struct CommandList: View {
                                 Text(verbatim: "/" + c.name).font(.body).foregroundStyle(c.off == nil ? Color.primary : Theme.subtle).fadesWhenLong(wrapLines: 1).layoutPriority(1)
                                 if let takes = c.takes { Text(verbatim: takes).font(.subheadline).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1) }
                             }
-                            if let off = c.off { Text(verbatim: off).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(2).multilineTextAlignment(.leading) }
+                            if let off = c.off { Text(verbatim: off).font(.footnote).foregroundStyle(Theme.subtle).modifier(FadingLines(lines: 2)).multilineTextAlignment(.leading) }
                             else if !c.about.isEmpty { Text(verbatim: c.about).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1) }
                         }
                         .padding(.horizontal, 20)

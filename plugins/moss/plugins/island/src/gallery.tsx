@@ -308,6 +308,18 @@ export const ISLAND_STORIES: Story[] = [
     render: () => <Desktop shape={NOTCH} width={W} height={210}><Strip shape={NOTCH} counts={{ waiting: 1, working: 0 }} /><MeasuredCard content={<SealedCardContent card={LINK} />} /></Desktop>,
   },
   {
+    id: "island/fade-question",
+    title: "A long question and a wrapped option on glass",
+    width: W,
+    height: 420,
+    render: () => <Desktop shape={NOTCH} width={W} height={420}><Strip shape={NOTCH} counts={{ waiting: 1, working: 0 }} />
+      <MeasuredCard content={<QuestionCardContent card={{ ...QUESTION, questions: [{
+        ...QUESTION.questions[0]!, question: "Which version of the documentation should accompany the release? ".repeat(5),
+        options: [{ label: "The short introduction" }, { label: "The complete handbook with examples for each of the supported environments and an index of all the changes" }],
+      }] }} draft={emptyDraft()} />} />
+    </Desktop>,
+  },
+  {
     id: "island/card-question",
     title: "Card on top: a question, an option under the pointer",
     width: W,

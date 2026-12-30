@@ -1,0 +1,38 @@
+diff --git a/apps/deckcraft-cli/src/help.rs b/apps/deckcraft-cli/src/help.rs
+index 0cf057b..97930c9 100644
+--- a/apps/deckcraft-cli/src/help.rs
++++ b/apps/deckcraft-cli/src/help.rs
+@@ -160,8 +160,8 @@ median and slowest of N runs (5 by default, 1 to 1000) as a table, or as JSON wi
+     Subcommand {
+         name: "links",
+         usage: "links",
+-        summary: "print the DeckCraft community and project links",
+-        details: "Prints the DeckCraft community and project links.",
++        summary: "print the DeckCraft project link",
++        details: "Prints the DeckCraft project link.",
+     },
+     Subcommand { name: "version", usage: "--version", summary: "print the version", details: "Prints the version of deckcraft-cli." },
+ ];
+diff --git a/apps/deckcraft-cli/src/main.rs b/apps/deckcraft-cli/src/main.rs
+index 961a3ec..16630af 100644
+--- a/apps/deckcraft-cli/src/main.rs
++++ b/apps/deckcraft-cli/src/main.rs
+@@ -98,8 +98,7 @@ fn main() -> ExitCode {
+         Some("app") => report(app(rest)),
+         Some("mcp") => report(mcp(rest)),
+         Some("links") => {
+-            use deckcraft_engine::links::{APP_PAGE, DISCORD, GITHUB, WEBSITE};
+-            outln!("Discord   {DISCORD}\nWebsite   {WEBSITE}\nApp page  {APP_PAGE}\nGitHub    {GITHUB}");
++            outln!("GitHub    {}", deckcraft_engine::links::GITHUB);
+             ExitCode::SUCCESS
+         }
+         Some(other) => unknown(other),
+@@ -123,7 +122,7 @@ fn unknown(sub: &str) -> ExitCode {
+ 
+ fn usage() -> ExitCode {
+     eprintln!("{}", help::overview());
+-    eprintln!("\nCommunity: {}  ·  {}", deckcraft_engine::links::DISCORD, deckcraft_engine::links::APP_PAGE);
++    eprintln!("\nSource: {}", deckcraft_engine::links::GITHUB);
+     ExitCode::FAILURE
+ }
+ 

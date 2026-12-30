@@ -125,6 +125,19 @@ describe("the figure in its panel", () => {
     expect(TOOL_EVENT).toBe(SERVER_TOOL_EVENT);
   });
 
+  test("the controllers are told what a model has at once, and all that comes before it or changes around it in one word: every word is one of the calls a second", async () => {
+    const m = await mount({ packs: [pack("p", "a", "/_t/p/a.vrm", "vrm")], formats: [format("moss/vrm", "vrm", ["expressions"])] });
+    const mountId = m.drawn()!.mount as string;
+    const told = () => m.api.sent.filter((s) => s.point === FIGURE).map((s) => { const v = s.value as { catalogue: { expressions: string[] } | null; box: { canvas: { width: number } } | null }; return [v.catalogue?.expressions ?? null, v.box?.canvas.width ?? null]; });
+    const say = (value: Record<string, unknown>) => act(async () => { m.api.deliver(RENDERER, "moss/vrm", { mount: mountId, ...value }); await settle(4); });
+    await say({ names: { expressions: ["happy"], motions: [], outfits: [] } });
+    const first = told().length;
+    expect(told().at(-1)).toEqual([["happy"], null]);
+    for (const width of [100, 110, 120]) await say({ box: { canvas: { width, height: 200 }, figure: { x: 10, y: 10, width: 50, height: 100 } } });
+    await act(() => Bun.sleep(400));
+    expect(told().slice(first)).toEqual([[["happy"], 120]]);
+  });
+
   test("a controller's cue is judged against the renderer's word and answered; one it can play goes to that renderer for that mount only", async () => {
     const m = await mount({ packs: [pack("p", "a", "/_t/p/a.vrm", "vrm")], formats: [format("moss/vrm", "vrm", ["expressions"])] });
     const mountId = m.drawn()!.mount as string;

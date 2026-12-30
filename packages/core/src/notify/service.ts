@@ -164,10 +164,10 @@ export function forNotifier(update: NotifierUpdate, grants: readonly string[] | 
   return withoutPhones;
 }
 
-/** One line, no control or direction marks, cut to `max` with an ellipsis. */
+/** One line, no control or direction marks, bounded to `max`. */
 export function notifyLine(text: string, max: number): string {
   const clean = text.replace(/[\u0000-\u001f\u007f-\u009f؜​-‏‪-‮⁦-⁩﻿]/g, " ").replace(/\s+/g, " ").trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1).trimEnd()}…`;
+  return clean.length <= max ? clean : clean.slice(0, max).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
 }
 
 /** Whom the user caught up with (`NotifierHandler.clear`). */

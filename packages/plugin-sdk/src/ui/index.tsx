@@ -33,6 +33,7 @@ import { FaceCanvas, faceCss, makeBot } from "./faces";
 
 export * from "./bridge";
 // The question mark beside a title (./HelpMark): the text a person does not need to choose, on hover, focus and press.
+export { FadingText } from "./FadingText";
 export { HelpMark, type HelpMarkProps } from "./HelpMark";
 export { WEEKDAYS, weekday, momentWords, needsYouWords, routineStateWords, runTitle, runWord, scheduleWords, specOf, timeOf, useCodeRoutines, type CodeRoutineOpened, type CodeRoutineView, type RoutineEvery, type RoutineRunView, type RoutineTime } from "./code-routines";
 import { kitText } from "./kit-text";

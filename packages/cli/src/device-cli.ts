@@ -71,7 +71,7 @@ export function typedWords(line: string): string[] {
 /** Plain text of another device's own words (its name, a reason): no control characters, one line, clamped. */
 function plain(s: unknown, n = 80): string {
   const text = String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]+/g, " ").trim();
-  return text.length > n ? `${text.slice(0, n - 1)}…` : text;
+  return text.length > n ? text.slice(0, n).replace(/[\uD800-\uDBFF]$/, "") : text;
 }
 
 export async function runDevice(args: readonly string[], conn: DeviceConn, io: DeviceIo): Promise<CliRun> {

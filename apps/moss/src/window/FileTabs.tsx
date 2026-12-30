@@ -114,7 +114,7 @@ export function FileTabs({ tabs }: { tabs: Tabs }) {
       {tabs.files.map((file) => { const { key, name } = file; return (
         <div key={key} className="top-tab" data-unsaved={file.unsaved || undefined} data-file={key === front ? JSON.stringify(shownFile(file)) : undefined} data-front={key === front || undefined} title={name} {...dragOf(shownFile(file))} onAuxClick={(e) => { if (e.button === 1) tabs.close(key); }}>
           {/* A press on the one in front goes back to the chat. */}
-          <button type="button" role="tab" className="top-tab__show" aria-label={name} aria-description={file.unsaved ? kitText("moss.kit.editor.dirty") : undefined} aria-selected={key === front} onClick={() => tabs.show(key === front ? undefined : key)}>{fileSign(name, 20)}<span className="top-tab__name">{shortName(name)}</span></button>
+          <button type="button" role="tab" className="top-tab__show" aria-label={name} aria-description={file.unsaved ? kitText("moss.kit.editor.dirty") : undefined} aria-selected={key === front} onClick={() => tabs.show(key === front ? undefined : key)}>{fileSign(name, 20)}<span className="top-tab__name" dir="auto">{shortName(name)}</span></button>
           <button type="button" className="top-tab__close" aria-label={windowText("moss.bots.named.closeNamed", { name })} title={windowText("moss.bots.close")} onClick={() => tabs.close(key)}><MossIcon name="close" size={20} /></button>
         </div>); })}
     </div>

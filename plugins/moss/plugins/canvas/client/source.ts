@@ -197,11 +197,11 @@ export function lastLineOf(events: readonly Record<string, unknown>[]): string |
   return undefined;
 }
 
-/** The most of a last line an opened block shows (one line, the rest cut with an ellipsis; never the full text). */
+/** The most of a last line an opened block shows (one line, the rest faded at the edge; never the full text). */
 export const LAST_LINE_MAX = 200;
 const capLine = (line: string) => {
   const one = line.replace(/\s+/g, " ").trim();
-  return one.length <= LAST_LINE_MAX ? one : `${one.slice(0, LAST_LINE_MAX - 1).trimEnd()}…`;
+  return one.length <= LAST_LINE_MAX ? one : one.slice(0, LAST_LINE_MAX).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
 };
 
 type HistoryPage = { events: Record<string, unknown>[]; hasMore: boolean } | undefined;

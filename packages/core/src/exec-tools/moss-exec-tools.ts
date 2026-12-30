@@ -11,6 +11,7 @@
 // continues it: it writes `chars` (empty: only reads what is new) and waits. Unless given a timeout a command ends when it exits, when
 // it is stopped, or when its session is closed; a session holds 64 commands at most, and past that the least recently used goes. The table remembers where each command runs: a `write_stdin` goes to the computer the command started on, whatever
 // the session is attached to now. `close(sessionId)` stops every command of a session, wherever it runs.
+import { toolPreview } from "../tool-preview";
 import type { ApplyPatchInput, ExecCommandInput, ExecSession, ExecToolResult, MossExecTools, WriteStdinInput } from "../contracts/exec-tools";
 import type { RoutedOutcome } from "../tree/door";
 import { stat } from "node:fs/promises";
@@ -78,7 +79,7 @@ const INTERRUPTED = "The call was interrupted; the command keeps running.";
 const LOST = /was lost; its command was stopped there$/;
 
 const err = (t: string): ExecToolResult => ({ text: t, isError: true });
-const clip = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+const clip = toolPreview;
 
 /** `exec_command`'s wait in ms, as Codex bounds it: 10 s when none is named, never under 250 ms or over 30 s, and on Windows never under 10 s. */
 export function execYieldMs(requested: number | undefined, platform: NodeJS.Platform = process.platform): number {
@@ -277,7 +278,7 @@ class ExecTools implements MossExecTools {
     let body = printed;
     if (body.length > limit) {
       const keep = Math.max(1, Math.floor(limit / 2));
-      body = `${body.slice(0, keep)}\n… ${body.length - 2 * keep} characters cut from the middle (max_output_tokens is ${tokens}) …\n${body.slice(body.length - keep)}`;
+      body = `${body.slice(0, keep)}\n${body.length - 2 * keep} characters cut from the middle (max_output_tokens is ${tokens})\n${body.slice(body.length - keep)}`;
     }
     lines.push("Output:", body);
     if (end !== undefined) {
