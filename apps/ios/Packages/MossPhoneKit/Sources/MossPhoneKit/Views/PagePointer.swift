@@ -106,8 +106,6 @@ struct PointControls: View {
 /// The page as its environment has it, or as a phone's or a tablet's: turned, or at a size of the person's choosing.
 struct PageSizeMenu: View {
     @Bindable var model: TabWatchModel
-    @State private var width = ""
-    @State private var height = ""
     var body: some View {
         Menu {
             Picker("Device", selection: Binding(get: { model.device?.kind }, set: { kind in Task { await model.show(kind.map(PageDevice.usual)) } })) {
@@ -118,7 +116,7 @@ struct PageSizeMenu: View {
             if let device = model.device {
                 Section(phoneText("{0} × {1}", device.width, device.height)) {
                     Button(phoneText("Rotate"), moss: .rotateDevice) { Task { await model.show(device.turned) } }
-                    Button(phoneText("Size"), moss: .expand) { width = "\(device.width)"; height = "\(device.height)"; model.asksSize = true }
+                    Button(phoneText("Size"), moss: .expand) { model.asksSize = true }
                 }
             }
         } label: {
@@ -127,12 +125,49 @@ struct PageSizeMenu: View {
         .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
         .accessibilityLabel(phoneText("Device")).accessibilityIdentifier("page-device")
         .accessibilityValue(model.device.map { phoneText("{0} × {1}", $0.width, $0.height) } ?? phoneText("Fit"))
-        .alert("Size", isPresented: $model.asksSize) {
-            TextField("Width", text: $width).keyboardType(.numberPad)
-            TextField("Height", text: $height).keyboardType(.numberPad)
-            Button("Apply") { if let size = model.device?.sized(width, height) { Task { await model.show(size) } } }.disabled(model.device?.sized(width, height) == nil)
-            Button("Cancel", role: .cancel) {}
-        } message: { Text(phoneText("Each side is between {0} and {1}.", PageDevice.side.lowerBound, PageDevice.side.upperBound)) }
+        .sheet(isPresented: $model.asksSize) { PageSizeSheet(model: model) }
         .onDisappear { model.asksSize = false }
+    }
+}
+
+/// A size of the person's own. A sheet, not the system's question with fields: over a sheet on an iPad that one puts the keyboard away at the first press after
+/// typing, slides from under the finger, and the press is lost.
+struct PageSizeSheet: View {
+    let model: TabWatchModel
+    @State private var width: String
+    @State private var height: String
+    @FocusState private var typed: Bool
+    @Environment(\.dismiss) private var dismiss
+    init(model: TabWatchModel) {
+        self.model = model
+        _width = State(initialValue: model.device.map { "\($0.width)" } ?? ""); _height = State(initialValue: model.device.map { "\($0.height)" } ?? "")
+    }
+    private var size: PageDevice? { model.device?.sized(width, height) }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Width") {
+                        TextField("Width", text: $width).focused($typed).keyboardType(.numberPad).multilineTextAlignment(.trailing).accessibilityLabel("Width")
+                    }
+                    LabeledContent("Height") {
+                        TextField("Height", text: $height).keyboardType(.numberPad).multilineTextAlignment(.trailing).accessibilityLabel("Height")
+                    }
+                } footer: { Text(phoneText("Each side is between {0} and {1}.", PageDevice.side.lowerBound, PageDevice.side.upperBound)) }
+            }
+            .navigationTitle("Size").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Apply") {
+                        guard let size else { return }
+                        Task { await model.show(size) }
+                        dismiss()
+                    }.disabled(size == nil)
+                }
+            }
+            .onAppear { typed = true }
+        }
+        .tint(.primary).presentationDetents([.medium, .large])
     }
 }

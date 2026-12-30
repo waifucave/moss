@@ -47,6 +47,18 @@ struct CodePanels {
         app.buttons["Open in session"].firstMatch.tap()
         XCTAssertTrue(app.buttons["tab-point"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 20))
     }
+    /// That page as a phone's.
+    func pageAsAPhones() {
+        watchPage()
+        // The page's size is chosen while the person has it, live.
+        app.buttons["tab-take-over"].firstMatch.tap()
+        let device = app.buttons["page-device"].firstMatch
+        XCTAssertTrue(device.waitForExistence(timeout: 20))
+        device.tap()
+        let phone = app.buttons["Phone"].firstMatch
+        XCTAssertTrue(phone.wait(for: \.isHittable, toEqual: true, timeout: 10)); phone.tap()
+        XCTAssertTrue(device.wait(for: \.spokenValue, toEqual: "390 × 844", timeout: 10))
+    }
     /// A new routine's form, from the list of sessions.
     func newRoutine() {
         let search = app.searchFields.firstMatch
@@ -109,16 +121,19 @@ final class CodePanelsAudits: XCTestCase {
     func testDark_pageAsAPhones() throws { try pageAsAPhones("dark") }
     func testLargestAccessibilitySize_pageAsAPhones() throws { try pageAsAPhones("largest") }
     private func pageAsAPhones(_ look: String) throws {
-        try audit("pageAsAPhones", CodePanels.session, look) { panels in
-            panels.watchPage()
-            // The page's size is chosen while the person has it, live.
-            panels.app.buttons["tab-take-over"].firstMatch.tap()
-            let device = panels.app.buttons["page-device"].firstMatch
-            XCTAssertTrue(device.waitForExistence(timeout: 20))
-            device.tap()
-            let phone = panels.app.buttons["Phone"].firstMatch
-            XCTAssertTrue(phone.wait(for: \.isHittable, toEqual: true, timeout: 10)); phone.tap()
-            XCTAssertTrue(device.wait(for: \.spokenValue, toEqual: "390 × 844", timeout: 10))
+        try audit("pageAsAPhones", CodePanels.session, look) { $0.pageAsAPhones() }
+    }
+
+    func testDefaultSize_pageSize() throws { try pageSize("light") }
+    func testDark_pageSize() throws { try pageSize("dark") }
+    func testLargestAccessibilitySize_pageSize() throws { try pageSize("largest") }
+    private func pageSize(_ look: String) throws {
+        try audit("pageSize", CodePanels.session, look) { panels in
+            panels.pageAsAPhones()
+            panels.app.buttons["page-device"].firstMatch.tap()
+            let size = panels.app.buttons["Size"].firstMatch
+            XCTAssertTrue(size.wait(for: \.isHittable, toEqual: true, timeout: 10)); size.tap()
+            XCTAssertTrue(panels.app.textFields["Width"].firstMatch.waitForExistence(timeout: 10))
         }
     }
 
