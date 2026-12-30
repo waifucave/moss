@@ -21,7 +21,7 @@ import { IconGlobe, IconScreen, IconClock, IconMemory } from "../../../../../plu
 import { fileSign } from "../fileSign";
 import { Memory } from "../bots/BotPanel";
 import type { Attachment } from "../../shared/view";
-import { bridge, shortTime } from "../bridge";
+import { bridge, shortTime, workPort } from "../bridge";
 import { type BotRow, type PictureRow, type RoutineEdit, type RoutineRow, type RoutineStart, type RoutineThread, type RoutineTrigger } from "../../shared/view";
 import { TakeOverScreen } from "./TakeOverScreen";
 import { HostSlot, screenSources } from "./EnvironmentScreen";
@@ -139,7 +139,7 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
   const name = props.bot.name;
   // The bot at a computer, by its own pictures; a page of the built-in browser it uses here can be taken over in this window itself.
   const screenShown = model.front === "screen", worker = useMemo(() => (screenShown ? { bot: id } : undefined), [screenShown, id]);
-  const workDoor = bridge().work, work = useWork(workDoor, worker), still = useWorkPicture(workDoor, work);
+  const workDoor = screenShown ? workPort() : undefined, work = useWork(workDoor, worker), still = useWorkPicture(workDoor, work);
   const sources = useMemo(() => screenSources(remoteScreenPort(bridge())), []);
   const doing = props.bot.step ?? picture?.publisherName ?? "";
   const live = picture === undefined ? null : port !== undefined && tab !== undefined ? <TakeOverScreen port={port} picture={picture} tab={tab} frame={frame} name={name} doing={work?.doing ?? doing} /> : (

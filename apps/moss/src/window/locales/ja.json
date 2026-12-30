@@ -101,6 +101,7 @@
     "moss.bots.setTypeToReplace": "設定済み。入力して置き換える",
     "moss.bots.notSet": "未設定",
     "moss.bots.set": "設定",
+    "moss.bots.resetChoice": "デフォルトに戻す",
     "moss.bots.typeAnother": "別のものを入力",
     "moss.bots.startsThingsByItself": "自分で作業を始める",
     "moss.bots.whatItDid": "実行履歴",

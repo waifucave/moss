@@ -765,10 +765,13 @@ class SettingsModel(
         return choicesErrors[choicesKey(env, list)]
     }
 
+    fun isCurrent(choice: SettingChoice, entry: SettingsEntry): Boolean =
+        if (choice.value == SettingValue.Null) entry.value?.editableText.isNullOrEmpty() else choice.value == entry.value
+
     fun displayTitle(entry: SettingsEntry): String {
+        choices(entry).firstOrNull { isCurrent(it, entry) }?.let { return if (it.value == SettingValue.Null) phoneText("Default") else it.title }
         val current = entry.value ?: return "None"
         if (current is SettingValue.Null) return "None"
-        choices(entry).firstOrNull { it.value == current }?.let { return it.title }
         return current.displayText
     }
 

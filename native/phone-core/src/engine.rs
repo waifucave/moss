@@ -3259,7 +3259,12 @@ pub fn settings_list_of(v: &Value) -> Result<Vec<SettingsComputerList>, CoreErro
 
 pub fn settings_choices_of(v: &Value) -> Result<SettingChoices, CoreError> {
     answer_of(v, "settings.choices")?;
-    Ok(SettingChoices { choices: arr(v, "choices").iter().filter_map(setting_choice).take(10_000).collect(), more: boolean(v, "more") == Some(true) })
+    let mut choices: Vec<_> = arr(v, "choices").iter().filter_map(setting_choice).take(10_000).collect();
+    // Only an explicit offer can create this action. Ordinary choices still require a nonempty value.
+    if boolean(v, "reset") == Some(true) {
+        choices.insert(0, SettingChoice { value: SettingValue::Null, title: "Default".into(), confirm: false, detail: None, off: None });
+    }
+    Ok(SettingChoices { choices, more: boolean(v, "more") == Some(true) })
 }
 
 pub fn settings_set_of(v: &Value) -> Result<SettingsEntry, CoreError> {

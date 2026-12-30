@@ -919,7 +919,7 @@ describe("an answer that can't be said aloud", () => {
 
 describe("the voices of a bot's provider", () => {
   const eleven = { pluginId: "moss/elevenlabs", entryId: "elevenlabs", value: { name: "ElevenLabs", speak: "speak", ownVoice: true, voices: "voices" } };
-  const OWN = { value: "", title: "The provider's own" };
+  const OWN = { reset: true } as const;
   const list = { voices: [{ id: "v1", name: "Clara", description: "warm,\n calm" }, { id: "v2", name: "" }, { name: "no id" }], more: false };
   const settings = { "provider@alpha": "elevenlabs", "model@alpha": "flash" };
 
@@ -932,6 +932,14 @@ describe("the voices of a bot's provider", () => {
     expect(await host.ui.voiceChoices({ bot: "alpha" })).toEqual([OWN, { value: "mine", title: "mine" }, ...listed, { more: true }]);
     fake({ providers: [eleven], settings: { ...settings, "voice@alpha": "v1" }, voices: list });
     expect(await host.ui.voiceChoices({ bot: "alpha" })).toEqual([OWN, ...listed]);
+  });
+
+  test("a complete provider list shortened here still takes the voice beyond the page", async () => {
+    const voices = Array.from({ length: 201 }, (_, i) => ({ id: "v" + i, name: "Voice " + i }));
+    fake({ providers: [eleven], settings: { ...settings, "voice@alpha": "v200" }, voices: { voices, more: false } });
+    const choices = await host.ui.voiceChoices({ bot: "alpha" });
+    expect(choices[1]).toEqual({ value: "v200", title: "v200" });
+    expect(choices.at(-1)).toEqual({ more: true });
   });
 
   test("where the provider can't say, lists none, or only for one language, it can be typed as before", async () => {
