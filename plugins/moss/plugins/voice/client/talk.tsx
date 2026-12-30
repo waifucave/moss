@@ -186,6 +186,13 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
   const next = useRef(false);
   const [waited, setWaited] = useState<"held" | "let-go">();
   const begin = useRef<() => Promise<void>>(undefined);
+  /** The recording before is done with, however it ended: a press that waited for it begins now, if it is still held. */
+  const after = useCallback(() => {
+    const again = next.current;
+    next.current = false;
+    setWaited(undefined);
+    if (again) void begin.current?.();
+  }, []);
   /** What is being said now, as far as a listener that takes it live has written it down. */
   const [words, setWords] = useState("");
   const newest = useRef<string | undefined>(undefined);
@@ -282,18 +289,16 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     if (rec.writer === undefined) {
       if (current.current === rec) current.current = undefined;
       setPhase("idle");
+      after();
       return;
     }
     setPhase("hearing");
     const r: { text?: string; note?: string } = await hearing(rec.id).catch((err: unknown) => ({ note: err instanceof Error ? err.message : String(err) }));
     if (current.current === rec) current.current = undefined;
     setPhase("idle");
-    const again = next.current;
-    next.current = false;
-    setWaited(undefined);
     const text = typeof r?.text === "string" ? spokenText(r.text) : "";
     if (text === "") setNote(r?.note ?? S.talkNothing);
-    if (again) void begin.current?.();
+    after();
     if (text !== "") {
       if (send === undefined) return setNote(S.talkNoSend);
       // One send after this frame's press and release (the app's 30 s allowance).
@@ -306,7 +311,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
         setNote(into === undefined ? S.talkRefused : S.talkInBox);
       });
     }
-  }, [api, send, hearing]);
+  }, [api, send, hearing, after]);
 
   /** A hold that ended without the user's release: closed, nothing heard, nothing sent. */
   const drop = useCallback((rec: Rec, why?: string) => {
@@ -382,8 +387,9 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
       setPhase("idle");
       // The microphone itself not opening is said as a click says it.
       setNote(opening && rec.handle === undefined ? S.dictationRefused : S.talkRefused);
+      after();
     }
-  }, [api, bot, session, whom, finish, drop, mark, showing]);
+  }, [api, bot, session, whom, finish, drop, mark, showing, after]);
   begin.current = start;
 
   const end = useCallback(() => {

@@ -186,6 +186,23 @@ describe("MOSS Voice's hold-to-talk button", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
+  test("a press made while a hold that was let go still waits for the microphone starts when that one is done with", async () => {
+    twoChunks();
+    const grants: (() => void)[] = [];
+    const w = world({ busy: (grant) => { grants.push(grant); } });
+    await act(() => settle(6));
+    const button = screen.getByRole("button", { name: "Hold to talk" });
+    await act(async () => { fireEvent.pointerDown(button, { pointerId: 1, button: 0 }); fireEvent.pointerUp(button, { pointerId: 1, button: 0 }); await settle(6); });
+    await act(async () => { fireEvent.pointerDown(button, { pointerId: 2, button: 0 }); await settle(6); });
+    expect(screen.getByRole("status").textContent).toBe("Still writing down your last words. Keep holding: it listens next.");
+    await act(async () => { grants[0]!(); await settle(10); });
+    expect(grants).toHaveLength(2);
+    await act(async () => { grants[1]!(); await settle(10); });
+    expect(screen.getByRole("status").textContent).toBe("Listening… release to send");
+    await act(async () => { fireEvent.pointerUp(button, { pointerId: 2, button: 0 }); await settle(10); });
+    expect(w.sent).toHaveLength(1);
+  });
+
   test("the words so far of what is being said stand by the button, this recording's alone, until it is over", async () => {
     twoChunks();
     const w = world();

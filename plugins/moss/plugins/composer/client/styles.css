@@ -116,7 +116,7 @@
 }
 
 /* The buttons at the end stand 36 apart, middle to middle. */
-.cl-composer__row > :is(.cl-composer__stop, .cl-composer__send) {
+.cl-composer__row > :is(.cl-composer__stop, .cl-composer__stop-room, .cl-composer__send) {
   margin-left: 4px;
 }
 
@@ -243,8 +243,9 @@
   background: transparent;
 }
 
-/* Stop: a plain square, no ground. Never mistaken for Send. */
-.cl-composer__stop {
+/* Stop: a plain square, no ground. Never mistaken for Send. (`-room`: its place kept, empty, under a touched microphone.) */
+.cl-composer__stop,
+.cl-composer__stop-room {
   display: inline-flex;
   flex: none;
   align-items: center;

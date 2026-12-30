@@ -492,7 +492,7 @@ export function Composer(props: ComposerProps) {
   const stopButton = stopShows || stopRoom
     ? action(
         "stop",
-        <button key="stop" type="button" className="cl-composer__stop" data-stop-room={stopRoom || undefined} style={stopRoom ? { visibility: "hidden" } : undefined} aria-label={S.stop} title={S.stop} onClick={onStop}>
+        <button key="stop" type="button" className={stopRoom ? "cl-composer__stop-room" : "cl-composer__stop"} style={stopRoom ? { visibility: "hidden" } : undefined} aria-label={S.stop} title={S.stop} onClick={onStop}>
           <IconStop />
         </button>,
       )

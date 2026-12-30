@@ -111,7 +111,7 @@ test("the wave stands beside the microphone, and alone while a talk has it", () 
 test("an answer that ends under a touched microphone keeps Stop's room empty until it is left, so the microphone stays put", () => {
   const box = (running: boolean) => <Composer botName="Fix the tabs" value="" onChange={() => undefined} onSend={() => undefined} onStop={() => undefined} running={running} mic={<button type="button">Dictate</button>} />;
   const names = () => screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent).filter((n) => n === "Stop" || n === "Dictate");
-  const room = () => document.querySelector("[data-stop-room]") !== null;
+  const room = () => document.querySelector(".cl-composer__stop-room") !== null && document.querySelector(".cl-composer__stop") === null;
   const mic = () => screen.getByRole("button", { name: "Dictate" });
   const shown = render(box(true));
   // Untouched: Stop's place is given up at once.
