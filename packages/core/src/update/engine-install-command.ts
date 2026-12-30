@@ -81,7 +81,10 @@ export async function runEngineInstall(argv: readonly string[], env: EngineInsta
       },
       // Whole: every file of the set is there and passes, and no optional file this bundle carries is missing from it (a copy of the
       // same release and build placed by a bundle without srt-win.exe, the mount helper or the installer is placed again from one with them).
-      intact: () => installedSetProblem(env.home, { ...policy, check: placedCheck }) === undefined
+      // A killed swap can leave all the right names but sidecars from another release.
+      // Staging ends only after the marker commits the set. Re-place from the app on the next start.
+      intact: () => !existsSync(join(env.home, STAGING_NOTES))
+        && installedSetProblem(env.home, { ...policy, check: placedCheck }) === undefined
         && (!existsSync(join(dirname(dirname(exec)), "plugins")) || existsSync(engineTreePath(env.home)))
         && !engineSidecars(platform).some((s) => s.optional === true && existsSync(join(dirname(exec), s.file)) && !existsSync(join(dirname(dest), s.file))),
     });

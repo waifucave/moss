@@ -37,7 +37,7 @@ import { buttonAt, inWindow, MISS_BOUND_MS, MissWatch, type Box } from "./sealed
 import { coverAdvice, coverName, drawnAt, isOurProgram, loadWindowList, pressCoverRead, windowIdOfMediaSource, type WindowList } from "./overlap";
 import { HANG_COMPOSITOR_MS, HANG_PING_MS, HangWatch, hangVerdict, type PingResult } from "./hang";
 import { appIdentity, daemonHome, parseLaunchArgs, resolveAppProfile, SMOKE_PREFIX, UI_PARTITION } from "./identity";
-import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, engineAnswered, prepareHomeEngine, preparedNoLoginUnit, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
+import { adoptHomeEngine, afterAdopt, cliLauncher, engineResetCommand, installEngineCopy, locateDaemonBinary, engineAnswered, prepareHomeEngine, preparedNoLoginUnit, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
 import { appRelease, BRING_ANSWER_MS, bundlePathOf, createRelease, writeOwnRecord } from "./release";
 import { EngineAway } from "./engine-away";
 import { Pair, type PairState } from "./pair/pair";
@@ -384,7 +384,7 @@ const { catchUp, event: releaseEvent, bringWatch, notice: releaseNotice } = crea
   // An install that did not start: the panels are held again for the engine.
   installFailed: () => { updateConsent.reset(); unsavedReport.resume(); },
   // The way out for an app that can never connect: the engine of its own bundle takes the home's engine out (`engine reset`), and the next start installs its own.
-  resetCommand: () => { const b = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath }); return b === undefined ? undefined : `"${b}" engine reset`; },
+  resetCommand: () => engineResetCommand(locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath, placement: true }), env),
   bring: async (p) => await pair.client!.request<{ state: "waiting" | "switching" }>("release.bring", p, BRING_ANSWER_MS),
   // A switch whose new engine hasn't answered: start it through the OS (the login item runs it under `supervise`; with none registered, register it first).
   // A test-marked build never registers a login item or starts the daemon through the OS.
