@@ -13,7 +13,8 @@ const { listedWords, refusal } = await import("../../../plugins/moss/plugins/set
 const { localFilesChoices } = await import("../../../packages/core/src/settings-list/entries");
 const { cantSaveText, NO_ROOM_FOR_BOTH_TEXT, noRoomText, NOT_BY_PROXY_TEXT, UNREACHABLE_TEXT, WRONG_FILE_TEXT } = await import("../../../packages/core/src/local-model/files");
 const { BATTERY_TEXT, METERED_TEXT } = await import("../../../packages/core/src/local-model/moment");
-const { noticeText, turnFailureText } = await import("@waifucave/moss-plugin-sdk/ui");
+const { noticeText, toldWords, turnFailureText } = await import("@waifucave/moss-plugin-sdk/ui");
+const { toldOf } = await import("@waifucave/moss-plugin-sdk/told");
 const { WAITING_TEXT } = await import("../../../packages/core/src/local-model/offline");
 const { localModelNoteText } = await import("../../../packages/core/src/local-model/bot-driver");
 const { usedUpNotice, usedUpText } = await import("../../../packages/core/src/allowance-wait");
@@ -67,6 +68,8 @@ test("every sentence the engine says of no internet, a used-up allowance and an 
       const said = noticeText(code, text);
       expect([text, said !== text, holds.filter((h) => !said.includes(h)), /until|answers|ended|tomorrow|used up/.test(said)]).toEqual([text, true, [], false]);
       if (code === "model_ended" && /Pick another/.test(text)) expect(turnFailureText("model_not_found", text)).toBe(said);
+      // Behind the bell it comes with its key and its names.
+      expect(toldWords(toldOf(text, code), "Words of a later engine.", code)).toBe(said);
       // As the chat gets it, the general table for the engine's words hasn't taken it first ("tomorrow at 01:00" stayed English, and Small's name was lost).
       expect(noticeText(code, messageOf({ type: "continuity_warning", warning: code, text, seq: 1, sessionId: "s", ts: 1 })!.text)).toBe(said);
     }

@@ -2,7 +2,7 @@
 // at the bottom of the list, with a dot on its bell while some are unseen (how many is in its tooltip and read aloud). It opens a short list over the list column: each notice's
 // sentence, where it is about and when, a way to dismiss it, and one to dismiss all. Opening the list marks them seen. Plain
 // and neutral like the rest of the window: no colour of its own, never raw data; every word is drawn as text.
-import { MossIcon, noticeText } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, toldWords } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
 import { bridge, shortTime } from "../bridge";
 import { NOTICE_WORDS, type MossView } from "../../shared/view";
@@ -49,7 +49,7 @@ export function Notices(props: { notices: NonNullable<MossView["notices"]> }) {
           <ul>
             {items.map((n) => (
               <li key={n.id} className="notices__item" data-notice-id={n.id}>
-                <p className="notices__text">{noticeText(n.warning, n.text)}</p>
+                <p className="notices__text">{toldWords(n.told?.text, n.text, n.warning)}</p>
                 <p className="notices__meta">
                   {[n.where, n.count > 1 ? NOTICE_WORDS.repeats.replace("{}", String(n.count)) : undefined, n.more !== undefined ? NOTICE_WORDS.more.replace("{}", String(n.more)) : undefined, shortTime(n.at)].filter((x) => x !== undefined && x !== "").join(" · ")}
                 </p>

@@ -42,6 +42,11 @@ export const BOT_FILE_MAX_BYTES = 50 * 1024 * 1024;
 /** The most notices the engine keeps (the newest), and the most one event or list carries. */
 export const NOTICES_MAX = 200;
 
+/** One of the engine's own sentences by its key in the apps' lists (`said.twoRelaysAreOnSoMoss`) and the names in it: the app that shows it says it in the person's
+ *  language. The English sentence always goes with it, for an app that doesn't know the key. */
+export const Told = z.object({ key: utf16(100, 1).regex(/^[a-z]+\.[A-Za-z0-9]+$/), names: z.record(utf16(40, 1), utf16(400)).optional() });
+export type Told = z.infer<typeof Told>;
+
 /** One engine notice (spec: things the engine has to tell the person that are neither a card nor a message): a plain
  *  sentence already written for a person, with where it is about. The same kind and where, said again, is the same
  *  notice (`count` goes up, `at` moves), never a flood. */
@@ -65,6 +70,8 @@ export const EngineNotice = z.object({
   /** What a bot can't say itself, which its conversation shows as a card too: `text` is its few words, `said` the sentence under them. */
   warning: z.enum(["waiting_for_internet", "local_model", "waiting_for_allowance", "plan", "model_ended"]).optional(),
   said: utf16(500, 1).optional(),
+  /** The same words by their keys: `text`'s and `said`'s. */
+  told: z.object({ text: Told.optional(), said: Told.optional() }).optional(),
 }).strict();
 export type EngineNotice = z.infer<typeof EngineNotice>;
 

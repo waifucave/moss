@@ -1092,6 +1092,7 @@
     "moss.kit.said.thePluginFromYourOtherEnvironment2": "The plugin {a} from your other environment wasn't updated here: {b}",
     "moss.kit.said.yourWasChangedOnTwoOf": "Your {a} was changed on two of your environments at about the same time; the one from the environment shown is kept.",
     "moss.kit.said.yourWereChangedOnTwoOf": "Your {a} were changed on two of your environments at about the same time; the ones from the environment shown are kept.",
+    "moss.kit.said.youRemovedAnEnvironmentThatWasOff": "You removed an environment that was off. It deletes its copies of these keys and sign-ins when it is next online: {a}. If you lost it, change these keys and sign out of these sign-ins at their providers now.",
     "moss.kit.said.youRemovedAnEnvironmentFromYour": "You removed an environment from your devices. It held copies of these keys and sign-ins: {a}. If that environment is no longer yours, change these keys and sign out of these sign-ins at their providers.",
     "moss.kit.said.thisEnvironmentWasRemovedFromYour": "This environment was removed from your devices on another of your environments, so the keys and sign-ins it had from your other environments were removed here: {a}.",
     "moss.kit.said.thisEnvironmentLeftYourDevicesSo": "This environment left your devices, so the keys and sign-ins it had from your other environments were removed here: {a}.",

@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Glob } from "bun";
 import ts from "typescript";
-import { errorWords, saidWords, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { toldOf } from "@waifucave/moss-plugin-sdk/told";
+import { errorWords, saidWords, setWindowStrings, toldWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import said from "../../../packages/plugin-sdk/src/ui/said/en.json" with { type: "json" };
 import saidJa from "../../../packages/plugin-sdk/src/ui/said/ja.json" with { type: "json" };
 import { UNSAVED } from "../../../packages/core/src/devices/json-file";
@@ -129,6 +130,7 @@ const valued = whole.filter((t) => t.includes("{}") && t.replaceAll("{}", "").le
 const byValue = (line: string): boolean => valued.some((t) => t.test(line));
 /** Sentences the engine joins from a value and pieces that stand apart in its sources: here each piece has to be there still. */
 const JOINED: ReadonlySet<string> = new Set([
+  "You removed an environment that was off. It deletes its copies of these keys and sign-ins when it is next online: {}. If you lost it, change these keys and sign out of these sign-ins at their providers now.",
   "Downloading, {}% of {}",
   "Goes on by itself, {}% of {}",
   "Paused, {}% of {}",
@@ -306,13 +308,18 @@ test("what the engine puts behind the bell by itself, and a project's rules that
   const lines: [text: string, holds: string[]][] = [
     [TWO_RELAYS_NOTICE, []], [HOST_UNCONFIRMED_NOTICE, []], [CREDENTIAL_NOTICE_TEXT, []], [PORTS_NOTICE_TEXT, []], [PEER_FOLDER_MOVED_TEXT, []], [TOKENS_WAITING_SENTENCE, []], [NO_PACKAGE_LINE, []], [TOO_MANY_HOMES_LINE, []],
     [holderNoticeText({ unswept: ["x"], notMoved: [] } as never), []], [holderNoticeText({ unswept: [], notMoved: [{ path: "x" }] } as never), []],
-    [planNearlyUsedWords({ usedPercent: 95, plan: "Claude" }).title, ["95%", "Claude"]], ["No internet", []], ["The local model answers", []], ["North Old has ended", ["North Old"]],
     [shellFoldersNotice("Fern", ["/a/one", "/a/two", "/a/three", "/a/four"]), ["Fern", "/a/one"]], [stuckMountLine("Studio", "/home/sam/Studio"), ["Studio", "/home/sam/Studio"]],
     [linkAdvice("/a/one"), ["/a/one"]], [cutRulesText("/a/.claude/settings.json"), ["/a/.claude/settings.json"]], [readRulesUnreadableSentence("/a/settings.json", "EACCES"), ["/a/settings.json", "EACCES"]],
     [putAwayNotice(away).text, ["Fern", "/Users/sam/.zshrc", "q-7", "ログインシェル"]], [held({ kind: "replaced" }), ["Fern"]], [held({ kind: "gone" }), ["Fern"]], [held({ kind: "gone", movedTo: "/a/other" }), ["Fern", "/a/other"]],
     ...rules.map((t): [string, string[]] => [t, []]),
   ];
   expect(lines.filter(([t, holds]) => !JAPANESE.test(saidWords(t)) || holds.some((h) => !saidWords(t).includes(h))).map(([t]) => t)).toEqual([]);
+  // MOSS Code's bell on an engine that sends no keys: a warning's few words.
+  for (const [t, name] of [[planNearlyUsedWords({ usedPercent: 95, plan: "Claude" }).title, "Claude"], ["No internet", ""], ["The local model answers", ""], ["North Old has ended", "North Old"]] as const) expect([t, JAPANESE.test(saidWords(t)), saidWords(t).includes(name)]).toEqual([t, true, true]);
+  // The engine sends each with its key, so the sentence that comes with it can be one this build has never read.
+  const byKey = (t: string): string => toldWords(toldOf(t), "Words of a later engine.");
+  expect(lines.filter(([t, holds]) => !JAPANESE.test(byKey(t)) || holds.some((h) => !byKey(t).includes(h))).map(([t]) => t)).toEqual([]);
+  expect(toldWords({ key: "said.aLaterOne" }, "Words of a later engine.")).toBe("Words of a later engine.");
 });
 
 /** The sentences a file gives under some names (`title`, `help`, `why`). */

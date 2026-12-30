@@ -1,5 +1,5 @@
 import { notifierTells, personsCard, type CardStart } from "@waifucave/moss-protocol/card-starter";
-import { saidWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { saidWords, toldIn } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { joinWords } from "./needs-you";
 import { workPort } from "../../../../plugins/moss/plugins/screen-view/client/work/port";
 import type { WorkPort } from "../../../../plugins/moss/plugins/screen-view/client/work/work";
@@ -716,7 +716,7 @@ export class MossEngine {
     return { connection: this.connection.reason === undefined ? this.connection : { ...this.connection, reason: saidWords(this.connection.reason) }, ...(this.updateNow !== undefined ? { update: this.updateNow } : {}), ...(this.language ? { language: this.language } : {}), pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.atWork.length > 0 ? { atWork: this.atWork } : {}), ...(this.smallNow ? { small: true as const } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: { ...this.pairingNow.row, ...(this.pairingNow.row.ended !== undefined ? { ended: saidWords(this.pairingNow.row.ended) } : {}) } } : {}), ...(this.chatPairResult ? { chatPairResult: { ...this.chatPairResult, ...(this.chatPairResult.ended !== undefined ? { ended: saidWords(this.chatPairResult.ended) } : {}) } } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: saidWords(HOST_DOWN_NOTICE) } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
   }
 
-  /** The notices newest first, with how many are unseen. The window says one with a `warning` by its kind (`noticeText`). */
+  /** The notices newest first, with how many are unseen. The window says them in its language (`toldWords`). */
   private noticeView(): { unseen: number; items: NoticeRow[] } {
     const items = [...this.notices.values()].sort((a, b) => b.at - a.at);
     return { unseen: items.filter((n) => !n.seen).length, items: items.map((n) => (n.warning !== undefined ? n : { ...n, text: saidWords(n.text), ...(n.said === undefined ? {} : { said: saidWords(n.said) }) })) };
@@ -1054,15 +1054,16 @@ export class MossEngine {
 
   /** One notice as the engine sent it, kept (or, `gone`, let go) as the window's row: the sentence and where as plain text. */
   private noticeHeard(raw: unknown, gone: boolean): void {
-    const n = (raw ?? {}) as { id?: unknown; kind?: unknown; text?: unknown; where?: { computer?: unknown; folder?: unknown; file?: unknown; bot?: unknown }; at?: unknown; count?: unknown; more?: unknown; seen?: unknown; warning?: unknown; said?: unknown };
+    const n = (raw ?? {}) as { id?: unknown; kind?: unknown; text?: unknown; where?: { computer?: unknown; folder?: unknown; file?: unknown; bot?: unknown }; at?: unknown; count?: unknown; more?: unknown; seen?: unknown; warning?: unknown; said?: unknown; told?: unknown };
     if (typeof n.id !== "string") return;
     if (gone) { this.notices.delete(n.id); return; }
     if (typeof n.text !== "string" || typeof n.at !== "number") return;
     // Each name is a value, quoted and cut in the middle: never part of MOSS's sentence.
     const where = [n.where?.computer, n.where?.folder, n.where?.file, n.where?.bot].filter((x): x is string => typeof x === "string" && x !== "").map((x) => asName(x)).join(" · ");
     const review = process.platform === "win32" && n.kind === "peer-folder-unchecked" && typeof n.where?.folder === "string" && n.where.folder !== "";
+    const told = toldIn(n.told);
     this.notices.set(n.id, { id: n.id, text: n.text, ...(review ? { reviewFolder: true } : {}), ...(where !== "" ? { where } : {}), at: n.at, count: typeof n.count === "number" && n.count > 1 ? n.count : 1, ...(typeof n.more === "number" && n.more > 0 ? { more: n.more } : {}),
-      ...(WARNINGS.has(n.warning as Warning) ? { warning: n.warning as Warning } : {}), ...(typeof n.said === "string" ? { said: n.said.slice(0, 500) } : {}), seen: n.seen === true });
+      ...(WARNINGS.has(n.warning as Warning) ? { warning: n.warning as Warning } : {}), ...(typeof n.said === "string" ? { said: n.said.slice(0, 500) } : {}), ...(told === undefined ? {} : { told }), seen: n.seen === true });
   }
 
   /** Marks one notice seen, or every one (`id` left out): the person's click in the window. */

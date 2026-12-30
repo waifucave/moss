@@ -1092,6 +1092,7 @@
     "moss.kit.said.thePluginFromYourOtherEnvironment2": "別の環境のプラグイン{a}を、この環境で更新できませんでした：{b}",
     "moss.kit.said.yourWasChangedOnTwoOf": "{a}が2つの環境でほぼ同時に変更されました。表示されている環境の変更を残しています。",
     "moss.kit.said.yourWereChangedOnTwoOf": "{a}が2つの環境でほぼ同時に変更されました。表示されている環境の変更を残しています。",
+    "moss.kit.said.youRemovedAnEnvironmentThatWasOff": "オフになっていた環境を削除しました。その環境にある次のキーとログイン情報は、次にオンラインになったときに削除されます：{a}。環境を紛失した場合は、今すぐ提供元でこれらのキーを変更し、ログアウトしてください。",
     "moss.kit.said.youRemovedAnEnvironmentFromYour": "デバイスから環境を削除しました。その環境には、次のキーとログインのコピーがありました：{a}。環境を手放した場合は、各プロバイダーでキーを変更し、ログアウトしてください。",
     "moss.kit.said.thisEnvironmentWasRemovedFromYour": "別の環境でこの環境がデバイスから削除されたため、ほかの環境から受け取ったキーとログインを削除しました：{a}。",
     "moss.kit.said.thisEnvironmentLeftYourDevicesSo": "この環境がデバイスから離れたため、ほかの環境から受け取ったキーとログインを削除しました：{a}。",

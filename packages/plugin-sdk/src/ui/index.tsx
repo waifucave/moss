@@ -40,7 +40,7 @@ import { kitText } from "./kit-text";
 import { usePixelRatio, wholePixels } from "./whole-pixels";
 export { kitText };
 export { copyText, notCopied } from "./copy";
-export { noticeText } from "./notice-words";
+export { noticeText, toldIn, toldWords } from "./notice-words";
 export { editorLanguage, EditorLanguageNote } from "./editor-language";
 export { turnFailureText } from "./turn-failure";
 export { errorWords, saidBy, saidWords } from "./said-words";
