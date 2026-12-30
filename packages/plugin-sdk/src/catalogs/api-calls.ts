@@ -73,6 +73,7 @@ const BROWSER: ApiCallInfo = { capability: "browser", where: "both" };
 
 export const API_CALLS = {
   confirm: both(), confirmCard: both(),
+  recordCost: { where: "host" }, bell: { where: "host" },
   // A component's own keys in the user's language (§5.5: components read them through `t`). A host half has none: its
   // calls cross to the core, and `t` answers at once with a string, which only a component's runtime can (`useT`).
   t: { where: "ui" },

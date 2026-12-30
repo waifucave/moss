@@ -27,6 +27,8 @@
 import type { grantFiles } from "../../fence/plugin-grants";
 import { foldTitle, ROUTINE_FIRE_PAYLOAD_MAX } from "@waifucave/moss-plugin-sdk";
 import { dataKindOfSession, topPluginIdOf, USAGE_METHODS, type BotView, type DataKind, type Caller, type DeviceView, type PlanReading, type SessionView } from "@waifucave/moss-protocol";
+import { reports } from "./reports";
+import type { EngineNoticeStore } from "../../engine-notices/store";
 import type { UsageLedger } from "../../usage/ledger";
 import { cameFrom } from "../../routines/not-run";
 import { listMemory, readMemory } from "../../bots/memory";
@@ -73,7 +75,8 @@ export interface AreaServices {
    *  `files.*` on them, and `files.path`. Absent: such a path is refused. */
   grants?(): ReturnType<typeof grantFiles> | undefined;
   /** `usage.*`: lane D's ledger (with the bot side) and this computer's plan readings, each absent where not running. */
-  usage?(): { ledger?: Pick<UsageLedger, "rows" | "summary" | "watch">; plans?(): Promise<PlanReading[]> };
+  notices?: EngineNoticeStore;
+  usage?(): { ledger?: Pick<UsageLedger, "rows" | "summary" | "watch"> & Partial<Pick<UsageLedger, "add">>; plans?(): Promise<PlanReading[]> };
   /** The MOSS home (`memory.*` reads `<home>/bots/<bot>/memory/`). */
   home?: string;
 }
@@ -350,6 +353,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
   };
 
   const handlers: ApiHandlers = {
+    ...reports({ now, ledger, sessionOf, notices: s.notices }),
     "net.page": async (ctx, args) => {
       const url = stringArg(args, 0, "a public page's address", 4096);
       const bot = args[1] === undefined ? undefined : s.pageOwner?.(ctx.pluginId, stringArg(args, 1, "the page watch"), url);

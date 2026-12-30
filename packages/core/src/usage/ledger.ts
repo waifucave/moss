@@ -126,6 +126,8 @@ function decodeCursor(cursor: string): { at: number; n: number } {
   throw new ContractError("invalid", "not a usage cursor");
 }
 
+// Free calls beside an unpriced one do not mean the whole period was free.
+const KNOWN_COST = "CASE WHEN SUM(cost_usd) = 0 AND COUNT(cost_usd) < COUNT(*) THEN NULL ELSE SUM(cost_usd) END";
 const READ_ANEW = "SUM(input) + COALESCE(SUM(cache_write), 0)";
 
 export class UsageLedger {
@@ -311,8 +313,6 @@ export class UsageLedger {
     const params: Record<string, string | number> = { $from: q.from, $to: q.to };
     if (q.bot !== undefined) (where.push("bot = $bot"), (params.$bot = q.bot));
     if (q.session !== undefined) (where.push("session = $session"), (params.$session = q.session));
-    // Free use beside use of a model nobody has a price for: the 0 would say it was all free, so the group has no cost.
-    const cost = "CASE WHEN SUM(cost_usd) = 0 AND COUNT(cost_usd) < COUNT(*) THEN NULL ELSE SUM(cost_usd) END";
     const out = (rows: { k: string; i: number; o: number; c: number | null }[]) =>
       rows.map((r) => ({ key: r.k, inputTokens: r.i, outputTokens: r.o, ...(r.c === null ? {} : { costUsd: r.c }) }));
     if (q.groupBy === "day") {
@@ -335,15 +335,18 @@ export class UsageLedger {
       for (const d of days.values()) if (d.c === 0 && d.u > 0) d.c = null;
       return out([...days.values()].sort((a, b) => (a.k < b.k ? -1 : 1)));
     }
+    // Split unpriced service use from paid use so that a single paid call never prices a whole group.
+    const service = (otherwise: string) => `CASE WHEN provider LIKE 'plugin:%' THEN
+      (CASE WHEN cost_usd IS NULL THEN 'unpriced:' ELSE 'service:' END) || model ELSE ${otherwise} END`;
     const key = {
       source: `CASE WHEN session = '${PRIVATE_CHATS_USAGE}' THEN session ELSE source END`,
-      model: "COALESCE(model, 'unknown')",
+      model: service("COALESCE(model, 'unknown')"),
       bot: "COALESCE(bot, '-')",
       computer: "computer",
       session: "COALESCE(session, '-')",
-      kind: "COALESCE(kind, '-')",
+      kind: service("COALESCE(kind, '-')"),
     }[q.groupBy];
-    return out(this.#db.query(`SELECT ${key} AS k, ${READ_ANEW} AS i, SUM(output) AS o, ${cost} AS c FROM rows WHERE ${where.join(" AND ")} GROUP BY k ORDER BY k`).all(params) as { k: string; i: number; o: number; c: number | null }[]);
+    return out(this.#db.query(`SELECT ${key} AS k, ${READ_ANEW} AS i, SUM(output) AS o, ${KNOWN_COST} AS c FROM rows WHERE ${where.join(" AND ")} GROUP BY k ORDER BY k`).all(params) as { k: string; i: number; o: number; c: number | null }[]);
   }
 
   /** Everything a bot or a session has used, over all time or a period. */
@@ -355,7 +358,7 @@ export class UsageLedger {
     if (q.from !== undefined) (where.push("at >= $from"), (params.$from = q.from));
     if (q.to !== undefined) (where.push("at < $to"), (params.$to = q.to));
     const r = this.#db.query(`SELECT COUNT(*) AS n, COALESCE(SUM(input), 0) AS i, COALESCE(SUM(output), 0) AS o, COALESCE(SUM(cache_read), 0) AS cr,
-      COALESCE(SUM(cache_write), 0) AS cw, SUM(cost_usd) AS c FROM rows WHERE ${where.join(" AND ")}`).get(params) as { n: number; i: number; o: number; cr: number; cw: number; c: number | null };
+      COALESCE(SUM(cache_write), 0) AS cw, ${KNOWN_COST} AS c FROM rows WHERE ${where.join(" AND ")}`).get(params) as { n: number; i: number; o: number; cr: number; cw: number; c: number | null };
     return { rows: r.n, inputTokens: r.i, outputTokens: r.o, cacheReadTokens: r.cr, cacheWriteTokens: r.cw, ...(r.c === null ? {} : { costUsd: r.c }) };
   }
 }

@@ -3508,6 +3508,12 @@
     "confirmCard": {
       "where": "both"
     },
+    "recordCost": {
+      "where": "host"
+    },
+    "bell": {
+      "where": "host"
+    },
     "t": {
       "where": "ui"
     },

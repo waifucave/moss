@@ -68,7 +68,7 @@ class FakeCodeTools : CodeTools {
                   listOf(PlanAmount("codex", "pro", "five_hour", 80.0, now - 3_600_000L, now - 2 * 3_600_000L)), listOf("antigravity"))
     }
     override suspend fun plans(computer: String?) = plansRead
-    override suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String?): List<TokenAmount> {
+    override suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String?, session: String?): List<TokenAmount> {
         // A longer period has more of it.
         val part = if (from == 0L) 6.0 else (to - from) / 604_800_000.0
         fun of(key: String, input: Int, output: Int, usd: Double?) = TokenAmount(key, (input * part).toLong(), (output * part).toLong(), usd?.times(part))
@@ -86,7 +86,11 @@ class FakeCodeTools : CodeTools {
                 }
             }
             "session" -> listOf(of("-", 40_000, 3000, null), of("c1", 1_200_000, 120_000, 3.1))
-            "kind" -> if (bot == "alpha") listOf(of("-", 960_000, 100_000, 2.6), of("own", 240_000, 20_000, 0.5)) else emptyList()
+            "kind" -> when {
+                bot == "alpha" -> listOf(of("-", 960_000, 100_000, 2.48), of("own", 240_000, 20_000, 0.5), of("service:Voice", 0, 0, 0.12))
+                session == "c1" -> listOf(of("unpriced:Voice", 0, 0, null))
+                else -> emptyList()
+            }
             else -> emptyList()
         }
     }
