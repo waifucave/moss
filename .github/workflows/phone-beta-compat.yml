@@ -2,7 +2,7 @@ name: Phone beta compatibility
 on:
   push:
     branches: [lane/cx-phone-beta]
-    paths: [.github/workflows/phone-beta-compat.yml]
+    paths: [.github/workflows/phone-beta-compat.yml, apps/ios/Scripts/release.sh]
 permissions:
   contents: read
 env:
