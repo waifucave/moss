@@ -5,7 +5,7 @@ import { bridge } from "../bridge";
 import type { PairingRow } from "../../shared/view";
 import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
 import { qrEncode, qrPath } from "@waifucave/moss-plugin-sdk/qr";
-import { HelpMark, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark } from "@waifucave/moss-plugin-sdk/ui";
 
 /** The picture of a pairing's text a phone can scan, drawn here from the text. */
 function QrPicture(props: { text: string }) {
@@ -19,6 +19,21 @@ function QrPicture(props: { text: string }) {
       <path d={drawn.d} fill="#000" stroke="none" />
     </svg>
   );
+}
+
+function CopyPairingText({ text }: { text: string }) {
+  const [result, setResult] = useState<"copied" | "failed">();
+  useEffect(() => { setResult(undefined); }, [text]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setResult("copied");
+    } catch { setResult("failed"); }
+  };
+  return <>
+    <button type="button" className="text-button" data-pair-copy onClick={() => void copy()}>{windowText("moss.bots.copyPairingText")}</button>
+    {result && <span role="status">{result === "copied" ? windowText("moss.bots.pages.copied") : windowText("moss.bots.pairCopyFailed")}</span>}
+  </>;
 }
 
 /** Pairing another device without an account (spec §8.1): show a code here (and a picture of it for a phone), or enter the code
@@ -76,6 +91,10 @@ export function PairDevice(props: { pairing: PairingRow | undefined; chat?: bool
             <>
               {p.note !== undefined ? <p className="muted small" role="alert" data-pair-note>{p.note}</p> : null}
               {p.code && <p className="ma2-pair__code" data-pair-shown><code>{p.code}</code></p>}
+              {p.qr && <div className="ma2-pair__text">
+                <div className="ma2-pair__copy"><span className="muted small">{windowText("moss.bots.pairingText")}</span><CopyPairingText text={p.qr} /></div>
+                <p className="ma2-pair__code" data-pair-text><code>{p.qr}</code></p>
+              </div>}
               {p.qr && <>
                 <div className="cl-settings__segmented" role="radiogroup" aria-label={windowText("moss.bots.whichAppIsOnThePhone")} data-pair-app={phoneApp}
                   onKeyDown={e => {
@@ -92,10 +111,6 @@ export function PairDevice(props: { pairing: PairingRow | undefined; chat?: bool
                 <QrPicture text={pairingQrText(phoneApp, p.qr)} />
               </>}
               <p className="muted small">{p.qr ? p.code ? windowText("moss.bots.scanWithYourPhoneSCameraOr") : windowText("moss.bots.scanWithYourPhoneSCamera") : windowText("moss.bots.enterTheCodeOnTheOtherDevice")}</p>
-              {p.qr && <details className="ma2-pair__text">
-                <summary className="muted small"><MossIcon name="chevron-right" size={12} />{windowText("moss.bots.pairingText")}</summary>
-                <p className="ma2-pair__code" data-pair-text><code>{p.qr}</code></p>
-              </details>}
               {p.expiresAt !== undefined ? <p className="muted small" data-pair-expiry>{windowText("moss.bots.named.expiry", { time: new Date(p.expiresAt).toLocaleTimeString(windowLanguage(), { hour: "numeric", minute: "2-digit" }) })}</p> : null}
             </>
           )}

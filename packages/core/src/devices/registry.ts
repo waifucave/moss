@@ -1235,8 +1235,8 @@ export class FileDeviceRegistry implements DeviceRegistry {
   }
 
   /** Ends the pairs with a device that goes on being paired: a new one takes their place in the same step. Returns those that were in use. */
-  endPairs(peer: string): PairRecord[] {
-    const live = this.#state.pairs.filter((x) => x.peer === peer && x.endedAt === undefined);
+  endPairs(peer: string, keep?: string): PairRecord[] {
+    const live = this.#state.pairs.filter((x) => x.peer === peer && x.endedAt === undefined && x.pairId !== keep);
     for (const x of live) x.endedAt = this.#clock.now();
     if (live.length > 0) void this.#save();
     return live.map((x) => ({ ...x }));

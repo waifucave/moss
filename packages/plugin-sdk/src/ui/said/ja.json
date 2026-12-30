@@ -2,6 +2,12 @@
   "locale": 1,
   "lang": "ja",
   "strings": {
+    "moss.kit.said.pairPeerCancelled": "相手のデバイスがペアリングをキャンセルしました",
+    "moss.kit.said.pairPeerDeclined": "相手のデバイスでペアリングが承認されませんでした",
+    "moss.kit.said.pairWordsDiffer": "4つの単語が一致しません",
+    "moss.kit.said.pairNotShowing": "相手のデバイスにこのペアリングが表示されていません",
+    "moss.kit.said.pairNotCompleted": "ペアリングを完了できませんでした",
+    "moss.kit.said.pairUpdateBoth": "両方の環境でMOSSを更新してから、もう一度ペアリングしてください。",
     "moss.kit.said.timeZonePick": "タイムゾーンを選んでください。",
     "moss.kit.said.reviewerConfirm": "コマンドの安全性チェックの変更には確認が必要です。",
     "moss.kit.said.availableModel": "利用できるモデルを選んでください。",

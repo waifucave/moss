@@ -7730,7 +7730,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const started = await startDaemonLinks({
       home: dirs.home, store: contractSecrets, clock: partsClock, handlers: mossLaneHandlers, carry: (...of) => daemonParts?.there?.carry(...of),
       memoryMailbox,
-      // One of the person's apps or phones connected now (lane XC): a terminal's pairing or removal then needs its card.
+      // Only a local window program can answer a thisOnly device-add card.
+      // Keep the broader presence check for all other terminal changes.
+      pairingApp: () => mossServer?.connections().some((c) => c.role === "app" && c.releaseDoor === undefined && (c.program === "moss" || c.program === "code")) === true,
       personAt: () => mossServer?.connections().some((c) => c.caller.kind === "user" && c.caller.client !== "cli") === true,
       dispatch: (method, params, caller, role) => mossServer!.dispatch(method, params, { caller, role }),
       // The lease renews just before an update's restart (H-M3's `beforeRestart`, on lane M's gate).

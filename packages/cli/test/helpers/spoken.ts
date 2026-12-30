@@ -50,6 +50,14 @@ await tell("device", async (say) => {
   const answers = { "device.list": devices, "device.revoke": { applied: true }, "main.get": { lease: { main: "d1", holder: "d1" } }, "main.set": { applied: true } };
   for (const args of [["list"], ["revoke", "Laptop"], ["revoke", "Nobody"], ["main"], ["main", "set", "Laptop"], ["leave"]]) say((await runDevice(args, device(answers), io)).output);
 });
+await tell("pairing", async (say) => {
+  const io = { print() {}, ask: async () => "code" };
+  const lost = { ...device({}), request: async () => { throw new Error("the other device isn't showing this pairing"); } };
+  say((await runDevice(["pair"], lost, io)).output);
+  const peer = device({ "device.pair.join": { pairingId: "p", peerName: "Studio" } });
+  peer.onEvent = (report) => report({ type: "pairing_changed", pairingId: "p", step: "failed", reason: "the other device cancelled" });
+  say((await runDevice(["pair", "--join"], peer, io)).output);
+});
 await tell("code", async (say) => {
   const deps = { call: answering({ "agent.start": { session: "s1" } }), log: say, error: say, cwd: "/home/x/a", home: "/home/x", env: {} };
   for (const args of [["--backend"], ["--nope"], ["--backend", "moss-code"], ["--backend", "moss-code", "--computer", "Studio"]]) await runCodeCommand(args, deps);

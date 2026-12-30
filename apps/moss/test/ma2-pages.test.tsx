@@ -16,6 +16,7 @@ import { MossEngine } from "../src/main/engine";
 import { settingsParams } from "../src/main/settings-calls";
 import { startAccountSignIn } from "../src/main/account-sign-in";
 import { SealedFrames } from "../src/main/sealed";
+import { CLIPBOARD_WRITE, COPY_PRESS_MS, copyAllowed, PressRecord } from "../src/main/press";
 import { mossHello } from "../src/main/connection";
 import { startFakeEngine, type FakeEngine } from "./fake-engine/engine";
 import type { BotSetting, MossBridge } from "../src/shared/view";
@@ -845,7 +846,8 @@ describe("Settings", () => {
       expect(find(".banner [data-pairing]")).toBeNull();
       expect(find(".conversation__head") === header).toBe(true);
       expect(find("[data-chat-pair]")?.previousElementSibling?.lastElementChild?.classList.contains("bubble-row--bot")).toBe(true);
-      expect(find("details.ma2-pair__text")?.hasAttribute("open")).toBe(false);
+      expect(find("[data-chat-pair] [data-pair-text]")?.textContent).toBe(engine.view().pairing!.qr!);
+      expect(find("[data-chat-pair] [data-pair-copy]")?.textContent).toBe("Copy pairing text");
       await act(async () => { fireEvent.click(find("[data-pair-cancel]")!); });
       await until(() => !!find("[data-pair-ended]"));
       expect(find("[data-pair-ended]")?.textContent).toBe("Pairing cancelled.");
@@ -927,6 +929,24 @@ describe("Settings", () => {
     const shownCode = engine.view().pairing!.qr!;
     expect(r.container.querySelector("[data-pair-qr]")?.getAttribute("data-qr-text")).toBe(`https://moss.waifucave.com/pair/moss#${shownCode}`);
     expect(r.container.querySelector("[data-pair-text]")?.textContent).toBe(shownCode);
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writes: string[] = [];
+    const presses = new PressRecord();
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => {
+      if (!copyAllowed({ permission: CLIPBOARD_WRITE, isMainFrame: true, requestingUrl: "moss-app://app/index.html", pressed: presses.pressedWithin(1, COPY_PRESS_MS) }, "moss-app")) throw new Error("no press");
+      writes.push(value);
+    } } });
+    try {
+      const click = () => act(async () => { fireEvent.click(r.container.querySelector("[data-pair-copy]")!); });
+      await click();
+      expect(writes).toEqual([]);
+      presses.mouseDown(1);
+      await click();
+      expect(writes).toEqual([shownCode]);
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
     await act(async () => { fireEvent.click(r.container.querySelector("[data-pair-app-choice=code]")!); });
     expect(r.container.querySelector("[data-pair-qr]")?.getAttribute("data-qr-text")).toBe(`https://moss.waifucave.com/pair/code#${shownCode}`);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-pair-app-choice=moss]")!); });

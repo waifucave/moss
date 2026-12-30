@@ -2,6 +2,12 @@
   "locale": 1,
   "lang": "en",
   "strings": {
+    "moss.kit.said.pairPeerCancelled": "the other device cancelled",
+    "moss.kit.said.pairPeerDeclined": "the other device did not approve the pairing",
+    "moss.kit.said.pairWordsDiffer": "the words don't match",
+    "moss.kit.said.pairNotShowing": "the other device isn't showing this pairing",
+    "moss.kit.said.pairNotCompleted": "the pairing could not be completed",
+    "moss.kit.said.pairUpdateBoth": "Update MOSS on both environments and pair again.",
     "moss.kit.said.timeZonePick": "Choose a time zone.",
     "moss.kit.said.reviewerConfirm": "The command safety check needs your confirmation.",
     "moss.kit.said.availableModel": "Choose an available model.",

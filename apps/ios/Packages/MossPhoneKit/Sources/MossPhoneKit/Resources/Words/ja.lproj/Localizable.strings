@@ -82,6 +82,7 @@
 "A message that was taken back" = "取り消されたメッセージ";
 "A name has letters, numbers, dots and dashes only." = "名前には英数字、ピリオド、ハイフンのみ使えます。";
 "A new session" = "新しいセッション";
+"A phone needs the full pairing text. Scan the QR code or choose Copy pairing text beside it and paste it here." = "スマートフォンにはペアリング用テキストの全文が必要です。QRコードを読み取るか、「ペアリング用テキストをコピー」を選んでここに貼り付けてください。";
 "A picture that doesn't open ({0})" = "開けない画像（{0}）";
 "A picture that doesn't open (%@)" = "開けない画像（%1$@）";
 "A picture that doesn't open (%lld)" = "開けない画像（%1$lld）";
@@ -515,6 +516,7 @@
 "Checks" = "チェック";
 "Checks " = "チェック：";
 "Choose" = "選択";
+"Choose Copy pairing text beside the QR code in your environment. Paste the full text here." = "環境側でQRコードの横にある「ペアリング用テキストをコピー」を選んで、全文をここに貼り付けてください。";
 "Choose New project in the session list to get started." = "セッション一覧で「新規プロジェクト」を選んで始めてください。";
 "Choose a bot" = "ボットを選択";
 "Choose a different AWS Region or change where Claude runs." = "別の AWS リージョンを選ぶか、Claude の実行場所を変更してください。";
@@ -636,6 +638,7 @@
 "Connecting voice" = "通話に接続中";
 "Connecting…" = "接続中…";
 "Connection lost" = "接続が切れました";
+"Connection lost during pairing. Check your environment and show a new code to try again." = "ペアリング中に接続が切れました。環境の状態を確認し、新しいコードを表示してやり直してください。";
 "Connection problem" = "接続の問題";
 "Connections" = "接続";
 "Connector" = "コネクタ";
@@ -650,7 +653,6 @@
 "Context" = "コンテキスト";
 "Context used" = "使用中のコンテキスト";
 "Continue" = "続ける";
-"Continue only if you opened the code in your own environment." = "自分の環境で表示したコードの場合のみ続けてください。";
 "Continue without asking" = "確認せずに続ける";
 "Control" = "Control";
 "Control is allowed on that Mac now." = "そのMacで操作が許可されました。";
@@ -1195,7 +1197,6 @@
 "Go on" = "続ける";
 "Go on from here in a new session" = "ここから新しいセッションで続ける";
 "Go on from here in a session of its own" = "ここから別のセッションで続ける";
-"Go on only if this code is on your own environment's screen." = "自分の環境の画面にこのコードが表示されている場合のみ続けてください。";
 "Go on with a copy" = "コピーで続ける";
 "Go to chat" = "チャットを開く";
 "Go to message" = "メッセージに移動";
@@ -2141,7 +2142,6 @@
 "Pair again" = "再ペアリング";
 "Pair another environment" = "別の環境をペアリング";
 "Pair this phone" = "このスマートフォンをペアリング";
-"Pair this phone with an environment?" = "このスマートフォンを環境とペアリングしますか？";
 "Pair with an environment" = "環境とペアリング";
 "Pair with your environment" = "自分の環境とペアリング";
 "Pair with your environment to follow your coding sessions from this phone." = "環境とペアリングすると、スマートフォンからコーディングセッションを確認できます。";
@@ -2156,6 +2156,7 @@
 "Paired with %lld" = "%1$lldとペアリング済み";
 "Pairing" = "ペアリング";
 "Pairing code" = "ペアリングコード";
+"Pairing was cancelled on the environment. Show a new code to try again." = "環境側でペアリングがキャンセルされました。新しいコードを表示してやり直してください。";
 "Pan" = "移動";
 "Panel" = "パネル";
 "Panels" = "パネル";
@@ -2994,8 +2995,7 @@
 "The connection is slow" = "接続が遅くなっています";
 "The connection to your environment was lost." = "環境との接続が切れました。";
 "The environment couldn’t retry this turn. Check the conversation before sending again." = "環境でこのターンを再試行できませんでした。もう一度送信する前に会話を確認してください。";
-"The environment declined or cancelled pairing. This phone wasn’t added." = "環境でペアリングが拒否またはキャンセルされ、この端末は追加されませんでした。";
-"The environment declined or ended pairing. Show a new code to try again." = "環境でペアリングが拒否または終了されました。新しいコードを表示してやり直してください。";
+"The environment declined pairing. This phone wasn’t added." = "環境側でペアリングが拒否されました。この端末は追加されませんでした。";
 "The environment didn’t confirm closing this chat." = "環境側でチャットが閉じたことを確認できませんでした。";
 "The environment didn’t confirm deletion." = "環境から削除の確認が届きませんでした。";
 "The environment didn’t confirm the change." = "環境側で変更を確認できませんでした。";

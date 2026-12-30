@@ -82,6 +82,7 @@
 "A message that was taken back" = "A message that was taken back";
 "A name has letters, numbers, dots and dashes only." = "A name has letters, numbers, dots and dashes only.";
 "A new session" = "A new session";
+"A phone needs the full pairing text. Scan the QR code or choose Copy pairing text beside it and paste it here." = "A phone needs the full pairing text. Scan the QR code or choose Copy pairing text beside it and paste it here.";
 "A picture that doesn't open ({0})" = "A picture that doesn't open ({0})";
 "A picture that doesn't open (%@)" = "A picture that doesn't open (%1$@)";
 "A picture that doesn't open (%lld)" = "A picture that doesn't open (%1$lld)";
@@ -515,6 +516,7 @@
 "Checks" = "Checks";
 "Checks " = "Checks ";
 "Choose" = "Choose";
+"Choose Copy pairing text beside the QR code in your environment. Paste the full text here." = "Choose Copy pairing text beside the QR code in your environment. Paste the full text here.";
 "Choose New project in the session list to get started." = "Choose New project in the session list to get started.";
 "Choose a bot" = "Choose a bot";
 "Choose a different AWS Region or change where Claude runs." = "Choose a different AWS Region or change where Claude runs.";
@@ -636,6 +638,7 @@
 "Connecting voice" = "Connecting voice";
 "Connecting…" = "Connecting…";
 "Connection lost" = "Connection lost";
+"Connection lost during pairing. Check your environment and show a new code to try again." = "Connection lost during pairing. Check your environment and show a new code to try again.";
 "Connection problem" = "Connection problem";
 "Connections" = "Connections";
 "Connector" = "Connector";
@@ -650,7 +653,6 @@
 "Context" = "Context";
 "Context used" = "Context used";
 "Continue" = "Continue";
-"Continue only if you opened the code in your own environment." = "Continue only if you opened the code in your own environment.";
 "Continue without asking" = "Continue without asking";
 "Control" = "Control";
 "Control is allowed on that Mac now." = "Control is allowed on that Mac now.";
@@ -1195,7 +1197,6 @@
 "Go on" = "Go on";
 "Go on from here in a new session" = "Go on from here in a new session";
 "Go on from here in a session of its own" = "Go on from here in a session of its own";
-"Go on only if this code is on your own environment's screen." = "Go on only if this code is on your own environment's screen.";
 "Go on with a copy" = "Go on with a copy";
 "Go to chat" = "Go to chat";
 "Go to message" = "Go to message";
@@ -2141,7 +2142,6 @@
 "Pair again" = "Pair again";
 "Pair another environment" = "Pair another environment";
 "Pair this phone" = "Pair this phone";
-"Pair this phone with an environment?" = "Pair this phone with an environment?";
 "Pair with an environment" = "Pair with an environment";
 "Pair with your environment" = "Pair with your environment";
 "Pair with your environment to follow your coding sessions from this phone." = "Pair with your environment to follow your coding sessions from this phone.";
@@ -2156,6 +2156,7 @@
 "Paired with %lld" = "Paired with %1$lld";
 "Pairing" = "Pairing";
 "Pairing code" = "Pairing code";
+"Pairing was cancelled on the environment. Show a new code to try again." = "Pairing was cancelled on the environment. Show a new code to try again.";
 "Pan" = "Pan";
 "Panel" = "Panel";
 "Panels" = "Panels";
@@ -2994,8 +2995,7 @@
 "The connection is slow" = "The connection is slow";
 "The connection to your environment was lost." = "The connection to your environment was lost.";
 "The environment couldn’t retry this turn. Check the conversation before sending again." = "The environment couldn’t retry this turn. Check the conversation before sending again.";
-"The environment declined or cancelled pairing. This phone wasn’t added." = "The environment declined or cancelled pairing. This phone wasn’t added.";
-"The environment declined or ended pairing. Show a new code to try again." = "The environment declined or ended pairing. Show a new code to try again.";
+"The environment declined pairing. This phone wasn’t added." = "The environment declined pairing. This phone wasn’t added.";
 "The environment didn’t confirm closing this chat." = "The environment didn’t confirm closing this chat.";
 "The environment didn’t confirm deletion." = "The environment didn’t confirm deletion.";
 "The environment didn’t confirm the change." = "The environment didn’t confirm the change.";
