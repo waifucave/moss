@@ -59,7 +59,7 @@
     {"name": "more", "steps": [{"ask": ["ui.click", {"label": "More"}]}]},
     {"name": "shapes", "sizes": ["wide"], "steps": [{"ask": ["engine.execute", {"command": "tool.select", "params": {"tool": "rectangle"}}]}, {"ask": ["ui.click", {"label": "Rectangle Tool"}]}]},
     {"name": "menu", "sizes": ["wide"], "steps": [{"from": "middle", "x": 60, "y": -110, "button": "right"}]},
-    {"name": "scripts", "sizes": ["wide"], "themes": ["light"], "steps": [{"ask": ["engine.execute", {"command": "text.create", "params": {"text": "العربية ไทย ქართული 한국어 हिन्दी", "x": 40, "y": 60, "size": 22}}]}, {"press": "[aria-label=Layers]"}]}
+    {"name": "scripts", "sizes": ["wide"], "themes": ["light"], "steps": [{"ask": ["engine.execute", {"command": "text.create", "params": {"text": "ไทย ქართული", "x": 60, "y": 210, "size": 28}}]}, {"ask": ["engine.execute", {"command": "text.create", "params": {"text": "한국어 हिन्दी", "x": 60, "y": 250, "size": 28}}]}, {"ask": ["engine.execute", {"command": "text.create", "params": {"text": "العربية", "x": 200, "y": 290, "size": 28}}]}, {"press": "[aria-label=Layers]"}]}
   ],
   "pdfcraft": [
     {"name": "signature-lock", "sizes": ["wide"], "themes": ["light"], "steps": [{"ask": ["ui.set", {"key": "dialog", "value": "signature"}]}, {"x": 790, "y": 485}, {"from": "middle", "x": 120, "y": 60}, {"save": {"wait": 20, "then": {"x": 809, "y": 424}, "again": true}}]},
