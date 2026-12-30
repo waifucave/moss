@@ -5252,6 +5252,8 @@ async function pageGone(win: BrowserWindow, details: { reason: string; exitCode:
   // Not in the event itself, and never for a window on its way out.
   await new Promise((r) => setTimeout(r, 100));
   if (win.isDestroyed()) return;
+  // Whatever comes of this window (also one that is given up on), the process MOSS's parts share is looked at: a page's end can leave it answering nothing.
+  void endWedgedParts(runtime, { stop: stopLayer, stopped: stoppedLayers }, log).catch(() => log("layers: could not look at MOSS's parts"));
   const end: PartEnd = silentPages.delete(win.id) ? { why: "silent" } : { why: "ended", exit: { reason: details.reason, code: details.exitCode } };
   if (!runtime.pageEnded(win.id, end)) {
     if (surfaceGaveUp(win.id) || headless || !win.isVisible()) return;
@@ -5260,7 +5262,6 @@ async function pageGone(win: BrowserWindow, details: { reason: string; exitCode:
     if (win.isDestroyed()) return;
   }
   win.webContents.reload();
-  void endWedgedParts(runtime, { stop: stopLayer, stopped: stoppedLayers }, log).catch(() => log("layers: could not look at MOSS's parts"));
 }
 
 /** A window went unresponsive: which of its documents? Each is pinged; a plugin layer that doesn't answer has its

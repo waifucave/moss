@@ -1495,9 +1495,12 @@ export async function endWedgedParts(runtime: UiRuntime, watch: Pick<PageWatch, 
   const ended = first.filter((pid) => second.has(pid) && !watch.stopped.has(pid));
   if (ended.length === 0) return;
   log("layers: MOSS's parts answered nothing after a page ended: their process is ended and they are loaded again");
+  // Parts that were still waiting to get into it, taken before it ends: those that lose their page with it are loaded again by the census.
+  const waiting = runtime.starting().filter((p) => p.frame === undefined && p.before !== undefined && ended.includes(p.before));
   for (const pid of ended) watch.stop(pid);
   await wait(WEDGE_LOOK_MS);
-  for (const p of runtime.starting()) if (p.frame === undefined && p.before !== undefined && ended.includes(p.before)) runtime.silent(p);
+  // One that was loaded again meanwhile is another load by now, and is left (`silent` looks at which).
+  for (const p of waiting) runtime.silent(p);
 }
 
 /** The census: which frames lost their page, every few seconds while windows exist and at once when a process Electron does tell of goes. S9: it raises
