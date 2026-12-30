@@ -176,16 +176,23 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         }
         fun earlier() = node(ui.rootInActiveWindow) { n -> says(n, "Show earlier messages") }
         fun first() = node(ui.rootInActiveWindow) { n -> says(n, "Message 1. ") }
+        /** The chat's list, which goes back a screen at a time as a screen reader has it do: a finger's swipes got nowhere in minutes on a slow emulator. */
+        fun list(): AccessibilityNodeInfo? {
+            val found = mutableListOf<AccessibilityNodeInfo>()
+            node(ui.rootInActiveWindow) { n -> if (n.actionList.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)) found += n; false }
+            return found.maxByOrNull { n -> android.graphics.Rect().also(n::getBoundsInScreen).height() }
+        }
         /** The way to earlier messages is pressed until the chat's first message is there. */
         fun allOfIt() {
-            val until = SystemClock.uptimeMillis() + 240_000; var pages = 0
+            val until = SystemClock.uptimeMillis() + 240_000; var pages = 0; var screens = 0
             fresh()
             while (first() == null && SystemClock.uptimeMillis() < until) {
                 val way = earlier()
-                if (way != null) { press(way); pages++; SystemClock.sleep(2_000) } else back(3, 60)
+                if (way != null) { press(way); pages++; step("page $pages asked for, after $screens screens"); SystemClock.sleep(2_000) }
+                else { list()?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD); screens++; SystemClock.sleep(500) }
                 fresh()
             }
-            find("the chat's first message, after $pages pages", 5_000) { n -> says(n, "Message 1. ") }
+            find("the chat's first message, after $pages pages and $screens screens", 5_000) { n -> says(n, "Message 1. ") }
             step("all of it is read")
         }
         val scale = String(shell("settings get global animator_duration_scale")).trim()
