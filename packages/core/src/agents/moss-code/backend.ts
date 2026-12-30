@@ -49,6 +49,7 @@ import { runtimeGit } from "../../platform/git-program";
 import { FORK_AGENTS_RUNTIME_MIN, runtimeAtLeast, runtimeVersionForGate } from "../../runtime-sdk/versions";
 import { scriptWorkerAvailable } from "../../runtime-sdk/script-worker";
 import { serveAcpAgent, toolKindOf, type AcpAgentServer, type AcpQuery, type AcpQueryFn } from "@waifucave/clover-agent-sdk/acp";
+import type { AnswerMeter, SessionMeter } from "../../usage/answer-speed";
 import { ToolCalls, type SessionToolCount } from "../../usage/tool-calls";
 import type { AgentBackend, AgentDetection, AgentQuirks } from "../../contracts/agent-backend";
 import type { Clock } from "../../contracts/clock";
@@ -73,6 +74,7 @@ import { GLOSSARY } from "../bridge/tools";
 import { chatTooLong, failureWords } from "../../projector/failure-words";
 import { mayHave } from "../held-tools";
 import { helpersOf } from "./helpers";
+import { runtimeWarningOf } from "../runtime-warnings";
 import { HelperLimit } from "./helper-limit";
 import { ScriptCalls } from "../../projector/script-calls";
 import { botSandbox, isUnknownTask } from "../../runtime-sdk/turn-loop/driver";
@@ -171,6 +173,10 @@ export const MOSS_CODE_READ_ONLY_MODE = { option: "mode", values: ["plan"] } as 
 
 export interface MossCodeDeps {
   countTool?: SessionToolCount;
+  /** Times the answers of an agent that a bot sent off, on the frames read here anyway; a person's coding session isn't timed. */
+  meter?: SessionMeter;
+  /** The model a session is on now, where it changed since its start. */
+  modelOf?(session: string): string | undefined;
   helperLimit?(): number;
   execTool?(bot?: string): boolean;
   clock: Clock;
@@ -261,6 +267,8 @@ export interface SessionTaskReporter {
   compacted?(session: string, preTokens?: number): void;
   /** The provider didn't answer the session's own request, or refused it for now: it is asked again after a while. */
   retrying?(session: string, retry: ProviderRetry): void;
+  /** The runtime's own word to the person. */
+  warned?(session: string, text: string): void;
   /** The agent's runtime ended: none of its tasks will wake the session. */
   gone(session: string): void;
   /** For the running turn: what was stopped since its agent last heard (`TurnControl.takeStopped`). */
@@ -682,6 +690,7 @@ export class MossCodeBackend implements AgentBackend {
       used: (task, tokens) => tasks?.used?.(spec.sessionId, task, tokens),
       compacted: (preTokens) => tasks?.compacted?.(spec.sessionId, preTokens),
       retrying: (retry) => tasks?.retrying?.(spec.sessionId, retry),
+      warned: (text) => tasks?.warned?.(spec.sessionId, text),
       gone: () => tasks?.gone(spec.sessionId),
     }, scripts, edits, usage.spent);
     const files = await this.#instructionFiles(spec);
@@ -1200,7 +1209,8 @@ export class MossCodeBackend implements AgentBackend {
       const count = deps.countTool;
       const calls = count && !spec.served ? new ToolCalls((name, field) => count(spec.shellSession, name, field), spec.bridgeSchemas,
         (name, failed) => count.result?.(spec.shellSession, spec.bridgeFull?.[name] ? "other" : name, failed), isMossBridgeTool) : undefined;
-      return onContext === undefined ? told : reportingContext(told, onContext, scripts, onSpent, calls);
+      return onContext === undefined ? told : reportingContext(told, onContext, scripts, onSpent, calls,
+        spec.bot === undefined || spec.served ? undefined : deps.meter?.(spec.shellSession, () => deps.modelOf?.(spec.shellSession) ?? spec.model ?? deps.defaultModel()));
     };
     return { query, options, abort, bridgeCalls, asking: () => asked > 0, routing };
   }
@@ -1320,6 +1330,7 @@ export interface TaskFrames {
   /** The runtime compacted the session's own conversation. */
   compacted?(preTokens?: number): void;
   retrying?(retry: ProviderRetry): void;
+  warned?(text: string): void;
   gone(): void;
 }
 
@@ -1421,6 +1432,8 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
               if (log !== undefined) say(() => noteToolFrames(m, names, log));
               const retry = providerRetryOf(m);
               if (retry !== undefined) say(() => tell.retrying?.(retry));
+              const warning = runtimeWarningOf(m);
+              if (warning !== undefined) say(() => tell.warned?.(warning));
               if (msg?.type === "system" && msg.subtype === "compact_boundary" && !(typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id !== "")) {
                 const n = (m as { compact_metadata?: { pre_tokens?: unknown } }).compact_metadata?.pre_tokens;
                 say(() => tell.compacted?.(typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : undefined));
@@ -1507,7 +1520,7 @@ export function contextUpdates(): { report: (tokens: number) => void; /** What t
 
 /** The query, with each `result`'s `context_tokens` (the runtime's count of the last main-loop request's whole prompt,
  *  cache included: what a bot's turn reports as its context) handed to `report` before the result goes on. */
-export function reportingContext(q: AcpQuery, report: (tokens: number) => void, scripts?: ScriptCalls, spent?: (tokens: number) => void, calls?: ToolCalls): AcpQuery {
+export function reportingContext(q: AcpQuery, report: (tokens: number) => void, scripts?: ScriptCalls, spent?: (tokens: number) => void, calls?: ToolCalls, meter?: AnswerMeter): AcpQuery {
   // The main loop's requests of this turn: those that ended, and the one that runs (its count only grows).
   let ended = 0, now = 0;
   return new Proxy(q, {
@@ -1518,6 +1531,7 @@ export function reportingContext(q: AcpQuery, report: (tokens: number) => void, 
           for await (const m of target) {
             scripts?.observe(m);
             calls?.frame(m);
+            meter?.frame(m);
             const msg = m as { type?: unknown; context_tokens?: unknown; parent_tool_use_id?: unknown; event?: { type?: unknown; usage?: { output_tokens?: unknown } } };
             if (spent !== undefined && msg?.type === "stream_event" && msg.parent_tool_use_id == null) {
               if (msg.event?.type === "message_start") { ended += now; now = 0; }

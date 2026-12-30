@@ -93,7 +93,7 @@ test("the person alone turns on telemetry, and the preview is read live outside 
   const { list, sources } = world();
   const telemetry = sources.telemetry = new Telemetry({ url: "https://example.invalid", maySend: async () => false, save() {} });
   const entries = (await list.list(phone, "Studio"))[0]!.entries.filter(e => e.section === "telemetry");
-  expect(entries.filter(e => e.kind === "toggle").map(e => e.value)).toEqual([false, false, false]);
+  expect(entries.filter(e => e.kind === "toggle").map(e => e.value)).toEqual([false, false, false, false]);
   const change = { computer: "Studio", id: "telemetry.tools", value: true };
   expect((await refusal(list.set(app, { ...change, byBot: true }))).code).toBe("refused");
   expect((await list.set(phone, change)).entry.value).toBe(true);

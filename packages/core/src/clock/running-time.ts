@@ -19,6 +19,13 @@ export function paused(before: ReturnType<typeof sample>, after: ReturnType<type
   return elapsed > expectedMs + LATE_MS || after.wall - before.wall > elapsed + LATE_MS;
 }
 
+/** Whether the computer slept since `at`, where the clocks can tell: the time of day went on without the running one, or
+ *  (where that one runs on in sleep) more time has passed than anything of ours stays quiet for. */
+export function slept(at: ReturnType<typeof sample>, clock: WaitClock = system, quietMs = 6 * 60_000): boolean {
+  const now = sample(clock);
+  return now.wall - at.wall > now.mono - at.mono + LATE_MS || now.wall - at.wall > quietMs;
+}
+
 /** Charge on-time slices to this call. Repeat only a delayed slice after a pause.
  *  A pause shorter than the wait is seen only with slices shorter than it (`sliceMs`).
  *  No permanent polling timer, and cancellation removes the currently armed slice. */

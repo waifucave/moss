@@ -13,6 +13,7 @@ enum BotTab: Hashable {
 struct BotTabs: View {
     @State private var voice = false
     @State private var model: ConversationModel
+    @Environment(\.demoExamples) private var examples
     let bot: Bot
     let client: any EngineClient
     let cards: CardsModel
@@ -57,7 +58,8 @@ struct BotTabs: View {
                         .environment(\.openBotVoice, model.gone || model.reconnecting ? nil : { voice = true })
                         .sheet(isPresented: $voice) {
                             NavigationStack {
-                                VoiceConversation(client: client, bot: bot)
+                                if examples != nil { DemoConnection(voice: true) }
+                                else { VoiceConversation(client: client, bot: bot) }
                             }
                             .tint(CardPalette.reply(bot.voiceAccent, .text))
                         }

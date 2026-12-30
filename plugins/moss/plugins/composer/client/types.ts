@@ -330,6 +330,8 @@ export interface ComposerTalkNow {
   why?: string;
   /** What the voices cost, once it is known. */
   costUsd?: number;
+  /** Nobody knows what it cost: the voice's model has no price here. */
+  unpriced?: boolean;
   onEnd?: () => void;
   onMicrophone?: (on: boolean) => void;
   /** The voice stops; the talk goes on. */

@@ -59,6 +59,23 @@ export async function several(a, ctx) {
   const again = await ctx.api.net.socket(a.url); again.close();
   return out;
 }
+export async function long(a, ctx) {
+  const s = await ctx.api.net.socket(a.url);
+  const w = watch(s);
+  const text = '"\\\\"\\u65e5'.repeat(a.n);
+  const sent = [s.send(text), s.send("x".repeat(16 * 1024 * 1024 + 1))];
+  await until(() => w.got.length > 0);
+  s.close();
+  return { sent, bytes: new TextEncoder().encode(text).length, same: w.got[0] === text };
+}
+export async function many(a, ctx) {
+  const all = await Promise.all(Array.from({ length: a.n }, () => ctx.api.net.socket(a.url)));
+  const last = await ctx.api.net.socket(a.url).then(() => "open", (e) => ({ status: e.status, message: e.message }));
+  const text = "y".repeat(15 * 1024 * 1024);
+  const taken = all.slice(0, 6).map((s) => s.send(text));
+  for (const s of all) s.close();
+  return { last, taken };
+}
 export async function brief(a, ctx) { const w = watch(await ctx.api.net.socket(a.url, {}, { bytes: true })); const end = await w.end; return { got: w.got, end }; }
 export async function keep(a, ctx) { kept = watch(await ctx.api.net.socket(a.url)); return "open"; }
 export async function later(a) { const n = kept.got.length; kept.s.send(a.text); await until(() => kept.got.length > n); return kept.got.slice(n); }
@@ -81,7 +98,7 @@ beforeAll(() => {
       return srv.upgrade(req, { data: { path }, headers: path === "/talk" ? { "sec-websocket-protocol": "live.v1" } : {} }) ? undefined : new Response("?", { status: 400 });
     },
     websocket: {
-      maxPayloadLength: 4 * 1024 * 1024,
+      maxPayloadLength: 32 * 1024 * 1024,
       open(ws) { server.open++; if (ws.data.path === "/brief") { ws.send("one"); ws.send(new Uint8Array([104, 105])); ws.close(4002, "bye"); } if (ws.data.path === "/talk") ws.send(`your key is ${KEY}`); },
       message(ws, m) { ws.send(m); },
       close() { server.open--; },
@@ -92,13 +109,13 @@ beforeAll(() => {
 });
 afterAll(() => { server.stop(); for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
-function world(capabilities: string[], userEndpoint?: string) {
+function world(capabilities: string[], userEndpoint?: string, models?: true) {
   const folder = mkdtempSync(join(tmpdir(), "moss-netsocket-"));
   temps.push(folder);
   mkdirSync(join(folder, "host"));
   writeFileSync(join(folder, "host", "index.js"), HOST_JS);
   writeFileSync(join(folder, "package.json"), JSON.stringify({ type: "module" }));
-  const child = { manifest: 1, name: "Talker", capabilities, auth: [{ method: "api-key", secret: "api-key" }], host: { entry: "host/index.js", runtime: "bun" } };
+  const child = { manifest: 1, name: "Talker", capabilities, auth: [{ method: "api-key", secret: "api-key" }], host: { entry: "host/index.js", runtime: "bun" }, ...(models ? { contributes: { models: [{ provider: "talker" }] } } : {}) };
   const registry = new FakePluginRegistry({
     catalog: catalogPointDecl,
     plugins: [{ id: "moss", manifest: { manifest: 1, id: "moss", name: "MOSS" } as never, source: "bundled" }, { id: "moss/talker", manifest: child as never, source: "bundled" }],
@@ -109,11 +126,11 @@ function world(capabilities: string[], userEndpoint?: string) {
     socketConnect: (_host, _port, options) => defaultWsConnect("127.0.0.1", server.port, { ...options, tls: false }),
     ...(userEndpoint !== undefined ? { userEndpoint: () => userEndpoint } : {}),
   });
-  const router = guardApiRouter(createApiRouter({ registry, handlers: [handlers], allowNetwork: pluginNetworkAllowed }), (id) => {
+  const router = guardApiRouter(createApiRouter({ registry, handlers: [handlers], allowNetwork: pluginNetworkAllowed, ...(userEndpoint !== undefined ? { userEndpoint: () => userEndpoint } : {}) }), (id) => {
     const r = registry.get(id);
     return r === undefined ? undefined : { id: r.id, source: r.source };
   });
-  const record: HostedRecord = { id: "moss/talker", source: "bundled", folder, entry: "host/index.js", dataFolder: join(folder, "data") };
+  const record: HostedRecord = { id: "moss/talker", source: "bundled", folder, entry: "host/index.js", dataFolder: join(folder, "data"), ...(models ? { models } : {}) };
   const wire: string[] = [];
   let link: { peer: RpcPeer; kill(): void } | undefined;
   const host = new CorePluginHost({
@@ -183,6 +200,15 @@ describe("a plugin's net.socket", () => {
     } finally { w.end(); }
   }, 60_000);
 
+  test("a provider the person pointed at an address of their own: a socket to that address has its key", async () => {
+    const w = world(["network:voice.example.test"], "https://mine.example.test:8443");
+    try {
+      expect(await w.call<unknown>("open", { url: "wss://mine.example.test:8443/x" })).toEqual({ protocol: "", bytes: "undefined" });
+      expect(seen.at(-1)).toEqual({ path: "/x", auth: `Bearer ${KEY}` });
+      expect(await w.call<unknown>("open", { url: "wss://mine.example.test/x" })).toMatchObject({ code: "refused" });
+    } finally { w.end(); }
+  }, 60_000);
+
   test("more than the window at once waits, and arrives whole and in order", async () => {
     const w = world(["network:voice.example.test"]);
     try {
@@ -205,6 +231,25 @@ describe("a plugin's net.socket", () => {
       expect(r.slice(0, 4)).toEqual(["open", "open", "open", "open"]);
       expect(r[4]).toMatchObject({ code: "refused" });
       expect((r[4] as { message: string }).message).toContain("4 sockets open");
+    } finally { w.end(); }
+  }, 60_000);
+
+  test("a model plugin's: a text of a whole request's length goes over and comes back as it was, and one longer isn't taken", async () => {
+    const w = world(["network:voice.example.test"], undefined, true);
+    try {
+      const r = await w.call<{ sent: boolean[]; bytes: number; same: boolean }>("long", { url: `${BASE}/x`, n: 2_700_000 });
+      expect(r).toMatchObject({ sent: [true, false], same: true });
+      expect(r.bytes).toBeGreaterThan(15 * 1024 * 1024);
+      expect(w.wire.join("\n")).not.toContain("dropped");
+    } finally { w.end(); }
+  }, 60_000);
+
+  test("a model plugin's: 48 at once, the next refused as MOSS's own and no fault of the provider, and what they hold together has an end", async () => {
+    const w = world(["network:voice.example.test"], undefined, true);
+    try {
+      const r = await w.call<{ last: { status: number; message: string }; taken: boolean[] }>("many", { url: `${BASE}/x`, n: 48 });
+      expect(r.last).toEqual({ status: 403, message: expect.stringContaining("48 sockets open") });
+      expect(r.taken).toEqual([true, true, true, true, false, false]);
     } finally { w.end(); }
   }, 60_000);
 

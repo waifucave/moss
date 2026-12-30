@@ -235,6 +235,7 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^card: the (window's strip|fallback card) for \S+ is another program's to draw \(([a-z-]{1,16}|no place)\)$/, "card: the $1 is another program's to draw ($2)"],
   [/^card: the (window's strip|fallback card) for \S+ was put away before it was shown$/, "card: the $1 was put away before it was shown"],
   [/^card: \S+ is the window's own to draw$/, "card: a card is the window's own to draw"],
+  [/^card: \S+ waits for the window to draw it$/, "card: a card waits for the window to draw it"],
   [/^card: \S+ waits behind what is open over its window$/, "card: a card waits behind what is open over its window"],
   [/^card: the window's strip for \S+ waits until the window is in front$/, "card: the window's strip waits until the window is in front"],
   [/^card: the (window's strip|fallback card) for \S+ was not shown \(headless\)$/, "card: the $1 was not shown (headless)"],

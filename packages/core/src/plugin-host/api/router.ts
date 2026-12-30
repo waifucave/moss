@@ -123,8 +123,10 @@ function routeOnce(o: ApiRouterOptions): ApiRouter {
     let missing: string | undefined;
     if ((path === "net.fetch" || path === "net.socket") && o.settingHosts !== undefined) ({ record, missing } = o.settingHosts(record));
     // The user's own endpoint for this plugin's provider counts as a granted host, for that origin's host and port.
-    const userOrigin = path === "net.fetch" && target?.host !== undefined ? o.userEndpoint?.(call.pluginId) : undefined;
-    let granted = userOrigin !== undefined && userOrigin === originOf(call.args[0]) ? [...record.granted, `network:${hostEntryOf(target!.host!, target!.port)}`] : record.granted;
+    // A socket goes to the same origin at its `wss:` form.
+    const userOrigin = (path === "net.fetch" || path === "net.socket") && target?.host !== undefined ? o.userEndpoint?.(call.pluginId) : undefined;
+    const asked = originOf(path === "net.socket" ? String(call.args[0]).replace(/^wss:/i, "https:") : call.args[0]);
+    let granted = userOrigin !== undefined && userOrigin === asked ? [...record.granted, `network:${hostEntryOf(target!.host!, target!.port)}`] : record.granted;
     // A capability that is another's for more things (`plugins.manage` reads too) carries that other with it.
     granted = withImplied(granted);
     if (!ownCommand && !apiCallAllowed(path, call.process, granted, target, o.allowNetwork)) {

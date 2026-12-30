@@ -160,6 +160,7 @@ import { archiveMethods, oldCodeSessions } from "./sessions/archive-rpc";
 import { planReadings, usagePlansMethods } from "./usage/rpc";
 import { Telemetry } from "./telemetry";
 import { whyNotNow as postponeReporting } from "./local-model/moment";
+import { sessionMeter, unseenThinking } from "./usage/answer-speed";
 import { sessionToolCount } from "./usage/tool-calls";
 import { EngineNoticeStore } from "./engine-notices/store";
 import { noticeAudience, noticeMethods } from "./engine-notices/rpc";
@@ -238,7 +239,8 @@ import { PhoneAlerts } from "./notify/phone-push";
 import type { PhonePush } from "@waifucave/moss-protocol";
 import { CoreNotices, mayTellPerson } from "./notify/core-updates";
 import { DeskNotices, deskLevelFrom } from "./notify/desk-notices";
-import { notifyLayerMethods, notifyMuteMethods, NotifyService, type DesktopPort } from "./notify/service";
+import { LeftNotices } from "./notify/left-notices";
+import { notifyLayerMethods, notifyMuteMethods, NotifyService } from "./notify/service";
 import { beforePluginsOpen, completePendingRemovals, PLUGIN_METHOD_NAMES, pluginRegistryMethods, removeForSync, type ComponentInstallDoor, type PersonInstallDoor } from "./plugin-host/registry-methods";
 import { refuseWhileUpdating } from "./bots/update-gate";
 import { TakeOver, takeOverMethods } from "./take-over/service";
@@ -467,7 +469,9 @@ import { pluginHookSpawner } from "./runtime-sdk/turn-loop/plugin-hook-spawn";
 import { MCP_FIRST_LISTING_WAIT_MS, MCP_RELIST_DEBOUNCE_MS, PluginMcp, hostServersOf, localMcpRunner, serversNamingSetting } from "./runtime-sdk/turn-loop/plugin-mcp";
 import { agentBackendOf, agentPageAgain, agentPageEntries, agentToolJudge, lateAgentPlugins, type AgentPluginReachDeps } from "./agents/plugin-reach";
 import { NET_FETCH_CROSSES_PLUGIN_HOST, NET_FETCH_GAP } from "./contracts/plugin-host";
-import { mappedNamesSeam, pinnedFetch, type PinnedFetchSeam } from "./plugin-host/pinned-fetch";
+import { watchReplacedKeys } from "./runtime-sdk/model-plugins/key-replaced";
+import { closeResponsesWebSockets } from "@waifucave/clover-provider-runtime";
+import { mappedNamesSeam, seamConnect, pinnedFetch, type PinnedFetchSeam } from "./plugin-host/pinned-fetch";
 import { HttpMcpOpener } from "./computers/http-mcp";
 import { RESOURCES_DESCRIPTION, RESOURCES_NAME, RESOURCES_SCHEMA, runResources, withResources } from "./runtime-sdk/turn-loop/mcp-resources";
 import { PartConnects } from "./plugin-host/part-connect";
@@ -4600,6 +4604,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     maySend: async () => await postponeReporting() === undefined &&
       !daemonLinks?.links?.transport.links().some(link => link.up && link.path === "relay"),
   }, settings?.telemetry);
+  const meter = sessionMeter({
+    view: (id) => daemonParts?.bots?.host.get(id), ledger: () => daemonParts?.usage, unseenThinking: (model) => unseenThinking(activeCatalog(), model),
+    report: (answer) => telemetry.answer(answer, providerBaseUrlFor(settings, answer.model.slice(0, answer.model.indexOf("/"))) !== undefined),
+  });
   const settingsListWire = settingsListWiring({
     telemetry,
     keyTaken: () => newSessionKeyTaken,
@@ -4908,7 +4916,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // ...and moves it to a place by the route its own sidebar uses (`moss-core app open`, `app where`).
   Object.assign(mossLaneHandlers, appOpenHandlers(appDoors));
   // This computer's app, for the desktop notifier's door (`app.notify`): every app connection here, none remote.
-  const desktopPort: DesktopPort = {
+  const desktopPort = new LeftNotices({ home: mossHome, clock: new SystemClock(), log: (line) => console.error(line), desktop: {
     notify: (params) => {
       // One program shows it: the background host while it runs, else the window that takes its place.
       const host = hostSupervision?.door.hostConn();
@@ -4917,9 +4925,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return apps.length > 0;
     },
     close: (id) => {
-      for (const c of (mossServer?.connections() ?? []).filter((x) => x.role === "app")) c.send("app.notify.close", id === undefined ? {} : { id });
+      const apps = (mossServer?.connections() ?? []).filter((x) => x.role === "app");
+      for (const c of apps) c.send("app.notify.close", id === undefined ? {} : { id });
+      // (MOSS's own window shows none of these.)
+      return apps.some((c) => c.surface !== "moss");
     },
-  };
+  } });
   let notifyService: NotifyService | undefined;
   /** The core's own notices, made with the bot side: what an agent's `NotifyPerson` goes through. */
   let coreNotices: CoreNotices | undefined;
@@ -4968,6 +4979,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** Which plugin secrets are oauth-pkce sign-ins (the renewal's `handles`), once the plugins are up; until then every
    *  plugin secret counts as one, so none is synced as a key. */
   let pluginSignIns: ((pluginId: string, name: string) => boolean) | undefined;
+  // B-M2: the daemon's one plugin host, over the plugin registry: lane A's consumers (the model plugins, the bots' hooks and
+  // host MCP servers) take `pluginHost.host`, `.registry` and `.pluginSecrets`.
+  let pluginHost: DaemonPluginHost | undefined;
+  // A replaced or removed key, wherever it was changed: the connections open with it close.
+  const replacedKeys = watchReplacedKeys({
+    named: secrets, plugins: contractSecrets, sessions: embeddedSessions, host: () => pluginHost?.host,
+    renewed: (pluginId, name) => pluginSignIns?.(pluginId, name) ?? true, log: (line) => console.error(line),
+  });
   /** A plugin's oauth-pkce renewal on this computer, once the plugins are up: the sign-in sync's router runs it where
    *  this computer renews the sign-in. */
   let pluginRenewHere: ((pluginId: string, secret: string) => Promise<"renewed" | "none" | "refused" | "failed">) | undefined;
@@ -5306,7 +5325,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // Where each synced key came from, for `credential.list`'s rows (lead L12).
     keyOrigins,
     // The bots' view of the stored keys, refreshed at once on `credential.set` and the sign-in doors.
-    credentialChanged: async () => { await botKeys?.refresh(); if (settings) await setup.refresh(); },
+    credentialChanged: async (provider) => { replacedKeys.replaced(provider); await botKeys?.refresh(); if (settings) await setup.refresh(); },
     // `credential.remove`, the person's own act: a default model on that provider is replaced or taken away.
     credentialRemoved: async (provider) => { if (settings) await setup.providerRemoved(provider); },
     mossConnections: mossServer,
@@ -5572,7 +5591,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     preferences: () => settings?.phoneAlerts ?? {}, changed: () => settingsListWire.settingsChanged(),
     store: contractSecrets, registry: () => ownDevices, account: () => daemonLinks?.account,
     device: () => liveDeviceId, front: app => mossServer?.surfaces.router.front(app) ?? false,
-    desk: async () => deskNotices?.telling(),
+    desk: async () => deskNotices?.telling(), waiting: () => coreNotices?.waiting(),
   });
   let stopPresence: (() => void) | undefined;
   mossServer.surfaces.router.watchFront(() => phoneAlerts.presenceChanged());
@@ -5621,9 +5640,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
   })));
   let partsRegistry: OpenedRegistry | undefined;
-  // B-M2: the daemon's one plugin host, over that registry: lane A's consumers (the model plugins, the bots' hooks and
-  // host MCP servers) take `pluginHost.host`, `.registry` and `.pluginSecrets`.
-  let pluginHost: DaemonPluginHost | undefined;
   /** The install door for a component's `plugins.install`, handed out by the registry's methods once they're made. */
   let componentInstall: ComponentInstallDoor | undefined;
   // Set once this computer's node is up (it is the cloud computers' part): asks about a provider plugin's machines before it is removed.
@@ -6240,15 +6256,18 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The model plugins' keyed fetch and secrets ride B's router as handlers (`addApiHandlers`), behind B's gate.
       const startAbort = new AbortController();
       modelPluginsAbort = startAbort;
+      const outside = opts.pluginFetch ?? (typeof __MOSS_TEST_BUILD__ === "string" ? mappedNamesSeam(process.env.MOSS_TEST_OUTSIDE_WORLD) : undefined);
       modelPluginsStarting = startModelPlugins({
-        signal: startAbort.signal, starts, settings: host.settings,
+        signal: startAbort.signal, starts, settings: host.settings, connectionSwitched: (provider, off) => embeddedSessions.connectionSwitched(provider, off),
         registry: host.registry, host: host.host, pluginSecrets: host.pluginSecrets, home: mossHome, secrets, refreshers: credentialRefreshers, oauth: oauthRenewal,
         signingSecrets: contractSecrets,
         stopping: () => partsStopping || pluginHost !== host,
         addApiHandlers: (h) => host.addApiHandlers(h),
         // A test build only (compiled out of a real one): the acceptance run's own outside world, its fake search
         // backend and public site on loopback, by name; every other name keeps every rule (pinned-fetch.ts).
-        fetch: pinnedFetch(opts.pluginFetch ?? (typeof __MOSS_TEST_BUILD__ === "string" ? mappedNamesSeam(process.env.MOSS_TEST_OUTSIDE_WORLD) : undefined)),
+        fetch: pinnedFetch(outside),
+        // What stands in for the network there stands in for it under the plugins' sockets too.
+        ...(outside !== undefined ? { socketConnect: seamConnect(outside) } : {}),
         // A `network:public` fetch (the web plugin's WebFetch): one audit line each, the user's dangerous domains.
         audit: (line) => audit.append(line),
         dangerousAdded: () => dangerousDomainsAdded() ?? [],
@@ -6300,6 +6319,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The person signed out: a default model on what the sign-in covered is replaced or taken away (setup-state.ts).
       signedOut: async (providers) => { for (const p of providers) await setup.providerRemoved(p); },
       credentialChanged: async (provider) => {
+        replacedKeys.replaced(provider);
         // Another account's allowance, or none asked for any more.
         allowance.forget(provider);
         botWarnings.forget(provider);
@@ -6605,8 +6625,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           if (letGo || e.type === "bot_deleted") connectorCards.botGone(e.id);
           if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); appAccess.botGone(e.id); browserChoice.botGone(e.id); screenLock.botGone(e.id); accessLink?.botGone(e.id); }
           // The notices of what the person read, archived or deleted go with it.
-          if (letGo || e.type === "bot_deleted") notifyService?.answered(e.id);
-          if (e.type === "bot_summary_changed" && !e.summary.unread) coreNotices?.read(e.summary.id);
+          if (letGo || e.type === "bot_deleted") { notifyService?.answered(e.id); phoneAlerts.settle(); }
+          if (e.type === "bot_summary_changed") coreNotices?.summary(e.summary.id, e.summary.unread);
           if (e.type === "session_removed") { coreNotices?.gone(e.id); talks.sessionRemoved(e.id); connectorCards.sessionEnded(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); screenLock.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
           if (letGo || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
@@ -6631,7 +6651,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         }, { private: true });
         // The core's own updates for the notifiers (a bot's message, an agent's report, a routine's result, a card or a
         // question that waits), through the notify service (`notify/core-updates.ts`).
-        const notices = coreNotices = notifyService === undefined ? undefined : new CoreNotices({ host: side.host, sink: notifyService, phone: (u, preview, title) => { const push = () => { void phoneAlerts.notify(u, preview, title).catch(() => {}); }; if (deskNotices === undefined) push(); else void deskNotices.phone(u, push); }, standing: (u) => phoneAlerts.standing(u), log: (line) => console.error(line) });
+        let unreadAtStart: Map<string, boolean> | undefined;
+        const notices = coreNotices = notifyService === undefined ? undefined : new CoreNotices({ host: side.host, sink: notifyService, phone: (u, preview, title) => { const push = () => { void phoneAlerts.notify(u, preview, title).catch(() => {}); }; if (deskNotices === undefined) push(); else void deskNotices.phone(u, push); }, standing: (u) => phoneAlerts.standing(u), log: (line) => console.error(line),
+          unread: (bot) => (unreadAtStart ??= new Map(side.bots.summaries().map((s) => [s.id, s.unread]))).get(bot) === true, over: () => phoneAlerts.settle() });
+        phoneAlerts.settle();
+        const offLeft = desktopPort.follow(side.host);
         const router = mossServer!.surfaces.router;
         const desk = deskNotices = new DeskNotices({
           host: side.host, clock: new SystemClock(), desktop: desktopPort, level: () => deskLevelFrom(settings), inSight: (id) => router.inSight(id), watchSight: (fn) => router.watchSight(fn), open: () => router.open("code"), elsewhere: () => phoneAlerts.deskElsewhere(),
@@ -6642,7 +6666,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             return at !== undefined && ((await mossServer!.ask(at, "app.atDesk", {}, 2_000)) as { active?: unknown }).active === true;
           },
         });
-        return () => { settingsChangeListeners.delete(refreshLabels); sessionLabels?.close(); sessionLabels = undefined; offSuggestions(); offBots(); offEnded(); notices?.close(); coreNotices = undefined; desk.close(); deskNotices = undefined; };
+        return () => { settingsChangeListeners.delete(refreshLabels); sessionLabels?.close(); sessionLabels = undefined; offSuggestions(); offBots(); offEnded(); notices?.close(); coreNotices = undefined; desk.close(); deskNotices = undefined; offLeft(); };
       },
       registry: registry,
       // The engine titles a code session after a turn of it ends (§9.5 "Titles"), on the light model of its own model's
@@ -7346,6 +7370,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const botDeps: BotDriverDeps = {
         home: mossHome,
         countTool: sessionToolCount(id => side()?.host.get(id), () => daemonParts?.usage, telemetry.tool),
+        meter,
         rest: opts.parts?.botRest ?? { clock: partsClock },
         setsRoutines: (bot) => setsOwnRoutines(side()?.bots.records?.get(bot)),
         execTool: (bot) => scriptToolFrom(settings, bot),
@@ -7897,7 +7922,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The tree folder only for the default home: a dev or test daemon never makes the shared one.
       const treeRoot = opts.secrets === undefined && isDefaultMossHome(home, profile) ? (() => { try { return defaultTreeRoot(); } catch { return undefined; } })() : undefined;
       daemonParts = await startDaemonParts({
-        toolResult: telemetry.tool,
+        toolResult: telemetry.tool, meter,
         sessionsRestored: host => {
           restoredSessions = host;
           const method = SESSIONS_METHODS.sessionList.name;
@@ -8507,6 +8532,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // A daemon with no runtime SDK still built the embedded host, and the host's storage-policy consumer is process-global: its
       // shutdown() unregisters it synchronously (nothing is live without a runtime), so call it here too and keep stop() synchronous.
       if (runtimeSdk === undefined) void embeddedSessions.shutdown(EMBEDDED_SHUTDOWN_BUDGET_MS).catch(() => {});
+      // This thread's own conversations with a model, where one keeps a connection; a session's thread and a plugin's worker close theirs.
+      closeResponsesWebSockets();
+      replacedKeys.stop();
       const mossDone = runtimeSdk === undefined
         ? undefined
         : tracked("the runtime's sessions (runtimeSdk.dispose)", runtimeSdk.dispose())

@@ -80,7 +80,7 @@ import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { LostWork } from "./lost-work";
 import { automaticQuestion, joinWords, nativeText, pageQuestionWords, pageSaveWords } from "./native-words";
 import { AtDesk } from "./at-desk";
-import { CardNotices, clickPlace, Notifications, type AboutSession } from "./notify";
+import { cardNotice, CardNotices, cardOver, clickPlace, Notifications, systemId, takeLeft, type AboutSession } from "./notify";
 import { gateAnswer, RegistryReadOrder } from "./registry-gate";
 import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
@@ -145,7 +145,7 @@ import { PrivateChatsHere } from "./private-chats";
 import { cleanAsk, dropDecision, listedSessions, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { notifierTells } from "@waifucave/moss-protocol/card-starter";
-import { appThere, behindDialog, bringWindowForward, leftToTheWindow, isOwnChangeCard, isPairingCard, needsYouSwitch, dimsUnderOwnCard, ownCardPlace, ownCardsIn, ownCardsOf, tellsOwnChange, ownChangeMayDock, OwnChangeNotifier } from "./own-change";
+import { appThere, behindDialog, bringWindowForward, leftToTheWindow, waitsForTheWindow, isOwnChangeCard, isPairingCard, needsYouSwitch, dimsUnderOwnCard, ownCardPlace, ownCardsIn, ownCardsOf, tellsOwnChange, ownChangeMayDock, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
 import { hasRoom, hideScript, LOOK_AGAIN_MS, lookAgainScript, redraw } from "./sealed-redraw";
@@ -1996,7 +1996,7 @@ const ownChangeNotifier = new OwnChangeNotifier({
   },
   showNotification: (payload, onClick, card) => {
     if (!sealed.isPending(card)) return;
-    const n = new Notification(payload);
+    const n = new Notification({ ...(process.platform === "darwin" ? { id: systemId(cardNotice(card)) } : {}), ...payload });
     ownChangeNotices.show(card, n);
     n.on("click", onClick);
     n.show();
@@ -2209,6 +2209,8 @@ async function showFallbackCard(cardId: string, asStrip = false): Promise<void> 
   // The person's answer is on its way to the core: no card window for a card they just answered (a refusal arms it again).
   // MOSS's own shell draws it over its window (`ownCardsOf`), so it gets no window of its own, on this computer's screen or in the app's.
   if (leftToTheWindow({ own, shellDraws: shellDrawsOwn(), pressedFor: pagesAsked.has(cardId) })) { fallbacks.delete(cardId); log(`card: ${cardId} is the window's own to draw`); return; }
+  // The window has only just started: looked at again when the net's own time is over.
+  if (waitsForTheWindow({ own, shellDraws: shellDrawsOwn(), pressedFor: pagesAsked.has(cardId), safeMode: runtime.safeMode, waited: Date.now() - (cardArrived.get(cardId)?.at ?? 0) })) { fallbacks.arm(cardId); log(`card: ${cardId} waits for the window to draw it`); return; }
   if (!own && !headless && behindDialog(enginePlaces.get(cardId), shellDimmedWindows())) { fallbacks.delete(cardId); log(`card: ${cardId} waits behind what is open over its window`); return; }
   if (sealed.isAnswering(cardId)) { log(`card: the fallback card for ${cardId} was not drawn (its answer is on its way to the core)`); return; }
   // lane HS (B1): and only it draws one (the host never docks a strip: it has no window; a window never draws the island's).
@@ -2425,6 +2427,7 @@ function makePair(): Pair {
       void listCardsUntilRead(client, cardWaitingAtConnect, () => pair.client === client).then((listed) => {
         if (listed === undefined) return;
         const gone = sealed.dropUnlisted(knownBefore, listed);
+        if (process.platform === "darwin" && !quiet && Notification.isSupported()) void takeLeft(Notification, cardOver((id) => sealed.isPending(id)));
         if (gone.length === 0) return;
         for (const id of gone) { enginePlaces.delete(id); pagesAsked.delete(id); replacer.forget(id); disarmFallback(id); heldOffFallbacks.delete(id); cardArrived.delete(id); cardPlaces.delete(id); windowDraws.delete(id); }
         ownChangeNotices.settle((id) => sealed.isPending(id));
@@ -5324,11 +5327,13 @@ const notifications = new Notifications((req, onClick) => {
     log(`notify: ${quiet ? "a headless run shows no notification" : "this desktop has no notifications"} (${req.id})`);
     return undefined;
   }
-  const n = new Notification({ title: req.title, ...(req.body !== undefined ? { body: req.body } : {}), ...(req.silent === true ? { silent: true } : {}), ...(process.platform === "linux" && req.urgent === true ? { urgency: "critical" as const } : {}) });
+  const n = new Notification({ ...(process.platform === "darwin" ? { id: systemId(req.id) } : {}), title: req.title, ...(req.body !== undefined ? { body: req.body } : {}), ...(req.silent === true ? { silent: true } : {}), ...(process.platform === "linux" && req.urgent === true ? { urgency: "critical" as const } : {}) });
   n.on("click", onClick);
   n.show();
   return n;
-}, (session, id) => { void notificationPressed(session, aboutThen.get(id)).catch((err: unknown) => log(`notify: a click opened nothing: ${why(err)}`)); });
+}, (session, id) => { void notificationPressed(session, aboutThen.get(id)).catch((err: unknown) => log(`notify: a click opened nothing: ${why(err)}`)); },
+  // (One an earlier run of the app showed: the system still knows it by its id.)
+  (id) => { if (process.platform === "darwin" && !quiet && Notification.isSupported()) void takeLeft(Notification, (about) => about === id); });
 /** What each notification was about when it was shown, by its id: the last 200. */
 const aboutThen = new Map<string, Promise<AboutSession | undefined>>();
 const sessionNow = async (id: string): Promise<AboutSession | undefined> => {

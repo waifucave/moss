@@ -3,6 +3,7 @@ import UIKit
 
 /// The active host supplies the sessions. Filtering its environments never changes the pairing.
 struct SessionsSidebar: View {
+    @Environment(\.demoExamples) private var examples
     @Bindable var model: SessionsListModel
     let cards: CardsModel
     let computer: String?
@@ -291,7 +292,7 @@ struct SessionsSidebar: View {
     @ViewBuilder private var account: some View {
         Section {
             if !available.isEmpty { Button(phoneText("Usage"), menu: .chart) { place = .usage } }
-            Button(phoneText("Add environment"), menu: .linkAdd, action: onAddEnvironment)
+            if examples == nil { Button(phoneText("Add environment"), menu: .linkAdd, action: onAddEnvironment) }
             if !available.isEmpty {
                 Button(phoneText("Settings as JSON"), menu: .list) { place = .configuration }
             }

@@ -5,8 +5,8 @@
   "settings": {
     "accountId": {
       "type": "string",
-      "title": "accountId",
-      "description": "Your Cloudflare Workers AI accountId, as its endpoint names it (https://api.cloudflare.com/client/v4/accounts/<account-id>/ai/v1).",
+      "title": "Account ID",
+      "description": "Enter the account ID from your Cloudflare dashboard.",
       "required": true
     }
   },
@@ -20,7 +20,7 @@
           {
             "method": "api-key",
             "secret": "api-key",
-            "help": "Your Cloudflare Workers AI API key. MOSS keeps it in your credential store and adds it to Cloudflare Workers AI's requests itself."
+            "help": "A Cloudflare API token that may use Workers AI. MOSS keeps it in your credential store and adds it to Cloudflare's requests itself."
           }
         ],
         "endpoint": {

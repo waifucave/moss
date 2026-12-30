@@ -132,6 +132,14 @@ export function pinnedConnect(seam: Pick<PinnedFetchSeam, "reach" | "resolve"> =
   };
 }
 
+/** The connection under a plugin's `net.socket` where a test stands in for the network: by its names and addresses, and to
+ *  nowhere where it stands in for the requests alone. */
+export function seamConnect(seam: PinnedFetchSeam): WsConnect {
+  return seam.fetch !== undefined && seam.resolve === undefined
+    ? async () => { throw new PinnedFetchRefused("no socket leaves this test"); }
+    : pinnedConnect(seam);
+}
+
 /** `localNames`: a name that says it is local (`localHostName`) may resolve to a loopback or private address, which it
  *  is then pinned to like any other (§5.3: "unless the name says it's local, whose grant the OK names"). Only a
  *  plugin's remote MCP server (`http-mcp.ts`), whose url the OK named, takes it; a raw private address stays refused. */

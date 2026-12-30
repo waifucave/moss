@@ -4,11 +4,12 @@ import type { HostKeyedSocket } from "@waifucave/clover-provider-runtime";
 import type { ApiRouter } from "../../contracts/plugin-host";
 import { InvocationTable } from "../invocations";
 import { socketChannel } from "../socket-daemon";
+import { MODEL_SOCKET_LIMITS, SOCKET_LIMITS } from "../socket-wire";
 
 const CORE = { caller: { kind: "core" } } as never;
 
 /** A channel whose sockets are the test's own. */
-function harness(limits?: Parameters<typeof socketChannel>[0]["limits"]) {
+function harness(limits?: Parameters<typeof socketChannel>[0]["limits"], more: Partial<Parameters<typeof socketChannel>[0]> = {}) {
   const told: { m: string; p: Record<string, unknown> }[] = [];
   const sockets: (HostKeyedSocket & { sent: unknown[]; closedWith?: unknown[]; paused: boolean; waiting: number })[] = [];
   const asked: unknown[][] = [];
@@ -23,10 +24,10 @@ function harness(limits?: Parameters<typeof socketChannel>[0]["limits"]) {
     sockets.push(s as never);
     return s;
   };
-  const ch = socketChannel({ process: "moss", router, invocations: new InvocationTable(), send: (m, p) => void told.push({ m: m.replace("pluginHost.socket", ""), p: p as Record<string, unknown> }), ...(limits !== undefined ? { limits } : {}) });
+  const ch = socketChannel({ process: "moss", router, invocations: new InvocationTable(), send: (m, p) => void told.push({ m: m.replace("pluginHost.socket", ""), p: p as Record<string, unknown> }), ...(limits !== undefined ? { limits } : {}), ...more });
   const call = (m: string, p: Record<string, unknown>) => ch.methods[`pluginHost.socket${m}`]!(p, CORE);
   const open = async (pluginId: string, socketId: string, options = {}) => { await call("Open", { pluginId, socketId, url: "wss://voice.example.test/", headers: [], protocols: [], options }); return sockets.at(-1)!; };
-  return { ch, told, asked, call, open };
+  return { ch, told, asked, sockets, call, open };
 }
 
 describe("the limits of a plugin's socket", () => {
@@ -82,5 +83,32 @@ describe("the limits of a plugin's socket", () => {
     expect(h.ch.open).toBe(16);
     h.ch.closeAll();
     expect(h.ch.open).toBe(0);
+  });
+
+  test("a plugin that brings models has more and longer ones, counted apart from the others'", async () => {
+    expect([SOCKET_LIMITS.perPlugin, SOCKET_LIMITS.perProcess, SOCKET_LIMITS.messageBytes]).toEqual([4, 16, 1024 * 1024]);
+    expect([MODEL_SOCKET_LIMITS.perPlugin, MODEL_SOCKET_LIMITS.perProcess, MODEL_SOCKET_LIMITS.messageBytes, MODEL_SOCKET_LIMITS.heldBytes]).toEqual([48, 128, 16 * 1024 * 1024, 64 * 1024 * 1024]);
+    const h = harness(undefined, { models: (id) => id.startsWith("acme-model") });
+    for (let i = 0; i < 48; i++) await h.open("acme-model", `m${i}`);
+    await expect(h.open("acme-model", "m48")).rejects.toMatchObject({ code: "refused", detail: { status: 403 } });
+    for (let i = 0; i < 4; i++) await h.open("acme-talk", `t${i}`);
+    await expect(h.open("acme-talk", "t4")).rejects.toMatchObject({ code: "refused", detail: undefined });
+    // What isn't with the server yet ends where one plugin's share does.
+    const long = new Uint8Array(16 * 1024 * 1024 - 1);
+    for (const s of h.sockets) s.waiting = 256 * 1024;
+    for (let i = 0; i < 5; i++) await h.call("Send", { pluginId: "acme-model", socketId: `m${i}`, utf8: long });
+    expect(h.told.filter((t) => t.m === "Closed").map((t) => t.p.socketId)).toEqual(["m4"]);
+    h.ch.closeAll();
+  });
+
+  test("a model's socket from before the computer slept ends at its next message, which isn't sent; another plugin's goes on", async () => {
+    let asleep = false;
+    const h = harness(undefined, { models: (id) => id === "acme-model", slept: () => asleep });
+    const m = await h.open("acme-model", "m"), t = await h.open("acme-talk", "t");
+    asleep = true;
+    await h.call("Send", { pluginId: "acme-model", socketId: "m", text: "hi" });
+    await h.call("Send", { pluginId: "acme-talk", socketId: "t", text: "hi" });
+    expect([m.sent, t.sent, m.closedWith?.[0]]).toEqual([[], ["hi"], 1001]);
+    expect(h.told.filter((x) => x.m === "Closed").map((x) => x.p)).toEqual([{ socketId: "m", code: 1001, reason: "the computer slept" }]);
   });
 });

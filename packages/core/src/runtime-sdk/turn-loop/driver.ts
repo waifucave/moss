@@ -75,6 +75,7 @@ import { rowForTag, testProviderNameFor, toolsRefusedFor } from "../provider-sel
 import { modelProviderKey } from "../model-plugins";
 import { sessionKept } from "../session-kept";
 import { MEMORY_GONE } from "../../agents/heard";
+import { RUNTIME_NOTICE, RuntimeWarnings, runtimeWarningOf } from "../../agents/runtime-warnings";
 import type { ResultFrame } from "../../projector/conversation";
 import { classifyResult, earlyReason, RuntimeNeverUp } from "../../projector/errors";
 import { failureWords } from "../../projector/failure-words";
@@ -82,6 +83,7 @@ import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hoo
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
 import { toolsLoadingNote, toolsNotAnsweredNote } from "./plugin-mcp";
 import { botModelNames } from "./model-tool-names";
+import type { AnswerMeter, SessionMeter } from "../../usage/answer-speed";
 import { ToolCalls, type SessionToolCount } from "../../usage/tool-calls";
 import { loadAgainMessage, type LoadsForgotten } from "../../approvals/tool-settings";
 import { SUGGEST_NAME } from "../../registry/suggest";
@@ -349,6 +351,8 @@ export interface SmallSession {
 
 export interface BotDriverDeps {
   countTool?: SessionToolCount;
+  /** Times the model's answers (usage/answer-speed.ts). */
+  meter?: SessionMeter;
   /** Set for the local model's driver alone. */
   small?: SmallSession;
   execTool?(bot: string): boolean;
@@ -624,6 +628,7 @@ export interface IncarnationLife {
 
 interface Incarnation {
   toolCalls?: ToolCalls;
+  meter?: AnswerMeter;
   names: ReturnType<typeof botModelNames>;
   query: Query;
   life: IncarnationLife;
@@ -2821,6 +2826,7 @@ export class BotSessionDriver implements SessionDriver {
       inc.toolCalls = new ToolCalls((name, field) => countTool(ctx.sessionId, name, field), schemas,
         (name, failed) => countTool.result?.(ctx.sessionId, name, failed));
     }
+    inc.meter = this.#d.meter?.(ctx.sessionId, () => this.#ctx.current().model);
     inc.pump = this.#pump(inc);
     this.#rebuild = false;
     this.#repairHistory = false;
@@ -2896,6 +2902,7 @@ export class BotSessionDriver implements SessionDriver {
       }
     } finally {
       inc.closed = true;
+      this.#warnings.over();
       // A copy that waited for what it had started (`goesOn`) would wait for good: it hears that it is gone, and goes on.
       const lost = this.#inc === inc && !this.#stopped && !inc.life.closing && this.#ctx.task !== undefined && (this.#turn === undefined || this.#turn.ended) ? [...inc.tasks][0] : undefined;
       if (this.#inc === inc) {
@@ -2920,6 +2927,7 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   readonly #talking = new Set<string>();
+  readonly #warnings = new RuntimeWarnings();
 
   /** This conversation as a copy of it begins (`copied-chat.ts`): its runtime open and as its next turn would have it. None where it has no saved one here. */
   async copyBase(): Promise<CopiedChat | undefined> {
@@ -3185,6 +3193,7 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   #accept(inc: Incarnation, msg: Record<string, unknown>): void {
+    inc.meter?.frame(msg);
     const batch = inc.projector.accept(msg as never);
     const t = this.#turn;
     const main = !(typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id.length > 0);
@@ -3241,6 +3250,8 @@ export class BotSessionDriver implements SessionDriver {
     for (const events of [batch.broadcast, batch.persist]) {
       for (const e of events) this.#emit(e.type === "tool_call" ? { ...e, name: inc.names.host(e.name) } : e as never);
     }
+    const warning = runtimeWarningOf(msg);
+    if (warning !== undefined && this.#warnings.says(warning)) this.#emit({ type: "continuity_warning", threadId: "main", warning: RUNTIME_NOTICE, text: warning });
     // The runtime's own turn `#promptHold` ended for the host: its wake goes now, and its result is no host turn's.
     if (main && msg.type === "result" && msg.terminal_reason === "hook_stopped" && inc.wakes.length > 0) {
       const w = inc.wakes.shift()!;
@@ -3978,7 +3989,7 @@ export class BotSessionDriver implements SessionDriver {
     this.#releasePromptHolds("interrupt");
   }
 
-  async compact(req: { reason: "cache" | "full" | "user"; signal: AbortSignal }): Promise<{ compacted: boolean }> {
+  async compact(req: { reason: "cache" | "full" | "user"; signal: AbortSignal }): Promise<{ compacted: boolean; nothing?: true }> {
     if (this.#stopped || req.signal.aborted) return { compacted: false };
     // A compaction is a model request: none while the pause holds or this computer doesn't run the bot (lane D's host
     // asks `mayStart` first too).
@@ -3986,9 +3997,9 @@ export class BotSessionDriver implements SessionDriver {
     return this.#whileWorking(() => this.#compact(req.signal));
   }
 
-  async #compact(signal: AbortSignal): Promise<{ compacted: boolean }> {
+  async #compact(signal: AbortSignal): Promise<{ compacted: boolean; nothing?: true }> {
     const state = this.#readState();
-    if (this.#inc === undefined && !(await this.#hasTranscript(state.backendSessionId))) return { compacted: false };
+    if (this.#inc === undefined && !(await this.#hasTranscript(state.backendSessionId))) return { compacted: false, nothing: true };
     const inc = await this.#openAlone();
     if (this.#stopped || signal.aborted) return { compacted: false };
     const shorten = inc.query.compact?.bind(inc.query);
@@ -4007,6 +4018,8 @@ export class BotSessionDriver implements SessionDriver {
       const r = await Promise.race([compact.then(() => "done" as const), aborted]);
       if (r === "aborted") return { compacted: false };
     } catch (err) {
+      // The runtime keeps the last exchanges as they are: a conversation of no more than those has nothing to shorten.
+      if ((err as { code?: unknown } | null)?.code === "nothing_to_compact") return { compacted: false, nothing: true };
       this.#log("bot driver: compaction failed");
       return { compacted: false };
     } finally {

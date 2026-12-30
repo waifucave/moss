@@ -64,12 +64,12 @@ describe("MOSS Voice's provider entry (speak) and the core's voices entry (liste
     const said = "What's on my calendar?";
     const spoken = await bytesOf(await speak({ text: said, voice: VOICE, format: "pcm16-24k" }, context(fish)));
     const seen: { auth?: string | false }[] = [];
-    expect(await listen({ audio: spoken, format: "pcm16-16k", language: "en-US" }, context(fish, seen))).toEqual({ text: said });
+    expect(await listen({ audio: spoken, format: "pcm16-16k", language: "en-US" }, context(fish, seen))).toEqual({ text: said, seconds: 2.2, costUsd: expect.closeTo((0.06 / 3_600) * 2.2, 9) });
     expect(seen).toEqual([{ auth: "fish-api-key" }]);
     expect(fish.calls.at(-1)).toMatchObject({ path: "/v1/asr", model: "transcribe-2-pro", billedModel: "transcribe-2-pro", status: 200 });
     // Anything else it doesn't know is the cassette's transcript.
     const again = () => listen({ audio: new Uint8Array(32_000), format: "pcm16-16k" }, context(fish));
-    expect(await again()).toEqual({ text: "Hello from the other side." });
+    expect(await again()).toMatchObject({ text: "Hello from the other side.", seconds: 1 });
     await expect(listen({ format: "pcm16-16k" }, context(fish))).rejects.toThrow("a listener is given a recording");
     // What keeps an account from it is said as something the person can act on, never Fish's own words.
     fish.balanceUsd = 0;

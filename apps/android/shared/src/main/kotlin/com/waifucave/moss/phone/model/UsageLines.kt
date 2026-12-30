@@ -38,8 +38,19 @@ internal data class UsageDay(val key: String, val date: String, val value: Doubl
     val words: String get() = phoneText("{0}: {1}", date, amount)
 }
 
-/** One line of it. [share]: its part of all of it, in percent. [own]: what a bot did by itself, under the bot's own line. */
-internal data class UsageLine(val title: String, val words: String, val share: Int, val own: Boolean = false, val service: Boolean = false)
+/** One line of it. [share]: its part of all of it, in percent. [own]: what a bot did by itself, under the bot's own line. [speed]: how fast a model answers. */
+internal data class UsageLine(val title: String, val words: String, val share: Int, val own: Boolean = false, val service: Boolean = false, val speed: String? = null)
+
+/** "62 tokens a second · first word after 1.4 s · 120 answers"; without a speed, or a wait, what there is. */
+internal val AnswerSpeed.words: String get() {
+    // One digit after the point where the figure is small, none where it is worth nothing.
+    fun amount(n: Double) = if (n < 9.95) "%.1f".format(Locale.US, n).removeSuffix(".0") else "%,d".format(Locale.US, Math.round(n))
+    return listOfNotNull(
+        tokensPerSecond?.let { amount(it) }?.let { if (it == "1") phoneText("1 token a second") else phoneText("{0} tokens a second", it) },
+        firstWordMs?.let { phoneText("first word after {0} s", amount(maxOf(100L, it) / 1000.0)) },
+        if (answers == 1L) phoneText("1 answer") else phoneText("{0} answers", amount(answers.toDouble())),
+    ).joinToString(" · ")
+}
 
 private val TokenAmount.tokens get() = input + output
 /** "1.2M in · 34k out". */
@@ -106,7 +117,7 @@ internal fun List<TokenAmount>.lines(split: UsageSplit, drawn: UsageMeasure = Us
     val shown = if (sorted.size > limit) sorted.take(limit - 1) else sorted
     val lines = shown.flatMap { a ->
         val parts = if (split == UsageSplit.Bot || split == UsageSplit.Session) services[a.title].orEmpty() else emptyList()
-        listOfNotNull(UsageLine(title(a.title), a.words, share(a.value(drawn))), own[a.title]?.takeIf { split == UsageSplit.Bot }?.let { UsageLine(phoneText("On its own"), it.words, share(it.value(drawn)), true) }) +
+        listOfNotNull(UsageLine(title(a.title), a.words, share(a.value(drawn)), speed = a.speed?.words?.takeIf { split == UsageSplit.Model }), own[a.title]?.takeIf { split == UsageSplit.Bot }?.let { UsageLine(phoneText("On its own"), it.words, share(it.value(drawn)), true) }) +
             parts.filter { service(it.title) }.groupBy { it.title.substringAfter(':') }.toSortedMap().map { (key, uses) ->
                 val (part, partial) = uses.sum()
                 UsageLine(label(key), part.costWords + if (partial) " + ?" else "", share(part.value(drawn)), service = true)

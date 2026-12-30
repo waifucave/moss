@@ -44,6 +44,8 @@ export interface HostedRecord extends InstallRecord {
   verified?: VerifiedFiles;
   /** What `api.plugin` says in its worker: its namespace and version (and this device's id, when known). */
   self?: { namespace: string; version: string; device?: string };
+  /** It brings models: its sockets are a conversation each (`MODEL_SOCKET_LIMITS`). */
+  models?: true;
 }
 
 export interface CorePluginHostOptions {
@@ -90,6 +92,7 @@ export class CorePluginHost implements PluginHost {
   readonly #streams = new Map<string, (piece: { seq: number; value?: unknown }) => void>();
   readonly #mcp = new Map<string, { pluginId: string; emit: Listeners<Record<string, unknown>>; close: () => void; pending: Map<unknown, () => void> }>();
   /** Who waits for a plugin to have no call in flight (`whenIdle`). */
+  readonly #channels = new Set<ReturnType<typeof apiChannel>>();
   readonly #idleWaiters = new Map<string, Set<() => void>>();
   #router: ApiRouter = async ({ path }) => {
     throw new ContractError("refused", `no plugin API is served on this environment (${path})`);
@@ -100,6 +103,17 @@ export class CorePluginHost implements PluginHost {
     this.#turn = o.turn ?? (() => new Promise<void>((resolve) => { setTimeout(resolve, 0); }));
     this.computer = o.computer;
     this.invocations = o.invocations ?? new InvocationTable();
+  }
+
+  /** The key of this plugin's models was replaced or removed: their open connections go (`SocketChannel.keyReplaced`). */
+  keyReplaced(pluginId: string): { closed: number; after: number } {
+    const n = { closed: 0, after: 0 };
+    for (const c of this.#channels) {
+      const one = c.keyReplaced(pluginId);
+      n.closed += one.closed;
+      n.after += one.after;
+    }
+    return n;
   }
 
   /** The process a plugin's host half runs in, from the core's record. */
@@ -143,7 +157,9 @@ export class CorePluginHost implements PluginHost {
           ...(this.#o.fetchLimits !== undefined ? { fetchLimits: this.#o.fetchLimits } : {}),
           // A plugin this connection's process hosts, by the core's record: its own tree for an `own` process.
           owns: (id) => this.processOf(id) === h.process && (h.process !== "own" || topPluginIdOf(id) === topPluginIdOf(pluginId)),
+          models: (id) => this.#o.record(id)?.models === true,
         });
+        this.#channels.add(channel);
         for (const [method, fn] of Object.entries(channel.methods)) peer.handle(method, (params) => fn(params, { caller: { kind: "core" } }));
         peer.handle("pluginHost.log", (x: { pluginId: string; lines: string[] }) => {
           if (this.#hosted.get(x.pluginId)?.peer === peer && Array.isArray(x.lines)) this.#o.log?.(x.pluginId, x.lines.map((l) => String(l).slice(0, 4000)).slice(0, 500));
@@ -160,6 +176,7 @@ export class CorePluginHost implements PluginHost {
         });
         peer.handle("pluginHost.mcpClose", (x: { channel: string }) => this.#mcp.get(x.channel)?.close());
         peer.onClose(() => {
+          this.#channels.delete(channel);
           channel.closeAll();
           for (const [id, other] of this.#hosted) if (other.peer === peer && other.state !== "stopped" && other.state !== "idle") this.crash(id, "the plugin host exited");
         });

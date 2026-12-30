@@ -7,25 +7,42 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// What the owner decides for both systems' apps, in one file (its $comment says what each is).
+@Suppress("UNCHECKED_CAST")
+val phoneRelease = groovy.json.JsonSlurper().parse(rootDir.resolve("../ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Resources/phone-release.json")) as Map<String, Any>
+fun quoted(text: String) = "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
 android {
     namespace = "com.waifucave.moss.phone"
     compileSdk = 37
     defaultConfig {
         // Android 8.0. See apps/android/README.md for why.
         minSdk = 26
+        buildConfigField("String", "PRIVACY_POLICY", quoted(phoneRelease.getValue("privacyPolicy") as String))
+        buildConfigField("boolean", "DEMO", (phoneRelease.getValue("demo") as Boolean).toString())
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
+    // The demo's made-up content is one file for both systems.
+    sourceSets.getByName("main").assets.directories += "../../ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Resources/Demo"
     // The engine client the screens run on: `real` (the real build's: no fake client, no sample data, nothing read from an
     // Intent) or `fake` (FakeEngineClient, SampleData and FakeLaunch, for pictures, JVM tests and the fake build). The
     // apps' flavours of the same name pick the matching one.
     flavorDimensions += "engine"
     productFlavors {
-        create("real") { dimension = "engine" }
-        create("fake") { dimension = "engine" }
+        val address = phoneRelease.getValue("reportAddress") as String
+        create("real") {
+            dimension = "engine"
+            buildConfigField("String", "REPORT_ADDRESS", quoted(address))
+        }
+        // The pictures and the tests show the report before anybody has decided where it goes.
+        create("fake") {
+            dimension = "engine"
+            buildConfigField("String", "REPORT_ADDRESS", quoted(address.ifEmpty { "https://reports.example/" }))
+        }
     }
     testOptions {
         // The tests' own target, unchanged by AGP 9 (which would default it to compileSdk): minSdk, as before. Robolectric
