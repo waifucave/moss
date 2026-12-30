@@ -1,0 +1,58 @@
+{
+  "description": "Alibaba Cloud Model Studio (OpenAI dialect)'s models, on its openai-chat endpoint, and a voice to talk with for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "capabilities": [
+    "network:dashscope-intl.aliyuncs.com",
+    "network:${setting:workspaceId}.ap-southeast-1.maas.aliyuncs.com"
+  ],
+  "settings": {
+    "workspaceId": {
+      "type": "string",
+      "title": "Workspace ID",
+      "description": "Only to talk with Qwen: the ID of your workspace in Singapore. The other models don't need it.",
+      "required": false
+    }
+  },
+  "contributes": {
+    "moss.voice.conversations": [
+      {
+        "id": "alibaba",
+        "name": "Alibaba Cloud",
+        "talk": "talk",
+        "ready": "ready",
+        "models": [
+          {
+            "id": "qwen3.8-omni-flash-realtime",
+            "title": "Qwen3.8 Omni Flash",
+            "words": "itself",
+            "onlyAsked": true,
+            "detail": "$0.93 per million tokens heard, $1.87 spoken",
+            "help": "It talks by itself and hands work to the agent. It speaks only when it is spoken to: what the agent says without being asked is written in the conversation, not spoken. It doesn't know what was said there before the talk. Billed by tokens on your own Alibaba Cloud account (as of 30 December 2026), beside what the agent costs."
+          },
+          {
+            "id": "qwen3.5-omni-plus-realtime",
+            "title": "Qwen3.5 Omni Plus",
+            "words": "itself",
+            "onlyAsked": true,
+            "detail": "$16.50 per million tokens heard, $62 spoken",
+            "help": "It talks by itself and hands work to the agent. It speaks only when it is spoken to: what the agent says without being asked is written in the conversation, not spoken. It doesn't know what was said there before the talk. Billed by tokens on your own Alibaba Cloud account (as of 30 December 2026), beside what the agent costs."
+          },
+          {
+            "id": "qwen3.5-omni-flash-realtime",
+            "title": "Qwen3.5 Omni Flash",
+            "words": "itself",
+            "onlyAsked": true,
+            "detail": "$4.50 per million tokens heard, $17.70 spoken",
+            "help": "It talks by itself and hands work to the agent. It speaks only when it is spoken to: what the agent says without being asked is written in the conversation, not spoken. It doesn't know what was said there before the talk. Billed by tokens on your own Alibaba Cloud account (as of 30 December 2026), beside what the agent costs."
+          }
+        ]
+      }
+    ]
+  }
+}

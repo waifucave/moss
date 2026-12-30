@@ -561,6 +561,18 @@
         "typescript": "5.9.3",
       },
     },
+    "plugins/moss/plugins/model-alibaba": {
+      "name": "@waifucave/moss-plugin-model-alibaba",
+      "version": "0.0.0",
+      "dependencies": {
+        "@waifucave/clover-provider-runtime": "0.0.168",
+        "@waifucave/moss-plugin-sdk": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.4",
+        "typescript": "5.9.3",
+      },
+    },
     "plugins/moss/plugins/model-azure-openai": {
       "name": "@waifucave/moss-plugin-model-azure-openai",
       "version": "0.0.0",
@@ -1904,6 +1916,8 @@
     "@waifucave/moss-plugin-media": ["@waifucave/moss-plugin-media@workspace:plugins/media"],
 
     "@waifucave/moss-plugin-mochi-maker": ["@waifucave/moss-plugin-mochi-maker@workspace:plugins/mochi-maker"],
+
+    "@waifucave/moss-plugin-model-alibaba": ["@waifucave/moss-plugin-model-alibaba@workspace:plugins/moss/plugins/model-alibaba"],
 
     "@waifucave/moss-plugin-model-azure-openai": ["@waifucave/moss-plugin-model-azure-openai@workspace:plugins/moss/plugins/model-azure-openai"],
 
