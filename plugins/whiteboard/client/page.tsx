@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openChannel, useHoldAwake, usePluginApi, useTabTitle, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FilesApi } from "@waifucave/moss-plugin-sdk";
 import { EditPlace, type EditProps } from "../../../vendor/craft/edit";
-import { KeptWork } from "../../office/client/kept";
+import { KeptWork, keptNot } from "../../office/client/kept";
+import { inWords } from "../../office/client/said";
 import { keptBack, KeptOffer, PanelAsk } from "../../office/client/kept-offer";
 import { FileView, type ViewProps } from "../../../vendor/craft/view";
 import { QuietTop, type QuietItem } from "../../creative/client/quiet";
@@ -60,6 +61,7 @@ export function usePage<T>(format: Format<T>, props: Props) {
     },
     ask: (m, bytes) => channel.current ? channel.current.request(m, bytes) : Promise.reject(new Error("no channel")),
     changed: () => drawn(n => n + 1),
+    large: () => say({ text: inWords(keptNot(latest.current.file?.name ?? untitled + "." + ext)) }),
   }), [props.edit?.id]);
   useEffect(() => () => work.dispose(), [work]);
   work.place(props.edit ? undefined : props.tab ?? [props.session, props.documentId ?? ext].join("/"), !!props.edit || props.privateChat === false);

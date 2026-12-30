@@ -667,6 +667,7 @@
     "moss.settings.list.material": "素材",
     "moss.settings.list.visualAnswers": "ビジュアル回答",
     "moss.settings.list.setsRoutinesByItself": "自分でルーチンを設定する",
+    "moss.settings.list.setsRoutinesByItselfHelp": "見守る価値があることや繰り返す価値があることを、頼まれなくてもルーチンに設定します。オフにすると、頼まれたときだけ設定し、会話中以外に自分で作ったルーチンは一時停止します。",
     "moss.settings.list.linksPhotosMapsAndSessionsIn": "返信にリンク、写真、地図、セッションを表示します。",
     "moss.settings.list.itsOwnFirstWordsAndA": "自分から話しかけ、1日に数回、役に立てることがないか確認します。用件があるときだけメッセージを送り、元に戻せない操作の前には確認します。",
     "moss.settings.list.voiceProvider": "音声プロバイダー",

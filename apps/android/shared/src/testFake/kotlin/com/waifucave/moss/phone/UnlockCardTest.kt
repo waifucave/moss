@@ -7,8 +7,10 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient
@@ -120,10 +122,10 @@ class UnlockFieldTest {
         return null
     }
     private fun settle() { compose.waitForIdle(); clock += 1_000; compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle() }
-    private fun open(): PrivateField {
+    private fun open(show: (@Composable () -> Unit) -> Unit = { compose.setContent(it) }): PrivateField {
         val conversation = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first { it.id == "alpha" }), fake)
         runBlocking { cards.load() }
-        compose.setContent {
+        show {
             MossTheme(false) { CompositionLocalProvider(LocalNow provides SampleData.now, LocalStill provides true) {
                 ConversationScreen(conversation, cards, onBack = {})
             } }
@@ -132,6 +134,15 @@ class UnlockFieldTest {
         settle()
         compose.onNodeWithTag("unlock-keep").assertIsOff()
         return compose.runOnIdle { requireNotNull(input(window.decorView)) }
+    }
+
+    @Test fun aTypedPasswordIsNotThereAfterAndroidEndedTheApp() {
+        val restart = StateRestorationTester(compose)
+        val field = open { restart.setContent(it) }
+        compose.runOnIdle { field.setText("made up for a test") }
+        restart.emulateSavedInstanceStateRestore()
+        settle()
+        compose.runOnIdle { assertTrue(requireNotNull(input(window.decorView)).text.isEmpty()) }
     }
 
     @Test fun showingAndHidingLeavesTheKeyboardPrivateAndAnAnswerEmptiesTheField() {

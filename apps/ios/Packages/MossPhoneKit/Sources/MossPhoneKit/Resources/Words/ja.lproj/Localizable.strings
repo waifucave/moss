@@ -463,6 +463,7 @@
 "Change %lld to %@?" = "%1$lldを%2$@に変更しますか？";
 "Change %lld to %lld?" = "%1$lldを%2$lldに変更しますか？";
 "Changed" = "変更済み";
+"Changed on your environment" = "環境側で変更されています";
 "Changes" = "変更内容";
 "Changes apply from the next message." = "次のメッセージから反映されます。";
 "Changes in this turn" = "このターンの変更";
@@ -1364,6 +1365,7 @@
 "Keep it on {0} for next time" = "次回のために{0}に保存";
 "Keep it on %@ for next time" = "次回のために%1$@に保存";
 "Keep it on %lld for next time" = "次回のために%1$lldに保存";
+"Keep mine" = "自分の内容を残す";
 "Keep open" = "開いたままにする";
 "Keep planning" = "計画を続ける";
 "Keep searching" = "検索を続ける";
@@ -3308,6 +3310,7 @@
 "Use this folder" = "このフォルダを使う";
 "Use this model" = "このモデルを使う";
 "Use up to 120 characters." = "120文字以内で入力してください。";
+"Use what is there" = "今の内容を使う";
 "Use “{0}”" = "「{0}」を使う";
 "Use “%@”" = "「%1$@」を使う";
 "Use “%lld”" = "「%1$lld」を使う";
@@ -4046,6 +4049,9 @@
 "{0} unseen" = "未読{0}件";
 "%@ unseen" = "未読%1$@件";
 "%lld unseen" = "未読%1$lld件";
+"{0} was changed on your environment in the meantime. Keep what you wrote, or use what is there now?" = "その間に、環境側で「{0}」が変更されました。自分で書いた内容を残しますか、今の内容を使いますか？";
+"%@ was changed on your environment in the meantime. Keep what you wrote, or use what is there now?" = "その間に、環境側で「%1$@」が変更されました。自分で書いた内容を残しますか、今の内容を使いますか？";
+"%lld was changed on your environment in the meantime. Keep what you wrote, or use what is there now?" = "その間に、環境側で「%1$lld」が変更されました。自分で書いた内容を残しますか、今の内容を使いますか？";
 "{0} wasn't changed. Try again." = "{0}を変更できませんでした。もう一度お試しください。";
 "%@ wasn't changed. Try again." = "%1$@を変更できませんでした。もう一度お試しください。";
 "%lld wasn't changed. Try again." = "%1$lldを変更できませんでした。もう一度お試しください。";

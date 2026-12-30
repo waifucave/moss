@@ -304,7 +304,7 @@ fun MossApp(
             }
         } else {
             val hostID = activeHost?.id ?: "default"
-            EnvironmentScreenHost(environmentScreen, client, PhoneApp.moss, "MOSS", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }) { key(hostEpoch, hostID) {
+            EnvironmentScreenHost(environmentScreen, client, PhoneApp.moss, "MOSS", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }) { key(hostEpoch, hostID) { CompositionLocalProvider(LocalKeptForms provides KeptForms(draftStore, hostID)) {
                 val pinStore = remember(hostID) { if (sample == null) PrefsPinStore(context, hostID) else MemoryPinStore(sample.pinned) }
                 val bots = remember { BotsListModel(client, pinStore) }
                 val privateRequests = remember { PrivateRequests(client) }
@@ -318,7 +318,7 @@ fun MossApp(
                 val link = remember { LinkKeeper(client, scope) }
                 val computerName = activeHost?.name?.takeIf { it.isNotEmpty() } ?: rememberComputerName(client, sample, true)
                 val owners = rememberOwners(client, true)
-                var showNewBot by remember { mutableStateOf(hostEpoch == 0 && launch.screen == AppLaunch.Screen.newBot) }
+                var showNewBot by remember { mutableStateOf(hostEpoch == 0 && launch.screen == AppLaunch.Screen.newBot || draftStore.form(hostID, "new-bot/open") != null) }
                 val stack = remember {
                     mutableStateListOf<MossDest>(MossDest.Home).also { s ->
                         if (reopenSettings) {
@@ -552,7 +552,7 @@ fun MossApp(
                         }
                     }
                 }
-            } }
+            } } }
         }
     }
 }
@@ -598,6 +598,9 @@ fun MossCodeApp(
     val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val active by rememberUpdatedState(inFront())
     val draftStore = rememberSaveable(saver = HostDraftStore.Saver) { HostDraftStore() }
+    // Where the person is (environment, tab, session, page), for when Android ends the app behind their back. Only in the
+    // state it hands back: a fresh start begins at the list.
+    var leftAt by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     val environmentScreen = remember { mutableStateOf<com.waifucave.moss.phone.vm.EnvironmentScreenModel?>(null) }
     val pairing = remember { PairingModel(client, PhoneApp.code) }
     var activeHost by remember { mutableStateOf(sample?.let { if (it.unpaired) null else PairedComputer(it.computerName, "Phone") }) }
@@ -690,7 +693,7 @@ fun MossCodeApp(
             }
         } else {
             val hostID = activeHost?.id ?: "default"
-            EnvironmentScreenHost(environmentScreen, client, PhoneApp.code, "MOSS Code", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }) { key(hostEpoch, hostID) {
+            EnvironmentScreenHost(environmentScreen, client, PhoneApp.code, "MOSS Code", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }) { key(hostEpoch, hostID) { CompositionLocalProvider(LocalKeptForms provides KeptForms(draftStore, hostID)) {
                 val sessions = remember { SessionsListModel(client) }
                 // The sample's date is for expiry. The short delay after a card moves always uses elapsed time.
                 val cards = remember { CardsModel(client, PhoneApp.code, now = { sample?.now ?: System.currentTimeMillis() }) }
@@ -706,6 +709,9 @@ fun MossCodeApp(
                     else MemoryBarStore(sample.barSeed?.let { mutableMapOf(sample.computerName to it) } ?: mutableMapOf(), sample.chatLast)
                 }
                 val newSession = remember(computerName, barStore) { NewSessionModel(client, computerName, places = barStore) }
+                // (Held here, not at its box: the box is not on the screen when what was sent is cleared from it.)
+                // (A private chat's first words are written down nowhere, like the rest of it.)
+                KeptField("new-session/prompt", if (newSession.privateChat) "" else newSession.prompt, { newSession.prompt = it }, closes = false, of = newSession)
                 val bar = remember { TabBarModel(client, sessions, barStore, computerName, scope, hostID = hostID, draftStore = draftStore) }
                 DisposableEffect(bar) { onDispose { bar.stop() } }
                 // The link as the person sees it on coming back: the bar dials (and follows its sessions again) at once, and the last state
@@ -842,6 +848,21 @@ fun MossCodeApp(
                     }
                     sessions.visited(com.waifucave.moss.phone.model.CodeVisit(page.name, session, panel))
                 }
+                // Read once, before the effect below writes over it.
+                val wasAt = remember { leftAt.takeIf { it.size == 4 && it[0] == hostID } }
+                var returned by remember { mutableStateOf(wasAt == null) }
+                LaunchedEffect(page, top, returned) {
+                    if (!returned) return@LaunchedEffect
+                    val session = stack.filterIsInstance<CodeDest.Session>().lastOrNull()?.session?.takeUnless { it.isPrivate }?.id
+                    val panel = when (top) {
+                        CodeDest.Home, is CodeDest.Session -> ""
+                        CodeDest.Settings -> "settings"
+                        CodeDest.NeedsYou -> "requests"
+                        CodeDest.Notices -> "notices"
+                        else -> return@LaunchedEffect
+                    }
+                    leftAt = arrayListOf(hostID, page.name, session.orEmpty(), panel)
+                }
                 fun returnTo(place: com.waifucave.moss.phone.model.CodeVisit) {
                     val tab = codeTabs.firstOrNull { it.name == place.tab } ?: return
                     val target = place.session?.let { id -> sessions.rows.firstOrNull { it.id == id && it.archived != true } ?: return }
@@ -854,6 +875,14 @@ fun MossCodeApp(
                         "requests" -> stack.add(CodeDest.NeedsYou)
                         "notices" -> stack.add(CodeDest.Notices)
                     }
+                }
+                // Declared before what takes in a share or a shortcut: one that asked for a place of its own has it.
+                LaunchedEffect(sessions.loaded, sessions.loadFailed) {
+                    if (returned || !sessions.loaded || sessions.loadFailed) return@LaunchedEffect
+                    returned = true
+                    val (_, tab, session, panel) = wasAt ?: return@LaunchedEffect
+                    if (stack.size > 1 || Doors.handed != null || Doors.asked != null || AlertDestination.route != null) return@LaunchedEffect
+                    returnTo(com.waifucave.moss.phone.model.CodeVisit(tab, session.ifEmpty { null }, panel.ifEmpty { null }))
                 }
                 val listed = remember(sessions.rows) { sessions.rows.filter { it.archived != true && it.isListed }.sortedByDescending { it.updatedAt } }
                 fun openRow(row: SessionRow) {
@@ -1017,7 +1046,7 @@ fun MossCodeApp(
                     }
                     if (showEditor) BarEditorSheet(bar, initialQuery = if (hostEpoch == 0 && launch.screen == AppLaunch.Screen.barEdit) "test" else "", onDone = { showEditor = false })
                 }
-            } }
+            } } }
         }
     }
 }

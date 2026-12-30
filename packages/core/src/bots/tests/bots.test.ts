@@ -771,6 +771,15 @@ describe("a bot's state and its sessions", () => {
     expect(await goesOn(b)).toEqual(["anthropic/claude-sonnet-5-5", "low"]);
     await b.shutdown();
   });
+
+  test("the routines of a bot that follows the person's default model follow it too: the next run goes on the new default", async () => {
+    let now: { model: string; effort?: string } = { model: "fireworks/kimi-k3" };
+    const b = await boot({ home: tempDir(), plugins: await alphaInputs(), hasKeyFor: () => false, defaultModel: () => now });
+    expect((await goesOn(b))[0]).toBe("fireworks/kimi-k3");
+    now = { model: "openai/gpt-6.2-sol" };
+    expect((await goesOn(b))[0]).toBe("openai/gpt-6.2-sol");
+    await b.shutdown();
+  });
 });
 
 describe("a model that has ended (model-ended.ts)", () => {

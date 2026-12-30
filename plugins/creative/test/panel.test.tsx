@@ -20,6 +20,7 @@ const vector = appById("vectorcraft")!;
 const pdf = appById("pdfcraft")!;
 
 class StubEditor implements EditorLike {
+  async givesCopies() { return true; }
   status: EditorStatus = "idle";
   dirty = false;
   name?: string;

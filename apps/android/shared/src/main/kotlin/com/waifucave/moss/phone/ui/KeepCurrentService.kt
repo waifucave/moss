@@ -35,6 +35,10 @@ class KeepCurrentService : Service() {
         app = if (intent?.getStringExtra(EXTRA_APP) == PhoneApp.moss.name) PhoneApp.moss else PhoneApp.code
         val count = KeepCount.value
         val nothing = plan.left(count) == KeepCurrent.Decision.Nothing
+        // The person came back while this start was on its way ([BackgroundKeeper]): it goes to the foreground and ends.
+        val unwanted = unwantedStart
+        unwantedStart = false
+        onItsWay = false
         try {
             startForegroundNow(notification(count))
         } catch (e: RuntimeException) {
@@ -44,7 +48,8 @@ class KeepCurrentService : Service() {
             return START_NOT_STICKY
         }
         // Only now, with nothing to keep: Android closes an app whose service was started for the foreground and never went there.
-        if (nothing) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY }
+        // (By this start's number: a later one still on its way keeps the service.)
+        if (nothing || unwanted) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(startId); return START_NOT_STICKY }
         KeepCount.listener = { n -> handler.post { counted(n) } }
         handler.removeCallbacks(tick)
         handler.postDelayed(tick, plan.remainingMs())
@@ -90,6 +95,11 @@ class KeepCurrentService : Service() {
     companion object {
         const val ID = 41
         const val EXTRA_APP = "app"
+
+        /** A start asked for that the service has not answered yet. Until it has gone to the foreground it is not stopped from
+         *  outside: Android closes the app for that. Both are read and written on the main thread alone. */
+        internal var onItsWay = false
+        internal var unwantedStart = false
     }
 }
 
@@ -104,15 +114,18 @@ class BackgroundKeeper(private val context: Context, private val foreground: For
 
     fun onStart() {
         foreground.inFront = true
-        if (plan.returned() == KeepCurrent.Decision.Stop) context.stopService(intent)
+        if (plan.returned() != KeepCurrent.Decision.Stop) return
+        if (KeepCurrentService.onItsWay) KeepCurrentService.unwantedStart = true else context.stopService(intent)
     }
 
     fun onStop(changingConfigurations: Boolean) {
         if (changingConfigurations) return
         foreground.inFront = false
         if (plan.left(KeepCount.value) != KeepCurrent.Decision.Start) return
+        KeepCurrentService.unwantedStart = false
         try {
             context.startForegroundService(intent)
+            KeepCurrentService.onItsWay = true
         } catch (e: RuntimeException) {
             // `ForegroundServiceStartNotAllowedException` (Android 12+) or a refusal of the permission: carry on without it.
             logRefusedOnce(e)
