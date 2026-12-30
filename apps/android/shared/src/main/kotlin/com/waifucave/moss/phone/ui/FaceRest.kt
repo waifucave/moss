@@ -33,13 +33,15 @@ internal object FaceCover {
     private val pages = mutableStateMapOf<View, Page>()
     private var last = 0
 
-    fun lies(window: View, place: Rect) { pages[window] = Page(pages[window]?.order ?: ++last, place) }
-    fun gone(window: View) { pages.remove(window) }
+    /** `page`: a view of the page's own window. (By the view itself: a window that goes takes its root from it before it says so.) */
+    fun lies(page: View, place: Rect) { pages[page] = Page(pages[page]?.order ?: ++last, place) }
+    fun gone(page: View) { pages.remove(page) }
 
-    /** Whether a page that came later than the face's own window lies over all of it. */
+    /** Whether a page that came later than the face's own window (any view of it) lies over all of it. */
     fun covers(window: View, face: Rect): Boolean {
-        val own = pages[window]?.order ?: 0
-        return !face.isEmpty && pages.any { (over, page) -> over !== window && page.order > own && covers(face, page.place) }
+        val here = window.rootView
+        val own = pages.entries.filter { it.key.rootView === here }.maxOfOrNull { it.value.order } ?: 0
+        return !face.isEmpty && pages.any { (over, page) -> over.rootView !== here && page.order > own && covers(face, page.place) }
     }
     fun covers(face: Rect, page: Rect): Boolean =
         page.left <= face.left && page.top <= face.top && page.right >= face.right && page.bottom >= face.bottom
@@ -56,8 +58,8 @@ internal fun LayoutCoordinates.onScreen(view: View): Rect {
 /** For what a window of its own over the whole screen shows: the bots' faces it lies over hold still, and go on where they were when they are seen again. */
 internal fun Modifier.coversFaces(): Modifier = composed {
     val view = LocalView.current
-    DisposableEffect(view) { onDispose { FaceCover.gone(view.rootView) } }
-    Modifier.onGloballyPositioned { FaceCover.lies(view.rootView, it.onScreen(view)) }
+    DisposableEffect(view) { onDispose { FaceCover.gone(view) } }
+    Modifier.onGloballyPositioned { FaceCover.lies(view, it.onScreen(view)) }
 }
 
 /** The first line of a sheet's content: from the sheet's own top (its handle stands above this line) it lies over what is below it. */
@@ -65,13 +67,13 @@ internal fun Modifier.coversFaces(): Modifier = composed {
 internal fun SheetOverFaces() {
     val view = LocalView.current
     val handle = with(LocalDensity.current) { 48.dp.toPx() }
-    DisposableEffect(view) { onDispose { FaceCover.gone(view.rootView) } }
+    DisposableEffect(view) { onDispose { FaceCover.gone(view) } }
     Spacer(Modifier.fillMaxWidth().onGloballyPositioned {
         if (it.isAttached) {
             val at = IntArray(2)
             view.rootView.getLocationOnScreen(at)
             val line = it.positionInWindow()
-            FaceCover.lies(view.rootView, Rect(line.x + at[0], line.y + at[1] - handle, line.x + at[0] + it.size.width, Float.MAX_VALUE))
+            FaceCover.lies(view, Rect(line.x + at[0], line.y + at[1] - handle, line.x + at[0] + it.size.width, Float.MAX_VALUE))
         }
     })
 }

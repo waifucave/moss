@@ -215,7 +215,11 @@ class DemoTest {
         compose.onNodeWithContentDescription(phoneText("Send")).performClick()
         compose.waitForIdle()
     }
-    private fun panel() { compose.onNode(hasContentDescription(phoneText("Open the side panel")) and hasClickAction()).performClick(); compose.waitForIdle() }
+    private fun panel() {
+        // (The bots are read first: the button comes with them.)
+        compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription(phoneText("Open the side panel")) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasContentDescription(phoneText("Open the side panel")) and hasClickAction()).performClick(); compose.waitForIdle()
+    }
     private fun picture(name: String) {
         repeat(20) { Thread.sleep(50); compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
         captureScreenRoboImage("build/outputs/roborazzi/$name.png")
