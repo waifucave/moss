@@ -166,9 +166,12 @@ export interface SettingsSources {
   botsHere(): Promise<BotRecordView[]>;
 }
 
-const LEVEL_TITLES: Record<Level, string> = {
-  "read-only": "Read only", ask: "Ask before every action", "ask-risky": "Ask before risky actions",
-  "accept-edits": "Ask before risky actions, edits allowed", automatic: "Fully automatic",
+export const LEVEL_TITLES: Record<Level, string> = {
+  "read-only": "Read only",
+  ask: "Ask before every action",
+  "ask-risky": "Ask before risky actions",
+  "accept-edits": "Ask before risky actions, edits allowed",
+  automatic: "Fully automatic",
 };
 
 /** Keep the saved choice in the owner's record. Only the displayed bot value is projected. */
