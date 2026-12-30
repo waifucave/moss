@@ -96,6 +96,30 @@ class ComputerInUseTest {
         looks.cancel()
     }
 
+    /** The card has no picture for as short as can be: it is asked for as soon as it is told, and again after a second where that failed. */
+    @Test fun theFirstPictureIsAskedForAtOnceAndAgainSoonAfterAFailure() = runTest {
+        val c = FakeEngineClient(Scenario.quiet)
+        val m = model(c)
+        val work = ScreenWork(me, SampleData.computerName)
+        m.changed(me, work.computer, work)
+        val looks = backgroundScope.launch { m.look() }
+        advanceTimeBy(300)
+        c.setWork(work.copy(picture = 1), byteArrayOf(1))
+        m.changed(me, work.computer, work.copy(picture = 1))
+        runCurrent()
+        assertEquals(1, c.workAsks.size)
+        assertNotNull(m.picture)
+        m.changed(me, work.computer, null)
+        c.olderScreens = true
+        m.changed(me, work.computer, work.copy(picture = 1))
+        runCurrent()
+        c.olderScreens = false
+        assertNull(m.picture)
+        advanceTimeBy(1_100)
+        assertNotNull(m.picture)
+        looks.cancel()
+    }
+
     /** The page the card opens asks the environment the card is about, and gives a session's screen back as the session's. */
     @Test fun theCardsPageAsksWhereTheCardIsAndGivesTheSessionItsScreenBack() = runTest {
         val c = FakeEngineClient(Scenario.screenShare)

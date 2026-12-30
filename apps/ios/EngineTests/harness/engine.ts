@@ -343,7 +343,7 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       botScreen.finish();
       return true;
     case "screenActs":
-      // How often it acted there, and how often it was refused.
+      // How often it acted there, how often it was refused, and when its first picture was there (ms).
       return botScreen.acts();
     case "pageTold":
       // How often a connector's page told a bot something (`connector-page.ts`).

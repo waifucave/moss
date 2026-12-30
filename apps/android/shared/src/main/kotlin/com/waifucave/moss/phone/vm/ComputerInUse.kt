@@ -9,7 +9,8 @@ import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.decodeTabJpeg
 import com.waifucave.moss.phone.ui.phoneText
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The computer a bot or a coding session uses now, for the card in its conversation (`ComputerCard`): what the environments tell of it (`screen.works`,
@@ -30,6 +31,8 @@ class ComputerInUse(val worker: ScreenWorker, private val client: EngineClient, 
     private var works = emptyList<ScreenWork>()
     private var number: Long? = null
     private var heard = 0
+    /** Between two looks: the first picture ends it at once. */
+    private val first = Channel<Unit>(Channel.CONFLATED)
 
     /** Asked when the conversation opens and after every gap in the events. What is heard while it is asked is newer: then it is asked again. */
     suspend fun list() {
@@ -55,19 +58,24 @@ class ComputerInUse(val worker: ScreenWorker, private val client: EngineClient, 
         works = all
         val next = all.firstOrNull { it.taken?.mine == true } ?: all.firstOrNull { it.computer == now?.computer } ?: all.firstOrNull()
         // Another environment's pictures have numbers of their own. One that isn't there any more has none.
+        val none = next?.computer != now?.computer || now?.picture == null
         if (next?.computer != now?.computer || next?.picture == null) { picture = null; number = null }
         now = next
+        if (none && next?.picture != null) first.trySend(Unit)
     }
 
-    /** One picture a second at most, and only a new one. */
+    /** One picture a second at most, and only a new one; the first as soon as there is one. */
     suspend fun look() {
         while (true) {
             val work = now
             var wait = 1_000L
             if (work?.picture != null && work.picture != number) {
-                try { pictureOf(work) } catch (e: CancellationException) { throw e } catch (_: Exception) { wait = 4_000L }
+                try { pictureOf(work) } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                    // A card without any picture asks again sooner than one that has one.
+                    if (picture != null) wait = 4_000L
+                }
             }
-            delay(wait)
+            withTimeoutOrNull(wait) { first.receive() }
         }
     }
     private suspend fun pictureOf(work: ScreenWork) {

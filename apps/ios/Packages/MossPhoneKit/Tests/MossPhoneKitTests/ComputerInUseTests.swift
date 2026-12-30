@@ -79,6 +79,23 @@ import UIKit
         looks.cancel()
     }
 
+    /// The card has no picture for as short as can be: one that couldn't be had is asked for again soon.
+    @Test func theFirstPictureIsAskedForAgainSoonAfterAFailure() async {
+        let c = FakeEngineClient(scenario: .quiet), m = ComputerInUse(worker: me, client: c)
+        let work = ScreenWork(worker: me, computer: SampleData.computerName, picture: 1)
+        await c.setWork(work, jpeg: jpeg())
+        await c.setOlderScreens(true)
+        let looks = Task { await m.look() }
+        m.changed(me, computer: work.computer, work)
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(m.image == nil)
+        await c.setOlderScreens(false)
+        let from = ContinuousClock.now
+        await until { m.image != nil }
+        #expect(m.image != nil && from.duration(to: .now) < .seconds(3))
+        looks.cancel()
+    }
+
     /// A conversation has its card from what the environments say, at once and after a gap in the events.
     @Test func aCodingSessionsConversationHasTheCardAndAsksAgainAfterAGap() async {
         let c = FakeEngineClient(scenario: .quiet), row = try! await c.sessions().first { $0.id == "c2" }!
