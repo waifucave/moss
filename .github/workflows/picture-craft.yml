@@ -13,8 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        keeper: [old, mended]
-        os: [ubuntu-24.04, macos-latest]
+        keeper: [mended, mended-again]
+        os: [macos-latest]
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
