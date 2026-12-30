@@ -231,7 +231,7 @@ fun SettingsScreen(
                 val q = query.trim()
                 Spacer(Modifier.height(8.dp))
                 if (q.isEmpty()) SettingsGroup {
-                    TabLink("", phoneText("This phone"), model.computer?.name ?: phoneText("Not paired")) { page = "" }
+                    TabLink("", phoneText("This phone"), model.computer?.let { phoneText("Paired with {0}", it.name) } ?: phoneText("Not paired")) { page = "" }
                     if (model.app == PhoneApp.code) { RowLine(60.dp); ShardRow { previewShard = true } }
                     if (!model.olderMoss && model.environments.size > 1) { RowLine(60.dp); EnvironmentPicker(model) }
                 } else {
