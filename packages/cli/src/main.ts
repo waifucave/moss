@@ -4217,7 +4217,7 @@ if (import.meta.main) {
     const conn = await dcli.openDeviceConn(socketPath(), token!);
     // The person's own typing, in this terminal only (its input and its output a terminal): with none there is nothing to
     // ask, and a pairing is refused.
-    const ask = process.stdin.isTTY && process.stdout.isTTY ? (question: string) => askLine(question) : undefined;
+    const ask = process.stdin.isTTY && process.stdout.isTTY ? (question: string, signal?: AbortSignal) => askLine(question, undefined, signal) : undefined;
     const onStop = (stop: () => void): (() => void) => {
       const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
       for (const s of signals) process.on(s, stop);

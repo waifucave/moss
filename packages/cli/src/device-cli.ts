@@ -34,6 +34,7 @@ import { t, usage } from "./words";
 
 /** One held connection to the daemon, as the CLI: requests, and the events it is sent. */
 export interface DeviceConn {
+  readonly disconnected?: Promise<void>;
   request<T = unknown>(method: string, params?: unknown): Promise<T>;
   /** Each `core.event`'s event, as it comes. */
   onEvent(fn: (event: Record<string, unknown>) => void): void;
@@ -43,7 +44,7 @@ export interface DeviceConn {
 export interface DeviceIo {
   print(line: string): void;
   /** A line the person types; undefined: no terminal to type in. */
-  ask?(question: string): Promise<string | undefined>;
+  ask?(question: string, signal?: AbortSignal): Promise<string | undefined>;
   /** Calls `stop` when the person interrupts the command (Ctrl+C, the terminal closed); the answer takes it off again. */
   onStop?(stop: () => void): () => void;
   /** How long a pairing waits for the other device's step (default 10 minutes, the code's own life). */
@@ -220,83 +221,111 @@ async function pair(rest: readonly string[], conn: DeviceConn, io: DeviceIo): Pr
     events.push(ev as PairingEvent);
     wake();
   });
-  await conn.request("events.subscribe", { areas: ["devices"] });
-  const waitMs = io.waitMs ?? 10 * 60_000;
-  const next = async (id: string, steps: readonly string[]): Promise<PairingEvent> => {
-    const end = Date.now() + waitMs;
-    for (;;) {
+  const first = Promise.withResolvers<"stop">();
+  const force = Promise.withResolvers<"leave">();
+  const lost = conn.disconnected?.then(() => "leave" as const) ?? new Promise<never>(() => {});
+  const leave = Promise.race([force.promise, lost]);
+  const input = new AbortController();
+  let stopping = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let off: (() => void) | undefined;
+  const listen = () => io.onStop?.(() => {
+    if (stopping) { force.resolve("leave"); return; }
+    stopping = true;
+    io.print(t("cli.device.pairStopping"));
+    first.resolve("stop");
+  });
+  const next = (id: string, steps: readonly string[]): Promise<PairingEvent> => new Promise((resolve, reject) => {
+    wake = () => {
       const got = events.find((e) => e.pairingId === id && e.step !== undefined && steps.includes(e.step));
-      if (got !== undefined) return got;
-      const left = end - Date.now();
-      if (left <= 0) throw new Error(t("cli.device.pairNoAnswer"));
-      await new Promise<void>((r) => { wake = r; setTimeout(r, Math.min(left, 1_000)); });
-    }
-  };
-  const ended = (ev: PairingEvent): string => ev.step === "expired" ? t("cli.device.pairExpired") : t("cli.device.pairEnded", { reason: plain(ev.reason ?? t("cli.device.noReason"), 200) });
-  if (code !== undefined) return await join(code);
-  const view = await conn.request<PairingView>("device.pair.begin", {});
-  if (view.code !== undefined) io.print(t("cli.device.pairCode", { code: view.code }));
-  if (view.qr !== undefined) io.print(t("cli.device.pairJoin", { line: view.qr }));
-  io.print(t("cli.device.pairWaiting"));
-  const id = view.pairingId;
-  const cancel = async () => { await conn.request("device.pair.cancel", { pairingId: id }).catch(() => undefined); };
-  let words = view.words;
-  if (words === undefined) {
-    const ev = await next(id, ["words", "failed", "expired"]);
-    if (ev.step !== "words" || ev.words === undefined) return { code: 1, output: ev.step === "expired" ? t("cli.device.pairCodeExpired") : t("cli.device.pairEnded", { reason: plain(ev.reason ?? t("cli.device.noReason"), 200) }) };
-    words = ev.words;
-    if (ev.peerName !== undefined) io.print(t("cli.device.pairPeer", { name: plain(ev.peerName) }));
-  }
-  io.print(t("cli.device.pairWords", { words: words.join(" ") }));
-  const typed = await io.ask(t("cli.device.pairType"));
-  if (typed === undefined || typedWords(typed).join(" ") !== words.map((w) => w.toLowerCase()).join(" ")) {
-    await cancel();
-    return { code: 1, output: t("cli.device.pairMismatch") };
-  }
-  await conn.request("device.pair.confirm", { pairingId: id, words: typedWords(typed) });
-  const end = await next(id, ["done", "failed", "expired"]);
-  return end.step === "done" ? { code: 0, output: t("cli.device.paired") } : { code: 1, output: ended(end) };
-
-  /** The side that joins: nothing is asked here. The person compares the words and confirms on the environment that shows the code. */
-  async function join(theirs: string): Promise<CliRun> {
-    // Heard from before the dialling on: an interrupted command never leaves the engine joining by itself.
-    let stop = () => {};
-    const stopped = new Promise<"stopped">((r) => { stop = () => r("stopped"); });
-    const off = io.onStop?.(stop);
-    let joined: PairingView | undefined;
-    const cancelIt = async () => joined !== undefined && await conn.request("device.pair.cancel", { pairingId: joined.pairingId }).then(() => true, () => false);
-    try {
-      joined = await conn.request<PairingView>("device.pair.join", { code: theirs });
-      const { pairingId, words, peerName } = joined;
-      // Only the engine that follows the host's approval returns the host
-      // name to a terminal. Older engines wait for another local decision.
-      if (peerName === undefined) {
-        await cancelIt();
+      if (got === undefined) return;
+      clearTimeout(timer);
+      resolve(got);
+    };
+    timer = setTimeout(() => reject(new Error(t("cli.device.pairNoAnswer"))), io.waitMs ?? 10 * 60_000);
+    wake();
+  });
+  const ended = (ev: PairingEvent): CliRun => ev.step === "done" ? { code: 0, output: t("cli.device.paired") }
+    : { code: 1, output: ev.step === "expired" ? t("cli.device.pairExpired") : t("cli.device.pairEnded", { reason: plain(ev.reason ?? t("cli.device.noReason"), 200) }) };
+  const unknown = { code: 1, output: t("cli.device.joinUnknown") };
+  const cancelled = { code: 1, output: t("cli.device.joinCancelled") };
+  let id: string | undefined;
+  try {
+    const subscribed = await Promise.race([conn.request("events.subscribe", { areas: ["devices"] }), leave]);
+    if (subscribed === "leave") return unknown;
+    off = listen();
+    // The engine also watches this socket. Closing it before an id is
+    // returned withdraws a dial or a code even if the request times out.
+    const request = code === undefined ? conn.request<PairingView>("device.pair.begin", {}) : conn.request<PairingView>("device.pair.join", { code });
+    const view = await Promise.race([request, first.promise, leave]);
+    if (view === "leave") return unknown;
+    if (view === "stop") return cancelled;
+    id = view.pairingId;
+    const cancel = () => Promise.race([
+      conn.request("device.pair.cancel", { pairingId: id }).then(() => "ok" as const, () => "unknown" as const),
+      leave,
+    ]);
+    if (code !== undefined) {
+      // Only an engine that follows the host's approval returns the host's name.
+      if (view.peerName === undefined) {
+        await cancel();
         return { code: 1, output: t("cli.device.joinRestart") };
       }
-      const name = plain(peerName);
+      const name = plain(view.peerName);
       io.print(t("cli.device.joining", { name }));
-      if (words !== undefined) io.print(t("cli.device.joinWords", { words: words.join(" ") }));
+      if (view.words !== undefined) io.print(t("cli.device.joinWords", { words: view.words.join(" ") }));
       io.print(t("cli.device.joinWait", { name }));
-      const over = next(pairingId, ["done", "failed", "expired"]);
-      over.catch(() => undefined);
-      const first = await Promise.race([stopped, over]);
-      if (first !== "stopped") return first.step === "done" ? { code: 0, output: t("cli.device.paired") } : { code: 1, output: ended(first) };
-      const acknowledged = await cancelIt();
-      // A slow save can outlast the RPC. The original subscription still
-      // carries its result. A lost connection cannot establish cancellation.
-      const end = events.find((e) => e.pairingId === pairingId && (e.step === "done" || e.step === "failed" || e.step === "expired"))
-        ?? (acknowledged ? undefined : await over.catch(() => undefined));
-      if (end?.step === "done") return { code: 0, output: t("cli.device.joinAlready") };
-      if (end !== undefined) return { code: 1, output: ended(end) };
-      if (!acknowledged) return { code: 1, output: t("cli.device.joinUnknown") };
-      return { code: 1, output: t("cli.device.joinCancelled") };
-    } catch (e) {
-      await cancelIt();
-      throw e;
-    } finally {
-      off?.();
+    } else {
+      if (view.code !== undefined) io.print(t("cli.device.pairCode", { code: view.code }));
+      if (view.qr !== undefined) io.print(t("cli.device.pairJoin", { line: view.qr }));
+      io.print(t("cli.device.pairWaiting"));
+      if (!view.words) {
+        const ev = await Promise.race([next(id, ["words", "failed", "expired"]), first.promise, leave]);
+        if (ev === "leave") return unknown;
+        if (ev === "stop") return await cancel() === "ok" ? cancelled : unknown;
+        if (ev.step !== "words" || !ev.words) return ev.step === "expired" ? { code: 1, output: t("cli.device.pairCodeExpired") } : ended(ev);
+        view.words = ev.words;
+        if (ev.peerName !== undefined) io.print(t("cli.device.pairPeer", { name: plain(ev.peerName) }));
+      }
     }
+    const final = next(id, ["done", "failed", "expired"]);
+    const wait = Promise.race([final, first.promise, leave]);
+    if (code === undefined && view.words) {
+      io.print(t("cli.device.pairWords", { words: view.words.join(" ") }));
+      const reply = await Promise.race([io.ask(t("cli.device.pairType"), input.signal).then((typed) => ({ typed })), wait]);
+      if (reply === "leave") return unknown;
+      if (reply === "stop" || ("typed" in reply && reply.typed === undefined)) {
+        input.abort();
+        return await cancel() === "ok" ? cancelled : unknown;
+      }
+      if (!("typed" in reply)) return ended(reply);
+      const typed = typedWords(reply.typed!);
+      if (typed.join(" ") !== view.words.map((w) => w.toLowerCase()).join(" ")) {
+        await cancel();
+        return { code: 1, output: t("cli.device.pairMismatch") };
+      }
+      const confirmation = conn.request<{ applied: boolean }>("device.pair.confirm", { pairingId: id, words: typed });
+      const result = await Promise.race([confirmation, wait]);
+      if (result === "leave") return unknown;
+      if (result !== "stop" && "applied" in result && !result.applied) io.print(t("cli.device.pairCard"));
+    }
+    const result = await wait;
+    if (result === "leave") return unknown;
+    if (result !== "stop") return ended(result);
+    const ack = await cancel();
+    const outcome = events.find((e) => e.pairingId === id && (e.step === "done" || e.step === "failed" || e.step === "expired"))
+      ?? (ack === "unknown" ? await Promise.race([final.catch(() => undefined), leave]) : undefined);
+    if (outcome === "leave") return unknown;
+    if (outcome?.step === "done") return { code: 0, output: t("cli.device.joinAlready") };
+    if (outcome !== undefined) return ended(outcome);
+    return ack === "ok" ? cancelled : unknown;
+  } catch (e) {
+    if (id !== undefined) await Promise.race([conn.request("device.pair.cancel", { pairingId: id }).catch(() => undefined), leave]);
+    throw e;
+  } finally {
+    off?.();
+    clearTimeout(timer);
+    input.abort();
   }
 }
 

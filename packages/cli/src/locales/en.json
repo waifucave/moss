@@ -182,6 +182,8 @@
     "cli.device.joinCancelled": "cancelled: nothing was paired",
     "cli.device.joinUnknown": "Couldn't confirm cancellation. Check moss device list and use moss device revoke <name> to remove the device if it paired.",
     "cli.device.joinRestart": "Restart MOSS on this environment to update the running engine, then get a new code and try again.",
+    "cli.device.pairStopping": "Cancelling pairing… Press Ctrl+C again to exit now.",
+    "cli.device.pairCard": "Compare the words and approve the card in the MOSS or MOSS Code window on this environment.",
     "cli.device.pairTerminal": "pairing needs you to type the four words: run it in a terminal",
     "cli.device.pairPaste": "Paste the other environment's pairing code or line: ",
     "cli.device.pairNoCode": "no code given: nothing joined",

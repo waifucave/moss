@@ -182,6 +182,8 @@
     "cli.device.joinCancelled": "キャンセルしました。ペアリングは行われませんでした。",
     "cli.device.joinUnknown": "キャンセルを確認できませんでした。moss device list で確認し、ペアリング済みの場合は moss device revoke <name> で削除できます。",
     "cli.device.joinRestart": "この環境でMOSSを再起動してエンジンを更新し、新しいコードでもう一度お試しください。",
+    "cli.device.pairStopping": "ペアリングをキャンセルしています。もう一度Ctrl+Cを押すとすぐに終了します。",
+    "cli.device.pairCard": "この環境のMOSSまたはMOSS Codeのウインドウで単語を照合し、カードを承認してください。",
     "cli.device.pairTerminal": "ペアリングには4つの単語の入力が必要です。ターミナルで実行してください",
     "cli.device.pairPaste": "相手の環境のペアリングコードまたは文字列を貼り付けてください：",
     "cli.device.pairNoCode": "コードが入力されなかったため、ペアリングしませんでした",
