@@ -4,6 +4,16 @@ import type { PluginState, SettingsSection } from "./types";
 
 const t = windowWords(en.strings);
 
+/** What the engine says of a pairing with an environment that was removed (the protocol's `PAIRING_…` sentences; the page's bundle can't import them): said here in
+ *  the person's language. */
+export const PAIRING_REMOVALS = {
+  newKey: "This environment was removed from your devices. MOSS restarts here once to give it a new key. Then pair it again.",
+  removedThere: "The other environment says that this one was removed, but this one still has devices or is signed in. Leave your devices and sign out here first, then pair it again.",
+  otherRemoved: "The other environment was removed from your devices. It gets a new key by itself once it hears of that. Then show a new code there.",
+} as const;
+const pairingRemoval = (reason: string): string | undefined => reason.includes(PAIRING_REMOVALS.newKey) ? t("moss.settings.pairNewKey")
+  : reason.includes(PAIRING_REMOVALS.removedThere) ? t("moss.settings.pairRemovedThere") : reason.includes(PAIRING_REMOVALS.otherRemoved) ? t("moss.settings.pairOtherRemoved") : undefined;
+
 export const S = {
   get title() { return t("moss.settings.title"); },
   get close() { return t("moss.settings.close"); },
@@ -233,7 +243,7 @@ export const S = {
   get pairCancel() { return t("moss.settings.pairCancel"); },
   get pairExpired() { return t("moss.settings.pairExpired"); },
   choiceFailed: (what: string) => t("moss.settings.choiceFailed", { what }),
-  pairFailed: (reason: string) => (reason ? t("moss.settings.pairFailedYes", { reason }) : t("moss.settings.pairFailedNo")),
+  pairFailed: (reason: string) => pairingRemoval(reason) ?? (reason ? t("moss.settings.pairFailedYes", { reason }) : t("moss.settings.pairFailedNo")),
   get cardsLabel() { return t("moss.settings.cardsLabel"); },
   get pairDone() { return t("moss.settings.pairDone"); },
   get pairClose() { return t("moss.settings.pairClose"); },

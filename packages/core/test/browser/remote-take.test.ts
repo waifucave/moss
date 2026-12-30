@@ -321,6 +321,24 @@ describe("the tab goes back to its bot", () => {
     await s.service.navigate({ kind: "agent", bot: "alpha" }, tab, "https://done.example/");
   });
 
+  test("giving back at the host ends only the holder's stream and the agent can work again", async () => {
+    const s = setup();
+    const conn = await s.phone();
+    const { tab, stream } = await watching(s, conn);
+    const other = await s.phone(OTHER);
+    const watchingToo = await s.server.handle(other, "browser.stream", { id: tab, on: true }) as { stream: string };
+    await s.server.handle(conn, "browser.take", { id: tab, stream });
+    const input = s.wire.openInput(PHONE, { stream });
+    s.service.hold(tab, false);
+    input.send(click);
+    await flush();
+    expect(s.take.holder(tab)).toBeUndefined();
+    expect(s.service.streamViewer(stream)).toBeUndefined();
+    expect(s.service.streamViewer(watchingToo.stream)).toBeDefined();
+    expect(cdps(s)).toEqual([]);
+    await s.service.navigate({ kind: "agent", bot: "alpha" }, tab, "https://done.example/");
+  });
+
   test("when its watch stream ends, its link drops or the device is revoked", async () => {
     for (const how of ["stream off", "link down", "revoked", "tab closed"] as const) {
       const s = setup();

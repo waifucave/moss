@@ -1,11 +1,11 @@
 // Cross-session messages end to end (spec revision 20, §9.5; lane CM): a session the person drives messages another through the
 // bridge, the real manager, the scripted agent and the real durable host. What the reviewer tries: that the message is
-// never the person's, that the receiver's own approvals still apply, that a refusal tells nothing, and the limit.
+// never the person's, that the receiver's own approvals still apply, and that a refusal tells nothing.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SESSION_SEND_LIMIT, type SessionView } from "@waifucave/moss-protocol";
+import { type SessionView } from "@waifucave/moss-protocol";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { originOf } from "../../contracts/session-host";
@@ -80,27 +80,6 @@ describe("a message from one session of the person's to another", () => {
     // Itself, and no `to` at all.
     expect(await refusal(h.sendMessage(a.sessionId, { text: "hi", to: a.sessionId }))).toContain("this session");
     expect(await refusal(h.sendMessage(a.sessionId, { text: "hi" }))).toContain("Name the session");
-  });
-
-  test(`at most ${SESSION_SEND_LIMIT} sends a minute per sending session, refused ones counting; another session's count is its own`, async () => {
-    const w = make({ script: [[{ say: "ready" }]] });
-    const a = await startCode(w, "Planner", 1);
-    const b = await startCode(w, "Docs pass", 2);
-    await idle(w, a.sessionId);
-    await idle(w, b.sessionId);
-    const h = w.manager.bridgeHandlers();
-    // Ten guesses at ids (refused) and ten real sends use the twenty...
-    for (let i = 0; i < 10; i++) expect(await refusal(h.sendMessage(a.sessionId, { text: "guess", to: `s_guess${i}` }))).toContain("No session you may message");
-    for (let i = 0; i < SESSION_SEND_LIMIT - 10; i++) await h.sendMessage(a.sessionId, { text: `m${i}`, to: b.sessionId });
-    // ...so the next, which would have been allowed, is not, and delivers nothing.
-    const before = w.host.history(b.sessionId).filter((r) => r.type === "input" && r.input.from === "session").length;
-    expect(await refusal(h.sendMessage(a.sessionId, { text: "one more", to: b.sessionId }))).toContain("Too many messages");
-    expect(w.host.history(b.sessionId).filter((r) => r.type === "input" && r.input.from === "session").length).toBe(before);
-    // B's own count is its own.
-    await h.sendMessage(b.sessionId, { text: "back", to: a.sessionId });
-    // The window passes.
-    w.clock.advance(61_000);
-    await h.sendMessage(a.sessionId, { text: "later", to: b.sessionId });
   });
 });
 

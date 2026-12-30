@@ -11,8 +11,7 @@
 // * waits for the person (a question or a card open for `PERSON_MS`): most are answered at once and are no news;
 // * is on an environment that has been off for `OFF_MS`;
 // * hasn't begun on what waits for it after `HELD_MS` (paused, its program missing), or never showed that it took the message.
-// It counts from the turn that takes the message it was asked with, and carries a depth of its own (`exchange-depth.ts`): it is one message further
-// than the one it answers.
+// It counts from the turn that takes the message it was asked with.
 import type { TellsMissing } from "./missing";
 import { sessionMotion, type SessionView } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
@@ -32,9 +31,11 @@ const LOOK_MS = 60_000;
 /** The label the conversation shows the notice under. */
 export const NOTICE_LABEL = "A session you wrote to";
 
-/** A notice asked for: of which session, when, and how far the exchange is when it comes. */
+/** A notice asked for: of which session, and when. */
 export interface IdleNotice {
-  session: string; at: number; depth: number;
+  session: string; at: number;
+  /** Counts nothing since 2026-12-29. A MOSS from before takes no notice without it (nor a session that brings one), so 0 is written. */
+  depth?: number;
   /** It counts from the turn that takes a message sent then: when that session's view had last changed by then, by its own environment's clock. */
   seen?: number;
   /** That session tells the asking one by itself what comes of it (its report): the notice only stands by for what no report says. */
@@ -43,7 +44,7 @@ export interface IdleNotice {
 
 export const isIdleNotice = (v: unknown): v is IdleNotice => {
   const n = v as Partial<IdleNotice> | null;
-  return typeof n === "object" && n !== null && typeof n.session === "string" && n.session.length > 0 && n.session.length <= 200 && Number.isFinite(n.at) && Number.isInteger(n.depth) && n.depth! >= 0 && (n.seen === undefined || Number.isFinite(n.seen)) && (n.reports === undefined || n.reports === true);
+  return typeof n === "object" && n !== null && typeof n.session === "string" && n.session.length > 0 && n.session.length <= 200 && Number.isFinite(n.at) && (n.seen === undefined || Number.isFinite(n.seen)) && (n.reports === undefined || n.reports === true);
 };
 
 export interface SessionWatchesHost extends TellsMissing {
@@ -75,9 +76,9 @@ export interface IdleNotices {
   offAt(session: string): string | undefined;
   /** Before a message goes: the notice about the turn that takes it. `sent`: it went; `reports`: what comes of it is reported to `asking` anyway, so
    *  the notice says only what no report does. `drop`: none after all. */
-  expect(asking: string, session: string, o: { depth: number }): { sent(reports?: boolean): void; drop(): void };
+  expect(asking: string, session: string): { sent(reports?: boolean): void; drop(): void };
   /** About what it is at now. False: it is at rest. */
-  ask(asking: string, session: string, o: { depth: number; reports?: boolean }): boolean;
+  ask(asking: string, session: string, o?: { reports?: boolean }): boolean;
 }
 
 /** It is at something: a turn, or what will wake it. */
@@ -91,8 +92,6 @@ export class SessionWatches implements IdleNotices {
   /** Who asked, by the session asked about: a view changes far more often than one is asked for. */
   readonly #by = new Map<string, Set<string>>();
   readonly #telling = new Set<string>();
-  /** How far the exchange is when a watched session's end is told, by asker and session. As the depths themselves, not kept over a restart. */
-  readonly #depths = new Map<string, number>();
   /** Notices whose message is on its way. */
   readonly #sending = new Set<string>();
   /** Since when what may end a notice early has been so, by asker and session. */
@@ -131,16 +130,13 @@ export class SessionWatches implements IdleNotices {
   /** What ended while the engine was down. */
   start(): void { for (const id of [...this.#by.keys()]) this.#look(id, this.o.host.get(id)); }
 
-  /** False: that session is at rest already. `depth`: how far the exchange is when it is told (`exchange-depth.ts`). */
-  watch(asking: string, session: string, depth?: number): boolean {
+  /** False: that session is at rest already. */
+  watch(asking: string, session: string): boolean {
     const v = this.o.host.get(session);
     if (v === undefined || !atWork(v)) return false;
     const notices = new Set(this.#noticesOf(asking).map((n) => n.session));
     const plain = [...this.o.host.watchedSessions(asking).filter((s) => s !== session && !notices.has(s)), ...(notices.has(session) ? [] : [session])].slice(-HEARD_MAX);
     this.o.host.setWatchedSessions(asking, [...notices, ...plain]);
-    const key = `${asking} ${session}`, notice = this.#noticesOf(asking).find((n) => n.session === session);
-    if (notice !== undefined && depth !== undefined && depth > notice.depth) this.#keep(asking, { ...notice, depth });
-    else if (notice === undefined && depth !== undefined) this.#depths.set(key, Math.max(depth, this.#depths.get(key) ?? 0));
     this.#index(asking);
     return true;
   }
@@ -148,7 +144,6 @@ export class SessionWatches implements IdleNotices {
   unwatch(asking: string, session: string): boolean {
     const had = this.o.host.watchedSessions(asking), rest = had.filter((s) => s !== session);
     this.#since.delete(`${asking} ${session}`);
-    this.#depths.delete(`${asking} ${session}`);
     if (rest.length === had.length) return false;
     this.o.host.setWatchedSessions(asking, rest);
     return true;
@@ -171,10 +166,10 @@ export class SessionWatches implements IdleNotices {
     return v === undefined ? undefined : this.o.off?.(v);
   }
 
-  expect(asking: string, session: string, o: { depth: number }): { sent(reports?: boolean): void; drop(): void } {
+  expect(asking: string, session: string): { sent(reports?: boolean): void; drop(): void } {
     const key = `${asking} ${session}`, before = this.#noticesOf(asking).find((n) => n.session === session), watched = this.o.host.watchedSessions(asking).includes(session);
     this.#sending.add(key);
-    this.#keep(asking, { session, at: this.#asked(), depth: o.depth, seen: this.o.host.get(session)?.updatedAt ?? 0 });
+    this.#keep(asking, { session, at: this.#asked(), seen: this.o.host.get(session)?.updatedAt ?? 0 });
     const settle = (): void => { this.#sending.delete(key); if (this.#by.has(session)) this.#look(session, this.o.host.get(session)); };
     return {
       sent: (reports) => {
@@ -192,11 +187,11 @@ export class SessionWatches implements IdleNotices {
     };
   }
 
-  ask(asking: string, session: string, o: { depth: number; reports?: boolean }): boolean {
+  ask(asking: string, session: string, o: { reports?: boolean } = {}): boolean {
     if (this.atRest(session)) return false;
     // (One that still waits for its message's turn goes on waiting for it.)
     const before = this.#noticesOf(asking).find((n) => n.session === session);
-    this.#keep(asking, before === undefined ? { session, at: this.#asked(), depth: o.depth, ...(o.reports === true ? { reports: true as const } : {}) } : { ...before, depth: Math.max(before.depth, o.depth) });
+    if (before === undefined) this.#keep(asking, { session, at: this.#asked(), ...(o.reports === true ? { reports: true as const } : {}) });
     this.#look(session, this.o.host.get(session));
     return true;
   }
@@ -314,7 +309,7 @@ export class SessionWatches implements IdleNotices {
     const full = `idle-${n.session}-${n.at}`, deliveryId = full.length <= 128 ? full : `idle-${sessionFileStem(n.session)}-${n.at}`;
     try {
       // (A bot's conversation that runs on another environment by now takes the engine's word there, which has no other form over the link.)
-      await this.o.host.deliver(asking, this.#here(asking) ? { from: "task", task: `session:${n.session}`, status: t.status, label: NOTICE_LABEL, text, depth: n.depth, deliveryId } : { from: "notice", label: NOTICE_LABEL, text, deliveryId });
+      await this.o.host.deliver(asking, this.#here(asking) ? { from: "task", task: `session:${n.session}`, status: t.status, label: NOTICE_LABEL, text, deliveryId } : { from: "notice", label: NOTICE_LABEL, text, deliveryId });
       // One asked for again meanwhile stands.
       const now = this.#noticesOf(asking).find((x) => x.session === n.session);
       if (now === undefined || now.at === n.at) { this.unwatch(asking, n.session); this.#gone(n.session, asking); }
@@ -329,9 +324,9 @@ export class SessionWatches implements IdleNotices {
     if (this.#telling.has(key)) return;
     this.#telling.add(key);
     const name = v.title === undefined ? v.id : `${JSON.stringify(v.title.slice(0, 120))} (${v.id})`;
-    const how = v.status === "failed" ? "has failed" : v.status === "stopped" ? "was stopped" : "is done with what it was at", depth = this.#depths.get(key);
+    const how = v.status === "failed" ? "has failed" : v.status === "stopped" ? "was stopped" : "is done with what it was at";
     try {
-      await this.o.host.deliver(asking, { from: "task", task: `session:${v.id}`, status: "event", label: "A session you watched", text: `The session ${name} ${how}. Read what it said with Sessions. You don't watch it any more.`, ...(depth === undefined ? {} : { depth }), deliveryId: `watched:${v.id}:${v.updatedAt}` });
+      await this.o.host.deliver(asking, { from: "task", task: `session:${v.id}`, status: "event", label: "A session you watched", text: `The session ${name} ${how}. Read what it said with Sessions. You don't watch it any more.`, deliveryId: `watched:${v.id}:${v.updatedAt}` });
       this.unwatch(asking, v.id);
       this.#gone(v.id, asking);
     } catch (err) {

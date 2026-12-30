@@ -47,6 +47,13 @@ describe("a removed device", () => {
     expect((await s.ask(studio)).status).toBe(200);
   });
 
+  it("while the account service's keys can't be had, its word is asked for again and nothing changes", async () => {
+    const s = service({ ACCOUNT_JWKS: undefined, ACCOUNT_JWKS_URL: "https://accounts.test/away.json" } as never), account = uniqueAccount();
+    const r = await s.call(await revoking(account, PHONE), "DELETE", `/v1/devices/${PHONE}`);
+    expect([r.status, r.headers.get("retry-after")]).toEqual([503, "10"]);
+    expect((await service().ask(await accountToken({ account, device: PHONE }))).status).toBe(200);
+  });
+
   it("is remembered until its last token has ended, and then nothing of the account is left", async () => {
     const s = service(), account = uniqueAccount(), object = env.USE.getByName(b64u(await sha256(utf8(`cloud-account|${account}`))));
     await s.call(await revoking(account, PHONE), "DELETE", `/v1/devices/${PHONE}`);

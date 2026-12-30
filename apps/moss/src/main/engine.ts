@@ -18,7 +18,7 @@ import { readMadePage } from "../../../desktop/src/main/ui/app-page";
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
 import { withSavedKey } from "@waifucave/moss-plugin-sdk/saved-key";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
-import { AccessIcons, KeptFileId, MessageId, MessageReactions, MessageReply, pairJoinNotice, type LibraryItem, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
+import { AccessIcons, KeptFileId, MessageId, MessageReactions, MessageReply, pairingRemovalOf, pairJoinNotice, type LibraryItem, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, NDJSON_MAX_LINE_BYTES, PICTURE_FRAME_NOTIFICATION, STAGE_IMAGE_B64_MAX_LENGTH, STREAM_EVENT_NOTIFICATION, UNATTENDED_CARD_TIMEOUT_MS,
   type ActivityState, type ActivityView, type AgentBackendView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView, type SessionView,
@@ -38,7 +38,7 @@ import { sessionKey } from "../shared/basic-reply";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type { FileName } from "./shown-files";
 import type {
-  Attachment, Warning, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineTrigger, RoutineNew, RoutineRow, RoutineStart, ToolRow,
+  Attachment, Warning, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineTrigger, RoutineNew, RoutineRow, RoutineStart, ToolRow,
 } from "../shared/view";
 
 import { notifierOf } from "../../../desktop/src/main/notification-settings";
@@ -261,6 +261,12 @@ function seqsOf(v: unknown): number[] {
  *  a `message_delivery` of `taken` clear its Queued mark, `waiting` puts it back, `not_delivered` says why. The latest event
  *  (by its own seq) wins, whichever page of the log it was read with. In a bot's conversation a message also changes by being
  *  corrected, reacted to or taken back; a page has it as it stands then, so only what comes after changes it. */
+/** A pairing with an environment that was removed, as the person reads it (`PAIRING_NEW_KEY` and its two). */
+function pairingRemovalWords(reason: string): string | undefined {
+  const which = pairingRemovalOf(reason);
+  return which === undefined ? undefined : windowText(which === "newKey" ? "moss.bots.pairNewKey" : which === "removedThere" ? "moss.bots.pairRemovedThere" : "moss.bots.pairOtherRemoved");
+}
+
 export class DeliveryLog {
   private said = new Map<number, { at: number; delivery: MessageDelivery | "taken_back" | "gone" | null }>();
   /** The small pictures of what the person sent (`picture_preview`), by their message; made after it, so a message shown before them comes again. */
@@ -495,7 +501,7 @@ export function routineRowOf(x: RoutineView): RoutineRow {
     ...(x.pausedWhy !== undefined ? { pausedWhy: x.pausedWhy } : {}), ...(x.once === true ? { once: true as const } : {}),
     // (An environment whose MOSS is older says only whether it knows the conversation.)
     thread: x.thread === "main" || x.thread === "fork" ? x.thread : x.thread === undefined && x.chat === true ? "fork" : "new",
-    ...(x.zone !== undefined ? { zone: x.zone } : {}), ...(x.lately !== undefined ? { lately: x.lately } : {}),
+    ...(x.zone !== undefined ? { zone: x.zone } : {}), ...(x.lately !== undefined ? { lately: x.lately } : {}), ...(x.made !== undefined ? { made: x.made } : {}),
     ...(spec !== undefined ? { scheduleSpec: spec } : only !== undefined && only !== "webhook" ? { trigger: only } : {}),
     ...(x.nextRunAt !== undefined ? { nextRunAt: x.nextRunAt } : {}),
   };
@@ -1758,12 +1764,6 @@ export class MossEngine {
     return r.entries.map((e) => ({ path: e.path, size: e.size, modifiedAt: e.modifiedAt }));
   }
 
-  async botLooks(bot: string): Promise<{ looks: BotLookRow[]; next?: number } | { waiting: true }> {
-    const id = this.records.get(bot)?.mainSession;
-    const r = id === undefined ? undefined : await this.act<{ looks: BotLookRow[]; next?: number }>("bot.looks", { id }, windowText("moss.bots.actions.ownActions"));
-    return r?.ok === true ? r.value : { waiting: true };
-  }
-
   async memoryFile(bot: string, path: string): Promise<{ text: string } | { ok: false; why: string }> {
     const r = await this.act<{ text: string }>("memory.read", { bot, path }, windowText("moss.bots.actions.memoryRead"));
     return r.ok ? { text: r.value.text } : r;
@@ -1779,6 +1779,8 @@ export class MossEngine {
     } catch (err) {
       if (notServed(err)) return { ok: false, why: windowText("moss.bots.actions.unsupported", { what }) };
       const message = err instanceof Error ? err.message.replace(/^[a-z]+\.[a-zA-Z.]+: /, "").slice(0, 300) : "";
+      const removal = pairingRemovalWords(message);
+      if (removal !== undefined) return { ok: false, why: removal };
       return { ok: false, why: message === "" ? windowText("moss.bots.actions.failed", { what }) : windowText("moss.bots.actions.said", { message: saidWords(message) }) };
     }
   }
@@ -2071,7 +2073,7 @@ export class MossEngine {
         break;
       case "failed":
         this.endChatPair(now.row, "Pairing ended.");
-        this.pairingNow = { id: now.id, row: { ended: typeof e.reason === "string" && e.reason !== "" ? `The pairing didn't finish: ${e.reason.slice(0, 200)}` : "The pairing didn't finish." } };
+        this.pairingNow = { id: now.id, row: { ended: pairingRemovalWords(String(e.reason ?? "")) ?? (typeof e.reason === "string" && e.reason !== "" ? `The pairing didn't finish: ${e.reason.slice(0, 200)}` : "The pairing didn't finish.") } };
         break;
     }
   }

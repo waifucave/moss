@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { bearerToken, verifyAccountToken } from "../account-token";
 import { b64u, concatBytes, equalBytes, fromB64, fromB64u, utf8 } from "../encoding";
 import { intVar } from "../http";
-import { verifyAccountTokenFrom } from "../jwks";
+import { checkAccountTokenFrom, clearJwksCache, verifyAccountTokenFrom } from "../jwks";
 import { StepLimiter } from "../testing/step-limiter";
 
 async function signer() {
@@ -32,6 +32,23 @@ describe("services/shared", () => {
     const answers = await Promise.all([ask(), ask(), ask()]);
     expect(answers.map((answer) => answer?.device)).toEqual(["phone", "phone", "phone"]);
     expect(reads).toBe(1);
+  });
+
+  test("keys that can't be had are told apart from a token that is refused", async () => {
+    clearJwksCache();
+    const { jwks, sign } = await signer();
+    const issuer = "https://away.example.invalid";
+    const env = { ACCOUNT_ISSUER: issuer, ACCOUNT_JWKS_URL: issuer + "/keys" };
+    const now = Math.floor(Date.now() / 1000);
+    const token = await sign({ iss: issuer, aud: "push", sub: "example", dev: "phone", iat: now, exp: now + 300 });
+    const away = (async () => new Response("no", { status: 503 })) as unknown as typeof fetch;
+    expect(await checkAccountTokenFrom(token, env, "push", away)).toBe("unavailable");
+    expect(await verifyAccountTokenFrom(token, env, "push", away)).toBeNull();
+    expect(await checkAccountTokenFrom(token, { ACCOUNT_ISSUER: issuer }, "push")).toBe("unavailable");
+    // With the keys there, a token for another service is refused, and this one's is the device's.
+    const there = { ACCOUNT_ISSUER: issuer, ACCOUNT_JWKS: jwks };
+    expect(await checkAccountTokenFrom(token, there, "hooks")).toBeNull();
+    expect(await checkAccountTokenFrom(token, there, "push")).toMatchObject({ account: "example", device: "phone" });
   });
 
   test("encodings round-trip", () => {

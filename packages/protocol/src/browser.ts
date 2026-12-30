@@ -9,7 +9,7 @@
 // allowlisted DevTools domains; while the user holds a tab, an agent's commands on it are refused.
 import { z } from "zod";
 import { utf16 } from "./strings";
-import { AnyPluginId, BotId, ComputerName, Ok, SessionId, Timestamp, ViewerRelayed, Whose } from "./common";
+import { AnyPluginId, BotId, ComputerName, Ok, SCREEN_BOT_PICTURE_MAX, SessionId, Timestamp, ViewerRelayed, Whose } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 
@@ -369,6 +369,18 @@ export const BROWSER_METHODS = {
     /** `computer`: whose they are. One whose MOSS is older doesn't say it, and knows no `computer`: then they are its own. */
     result: z.object({ tabs: z.array(TabView), computer: utf16(128).optional() }),
     doc: "The tabs of this environment, or of another one (`computer`), that another of the person's devices may watch, read-only.",
+  }),
+  browserPicture: defineMethod({
+    /** What a viewer sees of a tab before it takes it over: the newest picture there is, the agent's own or one this environment has of the tab anyway.
+     *  Nothing is streamed for it; while somebody asks, one is made every few seconds where none came by itself. `loading`: there is none yet of the page the
+     *  tab is on, and what the caller has is of another one. Who may ask is who may watch it (`browser.stream`). */
+    name: "browser.picture", owner: "L", roles: ["remote", "peer"], capability: "browser",
+    params: z.object({ id: utf16(128, 1), /** The number of the picture the caller has: the same one isn't sent again. */ after: z.number().int().min(0).optional(), ...Whose }),
+    result: z.object({
+      image: z.object({ number: z.number().int().min(1), width: z.number().int().positive(), height: z.number().int().positive(), /** A JPEG, base64. */ data: utf16(Math.ceil(SCREEN_BOT_PICTURE_MAX / 3) * 4) }).optional(),
+      loading: z.literal(true).optional(),
+    }),
+    doc: "The newest picture of a tab of this environment, or of another one (`computer`), for another of the person's devices. It starts no stream.",
   }),
   browserStream: defineMethod({
     /** Another device's view of a tab, as video. The core's wiring takes the viewer's device from the authenticated

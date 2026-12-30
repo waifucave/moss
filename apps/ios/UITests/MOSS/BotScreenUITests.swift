@@ -12,9 +12,9 @@ final class BotScreenUITests: XCTestCase {
     }
 
     /// The bot's page, reached as a person does: its block on the last tab; on an iPad the sidebar's entry.
-    private func open(_ more: [String] = [], scenario: String = "everything") {
+    private func open(_ more: [String] = [], scenario: String = "everything", bot: String = "juniper") {
         XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
-        app.launchArguments = ["-screen", "conversation", "-scenario", scenario, "-open", "juniper", "-settingsTab", "more", "-stillMotion", "-moss.phone.screen.directTouch", "YES"] + more
+        app.launchArguments = ["-screen", "conversation", "-scenario", scenario, "-open", bot, "-settingsTab", "more", "-stillMotion", "-moss.phone.screen.directTouch", "YES"] + more
         app.launch()
         let entry = pad ? identified("side-Screen") : app.buttons["place-screen"].firstMatch
         if pad {
@@ -56,6 +56,47 @@ final class BotScreenUITests: XCTestCase {
         back.tap()
         XCTAssertTrue(app.buttons["screen-take-over"].firstMatch.waitForExistence(timeout: 20), "the bot's page again")
         XCUIDevice.shared.orientation = .portrait
+    }
+
+    /// The tab a bot works in: its picture, with the same button; live only once it is taken over, and pictures again after.
+    func testATabIsPicturesUntilItIsTakenOver() {
+        open(scenario: "browserTab", bot: "alpha")
+        XCTAssertTrue(identified("tab-picture").waitForExistence(timeout: 60), app.debugDescription)
+        let take = app.buttons["tab-take-over"].firstMatch, live = app.staticTexts["Live"].firstMatch
+        XCTAssertTrue(take.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertFalse(live.exists, "nothing is live before")
+        XCTAssertGreaterThanOrEqual(take.frame.minY, identified("tab-picture").frame.maxY - 1, "the button doesn't cover the picture")
+        take.tap()
+        let back = app.buttons["tab-give-back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(live.exists)
+        back.tap()
+        XCTAssertTrue(take.waitForExistence(timeout: 30), "pictures again")
+        XCTAssertFalse(live.exists)
+    }
+
+    /// The same tab from the chat's Browser button: the whole button takes the finger, and at the largest letters Give back is reached with the keyboard up.
+    func testTheChatsBrowserButtonOpensTheTabAndGiveBackIsReached() {
+        for more in [[], ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]] {
+            app.launchArguments = ["-screen", "conversation", "-scenario", "browserTab", "-open", "alpha", "-stillMotion"] + more
+            app.launch()
+            let browser = app.buttons["browser-button"].firstMatch
+            XCTAssertTrue(browser.waitForExistence(timeout: 60), app.debugDescription)
+            // Beside the drawing's lines.
+            browser.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+            let take = app.buttons["tab-take-over"].firstMatch
+            XCTAssertTrue(take.waitForExistence(timeout: 30), app.debugDescription)
+            take.tap()
+            let back = app.buttons["tab-give-back"].firstMatch
+            XCTAssertTrue(back.waitForExistence(timeout: 30), app.debugDescription)
+            let keys = app.keyboards.firstMatch
+            XCTAssertTrue(keys.waitForExistence(timeout: 20))
+            let sheet = app.scrollViews.containing(.button, identifier: "tab-give-back").firstMatch
+            for _ in 0..<4 where back.frame.maxY > keys.frame.minY { sheet.swipeUp(velocity: .slow) }
+            XCTAssertLessThanOrEqual(back.frame.maxY, keys.frame.minY, "over the keyboard")
+            back.tap()
+            XCTAssertTrue(take.waitForExistence(timeout: 30), "pictures again")
+        }
     }
 
     func testWithNothingToShowOneLineSaysSo() {
@@ -107,6 +148,23 @@ final class BotScreenUITests: XCTestCase {
             }
             open(dark, scenario: "quiet")
             try shot("nothing")
+            for (name, more) in [("", []), ("-largest", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
+                open(dark + more, scenario: "browserTab", bot: "alpha")
+                let take = app.buttons["tab-take-over"].firstMatch
+                XCTAssertTrue(take.waitForExistence(timeout: 60), app.debugDescription)
+                try shot("tab" + name)
+                take.tap()
+                XCTAssertTrue(app.buttons["tab-give-back"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+                try shot("tab-taken" + name)
+                // The same tab from the chat's Browser button, on a sheet of its own (MOSS Code's sessions open the same one).
+                app.launchArguments = ["-screen", "conversation", "-scenario", "browserTab", "-open", "alpha", "-stillMotion"] + dark + more
+                app.launch()
+                let browser = app.buttons["browser-button"].firstMatch
+                XCTAssertTrue(browser.waitForExistence(timeout: 60), app.debugDescription)
+                browser.tap()
+                XCTAssertTrue(take.waitForExistence(timeout: 60), app.debugDescription)
+                try shot("tab-sheet" + name)
+            }
         }
         XCUIDevice.shared.orientation = .portrait
     }

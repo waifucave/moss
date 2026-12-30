@@ -86,7 +86,7 @@ export function botFields(edit: boolean): Record<string, unknown> {
     effort: text(32, "The model's effort, as the model names it.", "the model's own"),
     greeting: text(20_000, "What it says first in an empty conversation.", "none"),
     visualAnswers: { type: "boolean", description: "Links, photos, maps and sessions in its replies." },
-    ownWork: { type: "boolean", description: "Starts things by itself: its first words, and a look a few times a day for something useful to do. On unless turned off; set false when the person says they don't want that." },
+    ownWork: { type: "boolean", description: "Sets routines by itself, without being asked. On unless turned off; set false when the person says they don't want that. Off: it makes one only when asked, and those it made on its own time, with no message of the person's, stand paused." },
     settings: { type: "object", additionalProperties: { type: ["string", "number", "boolean", "null"] }, description: "The rest of its settings page, such as its voice or tool type: each setting's id after `bot:<id>.` in SettingsSearch, with its value." },
   };
 }
@@ -163,7 +163,7 @@ function changesOf(b: BotRecordView, instructionsNow: string, p: z.infer<typeof 
   }
   if (p.ownWork !== undefined && p.ownWork !== (b.ownWork !== false)) {
     patch.ownWork = p.ownWork; back.ownWork = !p.ownWork;
-    lines.push({ label: "Starts things by itself", was: said(!p.ownWork), now: said(p.ownWork) });
+    lines.push({ label: "Sets routines by itself", was: said(!p.ownWork), now: said(p.ownWork) });
   }
   if (p.visualAnswers !== undefined && p.visualAnswers !== (b.visualAnswers !== false)) {
     patch.visualAnswers = p.visualAnswers; back.visualAnswers = !p.visualAnswers;
@@ -179,7 +179,7 @@ const cardRow = (c: Change) => row(c.label, c.was.length + c.now.length > 200 ? 
 export function editBotTool(deps: RecordToolsDeps, sessionId: string, caller: () => string | undefined): CoreToolDef {
   return {
     name: EDIT_BOT_TOOL,
-    description: "Changes a bot: whatever you give, all in one call, and leaves the rest. Your own instructions and those of a bot you made change at once; another bot's only after the person's yes on a card that shows them. Whether you start things by yourself (ownWork) you change for yourself when the person says so; a bot's name, look, model and other settings only MOSS changes. The answer says what each was, with the call that puts it back.",
+    description: "Changes a bot: whatever you give, all in one call, and leaves the rest. Your own instructions and those of a bot you made change at once; another bot's only after the person's yes on a card that shows them. Whether you set routines by yourself (ownWork) you change for yourself when the person says so; a bot's name, look, model and other settings only MOSS changes. The answer says what each was, with the call that puts it back.",
     inputSchema: {
       type: "object", additionalProperties: false, required: ["bot"],
       properties: { bot: { type: "string", description: "The bot's id, or its name." }, ...botFields(true) },

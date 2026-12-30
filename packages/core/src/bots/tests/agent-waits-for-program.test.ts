@@ -65,7 +65,7 @@ describe("the real host", () => {
       first.open(spec, new FakeSessionDriver({ canFold: false }));
       // The daemon restarts: the session is restored dormant, with no driver, as the manager finds it when a backend is missing.
       const again = new DurableSessionHost({ home, clock });
-      const sent = await again.deliver("s_mine", { from: "session", session: "b_alpha", text: "while you were away", depth: 1 });
+      const sent = await again.deliver("s_mine", { from: "session", session: "b_alpha", text: "while you were away" });
       expect(sent.disposition).toBe("queued");
       // The backend arrives and the agent reattaches: the message runs, once.
       const driver = new FakeSessionDriver({ canFold: false });

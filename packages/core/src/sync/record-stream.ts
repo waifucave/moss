@@ -64,6 +64,7 @@ import { readJson } from "../sessions/atomic-file";
 import type { LeftCopy } from "./left-copies";
 import { COUNTER_STEP, MAX_AHEAD_MS, MAX_COUNTER, isVv, leq, merge, type Vv, vvText } from "./memory";
 import { mountSyncStreams } from "./streams";
+import { formerIds } from "../devices/new-key";
 import { StoredFields } from "./stored-fields";
 
 const DEVICE_RE = /^[a-z0-9]{16,64}$/;
@@ -182,6 +183,9 @@ export interface RecordStreamOptions<V> {
   onConflict?(id: string, kept: string, dropped: string): void;
   /** Whether this value of `id` is a copy this computer still has to remove (`LeftCopies.has`): never taken for its own. */
   leftBehind?(id: string, mac: string): boolean;
+  /** Once the records are read, before anything is looked at, offered or sent. `letGo` forgets the ones `pick` names, as `leave` does, and the stream goes on. A
+   *  throw is a stream that can't be read yet: it is asked again. */
+  loaded?(records: { meta(id: string): RecordMeta | undefined; writers(id: string): string[]; letGo(pick: (id: string) => boolean, keep: (items: LeftCopy[]) => void): Promise<void> }): Promise<void>;
   limits?: Partial<RecordLimits>;
   log?(line: string): void;
 }
@@ -216,6 +220,8 @@ export class RecordStream<V> {
   readonly #o: RecordStreamOptions<V>;
   readonly #limits: RecordLimits;
   readonly #records = new Map<string, Tracked>();
+  /** The ids this computer had before a new key (devices/new-key.ts): what it wrote under one is its own. */
+  readonly #former: ReadonlySet<string>;
   #stored = new StoredFields(undefined, []);
   readonly #signed: Vv = {};
   readonly #offs: Unsubscribe[] = [];
@@ -252,7 +258,11 @@ export class RecordStream<V> {
     this.#o = o;
     this.#limits = { ...RECORD_LIMITS, ...o.limits };
     this.stream = `${o.prefix}all`;
+    this.#former = new Set(formerIds(o.home));
   }
+
+  /** Who wrote it, as this computer names it: itself under its id of now. */
+  #writer(by: string): string { return this.#former.has(by) ? this.#o.self : by; }
 
   /** Mounts the stream, scans the source once and catches up from every linked computer. */
   static async start<V>(o: RecordStreamOptions<V>): Promise<RecordStream<V>> {
@@ -368,16 +378,16 @@ export class RecordStream<V> {
     // A version being put in place: its value can already be in the store (and read as signed in) before the records
     // hold it, so the computer it came from is told from the first moment the value shows, not after the write ends.
     const arriving = this.#arriving.get(id);
-    if (arriving) return { by: arriving.by, ts: arriving.ts, deleted: arriving.deleted };
+    if (arriving) return { by: this.#writer(arriving.by), ts: arriving.ts, deleted: arriving.deleted };
     const t = this.#records.get(id);
-    return t && !t.quiet ? { by: t.cur.by, ts: t.cur.ts, deleted: t.cur.deleted } : undefined;
+    return t && !t.quiet ? { by: this.#writer(t.cur.by), ts: t.cur.ts, deleted: t.cur.deleted } : undefined;
   }
 
   /** Every computer that wrote a version of `id` that this computer has seen (this one included once it wrote one), sorted;
    *  empty when there is no record. Tombstones and forgotten records are included: it is what the record's version vector
    *  names, so "only this computer ever wrote it" can be told whoever wrote the last version. */
   writers(id: string): string[] {
-    return Object.keys(this.#records.get(id)?.ctx ?? {}).sort();
+    return [...new Set(Object.keys(this.#records.get(id)?.ctx ?? {}).map((w) => this.#writer(w)))].sort();
   }
 
   /** Every record's id, tombstones too. */
@@ -420,14 +430,23 @@ export class RecordStream<V> {
     this.#stop();
     return this.#serial(async () => {
       if (!(await this.#ready())) return false;
-      const gone = this.ids().filter((id) => !this.#records.get(id)!.cur.deleted && pick(id));
-      if (gone.length === 0) return true;
-      keep(gone.map((id) => { const mac = this.#records.get(id)!.mac; return { id, ...(mac === undefined ? {} : { mac }) }; }));
-      for (const id of gone) { const t = this.#records.get(id)!; this.#records.set(id, { cur: t.cur, ctx: t.ctx, quiet: "left" }); }
-      await this.#save();
-      this.#emit(gone);
+      await this.#letGo(pick, keep);
       return true;
     });
+  }
+
+  async #letGo(pick: (id: string) => boolean, keep: (items: LeftCopy[]) => void): Promise<void> {
+    const gone = this.ids().filter((id) => !this.#records.get(id)!.cur.deleted && pick(id));
+    if (gone.length === 0) return;
+    keep(gone.map((id) => { const mac = this.#records.get(id)!.mac; return { id, ...(mac === undefined ? {} : { mac }) }; }));
+    for (const id of gone) { const t = this.#records.get(id)!; this.#records.set(id, { cur: t.cur, ctx: t.ctx, quiet: "left" }); }
+    await this.#save();
+    this.#emit(gone);
+  }
+
+  /** Whether the records can be read now; they are, once this says so. */
+  load(): Promise<boolean> {
+    return this.#serial(() => this.#ready());
   }
 
   /** The keyed digest of a value's text, as the records hold it. Throws while the key can't be read. */
@@ -544,6 +563,7 @@ export class RecordStream<V> {
     const have = (raw.have && typeof raw.have === "object" ? raw.have : {}) as Record<string, unknown>;
     const want = [...this.#records].filter(([id, t]) => id > after && !t.quiet && this.#o.source.accepts(id) && !(isVv(have[id]) && leq(t.cur.vv, have[id] as Vv)))
       .map(([id]) => id).sort();
+    await this.#signAnew(want);
     const entries: RecordEntry[] = [];
     let bytes = 0;
     let next = after;
@@ -648,7 +668,7 @@ export class RecordStream<V> {
     const t = this.#records.get(c.id);
     if (t && leq(c.v.vv, t.ctx)) return "old";
     const mac = c.text === undefined ? undefined : this.#mac(c.text);
-    const firstMeeting = !t || (!leq(t.cur.vv, c.v.vv) && Object.keys(t.ctx).every((w) => w === this.#o.self));
+    const firstMeeting = !t || (!leq(t.cur.vv, c.v.vv) && Object.keys(t.ctx).every((w) => this.#writer(w) === this.#o.self));
     const put = async (): Promise<"locked" | "failed" | undefined> => {
       this.#arriving.set(c.id, c.v);
       const damage = this.#o.source.lostAt?.(c.id);
@@ -774,6 +794,30 @@ export class RecordStream<V> {
     }
   }
 
+  /** What this computer wrote under an id it had before, and another one of the person's lacks: nobody takes a version signed with a key that was removed,
+   *  so each gets one of now, with its value and its time. */
+  async #signAnew(ids: readonly string[]): Promise<void> {
+    const made: string[] = [];
+    for (const id of ids) {
+      const t = this.#records.get(id);
+      if (t === undefined || t.quiet || !this.#former.has(t.cur.by)) continue;
+      let text: string | undefined;
+      if (!t.cur.deleted) {
+        let value: V | undefined;
+        try { value = await this.#o.source.read(id); } catch { continue; }
+        if (value === undefined) continue;
+        text = this.#o.source.encode(value);
+        // (A change that wasn't looked at yet: the look makes its version.)
+        if (this.#mac(text) !== t.mac) continue;
+      }
+      this.#version(id, text, t.cur.ts);
+      made.push(id);
+    }
+    if (made.length === 0) return;
+    await this.#save();
+    for (const id of made) this.#mark(id, undefined);
+  }
+
   /** A new version of this computer's, one past every version it has seen of the record, signed with its link key. */
   #version(id: string, text: string | undefined, at = this.#o.now()): void {
     const t = this.#records.get(id);
@@ -880,6 +924,12 @@ export class RecordStream<V> {
         this.#records.set(r.id, { cur, ctx: r.ctx, ...(typeof r.mac === "string" && r.quiet !== "forgotten" ? { mac: r.mac } : {}), ...(r.quiet === "forgotten" ? { quiet: "forgotten" as const } : {}) });
         this.#noteSigned(cur);
       }
+    }
+    try {
+      await this.#o.loaded?.({ meta: (id) => this.meta(id), writers: (id) => this.writers(id), letGo: (pick, keep) => this.#letGo(pick, keep) });
+    } catch (e) {
+      this.#warn(`loaded:${errCode(e)}`, `the records can't be readied now (${errCode(e)}); syncing waits`);
+      return false;
     }
     this.#loaded = true;
     // A change told while the stream couldn't start (its key's store locked) is found by a full look now.

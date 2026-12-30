@@ -21,7 +21,7 @@ test("she hands a big job to a coding agent herself, and waits for its report", 
 });
 
 test("a reminder is a routine", () => {
-  expect(bot).toContain("make a routine that runs once, at the time they want (Routine, with `in 20m` or `at` a day and time)");
+  expect(bot).toContain("make a routine that runs once, at the time they want");
 });
 
 test("her instructions sit inside the harness's own block, after its safety rules; no stage is named any more", () => {
@@ -37,8 +37,7 @@ test("the first conversation finishes setup one offer at a time", () => {
   expect(bot).toContain("one short offer at a time");
   expect(bot).toContain("how much you may do without asking");
   expect(bot).toContain("browser, files or plugins");
-  expect(bot).toContain("suggest a useful routine");
-  expect(bot).toContain("SettingsAction");
+  expect(bot).toContain("a useful routine");
   expect(bot).toContain("use Secrets with a name and purpose");
   expect(bot).toContain("Never ask for a value in chat");
 });

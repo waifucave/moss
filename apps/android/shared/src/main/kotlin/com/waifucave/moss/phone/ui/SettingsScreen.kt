@@ -418,7 +418,6 @@ fun SettingsScreen(
                 }
             }
             if (bot != null && page == "conversation") {
-                OwnWorkLooks(bot, model)
                 var archiving by remember(bot.id) { mutableStateOf(false) }
                 val row = "archive:" + bot.id
                 Spacer(Modifier.height(16.dp))

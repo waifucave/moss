@@ -17,16 +17,6 @@ object SampleData {
     const val computerName = "Studio"
     const val phoneName = "Phone"
 
-    /** What Alpha did by itself: the last look didn't finish; two that did something, with quiet ones between and after. */
-    val looks: List<OwnWorkLook> = listOf(
-        OwnWorkLook(now - 3_600_000L, "failed"),
-        OwnWorkLook(now - 5 * 3_600_000L, "did", "Three routes to Lisbon for March", "I looked at March: three ways to Lisbon."),
-        OwnWorkLook(now - 10 * 3_600_000L, "nothing"),
-        OwnWorkLook(now - 27 * 3_600_000L, "did", "Sort the notes from Tuesday’s call into the project folder"),
-        OwnWorkLook(now - 33 * 3_600_000L, "stopped"),
-        OwnWorkLook(now - 58 * 3_600_000L, "failed"),
-    ) + (0 until 7).map { OwnWorkLook(now - (75 + it * 24) * 3_600_000L, "nothing") }
-
     val bots: List<Bot> = listOf(
         Bot("alpha", "Alpha", model = "fireworks/kimi-k3", effort = "medium", face = BotFaceSpec(color = "coral"), state = BotState.idle, computer = computerName, mainSession = "s_alpha"),
         Bot("luna", "Luna", model = "anthropic/claude-sonnet", state = BotState.thinking, computer = computerName, mainSession = "s_luna"),
@@ -211,7 +201,7 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             ChatMessage("w2", MessageRole.user, "Is it still on time?", ago(600)),
             card("w3", ago(590), Warning.modelEnded, "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on."),
             card("w4", ago(580), Warning.localModel, "No internet: answered by Gemma on this environment. Your own model is back when the connection is."),
-            card("w5", ago(400), Warning.plan, "95 % of your Claude plan is used, so your bots start nothing on their own until it is new (18:00). They answer you as always."),
+            card("w5", ago(400), Warning.plan, "95 % of your Claude plan is used, so the routines your bots made by themselves wait until it is new (18:00). Everything else goes on."),
             card("w6", ago(200), Warning.allowance, "MOSS Cloud is used up for today. This waits until tomorrow at 01:00, or goes on now with another model: the local model, an API key or a sign-in, in Settings."),
             card("w7", ago(100), Warning.internet, "No internet. This is sent when the connection is back."),
         )
@@ -282,7 +272,7 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
     val warningNotices: List<EngineNotice> = listOf(
         EngineNotice("nw1", "No internet", at = ago(100), warning = Warning.internet, said = "What you write is sent when the connection is back."),
         EngineNotice("nw2", "MOSS Cloud is used up for today", at = ago(200), warning = Warning.allowance, said = "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings."),
-        EngineNotice("nw3", "95 % of your Claude plan is used", at = ago(400), warning = Warning.plan, said = "Your bots start nothing on their own until it is new (18:00). They answer you as always."),
+        EngineNotice("nw3", "95 % of your Claude plan is used", at = ago(400), warning = Warning.plan, said = "The routines your bots made by themselves wait until it is new (18:00). Everything else goes on."),
         EngineNotice("nw4", "The local model answers", at = ago(580), warning = Warning.localModel, said = "No internet: Gemma answers on this environment. Your own model is back when the connection is."),
         EngineNotice("nw5", "Claude Opus 5 has ended", at = ago(590), warning = Warning.modelEnded, said = "Claude Opus 5.6 answers from now on."),
     )

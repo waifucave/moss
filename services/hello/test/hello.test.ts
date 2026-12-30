@@ -30,6 +30,10 @@ describe("services/hello", () => {
     expect(await count("b")).toBe(1);
   });
 
+  test("a counter's name that isn't valid percent-encoding is a bad request", async () => {
+    expect((await worker.fetch("/count/%E0%A4%A")).status).toBe(400);
+  });
+
   test("anything else is a 404", async () => {
     expect((await worker.fetch("/nope")).status).toBe(404);
   });
