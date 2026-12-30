@@ -69,7 +69,15 @@ final class ShopPictures: XCTestCase {
         let box = app.descendants(matching: .any).matching(NSPredicate(format: "elementType IN %@", [XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.textField.rawValue])).firstMatch
         XCTAssertTrue(box.waitForExistence(timeout: 20))
         box.tap(); box.typeText(words)
-        app.buttons[send].firstMatch.tap()
+        // A simulator can show a software Send key alongside an attached keyboard.
+        // Press the app's own control and check the new message in the transcript.
+        let bar = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch
+        let submit = bar.buttons[send].firstMatch
+        XCTAssertTrue(submit.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        submit.tap()
+        let sent = app.scrollViews["conversation-transcript"].firstMatch.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        if code && send == "Send" { XCTAssertTrue(sent.waitForExistence(timeout: 10)) }
         // The keys go with a tap beside the messages, so that the picture shows the page.
         if app.keyboards.firstMatch.waitForExistence(timeout: 3) {
             app.scrollViews["conversation-transcript"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.35)).tap()
@@ -121,7 +129,7 @@ final class ShopPictures: XCTestCase {
             row.tap()
             XCTAssertTrue(says("It loaded every photo at once")); try picture("demo-session-light")
             write("Run the tests")
-            XCTAssertTrue(says("24 tests")); try picture("demo-answer-light")
+            XCTAssertTrue(says("The slowest is")); try picture("demo-answer-light")
             write("Delete the old build folder")
             XCTAssertTrue(says("The agent wants to run a command")); try picture("demo-card-light")
             XCTAssertFalse(app.descendants(matching: .any)["session-turn-dots"].firstMatch.exists)

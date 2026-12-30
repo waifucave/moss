@@ -199,7 +199,7 @@ class DemoTest {
         says("It loaded every photo at once")
         picture("demo-code-android-session-light")
         write("Run the tests")
-        says("24 tests")
+        says("The slowest is")
         picture("demo-code-android-answer-light")
         write("Delete the old build folder")
         says("The agent wants to run a command")

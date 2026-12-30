@@ -249,8 +249,8 @@ fun SettingsScreen(
                         }
                     }
                 }
-                if (examples == null && model.app == PhoneApp.code && model.there == null && model.environments.any { it.isSelf && !it.older } &&
-                    (q.isEmpty() || phoneText("Settings as JSON").matchesSetting(q))) {
+                if (model.app == PhoneApp.code && model.there == null && model.environments.any { it.isSelf && !it.older } &&
+                    examples == null && (q.isEmpty() || phoneText("Settings as JSON").matchesSetting(q))) {
                     Spacer(Modifier.height(16.dp))
                     SettingsGroup { TabLink(configurationPage, phoneText("Settings as JSON"), "") { page = configurationPage } }
                 }
