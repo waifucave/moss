@@ -50,7 +50,7 @@ describe("the bundled model plugins", () => {
     const bad = models.filter((c) => !c.ok || c.report.manifest === undefined).map((c) => c.folder);
     expect(bad).toEqual([]);
     for (const c of models.filter((m) => m.folder !== "model-moss-cloud")) {
-      const id = c.folder.slice("model-".length);
+      const id = sdk.providers.find(p => modelPluginFolder(p.id) === c.folder)!.id;
       const provider = sdk.providers.find((p) => p.id === id)!;
       const entry = c.report.manifest!.contributes!.models![0]!;
       expect(entry.provider).toBe(id);

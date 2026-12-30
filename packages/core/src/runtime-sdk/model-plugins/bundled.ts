@@ -37,6 +37,9 @@ export const BUNDLED_CHILDREN_DIR = join(import.meta.dir, "..", "..", "..", ".."
 
 /** The folder (and child id) of a provider's plugin: `model-<provider>`. */
 export function modelPluginFolder(providerId: string): string {
+  // This child would otherwise be 41 characters. Keep its catalogue and
+  // credential identifiers intact and shorten only the folder name.
+  if (providerId === "tencent-tokenhub-intlsite-anthropic") return "model-tencent-intlsite-anthropic";
   return `model-${providerId}`;
 }
 

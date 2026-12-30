@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import { credentialRefFor } from "../../../src/runtime-sdk/keychain";
+import { modelPluginFolder } from "../../../src/runtime-sdk/model-plugins/bundled";
 import { tenantProfile, tenantRoute } from "../../../src/runtime-sdk/model-plugins/tenant";
 import { generateModelPlugins } from "../../../src/runtime-sdk/model-plugins/generate";
 import { catalogModelListings } from "../../../src/runtime-sdk/models-list";
@@ -14,8 +15,10 @@ test("the seven new and returning providers have their own key and only their ow
     "hyperbolic": [], "siliconflow-cn": [],
   };
   for (const [id, keys] of Object.entries(expected)) {
-    const manifest = JSON.parse(all.get("model-" + id)!["moss.json"]);
+    expect(modelPluginFolder(id).length).toBeLessThanOrEqual(40);
+    const manifest = JSON.parse(all.get(modelPluginFolder(id))!["moss.json"]);
     expect([id, Object.keys(manifest.settings ?? {}).sort()]).toEqual([id, keys]);
+    expect(manifest.contributes.models[0].provider).toBe(id);
     expect(manifest.contributes.models[0].auth[0].method).toBe("api-key");
     expect(credentialRefFor(id)).toBeDefined();
   }
