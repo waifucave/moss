@@ -3,6 +3,7 @@ package com.waifucave.moss.phone
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -125,10 +126,22 @@ class SideChatScreensTest {
         compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { MossCodeApp(client, launch.launch, false) } }
         compose.waitForIdle()
     }
-    private fun named(name: String) {
+    /** (A field in a question of its own never comes to rest here: the clock is held while it is open.) */
+    private fun named(name: String, ask: () -> Unit) {
+        compose.mainClock.autoAdvance = false
+        ask()
+        compose.mainClock.advanceTimeBy(1_000)
         compose.onNodeWithTag("session-rename").performTextReplacement(name)
+        compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText("Save").performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.mainClock.autoAdvance = true
         shows(hasText(name))
+    }
+    @Test fun aBareFieldInAQuestion() {
+        compose.setContent { androidx.compose.material3.AlertDialog({}, { androidx.compose.material3.Text("OK") }, text = {
+            androidx.compose.material3.OutlinedTextField("a", {}, androidx.compose.ui.Modifier.testTag("bare"), singleLine = true) }) }
+        println("BARE " + runCatching { compose.onNodeWithTag("bare").assertExists(); "rests" }.getOrElse { it.toString().take(120) })
     }
 
     /** A side chat's name can be changed, as at the computer. */
@@ -137,15 +150,13 @@ class SideChatScreensTest {
         compose.onNodeWithTag("side-chat-waits").performClick()
         shows(hasText("Which runs do you mean?"))
         compose.onAllNodesWithContentDescription("Session actions").onLast().performClick()
-        compose.onNodeWithTag("side-chat-rename").performClick()
-        named("The wait")
+        named("The wait") { compose.onNodeWithTag("side-chat-rename").performClick() }
     }
 
     @Test fun aSessionIsRenamed() {
         app()
         compose.onNodeWithContentDescription("Session actions").performClick()
-        compose.onNodeWithText("Rename").performClick()
-        named("The wait")
+        named("The wait") { compose.onNodeWithText("Rename").performClick() }
     }
 
     private fun open(session: String) {
