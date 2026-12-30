@@ -154,6 +154,17 @@ export function locateDaemonBinary(input: { env: NodeJS.ProcessEnv; packaged: bo
   return bundled;
 }
 
+/** The reset card asks the person to quit first. An AppImage mount disappears
+ * at quit, so give both apps the same persistent command. A full disk can
+ * prevent the copy itself. Keep the notice in that case, without a dead path. */
+export function engineResetCommand(binary: string | undefined, env: NodeJS.ProcessEnv, platform = process.platform): string | undefined {
+  if (!binary) return undefined;
+  try {
+    const path = platform === "linux" && env.APPIMAGE ? copyOutOfAppImage(binary, env, homedir()) : binary;
+    return `"${path}" engine reset`;
+  } catch { return undefined; }
+}
+
 function sha256(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
