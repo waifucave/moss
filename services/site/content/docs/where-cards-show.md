@@ -1,6 +1,6 @@
 ---
 title: Where cards show
-description: A card waits for you wherever you are looking: in the conversation, behind the bell, on the island at the top of your screen, or on your phone. This page says how MOSS decides, and what answering one takes.
+description: A card waits for you where you will see it: in the conversation, behind the bell, or on your phone, and a notification says so when you're in another app. This page says how MOSS decides, and what answering one takes.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
@@ -13,10 +13,9 @@ Every card, from a bot in MOSS or an agent in MOSS Code, goes through one place 
 - **Behind the bell**, in MOSS, when its window is in front but showing another bot. The bot's face in the strip of bots also gets an orange dot.
 - **In a strip at the top of the window**, in MOSS Code, when its window is in front but showing something else.
 - **In the window in front**, for a card that belongs to no bot or session: a plugin's OK from a Plugins page, or an update.
-- **On the island**, a small bar at the top of your screen, when neither app is in front: you are working in another app. A MOSS window that is open but not in front, on a second screen say, doesn't move a card off the island.
+- **In a window that is open**, when neither app is in front: you are working in another app. The card is in the window that shows the bot or session that asked, or else in the one you used last. A notification of your system says that it waits, and a click on it opens the card. Nothing of MOSS's opens over the app you are in.
+- **Nowhere yet**, when no window is open. The notification still comes, and the card is there as soon as you open MOSS or MOSS Code.
 - **On your [phone](/docs/phones/)**, open the waiting card. When it is longer than it can show at once, scroll to its end before you allow it. An environment without a screen, such as a server, can send its cards there.
-
-On Linux with Wayland, the island is an ordinary window, since Wayland doesn't let a window stay on top of the others. [Install](/docs/install/#linux) says more.
 
 ## Answering one
 

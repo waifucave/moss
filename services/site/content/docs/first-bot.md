@@ -47,7 +47,7 @@ The strip on the left has a face for each bot. Rest the pointer on one to read i
 
 Before a bot does something its level doesn't let it do alone, such as deleting something for good or pressing *Book* on a website, it asks on a card. The card takes the place of its message box until you answer, one at a time. If you're looking at another bot, the bell at the top right has a dot and lists it, and the bot's face gets an orange dot.
 
-When it only has a question, the choices stand in the conversation. Press one, or write your own answer in the message box. If you're in another app, it shows on the island at the top of your screen.
+When it only has a question, the choices stand in the conversation. Press one, or write your own answer in the message box. If you're in another app, a notification says that it asked.
 
 [Approval cards and levels](/docs/approvals/) explains the cards and how much a bot may do on its own.
 

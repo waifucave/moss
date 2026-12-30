@@ -131,7 +131,7 @@ Files your pages need that are too big for the plugin's folder, such as a web bu
 | Spot | What fills it |
 | :- | :- |
 | `app.root` | The whole window: the shell, which holds every other spot. In a window given to one session (a session dragged out of MOSS Code's tab bar), its `session` prop names that session. |
-| `app.surface` | Windows of their own that float, such as the island. |
+| `app.surface` | Windows of their own that float, such as the message pill. |
 | `app.background` | A part with no place in the window, which runs while MOSS is open. |
 | `app.tray` | A line in the menu-bar menu. |
 | `sidebar` | The sidebar, the same on every tab. |
@@ -154,5 +154,5 @@ Files your pages need that are too big for the plugin's folder, such as a web bu
 | `file.open` | A way to open a file in a panel of your own, for the file extensions you name. An entry has a `title`, which is the title of one of your plugin's own panels, and `extensions` (lower case, no dot, such as `ai`). The Files panel offers each matching entry as "Open in" and the title: your component draws the button, opens your panel and hands it the file. A file no preview or text view can show gets these as its only way in. |
 | `file.view` | A file shown where it is only looked at, such as beside the library's list, for the `extensions` an entry names (lower case, without the dot). It gets the file's bytes, or with `text` set its text, never its path, and needs the `files` capability. |
 | `file.edit` | An editor for a file of the person's own outside a session: the library's New. An entry has a `title`, the `extensions` it opens, and in `makes` the one a new file gets. It needs the `files` capability. |
-| `island.tab` | A tab of the island. |
+| `island.tab` | Accepted, and shown nowhere: MOSS has no island any more. |
 | `pill.target` | Something the Dispatch pill can send a message to. |
