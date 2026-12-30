@@ -316,7 +316,7 @@ internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineCli
         Dialog(onDismissRequest = { taken = null }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             val context = LocalContext.current
             Stands(kept, displays, put = { held = OpenScreens.Held(bot.id, displays.on) }, gone = { held = null })
-            // (Not while the window starts again: the page that comes then takes it once more, and nobody is told to go on in between.)
+            // (Not while the window starts again: the environment waits a few seconds for the page that comes then, which takes it once more, and nobody is told to go on.)
             DisposableEffect(displays) { onDispose { if (!context.startsAgain()) CoroutineScope(Dispatchers.Main).launch { displays.giveBack(); screen.look() } } }
             ScreenFlow(displays, bot.name, leave = phoneText("Give back")) { taken = null }
         }
