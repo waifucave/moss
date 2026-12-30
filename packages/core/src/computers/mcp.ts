@@ -131,6 +131,8 @@ export function placementFields(server: McpServerPlacement, tools: readonly McpT
   return {
     fields: { saveTo: field },
     tools: tools.map((t) => {
+      // A plugin tool that says what a call would do, or is handed the session's files, stays with the session's environment: its own marks hold there alone.
+      if (t.cardLine !== undefined || t.inputFiles !== undefined) return structuredClone(t);
       const s = structuredClone(t.inputSchema);
       s.properties = { ...(s.properties ?? {}), [field]: { type: "string", description: "A folder in the tree (home/<Environment>/…) for the files this returns; the environment that holds it makes the call." } };
       return { ...structuredClone(t), inputSchema: s };

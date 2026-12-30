@@ -179,6 +179,12 @@ describe("a plugin tool's marks", () => {
     expect((await card(async () => { throw new Error("slow"); })).fields.source).toBeUndefined();
   });
 
+  test("a marked tool has no field that would send its call to another environment", async () => {
+    const s = server("host", () => ({ content: [] }));
+    const mcp = await s.make();
+    expect(mcp.servers("agent")[0]!.tools.map((x) => Object.keys(x.inputSchema.properties ?? {}))).toEqual([[]]);
+  });
+
   test("the small rules: a sum that isn't sane is left out, and a call's key ignores where it was placed", () => {
     expect(readSpend({ provider: "openai", model: "flare", usd: -1 })).toEqual({ provider: "openai", model: "flare" });
     expect(readSpend({ provider: "openai", model: "flare", usd: 1e9 })).toEqual({ provider: "openai", model: "flare" });
@@ -207,8 +213,11 @@ describe("a picture that was paid for is never lost", () => {
     const r = await keepOutputFiles({ content: [link] } as McpResult, { real: out }, { session: "s1", callId: "c", preview: async () => undefined, put: full as never });
     const held = join(tmp, "held~s1~c-0-boat.png");
     expect(r.content).toEqual([{ type: "text", text: `A file was made but couldn't be put in the outputs folder: it couldn't be moved (ENOSPC). It is kept at ${held}, and is moved to the outputs folder once there is room. Don't make it again.` }]);
+    // Only the waiting file itself is left: a folder of that name is cleared as any other.
+    mkdirSync(join(tmp, "held~folder"), { recursive: true });
+    writeFileSync(join(tmp, "held~folder", "x"), "x");
     clearPluginTemp(home);
-    expect(readFileSync(held)).toEqual(PNG);
+    expect([readFileSync(held), existsSync(join(tmp, "held~folder"))]).toEqual([PNG, false]);
     expect(await placeHeld(home, { put: full as never })).toBe(0);
     expect(await placeHeld(home)).toBe(1);
     expect([readFileSync(join(out, "c-0-boat.png")), existsSync(held)]).toEqual([PNG, false]);

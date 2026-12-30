@@ -20,10 +20,10 @@ function empty(dir: string, depth: number, log?: (line: string) => void): number
   }
   for (const name of names) {
     const path = join(dir, name);
-    // A file a tool made that waits for room in its session's outputs folder (`computers/held-files.ts`).
-    if (name.startsWith(HELD_PREFIX)) continue;
     try {
       const st = lstatSync(path);
+      // A file a tool made that waits for room in its session's outputs folder (`computers/held-files.ts`): a file of the process's folder itself, nothing else.
+      if (depth === 0 && name.startsWith(HELD_PREFIX) && st.isFile()) continue;
       if (st.isDirectory() && !st.isSymbolicLink()) {
         if (depth >= DEPTH_MAX) {
           log?.("[plugin-tmp] a folder nested deeper than the limit was left");
