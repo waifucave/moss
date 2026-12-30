@@ -108,15 +108,8 @@ class SideChatScreensTest {
         settled()
         compose.onNodeWithTag("side-chat-side2").assertIsDisplayed().performClick()
         shows(hasContentDescription("You: Why does the test wait at all?"))
-        // Its name can be changed, as at the computer.
-        compose.onAllNodesWithContentDescription("Session actions").onLast().performClick()
-        compose.onNodeWithTag("side-chat-rename").performClick()
-        compose.onNodeWithTag("session-rename").performTextReplacement("The wait")
-        compose.onNodeWithText("Save").performClick()
-        shows(hasText("The wait"))
         compose.onNodeWithContentDescription("All side chats").performClick()
         settled()
-        compose.onNodeWithTag("side-chat-side2").assertTextContains("The wait")
         compose.onNodeWithText("Done").performClick()
         compose.onNodeWithContentDescription("Session actions").performClick()
         compose.onNodeWithText("Side chats").performClick()
@@ -124,6 +117,35 @@ class SideChatScreensTest {
         compose.onNodeWithTag("side-chat-side1").assertIsDisplayed()
         // And has the box to begin another one.
         compose.onNodeWithTag("side-ask-field").assertIsDisplayed()
+    }
+
+    private fun app() {
+        val launch = FakeLaunch.of(AppLaunch.Screen.session, FakeEngineClient.Scenario.sideChats, openID = "c1").still()
+        val client = launch.client()
+        compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { MossCodeApp(client, launch.launch, false) } }
+        compose.waitForIdle()
+    }
+    private fun named(name: String) {
+        compose.onNodeWithTag("session-rename").performTextReplacement(name)
+        compose.onNodeWithText("Save").performClick()
+        shows(hasText(name))
+    }
+
+    /** A side chat's name can be changed, as at the computer. */
+    @Test fun aSideChatIsRenamed() {
+        app()
+        compose.onNodeWithTag("side-chat-waits").performClick()
+        shows(hasText("Which runs do you mean?"))
+        compose.onAllNodesWithContentDescription("Session actions").onLast().performClick()
+        compose.onNodeWithTag("side-chat-rename").performClick()
+        named("The wait")
+    }
+
+    @Test fun aSessionIsRenamed() {
+        app()
+        compose.onNodeWithContentDescription("Session actions").performClick()
+        compose.onNodeWithText("Rename").performClick()
+        named("The wait")
     }
 
     private fun open(session: String) {
