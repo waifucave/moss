@@ -465,6 +465,23 @@ describe("a tab as the person sees it", () => {
     expect(w.streams()).toEqual([true, false]);
   });
 
+  test("giving back on the computer returns the viewer to pictures and drops further input", async () => {
+    const w = view({ "browser.picture": () => still(3) });
+    void w.v.start();
+    await until(() => w.v.canTakeOver);
+    await w.v.takeOver();
+    const s = w.f.open({ v: 1, stream: "st", tab: "t1", computer: "Studio" });
+    s.send(new Uint8Array([...config(), ...picture(9)]));
+    await until(() => w.said.at(-1) === "live, held");
+    s.send(ended("stopped"));
+    await until(() => w.said.at(-1) === "pictures, The tab was given back.");
+    w.v.send({ kind: "ime", text: "after" });
+    await tick();
+    expect([w.v.held, w.f.inputs[0]!.ended, w.f.inputs[0]!.lines]).toEqual([false, true, []]);
+    expect(w.v.canTakeOver).toBe(true);
+    await w.v.leave();
+  });
+
   test("leaving a tab that is held gives it back and ends its stream; one that can't be taken over is said and not streamed", async () => {
     const w = view({ "browser.picture": () => still(3) });
     void w.v.start();

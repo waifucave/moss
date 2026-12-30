@@ -229,6 +229,20 @@ for (const way of ["", ", whose MOSS is older"]) describe(`a session's page on a
     expect(p.away.view(tab.id)!.heldByUser).toBe(false);
   });
 
+  test("giving back on the host ends control here even before the tab notices arrive", async () => {
+    const p = await pair();
+    const tab = await p.open();
+    p.wire.sides.studio!.notes.delete("tab_changed");
+    p.away.subscribe(tab.id, () => {});
+    await p.away.input(tab.id, [DOWN]);
+    expect(p.away.view(tab.id)?.heldByUser).toBe(true);
+    p.there.hold(p.there.tabs(PERSON)[0]!.id, false);
+    await until("given back here", () => p.away.view(tab.id)?.heldByUser === false);
+    expect(p.app.streams()).toHaveLength(0);
+    await p.away.input(tab.id, [{ kind: "key", type: "char", key: "a" }]);
+    expect(p.input).toEqual([]);
+  });
+
   test("what that environment said of the tab before the press, arriving after it, ends nothing: the typing goes on in one line, in order", async () => {
     const p = await pair();
     const tab = await p.open();

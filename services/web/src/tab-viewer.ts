@@ -171,7 +171,7 @@ export class TabViewer {
     for (const e of events) {
       const lines = e.kind === "ime" ? pieces(e.text).map((text) => line({ kind: "ime", text })) : [line(e)];
       // One after the other: a letter never overtakes the one before it.
-      for (const l of lines) this.#sent = this.#sent.then(() => input.write(l)).catch(() => undefined);
+      for (const l of lines) this.#sent = this.#sent.then(() => this.#input === input ? input.write(l) : undefined).catch(() => undefined);
     }
   }
 
@@ -194,9 +194,10 @@ export class TabViewer {
   async #release(): Promise<void> {
     this.#held = false;
     const input = this.#input;
-    this.#input = undefined;
-    // What was typed is written first.
+    // Finish typing on a voluntary handback. A stream ended by the host drops any lines still waiting.
     await this.#sent;
+    if (this.#input !== input) return;
+    this.#input = undefined;
     input?.end();
     await this.#link.request("browser.giveBack", { id: this.#tab }).catch(() => {
       this.#note = "Your environment didn't hear that the tab was given back.";
@@ -223,7 +224,8 @@ export class TabViewer {
           this.#watch = undefined;
           return this.#set(s);
         }
-        this.#note = this.#changing ? "This tab can't be taken over right now." : "The live view stopped.";
+        this.#note = s.kind === "ended" && s.reason === "stopped" ? "The tab was given back." :
+          this.#changing ? "This tab can't be taken over right now." : "The live view stopped.";
         this.#endStream();
         this.#say();
       },

@@ -358,13 +358,23 @@ export class TabsElsewhere {
       w.stream = stream;
       w.link = link;
       const reader = new StreamFrameReader();
-      const over = (): void => { if (w.link === link) { w.ended = true; w.link = undefined; } };
+      const over = (): void => {
+        if (w.link !== link) return;
+        w.ended = true;
+        w.link = w.stream = undefined;
+        w.framed = false;
+        if (a.watch === w && a.taking !== undefined) {
+          this.#letGo(a);
+          this.#patch(a, { heldByUser: false });
+        }
+      };
       link.onEnd(over);
       link.onData((bytes) => {
         let chunks;
         try { chunks = reader.push(bytes); } catch (e) { this.o.log?.(`the picture of a tab on ${a.computer} broke: ${said(e)}`); over(); link.abort("not a picture stream"); return; }
         for (const c of chunks) {
-          if (c.kind === "ended") { over(); continue; }
+          if (w.link !== link) return;
+          if (c.kind === "ended") { over(); return; }
           if (c.kind === "config") { w.size = { width: c.width, height: c.height }; continue; }
           void Promise.resolve(link.write(encodeStreamAck(c.timestamp))).catch(() => undefined);
           w.framed = true;
