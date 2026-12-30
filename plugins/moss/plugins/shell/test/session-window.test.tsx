@@ -82,6 +82,15 @@ describe("a session window (app.root's `session`)", () => {
     expect(document.querySelector('[data-stub="conversation"]')?.textContent).toContain("code-0");
   });
 
+  test("with `onlyPanel`, one panel a plugin adds fills it: no bar, no row, no list and no conversation", async () => {
+    ENTRIES.push(entry("acme/charts", "panel", "Composer", { key: "charts", id: "charts", source: "installed", fields: { title: "Charts" } }));
+    try {
+      await mount({ session: "code-0", onlyPanel: "acme/charts#charts" });
+      expect(document.querySelector('.cl-window[data-panel-only] [data-view="acme/charts#charts"]:not([hidden]) [data-stub="composer"]')?.textContent).toContain("code-0");
+      for (const other of [".cl-window__bar", ".cl-panel-tabs", '[data-stub="sidebar"]', '[data-stub="conversation"]']) expect([other, document.querySelector(other)]).toEqual([other, null]);
+    } finally { ENTRIES.pop(); }
+  });
+
   test("its title is its session's name, said to the app", async () => {
     const { asks } = await mount({ session: "code-1" });
     expect(asks).toContainEqual({ op: "title", title: "The panels" });

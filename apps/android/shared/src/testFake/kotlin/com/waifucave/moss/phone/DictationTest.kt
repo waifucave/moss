@@ -15,12 +15,14 @@ import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.client.SampleData
+import com.waifucave.moss.phone.model.EngineEvent
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.ui.*
 import com.waifucave.moss.phone.vm.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -52,6 +54,8 @@ class DictationTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private var ear = ScriptedEar()
     private lateinit var model: ConversationModel
+    private lateinit var client: FakeEngineClient
+    private lateinit var cards: CardsModel
     private val field get() = compose.onNodeWithTag("composer-input", useUnmergedTree = true)
     private val microphone get() = compose.onNodeWithTag("composer-microphone")
 
@@ -138,10 +142,10 @@ class DictationTest {
     private fun show(code: Boolean, dark: Boolean = false, allowed: Boolean = true) {
         if (allowed) shadowOf(compose.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
-        val client = FakeEngineClient(Scenario.quiet)
+        client = FakeEngineClient(Scenario.quiet)
         val source = if (code) ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c2" }) else ConversationModel.Source.OfBot(SampleData.bots.first())
         model = ConversationModel(source, client)
-        val cards = CardsModel(client, if (code) PhoneApp.code else PhoneApp.moss, now = { SampleData.now })
+        cards = CardsModel(client, if (code) PhoneApp.code else PhoneApp.moss, now = { SampleData.now })
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalStill provides true, LocalDictationEar provides { ear }) {
                 MossTheme(dark) { ConversationScreen(model, cards, onBack = {}) }
@@ -174,6 +178,35 @@ class DictationTest {
     }
     @Test fun aBotsBox() = speaks(code = false)
     @Test fun aSessionsBox() = speaks(code = true)
+
+    /** What comes in while the person speaks doesn't end it: the answer that was being written, a bot's card, a session's question. */
+    private fun goesOn(code: Boolean) {
+        show(code)
+        val session = if (code) "c2" else SampleData.bots.first().mainSession
+        tap(); hear { say(DictationHeard.Listening); words("", "Can you") }
+        compose.runOnUiThread { runBlocking { model.apply(EngineEvent.StatusLine(session, "Thinking")) } }
+        compose.waitUntil(10_000) { model.isRunning }
+        compose.waitForIdle()
+        hear { words("", "Can you look") }
+        compose.runOnUiThread { client.finishTurn(session, "This answer is done.") }
+        compose.waitUntil(10_000) { !model.isRunning }
+        compose.waitForIdle()
+        microphone.assertContentDescriptionEquals("Stop dictation")
+        compose.runOnUiThread { if (code) client.askQuestion(session, SampleData.questions.getValue("c4")) else { client.raise(SampleData.cards.first { it.bot == "alpha" }); runBlocking { cards.load() } } }
+        compose.waitUntil(10_000) { if (code) model.question != null else cards.cards.isNotEmpty() }
+        compose.waitForIdle()
+        microphone.assertContentDescriptionEquals("Stop dictation")
+        assertEquals(0, ear.ended + ear.dropped)
+        hear { words("Can you look at the invoice") }
+        tap()
+        hear { words("Can you look at the invoice and send it"); say(DictationHeard.Done) }
+        assertEquals("Can you look at the invoice and send it", model.draft)
+        // Now it has the box's place.
+        microphone.assertDoesNotExist()
+        compose.onAllNodesWithText(if (code) "Green" else "Deny").onFirst().assertExists()
+    }
+    @Test fun aBotsBoxGoesOnListening() = goesOn(code = false)
+    @Test fun aSessionsBoxGoesOnListening() = goesOn(code = true)
 
     @Test fun atTheCursorAndTypingEndsIt() {
         show(code = false)

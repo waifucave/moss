@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bridgeCalls, fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { disk } from "../../creative/test/world";
+import { done } from "./done";
 import { WhiteboardEdit, WhiteboardPanel } from "../client";
 import * as host from "../host";
 import { board, make } from "../shared/board";
@@ -90,7 +91,8 @@ test("the same file opened elsewhere asks: Discard leaves it as it is, Keep has 
   expect(asks()).toBeNull();
   note("Again");
   await kept();
-  await act(async () => { press("Save"); await settle(); });
+  press("Save");
+  await done();
   expect(board(decode(w.d.store.get(path)!)).items[0]?.text).toBe("Again");
   await until(() => w.copies() === 0);
   expect(w.copies()).toBe(0);

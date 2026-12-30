@@ -179,6 +179,7 @@ const KEPT: string[] = [
   "browser: view browser has a place in the window",
   "browser: view browser has no place in the window now",
   "browser: the panel drew the host's tab (800x600)",
+  "panel: mcp-board#board drawn for another device, 780x1200",
   "audio: all plugin sound muted from the tray",
   "smoke: the restart is left out",
   "smoke click: sent to a surface window (visible=true)",
@@ -558,7 +559,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 237, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 238, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 8, "tray.ts": 1, "ui/electron.ts": 19, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 18, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });

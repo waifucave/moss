@@ -23,7 +23,7 @@ for (const [id, ext, make] of [["vectorcraft", "svg", svgFile], ["figcraft", "fi
     expect(w.ctl.view.dirty).toBe(true);
     w.ctl.dispose();
     const x = await world(id, {}, { of: w, tab: "s1/t" });
-    await until(() => x.ctl.view.name !== undefined);
+    await until(() => x.ctl.view.copied === "current");
     expect(x.ctl.view).toMatchObject({ name: `A.${ext}`, target: { kind: "path", path: A }, dirty: true, copied: "current" });
     expect(x.craft.shown!.content).toBe("first+edit");
     expect(w.fs.store.get(A)).toEqual(a0);
@@ -92,7 +92,7 @@ for (const [id, ext, make] of [["vectorcraft", "svg", svgFile], ["figcraft", "fi
     await w.rest();
     w.ctl.dispose();
     const x = await world(id, {}, { of: w, tab: "s1/t" });
-    await until(() => x.ctl.view.name !== undefined);
+    await until(() => x.ctl.view.copied === "current");
     expect(x.ctl.view).toMatchObject({ dirty: true, copied: "current" });
     expect(x.ctl.view.target).toBeUndefined();
     x.picks.save = { grants: [{ token: "grant:N", name: `N.${ext}`, kind: "file", access: "write" }] };
@@ -137,7 +137,7 @@ for (const [id, ext, make, own] of [["pdfcraft", "pdf", pdfFile, "file.save"], [
     expect([calls.includes("file.saveCopy"), calls.includes(own)]).toEqual([true, false]);
     w.ctl.dispose();
     const x = await world(id, {}, { of: w, tab: "s1/t" });
-    await until(() => x.ctl.view.name !== undefined);
+    await until(() => x.ctl.view.copied === "current");
     expect(x.ctl.view).toMatchObject({ name: `A.${ext}`, target: { kind: "path", path: A }, dirty: true, copied: "current" });
     expect(x.craft.shown!.content).toEndWith("first+edit");
     expect(await x.ctl.save()).toMatchObject({ saved: true });

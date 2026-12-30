@@ -32,6 +32,8 @@ export class FakeFilm {
   registry = new Map<string, Uint8Array>();
   files = new Map<string, Uint8Array>();
   calls: string[] = [];
+  /** What a command does; a row puts its own in its place. */
+  execute!: (command: string, params?: Record<string, unknown>) => Promise<unknown>;
   #nextItem = 1;
   constructor(readonly canvas: HTMLCanvasElement) {
     (globalThis as Record<string, unknown>).filmcraft = this.api();
@@ -48,7 +50,7 @@ export class FakeFilm {
     this.canvas.dispatchEvent(new CustomEvent("filmcraft:save", { detail: { name, saveAs: false, bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) } }));
   }
   api() {
-    const execute = async (command: string, params: Record<string, unknown> = {}): Promise<unknown> => {
+    this.execute = async (command: string, params: Record<string, unknown> = {}): Promise<unknown> => {
       this.calls.push(command);
       switch (command) {
         case "project.inspect":
@@ -109,7 +111,7 @@ export class FakeFilm {
       }
     };
     return {
-      execute,
+      execute: (command: string, params?: Record<string, unknown>) => this.execute(command, params),
       request: async (method: string) => { throw new Error(`unknown method \`${method}\``); },
       commands: async () => ["file.save", "sequence.addEdit"],
       uiInspect: async () => ({ activeSequence: 1 }),

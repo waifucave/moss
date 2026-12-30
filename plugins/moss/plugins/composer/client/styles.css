@@ -1364,9 +1364,16 @@
   cursor: pointer;
 }
 
-.cl-composer__waits-do:hover {
+.cl-composer__waits-do:not([aria-disabled]):hover {
   background: var(--moss-color-hover);
   color: var(--moss-color-text);
+}
+
+/* Sent, edited or taken back: its line keeps its place for a moment, and nothing in it can be pressed. */
+.cl-composer__waits[data-done],
+.cl-composer__waits[data-done] > * {
+  color: var(--moss-color-text-placeholder);
+  cursor: default;
 }
 
 /* What going back to earlier files does, asked over the box. */

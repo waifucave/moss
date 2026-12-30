@@ -240,6 +240,52 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertEqual(Set(PanelChoice.allCases.map { $0.data.key }).count, PanelChoice.allCases.count)
     }
 
+    func testSeveralPanelsStandSideBySideAPluginsAmongThem() async {
+        let board = WorkBoard("c3", FakeEngineClient(scenario: .work))
+        board.features = ["terminals", "pluginPanels"]
+        await board.loadPluginPanels()
+        XCTAssertEqual(board.pluginPanels.map(\.title), ["Task board", "Notes"])
+        let added = WorkBoard.Place.plugin(board.pluginPanels[0])
+        for place in [.files, .terminal, added] as [WorkBoard.Place] { board.showing = place }
+        XCTAssertEqual(board.openTabs, [.files, .terminal, added])
+        XCTAssertEqual(added.tabTitle, "Task board")
+        // One that isn't offered any more stands aside until it is again.
+        board.features = ["pluginPanels"]
+        XCTAssertEqual(board.openTabs, [.files, added])
+        board.closeTab(added)
+        XCTAssertEqual(board.showing, .files)
+        board.closeTab(.files)
+        XCTAssertNil(board.showing)
+        XCTAssertEqual(board.tabs, [.terminal])
+    }
+
+    func testWhatIsShownOverPanelsBesideTheChatLeadsBackToThem() {
+        let board = WorkBoard("c3", FakeEngineClient(scenario: .work))
+        board.beside = true
+        board.showing = .overview
+        board.showing = .commands
+        XCTAssertFalse(board.shownAsTabs)
+        board.leave()
+        XCTAssertEqual(board.showing, .overview)
+        board.leave()
+        XCTAssertNil(board.showing)
+        board.beside = false
+        board.showing = .overview; board.showing = .commands
+        board.leave()
+        XCTAssertNil(board.showing)
+    }
+
+    func testAPluginsPanelIsOpenedAtThePagesSizeAndWatchedAsATab() async throws {
+        XCTAssertEqual(PluginPanel.size(in: CGSize(width: 361.6, height: 90)).width, 361)
+        XCTAssertEqual(PluginPanel.size(in: CGSize(width: 361.6, height: 90)).height, 280)
+        let client = FakeEngineClient(scenario: .work)
+        let tab = try await client.host(.openPanel("mcp-board#board", of: "c3", width: 361, height: 560))
+        XCTAssertEqual(tab.title, "Task board")
+        XCTAssertEqual(tab.owner, .other)
+        XCTAssertEqual([tab.width, tab.height], [361, 560])
+        _ = try await client.watchTab(id: tab.id, on: nil)
+    }
+
     func testFailedCommandsComeFirstWithoutChangingTheLiveCount() async throws {
         let client = FakeEngineClient(scenario: .work)
         var index = try await client.work("c3")

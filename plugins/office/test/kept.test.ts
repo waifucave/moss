@@ -1,5 +1,5 @@
 // The copies of unsaved work the editors share (host/kept-store.ts, client/kept.ts): where they lie, how many, for how long, and which of them is offered.
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -341,6 +341,61 @@ test("the page stops: the same tab has the work back by itself, unsaved, and sav
   expect(await c.w.connected()).toBeUndefined();
   expect(c.doc.text).toBe("");
   c.stop();
+});
+
+test("saved while its copy is on its way, and closed before that is done: the copy goes, and nobody is asked about it", async () => {
+  const dir = home(), h = host(dir), a = panelOf(h, { tab: "s/t" }), ask = a.src.ask;
+  let answer!: () => void;
+  const answered = new Promise<void>((ok) => { answer = ok; });
+  a.src.ask = async (m, b) => { const r = await ask(m, b); if (m.op === "kept-save") await answered; return r; };
+  a.type("Hello");
+  const copying = a.after(3_000);
+  for (let i = 0; i < 400 && readdirSync(dir).length === 0; i++) await Bun.sleep(5);
+  a.doc.saved = a.doc.text;
+  a.w.look();
+  a.stop();
+  answer();
+  await copying;
+  for (let i = 0; i < 400 && readdirSync(join(dir, "kept")).length > 0; i++) await Bun.sleep(5);
+  expect(readdirSync(join(dir, "kept"))).toEqual([]);
+});
+
+test("changed again after a save that met a copy on its way: that copy goes, and the new changes have one of their own", async () => {
+  const dir = home(), h = host(dir), a = panelOf(h, { tab: "s/t" }), ask = a.src.ask;
+  let answer!: () => void;
+  const answered = new Promise<void>((ok) => { answer = ok; });
+  a.src.ask = async (m, b) => { const r = await ask(m, b); if (m.op === "kept-save") await answered; return r; };
+  a.type("Hello");
+  const copying = a.after(3_000);
+  for (let i = 0; i < 400 && readdirSync(dir).length === 0; i++) await Bun.sleep(5);
+  a.doc.saved = a.doc.text;
+  a.w.look();
+  a.type(" again");
+  answer();
+  await copying;
+  expect(a.w.state).toBeUndefined();
+  await a.after(3_000);
+  expect([a.w.state, readdirSync(join(dir, "kept")).length]).toEqual(["current", 1]);
+  a.stop();
+  const b = panelOf(h, { tab: "s/t" });
+  expect([await b.w.connected() !== undefined, b.doc.text]).toEqual([true, "Hello again"]);
+  b.stop();
+});
+
+test("a panel closed as its work comes back starts no clock, and the work is still there", async () => {
+  const h = host(home()), a = panelOf(h, { tab: "s/t" });
+  a.type("Hello");
+  await a.after(3_000);
+  a.stop();
+  const b = panelOf(h, { tab: "s/t" }), restore = b.src.restore, clocks = spyOn(globalThis, "setInterval");
+  try {
+    b.src.restore = async (c) => { const why = await restore(c); b.stop(); return why; };
+    await b.w.connected();
+    expect(clocks).not.toHaveBeenCalled();
+  } finally {
+    clocks.mockRestore();
+  }
+  expect(await find(h.panel(), { tab: "s/t" })).toMatchObject({ tab: "s/t" });
 });
 
 test("the same file opened elsewhere asks: Keep has the work back, Discard lets it go, and a tab put away with its changes leaves none", async () => {

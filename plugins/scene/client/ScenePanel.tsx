@@ -466,10 +466,12 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
           <summary>{S.removeCopy}</summary>
           {copies.map((c) => <div key={c.id} className="moss-scene__line">
             <span>{S.copy(c)}</span>
+            {/* It keeps its place, greyed, while it is asked: a second press there would otherwise land on the yes. */}
+            <button type="button" disabled={remove?.id === c.id} onClick={() => setRemove(c)}>{S.remove}</button>
             {remove?.id === c.id ? <>
               <button type="button" onClick={() => void removeCopy(c)}>{S.confirmRemove}</button>
               <button type="button" onClick={() => setRemove(null)}>{S.cancel}</button>
-            </> : <button type="button" onClick={() => setRemove(c)}>{S.remove}</button>}
+            </> : null}
           </div>)}
         </details> : null}
         <Properties node={node} send={(op) => void send(op)} />

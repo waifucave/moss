@@ -63,7 +63,9 @@ async function box(o: { refuse?: () => string | undefined; sending?: Promise<voi
   await tick(); await tick();
   /** The window goes to a page with no message box. */
   const away = () => tick(() => { rerender(<TestLayer runtime={runtime} spot="composer">{null}</TestLayer>); });
-  return { did, sends, away, insert: () => insert, answer: () => tick(answer), goTo: (id: string) => tick(() => { now = id; rerender(drawn(id)); }) };
+  /** Its first drawing alone: nothing it reads has come back. */
+  const draw = (id: string) => { now = id; act(() => { rerender(drawn(id)); }); };
+  return { did, sends, away, draw, insert: () => insert, answer: () => tick(answer), goTo: (id: string) => tick(() => { now = id; rerender(drawn(id)); }) };
 }
 const text = () => document.querySelector(".cl-composer")!.parentElement!.textContent ?? "";
 const field = () => document.querySelector<HTMLTextAreaElement>(".cl-composer textarea")!;
@@ -90,6 +92,16 @@ test("from the first drawing the box is the next session's: its folder, branch, 
   await b.goTo("code-a");
   expect(names()).toMatch(/Model: GPT-6, high \| Speed: Alpha fast \| Approval level: Fully automatic/);
   expect(text()).toContain("alpha waits");
+});
+
+test("a box that is drawn anew has the room of its row from its first drawing: it doesn't rise from under a press when its session is read", async () => {
+  const b = await box();
+  await b.away();
+  b.draw("code-b");
+  const row = document.querySelector(".cl-composer__under");
+  expect([row !== null, button(/^Folder/)]).toEqual([true, null]);
+  await tick();
+  expect([document.querySelector(".cl-composer__under") === row, button("Folder: beta") !== null]).toEqual([true, true]);
 });
 
 test("a session on the same agent has that agent's models at once; the room of its options is kept, with nothing in it to press, until its own are read", async () => {
