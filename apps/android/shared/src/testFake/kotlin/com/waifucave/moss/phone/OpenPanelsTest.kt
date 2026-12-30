@@ -91,7 +91,7 @@ class OpenPanelsTest(private val look: String) {
         waitTag("tool-plugin-mcp-board#board")
         compose.onNodeWithTag("tool-plugin-mcp-board#board").performScrollTo().performClick()
         waitTag("plugin-panel")
-        waitTag("tab-picture")
+        waitTag("tab-take-over")
         compose.onNodeWithTag("panel-tab-mcp-board#board").assertIsSelected()
         compose.waitForIdle()
         if (look == "ja") { compose.runOnIdle { PhoneWords.choose("ja") }; compose.waitForIdle() }

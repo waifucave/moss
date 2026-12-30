@@ -9,8 +9,13 @@ import com.waifucave.moss.phone.vm.SettingsModel
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** What the desktop's Settings has beside its lists, from the phone: the account, the settings file, other agents and the pickers. The iPhone's `AccountSettingsTests`. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class AccountSettingsTest {
     private suspend fun made(scenario: Scenario = Scenario.work): Pair<FakeEngineClient, SettingsModel> {
         val client = FakeEngineClient(scenario)
