@@ -8,6 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { rejects } from "node:assert/strict";
 import { FeedRefused, MOSS_APP_FEED_PREFIX, verifyingExecutor } from "../../packages/app-release/src/updater";
 import { engineBinaryPath, readEngineMarker } from "../../packages/core/src/update/engine-copy";
+import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { engineResetCommand } from "../../packages/app-release/src/engine-launch";
 import { replaceImage } from "../../packages/app-release/src/appimage-update";
 import { startFakeAnthropic } from "../acceptance/fake-anthropic";
@@ -112,7 +113,7 @@ async function trial(kind: Format, folder: string, baseline = false) {
   const work = mkdtempSync(join(tmpdir(), "moss-pair-"));
   const home = kind === "dmg" ? join(work, "home") : join(homedir(), ".moss");
   check(!existsSync(home), "runner is not fresh");
-  const env = { ...process.env, MOSS_HOME: home, MOSS_NO_AUTOLAUNCH: "1" };
+  const env = { ...process.env, ...USAGE_INERT_ENV, MOSS_HOME: home, MOSS_NO_AUTOLAUNCH: "1" };
   const path = (key: AppKey) => {
     switch (kind) {
       case "dmg": return join("/Applications", products[key] + ".app");
