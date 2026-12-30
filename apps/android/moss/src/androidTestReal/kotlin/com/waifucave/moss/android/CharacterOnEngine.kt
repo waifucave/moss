@@ -143,7 +143,7 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         fun back(times: Int, ms: Int = 120) = repeat(times) { shell("input swipe $middle $high $middle $low $ms"); SystemClock.sleep(250) }
         fun head() = find("the top of the chat") { it.contentDescription?.toString() == name || it.text?.toString() == name }
         fun stands(says: String?, at: String) { if (says != null) find("her at the top, $at ($says)", 120_000) { it.stateDescription?.toString() == says } }
-        /** How long the app's frames took while the chat is read back: the middle one and the slowest tenth, in ms. */
+        /** The app's frames while the chat is read back: how long the middle one took, in ms, and how many there were. */
         fun frames(what: String): Pair<Int, Int> {
             shell("dumpsys gfxinfo $pkg reset")
             step("$what: it is read back")
@@ -154,7 +154,7 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
             Log.i("MossE2E", "long chat, $what: ${number("Total frames rendered")} frames, middle ${out.first} ms, slowest tenth ${out.second} ms")
             assertTrue("$what: the chat didn't move", number("Total frames rendered") > 30)
             assertTrue("$what: no frame was measured", out.first > 0)
-            return out
+            return out.first to number("Total frames rendered")
         }
         fun opened(figure: String?, block: () -> Unit) {
             Runner.json("/character?bot=$bot" + if (figure == null) "" else "&figure=$figure")
@@ -199,10 +199,20 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         try {
             shell("settings put global animator_duration_scale 1")
             // One start differs from another by more than she costs: three of each, by turns, and the middle one of each three is judged.
-            val kinds = listOf<Pair<String?, String?>>(null to null, "alpha" to "MOSS", "alpha-vrm" to "MOSS (3D)"); val took = kinds.associateWith { mutableListOf<Int>() }
-            fun called(k: Pair<String?, String?>) = k.second?.let { "$it at the top" } ?: "without her"
-            repeat(3) { for (k in kinds) opened(k.first) { stands(k.second, "before"); took.getValue(k) += frames(called(k)).first; stands(k.second, "read back") } }
-            fun middle(k: Pair<String?, String?>) = took.getValue(k).sorted()[1]
+            // Each of her twice: as the app has it, where she holds her pose while the chat is scrolled if the frames don't keep up, and moving on all the same.
+            data class Kind(val figure: String?, val says: String?, val on: Boolean = false)
+            val kinds = listOf(Kind(null, null), Kind("alpha", "MOSS"), Kind("alpha", "MOSS", true), Kind("alpha-vrm", "MOSS (3D)"), Kind("alpha-vrm", "MOSS (3D)", true))
+            val took = kinds.associateWith { mutableListOf<Int>() }; val drawn = kinds.associateWith { mutableListOf<Int>() }
+            fun called(k: Kind) = k.says?.let { "$it at the top" + if (k.on) ", moving on" else "" } ?: "without her"
+            repeat(3) { for (k in kinds) {
+                System.setProperty("moss.character.scrolled", if (k.on) "moves" else "")
+                opened(k.figure) { stands(k.says, "before"); val (ms, many) = frames(called(k)); took.getValue(k) += ms; drawn.getValue(k) += many; stands(k.says, "read back") }
+            } }
+            System.clearProperty("moss.character.scrolled")
+            fun middle(k: Kind) = took.getValue(k).sorted()[1]
+            fun pictures(k: Kind) = drawn.getValue(k).sorted()[1]
+            for (k in kinds) Log.i("MossE2E", "long chat, ${called(k)}: pictures in the same swipes ${drawn.getValue(k).joinToString()}, judged by ${pictures(k)}")
+            for (k in kinds.filter { it.on }) assertTrue("${called(k)}: holding her pose brings no more pictures: $drawn", pictures(k.copy(on = false)) >= pictures(k))
             for (k in kinds) Log.i("MossE2E", "long chat, ${called(k)}: the middle frame of three reads back ${took.getValue(k).joinToString()} ms, judged by ${middle(k)} ms")
             for (k in kinds.drop(1)) assertTrue("${called(k)}: the chat's frames take longer while she draws: $took", middle(k) <= middle(kinds[0]) + 17)
             opened(null) {
@@ -234,7 +244,27 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
                     assertTrue("$says: she draws behind another app ($behind s, $front s in front)", behind < front / 4)
                 }
             }
+            // With less motion (a phone without animations) she stands still at the top: her hair, which a blink and her mouth leave as it is, is the same picture
+            // again and again.
+            for ((figure, says) in listOf("alpha" to "MOSS", "alpha-vrm" to "MOSS (3D)")) {
+                fun looked(motion: Int): Boolean {
+                    shell("settings put global animator_duration_scale $motion")
+                    var moves = false
+                    opened(figure) {
+                        stands(says, "animations $motion"); SystemClock.sleep(3_000)
+                        val at = android.graphics.Rect().also { find("her") { n -> n.stateDescription?.toString() == says }.getBoundsInScreen(it) }
+                        fun hair() = ui.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false).let { Bitmap.createBitmap(it, at.centerX() - 14, at.top + 5, 28, 8) }
+                        val first = hair()
+                        repeat(12) { SystemClock.sleep(400); if (!hair().sameAs(first)) moves = true }
+                        Log.i("MossE2E", "long chat, $says, animations $motion: her hair moves: $moves, her page uses ${draws(pkg)} s of processor in 5 s")
+                    }
+                    return moves
+                }
+                assertTrue("$says: she moves although less motion is asked for", !looked(0))
+                assertTrue("$says: this row can't see her move", looked(1))
+            }
         } finally {
+            System.clearProperty("moss.character.scrolled")
             shell(if (scale == "null") "settings delete global animator_duration_scale" else "settings put global animator_duration_scale $scale")
             Runner.json("/character?bot=$bot")
         }

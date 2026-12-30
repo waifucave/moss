@@ -116,6 +116,7 @@ final class CharacterOnEngineUITests: XCTestCase {
             guard let says else { return }
             XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", says), object: top)], timeout: 120), .completed, "\(when): she isn't there: \(String(describing: top.value))")
         }
+        _ = try await harness.run("lessMotion", ["on": false])
         // Its chat is opened once; every start after opens it again.
         _ = try await harness.run("appearance", ["dark": false])
         // (The Mac's keyboard counts as one at the phone: the message field would have the keys all the time, and the bar at the foot be away.)
@@ -150,7 +151,7 @@ final class CharacterOnEngineUITests: XCTestCase {
         func readsBack(_ figure: String?, says: String?, _ name: String, still: Bool = false) async throws -> Int {
             _ = try await harness.run("giveCharacter", figure.map { ["bot": id, "figure": $0] } ?? ["bot": id])
             app.terminate()
-            app.launchArguments = plain + (still ? ["-stillMotion"] : []) + ["-readBack", "1000", "-readBackAfter", "30"]
+            app.launchArguments = plain + (still ? ["-stillMotion"] : []) + ["-readBack", "1000", "-readBackAfter", "15"]
             app.launch()
             XCTAssertTrue(top.waitForExistence(timeout: 90), app.debugDescription)
             stands(says, "\(name), before")
@@ -207,6 +208,38 @@ final class CharacterOnEngineUITests: XCTestCase {
             XCTAssertGreaterThan(front, 0.05, "\(name): she draws in front")
             XCTAssertLessThan(tab, front / 4, "\(name): she draws behind another tab")
             XCTAssertLessThan(behind, front / 4, "\(name): she still draws behind another app after 15 s: \(away)")
+
+            // Under a page that lies over the chat.
+            app.buttons["drawer-open"].firstMatch.tap()
+            XCTAssertTrue(app.buttons["rail-settings"].waitForExistence(timeout: 20))
+            app.buttons["rail-settings"].tap()
+            XCTAssertTrue(app.buttons["rail-settings"].waitForNonExistence(timeout: 20), "Settings lie over the panel")
+            try await Task.sleep(for: .seconds(2))
+            let under = try await draws(harness)
+            print("IW long chat, \(name): her page used \(under) s of processor in 5 s under Settings")
+            XCTAssertLessThan(under, front / 4, "\(name): she draws under Settings")
+
+            // With less motion she stands still: her hair, which a blink and her mouth leave as it is, is the same picture again and again.
+            func hair() throws -> Data { try Self.part(XCUIScreen.main.screenshot().image, CGRect(x: top.frame.midX - 14, y: top.frame.minY + 5, width: 28, height: 8)) }
+            func moves() async throws -> Bool {
+                let first = try hair()
+                for _ in 0..<12 { try await Task.sleep(for: .milliseconds(400)); if try hair() != first { return true } }
+                return false
+            }
+            func again(less: Bool) async throws -> (moves: Bool, uses: Double) {
+                app.terminate()
+                _ = try await harness.run("lessMotion", ["on": less])
+                app.launchArguments = plain
+                app.launch()
+                XCTAssertTrue(top.waitForExistence(timeout: 90), app.debugDescription)
+                stands(says, "\(name), less motion \(less)")
+                try await Task.sleep(for: .seconds(3))
+                return (try await moves(), try await draws(harness))
+            }
+            let still = try await again(less: true), lively = try await again(less: false)
+            print("IW long chat, \(name): with less motion her hair moves: \(still.moves), her page uses \(still.uses) s in 5 s; without: \(lively.moves), \(lively.uses) s")
+            XCTAssertFalse(still.moves, "\(name): she moves although less motion is asked for")
+            XCTAssertTrue(lively.moves, "\(name): this row can't see her move")
         }
         // The same measure of the chat alone, to know what is the chat's and what is hers.
         _ = try await readsBack(nil, says: nil, "without her")
