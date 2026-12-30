@@ -157,7 +157,7 @@ export function Strip(props: { cards: CardRow[]; newest?: true; botName: (id: st
           <div key={c.id} className="strip__item" style={props.newest === true && c.id === keeper ? { order: -1 } : undefined} data-folded={folded ? "" : undefined} data-size={heights[c.id] ?? startHeight(c)}>
             {c.own === true && !folded ? null : (
               <p className="strip__who">
-                {c.own === true ? null : name !== undefined ? <><strong>{name}</strong> {windowText("moss.bots.needsYouOther")}</> : windowText("moss.bots.mOSSNeedsYou")}
+                {c.own === true ? null : folded && props.newest === true && c.title !== undefined ? <span>{c.title}</span> : name !== undefined ? <><strong>{name}</strong> {windowText("moss.bots.needsYouOther")}</> : windowText("moss.bots.mOSSNeedsYou")}
                 {c.bot !== undefined && c.own !== true ? <button type="button" className="text-button" onClick={() => props.onOpen(c.bot!)}>{windowText("moss.bots.open")}</button> : null}
                 {folded ? <button type="button" className="text-button strip__open" data-open-card onClick={() => setOpened(c.id)}>{windowText("moss.bots.showWhatItAsks")}</button> : null}
               </p>
