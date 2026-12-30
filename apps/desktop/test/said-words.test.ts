@@ -69,7 +69,9 @@ interface Refusal { text: string; code: string; at: string }
 function read(): { all: Set<string>; refusals: Refusal[]; cards: Refusal[] } {
   const all = new Set<string>(), refusals: Refusal[] = [], onCards: Refusal[] = [];
   const globs = ["packages/core/src/**/*.ts", "packages/protocol/src/**/*.ts", "packages/plugin-sdk/src/api/*.ts", "services/shared/telemetry.ts", "apps/moss/src/main/*.ts", "apps/desktop/src/main/*.ts", "plugins/moss/plugins/{voice,system-voice,usage,fish-audio,elevenlabs}/{host,src}/**/*.ts"];
-  for (const g of globs) for (const path of new Glob(g).scanSync(root)) {
+  for (const g of globs) for (const found of new Glob(g).scanSync(root)) {
+    // Use the same source folders and card checks on Windows and POSIX.
+    const path = found.replaceAll("\\", "/");
     if (/\/(tests?|fakes|testing|conformance|cowork)\/|\.test\.|locales/.test(path)) continue;
     const file = ts.createSourceFile(path, readFileSync(join(root, path), "utf8"), ts.ScriptTarget.Latest, true);
     const visit = (n: ts.Node): void => {
@@ -87,6 +89,11 @@ function read(): { all: Set<string>; refusals: Refusal[]; cards: Refusal[] } {
   return { all, refusals, cards: onCards };
 }
 const source = read();
+
+test("the scan includes the approval card in the engine and keeps its test fixtures separate", () => {
+  expect(source.cards.some(c => c.at.startsWith("packages/core/src/computers/rpc.ts:") && c.text === "Switch to Fully automatic?")).toBe(true);
+  expect(source.refusals.some(r => r.at.includes("conformance"))).toBe(false);
+});
 /** What the engine puts together from pieces, by the engine's own functions. */
 const NOW = 1_800_000_000_000;
 const made = [
