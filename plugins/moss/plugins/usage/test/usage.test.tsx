@@ -12,6 +12,7 @@ import {
   quietRows,
   rangeOf,
   sourceTitle,
+  speedWords,
   totals,
   windowTitle,
   type UsageApi,
@@ -20,7 +21,7 @@ import {
 import { memoryUsage } from "../src/fake";
 import ja from "../locales/ja.json" with { type: "json" };
 import { setLanguage, setTranslator } from "../src/strings";
-import { NOW, LAST_KNOWN, SAMPLE_PLANS, sampleRows } from "../src/fixtures";
+import { NOW, LAST_KNOWN, SAMPLE_PLANS, SAMPLE_SPEEDS, sampleRows } from "../src/fixtures";
 import { UsageView } from "../src/ui/UsageView";
 import { REREAD } from "../src/ui/data";
 import { UsageHostContext, UsageSection } from "../src/ui/host";
@@ -38,6 +39,19 @@ describe("words and numbers", () => {
   test("cost: never more digits than it is worth; unpriced says so", () => {
     expect([0, 0.004, 0.42, 12.3, 1234.4].map(formatCost)).toEqual(["$0", "<$0.01", "$0.42", "$12.30", "$1,234"]);
     expect(formatCost(undefined)).toBe("not priced");
+  });
+
+  test("how fast a model answers: its speed, its wait and how many answers that is from; what is missing is left out", () => {
+    expect(speedWords({ tokensPerSecond: 62.3, firstWordMs: 1430, answers: 120 })).toBe("62 tokens a second · first word after 1.4 s · 120 answers");
+    expect(speedWords({ tokensPerSecond: 9.42, firstWordMs: 12_300, answers: 1000 })).toBe("9.4 tokens a second · first word after 12 s · 1,000 answers");
+    expect(speedWords({ firstWordMs: 40, answers: 1 })).toBe("first word after 0.1 s · 1 answer");
+    setTranslator((key, vars = {}) => {
+      const entry = (ja.strings as Record<string, string | { other: string }>)[key] ?? key;
+      return (typeof entry === "string" ? entry : entry.other).replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name]));
+    });
+    setLanguage("ja");
+    try { expect(speedWords({ tokensPerSecond: 62.3, firstWordMs: 1430, answers: 120 })).toBe("毎秒62トークン · 最初の言葉まで1.4秒 · 回答120件"); }
+    finally { setTranslator(null); setLanguage(undefined); }
   });
 
   test("sources and windows by their names", () => {
@@ -382,6 +396,17 @@ describe("the Usage section of Settings", () => {
     await settle();
     expect(container.querySelector(".cl-usage__hero")?.textContent).toMatch(/ tokens$/);
     expect(screen.getByRole("button", { name: "Tokens" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("by model, each says under its row how fast it answers; by anything else nobody does", async () => {
+    const model = { id: "1", computer: "Studio", source: "moss" as const, at: NOW - HOUR, model: "claude-sonnet-4-6", inputTokens: 100, outputTokens: 10, costUsd: 1 };
+    const api = memoryUsage([model, { ...model, id: "2", model: "never-measured" }], [], {}, SAMPLE_SPEEDS);
+    const { container } = render(<UsageView api={api} now={() => NOW} by="model" />);
+    expect((await screen.findByText("62 tokens a second · first word after 1.4 s · 412 answers")).closest("tr")!.previousElementSibling!.textContent).toContain("claude-sonnet-4-6");
+    expect(container.querySelectorAll("tr[data-speed]").length).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Bot" }));
+    await screen.findByText("No bot");
+    expect(container.querySelectorAll("tr[data-speed]").length).toBe(0);
   });
 
   test("by bot: what a bot did on its own stands under it, out of its own total", async () => {

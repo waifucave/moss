@@ -307,7 +307,7 @@ fun NewBotSheet(model: NewBotModel, computer: String?, onCreated: (Bot) -> Unit,
             OutlinedTextField(
                 model.name, { model.name = it }, label = { Text(phoneText("Name")) }, singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("new-bot-name"),
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text, focusedLabelColor = c.text),
             )
             Text(phoneText("The bot is made on {0} and its conversation opens here.", computer ?: phoneText("your environment")), style = MossType.footnote, color = c.secondary,

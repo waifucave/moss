@@ -83,6 +83,7 @@ import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hoo
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
 import { toolsLoadingNote, toolsNotAnsweredNote } from "./plugin-mcp";
 import { botModelNames } from "./model-tool-names";
+import type { AnswerMeter, SessionMeter } from "../../usage/answer-speed";
 import { ToolCalls, type SessionToolCount } from "../../usage/tool-calls";
 import { loadAgainMessage, type LoadsForgotten } from "../../approvals/tool-settings";
 import { SUGGEST_NAME } from "../../registry/suggest";
@@ -350,6 +351,8 @@ export interface SmallSession {
 
 export interface BotDriverDeps {
   countTool?: SessionToolCount;
+  /** Times the model's answers (usage/answer-speed.ts). */
+  meter?: SessionMeter;
   /** Set for the local model's driver alone. */
   small?: SmallSession;
   execTool?(bot: string): boolean;
@@ -625,6 +628,7 @@ export interface IncarnationLife {
 
 interface Incarnation {
   toolCalls?: ToolCalls;
+  meter?: AnswerMeter;
   names: ReturnType<typeof botModelNames>;
   query: Query;
   life: IncarnationLife;
@@ -2822,6 +2826,7 @@ export class BotSessionDriver implements SessionDriver {
       inc.toolCalls = new ToolCalls((name, field) => countTool(ctx.sessionId, name, field), schemas,
         (name, failed) => countTool.result?.(ctx.sessionId, name, failed));
     }
+    inc.meter = this.#d.meter?.(ctx.sessionId, () => this.#ctx.current().model);
     inc.pump = this.#pump(inc);
     this.#rebuild = false;
     this.#repairHistory = false;
@@ -3188,6 +3193,7 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   #accept(inc: Incarnation, msg: Record<string, unknown>): void {
+    inc.meter?.frame(msg);
     const batch = inc.projector.accept(msg as never);
     const t = this.#turn;
     const main = !(typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id.length > 0);

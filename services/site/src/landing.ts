@@ -3,7 +3,7 @@
 // companion, content/outline.json, for the docs pages that say the same at length.
 import type { Mood, BotOptions } from "../../../packages/plugin-sdk/src/ui/faces/living-bots.js";
 import type { SiteConfig } from "./config";
-import { downloads, type DownloadApp } from "./downloads";
+import { androidChecksums, downloads, phoneDownloads, type DownloadApp } from "./downloads";
 import { face, MOSS_PINS } from "./faces";
 import { html, raw, type Html } from "./html";
 import { picture } from "./pictures";
@@ -238,21 +238,23 @@ ${picture({ name: "moss-setup", alt: "MOSS's setup guide, step 1 of 3: Choose a 
 <li><strong>Downloads you OK</strong> come from where the card says: Claude Code's and Codex's adapters from npm, a plugin from the address you gave. A plugin can then reach what its card said it may.</li>
 <li><strong>Your keys</strong> stay on your computer: in the Keychain on macOS, and on Windows and Linux in an encrypted file whose key your system's secret store keeps (or, with no secret store, a key file only you can read).</li>
 </ul>
-<p class="note"><a href="/docs/privacy/">Each of these in full</a>. MOSS sends no telemetry unless you turn on tool counts, failure reports or startup times in Settings. You don't need an account: devices pair with a code. Claude subscriptions can't be used in MOSS; an Anthropic API key can.</p>
+<p class="note"><a href="/docs/privacy/">Each of these in full</a>. MOSS sends no telemetry unless you turn on tool counts, failure reports, startup times or model speeds in Settings. You don't need an account: devices pair with a code. Claude subscriptions can't be used in MOSS; an Anthropic API key can.</p>
 </div>
 </div>
 </section>`;
 }
 
-function devices(): Html {
+function devices(config: SiteConfig): Html {
   return html`<section class="band" id="devices" aria-labelledby="devices-title">
 <div class="band__head">
-<h2 id="devices-title">On all your environments, and soon your phone</h2>
+<h2 id="devices-title">On all your environments, and ${config.phones.state === "released" ? "" : "soon "}your phone</h2>
 </div>
 <div class="facts">
 <div class="fact"><h3>Pair them once</h3><p>Connect your environments with a code or a QR code, then check that the same four words show on both screens. The link between them is encrypted end to end.</p></div>
 <div class="fact"><h3>One bot, every environment</h3><p>A bot can then work on any of them. Its files and commands run on the environment that holds them, under that environment's own level.</p></div>
-<div class="fact"><h3>Phone apps, being built</h3><p>MOSS and MOSS Code for iPhone and Android are being built now: your bots, your sessions and your cards in your pocket. They are not out yet.</p></div>
+${config.phones.state === "released"
+    ? html`<div class="fact"><h3>Phone apps</h3><p>MOSS and MOSS Code for iPhone, iPad and Android: your bots, your sessions and your cards in your pocket. <a href="#phones">Get them</a>.</p></div>`
+    : html`<div class="fact"><h3>Phone apps, being built</h3><p>MOSS and MOSS Code for iPhone and Android are being built now: your bots, your sessions and your cards in your pocket. They are not out yet.</p></div>`}
 </div>
 </section>`;
 }
@@ -324,7 +326,34 @@ ${released
     ? downloadReleased(config, downloads(config.release.version, config.repository))
     : html`<div class="dl dl--soon">${apps.map((a) => html`<div class="app">${appHead(a)}<p class="app__soon">Not released yet</p></div>`)}</div>
 <div class="actions"><a class="button" href="${config.repository}">See it on GitHub</a><a class="button button--quiet" href="/docs/install/">How installing will work</a></div>`}
+${phones(config)}
 </section>`;
+}
+
+/** The phone apps, where the desktop apps' downloads end. The apps lead here too, for a newer version (`#phones`). */
+function phones(config: SiteConfig): Html {
+  if (config.phones.state !== "released") return html`<div class="phones" id="phones">
+<h3>On your phone</h3>
+<p class="note">MOSS and MOSS Code for iPhone, iPad and Android aren't released yet. They come here first, as a public test.</p>
+</div>`;
+  const version = config.release.version;
+  const apps = phoneDownloads(version, config.repository, config.phones);
+  const shop = (address: string) => (address.startsWith("https://testflight.") ? "Join on TestFlight" : "App Store");
+  return html`<div class="phones" id="phones">
+<h3>On your phone</h3>
+<p class="note">Your bots and sessions run on your own environments: set up MOSS on one first, then pair the phone with a code.</p>
+<div class="dl">${apps.map((a) => html`<div class="app">
+${appHead(a)}
+<ul class="dl__systems">
+<li class="dl__system"><span class="dl__sys"><span class="dl__name">iPhone and iPad</span><span class="dl__detail">iOS 27 or later</span></span>
+<span class="dl__files">${a.apple === "" ? html`<span class="dl__detail">Not out yet</span>` : html`<a class="button button--small" href="${a.apple}">${shop(a.apple)}</a>`}</span></li>
+<li class="dl__system"><span class="dl__sys"><span class="dl__name">Android</span><span class="dl__detail">Android 8 or later</span></span>
+<span class="dl__files">${a.play === "" ? "" : html`<a class="button button--small" href="${a.play}">Google Play</a>`}<a class="button button--small${a.play === "" ? "" : " button--quiet"}" href="${a.apk.url}" download data-file="${a.apk.name}">Android app (.apk)</a></span></li>
+</ul>
+</div>`)}
+</div>
+<p class="note">For the .apk, Android asks once whether your browser may install apps. A newer version installs over the older one; the app's Settings say when your environment has one. <a href="${androidChecksums(version, config.repository)}">SHA-256 checksums</a>${config.phones.androidSha256.length === 0 ? "" : html`. Both apps are signed with the certificate <code class="print">${config.phones.androidSha256.join(" ")}</code>`}</p>
+</div>`;
 }
 
 function developers(config: SiteConfig): Html {
@@ -353,7 +382,7 @@ ${approvals()}
 ${code()}
 ${plugins()}
 ${privacy()}
-${devices()}
+${devices(config)}
 ${open()}
 ${download(config)}
 ${developers(config)}`;

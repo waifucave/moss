@@ -160,6 +160,7 @@ import { archiveMethods, oldCodeSessions } from "./sessions/archive-rpc";
 import { planReadings, usagePlansMethods } from "./usage/rpc";
 import { Telemetry } from "./telemetry";
 import { whyNotNow as postponeReporting } from "./local-model/moment";
+import { sessionMeter, unseenThinking } from "./usage/answer-speed";
 import { sessionToolCount } from "./usage/tool-calls";
 import { EngineNoticeStore } from "./engine-notices/store";
 import { noticeAudience, noticeMethods } from "./engine-notices/rpc";
@@ -4600,6 +4601,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     maySend: async () => await postponeReporting() === undefined &&
       !daemonLinks?.links?.transport.links().some(link => link.up && link.path === "relay"),
   }, settings?.telemetry);
+  const meter = sessionMeter({
+    view: (id) => daemonParts?.bots?.host.get(id), ledger: () => daemonParts?.usage, unseenThinking: (model) => unseenThinking(activeCatalog(), model),
+    report: (answer) => telemetry.answer(answer, providerBaseUrlFor(settings, answer.model.slice(0, answer.model.indexOf("/"))) !== undefined),
+  });
   const settingsListWire = settingsListWiring({
     telemetry,
     keyTaken: () => newSessionKeyTaken,
@@ -7354,6 +7359,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const botDeps: BotDriverDeps = {
         home: mossHome,
         countTool: sessionToolCount(id => side()?.host.get(id), () => daemonParts?.usage, telemetry.tool),
+        meter,
         rest: opts.parts?.botRest ?? { clock: partsClock },
         setsRoutines: (bot) => setsOwnRoutines(side()?.bots.records?.get(bot)),
         execTool: (bot) => scriptToolFrom(settings, bot),
@@ -7905,7 +7911,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The tree folder only for the default home: a dev or test daemon never makes the shared one.
       const treeRoot = opts.secrets === undefined && isDefaultMossHome(home, profile) ? (() => { try { return defaultTreeRoot(); } catch { return undefined; } })() : undefined;
       daemonParts = await startDaemonParts({
-        toolResult: telemetry.tool,
+        toolResult: telemetry.tool, meter,
         sessionsRestored: host => {
           restoredSessions = host;
           const method = SESSIONS_METHODS.sessionList.name;

@@ -42,7 +42,7 @@ export const INDEX: Record<SettingsSection, string[]> = {
   get models() { return ["Default model"]; },
   get devices() { return [S.devices, S.relayTitle, S.rename, S.pairTitle, S.screen, "attach", "environments"]; },
   get appearance() { return [S.shard, S.theme, S.themePlugin, S.textSize, S.language]; },
-  get telemetry() { return ["reporting", "startup", "failures"]; },
+  get telemetry() { return ["reporting", "startup", "failures", "speed"]; },
   get privacy() { return [S.privacyPlace, "read", "block"]; },
   get notifications() { return [S.notifyNeedsYou, S.notifyAgentDone, S.notifySounds]; },
   get coding() { return [S.codingProjects, S.codingNotes, S.takeOver, "MOSS.md", "AGENTS.md", "CLAUDE.md", "worktree"]; },

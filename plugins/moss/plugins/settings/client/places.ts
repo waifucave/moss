@@ -24,6 +24,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "telemetry.tools": both("telemetry"),
   "telemetry.failures": both("telemetry"),
   "telemetry.startup": both("telemetry"),
+  "telemetry.speed": both("telemetry"),
   "telemetry.preview": both("telemetry"),
   "devices.main": both("devices"),
   "sandbox.bash": both("account"),

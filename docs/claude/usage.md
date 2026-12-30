@@ -10,6 +10,7 @@ MOSS shows tokens and cost for its own turns, and for the person's own Codex, Cl
 |---|---|
 | MOSS's own turns, one row for each model and turn, with the bot and the session | `packages/core/src/usage/counter.ts`, `ledger.ts` (`<home>/usage/moss.db`) |
 | What the other programs used, and turns of the older kinds of session | `usage/db.ts` (`<home>/usage/usage.db`), `usage/service.ts` |
+| How fast the bots' models answer | `usage/answer-speed.ts` (the measuring), `usage/ledger.ts` (the table `answers`) |
 | Prices | `usage/pricing.ts`; what costs the person nothing, `usage/free.ts` |
 | Plan readings: how old, how stale | `usage/plan.ts` |
 | Calling the sources, and checking what they answer | `usage/sources.ts`, `usage/wiring.ts` |
@@ -48,6 +49,15 @@ Usage shows charges under each bot or session. A service can have both priced an
 - **Open:** AI Horde, NVIDIA and uncloseai are marked free in the catalog, and nobody has checked what they really charge. Until then they have no price.
 - A row read twice counts once: each has a unique `dedupe` key. Only two kinds of row are ever replaced: estimates made from Claude Code's statistics, and OpenCode's days.
 - In `usage.db` MOSS's own rows carry the source `winter`. That is stored data; leave it.
+
+### How fast a model answers
+
+- **Each request of a bot's model is timed alone**, from the frames its driver reads anyway (`AnswerMeter`): from the first token to the last for the speed, from the sending to the first word for the wait. Tools, cards, a pause and a failed try lie outside. Side threads, routines and forks run on the same driver, so they count. A MOSS coding agent that a bot sent off counts too (`agents/moss-code/backend.ts` reads the same frames); a person's coding session doesn't. Not seen: the in-process agents (`subagent-backend.ts` asks its runtime for no stream; it would take `includePartialMessages`, a frame for every piece of text), and a helper inside the bot's own run (it would take `forwardSubagentText` and the helper's model on its frames).
+- **The tokens are the provider's count, thinking included.** What that means for each family is at the top of `answer-speed.ts`. Hidden thinking that is counted apart is taken off. Without a count, or where the two can't be told apart, there is no speed, only the wait.
+- An answer under 50 tokens isn't kept. One that came within a quarter of a second has no speed.
+- One small row for each answer, written after the turn's end with the tool counts: day, model, speed, wait. No bot, session or time. Rows older than 28 days go, and of one model all but the latest 1,000.
+- `usage.summary` by model carries the medians as `speed`, of the last 28 days whatever the period. No tool of a bot reads usage today.
+- The switch **How fast models answer** (Settings, Telemetry) reports ranges, and names only models of `services/shared/telemetry-models.ts`. After an SDK update, `model-plugins/generate.ts --write` brings that list up to date with the model plugins.
 
 ### Amazon Bedrock
 

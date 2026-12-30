@@ -76,6 +76,7 @@ export class FakeSettings {
       toggle("telemetry.tools", "telemetry", "Tools", false, { change: "no", help: "Calls and failures by built-in tool. Plugins and connectors count as other." }),
       toggle("telemetry.failures", "telemetry", "Failure reports", false, { change: "no", help: "Failure code, place in MOSS, MOSS version and system, with a count." }),
       toggle("telemetry.startup", "telemetry", "Startup time", false, { change: "no", help: "How often the engine starts in each time range." }),
+      toggle("telemetry.speed", "telemetry", "How fast models answer", false, { change: "no", help: "Provider, model, and ranges for tokens a second and the wait for the first word, with a count. Your own servers and models MOSS doesn't list count as other." }),
       { id: "telemetry.preview", section: "telemetry", title: "Show what would be sent", apps: BOTH, kind: "state", choicesFrom: "telemetry.preview", value: "Reporting is unavailable. Nothing is sent.", change: "no", belongs: "computer" },
       toggle("computer.smallWindow", "opensky", "Small window while an agent uses your screen", true, { help: "The window with its conversation goes small in a corner, above the others, so you can follow the work and stop it. It is back at its size when the agent is done." }),
       toggle("computer.attachedPointer", "opensky", "Show a pointer in attached apps", true),

@@ -180,6 +180,18 @@
 .cl-usage__table tr[data-own] td:first-child {
   padding-left: 16px;
 }
+/* How fast a model answers, over the whole width under its own row. */
+.cl-usage__table tr[data-speed] td {
+  max-width: none;
+  padding-top: 0;
+  border-top: 0;
+  color: var(--moss-color-text-muted, #6B6B6B);
+  font-size: var(--moss-font-size-label, 13px);
+  white-space: normal;
+}
+.cl-usage__table tr:has(+ tr[data-speed]) td {
+  padding-bottom: 2px;
+}
 .cl-usage__table th + th,
 .cl-usage__table td + td {
   padding-left: var(--moss-space-m, 12px);
@@ -338,6 +350,16 @@
 
 [data-code-settings] .cl-usage__table td {
   height: 40px;
+}
+
+[data-code-settings] .cl-usage__table tr:has(+ tr[data-speed]) td {
+  height: auto;
+  padding-top: 10px;
+}
+
+[data-code-settings] .cl-usage__table tr[data-speed] td {
+  height: auto;
+  padding-bottom: var(--moss-space-m, 12px);
 }
 
 [data-code-settings] section > .cl-usage__subhead:first-child:not(.cl-usage__chart > *) {

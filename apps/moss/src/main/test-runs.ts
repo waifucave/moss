@@ -34,7 +34,7 @@ export async function nativeDay(win: BrowserWindow, home: string): Promise<void>
     if (!await until(async () => nativeTheme.shouldUseDarkColors === (telemetry === "dark") && await win.webContents.executeJavaScript(`(() => {
       const controls = document.querySelectorAll('[data-item^="telemetry."] [role=switch]');
       const preview = document.querySelector('[data-item="telemetry.preview"]')?.getBoundingClientRect();
-      return controls.length === 3 && [...controls].every(c => c.disabled && c.getAttribute("aria-checked") === "false")
+      return controls.length === 4 && [...controls].every(c => c.disabled && c.getAttribute("aria-checked") === "false")
         && preview && preview.width > 0 && preview.bottom <= innerHeight && devicePixelRatio === 2;
     })()`), 20_000)) return;
     await win.webContents.capturePage();

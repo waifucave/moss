@@ -203,3 +203,10 @@ export function linuxPackageOf(name: string): { app: AppKey; kind: "deb" | "rpm"
 export function appOfInstaller(name: string, version: string): AppKey | undefined {
   return INSTALLER_ROWS.find((r) => installerName(r, version) === name)?.app;
 }
+
+/** The phone apps' files for people who don't get them from a shop, made and signed by apps/android/scripts/sign-release.sh on the owner's machine or by
+ *  android-release.yml, and added to the release by hand: they are no part of what a release's builders make, so `expectedArtifacts` doesn't ask for them. */
+export function androidApkName(app: AppKey, version: string): string {
+  return `${app === "moss" ? "MOSS" : "MOSS-Code"}-${version}-android.apk`;
+}
+export const ANDROID_CHECKSUMS = "SHA256SUMS-android.txt";

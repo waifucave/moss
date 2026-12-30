@@ -55,6 +55,16 @@
     },
     "moss.usage.tokens": "{count} tokens",
     "moss.usage.unpriced": "not priced",
+    "moss.usage.speed": {
+      "one": "{amount} token a second",
+      "other": "{amount} tokens a second"
+    },
+    "moss.usage.firstWord": "first word after {seconds} s",
+    "moss.usage.answers": {
+      "one": "1 answer",
+      "other": "{amount} answers"
+    },
+    "moss.usage.speedTip": "How fast it usually answers your bots, over the last 4 weeks",
     "moss.usage.voice": "Voice",
     "moss.usage.free": "Free",
     "moss.usage.partlyPriced": "Some of it is not priced: the cost is at least this",
