@@ -10,6 +10,7 @@ import { VRMLoaderPlugin, VRMUtils, type VRM } from "@pixiv/three-vrm";
 import type { VisemeWeights } from "../lipsync/visemes";
 import type { Pose } from "../motion/idle";
 import { withoutAnimations } from "./glb";
+import { fittedTextures, longestSide } from "./textures";
 import { validateVrm, type AssetRejection, type VrmMeta } from "./validate";
 
 /** Why an avatar file could not be shown: a stable reason (worded through `t()` for the screen) and the check's
@@ -164,12 +165,21 @@ export class AvatarScene {
     this.ambient.intensity = LIGHT.ambient * exposure;
   }
 
-  /** Checks and parses the bytes; replaces any avatar already shown. Throws a sentence a person can read. */
-  async load(bytes: ArrayBuffer): Promise<LoadedAvatar> {
+  /** Checks and parses the bytes; replaces any avatar already shown. Throws a sentence a person can read. `textureBudget`: what its textures may take of the
+   *  graphics memory, in MiB; they are made smaller to fit. */
+  async load(bytes: ArrayBuffer, options: { textureBudget?: number } = {}): Promise<LoadedAvatar> {
     const check = validateVrm(new Uint8Array(bytes));
     if (!check.ok) throw new AvatarError(check.reason, check.detail);
     const loader = new GLTFLoader();
     loader.register((parser) => new VRMLoaderPlugin(parser));
+    if (options.textureBudget !== undefined) {
+      const side = longestSide(check.stats, options.textureBudget);
+      // (A browser that can't read an image smaller would read it whole.)
+      if (side === undefined || (typeof createImageBitmap === "undefined" && check.stats.imageSizes.some((i) => Math.max(i.width, i.height) > side))) {
+        throw new AvatarError("over-budget", `Its textures don't fit in ${options.textureBudget} MiB.`);
+      }
+      if (typeof createImageBitmap !== "undefined") loader.register(fittedTextures(side));
+    }
     // The avatar plays no glTF clips: the loader never sees them, so it builds none of their tracks.
     const loadable = withoutAnimations(new Uint8Array(bytes));
     const buffer = loadable.byteOffset === 0 && loadable.byteLength === loadable.buffer.byteLength ? loadable.buffer : loadable.slice().buffer;

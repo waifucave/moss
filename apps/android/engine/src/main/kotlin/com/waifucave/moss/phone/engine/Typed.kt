@@ -57,7 +57,7 @@ object Typed {
         n.count.toLong().coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), n.seen, n.warning?.let(::warning), n.said, n.told?.let(::told), n.toldSaid?.let(::told))
     private fun told(t: com.waifucave.moss.phonecore.Told) = com.waifucave.moss.phone.model.Told(t.key, t.names.associate { it.name to it.value })
 
-    fun bot(b: CBot) = Bot(b.id, b.name, b.model, b.effort, face(b.face), state(b.state), b.computer, b.mainSession)
+    fun bot(b: CBot) = Bot(b.id, b.name, b.model, b.effort, face(b.face), state(b.state), b.computer, b.mainSession, portrait = b.portrait)
 
     fun order(o: com.waifucave.moss.phonecore.BotOrder) = com.waifucave.moss.phone.model.BotOrder(o.pinned, o.others)
     fun summary(s: CSummary) = BotSummary(

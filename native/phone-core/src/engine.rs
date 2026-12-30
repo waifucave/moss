@@ -156,6 +156,19 @@ pub struct Bot {
     pub state: Option<BotState>,
     pub computer: Option<String>,
     pub main_session: String,
+    /// The still picture of its character (a `data:image/…;base64,…` address), where it has one.
+    pub portrait: Option<String>,
+}
+
+/// The most of a character's still picture: more is none.
+const PORTRAIT_MAX: usize = 24_000;
+
+/// A record's `portrait`: a small picture in the text itself, never an address to fetch.
+fn portrait(v: &Value) -> Option<String> {
+    let s = raw_str(v, "portrait")?;
+    let (kind, data) = s.strip_prefix("data:image/")?.split_once(";base64,")?;
+    let whole = matches!(kind, "webp" | "png" | "jpeg") && !data.is_empty() && data.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='));
+    (s.len() <= PORTRAIT_MAX && whole).then(|| s.to_string())
 }
 
 pub fn bot(v: &Value) -> Option<Bot> {
@@ -168,6 +181,7 @@ pub fn bot(v: &Value) -> Option<Bot> {
         face: face(get(v, "face")),
         state: raw_str(v, "state").map(BotState::of),
         computer: text(v, "computer", 63),
+        portrait: portrait(v),
         id,
         main_session,
     })
@@ -2044,15 +2058,22 @@ pub async fn bots(c: &impl Caller) -> Result<Vec<Bot>, CoreError> {
 /// The most bots whose looks a connection keeps: a computer naming endless ids costs a fixed amount.
 pub const FACES_KEPT_MAX: usize = 2048;
 
+/// What a computer sends of its bots' pictures in one list, and the largest of one, in characters (`BOT_PORTRAITS_MAX`, `BOT_PORTRAIT_MAX`).
+const PORTRAITS_LISTED: usize = 524_288;
+const PORTRAIT_SENT: usize = 16_384;
+
 /// The last known look of each bot, and the last view of it, kept by a connection across calls, reconnects and events.
 ///
 /// `bot_changed` carries a `BotView`, which has no face: without this a bot's first state change would arrive faceless and
 /// the app would draw the name's own look in place of the face the person chose. `bot.records` and `bot_record_changed`
 /// carry the record, whose face is the truth (no face there: the person cleared it). A failed `bot.records` changes nothing.
+/// The still picture of its character (`portrait`) is the record's too, and is kept the same way.
 #[derive(Default, Debug)]
 pub struct Faces {
     /// Per bot id: its face as its record has it (`None`: the record has none). Absent: not known yet.
     known: HashMap<String, Option<BotFace>>,
+    /// Per bot id: its character's still picture, where its record has one.
+    portraits: HashMap<String, String>,
     /// The last view of each bot the app was given, so a record's change can be passed on with the bot's state kept.
     last: HashMap<String, Bot>,
 }
@@ -2078,6 +2099,9 @@ impl Faces {
             }
             None => b.face = self.known.get(&b.id).cloned().flatten(),
         }
+        if b.portrait.is_none() {
+            b.portrait = self.portraits.get(&b.id).cloned();
+        }
         if self.room(&b.id) {
             self.last.insert(b.id.clone(), b.clone());
         }
@@ -2085,29 +2109,54 @@ impl Faces {
     }
 
     /// `bot.records` answered: every listed record's face is taken. Returns the bots already shown whose look changed.
+    ///
+    /// The computer leaves pictures out of the list once they come to [`PORTRAITS_LISTED`] together: in a list that full, a record without one says
+    /// nothing of it, and the picture its own change brought stays.
     pub fn records(&mut self, r: &Value) -> Vec<Bot> {
-        arr(r, "bots").iter().filter_map(|rec| self.record(rec)).collect()
+        let list = arr(r, "bots");
+        let full = list.iter().filter_map(|rec| raw_str(rec, "portrait")).map(str::len).sum::<usize>() + PORTRAIT_SENT > PORTRAITS_LISTED;
+        list.iter()
+            .filter_map(|rec| {
+                let left_out = full && raw_str(rec, "portrait").is_none();
+                let kept = if left_out { raw_str(rec, "id").and_then(|id| self.portraits.get(id)).cloned() } else { None };
+                match kept {
+                    Some(p) => {
+                        let mut whole = rec.clone();
+                        whole["portrait"] = Value::String(p);
+                        self.record(&whole)
+                    }
+                    None => self.record(rec),
+                }
+            })
+            .collect()
     }
 
     /// One record (`bot.records`' entry, `bot_record_changed`'s `bot`): its face is the bot's. Returns the bot as last shown
     /// with that face when it is shown and its look changed; nothing for a bot not shown yet (its face waits for its view).
     pub fn record(&mut self, rec: &Value) -> Option<Bot> {
         let id = raw_str(rec, "id").filter(|i| is_bot_id(i))?.to_string();
-        let f = face(get(rec, "face"));
-        if !self.set_face(&id, f.clone()) {
+        let (f, p) = (face(get(rec, "face")), portrait(rec));
+        if !self.room(&id) {
             return None;
         }
+        self.set_face(&id, f.clone());
+        match &p {
+            Some(p) => self.portraits.insert(id.clone(), p.clone()),
+            None => self.portraits.remove(&id),
+        };
         let b = self.last.get_mut(&id)?;
-        if b.face == f {
+        if b.face == f && b.portrait == p {
             return None;
         }
         b.face = f;
+        b.portrait = p;
         Some(b.clone())
     }
 
     /// A bot removed (`bot_removed`, `bot_record_removed`).
     pub fn removed(&mut self, id: &str) {
         self.known.remove(id);
+        self.portraits.remove(id);
         self.last.remove(id);
     }
 
@@ -3576,7 +3625,7 @@ fn opt(s: &Option<String>) -> usize {
 impl Bot {
     pub fn size(&self) -> usize {
         let face = self.face.as_ref().map_or(0, |f| opt(&f.shape) + opt(&f.color) + opt(&f.eyes) + opt(&f.temper) + opt(&f.material));
-        self.id.len() + self.name.len() + opt(&self.model) + opt(&self.effort) + face + self.state.as_ref().map_or(FIELD, BotState::size) + opt(&self.computer) + self.main_session.len()
+        self.id.len() + self.name.len() + opt(&self.model) + opt(&self.effort) + face + self.state.as_ref().map_or(FIELD, BotState::size) + opt(&self.computer) + self.main_session.len() + opt(&self.portrait)
     }
 }
 

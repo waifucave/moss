@@ -532,9 +532,16 @@ public actor CoreEngineClient: EngineClient {
             }
             // The devices changed: one paired anywhere is an environment here too, and one removed anywhere isn't any more.
             if Self.tellsOfDevices(method, json) { Task { await learnEnvironments() } }
+            if app == .moss, method == "core.event", let bot = Self.recordTold(json) { emit(.botRecordChanged(bot: bot)) }
         case .tamperedCard, .messageDropped, .closed:
             break
         }
+    }
+
+    private static func recordTold(_ json: String) -> String? {
+        struct Told: Decodable { struct Bot: Decodable { let id: String }; let type: String?; let bot: Bot? }
+        guard json.contains("bot_record_changed"), let told = try? JSONDecoder().decode(Told.self, from: Data(json.utf8)), told.type == "bot_record_changed" else { return nil }
+        return told.bot?.id
     }
 
     private static func tellsOfDevices(_ method: String, _ json: String) -> Bool {
@@ -980,7 +987,7 @@ public actor CoreEngineClient: EngineClient {
         }
         DefaultsPinStore.clear(hostID: removed.id)
         DefaultsBarStore.clear(hostID: removed.id)
-        FetchedFiles.clear()
+        FetchedFiles.clear(); FigureFiles.clear()
 
         // Another entry stands in the same store: only this environment's record goes.
         let shared = idx.slots.contains { $0.prefix == removed.prefix }
@@ -1374,7 +1381,7 @@ public actor CoreEngineClient: EngineClient {
         // Nothing of that computer stays in this app's own settings either (the pinned bots were its bots).
         DefaultsPinStore.clear()
         DefaultsBarStore.clearAll()   // the tab bar named that computer's sessions
-        FetchedFiles.clear()
+        FetchedFiles.clear(); FigureFiles.clear()
         clearActiveState()
         pairings = [:]
     }

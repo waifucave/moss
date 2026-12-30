@@ -10,6 +10,7 @@ import { conversationPage } from "../sessions/conversation-page";
 import { readsSealed } from "../sessions/wire";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { isPhoneCaller, requirePairedPhone, type PhoneMay } from "../rpc/phone-door";
+import type { BotFigures } from "./figures";
 import { PhoneBotCap } from "./phone-bot-cap";
 import type { PluginBotSettings } from "./plugin-bot-settings";
 import type { BotService } from "./service";
@@ -25,6 +26,8 @@ export interface BotRecordMethodsDeps {
   /** MOSS's home, where a phone's day count of made bots is kept (`transcripts/.phone-bot-creates.json`), and the clock that dates it.
    *  Without them a phone's create is refused: the cap can't be kept. */
   capHome?: { home: string; now: () => number; perDay?: number };
+  /** The bots' characters, for a paired phone (`figures.ts`); without it, no bot has one there. */
+  figures?: Pick<BotFigures, "figure" | "read">;
 }
 
 const SCAN_STEP = 200;
@@ -99,6 +102,19 @@ export function botRecordMethods(deps: BotRecordMethodsDeps): Record<string, Met
       must(id);
       await bots.editBot(id, { instructions: text });
       return { applied: true };
+    }),
+    // A paired phone's alone, and only while it is one: what a plugin's character looks like, and its files by their hashes.
+    [M.botFigure.name]: handler(M.botFigure, async ({ bot }, ctx) => {
+      requirePairedPhone(requireUser(ctx, "see a bot's character"), deps.phoneMay, "see a bot's character");
+      must(bot);
+      const figure = await deps.figures?.figure(bot);
+      return figure === undefined ? {} : { figure };
+    }),
+    [M.botFigureRead.name]: handler(M.botFigureRead, async ({ bot, sha256, offset }, ctx) => {
+      requirePairedPhone(requireUser(ctx, "see a bot's character"), deps.phoneMay, "see a bot's character");
+      must(bot);
+      if (deps.figures === undefined) throw new ContractError("not_found", "that isn't a file of this bot's character");
+      return deps.figures.read(bot, sha256, offset);
     }),
     [M.botArchived.name]: handler(M.botArchived, async (_, ctx) => {
       if (isPhoneCaller(ctx.caller)) requirePairedPhone(ctx.caller, deps.phoneMay, "list archived bots");

@@ -1,0 +1,242 @@
+package com.waifucave.moss.android
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.util.Log
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.WindowRecomposerFactory
+import androidx.compose.ui.platform.WindowRecomposerPolicy
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import org.junit.Assert.assertTrue
+
+/** A bot that has the repository's figure, on the runner's engine and in the app's own screen: she stands at the top of its chat, a 2D one and a 3D one,
+ *  drawn by the page the environment brings. */
+class CharacterOnEngine(private val compose: ComposeTestRule) {
+    private val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+    private fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command)).use { it.readBytes() }
+
+    /** How many clearly different colours stand in the middle of `circle`, each in more than a few of its pixels. */
+    private fun colours(screen: Bitmap, circle: Rect): Int {
+        val seen = HashMap<Int, Int>(); val inset = circle.width / 5
+        val soft = screen.copy(Bitmap.Config.ARGB_8888, false)
+        for (y in (circle.top + inset).toInt() until (circle.bottom - inset).toInt()) for (x in (circle.left + inset).toInt() until (circle.right - inset).toInt()) {
+            val p = soft.getPixel(x, y)
+            seen.merge((Color.red(p) shr 5 shl 6) or (Color.green(p) shr 5 shl 3) or (Color.blue(p) shr 5), 1, Int::plus)
+        }
+        // (One pixel in seventy: 20 of the circle at the top on a screen of one pixel to a point, 8 of the one in the panel.)
+        val few = seen.values.sum() / 70; val many = seen.count { it.value > few }
+        Log.i("MossE2E", "$many colours in the circle")
+        return many
+    }
+
+    private fun node(of: AccessibilityNodeInfo?, fits: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? =
+        if (of == null || fits(of)) of else (0 until of.childCount).firstNotNullOfOrNull { node(of.getChild(it), fits) }
+    /** The app's time goes on under the rule only as it is told to. */
+    private fun waits(ms: Long) { val until = SystemClock.uptimeMillis() + ms; while (SystemClock.uptimeMillis() < until) { compose.mainClock.advanceTimeBy(48); SystemClock.sleep(48) } }
+    /** Her row in the side panel shows the same drawing, and it moves. (Read as a person's screen reader does: while she moves the screen is never idle, which is
+     *  what the rule waits for.) */
+    private fun inThePanel(dir: File, figure: String, says: String, name: String) {
+        fun find(fits: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
+            val until = SystemClock.uptimeMillis() + 30_000
+            while (SystemClock.uptimeMillis() < until) { node(ui.rootInActiveWindow, fits)?.let { return it }; waits(300) }
+            throw AssertionError("not on the screen ($says)")
+        }
+        compose.mainClock.autoAdvance = false
+        find { it.contentDescription?.toString() == "Open the side panel" }.let { door -> generateSequence(door) { it.parent }.first { it.isClickable }.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+        waits(4_000)
+        val place = android.graphics.Rect().also { find { n -> n.contentDescription?.startsWith("$name, ") == true }.getBoundsInScreen(it) }
+        // (Her circle has 40 points of the row's 56.)
+        val inset = place.width() / 7f; val at = Rect(place.left + inset, place.top + inset, place.right - inset, place.bottom - inset); val first = ui.takeScreenshot()
+        File(dir, "moss-engine-character-$figure-panel.png").outputStream().use { check(first.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        val colours = colours(first, at)
+        assertTrue("her circle in the panel is empty ($says): $colours colours", colours >= 4)
+        fun circle(b: Bitmap) = Bitmap.createBitmap(b.copy(Bitmap.Config.ARGB_8888, false), at.left.toInt(), at.top.toInt(), at.width.toInt(), at.height.toInt())
+        val until = SystemClock.uptimeMillis() + 15_000; var moved = false
+        while (!moved && SystemClock.uptimeMillis() < until) { waits(500); moved = !circle(ui.takeScreenshot()).sameAs(circle(first)) }
+        assertTrue("she doesn't move in the panel ($says)", moved)
+        Log.i("MossE2E", "a bot's character moves in the side panel: $says")
+    }
+
+    fun standsAtTheTop(context: Context, name: String, bot: String) {
+        val dir = File(requireNotNull(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir"))).also { it.mkdirs() }
+        val scale = String(shell("settings get global animator_duration_scale")).trim()
+        try {
+            // (Where the emulator has no animations she stands still, as for a person who turned them off.)
+            shell("settings put global animator_duration_scale 1")
+            for ((figure, says, dark) in listOf(Triple("alpha", "MOSS", false), Triple("alpha", "MOSS", true), Triple("alpha-vrm", "MOSS (3D)", false), Triple("alpha-vrm", "MOSS (3D)", true))) {
+                Runner.json("/character?bot=$bot&figure=$figure")
+                shell("cmd uimode night ${if (dark) "yes" else "no"}")
+                ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)).use {
+                    val top = hasTestTag("bot-top-title") and hasContentDescription(name)
+                    compose.waitUntil(90_000) { compose.onAllNodes(top).fetchSemanticsNodes().isNotEmpty() }
+                    compose.waitUntil(120_000) { compose.onAllNodes(top and hasStateDescription(says)).fetchSemanticsNodes().isNotEmpty() }
+                    compose.waitForIdle()
+                    SystemClock.sleep(1_000)
+                    val picture = ui.takeScreenshot()
+                    File(dir, "moss-engine-character-${if (figure == "alpha") "2d" else "3d"}-${if (dark) "dark" else "light"}.png").outputStream().use { check(picture.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                    // What a person sees, not what the page says of itself: her picture in the circle, never the empty ground of it.
+                    val colours = colours(picture, compose.onNode(hasTestTag("bot-character"), useUnmergedTree = true).fetchSemanticsNode().boundsInWindow)
+                    assertTrue("the circle is empty ($says, dark $dark): $colours colours", colours >= 4)
+                    Log.i("MossE2E", "a bot's character stands at the top of its chat: $says")
+                    if (!dark) try { inThePanel(dir, if (figure == "alpha") "2d" else "3d", says, name) } finally { compose.mainClock.autoAdvance = true }
+                }
+            }
+        } finally {
+            shell("cmd uimode night no")
+            shell(if (scale == "null") "settings delete global animator_duration_scale" else "settings put global animator_duration_scale $scale")
+            Runner.json("/character?bot=$bot")
+        }
+    }
+
+    private fun find(what: String, ms: Long = 60_000, fits: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
+        val until = SystemClock.uptimeMillis() + ms
+        // (Read anew at each look: Android keeps what it last read of the screen, and once kept the bot's name from before its character stood.)
+        while (SystemClock.uptimeMillis() < until) { fresh(); node(ui.rootInActiveWindow, fits)?.let { return it }; SystemClock.sleep(300) }
+        val there = mutableListOf<String>()
+        fun read(n: AccessibilityNodeInfo?) { if (n == null) return; val words = listOfNotNull(n.contentDescription, n.text, n.stateDescription).joinToString(" / ") { it.take(40) }; if (words != "") there += words + if (n.isClickable) " (press)" else ""; for (i in 0 until n.childCount) read(n.getChild(i)) }
+        read(ui.rootInActiveWindow)
+        throw AssertionError("not on the screen: $what. There is: ${there.take(60)}")
+    }
+    private fun fresh() { if (android.os.Build.VERSION.SDK_INT >= 34) ui.clearCache() }
+    private fun says(n: AccessibilityNodeInfo, words: String) = n.text?.contains(words) == true || n.contentDescription?.contains(words) == true
+    private fun press(n: AccessibilityNodeInfo) { generateSequence(n) { it.parent }.first { it.isClickable }.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+
+    /** Seconds of processor and MB the app (`page` false) or the program that draws web pages has used. */
+    private fun used(pkg: String, page: Boolean): Pair<Double, Int> {
+        var cpu = 0.0; var mb = 0
+        for (line in String(shell("ps -A -o PID,RSS,TIME+,NAME")).lines()) {
+            val (pid, held, time, name) = line.trim().split(Regex("\\s+"), 4).takeIf { it.size == 4 && it[0].all(Char::isDigit) } ?: continue
+            if (if (page) "webview" !in name || "sandboxed" !in name else name != pkg) continue
+            cpu += time.split(":").fold(0.0) { sum, part -> sum * 60 + (part.toDoubleOrNull() ?: 0.0) }
+            // (The page's program is never asked for its own account of its memory: it is walled off, and being asked ended it.)
+            mb += if (page) (held.toIntOrNull() ?: 0) / 1024 else (Regex("TOTAL PSS:\\s+(\\d+)").find(String(shell("dumpsys meminfo $pid")))?.groupValues?.get(1)?.toInt() ?: 0) / 1024
+        }
+        return cpu to mb
+    }
+    /** Seconds of processor the program that draws her page uses in five seconds. */
+    private fun draws(pkg: String): Double {
+        val from = used(pkg, true).first; val began = SystemClock.uptimeMillis()
+        SystemClock.sleep(5_000)
+        return (used(pkg, true).first - from) / (SystemClock.uptimeMillis() - began) * 5_000
+    }
+
+    /** A long chat read back with her at its top, a 2D one and a 3D one, beside the same chat without her: the app stays up, its frames take no longer, and she
+     *  draws nothing while the chat is away or the app is behind another. What the app takes of the memory is said, for a page of the chat and for all of it.
+     *  (The app's own clock runs here, not the rule's: what is measured is how it draws for a person.) */
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+    fun longChatIsReadBack(context: Context) {
+        val name = "Fern"; val bot = Runner.json("/longchat?name=$name&messages=240").getString("id"); val pkg = context.packageName
+        val size = Regex("(\\d+)x(\\d+)").findAll(String(shell("wm size"))).last().destructured.let { (w, h) -> w.toInt() to h.toInt() }
+        val middle = size.first / 2; val high = size.second * 2 / 5; val low = size.second * 7 / 10
+        fun step(what: String) { Log.i("MossE2E", "long chat, step: $what") }
+        fun back(times: Int, ms: Int = 120) = repeat(times) { shell("input swipe $middle $high $middle $low $ms"); SystemClock.sleep(250) }
+        fun head() = find("the top of the chat") { it.contentDescription?.toString() == name || it.text?.toString() == name }
+        fun stands(says: String?, at: String) { if (says != null) find("her at the top, $at ($says)", 120_000) { it.stateDescription?.toString() == says } }
+        /** How long the app's frames took while the chat is read back: the middle one and the slowest tenth, in ms. */
+        fun frames(what: String): Pair<Int, Int> {
+            shell("dumpsys gfxinfo $pkg reset")
+            step("$what: it is read back")
+            back(12)
+            val said = String(shell("dumpsys gfxinfo $pkg"))
+            fun number(words: String) = Regex("$words:?\\s+(\\d+)").find(said)?.groupValues?.get(1)?.toInt() ?: -1
+            val out = number("50th percentile") to number("90th percentile")
+            Log.i("MossE2E", "long chat, $what: ${number("Total frames rendered")} frames, middle ${out.first} ms, slowest tenth ${out.second} ms")
+            assertTrue("$what: the chat didn't move", number("Total frames rendered") > 30)
+            assertTrue("$what: no frame was measured", out.first > 0)
+            return out
+        }
+        fun opened(figure: String?, block: () -> Unit) {
+            Runner.json("/character?bot=$bot" + if (figure == null) "" else "&figure=$figure")
+            step("the app is opened, ${figure ?: "without her"}")
+            WindowRecomposerPolicy.withFactory(WindowRecomposerFactory.LifecycleAware) {
+                ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)).use {
+                    find("the way to the panel", 90_000) { it.contentDescription?.toString() == "Open the side panel" }
+                    step("the app is there")
+                    if (node(ui.rootInActiveWindow) { it.contentDescription?.toString() == name || it.text?.toString() == name } == null) {
+                        press(find("the way to the panel") { it.contentDescription?.toString() == "Open the side panel" })
+                        press(find("$name in the panel") { it.contentDescription?.startsWith("$name, ") == true })
+                    }
+                    head()
+                    find("the chat's end") { says(it, "Message 240.") }
+                    step("the chat is there")
+                    block()
+                }
+            }
+        }
+        fun earlier() = node(ui.rootInActiveWindow) { n -> says(n, "Show earlier messages") }
+        fun first() = node(ui.rootInActiveWindow) { n -> says(n, "Message 1. ") }
+        /** The chat's list, which goes back a screen at a time as a screen reader has it do: a finger's swipes got nowhere in minutes on a slow emulator. */
+        fun list(): AccessibilityNodeInfo? {
+            val found = mutableListOf<AccessibilityNodeInfo>()
+            node(ui.rootInActiveWindow) { n -> if (n.actionList.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)) found += n; false }
+            return found.maxByOrNull { n -> android.graphics.Rect().also(n::getBoundsInScreen).height() }
+        }
+        /** The way to earlier messages is pressed until the chat's first message is there. */
+        fun allOfIt() {
+            val until = SystemClock.uptimeMillis() + 240_000; var pages = 0; var screens = 0
+            fresh()
+            while (first() == null && SystemClock.uptimeMillis() < until) {
+                val way = earlier()
+                if (way != null) { press(way); pages++; step("page $pages asked for, after $screens screens"); SystemClock.sleep(2_000) }
+                else { list()?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD); screens++; SystemClock.sleep(500) }
+                fresh()
+            }
+            find("the chat's first message, after $pages pages and $screens screens", 5_000) { n -> says(n, "Message 1. ") }
+            step("all of it is read")
+        }
+        val scale = String(shell("settings get global animator_duration_scale")).trim()
+        try {
+            shell("settings put global animator_duration_scale 1")
+            // One start differs from another by more than she costs: three of each, by turns, and the middle one of each three is judged.
+            val kinds = listOf<Pair<String?, String?>>(null to null, "alpha" to "MOSS", "alpha-vrm" to "MOSS (3D)"); val took = kinds.associateWith { mutableListOf<Int>() }
+            fun called(k: Pair<String?, String?>) = k.second?.let { "$it at the top" } ?: "without her"
+            repeat(3) { for (k in kinds) opened(k.first) { stands(k.second, "before"); took.getValue(k) += frames(called(k)).first; stands(k.second, "read back") } }
+            fun middle(k: Pair<String?, String?>) = took.getValue(k).sorted()[1]
+            for (k in kinds) Log.i("MossE2E", "long chat, ${called(k)}: the middle frame of three reads back ${took.getValue(k).joinToString()} ms, judged by ${middle(k)} ms")
+            for (k in kinds.drop(1)) assertTrue("${called(k)}: the chat's frames take longer while she draws: $took", middle(k) <= middle(kinds[0]) + 17)
+            opened(null) {
+                val short = used(pkg, false).second
+                allOfIt()
+                Log.i("MossE2E", "long chat, without her: the app $short MB with 60 messages, ${used(pkg, false).second} MB with 240")
+            }
+            for ((figure, says) in listOf("alpha" to "MOSS", "alpha-vrm" to "MOSS (3D)")) {
+                opened(figure) {
+                    stands(says, "before")
+                    val short = used(pkg, false).second; val shortPage = used(pkg, true).second
+                    allOfIt()
+                    stands(says, "at the chat's beginning")
+                    Log.i("MossE2E", "long chat, $says: the app $short MB with 60 messages, ${used(pkg, false).second} MB with 240; her page's program $shortPage and ${used(pkg, true).second} MB")
+                    val front = draws(pkg)
+                    press(find("Routines") { n -> n.contentDescription?.toString() == "Routines" || n.text?.toString() == "Routines" })
+                    SystemClock.sleep(2_000)
+                    val tab = draws(pkg)
+                    press(find("Chat") { n -> n.contentDescription?.toString() == "Chat" || n.text?.toString() == "Chat" })
+                    stands(says, "back from another tab")
+                    shell("input keyevent KEYCODE_HOME")
+                    SystemClock.sleep(3_000)
+                    val behind = draws(pkg)
+                    context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                    stands(says, "back in front")
+                    Log.i("MossE2E", "long chat, $says: her page used $front s of processor in 5 s in front, $tab s behind another tab, $behind s behind another app")
+                    assertTrue("$says: she draws in front ($front s)", front > 0.05)
+                    assertTrue("$says: she draws behind another tab ($tab s, $front s in front)", tab < front / 4)
+                    assertTrue("$says: she draws behind another app ($behind s, $front s in front)", behind < front / 4)
+                }
+            }
+        } finally {
+            shell(if (scale == "null") "settings delete global animator_duration_scale" else "settings put global animator_duration_scale $scale")
+            Runner.json("/character?bot=$bot")
+        }
+    }
+}

@@ -266,6 +266,15 @@ public actor FakeEngineClient: EngineClient {
     private var hostPagesOffered = true
     public private(set) var hostCalls: [(method: String, params: String)] = []
     public private(set) var typedValuesTaken = 0
+    /// The character one bot has, and whose it is; nil: this environment is from before characters.
+    private var character: SampleCharacter?
+    private var characterOf = ""
+    func setCharacter(_ c: SampleCharacter?, of bot: String, portrait: String?) {
+        let had = characterOf
+        character = c; characterOf = bot
+        if let i = botList.firstIndex(where: { $0.id == bot }) { botList[i].portrait = portrait }
+        for id in Set([had, bot]) where !id.isEmpty { emit(.botRecordChanged(bot: id)) }
+    }
     /// When set, the next call that can fail throws it, once.
     public private(set) var failNext: Failure?
     public func setFail(_ f: Failure?) { failNext = f }
@@ -305,6 +314,12 @@ public actor FakeEngineClient: EngineClient {
         #if DEBUG
         // For pictures: what the engine has to say, beside whatever the scenario holds.
         if ProcessInfo.processInfo.arguments.contains("-withNotices") { noticeList = SampleData.notices }
+        // A bot with a character, in the chat the run opens.
+        if let c = SampleCharacter.fromProcess {
+            let bot = UserDefaults.standard.string(forKey: "open") ?? "alpha", i = botList.firstIndex { $0.id == bot } ?? 0
+            character = c; characterOf = botList[i].id
+            botList[i].portrait = SampleCharacter.portrait
+        }
         // And a coding session (c3) that wrote to other agents.
         if ProcessInfo.processInfo.arguments.contains("-sentMessages") { conversations["c3"] = SampleData.sentMessages }
         #endif
@@ -1614,20 +1629,21 @@ public actor FakeEngineClient: EngineClient {
     public func usageTotals(on computer: String?, from: Int64, to: Int64, group: String, bot: String?) async throws -> UsageTotals {
         // A longer period has more of it.
         let part = from == 0 ? 6 : Double(to - from) / 604_800_000
-        func of(_ key: String, _ input: Double, _ output: Double, _ cost: Double?, _ speed: UsageTotals.Speed? = nil) -> UsageTotals.Total {
-            .init(key: key, inputTokens: Int64(input * part), outputTokens: Int64(output * part), costUsd: cost.map { $0 * part }, speed: speed)
+        func of(_ key: String, _ input: Double, _ output: Double, _ cost: Double?, _ speed: UsageTotals.Speed? = nil, reported: Double? = nil) -> UsageTotals.Total {
+            // Of all time some of it is a provider's own word; of a week all of it is reckoned.
+            .init(key: key, inputTokens: Int64(input * part), outputTokens: Int64(output * part), costUsd: cost.map { $0 * part }, speed: speed, reportedUsd: from == 0 ? reported.map { $0 * part } : nil)
         }
         switch group {
-        case "source": return UsageTotals(groups: [of("claude-code", 758_000, 74_000, nil), of("codex", 535_000, 41_000, nil), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04)])
-        case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 2_275_000, 232_000, 5.45, .init(tokensPerSecond: 62.3, firstWordMs: 1430, answers: 120)), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
-        case "bot": return UsageTotals(groups: [of("-", 1_375_000, 129_000, 2.35), of("alpha", 1_200_000, 120_000, 3.1), of("luna", 90_000, 8000, 0)])
+        case "source": return UsageTotals(groups: [of("claude-code", 758_000, 74_000, nil), of("codex", 535_000, 41_000, nil), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04, reported: 0.04)])
+        case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 2_275_000, 232_000, 5.45, .init(tokensPerSecond: 62.3, firstWordMs: 1430, answers: 120), reported: 3.35), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
+        case "bot": return UsageTotals(groups: [of("-", 1_375_000, 129_000, 2.35, reported: 2.35), of("alpha", 1_200_000, 120_000, 3.1, reported: 1), of("luna", 90_000, 8000, 0)])
         case "computer": return UsageTotals(groups: [of("Laptop", 275_000, 28_000, 0.4), of("Studio", 2_300_000, 221_000, 5.05)])
         case "day":
             // Each week alike: a day without use, one with nothing priced, one free.
             let week: [(part: Double, cost: Double?)?] = [(0.22, 1.2), (0.1, nil), nil, (0.31, 2.4), (0.05, 0), (0.18, 0.9), (0.14, 0.95)]
             let days = UsageTotals(groups: []).days(from: from, to: to, by: .tokens, most: 42).reversed()
             return UsageTotals(groups: days.enumerated().compactMap { i, day in
-                week[i % 7].map { .init(key: day.key, inputTokens: Int64(3_450_000 * $0.part), outputTokens: Int64(330_000 * $0.part), costUsd: $0.cost) }
+                week[i % 7].map { .init(key: day.key, inputTokens: Int64(3_450_000 * $0.part), outputTokens: Int64(330_000 * $0.part), costUsd: $0.cost, reportedUsd: from == 0 && i % 7 == 3 ? $0.cost : nil) }
             })
         case "session": return UsageTotals(groups: [of("-", 40_000, 3000, nil), of("c1", 1_200_000, 120_000, 3.1)])
         case "kind" where bot == "alpha": return UsageTotals(groups: [of("-", 960_000, 100_000, 2.48), of("own", 240_000, 20_000, 0.5), of("service:Voice", 0, 0, 0.12)])
@@ -2830,6 +2846,13 @@ public actor FakeEngineClient: EngineClient {
             hostCalls.append((request.method, request.params))
             commandsRun.append(name)
             return try request.answer(name == "review.diff" ? #"{"result":{"text":"Reviewed"}}"# : #"{"result":null}"#, visible: { $0 })
+        }
+        if ["bot.figure", "bot.figureRead"].contains(request.method) {
+            hostCalls.append((request.method, request.params))
+            // An environment from before characters knows neither call.
+            guard let character else { throw HostSettingsNotOffered() }
+            guard let bot = PageRules.json(request.params)?["bot"] as? String, characterOf == bot else { return try request.answer("{}", visible: { $0 }) }
+            return try request.answer(character.answer(request.method, request.params) ?? "{}", visible: { $0 })
         }
         if olderSettings || !hostPagesOffered { throw HostSettingsNotOffered() }
         // `-instructionsLost`: the first read of a bot's instructions doesn't get through.

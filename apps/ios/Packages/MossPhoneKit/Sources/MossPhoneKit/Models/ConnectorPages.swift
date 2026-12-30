@@ -40,13 +40,17 @@ enum PageRules {
 
     /// The system's own list for the web view: everything is blocked but the page's own documents and those origins.
     static func blockList(_ csp: String) -> String {
-        func rule(_ type: String, _ filter: String) -> [String: Any] { ["trigger": ["url-filter": filter], "action": ["type": type]] }
         let open = origins(csp).map { origin -> String in
             let host = String(origin.dropFirst("https://".count)), wide = host.hasPrefix("*.")
             let name = NSRegularExpression.escapedPattern(for: wide ? String(host.dropFirst(2)) : host)
             return "^https://" + (wide ? "[^/:]*\\." : "") + name + (host.contains(":") ? "/" : "[:/]")
         }
-        let rules = [rule("block", ".*")] + (["^\(scheme):", "^data:", "^blob:"] + open).map { rule("ignore-previous-rules", $0) }
+        return blocks(but: ["^\(scheme):", "^data:", "^blob:"] + open)
+    }
+    /// A block list for a web view: everything but the addresses that begin so.
+    static func blocks(but open: [String]) -> String {
+        func rule(_ type: String, _ filter: String) -> [String: Any] { ["trigger": ["url-filter": filter], "action": ["type": type]] }
+        let rules = [rule("block", ".*")] + open.map { rule("ignore-previous-rules", $0) }
         return String(decoding: (try? JSONSerialization.data(withJSONObject: rules)) ?? Data("[]".utf8), as: UTF8.self)
     }
 

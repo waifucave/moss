@@ -50,6 +50,8 @@ import { FORK_AGENTS_RUNTIME_MIN, runtimeAtLeast, runtimeVersionForGate } from "
 import { scriptWorkerAvailable } from "../../runtime-sdk/script-worker";
 import { serveAcpAgent, toolKindOf, type AcpAgentServer, type AcpQuery, type AcpQueryFn } from "@waifucave/clover-agent-sdk/acp";
 import type { AnswerMeter, SessionMeter } from "../../usage/answer-speed";
+import type { TurnUsageEvent } from "../../usage/counter";
+import { ReportedCost } from "../../usage/reported-cost";
 import { ToolCalls, type SessionToolCount } from "../../usage/tool-calls";
 import type { AgentBackend, AgentDetection, AgentQuirks } from "../../contracts/agent-backend";
 import type { Clock } from "../../contracts/clock";
@@ -692,7 +694,7 @@ export class MossCodeBackend implements AgentBackend {
       retrying: (retry) => tasks?.retrying?.(spec.sessionId, retry),
       warned: (text) => tasks?.warned?.(spec.sessionId, text),
       gone: () => tasks?.gone(spec.sessionId),
-    }, scripts, edits, usage.spent);
+    }, scripts, edits, usage.spent, usage.cost);
     const files = await this.#instructionFiles(spec);
     const wire = deps.wire?.(spec.sessionId) ?? {};
     // ACP carries the message but drops the provider code. Keep only the known
@@ -824,7 +826,7 @@ export class MossCodeBackend implements AgentBackend {
 
   /** What `start` and `serve` share: the session's query on the embedded runtime and its options (the coding tools,
    *  the fence's sandbox and deny rules, the pause and the fence's hooks), checked and filled. */
-  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "begunAnew" | "readingPoint" | "cacheOf" | "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "manyAgents" | "personQuestions" | "coordinating" | "planAsked" | "held" | "helpers" | "bridgeFull" | "bridgeSchemas" | "bridge">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined; worked?: () => void; ownTurn?: (words: unknown, signal: AbortSignal) => Promise<"go" | "over"> }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
+  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "begunAnew" | "readingPoint" | "cacheOf" | "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "manyAgents" | "personQuestions" | "coordinating" | "planAsked" | "held" | "helpers" | "bridgeFull" | "bridgeSchemas" | "bridge">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined; worked?: () => void; ownTurn?: (words: unknown, signal: AbortSignal) => Promise<"go" | "over"> }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void, onCost?: (rows: TurnUsageEvent[]) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
     const deps = this.#deps;
     // The session's own question card (`questions`): a session MOSS runs, never the served query.
     const questions = spec.served === true ? undefined : deps.questions;
@@ -1210,7 +1212,7 @@ export class MossCodeBackend implements AgentBackend {
       const calls = count && !spec.served ? new ToolCalls((name, field) => count(spec.shellSession, name, field), spec.bridgeSchemas,
         (name, failed) => count.result?.(spec.shellSession, spec.bridgeFull?.[name] ? "other" : name, failed), isMossBridgeTool) : undefined;
       return onContext === undefined ? told : reportingContext(told, onContext, scripts, onSpent, calls,
-        spec.bot === undefined || spec.served ? undefined : deps.meter?.(spec.shellSession, () => deps.modelOf?.(spec.shellSession) ?? spec.model ?? deps.defaultModel()));
+        spec.bot === undefined || spec.served ? undefined : deps.meter?.(spec.shellSession, () => deps.modelOf?.(spec.shellSession) ?? spec.model ?? deps.defaultModel()), onCost);
     };
     return { query, options, abort, bridgeCalls, asking: () => asked > 0, routing };
   }
@@ -1485,7 +1487,7 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
  *  one through the server's own writer, so it reaches the client before the prompt's answer (the server's pump answers
  *  only after the result is handed on); `heard` and the writer learn the ACP session's id from the lines either side
  *  sends. Nothing is said before the session is known, or for a count that isn't a whole positive number. */
-export function contextUpdates(): { report: (tokens: number) => void; /** What the running turn's model has written so far, for MOSS's own client alone (`_meta`; no `used`). */ spent: (tokens: number) => void; writer: (write: (line: string) => void) => (line: string) => void; heard: (line: string) => void } {
+export function contextUpdates(): { report: (tokens: number) => void; /** What the running turn's model has written so far, for MOSS's own client alone (`_meta`; no `used`). */ spent: (tokens: number) => void; /** What the turn used by model, where the provider says what it cost, the same way. */ cost: (rows: TurnUsageEvent[]) => void; writer: (write: (line: string) => void) => (line: string) => void; heard: (line: string) => void } {
   let sessionId: string | undefined;
   let send: ((line: string) => void) | undefined;
   const learn = (line: string) => {
@@ -1502,6 +1504,10 @@ export function contextUpdates(): { report: (tokens: number) => void; /** What t
     report: (tokens) => {
       if (send === undefined || sessionId === undefined || !Number.isInteger(tokens) || tokens <= 0) return;
       send(`${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: { sessionUpdate: "usage_update", used: tokens } } })}\n`);
+    },
+    cost: (rows) => {
+      if (send === undefined || sessionId === undefined) return;
+      send(`${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: { sessionUpdate: "usage_update", _meta: { moss: { cost: rows } } } } })}\n`);
     },
     spent: (tokens) => {
       if (send === undefined || sessionId === undefined) return;
@@ -1520,7 +1526,8 @@ export function contextUpdates(): { report: (tokens: number) => void; /** What t
 
 /** The query, with each `result`'s `context_tokens` (the runtime's count of the last main-loop request's whole prompt,
  *  cache included: what a bot's turn reports as its context) handed to `report` before the result goes on. */
-export function reportingContext(q: AcpQuery, report: (tokens: number) => void, scripts?: ScriptCalls, spent?: (tokens: number) => void, calls?: ToolCalls, meter?: AnswerMeter): AcpQuery {
+export function reportingContext(q: AcpQuery, report: (tokens: number) => void, scripts?: ScriptCalls, spent?: (tokens: number) => void, calls?: ToolCalls, meter?: AnswerMeter, cost?: (rows: TurnUsageEvent[]) => void): AcpQuery {
+  const reported = cost === undefined ? undefined : new ReportedCost();
   // The main loop's requests of this turn: those that ended, and the one that runs (its count only grows).
   let ended = 0, now = 0;
   return new Proxy(q, {
@@ -1539,6 +1546,10 @@ export function reportingContext(q: AcpQuery, report: (tokens: number) => void, 
               if (typeof n === "number" && Number.isInteger(n) && n > now) { now = n; try { spent(ended + now); } catch { /* a report never stops the agent */ } }
             }
             if (msg?.type === "result") ended = now = 0;
+            if (msg?.type === "result" && msg.parent_tool_use_id == null) {
+              const rows = reported?.of(m as Record<string, unknown>) ?? [];
+              if (rows.length > 0) try { cost!(rows); } catch { /* a report never stops the agent */ }
+            }
             if (msg?.type === "result" && typeof msg.context_tokens === "number") {
               try { report(msg.context_tokens); } catch { /* a report never stops the agent */ }
             }

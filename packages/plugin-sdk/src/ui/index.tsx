@@ -38,6 +38,9 @@ export { HelpMark, type HelpMarkProps } from "./HelpMark";
 export { WEEKDAYS, weekday, momentWords, needsYouWords, routineStateWords, runTitle, runWord, scheduleWords, specOf, timeOf, useCodeRoutines, type CodeRoutineOpened, type CodeRoutineView, type RoutineEvery, type RoutineRunView, type RoutineTime } from "./code-routines";
 import { kitText } from "./kit-text";
 import { usePixelRatio, wholePixels } from "./whole-pixels";
+
+/** Set by the build of a page that stands alone (`figures`): it holds everything it needs and loads no other module. */
+declare const __MOSS_PAGE__: true | undefined;
 export { kitText };
 export { copyText, notCopied } from "./copy";
 export { noticeText, toldIn, toldWords } from "./notice-words";
@@ -1496,7 +1499,7 @@ export function usePluginApi(): PluginApi {
         // Made here, in the layer, on its own origin: the core serves the files (`/_x/`), never this call.
         import: (name: string, path: string, opts?: { frame?: HTMLIFrameElement }) => importFromDownload((p, args) => layerCall(part.mount, p, args), name, path, {
           origin: location.origin, document,
-          load: (url) => import(/* @vite-ignore */ url) as Promise<Record<string, unknown>>,
+          load: typeof __MOSS_PAGE__ !== "undefined" ? () => Promise.reject(new Error("a page of its own has no downloads")) : (url) => import(/* @vite-ignore */ url) as Promise<Record<string, unknown>>,
           ...(opts?.frame !== undefined ? { frame: opts.frame } : {}),
         }),
       } as unknown as Partial<PluginApi["downloads"]>,

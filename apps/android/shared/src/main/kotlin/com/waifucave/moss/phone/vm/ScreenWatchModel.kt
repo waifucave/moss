@@ -220,15 +220,6 @@ class ScreenWatchModel(
         w.stop()
     }
 
-    /** The page goes because Android starts its window again: what is held down is let go, and a screen taken over from a bot or a session stays taken until the page
-     *  that comes in its place has it. */
-    fun stopForAnother() {
-        fun end() { stop(); video.release() }
-        if (from == null) return end()
-        releaseHeld()
-        scope.launch { delay(ANOTHER_MS); end() }
-    }
-
     /** Watches again after an end or a failure. */
     fun retry() {
         stop()
@@ -729,8 +720,6 @@ class ScreenWatchModel(
         /** The most UTF-16 units of one text input (the protocol takes 1024). */
         const val TEXT_LINE_MAX = 1024
         private const val SHAPES_MAX = 64
-        /** How long the page that comes in place of one Android lets go of has to be there. */
-        private const val ANOTHER_MS = 8_000L
         private const val KEY_INTERVAL = 0.5 // seconds, packages/core/src/screen/host.ts keyRequestMinMs
 
         /** Said above the picture while the link is a slow relay (`SCREEN_RELAY_NOTICE`). */
