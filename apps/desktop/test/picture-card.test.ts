@@ -8,6 +8,7 @@ const row = (label: string, value: string, language = "ja") => cardRow({ label, 
 
 test("the price, or that it isn't known, is said in the window's language", () => {
   expect(row("Price", priceLine({ usd: 0.03 }))).toEqual({ label: "料金", value: "約$0.03" });
+  expect([row("Price", priceLine({ usd: 0.05, from: true })).value, row("Price", priceLine({ usd: 0.05, from: true }), "en").value]).toEqual(["約$0.05から", "From about $0.05"]);
   expect(row("Price", priceLine(undefined))).toEqual({ label: "料金", value: "料金はわかりません。" });
   expect(row("Price", priceLine(undefined), "en")).toEqual({ label: "Price", value: "The price isn't known." });
 });
@@ -15,6 +16,7 @@ test("the price, or that it isn't known, is said in the window's language", () =
 test("what MOSS Pictures says is said piece by piece; another plugin's words stay its own", () => {
   expect(row("MOSS Pictures says", "Gemini 3 Pro Image from Google · 1 picture · 4K · about $0.134")).toEqual({ label: "MOSS Picturesからの説明", value: "Gemini 3 Pro Image（Google） · 画像1枚 · 4K · 約$0.134" });
   expect(row("MOSS Pictures says", "GPT Image 2 from OpenAI · 3 pictures · 1024x1024 · billed by tokens").value).toBe("GPT Image 2（OpenAI） · 画像3枚 · 1024x1024 · トークン単位の料金");
+  expect(row("MOSS Pictures says", "GPT Image 2 from OpenAI · 1 picture · 1536x1024 · from about $0.05").value).toBe("GPT Image 2（OpenAI） · 画像1枚 · 1536x1024 · 約$0.05から");
   expect(row("Acme says", "1 picture").value).toBe("1 picture");
 });
 

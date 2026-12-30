@@ -42,6 +42,7 @@ test("a picture call says what it does, that its price is being asked for, and i
   setWindowStrings(ja);
   expect([toolSentence([call]), toolFragment(call.name, 2, "doing"), S.toolPricing]).toEqual(["画像を1回作成", "画像を2回作成中", "料金を確認中"]);
   expect(saidOutput(call, drawn)).toBe("GPT Image 2.6 Flare（OpenAI）で作成しました。約$0.03。画像モデルが選ばれていないため、使える中で一番安いモデルを使いました。設定で変更できます。");
+  expect(saidOutput(call, "Drawn with GPT Image 2.6 Flare (OpenAI), from about $0.05.")).toBe("GPT Image 2.6 Flare（OpenAI）で作成しました。約$0.05から。");
   expect(saidOutput(call, "No image model is ready. OpenAI isn't ready: set it up in Settings.")).toBe("使える画像モデルがありません。OpenAIはまだ使えません：設定で準備してください。");
   expect(saidOutput(call, "A file was made but couldn't be put in the outputs folder: it couldn't be moved (ENOSPC). It is kept at /a/b.png, and is moved to the outputs folder once there is room. Don't make it again.")).toContain("/a/b.pngに保管してあり");
   // Why a maker made none: the reason in the window's language, what the maker itself wrote as it came.

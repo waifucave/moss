@@ -110,6 +110,69 @@ describe("GenerateImage", () => {
     expect(drawn(w)).toEqual([{ prompt: "x", count: 2, model: "google/lite" }]);
   }));
 
+  describe("a model whose price hangs on size and quality", () => {
+    // A stand-in for the catalogue: a price at three sizes and two of its qualities, and none for a size or a quality that isn't named.
+    const SIZES = ["1024x1024", "1536x1024", "1024x1536"], EACH: Record<string, number> = { low: 0.02, high: 0.05 };
+    const row = model("openai/priced", "Priced", { usdPerMillion: 30, sizes: SIZES, qualities: ["low", "high", "max"] });
+    const priced = (more: Partial<Model> = {}) => {
+      const w = world(), call = w.api.points.call;
+      const one = { ...row, ...more };
+      w.api.points.call = (async (p: string, e: { entryId: string }, handler: string, args: Record<string, unknown>) => {
+        if (e.entryId !== "openai" || (handler !== "models" && handler !== "quote")) return call(p, e as never, handler, args);
+        if (handler === "models") return [one];
+        if (args.aspectRatio !== undefined && !one.aspectRatios?.length) return { refused: "Priced takes no aspect ratio." };
+        const count = (args.count as number | undefined) ?? 1, each = SIZES.includes(String(args.size)) ? EACH[String(args.quality)] : undefined;
+        return { model: one.id, title: one.title, count, ...(args.size === undefined ? {} : { size: args.size }), ...(each === undefined ? { words: "billed by tokens" } : { usd: each * count, words: `about $${each * count}` }) };
+      }) as PicturesApi["points"]["call"];
+      return w;
+    };
+    const quoted = async (args: Record<string, unknown>, more?: Partial<Model>) => { const q = await tool(priced(more).api).quote({ prompt: "x", model: "priced", ...args }); return [text(q).split(" · ").slice(2).join(" · "), q._meta!["moss/price"]]; };
+
+    test("a call that names neither gets a size by its shape and high quality, and its card a price", async () => {
+      expect(await quoted({})).toEqual(["1024x1024 · about $0.05", { usd: 0.05 }]);
+      expect([(await quoted({ aspectRatio: "3:2" }))[0], (await quoted({ aspectRatio: "9:16" }))[0], (await quoted({ aspectRatio: "1:1" }))[0]]).toEqual(["1536x1024 · about $0.05", "1024x1536 · about $0.05", "1024x1024 · about $0.05"]);
+      // What the call names stays; "auto" names nothing.
+      expect([(await quoted({ quality: "low" }))[0], (await quoted({ size: "1536x1024" }))[0], (await quoted({ size: "auto", quality: "auto" }))[0]]).toEqual(["1024x1024 · about $0.02", "1536x1024 · about $0.05", "1024x1024 · about $0.05"]);
+      expect(await quoted({ size: "2048x1152" })).toEqual(["2048x1152 · billed by tokens", undefined]);
+      expect(await quoted({ quality: "max" })).toEqual(["1024x1024 · billed by tokens", undefined]);
+    });
+
+    test("the picture is made with exactly what the card said, and with the same where no card came", () => inTemp(async (temp) => {
+      for (const carded of [true, false]) {
+        const w = priced(), t = tool(w.api, { temp }), args = { prompt: "x", model: "priced", aspectRatio: "16:9" };
+        const q = carded ? await t.quote(args) : undefined;
+        if (q !== undefined) expect(q._meta!["moss/fixed"]).toEqual({ model: "moss/model-openai#openai#openai/priced", count: 1, size: "1536x1024", quality: "high", aspectRatio: null });
+        const r = await t.make(args, { ...(q === undefined ? {} : { fixed: q._meta!["moss/fixed"] }), notice: w.notice });
+        expect(drawn(w).map(({ count: _c, ...a }) => a)).toEqual([{ prompt: "x", size: "1536x1024", quality: "high", model: "openai/priced" }]);
+        expect([text(r), w.said[0]]).toEqual(["Drawn with Priced (OpenAI), about $0.05.", "spend openai/priced 0.05"]);
+      }
+    }));
+
+    test("a model with one price, or with none at all, is asked for what the call names and no more", () => inTemp(async (temp) => {
+      const w = world({ setting: "" }), t = tool(w.api, { temp });
+      await t.make({ prompt: "x" });
+      await t.make({ prompt: "x", model: "flare" });
+      expect(drawn(w)).toEqual([{ prompt: "x", model: "google/lite" }, { prompt: "x", model: "openai/flare" }]);
+      expect((await quoted({}, { sizes: ["1k"] }))[0]).toBe("billed by tokens");
+    }));
+
+    test("a change to a picture costs from what the estimate says, on the card and in the answer", () => inTemp(async (temp) => {
+      await writeFile(join(temp, "1.png"), new Uint8Array([9]));
+      const w = priced(), t = tool(w.api, { temp }), args = { prompt: "bluer", model: "priced", images: [join(temp, "1.png")] };
+      const q = await t.quote(args);
+      expect([text(q), q._meta!["moss/price"]]).toEqual(["Priced from OpenAI · 1 picture · 1024x1024 · from about $0.05", { usd: 0.05, from: true }]);
+      expect(text(await t.make(args))).toBe("Drawn with Priced (OpenAI), from about $0.05.");
+      // One with no price has none to begin from.
+      expect(await quoted({ images: ["file_a"], quality: "max" })).toEqual(["1024x1024 · billed by tokens", undefined]);
+    }));
+
+    test("the fields say what comes when they are left out", () => {
+      const { size, aspectRatio, quality } = INPUT_SCHEMA.properties;
+      expect([size.description, aspectRatio.description, quality.description].map((d) => d.includes("Left out"))).toEqual([true, true, true]);
+      expect(quality.description).toContain('"low" for drafts, "max" only when the person asks');
+    });
+  });
+
   test("a refusal is said as it came, and is billed only where that isn't known", () => inTemp(async (temp) => {
     const no = world({ answer: { refused: "Google refused to draw this: it is against its rules." } });
     const r = await tool(no.api, { temp }).make({ prompt: "x" }, { notice: no.notice });

@@ -224,7 +224,7 @@ describe("a plugin tool's marks", () => {
     expect(await ask()).toEqual([{ field: "source", label: "Price", text: "The price isn't known." }]);
     answer = { content: [{ type: "text", text: "No image model is ready." }], isError: true, _meta: { "moss/refused": true } };
     expect(await ask()).toEqual({ refused: "No image model is ready." });
-    expect([priceLine({ usd: 0.004 }), priceLine({ usd: 1e9 }), priceLine(undefined)]).toEqual(["About $0.004", "The price isn't known.", "The price isn't known."]);
+    expect([priceLine({ usd: 0.004 }), priceLine({ usd: 1e9 }), priceLine({ usd: 0.05, from: true }), priceLine({ from: true })]).toEqual(["About $0.004", "The price isn't known.", "From about $0.05", "The price isn't known."]);
   });
 
   test("a picture that isn't handed over is said, and the tool isn't called", async () => {

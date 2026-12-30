@@ -1220,6 +1220,9 @@
 "Free up context by turning the conversation so far into a summary" = "Free up context by turning the conversation so far into a summary";
 "From" = "From";
 "From MOSS" = "From MOSS";
+"From about ${0}" = "From about ${0}";
+"From about $%@" = "From about $%1$@";
+"From about $%lld" = "From about $%1$lld";
 "From agents" = "From agents";
 "From agents on the linked environment" = "From agents on the linked environment";
 "From bots" = "From bots";
@@ -3817,6 +3820,9 @@
 "first word after %lld s" = "first word after %1$lld s";
 "for new line" = "for new line";
 "form" = "form";
+"from about ${0}" = "from about ${0}";
+"from about $%@" = "from about $%1$@";
+"from about $%lld" = "from about $%1$lld";
 "green" = "green";
 "grey" = "grey";
 "https://" = "https://";

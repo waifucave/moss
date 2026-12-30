@@ -1153,6 +1153,7 @@
     "moss.kit.said.pictureSomeTooLarge": "{b}枚中{a}枚は{n} MBを超え、MOSSが保存できる大きさを超えていました。作成済みのため料金はかかります。",
     "moss.kit.said.pictureDrawn": "{model}（{maker}）で作成しました。{cost}。",
     "moss.kit.said.pictureAbout": "約${amount}",
+    "moss.kit.said.pictureFromAbout": "約${amount}から",
     "moss.kit.said.pictureByTokens": "トークン単位の料金",
     "moss.kit.said.pictureCheapest": "画像モデルが選ばれていないため、使える中で一番安いモデルを使いました。設定で変更できます。",
     "moss.kit.said.pictureCheapestReady": "使える中で一番安いモデル",

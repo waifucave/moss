@@ -1153,6 +1153,7 @@
     "moss.kit.said.pictureSomeTooLarge": "{a} of {b} were larger than {n} MB, which is more than MOSS keeps, though drawn and billed.",
     "moss.kit.said.pictureDrawn": "Drawn with {model} ({maker}), {cost}.",
     "moss.kit.said.pictureAbout": "about ${amount}",
+    "moss.kit.said.pictureFromAbout": "from about ${amount}",
     "moss.kit.said.pictureByTokens": "billed by tokens",
     "moss.kit.said.pictureCheapest": "No image model is chosen, so the cheapest ready one was used; another can be chosen in Settings.",
     "moss.kit.said.pictureCheapestReady": "Cheapest ready",

@@ -1220,6 +1220,9 @@
 "Free up context by turning the conversation so far into a summary" = "これまでの会話を要約してコンテキストに空きを作る";
 "From" = "送信元";
 "From MOSS" = "MOSSから";
+"From about ${0}" = "約${0}から";
+"From about $%@" = "約$%1$@から";
+"From about $%lld" = "約$%1$lldから";
 "From agents" = "エージェントから";
 "From agents on the linked environment" = "連携中の環境のエージェントから";
 "From bots" = "ボットから";
@@ -3817,6 +3820,9 @@
 "first word after %lld s" = "最初の言葉まで%1$lld秒";
 "for new line" = "で改行";
 "form" = "フォーム";
+"from about ${0}" = "約${0}から";
+"from about $%@" = "約$%1$@から";
+"from about $%lld" = "約$%1$lldから";
 "green" = "緑";
 "grey" = "グレー";
 "https://" = "https://";

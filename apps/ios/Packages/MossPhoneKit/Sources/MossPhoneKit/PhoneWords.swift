@@ -121,9 +121,9 @@ private let cardLines = [
     "{0} wants to spend money with {1} from {2} on {3}.", "{0} wants to spend money with {1} from {2}.",
     "{0} wants to use {1} from {2} on {3}.", "{0} wants to use {1} from {2}.",
     "Always: {0} may use {1} from {2} on {3}, whatever it is given", "Always: {0} may use {1} from {2}, whatever it is given",
-    "One of your pictures goes to {0}.", "{0} of your pictures go to {1}.", "Use {0}?", "About ${0}",
+    "One of your pictures goes to {0}.", "{0} of your pictures go to {1}.", "Use {0}?", "About ${0}", "From about ${0}",
 ]
-private let quoteParts = ["1 picture", "billed by tokens", "{0} pictures", "about ${0}", "{0} from {1}"]
+private let quoteParts = ["1 picture", "billed by tokens", "{0} pictures", "about ${0}", "from about ${0}", "{0} from {1}"]
 private let counted = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"]
 private let askers: Set<String> = ["A session of yours", "A coding agent", "your own sessions"]
 

@@ -86,6 +86,8 @@ final class PhoneWordsTests: XCTestCase {
         XCTAssertEqual(cardWords("Use MOSS Pictures?"), "MOSS Picturesを使いますか？")
         XCTAssertEqual(cardWords("Three of your pictures go to Google."), "あなたの画像3枚がGoogleに送られます。")
         XCTAssertEqual(cardRowWords("Price", "About $0.134").value, "約$0.134")
+        XCTAssertEqual(cardRowWords("Price", "From about $0.05").value, "約$0.05から")
+        XCTAssertEqual(cardRowWords("MOSS Pictures says", "Lite from Google · 1 picture · from about $0.05").value, "Lite（Google） · 画像1枚 · 約$0.05から")
         XCTAssertEqual(cardRowWords("Price", "The price isn't known.").value, "料金はわかりません。")
         XCTAssertEqual(cardRowWords("MOSS Pictures says", "Lite from Google · 2 pictures · about $0.07").value, "Lite（Google） · 画像2枚 · 約$0.07")
         // A name that holds the line's own words can't be told from them, and another plugin's words are its own.
