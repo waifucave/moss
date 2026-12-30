@@ -6,7 +6,9 @@ import type { BotMessage } from "./ledger";
 /** The live zone comes from the same reader as the bot's schedules. */
 export function timeOf(at: number, timeZone?: string): string {
   try {
-    return new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(at);
+    // Put together here: how the parts are joined ("2026, 08:30" or "2026 at 08:30") goes by the version of the system's date words.
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(at).map((x) => [x.type, x.value]));
+    return `${p.weekday}, ${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute}`;
   } catch { return new Date(0).toISOString(); }
 }
 
