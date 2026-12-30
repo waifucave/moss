@@ -19,17 +19,20 @@ struct NameContrast {
         "worst \(String(format: "%.1f", worst)) to 1 at \(Int(at.x)), \(Int(at.y)); letters \(ink), ground there \(ground), \(spots) spots read"
     }
 
-    /// The words of a button in the system's bar, which has its own weight, and at the largest text a size of its own between two: the first font whose letters
-    /// are found there.
+    /// The words of a button in the system's bar, which has its own weight, and at the largest text a size of its own between two: the font that
+    /// fits best. (One that doesn't may lie on bare ground, and reads as nothing.)
     static func readInBar(_ name: String, in frame: CGRect, size: String?, of image: UIImage) -> NameContrast? {
+        var best: NameContrast?
         for points in size == nil ? [17] : Array(17...24) {
             for weight in [UIFont.Weight.medium, .semibold, .regular] {
                 let font = UIFont.systemFont(ofSize: CGFloat(points), weight: weight), wide = NSAttributedString(string: name, attributes: [.font: font]).size()
                 guard wide.width <= frame.width + 1, wide.height <= frame.height + 1 else { continue }
-                if let found = read(name, in: frame, somewhere: true, size: size, font: font, of: image) { return found }
+                guard let found = read(name, in: frame, somewhere: true, size: size, font: font, of: image) else { continue }
+                if found.worst >= needed { return found }
+                if found.worst > best?.worst ?? 0 { best = found }
             }
         }
-        return nil
+        return best
     }
 
     /// `frame`: the text's own, or (`somewhere`) a place it stands in. `size`: the letters' size, nil for the usual one.

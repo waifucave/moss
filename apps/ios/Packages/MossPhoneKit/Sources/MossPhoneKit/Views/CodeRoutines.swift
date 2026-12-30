@@ -238,11 +238,11 @@ private struct ScheduleEditor: View {
                 } label: {
                     // As wide as its row: pressed anywhere on it, and read as one button.
                     Text("Used before").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }.accessibilityLabel("Used before").accessibilityIdentifier("code-routine-used")
+                }.accessibilityElement(children: .combine).accessibilityIdentifier("code-routine-used")
             }
             Button("Browse folders and repositories") { place = NewSessionModel(client: client, computer: form.draft.computer, creatingProject: true) }
                 .disabled(form.draft.computer.isEmpty)
-            TextField("Working folder", text: $form.draft.root).fadesWhenLong(form.draft.root, keepsEnd: true).autocorrectionDisabled().textInputAutocapitalization(.never)
+            TextField("Working folder", text: $form.draft.root).accessibilityLabel("Working folder").fadesWhenLong(form.draft.root, keepsEnd: true).autocorrectionDisabled().textInputAutocapitalization(.never)
                 .accessibilityIdentifier("code-routine-folder")
         } header: { Text("Folder") } footer: { Text("Each run starts a session in this folder, with the environment’s time and approval level.") }
     }

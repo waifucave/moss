@@ -233,52 +233,30 @@ final class CodeRestUITests: XCTestCase {
         let width = app.textFields["Width"].firstMatch
         XCTAssertTrue(width.waitForExistence(timeout: 10))
         try shot("page-size-\(look)")
-        // It has the cursor already, behind its last digit. The keys on the screen are pressed, as a person does: what the test tool types comes as from an
-        // attached keyboard, for which an iPad puts its own keys away at the next press, and the question slides from under the finger.
-        XCTAssertTrue(app.keys["4"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 10), "the question's field has the keys, those for numbers")
-        let back = app.keys.matching(NSPredicate(format: "label ==[c] 'delete'")).firstMatch
-        for _ in 0..<3 { back.tap() }
-        for digit in ["4", "1", "2"] { app.keys[digit].firstMatch.tap() }
-        XCTAssertEqual(width.value as? String, "412", "the new width stands there")
+        // It has the cursor already, behind its last digit. Typed and pressed as by a finger, at places on the screen: before a press on an element the test tool
+        // first handles an open question as an interruption, which takes the keyboard from its field, and the question slides from under the press.
+        let screen = XCUIApplication(bundleIdentifier: "com.apple.springboard").coordinate(withNormalizedOffset: .zero)
+        func finger(_ element: XCUIElement, _ what: String) throws {
+            guard element.waitForExistence(timeout: 10) else {
+                try shot("page-missing-\(look)")
+                return XCTFail("\(what) isn't there; the width is \(width.exists ? "\(width.value ?? "")" : "gone"), the keyboard \(app.keyboards.firstMatch.exists ? "\(app.keyboards.firstMatch.frame)" : "gone")")
+            }
+            screen.withOffset(CGVector(dx: element.frame.midX, dy: element.frame.midY)).tap()
+        }
+        for digit in 0..<3 {
+            try finger(app.keys.matching(NSPredicate(format: "label ==[c] 'delete'")).firstMatch, "Delete")
+            let left = String("844".prefix(2 - digit))
+            // An empty field says its placeholder.
+            XCTAssertTrue(width.wait(for: \.stringValue, toEqual: left.isEmpty ? "Width" : left, timeout: 5), "\(width.value ?? "")")
+        }
+        for digit in ["4", "1", "2"] { try finger(app.keys[digit].firstMatch, digit) }
+        XCTAssertTrue(width.wait(for: \.stringValue, toEqual: "412", timeout: 5), "the new width stands there: \(width.value ?? "")")
         try shot("page-typed-\(look)")
-        app.buttons["Apply"].firstMatch.tap()
+        try finger(app.buttons["Apply"].firstMatch, "Apply")
         try shot("page-pressed-\(look)")
         says("412 × 390")
         try shot("page-sized-\(look)")
         press("Fit"); says("Fit")
-    }
-
-    func testProbeGrey() throws { try probe("grey", []) }
-    func testProbeNeverGrey() throws { try probe("never", ["-neverGrey", "YES"]) }
-    private func probe(_ kind: String, _ more: [String]) throws {
-        continueAfterFailure = true
-        watchPage(more)
-        for row in ["Phone", "Size"] {
-            app.buttons["page-device"].firstMatch.tap()
-            let there = app.buttons[row].firstMatch
-            XCTAssertTrue(there.wait(for: \.isHittable, toEqual: true, timeout: 10), row)
-            there.tap()
-            _ = there.waitForNonExistence(timeout: 5)
-        }
-        let width = app.textFields["Width"].firstMatch
-        XCTAssertTrue(width.waitForExistence(timeout: 10))
-        Thread.sleep(forTimeInterval: 1)
-        func note(_ step: String) {
-            let keys = app.keys.allElementsBoundByIndex.prefix(16).map(\.label).joined(separator: " "), ask = app.alerts.firstMatch
-            print("IW SIZE \(kind) \(step): question \(ask.exists ? "\(ask.frame) width \(width.value ?? "")" : "none") apply \(app.buttons["Apply"].firstMatch.exists && app.buttons["Apply"].firstMatch.isEnabled) device \(app.buttons["page-device"].firstMatch.value ?? "") keyboard \(app.keyboards.firstMatch.exists ? "\(app.keyboards.firstMatch.frame)" : "none") keys \(keys)")
-            try? shot("page-\(kind)-\(step)")
-        }
-        note("0-open")
-        for (n, key) in ["delete", "delete", "delete", "4", "1", "2"].enumerated() {
-            let press = app.keys.matching(NSPredicate(format: "label ==[c] %@", key)).firstMatch
-            guard press.exists else { print("IW SIZE \(kind) no key \(key)"); break }
-            press.tap()
-            Thread.sleep(forTimeInterval: 0.7)
-            note("\(n + 1)-\(key)")
-        }
-        app.buttons["Apply"].firstMatch.tap()
-        Thread.sleep(forTimeInterval: 1.5)
-        note("7-applied")
     }
 
     /// A routine is set up with pickers: when it runs, its folder, and the agent with its model.
@@ -314,4 +292,8 @@ final class CodeRestUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "it is in the list")
         XCTAssertTrue(row.label.contains("Mon"), row.label)
     }
+}
+
+private extension XCUIElement {
+    var stringValue: String { value as? String ?? "" }
 }

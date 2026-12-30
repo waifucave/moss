@@ -484,6 +484,9 @@ enum AuditRunner {
             // Where each one is, so a red names the control to label.
             for b in unlabelledButtons {
                 print("AUDIT UNLABELLED \(name) \(size ?? "default"): frame \(b.frame) id '\(b.identifier)' value '\(String(describing: b.value ?? ""))'")
+                for o in elements where o.frame.contains(CGPoint(x: b.frame.midX, y: b.frame.midY)) && o.frame.height < 100 {
+                    print("AUDIT UNLABELLED THERE type \(o.elementType.rawValue) '\(firstLine(o.label))' id '\(o.identifier)' frame \(o.frame)")
+                }
             }
             print("IW AUDIT \(bundleID) \(name) \(size ?? "default"): unlabelled buttons \(unlabelled); spoken: \(labels.joined(separator: " | "))")
             XCTAssertEqual(unlabelled, 0, "\(name): a button with no label")
@@ -517,9 +520,12 @@ enum AuditRunner {
             // The words of a button in the system's bar are measured the same way: its glass has a shadow and an edge of its own, and the check failed black
             // letters on white there (run 52746996329, Cancel, Save and Done of every new panel).
             @MainActor func barReads(_ button: XCUIElementSnapshot?, picture: UIImage?) -> Bool {
-                guard let button, inBar(button), !button.label.isEmpty else { return false }
-                let image = picture ?? XCUIScreen.main.screenshot().image, tag = "\(name) \(size ?? "default") \(button.label)"
-                let reading = NameContrast.readInBar(button.label, in: button.frame, size: size, of: image)
+                guard let button else { return false }
+                // What stands in a field is measured too: its own letters, wherever in the field they begin.
+                let field = button.elementType == .textField, text = field ? button.value as? String ?? "" : button.label
+                guard field || inBar(button), !text.isEmpty else { return false }
+                let image = picture ?? XCUIScreen.main.screenshot().image, tag = "\(name) \(size ?? "default") \(field ? "field" : text)"
+                let reading = field ? NameContrast.read(text, in: button.frame, somewhere: true, size: size, of: image) : NameContrast.readInBar(text, in: button.frame, size: size, of: image)
                 print("IW AUDIT BAR MEASURED \(tag): \(reading?.words ?? "the letters weren't found")")
                 NameContrast.keep(reading, tag, of: image, in: test)
                 return (reading?.worst ?? 0) >= NameContrast.needed
