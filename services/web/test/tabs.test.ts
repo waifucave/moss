@@ -436,6 +436,29 @@ describe("a tab as the person sees it", () => {
     expect(w.streams()).toEqual([]);
   });
 
+  test("switching tabs pauses pictures, including a late picture, and coming back resumes them", async () => {
+    let finish!: (value: ReturnType<typeof still>) => void;
+    const pending = new Promise<ReturnType<typeof still>>((done) => { finish = done; });
+    const w = view({ "browser.picture": () => w.f.calls.length === 1 ? pending : still(9) });
+    w.v.setVisible(false);
+    const running = w.v.start();
+    await tick();
+    expect(w.f.calls).toHaveLength(0);
+    w.v.setVisible(true);
+    await until(() => w.f.calls.length === 1);
+    w.v.setVisible(false);
+    finish(still(3));
+    await new Promise((done) => setTimeout(done, 30));
+    expect(w.f.calls).toHaveLength(1);
+    expect(w.pictures).toEqual([]);
+    w.v.setVisible(true);
+    await until(() => w.pictures.length > 0);
+    expect(w.pictures[0]).toBe(9);
+    w.v.setVisible(false);
+    await w.v.leave();
+    await running;
+  });
+
   test("Take over starts the stream and the person's input; Give back ends both, and it is pictures again", async () => {
     const w = view({ "browser.picture": (p) => (p.after === 3 ? {} : still(3)) });
     w.v.send({ kind: "ime", text: "nobody has it" });

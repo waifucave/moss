@@ -186,6 +186,24 @@ for (const way of ["", ", whose MOSS is older"]) describe(`a session's page on a
     expect([p.asks.length, p.app.commands.some((c) => c.command.kind === "stream")]).toEqual([asks, false]);
   });
 
+  test("a hidden panel and a disposed panel ask for no pictures even with a reader attached", async () => {
+    const p = await pair();
+    const tab = await p.open();
+    p.away.subscribe(tab.id, () => {});
+    const count = () => p.asks.filter((m) => m === "browser.picture").length;
+    await until("pictures", () => count() > 1);
+    p.away.leave("browser");
+    const hidden = count();
+    await wait(40);
+    expect(count()).toBe(hidden);
+    p.away.show(tab.id, "browser");
+    await until("pictures again", () => count() > hidden);
+    p.away.dispose();
+    const gone = count();
+    await wait(40);
+    expect(count()).toBe(gone);
+  });
+
   test("the first press streams the page, given back it is pictures again and nothing is streamed", async () => {
     const p = await pair();
     const tab = await p.open();

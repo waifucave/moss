@@ -140,13 +140,16 @@ export class TabsElsewhere {
     const a = this.#get(id);
     this.leave(view, id);
     this.#patch(a, { place: "shown", view });
+    const w = a.watch;
+    if (w !== undefined && w.readers.size > 0) void (w.older === true ? this.#start(a, w) : this.#look(a, w));
     return { ...a.view };
   }
 
   hide(id: string): TabView {
     const a = this.#get(id);
-    if (a.view.heldByUser) void this.giveBack(id);
     this.#patch(a, { place: "headless", view: undefined });
+    if (a.taking !== undefined) void this.giveBack(id);
+    if (a.watch?.live) this.#stopStream(a, a.watch);
     return { ...a.view };
   }
 
@@ -167,8 +170,8 @@ export class TabsElsewhere {
     if (a === undefined) return () => {};
     const w = (a.watch ??= { readers: new Set(), seq: 0, ended: true, live: false });
     w.readers.add(fn);
-    if (w.latest !== undefined) fn(w.latest);
-    if (w.readers.size === 1) void (w.older === true ? this.#start(a, w) : this.#look(a, w));
+    if (a.view.place === "shown" && w.latest !== undefined) fn(w.latest);
+    if (a.view.place === "shown" && w.readers.size === 1) void (w.older === true ? this.#start(a, w) : this.#look(a, w));
     return () => {
       if (w.readers.delete(fn) && w.readers.size === 0 && a.watch === w) this.#unwatch(a, true);
     };
@@ -204,7 +207,7 @@ export class TabsElsewhere {
 
   dispose(): void {
     for (const off of this.#offs.splice(0)) off();
-    for (const a of [...this.#tabs.values()]) this.#unwatch(a, false);
+    for (const a of [...this.#tabs.values()]) this.#unwatch(a, true);
     for (const e of this.#early.values()) { clearTimeout(e.timer); e.stream.abort("the engine is closing"); }
     this.#early.clear();
     this.#tabs.clear();
@@ -229,7 +232,7 @@ export class TabsElsewhere {
       const w = a.watch;
       if (w === undefined) continue;
       w.number = undefined;
-      if (w.older === true && w.ended) void this.#start(a, w);
+      if (a.view.place === "shown" && w.older === true && w.ended) void this.#start(a, w);
     }
   }
   #there(device: string, id: string): Away | undefined {
@@ -295,7 +298,7 @@ export class TabsElsewhere {
   async #look(a: Away, w: Watch): Promise<void> {
     if (w.looking === true) return;
     w.looking = true;
-    const wanted = (): boolean => a.watch === w && w.readers.size > 0 && !w.live;
+    const wanted = (): boolean => a.watch === w && a.view.place === "shown" && w.readers.size > 0 && !w.live;
     try {
       while (wanted()) {
         try {
@@ -345,7 +348,7 @@ export class TabsElsewhere {
   }
 
   async #start(a: Away, w: Watch): Promise<void> {
-    if (!w.ended) return;
+    if (!w.ended || a.view.place !== "shown") return;
     w.ended = false;
     w.live = true;
     w.framed = false;

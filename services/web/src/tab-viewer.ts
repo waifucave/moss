@@ -50,6 +50,7 @@ export class TabViewer {
   #held = false;
   #changing = false;
   #left = false;
+  #visible = true;
   /** The computer's MOSS gives no single pictures: the tab is streamed for as long as it is watched. */
   #older = false;
   #answered = false;
@@ -71,20 +72,40 @@ export class TabViewer {
     return this.#held;
   }
   get canTakeOver(): boolean {
-    return !this.#left && !this.#held && !this.#changing && (this.#state.kind === "pictures" || this.#state.kind === "live");
+    return this.#visible && !this.#left && !this.#held && !this.#changing && (this.#state.kind === "pictures" || this.#state.kind === "live");
+  }
+
+  /** A background tab has no viewer. Leave an explicit take alone until the person gives it back. */
+  setVisible(visible: boolean): void {
+    if (this.#left || this.#visible === visible) return;
+    this.#visible = visible;
+    this.#wake?.();
+    if (this.#older && !this.#held && !this.#changing) {
+      if (!visible) this.#endStream();
+      else if (!this.#watch) {
+        this.#watch = this.#stream();
+        void this.#watch.start();
+      }
+    }
+    this.#say();
   }
 
   /** The newest picture, and each new one, until the tab is closed or left. */
   async start(): Promise<void> {
     this.#say();
     while (!this.#left) {
+      if (!this.#visible) {
+        await new Promise<void>((done) => { this.#wake = done; });
+        continue;
+      }
       let wait = this.#o.paceMs ?? PACE_MS;
       if (this.#watch === undefined && !this.#changing) {
         try {
           const r = await this.#link.request<{ image?: { number: number; data: string }; loading?: true }>("browser.picture", { id: this.#tab, ...(this.#number === undefined ? {} : { after: this.#number }) });
+          if (this.#left || !this.#visible) continue;
           this.#answered = true;
           const picture = r.image === undefined ? undefined : await this.#decoders.decodeImage(Uint8Array.from(atob(r.image.data), (c) => c.charCodeAt(0)));
-          if (this.#left || this.#watch !== undefined || this.#changing) picture?.close();
+          if (this.#left || !this.#visible || this.#watch !== undefined || this.#changing) picture?.close();
           else {
             if (picture !== undefined) {
               this.#number = r.image!.number;
@@ -96,6 +117,7 @@ export class TabViewer {
           }
         } catch (e) {
           if (this.#left) return;
+          if (!this.#visible) continue;
           if (!this.#answered && code(e) !== "offline" && code(e) !== "timeout") {
             this.#older = true;
             this.#watch = this.#stream();
@@ -107,6 +129,7 @@ export class TabViewer {
           wait *= 4;
         }
       }
+      if (this.#left || !this.#visible) continue;
       await new Promise<void>((done) => {
         const t = setTimeout(done, wait);
         this.#wake = () => {
@@ -158,7 +181,7 @@ export class TabViewer {
     if (!this.#held) return;
     this.#changing = true;
     await this.#release();
-    if (!this.#older) this.#endStream();
+    if (!this.#older || !this.#visible) this.#endStream();
     this.#changing = false;
     if (!this.#left) this.#say();
   }

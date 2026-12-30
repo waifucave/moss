@@ -300,7 +300,13 @@ async function watch(record: PairRecord, botList: BotView[], tab: BrowserTab): P
     el("div", { className: "card" }, el("h2", { text: tabTitle(tab) }), el("p", { className: "url", text: tab.url }), canvas, said, noted, el("div", { className: "actions" }, take, back)),
     el("div", { className: "actions" }, button("Back to tabs", () => void tabs(record, botList))),
   );
-  leaveScreen = () => void watching.leave();
+  const visibility = () => watching.setVisible(!document.hidden);
+  document.addEventListener("visibilitychange", visibility);
+  visibility();
+  leaveScreen = () => {
+    document.removeEventListener("visibilitychange", visibility);
+    void watching.leave();
+  };
   await watching.start();
 }
 
