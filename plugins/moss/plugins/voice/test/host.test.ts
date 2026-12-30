@@ -44,7 +44,10 @@ function fake(o: Fake = {}) {
   /** The bot's own conversation, as it goes on. */
   let tellBot: ((e: Record<string, unknown>) => void) | undefined;
   const provider = { pluginId: "acceptance-voice", entryId: "acceptance-voice", value: { name: "Tone", speak: "speak", ...(o.ready ? { ready: "ready" } : {}), ...(o.providerListens ? { listen: "listen" } : {}) } };
+  const charges: Record<string, unknown>[] = [], bell: { key: string; text?: string }[] = [];
   const api = {
+    recordCost: async (charge: Record<string, unknown>) => { charges.push(charge); },
+    bell: async (matter: { key: string; text?: string }) => { bell.push(matter); },
     plugin: { id: "moss/voice" },
     settings: {
       get: async (key: string, opts?: { bot?: string }) => settings.get(opts?.bot ? `${key}@${opts.bot}` : key),
@@ -99,7 +102,7 @@ function fake(o: Fake = {}) {
   // Said last at each start, so that a player that was there before asks for the state anew.
   expect(sent.splice(0).at(-1)).toEqual(["fresh", {}]);
   /** The session's own record, as it goes on; `following`: whether anyone listens. */
-  return { api, limits, languages, readies, opened, asked, settings, sent, accepted, follows, tell: (...es: Record<string, unknown>[]) => { for (const e of es) tell?.({ threadId: "s_1", ...e }); }, following: () => tell !== undefined, tellBot: (...es: Record<string, unknown>[]) => { for (const e of es) tellBot?.({ threadId: "main", ...e }); }, followingBot: () => tellBot !== undefined };
+  return { api, charges, bell, limits, languages, readies, opened, asked, settings, sent, accepted, follows, tell: (...es: Record<string, unknown>[]) => { for (const e of es) tell?.({ threadId: "s_1", ...e }); }, following: () => tell !== undefined, tellBot: (...es: Record<string, unknown>[]) => { for (const e of es) tellBot?.({ threadId: "main", ...e }); }, followingBot: () => tellBot !== undefined };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
@@ -877,6 +880,17 @@ describe("the voice models of a bot's provider", () => {
   });
 });
 
+test("one charge per recording or spoken reply, with the listener's price and no guessed price for bytes", async () => {
+  const f = fake({ settings: VOICED, providerListens: true, listened: { text: "hello", costUsd: 0.02 } });
+  await host.transcribe({ session: "b_alpha", bot: "alpha", audio: new Uint8Array(100) });
+  await host.say({ session: "b_alpha", bot: "alpha", text: "Hello.", asked: true });
+  await settle();
+  expect(f.charges).toEqual([
+    { id: expect.any(String), label: "Voice", session: "b_alpha", costUsd: 0.02 },
+    { id: expect.any(String), label: "Voice", session: "b_alpha" },
+  ]);
+});
+
 describe("an answer that can't be said aloud", () => {
   const unsaid = (f: ReturnType<typeof fake>) => f.sent.filter(([e]) => e === "unsaid").map(([, d]) => d);
   const mac = { pluginId: "moss/system-voice", entryId: "mac", value: { name: "This Mac", speak: "speak", listen: "listen", ready: "ready", fallback: true } };
@@ -890,6 +904,7 @@ describe("an answer that can't be said aloud", () => {
     await answer();
     const why = "Its voice couldn't speak this reply: Tone didn't take your key.";
     expect(unsaid(f)).toEqual([{ session: "s_1", why }]);
+    expect(f.bell).toEqual([{ key: "speech.s_1", text: expect.stringMatching(/key.*Voice in Settings|キー.*音声/) }]);
     mute.why = "Tone is busy.";
     await answer();
     expect(unsaid(f)).toHaveLength(2);
@@ -899,6 +914,7 @@ describe("an answer that can't be said aloud", () => {
     mute.why = "Tone is busy.";
     await answer();
     expect(unsaid(f)).toHaveLength(3);
+    expect(f.bell).toContainEqual({ key: "speech.s_1" });
   });
 
   test("a bot's likewise; a bot without a voice is no trouble", async () => {

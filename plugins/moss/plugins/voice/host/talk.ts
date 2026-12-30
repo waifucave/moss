@@ -5,6 +5,7 @@
 // Who holds it is the person's choice (`conversation`), else the first that speaks the agent's own words and is set up. One that talks by itself is only used once
 // they pick it.
 import type { HostPluginApi, OpenTalk, PointEntry } from "@waifucave/moss-plugin-sdk";
+import { charge } from "./reports";
 import { SOUND } from "../src/frames";
 import { spokenAnswer } from "../src/spoken";
 import { Talking, type TalkState } from "../src/talking";
@@ -198,6 +199,7 @@ export class TalkHost {
     const call = async (method: string, args: Record<string, unknown>): Promise<unknown> => api().points.call(CONVERSATIONS, (await held()).h.entry, "talk", args, { method, timeoutMs: CALL_MS });
     let queue: Uint8Array[] | undefined = [];
     const talking: Talking = new Talking({
+      charged: (name, cost) => charge(api(), talk, cost, talk.id + "." + name),
       provider: {
         open: async (name, again) => {
           const { h, args } = await held();
