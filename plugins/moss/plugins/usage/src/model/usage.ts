@@ -373,6 +373,10 @@ export interface BreakdownRow {
 /** A group's key as words: a source by its name, `-` as "no bot" or "no session", a model as it is. */
 export function groupTitle(key: string, by: GroupBy): string {
   if (by === "source") return sourceTitle(key);
+  if ((by === "model" || by === "kind") && /^(service|unpriced):/.test(key)) {
+    const label = key.slice(key.indexOf(":") + 1);
+    return label === "Voice" ? t("moss.usage.voice") : label;
+  }
   if (key === "-") return t(by === "bot" ? "moss.usage.noBot" : by === "session" ? "moss.usage.noSession" : "moss.usage.unknown");
   return key;
 }

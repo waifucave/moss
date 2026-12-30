@@ -79,7 +79,10 @@ async function preview() {
         { id: "s_shop", open: "s_shop", title: "Shop page", since: minutes(24) },
         { id: "s_table", open: "s_side", title: "Oak table drawings", since: minutes(6), side: true },
       ],
-      notices: [{ id: "n-1", text: "Two relays are on. Turn one off in Settings.", at: minutes(90), count: 1, seen: true }],
+      notices: [
+        { id: "n-2", text: "This reply couldn't be spoken. The voice service needs a working key or sign-in. Check Voice in Settings.", at: minutes(3), count: 1, seen: false },
+        { id: "n-1", text: "Two relays are on. Turn one off in Settings.", at: minutes(90), count: 1, seen: true },
+      ],
     };
     await mountNotices(host, (key, vars) => translate({ lang: "en", strings: CORE_STRINGS_EN }, "moss.core." + key, vars), (async (name: string) => (name === "notices.list" ? answer : {})) as never).refresh();
     host.querySelector<HTMLButtonElement>("[data-notices-row]")!.click();
