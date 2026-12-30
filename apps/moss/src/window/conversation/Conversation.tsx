@@ -1373,7 +1373,10 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
           // Without a voice plugin's talk command the button stays, dimmed, and a press says why (voice.ts talkCommandOf).
           title={props.talk?.ready === false ? props.talk.why : windowText("moss.bots.holdToTalkCtrlShiftSpace")} data-talk={props.talk?.ready === false ? "none" : "ready"}
           onClick={() => { if (props.talk?.ready === false) setDimmed((d) => !d); }}
-          onPointerDown={() => { if (props.talk?.ready === false) return; setHolding(true); bridge().talk("down", props.bot.id); }} onPointerUp={release} onPointerLeave={release}
+          // Held until it is let go, wherever the pointer is by then: the button moves while a reply ends (Stop stands to its right until then), and the
+          // pointer is no longer over it. The pointer is captured, so the release comes here all the same.
+          onPointerDown={(e) => { if (props.talk?.ready === false) return; e.currentTarget.setPointerCapture?.(e.pointerId); setHolding(true); bridge().talk("down", props.bot.id); }}
+          onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
         >
           <MossIcon name="microphone" size={props.compact ? 17 : 24} />
         </button>
