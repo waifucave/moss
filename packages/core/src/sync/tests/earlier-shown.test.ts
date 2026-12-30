@@ -322,6 +322,8 @@ describe("what an environment set aside stays in the person's view until it is c
     w.hear();
     await waitFor("the laptop's records at the end of the studio's log", () => conversation(w.host("Studio")).includes("two"));
     await waitFor("one log on both", () => w.host("Laptop").head("b_alpha") === w.host("Studio").head("b_alpha"));
+    // (Each shows a record once its drive holds it, a moment after the log has it: the row on the laptop's drive below looks at that moment.)
+    await Promise.all((["Laptop", "Studio"] as const).map((n) => w.host(n).settled("b_alpha")));
     expect(conversation(w.host("Studio"))).toEqual(["one", "three", "two"]);
     expect(conversation(w.host("Laptop"))).toEqual(["one", "three", "two"]);
   }, 30_000);
