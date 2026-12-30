@@ -191,7 +191,7 @@ describe("the installers' hooks", () => {
   });
 
   test("none reaches launchctl, systemctl or Task Scheduler itself, and none turns it on", () => {
-    for (const [rel, comment] of [["packaging/moss-code.rb.tmpl", "#"], ["packaging/windows/installer.nsh", ";"], ["packaging/linux/after-install.sh", "#"], ["packaging/linux/after-remove.sh", "#"]] as const) {
+    for (const [rel, comment] of [["packaging/moss-code.rb.tmpl", "#"], ["packaging/windows/installer.nsh", ";"], ["packaging/linux/after-install.sh", "#"], ["packaging/linux/before-install.sh", "#"], ["packaging/linux/after-remove.sh", "#"]] as const) {
       const code = codeLines(read(rel), comment).join("\n");
       expect(code, rel).not.toMatch(/\b(launchctl|systemctl|schtasks)\b/);
       expect(code, rel).not.toContain(`${AUTOSTART_SUBCOMMAND} enable`);
@@ -284,6 +284,32 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
     for (const file of ["apps/desktop/electron-builder.yml", "apps/moss/electron-builder.yml"]) {
       const cfg = Bun.YAML.parse(readFileSync(join(ROOT, file), "utf8")) as { deb: { description: string }; rpm: { description: string } };
       for (const d of [cfg.deb.description, cfg.rpm.description]) expect(d.replace(/\s+/g, " ")).toContain("On Ubuntu 24.04, MOSS installs an AppArmor profile, /etc/apparmor.d/moss-bwrap, that lets bubblewrap (/usr/bin/bwrap) create the user namespaces MOSS's sandbox for bots needs, in the same restricted form Ubuntu itself ships from 25.04: bubblewrap may set up the namespace, and what runs inside it gets no capabilities. It changes how bubblewrap works for every program on this computer, and it is removed when the last MOSS package is removed.");
+    }
+  });
+
+  test("both debs look for the room before a file is unpacked, and say what is missing", () => {
+    for (const file of ["apps/desktop/electron-builder.yml", "apps/moss/electron-builder.yml"]) {
+      const cfg = Bun.YAML.parse(readFileSync(join(ROOT, file), "utf8")) as { deb: { fpm?: string[] } };
+      expect(cfg.deb.fpm, file).toContain("--before-install=../../packaging/linux/before-install.sh");
+    }
+    if (process.platform === "win32") return;
+    const dir = mkdtempSync(join(tmpdir(), "preinst-"));
+    try {
+      writeFileSync(join(dir, "control"), "Package: moss-code\nInstalled-Size: 2515000\nDepends: bubblewrap\n");
+      /** The script run with a disk that has `free` KiB. */
+      const run = (free: number, action = "install") => {
+        writeFileSync(join(dir, "df"), `#!/bin/sh\necho head\necho /dev/x 9 9 ${free} 9% /opt\n`);
+        chmodSync(join(dir, "df"), 0o755);
+        return spawnSync("sh", [join(ROOT, "packaging", "linux", "before-install.sh"), action], { encoding: "utf8", env: { PATH: `${dir}:/usr/bin:/bin`, MOSS_PREINST_CONTROL: join(dir, "control"), DPKG_MAINTSCRIPT_PACKAGE: "moss-code" } });
+      };
+      const full = run(1_000_000);
+      expect([full.status, full.stderr]).toEqual([1, "MOSS Code needs 2.7 GB of free disk space to install, and there is 1.1 GB free where programs are installed.\nFree 1.7 GB or more, then install it again. None of it was installed.\n"]);
+      expect([run(1_000_000, "upgrade").status, run(3_000_000).status, run(1_000_000, "abort-upgrade").status]).toEqual([1, 0, 0]);
+      // With no control file to read, nothing is asked.
+      rmSync(join(dir, "control"));
+      expect(run(1_000_000).status).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
