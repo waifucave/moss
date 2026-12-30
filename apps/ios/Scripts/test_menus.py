@@ -39,7 +39,7 @@ MENUS = {
     "ScreenClipboardButton.swift": ["opens testTheWatchedScreensMore"],
     "ScreenWatchScreen.swift": ["list"],
     "SessionTerminal.swift": ["list", "opens testTheTerminalsFunctionKeys", "short"],
-    "SessionsSidebar.swift": ["opens testTheListsMenu", "opens testTheListsView", "opens testTheListsMenu", "opens testTheListsMenu"],
+    "SessionsSidebar.swift": ["opens testTheListsMenu", "opens testTheListsView", "opens testTheListsMenu", "opens testTheListsAccount"],
     "SettingsScreen.swift": ["list"],
     "WorkOverview.swift": ["short", "list"],
 }

@@ -166,7 +166,13 @@ final class SmallestPhoneUITests: XCTestCase {
         try XCTSkipUnless(code, "a menu of MOSS Code")
         list()
         try reach("list", holds: "New session", ends: ["New session", "Back", "Search", "Settings"], then: "More")
-        try reach("list-more", holds: "Library", ends: ["Library", "Account"], then: "Account")
+        try reach("list-more", holds: "Library", ends: ["Library", "Account"])
+    }
+    func testTheListsAccount() throws {
+        try XCTSkipUnless(code, "a menu of MOSS Code")
+        list()
+        try bring("More", known: ["New session"])
+        try bring("Account", known: ["Library"])
         try reach("list-account", holds: "Usage", ends: ["Usage", "Phone apps"])
     }
     func testTheListsView() throws {

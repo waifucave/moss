@@ -130,7 +130,7 @@ struct PageSizeMenu: View {
         .alert("Size", isPresented: $model.asksSize) {
             TextField("Width", text: $width).keyboardType(.numberPad)
             TextField("Height", text: $height).keyboardType(.numberPad)
-            Button("Apply") { if let size = model.device?.sized(width, height) { Task { await model.show(size) } } }.disabled(model.device?.sized(width, height) == nil)
+            Button("Apply") { if let size = model.device?.sized(width, height) { Task { await model.show(size) } } }.disabled(!UserDefaults.standard.bool(forKey: "neverGrey") && model.device?.sized(width, height) == nil)
             Button("Cancel", role: .cancel) {}
         } message: { Text(phoneText("Each side is between {0} and {1}.", PageDevice.side.lowerBound, PageDevice.side.upperBound)) }
         .onDisappear { model.asksSize = false }

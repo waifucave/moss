@@ -248,6 +248,39 @@ final class CodeRestUITests: XCTestCase {
         press("Fit"); says("Fit")
     }
 
+    func testProbeGrey() throws { try probe("grey", []) }
+    func testProbeNeverGrey() throws { try probe("never", ["-neverGrey", "YES"]) }
+    private func probe(_ kind: String, _ more: [String]) throws {
+        continueAfterFailure = true
+        watchPage(more)
+        for row in ["Phone", "Size"] {
+            app.buttons["page-device"].firstMatch.tap()
+            let there = app.buttons[row].firstMatch
+            XCTAssertTrue(there.wait(for: \.isHittable, toEqual: true, timeout: 10), row)
+            there.tap()
+            _ = there.waitForNonExistence(timeout: 5)
+        }
+        let width = app.textFields["Width"].firstMatch
+        XCTAssertTrue(width.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        func note(_ step: String) {
+            let keys = app.keys.allElementsBoundByIndex.prefix(16).map(\.label).joined(separator: " "), ask = app.alerts.firstMatch
+            print("IW SIZE \(kind) \(step): question \(ask.exists ? "\(ask.frame) width \(width.value ?? "")" : "none") apply \(app.buttons["Apply"].firstMatch.exists && app.buttons["Apply"].firstMatch.isEnabled) device \(app.buttons["page-device"].firstMatch.value ?? "") keyboard \(app.keyboards.firstMatch.exists ? "\(app.keyboards.firstMatch.frame)" : "none") keys \(keys)")
+            try? shot("page-\(kind)-\(step)")
+        }
+        note("0-open")
+        for (n, key) in ["delete", "delete", "delete", "4", "1", "2"].enumerated() {
+            let press = app.keys.matching(NSPredicate(format: "label ==[c] %@", key)).firstMatch
+            guard press.exists else { print("IW SIZE \(kind) no key \(key)"); break }
+            press.tap()
+            Thread.sleep(forTimeInterval: 0.7)
+            note("\(n + 1)-\(key)")
+        }
+        app.buttons["Apply"].firstMatch.tap()
+        Thread.sleep(forTimeInterval: 1.5)
+        note("7-applied")
+    }
+
     /// A routine is set up with pickers: when it runs, its folder, and the agent with its model.
     func testARoutineIsSetUp() throws { try routine("light", []) }
     func testARoutineIsSetUpDark() throws { try routine("dark", ["-dark"]) }
