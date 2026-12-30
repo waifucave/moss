@@ -149,7 +149,8 @@ export class ProjectChannel {
     return this.write(path, async ({ handle }) => {
       const rel = path.slice(path.indexOf("/") + 1);
       if (!bytes || !(isOwnFile(rel) || rel === JOURNAL)) throw new Error("Missing project member.");
-      return writeLarge(this.files, path, bytes, { createDirs: true, saveHandle: handle, expectedHash });
+      // The engine puts each piece on the disk before the next: the large piece is far fewer waits than the default.
+      return writeLarge(this.files, path, bytes, { createDirs: true, saveHandle: handle, expectedHash, pieceSize: PIECE });
     });
   }
 

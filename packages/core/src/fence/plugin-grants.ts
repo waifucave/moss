@@ -18,7 +18,8 @@
 // * How long: until the user removes it (the plugin's page in Settings lists them, `plugin.grant.list`) or the plugin
 //   is removed. Records live in `<moss home>/plugins-state/grants.json`, inside the MOSS home's default-deny: no
 //   bot, plugin or session writes it; the core is its only writer.
-import { closeSync, constants as FS, fchmodSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, renameSync, unlinkSync, writeSync, type Stats } from "node:fs";
+import { closeSync, constants as FS, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, writeSync, type Stats } from "node:fs";
+import { lstat, open, rename, unlink } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, posix, win32 } from "node:path";
 import { isAnyPluginId, PLUGINS_METHODS, type FileStat, type Os } from "@waifucave/moss-protocol";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
@@ -29,7 +30,6 @@ import { foldPath, pathWithin } from "./fold";
 import { opaqueWindowsPath } from "../agents/memory";
 import { replaceUnchanged, revision, writing } from "../files-pieced/revision";
 import { piecedTempName, type PiecedBackend } from "../files-pieced/pieced";
-import { blocking } from "../loop-watch";
 import { FolderSaves, saveIO, verifyMember } from "./folder-saves";
 
 /** A token as main mints it: `grant:` and a UUID. */
@@ -331,45 +331,52 @@ export function grantFiles(grants: PluginGrants) {
       if (o.expectedHash !== undefined) await verifyMember(path, o.expectedHash);
       if (grants.resolve(pluginId, ref, "write").path !== path) throw new ContractError("refused", "the picked file moved while it was written");
       const temp = join(dirname(path), piecedTempName(basename(path)));
-      const fd = openSync(temp, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL | (FS.O_NOFOLLOW ?? 0), 0o600);
+      // The temp is written and flushed off the engine's main thread: nothing else of the engine waits for a large save.
+      const first = await open(temp, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL | (FS.O_NOFOLLOW ?? 0), 0o600);
       let made: Stats;
-      try { made = fstatSync(fd); } finally { closeSync(fd); }
+      try { made = await first.stat(); } finally { await first.close(); }
       /** The temp, opened only when it is still the file made here. */
-      const openTemp = (): number => {
-        const t = openChecked(temp, FS.O_WRONLY);
-        const st = fstatSync(t);
-        if (st.dev !== made.dev || st.ino !== made.ino) { closeSync(t); throw new ContractError("refused", "the write's temp file changed"); }
-        return t;
+      const openTemp = async () => {
+        const t = await open(temp, FS.O_WRONLY | (FS.O_NOFOLLOW ?? 0));
+        try {
+          const st = await t.stat(), named = await lstat(temp);
+          if (st.dev !== made.dev || st.ino !== made.ino || named.dev !== made.dev || named.ino !== made.ino) throw new ContractError("refused", "the write's temp file changed");
+          return t;
+        } catch (err) {
+          await t.close();
+          throw err;
+        }
       };
       return {
         local: temp,
+        // Not flushed here: until the commit the temp is nobody's file, and the commit flushes it whole.
         async piece(offset, bytes) {
-          const t = openTemp();
+          const t = await openTemp();
           try {
             let done = 0;
-            while (done < bytes.length) done += writeSync(t, bytes, done, bytes.length - done, offset + done);
-            blocking("picked file piece flush", () => fsyncSync(t));
-          } finally { closeSync(t); }
+            while (done < bytes.length) done += (await t.write(bytes, done, bytes.length - done, offset + done)).bytesWritten;
+          } finally { await t.close(); }
         },
         async commit(length) {
           const again = grants.resolve(pluginId, ref, "write");
           if (again.path !== path) throw new ContractError("refused", "the picked file moved while it was written");
-          const t = openTemp();
+          const t = await openTemp();
           try {
             // Cut to the length written: a piece that failed part way may have left bytes past it.
-            ftruncateSync(t, length);
-            blocking("picked file flush", () => fsyncSync(t));
-            if (process.platform !== "win32") fchmodSync(t, mode);
-          } finally { closeSync(t); }
+            await t.truncate(length);
+            // On the disk before it takes the file's name.
+            await t.sync();
+            if (process.platform !== "win32") await t.chmod(mode);
+          } finally { await t.close(); }
           if (o.expectedHash !== undefined) await verifyMember(path, o.expectedHash);
           await replaceUnchanged(path, was, async () => {
             if (grants.resolve(pluginId, ref, "write").path !== path) throw new ContractError("refused", "the picked file moved while it was written");
-            renameSync(temp, path);
+            await rename(temp, path);
             if (o.expectedHash !== undefined) await saveIO.flushMember(grant.path, path);
           });
         },
         async abort() {
-          try { unlinkSync(temp); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
+          try { await unlink(temp); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
         },
       };
     },
