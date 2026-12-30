@@ -628,6 +628,7 @@
 "Connecting voice" = "Connecting voice";
 "Connecting…" = "Connecting…";
 "Connection lost" = "Connection lost";
+"Connection lost during pairing. Check your environment and show a new code to try again." = "Connection lost during pairing. Check your environment and show a new code to try again.";
 "Connection problem" = "Connection problem";
 "Connections" = "Connections";
 "Connector" = "Connector";
@@ -2125,6 +2126,7 @@
 "Paired with %lld" = "Paired with %1$lld";
 "Pairing" = "Pairing";
 "Pairing code" = "Pairing code";
+"Pairing was cancelled on the environment. Show a new code to try again." = "Pairing was cancelled on the environment. Show a new code to try again.";
 "Pan" = "Pan";
 "Panel" = "Panel";
 "Panels" = "Panels";
@@ -2947,8 +2949,7 @@
 "The connection is slow" = "The connection is slow";
 "The connection to your environment was lost." = "The connection to your environment was lost.";
 "The environment couldn’t retry this turn. Check the conversation before sending again." = "The environment couldn’t retry this turn. Check the conversation before sending again.";
-"The environment declined or cancelled pairing. This phone wasn’t added." = "The environment declined or cancelled pairing. This phone wasn’t added.";
-"The environment declined or ended pairing. Show a new code to try again." = "The environment declined or ended pairing. Show a new code to try again.";
+"The environment declined pairing. This phone wasn’t added." = "The environment declined pairing. This phone wasn’t added.";
 "The environment didn’t confirm closing this chat." = "The environment didn’t confirm closing this chat.";
 "The environment didn’t confirm deletion." = "The environment didn’t confirm deletion.";
 "The environment didn’t confirm the change." = "The environment didn’t confirm the change.";

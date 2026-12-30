@@ -674,7 +674,7 @@ class FakeEngineClient(
         confirmationCount++
         if (waitingForComputer) {
             val asked = CompletableDeferred<Boolean>().also { pairingAnswer = it }
-            if (!asked.await()) throw PairingException(PairingError.wordsDoNotMatch)
+            if (!asked.await()) throw PairingException(PairingError.computerDeclined)
         }
         if (scenario == Scenario.loading) awaitCancellation()
         failNext?.let { failNext = null; throw it }

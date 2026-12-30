@@ -1283,10 +1283,11 @@ public actor CoreEngineClient: EngineClient {
         } catch let e as LinkError {
             await drop(pending)
             switch e {
-            case .timeout: throw PairingError.expired
-            case .refused(let reason) where reason.localizedCaseInsensitiveContains("expired"): throw PairingError.expired
-            case .refused(let reason) where reason.localizedCaseInsensitiveContains("computer ended") || reason.localizedCaseInsensitiveContains("computer cancelled"): throw PairingError.computerDeclined
-            case .refused: throw PairingError.wordsDoNotMatch
+            case .offline, .timeout: throw PairingError.connectionLost
+            case .refused(let reason) where reason.contains("expired"): throw PairingError.expired
+            case .refused("the environment declined pairing"): throw PairingError.computerDeclined
+            case .refused("the environment cancelled pairing"): throw PairingError.cancelledThere
+            case .refused("the words don't match"): throw PairingError.wordsDoNotMatch
             default: throw PairingError.unreachable
             }
         } catch {

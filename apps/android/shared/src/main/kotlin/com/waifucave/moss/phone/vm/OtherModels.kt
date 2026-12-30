@@ -356,7 +356,10 @@ val PairingError.message: String
     get() = when (this) {
         PairingError.unreadableCode -> "A phone needs the full pairing text. Scan the QR code or choose Copy pairing text beside it and paste it here."
         PairingError.expired -> "That code has expired. Show a new one on your environment."
-        PairingError.wordsDoNotMatch -> "The environment declined or cancelled pairing. This phone wasn’t added."
+        PairingError.wordsDoNotMatch -> "The words didn't match, so nothing was paired."
+        PairingError.computerDeclined -> "The environment declined pairing. This phone wasn’t added."
+        PairingError.cancelledThere -> "Pairing was cancelled on the environment. Show a new code to try again."
+        PairingError.connectionLost -> "Connection lost during pairing. Check your environment and show a new code to try again."
         PairingError.unreachable -> "Can't reach your environment. Check that it’s awake, online and running MOSS."
         PairingError.openInMoss -> "That code is for MOSS. Open MOSS on this phone to pair it."
         PairingError.openInMossCode -> "That code is for MOSS Code. Open MOSS Code on this phone to pair it."

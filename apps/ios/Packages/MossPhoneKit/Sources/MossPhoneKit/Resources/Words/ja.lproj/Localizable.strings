@@ -628,6 +628,7 @@
 "Connecting voice" = "通話に接続中";
 "Connecting…" = "接続中…";
 "Connection lost" = "接続が切れました";
+"Connection lost during pairing. Check your environment and show a new code to try again." = "ペアリング中に接続が切れました。環境の状態を確認し、新しいコードを表示してやり直してください。";
 "Connection problem" = "接続の問題";
 "Connections" = "接続";
 "Connector" = "コネクタ";
@@ -2125,6 +2126,7 @@
 "Paired with %lld" = "%1$lldとペアリング済み";
 "Pairing" = "ペアリング";
 "Pairing code" = "ペアリングコード";
+"Pairing was cancelled on the environment. Show a new code to try again." = "環境側でペアリングがキャンセルされました。新しいコードを表示してやり直してください。";
 "Pan" = "移動";
 "Panel" = "パネル";
 "Panels" = "パネル";
@@ -2947,8 +2949,7 @@
 "The connection is slow" = "接続が遅くなっています";
 "The connection to your environment was lost." = "環境との接続が切れました。";
 "The environment couldn’t retry this turn. Check the conversation before sending again." = "環境でこのターンを再試行できませんでした。もう一度送信する前に会話を確認してください。";
-"The environment declined or cancelled pairing. This phone wasn’t added." = "環境でペアリングが拒否またはキャンセルされ、この端末は追加されませんでした。";
-"The environment declined or ended pairing. Show a new code to try again." = "環境でペアリングが拒否または終了されました。新しいコードを表示してやり直してください。";
+"The environment declined pairing. This phone wasn’t added." = "環境側でペアリングが拒否されました。この端末は追加されませんでした。";
 "The environment didn’t confirm closing this chat." = "環境側でチャットが閉じたことを確認できませんでした。";
 "The environment didn’t confirm deletion." = "環境から削除の確認が届きませんでした。";
 "The environment didn’t confirm the change." = "環境側で変更を確認できませんでした。";

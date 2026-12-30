@@ -73,6 +73,12 @@ final class PairingAddressTests: XCTestCase {
 
     // MARK: Through the same flow as a scan
 
+    func testPairingEndingsHaveDifferentInstructions() {
+        let endings: [PairingError] = [.computerDeclined, .cancelledThere, .expired, .connectionLost]
+        XCTAssertEqual(Set(endings.map { $0.message }).count, 4)
+        XCTAssertTrue(PairingError.connectionLost.message.contains("Connection lost"))
+    }
+
     func testShortCodeExplainsHowToCopyThePhoneText() async {
         let model = PairingModel(client: fake(), app: .moss)
         await model.scanned("ABCD-2345-6789-ABCD-2345-6789")

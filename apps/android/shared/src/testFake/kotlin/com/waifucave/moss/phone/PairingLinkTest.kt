@@ -40,6 +40,12 @@ class PairingLinkTest {
     private fun link(app: String, code: String) = "https://moss.waifucave.com/pair/$app#$code"
     private fun fake() = FakeEngineClient(Scenario.unpaired)
 
+    @Test fun pairingEndingsHaveDifferentInstructions() {
+        val endings = listOf(PairingError.computerDeclined, PairingError.cancelledThere, PairingError.expired, PairingError.connectionLost)
+        assertEquals(4, endings.map { it.message }.distinct().size)
+        assertTrue(PairingError.connectionLost.message.contains("Connection lost"))
+    }
+
     @Test fun shortCodeExplainsHowToCopyThePhoneText() = runTest {
         val model = PairingModel(fake(), PhoneApp.moss)
         model.scanned("ABCD-2345-6789-ABCD-2345-6789")

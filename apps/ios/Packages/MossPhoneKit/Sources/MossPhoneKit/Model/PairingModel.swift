@@ -108,7 +108,9 @@ public extension PairingError {
         switch self {
         case .unreadableCode: return "A phone needs the full pairing text. Scan the QR code or choose Copy pairing text beside it and paste it here."
         case .expired: return "That code has expired. Show a new one on your environment."
-        case .computerDeclined: return "The environment declined or ended pairing. Show a new code to try again."
+        case .computerDeclined: return "The environment declined pairing. This phone wasn’t added."
+        case .cancelledThere: return "Pairing was cancelled on the environment. Show a new code to try again."
+        case .connectionLost: return "Connection lost during pairing. Check your environment and show a new code to try again."
         case .wordsDoNotMatch: return "The words didn't match, so nothing was paired."
         case .unreachable: return "Can't reach your environment. Check that it’s awake, online and running MOSS."
         case .openInOtherApp(let other): return "That code is for \(other.displayName). Open \(other.displayName) on this phone to pair it."

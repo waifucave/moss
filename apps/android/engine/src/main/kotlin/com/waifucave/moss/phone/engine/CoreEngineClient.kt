@@ -944,7 +944,9 @@ class CoreEngineClient(
             is CoreException.Refused -> {
                 val r = e.reason.lowercase()
                 when {
-                    "words" in r || "cancel" in r || "said no" in r -> PairingError.wordsDoNotMatch
+                    r == "the environment declined pairing" -> PairingError.computerDeclined
+                    r == "the environment cancelled pairing" -> PairingError.cancelledThere
+                    r == "the words don't match" -> PairingError.wordsDoNotMatch
                     else -> PairingError.expired
                 }
             }
@@ -1199,6 +1201,7 @@ class CoreEngineClient(
             throw e
         } catch (e: Exception) {
             drop(pending)
+            if (e is CoreException.Offline || e is CoreException.Timeout) throw PairingException(PairingError.connectionLost)
             throw pairingError(e)
         }
         val mine = withContext(Dispatchers.IO) { pending.core.pairedComputers() }.filter { it.app == coreApp }.maxByOrNull { it.pairedAt }

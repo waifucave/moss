@@ -519,10 +519,14 @@ impl Pairing {
 fn waiting_error(error: CoreError, closed: Option<&str>, elapsed: bool) -> CoreError {
     if elapsed || closed == Some("expired") {
         CoreError::refused("the pairing has expired")
-    } else if closed.is_some() {
-        CoreError::refused("the computer ended the pairing (its person said the words differ, or said no)")
     } else {
-        error
+        match closed {
+            Some("denied") => CoreError::refused("the environment declined pairing"),
+            Some("words differ") => CoreError::refused("the words don't match"),
+            Some("cancelled") => CoreError::refused("the environment cancelled pairing"),
+            _ if matches!(error, CoreError::Protocol { .. }) => error,
+            _ => CoreError::offline("the pairing connection was lost"),
+        }
     }
 }
 
@@ -533,7 +537,12 @@ fn expiry_is_distinct_from_declining_the_card() {
         assert!(matches!(e, CoreError::Refused { reason } if reason == "the pairing has expired"));
     }
     let declined = waiting_error(CoreError::offline("closed"), Some("denied"), false);
-    assert!(matches!(declined, CoreError::Refused { reason } if reason.contains("said no")));
+    assert!(matches!(declined, CoreError::Refused { reason } if reason.contains("declined")));
+    let cancelled = waiting_error(CoreError::offline("closed"), Some("cancelled"), false);
+    assert!(matches!(cancelled, CoreError::Refused { reason } if reason.contains("cancelled")));
+    for reason in [None, Some("connection lost"), Some("closed here")] {
+        assert!(matches!(waiting_error(CoreError::offline("closed"), reason, false), CoreError::Offline { .. }));
+    }
 }
 
 async fn confirm(mut s: Agreed, storage: Arc<dyn SecretStorage>, identity: Arc<Identity>, app: PhoneApp, stop: Arc<Notify>) -> Result<PairedComputer, CoreError> {
@@ -569,16 +578,17 @@ async fn confirm(mut s: Agreed, storage: Arc<dyn SecretStorage>, identity: Arc<I
     }
     let m = match told.expect("only a cancelled pairing stops waiting") {
         Ok(Ok(m)) => m,
-        // The computer closed the pairing (its words differed, its card was denied): say why, in its own short words.
+        // Only an explicit decision is a refusal. A transport failure says nothing about the card.
         Ok(Err(e)) => {
             let reason = s.conn.close_reason().map(|e| net::close_of(&e).1);
             return Err(waiting_error(e, reason.as_deref(), now_ms() >= s.offer.expires_at));
         }
-        Err(_) => return Err(CoreError::refused("the computer went away")),
+        Err(_) => return Err(CoreError::offline("the pairing connection was lost")),
     };
     let a = m.as_array().unwrap_or(&[]);
     match a.first().and_then(Cbor::as_str) {
-        Some("cancel") => return Err(CoreError::refused("the computer cancelled the pairing (its person said no, or the words differed)")),
+        Some("cancel") if a.get(1).and_then(Cbor::as_str) == Some("not-approved") => return Err(CoreError::refused("the environment declined pairing")),
+        Some("cancel") => return Err(CoreError::refused("the environment cancelled pairing")),
         Some("confirm") if a.len() >= 2 => {}
         _ => {
             s.conn.close(VarInt::from_u32(CLOSE_PROTOCOL), b"protocol");
