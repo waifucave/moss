@@ -9,7 +9,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { bridge } from "./bridge";
 import { BotList, type Page } from "./list/BotList";
-import { SecretEntry } from "./conversation/SecretEntry";
 import { Conversation } from "./conversation/Conversation";
 import { Strip } from "./cards/CardFrame";
 import { MossIcon, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
@@ -234,6 +233,7 @@ export function App() {
   // initiating chat, or keep it in the window strip when that chat is away.
   const inConversation = bot === undefined ? [] : shownView.cards.filter(c =>
     (c.place === "conversation" && c.bot === bot.id) || (c.own && view.pairing?.bot === bot.id));
+  const secret = bot === undefined ? undefined : view.secretPrompts?.find((p) => p.bot === bot.id);
   // The strip: every card the router placed in this window that this conversation doesn't draw.
   // On the Mac another bot's stands behind the bell, as on the iPad.
   const stripCards = shownView.cards.filter((c) => !inConversation.includes(c) && !(MAC && c.bot !== undefined && c.own !== true));
@@ -296,7 +296,6 @@ export function App() {
         {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
         {shownView.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={shownView.setup.signedOut} notRunning={shownView.setup.signedOutWhy === "not-running"} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
-        {bot && !dialogOpen && view.secretPrompts?.filter(p => p.bot === bot.id).map(p => <SecretEntry key={p.request} prompt={p} />)}
         {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}
         {front !== undefined ? <FilePage key={front.key} open={front} {...(bot !== undefined ? { corner } : {})} strip={strip} /> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? front !== undefined ? null : <PluginsPage strip={strip} />
@@ -304,7 +303,7 @@ export function App() {
             <FilePreview.Provider value={openFile}><FilesOf.Provider value={bot.id}><Conversation onCustomize={() => setLook(bot.id)} onScreen={() => setSide((s) => ({ ...s, open: true, at: "screen" }))} away={front !== undefined} {...(front?.bot === bot.id ? { about: shownFile(front) } : {})} {...(brought?.bot === bot.id ? { brought: brought.items } : {})} onBrought={() => setBrought(undefined)} corner={corner}
             pairing={pairing}
             {...(seek?.bot === bot.id ? { seek } : {})} onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
-            () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} cards={inConversation} strip={strip} onVoiceSettings={() => setSettings({ section: "voice" })} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} /></FilesOf.Provider></FilePreview.Provider>
+            () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} cards={inConversation} {...(secret !== undefined && !dialogOpen ? { secret } : {})} strip={strip} onVoiceSettings={() => setSettings({ section: "voice" })} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} /></FilesOf.Provider></FilePreview.Provider>
           </>
           : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? "Waiting for the engine's bots." : shownView.botsLoading === true ? "Loading your bots…" : "Make a bot with + to start."}</p></main>}
       </div>

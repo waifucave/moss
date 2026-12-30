@@ -100,7 +100,7 @@ private struct QuestionBubble<Foot: View>: View {
 }
 
 /// An option's row: a step off the bubble, the picked one's words in the bot's colour with a check, one that was left in grey.
-private struct OptionStyle: ButtonStyle {
+struct OptionStyle: ButtonStyle {
     static let radius: CGFloat = 13
     let chosen: Bool, left: Bool, key: String?
     func makeBody(configuration: Configuration) -> some View { Row(style: self, pressed: configuration.isPressed, label: configuration.label) }

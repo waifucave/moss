@@ -1480,6 +1480,10 @@ public actor FakeEngineClient: EngineClient {
         setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
         return true
     }
+    public func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool {
+        setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
+        return true
+    }
 
     /// Tests: an older MOSS that keeps these pages to its own window.
     public func setHostPagesOffered(_ offered: Bool) { hostPagesOffered = offered }

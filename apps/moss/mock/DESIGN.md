@@ -462,6 +462,18 @@ To build: the card must come from the start itself, whether or not the bot write
 - A fault of the real app, mended here: on the phone one finger's tap went to the computer as a right-click where the finger was, because the recogniser for a mouse's right button took fingers too (`ScreenTouchSurface`, `allowedTouchTypes`).
 - To build: the engine's own `screenNow` (picture, what it does in a few words, and the display that can be taken over), a watch of the bot's screen that stops the bot while the person holds it, and the bot's pointer in the picture. Android: nothing yet.
 
+## The card a bot asks for a secret with (all devices, 2026-12-29)
+
+The owner: "fix this card"; "also the saved card, make it look liek our actual cards"; "no the form should be a chat card not a composer card"; "no need the goes to your keychain text, maybe a litle question mark when clicked shows it"; "dont need the saved in your keychain text..."; "make the typing place in the shape of the question card option rows".
+
+- `PrivateEntryCard` (`-scenario privateEntry -open alpha`), `SecretEntry.tsx` (Marlow's chat on the Mac). It stands at the end of the chat, not in the message box: a question card's ground, the message's corners (24, continuous), the rim; as wide as the chat on the iPhone, 420 on the iPad and the Mac.
+- Title "Save OPENAI_API_KEY?" or "Replace OPENAI_API_KEY?", under it the bot's one sentence in the messages' size (what the bot is told to write: it begins with who asks, "Marlow wants to use your OpenAI key to make pictures."). No "Private request from", no small print: a question mark at the top right opens "Kept in your keychain, not in the chat."
+- The field is a question's option row: its height, corners and ground, with "Paste or type it here". Save is in the bot's bright colour once something stands in it, grey before; "Not now" grey; both the permission cards' pills. Return saves; on the Mac Escape is "Not now".
+- "Not now" ends the request, as on the Mac: the bot is told and the card goes (this session's choice, told to the owner; the phones only put it aside until now, behind "Enter privately", which is gone).
+- Saved, the card becomes a block like a link's, one line: a key, the name, a check. It stays where the secret was given; what comes later stands under it. It was a line that went after five seconds.
+
+To build: `secretRefuse` in the phones' real client and native core (`secret.submit` with no value; today the phone only hides the card, the bot isn't told); a record of a given secret in the conversation (the block is kept by the app that saved it, for as long as it runs); Android; the bot's sentence in the tool's description.
+
 ## The card of a computer in use (all devices, MOSS and MOSS Code, 2026-12-29)
 
 "when they ar using computer lets show a pannel in the chat with the rim, (on iphone full width) where we pass the computer use screenshots (it will be screenshots untill user takes over ...), below it still inside the card in a grey border card grey color white text will show "bot using your computer" then on the right side an opensky logo. taping it opens the page to take control" (the owner).

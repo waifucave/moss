@@ -29,18 +29,20 @@ final class RowBlocks {
     private var starts: Set<String> = []
     private var seen: [ChatMessage] = []
     private var replies: [String: String] = [:]
+    private var parted: String?
     private var blocks: [Block] = []
 
     /// `whole`: one block (a coding session, whose rows are drawn as they always were).
-    func of(_ all: [ChatMessage], whole: Bool, replies: [String: String] = [:]) -> [Block] {
-        if same(all, seen), replies == self.replies { return blocks }
-        seen = all; self.replies = replies
+    /// `parted`: the row a card stands after, which so ends its block.
+    func of(_ all: [ChatMessage], whole: Bool, replies: [String: String] = [:], parted: String? = nil) -> [Block] {
+        if same(all, seen), replies == self.replies, parted == self.parted { return blocks }
+        seen = all; self.replies = replies; self.parted = parted
         let read = whole ? (messages: all, given: [:], links: [:]) : Self.read(all, replies: replies)
         let messages = read.messages, given = read.given
         let lines = read.links.isEmpty ? [:] : Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
         let quotes = read.links.compactMapValues { lines[$0]?.inALine }
         var cuts: [Int] = []
-        for i in messages.indices where starts.contains(messages[i].rowID) { cuts.append(i) }
+        for i in messages.indices where starts.contains(messages[i].rowID) || (parted != nil && i > 0 && messages[i - 1].rowID == parted) { cuts.append(i) }
         if whole || messages.isEmpty { cuts = messages.isEmpty ? [] : [0] } else {
             // Before the first known block (earlier messages were loaded), and after the last one.
             let first = cuts.first ?? messages.count

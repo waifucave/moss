@@ -128,6 +128,8 @@ public protocol EngineClient: AnyObject, Sendable {
     /// `settings.list`: every environment's settings list (or one's). Throws `SettingsNotOffered` on an older MOSS.
     func secretPending() async throws -> [PrivatePrompt]
     func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool
+    /// "Not now" on its card: the engine's `secret.submit` with no value, which ends the bot's request.
+    func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool
     func settingsList(computer: String?) async throws -> [SettingsComputerList]
     /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
@@ -258,6 +260,7 @@ public extension EngineClient {
     /// A client that doesn't offer the one settings list reads as an older MOSS.
     func secretPending() async throws -> [PrivatePrompt] { [] }
     func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool { throw PrivateEntryUnavailable() }
+    func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool { throw PrivateEntryUnavailable() }
     func settingsList(computer: String? = nil) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
