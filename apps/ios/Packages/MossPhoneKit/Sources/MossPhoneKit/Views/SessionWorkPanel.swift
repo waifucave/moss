@@ -255,6 +255,10 @@ struct ShowsWork: ViewModifier {
                 .alert("Couldn’t update the session", isPresented: Binding(get: { here?.failed == true && here?.showing == nil }, set: { here?.failed = $0 })) {
                     Button("OK") {}
                 }
+        } else if let row = controls?.row, row.chat, row.sideOf == nil {
+            content.onChange(of: row.transcript, initial: true) { _, style in
+                model.transcriptStyle = style ?? "short"
+            }
         } else { content }
     }
 }
@@ -507,7 +511,7 @@ private struct WorkPanel: View {
                 case .connectors: PluginCatalogueScreen(client: board.client, connectors: true, session: board.id)
                 case .voice: VoiceConversation(client: board.client, row: controls.row)
                 case .folders: EmptyView()
-                case .export: SessionExport(board: board, row: controls.row)
+                case .export: SessionExport(client: board.client, row: controls.row)
                 case .browser: SessionBrowser(board: board, row: controls.row)
                 case .terminal: SessionTerminal(board: board, row: controls.row)
                 case .tasks: WorkList(board: board, controls: controls)

@@ -41,8 +41,10 @@ struct RepositorySection: View {
                     Section("Pull requests") {
                         ForEach(summary.prs) { pull in
                             VStack(alignment: .leading, spacing: 5) {
-                                if let url = URL(string: pull.url), url.scheme?.lowercased() == "https" {
-                                    Link("#\(pull.number)  \(Sealed.visible(pull.title))", destination: url)
+                                if let url = Self.pullLink(pull.url) {
+                                    Link("#\(pull.number)  \(Sealed.visible(pull.title))", destination: url).buttonStyle(.borderless)
+                                    Button("Copy link") { UIPasteboard.general.string = url.absoluteString }
+                                        .buttonStyle(.borderless).accessibilityValue("#\(pull.number)")
                                 } else { Text(Sealed.visible(pull.title)) }
                                 Text([Self.stateWords(pull.state), pull.checks.map { phoneText("Checks ") + $0 }].compactMap { $0 }.joined(separator: " · "))
                                     .font(.subheadline).foregroundStyle(Theme.subtle)
@@ -86,6 +88,12 @@ struct RepositorySection: View {
             }
         } message: { _ in Text("The pull request stays open on GitHub.") }
         .alert("Couldn’t remove the link", isPresented: $failed) { Button("OK") {} }
+    }
+
+    static func pullLink(_ address: String) -> URL? {
+        guard let url = URL(string: address), url.scheme?.lowercased() == "https",
+              url.host?.isEmpty == false, url.user == nil, url.password == nil else { return nil }
+        return url
     }
 
     /// A pull request's state. "Open" has words of its own: the shared table's "Open" is the verb of a button.

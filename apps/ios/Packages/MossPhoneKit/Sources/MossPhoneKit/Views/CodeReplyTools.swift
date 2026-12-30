@@ -129,7 +129,7 @@ struct SessionDocument: FileDocument, Transferable {
 }
 
 struct SessionExport: View {
-    let board: WorkBoard
+    let client: EngineClient
     let row: SessionRow
     @State private var document: SessionDocument?
     @State private var saving = false
@@ -151,7 +151,7 @@ struct SessionExport: View {
         }
         .task {
             do {
-                let messages = try await board.client.exportMessages(row.id)
+                let messages = try await client.exportMessages(row.id)
                 try Task.checkCancellation()
                 document = SessionDocument(row: row, messages: messages)
             } catch { failed = !Task.isCancelled }
