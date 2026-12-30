@@ -2,14 +2,12 @@ diff --git a/crates/text/build.rs b/crates/text/build.rs
 index 4857550..1d94c44 100644
 --- a/crates/text/build.rs
 +++ b/crates/text/build.rs
-@@ -26,6 +26,10 @@ fn main() {
+@@ -26,6 +26,8 @@ fn main() {
      let mut src = String::from("pub static CRAFT_FONTS: &[CraftFont] = &[\n");
      // MOSS: the page and the command-line program both draw Japanese with this face, whatever fonts the computer has.
      src.push_str(r#"    CraftFont { family: "Noto Sans JP", style: "Regular", scripts: &["Jpan", "Latn"], bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/moss-fonts/NotoSansJP.ttf")) },"#);
-+    // MOSS: the command-line program draws an emoji with this face where the computer has no colour one.
-+    if !wasm {
-+        src.push_str(r#"    CraftFont { family: "Noto Emoji", style: "Regular", scripts: &["Zsye"], bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/moss-fonts/NotoEmoji.ttf")) },"#);
-+    }
++    // MOSS: the page and the command-line program both draw an emoji with this face where there is no colour one.
++    src.push_str(r#"    CraftFont { family: "Noto Emoji", style: "Regular", scripts: &["Zsye"], bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/moss-fonts/NotoEmoji.ttf")) },"#);
      if let Some(dir) = std::env::var_os("CRAFT_FONTS_DIR").filter(|d| !d.is_empty() && !wasm).map(PathBuf::from) {
          match craft_fonts(&dir) {
              Ok(entries) => src.push_str(&entries),
@@ -22,7 +20,7 @@ index 2aa0265..edcdad0 100644
  /// Broad-coverage and emoji fonts, tried after the CJK script fonts so shared Han characters get
  /// the locale's forms instead of Arial Unicode's.
 -const FALLBACK_LAST: &[&str] = &["Arial Unicode MS", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"];
-+/// MOSS: the plain emoji face the command-line program carries goes ahead of the colour fonts made of bitmaps (Apple's, and most
++/// MOSS: the plain emoji face the page and the command-line program carry goes ahead of the colour fonts made of bitmaps (Apple's, and most
 +/// copies of Noto's), whose glyphs have neither an outline nor painted layers and would leave no mark on the picture.
 +const FALLBACK_LAST: &[&str] = &["Arial Unicode MS", "Segoe UI Emoji", "Noto Emoji", "Apple Color Emoji", "Noto Color Emoji"];
  
@@ -36,11 +34,11 @@ index 77e97db..8967e6a 100644
      }
  }
  
-+/// MOSS: the glyph drawn for glyph 0 of `text` in `font`: the font's space for an emoji no face here has, which the command-line
-+/// program leaves out of the picture; `None` keeps the font's own empty box.
++/// MOSS: the glyph drawn for glyph 0 of `text` in `font`: the font's space for an emoji no face here has, which the page
++/// and the program leave out of the picture; `None` keeps the font's own empty box.
 +pub(crate) fn blank_for_emoji(font: &parley::FontData, text: &str) -> Option<u32> {
 +    let emoji = |c: char| matches!(u32::from(c), 0x1F000..=0x1FAFF | 0x2600..=0x27BF | 0x2B00..=0x2BFF | 0x2300..=0x23FF);
-+    if cfg!(target_arch = "wasm32") || !text.chars().any(emoji) {
++    if !text.chars().any(emoji) {
 +        return None;
 +    }
 +    let face = skrifa::FontRef::from_index(font.data.as_ref(), font.index).ok()?;

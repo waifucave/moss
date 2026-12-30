@@ -2,14 +2,12 @@ diff --git a/crates/fonts/build.rs b/crates/fonts/build.rs
 index 32c67e4..79ffbc0 100644
 --- a/crates/fonts/build.rs
 +++ b/crates/fonts/build.rs
-@@ -16,6 +16,10 @@ fn main() {
+@@ -16,6 +16,8 @@ fn main() {
      if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32") {
          src.push_str(r#"    CraftFont { family: "Noto Sans JP", style: "Regular", scripts: &["Jpan", "Latn"], bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/moss-fonts/NotoSansJP.ttf")) },"#);
      }
-+    // MOSS: the command-line program draws an emoji with this face where the computer has no colour one.
-+    if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32") {
-+        src.push_str(r#"    CraftFont { family: "Noto Emoji", style: "Regular", scripts: &["Zsye"], bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/moss-fonts/NotoEmoji.ttf")) },"#);
-+    }
++    // MOSS: the page and the command-line program both draw an emoji with this face where there is no colour one.
++    src.push_str(r#"    CraftFont { family: "Noto Emoji", style: "Regular", scripts: &["Zsye"], bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/moss-fonts/NotoEmoji.ttf")) },"#);
      if let Some(dir) = std::env::var_os("CRAFT_FONTS_DIR").map(PathBuf::from) {
          match craft_fonts(&dir) {
              Ok((entries, covered)) => {
@@ -68,10 +66,10 @@ index e5f587a..876120c 100644
      )
  }
  
-+/// MOSS: whether glyph `gid`, which shows `text[at]`, is the empty box of an emoji no face here has. The command-line program
-+/// leaves it out of a picture and a PDF; the layout still counts it as missing.
++/// MOSS: whether glyph `gid`, which shows `text[at]`, is the empty box of an emoji no face here has. The page and the program
++/// leave it out of what they draw and of a PDF; the layout still counts it as missing.
 +pub fn unseen_emoji(gid: u32, text: &str, at: Option<&std::ops::Range<usize>>) -> bool {
-+    cfg!(not(target_arch = "wasm32")) && gid == 0 && at.and_then(|r| text.get(r.clone())).is_some_and(|t| t.chars().any(is_emoji))
++    gid == 0 && at.and_then(|r| text.get(r.clone())).is_some_and(|t| t.chars().any(is_emoji))
 +}
 +
  /// Families preferred, in order, for a character of `c`'s script when the document's font lacks
@@ -82,7 +80,7 @@ index e5f587a..876120c 100644
  /// The platforms' colour emoji fonts. Emoji prefer them over the monochrome symbol fonts that
  /// also cover many emoji (Windows' Segoe UI Symbol has ✅, so it drew in black and white).
 -const COLOR_EMOJI: &[&str] = &["Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji"];
-+/// MOSS: then the plain face the command-line program carries.
++/// MOSS: then the plain face the page and the command-line program carry.
 +const COLOR_EMOJI: &[&str] = &["Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Noto Emoji"];
  
  /// Characters drawn as emoji by default (Unicode `Emoji_Presentation`): the BMP ones listed in

@@ -7,8 +7,8 @@ index d555800..8175807 100644
          let s = scale_of(cell);
          let w = width.entry(h).or_insert(0.0);
 -        cell.glyphs.push((g.gid, *w + g.x_offset as f64 * s, -(g.y_offset as f64) * s));
-+        // MOSS: an emoji no face here has leaves its room empty in the command-line program's pictures and PDFs, never a box.
-+        let unseen = cfg!(not(target_arch = "wasm32")) && g.gid == 0 && deckcraft_fonts::is_emoji_cluster(&[cell.ch]);
++        // MOSS: an emoji no face here has leaves its room empty in what the page and the program draw, never a box.
++        let unseen = g.gid == 0 && deckcraft_fonts::is_emoji_cluster(&[cell.ch]);
 +        let gid = if unseen { face.glyph_for(' ') } else { g.gid };
 +        cell.glyphs.push((gid, *w + g.x_offset as f64 * s, -(g.y_offset as f64) * s));
          *w += g.x_advance as f64 * s;

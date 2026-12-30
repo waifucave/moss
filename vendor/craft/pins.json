@@ -269,7 +269,7 @@
         "0006-japanese-document-face.patch": "602c72cdb0f4f246a7f8437fcfff9c9cb43ca2fe1024082bde124be42bac5203",
         "0007-japanese-page-count.patch": "d367321b84d4807e85d2ed27e6cec68b016ebba5f506bd275ca4b14e392669d7",
         "0010-program-names-out.patch": "f741edcd9b8942d9f7dd3ff71d9bc1c7e2ac590501ed5e38beee16c5a9230a52",
-        "0011-program-emoji-face.patch": "4ab57627fe88040e71efb0b009bc7c78b7e908f1b1afc04a3b6426257c15e5a2"
+        "0011-program-emoji-face.patch": "0680c99b8b96f1708a1805d2ec8c9f8db68ad312bac066e80646723df3d7e268"
       },
       "craftFonts": {
         "repo": "storytold/craft-fonts",
@@ -331,7 +331,7 @@
         "0007-web-emoji.patch": "90fc77189de294822ed4c2f4a28721193bef306f9afcc837ba4e77c08b69c710",
         "0010-program-names-out.patch": "a0e53adc7d7c934c73867b662ec6a7320af895274b0e923f1d53399705b9ab50",
         "0011-program-emoji-face.patch": "9c7f5f72ed30be92f49dd606b0c77d5ad62f2c85f8e7a37f37dee06bbcbd9974",
-        "0012-unseen-emoji.patch": "7961d3cf1efcc3993856be7176118b5512512dca45d4859e621606c630a1c691"
+        "0012-unseen-emoji.patch": "f23674870eaec4aed61b1bbd2507337685ad97e604868be8a7d96b7526c7013e"
       },
       "craftFonts": {
         "repo": "storytold/craft-fonts",
@@ -463,7 +463,7 @@
         "0020-program-names-out.patch": "92daa6706599206cd2179983abd8a4745d1a56e3f4538dd72ed3651506fe520a",
         "0021-program-japanese-face.patch": "402c3007c76bd757dcb0387213d154ac1ba1463b2ec3a03f3103489ae4f0a401",
         "0022-save-a-copy.patch": "d325fc8f3533c51d89b26dd6bb37f7da0b4131c50ac6241eb94040e3313132c6",
-        "0023-program-emoji-face.patch": "dbf49d8fd6f17d7edae1acfd8eafe6b32fe5f5e8673e762260903cb1e86b49f2"
+        "0023-program-emoji-face.patch": "87df25828e5d41c93f4ad13602d8e1f0f52a11185b49a703e6393372f6cfd9d5"
       },
       "assets": {
         "repo": "google/fonts",
