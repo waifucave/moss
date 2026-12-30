@@ -80,6 +80,9 @@ class KeptThroughRestartTest {
         val start = FakeLaunch.of(Screen.settings, Scenario.screenShare).still()
         val client = start.client()
         restart.setContent { if (code) MossCodeApp(client, start.launch) else MossApp(client, start.launch) }
+        // (This phone's own page has no name in its tag.)
+        waitFor("settings-tab-")
+        compose.onNodeWithTag("settings-tab-").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("settings-screen-watch")
         compose.onNodeWithTag("settings-screen-watch").performSemanticsAction(SemanticsActions.OnClick)
         waitForPage()
@@ -87,9 +90,9 @@ class KeptThroughRestartTest {
         waitForPage()
         // Left, it stays left.
         compose.onNodeWithContentDescription("Done").performClick()
-        waitFor("settings-screen-watch")
+        compose.waitUntil(15_000) { compose.waitForIdle(); watched() == 0 }
         restart.emulateSavedInstanceStateRestore()
-        waitFor("settings-screen-watch")
+        waitFor("settings-tab-")
         assertEquals(0, watched())
     }
 

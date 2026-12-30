@@ -144,6 +144,7 @@ final class ScreenOnEngineUITests: XCTestCase {
         try must(app.buttons["Keyboard"].firstMatch.waitForExistence(timeout: 90), app.debugDescription)
         print("IW screen: in control \(String(format: "%.1f", Date().timeIntervalSince(pressed))) s after Take over")
         try must(picture.exists, "the screen's picture")
+        try must(!element("start-card").exists, "the page is still opening over the picture")
         func eventually(_ what: String, _ holds: () async throws -> Bool) async throws {
             for _ in 0..<30 { if try await holds() { return }; try await Task.sleep(for: .seconds(1)) }
             try must(false, what)

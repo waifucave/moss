@@ -209,7 +209,7 @@ export function onOf(on: MessageReplyOn | undefined, m: BotMessage | undefined):
 /** The label of what the person answered on a card about an app, as whoever asked is told of it. */
 export const APP_ACCESS_LABEL = "App access";
 /** Notes under these start no turn, and are written to the bot all the same: what became of a tab of its, a background command's end. */
-const TO_THE_BOT = new Set(["Routine paused", "Browser", "Background command"]);
+const TO_THE_BOT = new Set(["Routine paused", "Browser", "Screen", "Background command"]);
 
 /** The label of the notice that a plugin a bot built has crashed and stands still: the bot is woken by it and tells the person. */
 export const PLUGIN_STOPPED_LABEL = "Plugin stopped";

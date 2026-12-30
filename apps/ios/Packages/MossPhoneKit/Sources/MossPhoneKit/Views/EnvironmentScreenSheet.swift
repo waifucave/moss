@@ -65,7 +65,7 @@ struct EnvironmentScreenSheet: View {
         let name = model.name ?? ""
         switch model.step {
         case .opening:
-            DaybreakConnecting(loading: phoneText("Opening the screen"), retry: { await model.start() }).navigationTitle(name)
+            DaybreakConnecting(loading: phoneText("Opening the screen"), compact: true, retry: { await model.start() }).frame(maxWidth: .infinity, maxHeight: .infinity).navigationTitle(name)
         case .choosing(let names):
             PhoneList {
                 ForEach(names, id: \.self) { name in

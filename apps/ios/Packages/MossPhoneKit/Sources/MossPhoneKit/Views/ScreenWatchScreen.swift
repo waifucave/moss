@@ -51,7 +51,7 @@ public struct ScreenDisplaysScreen: View {
         } else {
             Group {
                 switch model.state {
-                case .loading, .loaded: DaybreakConnecting(loading: phoneText("Opening the screen"), retry: { await open() })
+                case .loading, .loaded: DaybreakConnecting(loading: phoneText("Opening the screen"), compact: true, retry: { await open() })
                 case .empty(let words), .failed(let words): ScreenNotHad(words: words) { await open() }
                 }
             }
@@ -193,7 +193,8 @@ public struct ScreenWatchScreen: View {
         Group {
             switch model.state {
             case .failed(let words), .ended(let words): ScreenNotHad(words: words) { again() }
-            case .starting, .live: DaybreakConnecting(loading: phoneText("Opening the screen"), retry: { again() })
+            // (In the page itself: a sheet of the system's stood over the picture for a while after it had come.)
+            case .starting, .live: DaybreakConnecting(loading: phoneText("Opening the screen"), compact: true, retry: { again() })
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
