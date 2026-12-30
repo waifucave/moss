@@ -92,10 +92,11 @@ class MessageMotionTest {
     }
 
     @Test fun aStepStandsLongEnoughToBeReadAndOnlyTheNewestFollows() {
-        // Once it is written.
-        assertEquals(listOf(0L to "Thinking", WrittenStep.takes(0, 8).toLong() + ThinkingLine.READS to "Starting OpenCode"),
+        assertEquals(listOf(0L to "Thinking", ThinkingLine.READS to "Starting OpenCode"),
             play(0L to "Thinking", 200L to "Reading a page", 400L to "Looking for files", 600L to "Starting OpenCode"))
         assertEquals(3000L to "Reading a page", play(0L to "Thinking", 3000L to "Reading a page")[1])
+        // The change to the next step belongs to its time: it stands as long, counted from when it is there.
+        assertEquals(3000 + WrittenStep.CHANGE + ThinkingLine.READS to "Looking for files", play(0L to "Thinking", 3000L to "Reading a page", 3100L to "Looking for files")[2])
     }
 
     @Test fun aMessageTakesTheBubbleAtOnceAndTheNextOneComesOnlyWhenNothingDoes() {
@@ -192,37 +193,12 @@ class ComingAnswerTest {
         assertEquals(listOf(true, false), model.messages.map { it.sent })
     }
 
-    /** The words of a step while it stands: they go letter by letter, come back letter by letter, and are never gone for more than a moment.
-     *  The bubble goes with them in one soft movement. */
-    /** The words of a new step: the old ones are deleted letter by letter, the new ones written once, and then they stand for good. The
-     *  bubble goes with them in one soft movement from the width it had. */
-    @Test fun aNewStepIsWrittenOnceInPlaceOfTheOneBefore() {
-        val had = "Thinking".length
-        val all = WrittenStep.ends("Comparing two recipes").size
-        assertEquals(21, all)
-        // One letter, whatever it is made of.
-        assertEquals(3, WrittenStep.ends("a\u0301bc").size)
-        val frame = 1000.0 / 60
-        fun wide(n: Int) = FloatArray(n + 1) { it * 7f + it % 3 }
-        for ((from, to, start) in listOf(Triple(had, all, wide(had)[had]), Triple(all, had, wide(all)[all]), Triple(5, all, wide(5)[5] + 9), Triple(0, all, 0f))) {
-            val over = WrittenStep.takes(from, to)
-            val seen = (0..(over / frame).toInt() + 20).map { WrittenStep.at(it * frame, from, to) }
-            val turn = seen.indexOfFirst { !it.old }
-            assertEquals(from, seen[0].letters)
-            assertTrue(seen.drop(turn).none { it.old })
-            assertTrue(seen.take(turn).zipWithNext().all { (a, b) -> b.letters - a.letters in -2..0 })
-            assertTrue(seen.drop(turn).zipWithNext().all { (a, b) -> b.letters - a.letters in 0..1 })
-            for (t in listOf(over, over + 5_000, over + 60_000)) assertEquals(to, WrittenStep.at(t, from, to).letters)
-
-            val at = seen.indices.map { WrittenStep.width(it * frame, wide(from), wide(to), start) }
-            val by = at.zipWithNext { a, b -> b - a }
-            val fastest = (WrittenStep.ERASE / 60 * 7).toFloat()
-            assertEquals(start, at[0], .001f)
-            assertTrue(by.all { kotlin.math.abs(it) < fastest * 1.3f })
-            assertTrue("no jump at a letter", by.zipWithNext().all { (a, b) -> kotlin.math.abs(b - a) < fastest * .55f })
-            assertTrue("the edge never touches the last letter", at.zip(seen).all { (w, look) -> (if (look.old) wide(from) else wide(to))[look.letters] - w < 11 })
-            assertEquals(wide(to)[to], WrittenStep.width(over, wide(from), wide(to), start), .001f)
-        }
+    /** A step takes the other's place in one movement, from the one to the other and never back, and then it stands for good. */
+    @Test fun aNewStepComesInOneMovement() {
+        val seen = (0L..WrittenStep.CHANGE step 16).map(WrittenStep::at)
+        assertEquals(0f, seen.first(), 0f)
+        assertTrue(seen.zipWithNext().all { (a, b) -> b >= a && b - a < .12f })
+        for (t in listOf(WrittenStep.CHANGE, WrittenStep.CHANGE + 60_000)) assertEquals(1f, WrittenStep.at(t), 0f)
     }
 
     /** The first bubble is shown at once and the others one after the other, a little later after a long one; many with shorter pauses. */
