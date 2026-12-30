@@ -186,7 +186,9 @@
     {"name": "own-card", "sizes": ["wide"], "steps": [{"from": "middle", "x": 206, "y": 264}, {"x": 867, "y": 355}, {"x": 336, "y": 511, "button": "right"}]},
     {"name": "more", "sizes": ["wide"], "steps": [{"from": "middle", "x": 206, "y": 264}]},
     {"name": "undo-steps", "steps": [{"x": 420, "y": 262, "double": true}, {"key": "Control+b"}, {"key": "Control+i"}, {"type": "Moss"}, {"press": "[aria-label=Undo]", "button": "right"}, {"key": "ArrowDown"}]},
-    {"name": "table", "sizes": ["wide"], "steps": [{"x": 420, "y": 640}]}
+    {"name": "table", "sizes": ["wide"], "steps": [{"x": 420, "y": 640}]},
+    {"name": "emoji", "sizes": ["wide"], "themes": ["light"], "steps": [{"x": 420, "y": 262, "double": true}, {"type": "見積書　春の予定　カタカナ　😀🎉🚀"}]},
+    {"name": "emoji-no-face", "sizes": ["wide"], "themes": ["light"], "steps": [{"x": 420, "y": 262, "double": true}, {"type": "あ\ud83e\udeffい"}]}
   ],
   "photocraft": [
     { "name": "layers", "steps": [{ "press": "[aria-label=Layers]" }] },
@@ -198,6 +200,8 @@
     { "name": "tool-options", "sizes": ["wide"], "steps": [{ "x": 542, "y": -85 }, { "x": 817, "y": -85 }] },
     { "name": "tool-options", "sizes": ["panel"], "steps": [{ "x": 150, "y": -85 }, { "x": 392, "y": -85 }] },
     { "name": "zoomed", "steps": [{ "run": ["view.actualPixels", {}] }, { "run": ["view.zoomIn", {}] }] },
-    { "name": "layers-menu", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{ "press": "[aria-label=Layers]" }, { "x": 231, "y": 86 }] }
+    { "name": "layers-menu", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{ "press": "[aria-label=Layers]" }, { "x": 231, "y": 86 }] },
+    { "name": "emoji", "sizes": ["wide"], "themes": ["light"], "steps": [{ "run": ["file.new", { "width": 1000, "height": 160, "background": "white" }] }, { "run": ["type.create", { "text": "見積書　春の予定　カタカナ　😀🎉🚀", "x": 30, "y": 96, "size": 48 }] }] },
+    { "name": "emoji-no-face", "sizes": ["wide"], "themes": ["light"], "steps": [{ "run": ["file.new", { "width": 1000, "height": 160, "background": "white" }] }, { "run": ["type.create", { "text": "あ\ud83e\udeffい", "x": 30, "y": 96, "size": 48 }] }] }
   ]
 }

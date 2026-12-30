@@ -23,7 +23,7 @@ on:
         type: string
         default: "web,darwin-arm64,windows-x64,linux-x64,linux-arm64"
       pictures_of:
-        description: "Build nothing: take the before and after pictures of the web build of this earlier run"
+        description: "Build nothing: take the before and after pictures of the web build of this earlier run (craft:<run> for one of waifucave/moss-craft)"
         type: string
         default: ""
       pictures_on:
@@ -392,7 +392,14 @@ jobs:
           node plugins/moss/plugins/shell/node_modules/playwright/cli.js install chromium
           # The strip over a Quiet editor is in the system's font: on a runner that is one far wider than a Mac's or Windows's.
           if [ "$RUNNER_OS" = Linux ]; then timeout 120 sudo apt-get install -y -qq fonts-inter; fi
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - if: startsWith(inputs.pictures_of, 'craft:')
+        name: The web build of a run of the release repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OF: ${{ inputs.pictures_of }}
+        run: gh run download "${OF#craft:}" -R waifucave/moss-craft -n "craft-$EDITOR_ID-web" -D "$RUNNER_TEMP/after"
+      - if: ${{ !startsWith(inputs.pictures_of, 'craft:') }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: craft-${{ env.EDITOR_ID }}-web
           path: ${{ runner.temp }}/after
