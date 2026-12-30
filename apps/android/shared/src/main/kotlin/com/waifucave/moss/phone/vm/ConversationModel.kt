@@ -273,7 +273,7 @@ class ConversationModel(
     /** A read failed while the link was down: the conversation is read again when it is back. */
     private var readAgain = false
 
-    private var sessionID: String = when (source) {
+    internal var sessionID: String = when (source) {
         is Source.OfBot -> source.bot.mainSession
         is Source.OfSession -> source.session.id
     }

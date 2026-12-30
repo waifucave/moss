@@ -183,6 +183,8 @@ fun NewProjectScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     LaunchedEffect(model) { model.load() }
+    // (Kept when the page is left; Cancel lets them go.)
+    KeptField("new-project/name", model.projectName, { model.projectName = it }, closes = false, of = model)
     Scaffold(
         containerColor = c.background,
         topBar = {

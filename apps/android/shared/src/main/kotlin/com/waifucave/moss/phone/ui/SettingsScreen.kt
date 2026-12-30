@@ -1445,9 +1445,11 @@ private fun hostRows(model: SettingsModel, tab: String): List<Pair<String, List<
     "plugins" -> model.host.plugins.filter { !it.notYet }.map { it.name to listOf(HostPage.Plugin(it.id)) }
     "tools" -> listOf(phoneText("What each tool may do") to emptyList())
     "privacy" -> listOf(phoneText("Private files") to emptyList())
-    "account" -> (if (model.host.offers("account")) listOf(phoneText("Sign out") to emptyList()) else emptyList()) +
-        (if (model.host.offers("account") && model.app == PhoneApp.code) listOf(phoneText("Setup guide") to listOf(HostPage.Setup)) else emptyList()) +
-        if (model.host.offers("settingsFile")) listOf(phoneText("Settings file") to listOf(HostPage.SettingsFile)) else emptyList()
+    "account" -> buildList {
+        if (model.host.offers("account")) add(phoneText("Sign out") to emptyList<HostPage>())
+        if (model.host.offers("account") && model.app == PhoneApp.code) add(phoneText("Setup guide") to listOf(HostPage.Setup))
+        if (model.host.offers("settingsFile")) add(phoneText("Settings file") to listOf(HostPage.SettingsFile))
+    }
     "coding" -> if (model.host.offers("otherAgents")) listOf(phoneText("From other agents") to listOf(HostPage.OtherAgents)) else emptyList()
     else -> emptyList()
 }

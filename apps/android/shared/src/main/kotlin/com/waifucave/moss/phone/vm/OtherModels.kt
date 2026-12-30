@@ -83,6 +83,8 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
         cloning = null
         worktree = null
         errorText = null; typedFolder = ""; pickedFolder = null
+        // The one before's folders are not this one's, also while it is being read.
+        folders = emptyList()
         load()
     }
     /** The level it gets once it is there; none: the environment's. */

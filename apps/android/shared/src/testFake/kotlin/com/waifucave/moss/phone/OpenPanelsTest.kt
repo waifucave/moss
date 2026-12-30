@@ -73,8 +73,9 @@ class OpenPanelsTest(private val look: String) {
             }
         }
         val launch = FakeLaunch.of(Screen.session, scenario = Scenario.work, openID = "c3").still()
+        val fake = launch.client()
         compose.setContent {
-            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { Themed(look == "dark", scale) { MossCodeApp(launch.client(), launch.launch, look == "dark") } }
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { Themed(look == "dark", scale) { MossCodeApp(fake, launch.launch, look == "dark") } }
         }
         fun waitTag(tag: String) = compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
         fun menu(row: String) {

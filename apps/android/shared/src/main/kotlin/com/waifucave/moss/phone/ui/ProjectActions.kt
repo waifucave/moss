@@ -27,6 +27,8 @@ internal fun ProjectStartScreen(model: NewSessionModel, sessions: SessionsListMo
         NewProjectScreen(model, onStarted = { created = it }, onCancel = { if (!model.starting) close(null) })
         return
     }
+    val kept = LocalKeptForms.current
+    LaunchedEffect(id) { kept?.set("new-project/name", null) }
     LaunchedEffect(id, refresh) {
         waiting = true
         sessions.load()

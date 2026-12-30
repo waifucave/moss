@@ -112,6 +112,12 @@ internal fun WorkspacePage(page: CodePage, sessions: SessionsListModel, row: Ses
 private fun ProjectEditor(original: ProjectInfo, op: SheetOperation, save: suspend (ProjectInfo) -> Unit) {
     var draft by remember(original) { mutableStateOf(original) }
     var folders by remember(original) { mutableStateOf(original.folders.joinToString("\n")) }
+    // What is changed and not saved is there again when the page was left.
+    val kept = "project/${original.id}"
+    KeptField("$kept/name", draft.name, { draft = draft.copy(name = it) }, closes = false, of = original, base = original.name, label = phoneText("Name"))
+    KeptField("$kept/goal", draft.goal, { draft = draft.copy(goal = it) }, closes = false, of = original, base = original.goal, label = phoneText("Goal"))
+    KeptField("$kept/folders", folders, { folders = it }, closes = false, of = original, base = original.folders.joinToString("\n"), label = phoneText("Folders"))
+    KeptField("$kept/instructions", draft.instructions, { draft = draft.copy(instructions = it) }, closes = false, of = original, base = original.instructions, label = phoneText("Instructions"))
     CodeField(phoneText("Name"), draft.name, "edit-project-name") { draft = draft.copy(name = it) }
     CodeField(phoneText("Goal"), draft.goal, "edit-goal", false) { draft = draft.copy(goal = it) }
     CodeField(phoneText("Repository and folder paths, one per line"), folders, "project-folders", false) { folders = it }
