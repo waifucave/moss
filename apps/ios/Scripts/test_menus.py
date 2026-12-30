@@ -32,6 +32,7 @@ MENUS = {
     "MessageHold.swift": ["opens testAHeldMessage"],
     "MessageReply.swift": ["short", "opens testAHeldAnswer"],
     "PagePointer.swift": ["short"],
+    "SideChatsSheet.swift": ["short"],  # Rename and Delete. SideChatUITests opens it.
     "PageParts.swift": ["short"],  # Closes the tab that is held. SessionWorkUITests opens it.
     "PluginCatalogueScreen.swift": ["list"],
     "PrivateEntryCard.swift": ["short"],  # One sentence of help, no actions. PrivateEntryUITests opens it.

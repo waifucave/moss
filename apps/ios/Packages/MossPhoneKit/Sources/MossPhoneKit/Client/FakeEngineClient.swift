@@ -1536,6 +1536,7 @@ public actor FakeEngineClient: EngineClient {
         return ToolPictures(items: [])
     }
     public func phoneControls() async throws -> PhoneControls {
+        if scenario == .sideChats { return PhoneControls(features: ["deleteSideChats"], privateChats: []) }
         guard scenario == .work || ProcessInfo.processInfo.arguments.contains("-everyPlace") else { throw SessionPanelUnavailable() }
         // What only some environments have: where every place is asked for.
         let rare = ProcessInfo.processInfo.arguments.contains("-everyPlace") ? ["simulator", "talk"] : []
@@ -1846,8 +1847,8 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var deletedCodingSessions: [String] = []
     public func deleteCodingSession(_ id: String, confirmed: Bool) async throws -> [String] {
         try await maybeFail()
-        guard confirmed, scenario == .work, !privateChats.contains(id),
-              sessionList.contains(where: { $0.id == id && $0.canDeleteFromCode }) else { throw SessionEditUnavailable() }
+        guard confirmed, scenario == .work || scenario == .sideChats, !privateChats.contains(id),
+              sessionList.contains(where: { $0.id == id && ($0.canDeleteFromCode || $0.sideOf != nil) }) else { throw SessionEditUnavailable() }
         deletedCodingSessions.append(id)
         sessionList.removeAll { $0.id == id }
         conversations[id] = nil

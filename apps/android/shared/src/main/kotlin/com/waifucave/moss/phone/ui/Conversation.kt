@@ -186,6 +186,7 @@ fun ConversationScreen(
     onBotLook: (Bot) -> Unit = onBotSettings,
     /** A side chat's name is changed where it was opened from. */
     onRename: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
     onBell: (() -> Unit)? = null,
     onNewSession: (() -> Unit)? = null,
     onOpenSession: (SessionRow) -> Unit = {},
@@ -955,7 +956,7 @@ fun ConversationScreen(
         }
     }
     else if (row != null) Column(if (showProject || sideWaits != null) Modifier.background(c.background) else Modifier) {
-        ConversationHeader(model, row, onBack, onNewSession, sessions, onArchived, measureTitle, onBrowser = { model.watchModel()?.let(onBrowser) }, onRename = onRename,
+        ConversationHeader(model, row, onBack, onNewSession, sessions, onArchived, measureTitle, onBrowser = { model.watchModel()?.let(onBrowser) }, onRename = onRename, onDelete = onDelete,
             onSideChats = if (beside?.of(row.id).isNullOrEmpty() && !model.asksBeside) null else ({ sideChats = SideChatsAt(null) }))
         if (summary != null && work != null) {
             TextButton(onClick = { work.open(work.list?.activeGroup) },
@@ -1094,7 +1095,7 @@ private data class SideChatsAt(val chat: String?, /** The answer a new one is as
 private fun sessionHeaderHeight() = if (largeText()) 96.dp else 64.dp
 
 @Composable
-private fun ConversationHeader(model: ConversationModel, session: SessionRow, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, modifier: Modifier, onBrowser: () -> Unit, onSideChats: (() -> Unit)? = null, onRename: (() -> Unit)? = null) {
+private fun ConversationHeader(model: ConversationModel, session: SessionRow, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, modifier: Modifier, onBrowser: () -> Unit, onSideChats: (() -> Unit)? = null, onRename: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) {
     val c = MossTheme.colors
     val side = session.sideOf != null
     var menu by remember(session.id) { mutableStateOf(false) }
@@ -1238,6 +1239,8 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                 if (organizes) DropdownMenuItem({ Text(phoneText("Organize")) }, { organizing = true }, modifier = Modifier.testTag("session-menu-organize"),
                     leadingIcon = { Icon(MossIcon.Layers.vector, null) }, trailingIcon = { Icon(MossIcon.ChevronRight.vector, null) })
                 else copyId()
+                if (onDelete != null) DropdownMenuItem({ Text(phoneText("Delete"), color = c.destructive) }, leadingIcon = { Icon(MossIcon.Trash.vector, null, tint = c.destructive) },
+                    modifier = Modifier.testTag("side-chat-delete"), onClick = { menu = false; onDelete() })
                 if (sessions != null) {
                     DropdownMenuItem({ Text(phoneText("Archive"), color = c.destructive) }, leadingIcon = { Icon(MossIcon.Archive.vector, null, tint = c.destructive) },
                         onClick = { menu = false; action = CodeAction.Archive })

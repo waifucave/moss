@@ -291,13 +291,15 @@ class SessionsListModel(internal val client: EngineClient) {
 
     fun offersDeletion(row: SessionRow): Boolean {
         val controls = client.code.controls.value
-        return connection == ConnectionState.Connected && row.canDeleteFromCode && row.id !in removedIDs &&
-            row.id !in controls.privateChats && "deleteSession" in controls.features
+        // A side chat: of a session that could be deleted itself, where the environment takes that from a phone.
+        val may = if (row.sideOf == null) row.canDeleteFromCode && "deleteSession" in controls.features
+            else row.kind == "coding" && "deleteSideChats" in controls.features && sessions.any { it.id == row.sideOf && it.canDeleteFromCode }
+        return connection == ConnectionState.Connected && may && row.id !in removedIDs && row.id !in controls.privateChats
     }
 
     suspend fun delete(row: SessionRow, confirmed: Boolean): List<String> {
-        if (!confirmed || !offersDeletion(row) || rows.none { it.id == row.id && it.title == row.title &&
-                it.computer == row.computer && it.canDeleteFromCode } || !deleting.add(row.id)) {
+        if (!confirmed || !offersDeletion(row) || (if (row.sideOf == null) rows else listed).none { it.id == row.id && it.title == row.title &&
+                it.computer == row.computer && offersDeletion(it) } || !deleting.add(row.id)) {
             throw com.waifucave.moss.phone.model.EnvironmentRefused("Check the session in your list and try again.")
         }
         try {

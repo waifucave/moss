@@ -1040,7 +1040,7 @@ class FakeEngineClient(
     val deletedCodingSessions = mutableListOf<String>()
     override suspend fun deleteCodingSession(id: String, confirmed: Boolean): List<String> {
         maybeFail()
-        check(confirmed && sessionList.any { it.id == id && it.canDeleteFromCode })
+        check(confirmed && sessionList.any { it.id == id && (it.canDeleteFromCode || it.sideOf != null) })
         check(id !in code.controls.value.privateChats)
         deletedCodingSessions.add(id)
         conversations.remove(id)
