@@ -235,6 +235,9 @@ capability the host half uses a token as the path:
   `folderSave(token, { action: "remove", handle, member, journalHash })`. The engine checks the journal's
   SHA-256 and the old file's hash. Once all changes have landed, use `{ action: "finish", handle, journalHash }`
   to remove that journal. On interruption the editor needs to read and complete the journal when it next opens.
+  If recovery is impossible and the previous version is intact, offer to open it. Only after the person agrees,
+  `{ action: "preserve", handle, journalHash }` moves the record to a unique `.ignored` file. The engine rechecks
+  every previous member before the move.
 - `api.files.path(token)` (host half only) gives the real path for a program that takes paths. The process
   still needs access under its fence. A host half can save through the grant without running any programs.
 

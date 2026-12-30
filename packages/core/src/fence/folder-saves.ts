@@ -3,6 +3,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
 import { copyFile, link, lstat, open, readFile, readlink, rename, unlink } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { processStartTime } from "../platform/win-acl";
 import { uptime } from "node:os";
 import { join, dirname, sep } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -16,6 +19,7 @@ interface Grants {
 // Flush the directory entry after the file data. On Windows a directory
 // handle cannot be flushed: flush the published file, or the remaining
 // transaction file after an unlink, using a writable handle.
+// NTFS logs renames in order. Flush each published file before the next step.
 async function flushName(path: string, remaining?: string) {
   const windows = process.platform === "win32";
   const file = await open(windows ? remaining ?? path : dirname(path), windows ? "r+" : "r");
@@ -45,11 +49,34 @@ export async function verifyMember(path: string, expected: unknown) {
 const refused = () => new ContractError("refused", "This file is not part of the active folder save.");
 const conflict = () => new ContractError("conflict", "A file changed during the folder save.");
 type Held = { path: string; id: string; token: string };
-type RecordState = { id: string; hash: string; removals: Map<string, string> };
+type RecordState = { id: string; hash: string; removals: Map<string, string>; previous: Map<string, string | null> };
 type Save = Held & { plugin: string; root: string; journal: string; record?: RecordState; tail: Promise<unknown> };
 
 const code = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code;
+// The session identifier stays the same when the wall clock changes.
+let sessionId: Promise<string | undefined> | undefined;
+async function bootSession(): Promise<string | undefined> {
+  try {
+    let value: string;
+    if (process.platform === "linux") value = await readFile("/proc/sys/kernel/random/boot_id", "utf8");
+    else if (process.platform === "darwin") value = (await promisify(execFile)("/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"], { timeout: 3000 })).stdout;
+    else return;
+    return /^[a-f0-9-]{36}$/i.test(value.trim()) ? value.trim().toLowerCase() : undefined;
+  } catch { return; }
+}
+
+// Field 22 counts ticks since boot. The command in parentheses can contain spaces.
+async function startTicks(pid: number): Promise<string | undefined> {
+  if (process.platform !== "linux") return;
+  try {
+    const stat = await readFile("/proc/" + pid + "/stat", "utf8");
+    const ticks = stat.slice(stat.lastIndexOf(')') + 2).split(" ")[19];
+    return ticks && /^\d+$/.test(ticks) ? ticks : undefined;
+  } catch { return; }
+}
+
 const identity = async () => ({
+  bootId: await (sessionId ??= bootSession()), startTicks: await startTicks(process.pid),
   hostname: machineName(), pid: process.pid, started: performance.timeOrigin, boot: Date.now() - uptime() * 1000,
   pidNamespace: process.platform === "linux" ? await readlink("/proc/self/ns/pid").catch(() => undefined) : undefined,
 });
@@ -68,11 +95,19 @@ async function abandoned(read: () => Promise<string>, local: Awaited<ReturnType<
     if (owner?.hostname !== local.hostname || !Number.isSafeInteger(owner.pid) || owner.pid <= 0 ||
         !Number.isFinite(owner.started) || !Number.isFinite(owner.boot)) return false;
     if (owner.pidNamespace !== local.pidNamespace || (process.platform === "linux" && !local.pidNamespace)) return false;
-    // A previous boot and a process start before this boot must agree.
-    // A lagging disk clock alone never invalidates a living writer.
-    if (owner.boot + 3000 < local.boot && owner.started + 3000 < Date.now() - uptime() * 1000) return true;
-    if (owner.pid === local.pid) return owner.started !== local.started;
+    if (owner.pid > 0x7fffffff) return false;
     try { process.kill(owner.pid, 0); } catch (e) { return code(e) === "ESRCH"; }
+    if (typeof owner.bootId === "string" && local.bootId && /^[a-f0-9-]{36}$/i.test(owner.bootId) && owner.bootId.toLowerCase() !== local.bootId) return true;
+    if (owner.pid === local.pid) return owner.started !== local.started;
+    if (process.platform === "linux" && typeof owner.startTicks === "string") {
+      const current = await startTicks(owner.pid);
+      return current !== undefined && owner.startTicks !== current;
+    }
+    if (process.platform === "win32") {
+      const time = processStartTime(owner.pid);
+      if (time === null) return true;
+      if (time !== undefined) return Number(BigInt(time) / 10000n - 11644473600000n) > owner.started + 2000;
+    }
   } catch { /* Leave an unreadable lock in place. */ }
   return false;
 }
@@ -136,12 +171,13 @@ async function fileHash(path: string) {
 async function recordAt(path: string, id: string, hash: string): Promise<RecordState> {
   const stat = await lstat(path);
   if (!stat.isFile() || stat.size > 1024 ** 3) throw refused();
-  const removals = new Map<string, string>(), seen = new Set<string>();
+  const removals = new Map<string, string>(), previous = new Map<string, string | null>();
   const change = (c: { path?: unknown; oldHash?: unknown; newHash?: unknown; text?: unknown }) => {
-    if (!c || typeof c.path !== "string" || seen.has(c.path) || seen.size >= 100010) throw refused();
-    seen.add(c.path);
+    if (!c || typeof c.path !== "string" || previous.has(c.path) || previous.size >= 100010) throw refused();
+    if (c.oldHash !== null && !digest(c.oldHash)) throw refused();
+    previous.set(c.path, c.oldHash);
     if (c.text === null && c.newHash === null && digest(c.oldHash)) removals.set(c.path, c.oldHash);
-    else if (typeof c.text !== "string" || !digest(c.newHash) || (c.oldHash !== null && !digest(c.oldHash))) throw refused();
+    else if (typeof c.text !== "string" || !digest(c.newHash)) throw refused();
   };
   if (stat.size <= 256 * 1024 ** 2) {
     const bytes = await readFile(path);
@@ -167,8 +203,8 @@ async function recordAt(path: string, id: string, hash: string): Promise<RecordS
           if (line !== '{"version":1,"files":[') throw refused();
           header = true;
         } else {
-          if ((seen.size > 0) !== line.startsWith(",")) throw refused();
-          change(JSON.parse(seen.size ? line.slice(1) : line));
+          if ((previous.size > 0) !== line.startsWith(",")) throw refused();
+          change(JSON.parse(previous.size ? line.slice(1) : line));
         }
         at = end + 1;
       }
@@ -178,7 +214,7 @@ async function recordAt(path: string, id: string, hash: string): Promise<RecordS
     if (h.digest("hex") !== hash) throw conflict();
   }
   if (await revision(path) !== id) throw conflict();
-  return { id, hash, removals };
+  return { id, hash, removals, previous };
 }
 
 export class FolderSaves {
@@ -272,7 +308,8 @@ export class FolderSaves {
     const s = this.held.get(handle);
     if (!s || s.plugin !== plugin || s.token !== token) throw refused();
     if (op.action === "release") { await this.release(handle, s); return {}; }
-    const hash = op.journalHash, finish = op.action === "finish";
+    const preserve = op.action === "preserve";
+    const hash = op.journalHash, finish = op.action === "finish" || preserve;
     if (!digest(hash) || (!finish && op.action !== "remove")) throw refused();
     const name = finish ? s.journal : op.member;
     if (typeof name !== "string" || (!finish && name === s.journal)) throw refused();
@@ -280,6 +317,11 @@ export class FolderSaves {
       const journal = this.target(plugin, token, s.root, s.journal);
       const id = await revision(journal);
       if (!s.record || s.record.id !== id || s.record.hash !== hash) s.record = await recordAt(journal, id, hash);
+      if (preserve) {
+        // A journal contains no bytes for undoing a replacement that already landed.
+        for (const [member, oldHash] of s.record.previous)
+          await verifyMember(this.target(plugin, token, s.root, member), oldHash);
+      }
       const file = this.target(plugin, token, s.root, name);
       const before = finish ? id : await revision(file);
       if (!finish) {
@@ -290,8 +332,14 @@ export class FolderSaves {
       await replaceUnchanged(file, before, async () => {
         if (await revision(journal) !== id || await heldId(s.path) !== s.id) throw conflict();
         if (this.target(plugin, token, s.root, name) !== file) throw refused();
-        await unlink(file);
-        await saveIO.flushMember(s.root, file, finish ? s.path : journal);
+        if (preserve) {
+          const saved = this.target(plugin, token, s.root, s.journal.slice(0, -5) + "-" + randomUUID() + ".ignored");
+          await saveIO.rename(journal, saved);
+          await saveIO.flushMember(s.root, saved);
+        } else {
+          await unlink(file);
+          await saveIO.flushMember(s.root, file, finish ? s.path : journal);
+        }
       });
       return {};
     });

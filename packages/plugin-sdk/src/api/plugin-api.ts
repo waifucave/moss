@@ -931,7 +931,7 @@ export type FolderSaveOperation =
   | { action: "status" | "begin"; name: string }
   | { action: "release"; handle: string }
   | { action: "remove"; handle: string; member: string; journalHash: string }
-  | { action: "finish"; handle: string; journalHash: string };
+  | { action: "finish" | "preserve"; handle: string; journalHash: string };
 
 /** `files`: the folder tree (§9.1), inside the fence. Paths are tree paths (`home/<Computer>/…`). `noFollow` (lane J's
  *  `tree/nofollow.ts`, tree protocol 1.1) follows no link anywhere on the way, refusing one, and reads only a plain file
@@ -940,7 +940,7 @@ export type FolderSaveOperation =
 export interface FilesApi {
   /** Host only. Hold a picked writable folder for a journaled save. The engine
    * owns .<name>-save.lock. A removal must be named, with its old SHA-256,
-   * for removal in .<name>-save.json. Finish drops that exact journal.
+   * for removal in .<name>-save.json. Finish drops that exact journal. Preserve moves it aside only while all changed members still have their old hashes.
    * Older engines have no such call. Use writeBegin with the returned save
    * handle and expectedHash (previous SHA-256 or null for a new file) for
    * atomic replacements and release the lock in a finally. */

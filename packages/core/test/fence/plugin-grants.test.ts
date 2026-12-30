@@ -223,6 +223,19 @@ describe("a plugin's host half on what it was given", () => {
     } finally { saveIO.flushMember = flush; await files.saves.stop("cutter"); }
   });
 
+  test("a clock jump leaves a living writer on the same boot in charge", async () => {
+    const { home, files } = given();
+    const lock = join(home, "Movies/export/.drawing-save.lock");
+    const begin = () => files.saves.run("cutter", T3, { action: "begin", name: "drawing" });
+    await begin();
+    const record = JSON.parse(readFileSync(lock, "utf8"));
+    await files.saves.stop("cutter");
+    const live = { ...record, pid: process.ppid, startTicks: undefined, boot: 1, started: process.platform === "win32" ? record.started : 2 };
+    writeFileSync(lock, JSON.stringify(live));
+    expect(await begin()).toEqual({ busy: true });
+    expect(readFileSync(lock, "utf8")).toBe(JSON.stringify(live));
+  });
+
   test("a prior boot can be reclaimed, and a different lock moved in its place is restored", async () => {
     const { home, files } = given();
     const lock = join(home, "Movies/export/.drawing-save.lock");
@@ -230,7 +243,11 @@ describe("a plugin's host half on what it was given", () => {
     await begin();
     const record = JSON.parse(readFileSync(lock, "utf8"));
     await files.saves.stop("cutter");
-    const before = { ...record, pid: process.ppid, boot: record.boot - 120000, started: record.boot - 60000 };
+    // Wall time and file age alone cannot invalidate a live lock.
+    writeFileSync(lock, JSON.stringify({ ...record, boot: 1 }));
+    expect(await begin()).toEqual({ busy: true });
+    const before = { ...record, pid: record.bootId ? process.ppid : 0x7ffffffe,
+      bootId: "00000000-0000-0000-0000-000000000001", boot: record.boot - 120000, started: record.boot - 60000 };
     writeFileSync(lock, JSON.stringify(before));
     expect((await begin()).handle).toBeString();
     await files.saves.stop("cutter");
