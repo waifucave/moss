@@ -305,8 +305,10 @@ class DemoTest {
         compose.onNodeWithTag("demo-line").assertIsDisplayed()
         assertEquals(0, client.pairingDials)
         compose.runOnIdle { links.offer("https://moss.waifucave.com/pair/moss#moss-pair:abc") }
-        compose.waitUntil(20_000) { client.pairingDials == 1 }
+        compose.waitForIdle()
         compose.onNodeWithTag("demo-line").assertDoesNotExist()
+        assertNull("the link was taken", links.pending)
+        assertEquals("and its environment dialled", 1, client.pairingDials)
     }
 
     @Test fun aSessionAnswers() {

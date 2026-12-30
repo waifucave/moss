@@ -266,9 +266,9 @@ actor DemoEngineClient: EngineClient {
         count += 1
         let now = Self.now(), names = asks.fields.indices.map { "field\($0)" }
         let card = Card(id: "demo-card-\(count)", kind: "demo", computer: content.environment, session: session, bot: bot?.id, issuedAt: now, expiresAt: now + 24 * 3_600_000, hash: "demo",
-                        fields: Dictionary(uniqueKeysWithValues: zip(names, asks.fields.map { SealedValue.text($0[1]) })),
+                        fields: Dictionary(zip(names, asks.fields.map { SealedValue.text($0[1]) }), uniquingKeysWith: { a, _ in a }),
                         options: [CardOption(id: "allow", kind: .approve, label: asks.allow), CardOption(id: "deny", kind: .deny, label: asks.deny)],
-                        say: .init(ask: asks.ask.replacingOccurrences(of: "{bot}", with: bot?.name ?? ""), labels: Dictionary(uniqueKeysWithValues: zip(names, asks.fields.map { $0[0] }))))
+                        say: .init(ask: asks.ask.replacingOccurrences(of: "{bot}", with: bot?.name ?? ""), labels: Dictionary(zip(names, asks.fields.map { $0[0] }), uniquingKeysWith: { a, _ in a })))
         rest(session)
         asking[card.id] = (card, asks)
         emit(.cardRequested(card))
