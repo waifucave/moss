@@ -60,7 +60,7 @@ export interface FakeLocal {
   orders(): string[];
 }
 
-export function fakeLocalModel(o: { home?: string; enabled?: () => boolean; totalGb?: number; idleMs?: number; promptTokens?: number; freeGb?: number; /** The most of a request, in characters, that fits its window. */ window?: number; /** It ends at once at its start, with this said. */ dies?: string; /** It ends without a word when it is asked. */ crashes?: true; /** What is started in its place. */ program?: string; /** The model isn't in the app: it is fetched into the home, by these. */ files?: LocalModelServiceOptions["files"] } = {}): FakeLocal {
+export function fakeLocalModel(o: { home?: string; enabled?: () => boolean; totalGb?: number; idleMs?: number; promptTokens?: number; freeGb?: number; /** The most of a request, in characters, that fits its window. */ window?: number; /** It is loading as long as this file is there. */ loadsWhile?: string; /** How long it reads before it answers. */ slowMs?: number; /** It ends at once at its start, with this said. */ dies?: string; /** It ends without a word when it is asked. */ crashes?: true; /** What is started in its place. */ program?: string; /** The model isn't in the app: it is fetched into the home, by these. */ files?: LocalModelServiceOptions["files"] } = {}): FakeLocal {
   const log = join(temp(), "log");
   let exits = 0;
   const lines = (): string[] => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
@@ -71,7 +71,7 @@ export function fakeLocalModel(o: { home?: string; enabled?: () => boolean; tota
       ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
       memory: () => ({ totalBytes: (o.totalGb ?? 16) * GIB, freeBytes: (o.freeGb ?? 8) * GIB }),
       launch: (args: string[], env: Record<string, string>) => spawn(o.program ?? process.execPath, [...(o.program === undefined ? [join(import.meta.dir, "fake-llama-server.mjs")] : []), ...args],
-        { env: { ...env, FAKE_LOG: log, FAKE_TOKENS: String(o.promptTokens ?? 900), ...(o.window === undefined ? {} : { FAKE_WINDOW: String(o.window) }), ...(o.dies === undefined ? {} : { FAKE_DIES: o.dies }), ...(o.crashes === undefined ? {} : { FAKE_CRASH: "1" }) }, stdio: ["ignore", "ignore", "pipe"] }).once("exit", () => { exits++; }),
+        { env: { ...env, FAKE_LOG: log, FAKE_TOKENS: String(o.promptTokens ?? 900), ...(o.window === undefined ? {} : { FAKE_WINDOW: String(o.window) }), ...(o.loadsWhile === undefined ? {} : { FAKE_LOADS: o.loadsWhile }), ...(o.slowMs === undefined ? {} : { FAKE_SLOW: String(o.slowMs) }), ...(o.dies === undefined ? {} : { FAKE_DIES: o.dies }), ...(o.crashes === undefined ? {} : { FAKE_CRASH: "1" }) }, stdio: ["ignore", "ignore", "pipe"] }).once("exit", () => { exits++; }),
     },
   });
   cleanups.push(() => service.close());

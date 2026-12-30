@@ -36,6 +36,9 @@ import type { DurableSessionHost } from "../sessions/durable-host";
 import { isShownEarlierSeq } from "../sessions/earlier-shown";
 import { conversationPage } from "../sessions/conversation-page";
 import { TurnSteps } from "./turn-steps";
+import { STATUS_WORDS } from "@waifucave/moss-protocol/status-line";
+import { loadsFor } from "../local-model/loading";
+import { MODEL_LOADS_EVENT } from "../sync/live-turns";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../sessions/wire";
 import { checkedLocal, listedFile, fetchReplyChunk, openReplyFile, osOpen, type ReplyFileDoorDeps } from "../sessions/reply-file-door";
 import type { KeptFiles } from "../sessions/kept-files";
@@ -550,13 +553,20 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
           const event = projectRecord(host.shownAs(id, record), opts);
           if (event) stream!.send(event);
         });
+        // A code session's own line says one thing by itself: that the local model is being loaded. (A phone's app draws no steps in one.)
+        const readsLive = v.kind !== "bot" && (ctx.caller.kind === "plugin" || transientFor(ctx.caller, "turn_step")) && !isPhoneCaller(ctx.caller);
+        const loadingStep = (on: boolean): void => {
+          if (readsLive) stream!.send({ type: "turn_step", text: on ? STATUS_WORDS.loading : null, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
+        };
         const offTransient = host.onTransient(id, (event) => {
+          if (event.type === MODEL_LOADS_EVENT) { if (v.kind !== "bot") loadingStep(event["on"] === true); return; }
           if (!transientFor(ctx.caller, event.type)) return;
           stream!.send({ ...event, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
         });
         // The answer a code session is writing: whoever starts to follow in the middle of it gets it from its first word, before what comes
         // next. (A phone's app puts the pieces together itself and doesn't take this for a code session yet.)
-        if (v.kind !== "bot" && (ctx.caller.kind === "plugin" || transientFor(ctx.caller, "reply_bubble")) && !isPhoneCaller(ctx.caller)) {
+        if (readsLive) {
+          if (loadsFor(id)) loadingStep(true);
           const written = host.writtenSoFar(id);
           if (written !== "") stream!.send({ type: "reply_bubble", text: written, first: true, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
         }
@@ -574,6 +584,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         });
         const status = host.get(id)?.status;
         steps.begin(host.history(id, { afterSeq: Math.max(-1, host.length(id) - 1 - STEPS_BEHIND), limit: STEPS_BEHIND }), status === "prompting" || status === "cancelling");
+        if (loadsFor(id)) steps.event({ type: MODEL_LOADS_EVENT, on: true });
         const offStepRecords = host.subscribe(id, (record) => steps.record(record));
         const offStepEvents = host.onTransient(id, (event) => steps.event(event));
         return () => {

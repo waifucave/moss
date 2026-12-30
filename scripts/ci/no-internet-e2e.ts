@@ -37,6 +37,8 @@ const cards = async (): Promise<Card[]> => {
 };
 const aCard = (session: string) => until(async () => (await cards()).find((c) => c.session === session), 30_000);
 async function answer(card: Card, label: string): Promise<void> {
+  // A card is answered in an open window of the app: this connection says that it has one.
+  await request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] });
   const { channel } = await request("card.frame", { id: card.id });
   const got = await request("card.answer", { id: card.id, hash: card.hash, option: card.options.find((o) => o.label === label)!.id, proof: { via: "sealed-frame", frame: channel, input: "click", at: Date.now() } });
   check(`"${label}" is taken from the card`, got.accepted === true, got);
