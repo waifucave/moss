@@ -64,6 +64,20 @@ test("a clip opened from MOSS's folders, in a project with no file yet, is read 
   expect(x.film.clips).toBe(2);
 });
 
+test("clips picked with Import… are there again when the work comes back while their permission lasts; one that can't be read any more is named, with what to do", async () => {
+  const w = await world({ [EDIT]: projectFile([], 1) }, { tab: "s1/t", picks: { open: ["Mine.mp4", "Gone.mp4"], held: { "Mine.mp4": png, "Gone.mp4": png } } });
+  await w.tool("MediaOpen", { path: EDIT });
+  await w.ctl.importPicked();
+  await w.tool("MediaExecute", { command: "sequence.addEdit", params: {} });
+  await w.rest();
+  w.ctl.dispose();
+  const x = await world({}, { of: w, tab: "s1/t", picks: { held: { "Mine.mp4": png } } });
+  await until(() => x.ctl.view.note?.text.includes("back") === true);
+  expect(x.film.items.map((m) => [m.name, x.film.registry.has(m.path)])).toEqual([["Mine.mp4", true], ["Gone.mp4", false]]);
+  expect(x.ctl.view).toMatchObject({ dirty: true, missing: [{ name: "Gone.mp4" }] });
+  expect(x.ctl.view.note!.text).toEndWith("Gone.mp4 came from your own files and can't be read any more: pick it again with Import…");
+});
+
 test("the project opened in another tab asks, and Keep has the cut back", async () => {
   const w = await world({ [EDIT]: original, "home/S/work/clip.png": png }, { tab: "s1/t" });
   await w.tool("MediaOpen", { path: EDIT });
