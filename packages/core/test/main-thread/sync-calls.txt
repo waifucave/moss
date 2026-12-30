@@ -552,6 +552,7 @@ computers/fenced-executor.ts | lstatSync | 4 | NOT YET JUDGED (LS)
 computers/fenced-executor.ts | readdirSync | 2 | NOT YET JUDGED (LS)
 computers/fenced-executor.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 computers/fenced-executor.ts | rmSync | 2 | NOT YET JUDGED (LS)
+computers/held-files.ts | readdirSync | 1 | kept sync: the names in MOSS's own temporary folder, once as a session is deleted, whose paths are listed in one go
 computers/image.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 computers/image.ts | rmSync | 1 | NOT YET JUDGED (LS)
 computers/mcp-ticks.ts | accessSync | 1 | NOT YET JUDGED (LS)
