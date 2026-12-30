@@ -1,8 +1,8 @@
 {
   "manifest": 1,
-  "id": "acceptance-island",
-  "name": "Acceptance island",
-  "description": "The stage row's island clause's own fixture: one host command, say, that says its text back. Nothing else: no server, no hook, no network. The row installs it, presses its OK card on the island's window and removes it.",
+  "id": "acceptance-command",
+  "name": "Acceptance command",
+  "description": "The stage row's own fixture: one host command, say, that says its text back. Nothing else: no server, no hook, no network. The row installs it, presses its OK card in the window and removes it.",
   "version": "0.0.1",
   "engines": {
     "moss": "^1.0.0"

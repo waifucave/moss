@@ -44,7 +44,7 @@ describe("only the controller runs it", () => {
     expect(lines[1]).toContain("dry run: nothing is fetched, built, signed, stopped or started");
     expect(r.stdout).toContain(`home     ${join(scratch, "home")}`);
     expect(r.stdout).toContain("lane/x → origin/lane/x (branch lane/x)");
-    expect(r.stdout).toContain("no island in the dev copy (its cards show in the dev window)");
+    expect(r.stdout).toContain("no message pill in the dev copy (its cards show in the dev window)");
   });
 
   test("a ref is a commit or a pushed branch", () => {
@@ -121,7 +121,7 @@ describe("what the dev copy leaves out", () => {
     expect(source).not.toContain("transitionDevKeychain");
     expect(source).not.toMatch(/Bun\.secrets|add-generic-password|NativeMessagingHosts|writeHostManifests|globalShortcut|setAsDefaultProtocolClient/);
     expect(source).not.toMatch(/pkill|killall/);
-    expect(LEFT_OUT).toContain("no island in the dev copy (its cards show in the dev window)");
+    expect(LEFT_OUT).toContain("no message pill in the dev copy (its cards show in the dev window)");
     expect(LEFT_OUT.join("\n")).toContain("no login item");
     expect(LEFT_OUT.join("\n")).toContain("no update check");
     expect(LEFT_OUT.join("\n")).toContain("no browser native host");

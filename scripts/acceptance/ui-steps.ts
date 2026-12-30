@@ -21,10 +21,9 @@ import { BOT_PARTS_BOT, BOT_PARTS_CLIENT, BOT_PARTS_SETTINGS, BACKGROUND_IDS, FI
 import { ACTIVE_IDS, ACTIVE_NAMES, ACTIVE_POINT, ACTIVE_TITLE, activeWrong, writeActiveOne, type ActiveSeen } from "./active-one-step";
 import { FIGURE_PACK_STEP, FIGURE_REACTS_STEP, FIGURE_RENDERER_STEP, GENERAL_POINTS_STEP, figurePackStep, figureReactsStep, figureRendererStep, generalPointsStep, type FigureCtx } from "./figure-steps";
 import { cardLogLines, laterPictures, loadNote, sealedFrameLine } from "./card-diagnosis";
-import { cardShownJs } from "./island-shown";
+import { cardShownJs } from "./card-shown";
 import { retakeUntilPainted } from "./paint-retry";
 import { CARD_UNDER_DIALOG_STEP, cardUnderDialogStep } from "./card-under-dialog-step";
-import { holdCard } from "./hold-card";
 import { linesSince } from "./log-since";
 import { scaled } from "./time-scale";
 import { MEASURED_ON_MAC_ONLY, MEASURED_ROWS, measuredOnMacOnly } from "./measured";
@@ -41,10 +40,10 @@ export const UI_STEPS = [
   "the Dispatch pill sends: a message typed in the pill goes to its bot, and the bot's reply is shown",
   "a send that is refused says so by the composer, and the draft stays",
   "MOSS's tab is drawn by MOSS's own layout (its talk column)",
-  "a pending tool card is drawn by the island (not empty, not one colour, no raw JSON), and idle surfaces stay quiet",
-  "the island and the pill are clear outside their own shape (no backdrop box), in dark and light",
+  "a pending tool card is drawn by the window (not empty, not one colour, no raw JSON), and idle surfaces stay quiet",
+  "the pill is clear outside its own shape (no backdrop box), in dark and light",
   "the composer's slash menu lists a plugin's command and runs it as you: its result shows by the composer, and the line never reaches the bot",
-  "Theme chosen in Settings (Dark, Light, System) reaches every window: the main window's and a card page's computed scheme follow it, the island and the pill stay see-through",
+  "Theme chosen in Settings (Dark, Light, System) reaches every window: the main window's and a card page's computed scheme follow it, the pill stays see-through",
   "the Plugins page installs a plugin from a folder (main's picker), its OK card pressed; its detail shows its tools; it is removed on its sealed card; the page's own calls without a click are refused",
   "a third-party plugin with UI installed from its folder as it is (a TSX client importing React and the UI SDK, no react shipped) renders in its own layer once OK'd, its client built by the registry at load; turned off in the Plugins page it leaves the window, and its layer's own connection to the core closes",
   "the bot editor opens the user's way, from MOSS's Edit button and from Settings → Bots → Edit, and draws its controls",
@@ -870,8 +869,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
   });
   // 7: no body: a bot's own tab layout is retired with the bot tab (G8), its row runs nowhere (elsewhere.ts).
 
-  // 8: a pending tool card. The island draws it (the app provides the sealed kit: an island without it drew nothing, a
-  // black box, and the 2 s fallback fired with the raw input). While the card is pending the island holds frames for
+  // 8: a pending tool card. The window draws it in its conversation. While the card is pending the window holds frames for
   // the card's own fields, the picture is not one flat fill, and no sealed text shows raw JSON. Idle surfaces stay quiet
   // (the app's own log counts its surface requests).
   await step(8, async () => {
@@ -881,33 +879,41 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     const before = count();
     await sleep(IDLE_MS);
     const idle = count() - before;
-    if (idle > IDLE_MAX) fail(`${idle} surface requests in ${IDLE_MS / 1000} s with nothing happening (at most ${IDLE_MAX}) [plugins/moss/plugins/island/src/ui/coalesce.ts, plugins/moss/plugins/island/src/ui/IslandSurface.tsx]`);
+    if (idle > IDLE_MAX) fail(`${idle} surface requests in ${IDLE_MS / 1000} s with nothing happening (at most ${IDLE_MAX}) [plugins/moss/plugins/pill/src/surface/coalesce.ts]`);
     let said = "";
     await ctx.cardTurn(async (card) => {
-      // Held as a person holds a card they read (the pointer over it): the island folds an untouched card into the strip after 12 s, and these reads (words, picture) come late on a loaded runner.
-      const hold = holdCard(cdp, card.id);
-      try {
-      // The island's own part draws in a frame of the island's surface page; its card is the element that carries the card's id.
-      const surfacePage = await until("the island's surface page", 20_000, async () => (await cdp.documents()).find((d) => /[?&]surface=island/.test(d.url)), undefined);
-      const dumpIsland = async () => `island surface text: "${surfacePage.text.slice(0, 120)}"`;
-      // The island's own part is a document its surface page frames (the main window draws the card in its own frames too).
-      const part = await until(`the island to place the ${card.kind} card's sealed frames`, 20_000, async () => {
-        const own = new Set<string>(((await cdp.evaluate(surfacePage.session, "[...document.querySelectorAll('iframe')].map((f) => f.src)").catch(() => [])) as string[]) ?? []);
+      // The conversation is a document the window's page frames; its card is the element that carries the card's id.
+      const page = await until("the window's page", 20_000, async () => (await cdp.documents()).find((d) => d.url === "moss-core://app/"), undefined);
+      const part = await until(`the window to place the ${card.kind} card's sealed frames`, 20_000, async () => {
         for (const d of await cdp.documents()) {
-          if (!own.has(d.url)) continue;
           const n = Number(await cdp.evaluate(d.session, `document.querySelectorAll('[data-moss-card="${card.id}"] iframe[data-moss-sealed]').length`).catch(() => 0));
-          if (n >= 3) return { session: d.session, n };
+          if (n >= 3) return { session: d.session, url: d.url, n };
         }
         return undefined;
-      }, dumpIsland);
+      }, () => dumpFrames(cdp));
+      /** The card's own place in the window's page, through the frames that hold it. */
+      const clip = async (): Promise<{ x: number; y: number; width: number; height: number; scale: number } | undefined> => {
+        const box = (sel: string) => `(() => { const e = ${sel}; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`;
+        type Box = { x: number; y: number; width: number; height: number };
+        const card0 = (await cdp.evaluate(part.session, box(`document.querySelector('[data-moss-card="${card.id}"]')`)).catch(() => null)) as Box | null;
+        if (card0 === null) return undefined;
+        let { x, y } = card0;
+        for (let at = part.url, i = 0; at !== page.url && i < 5; i++) {
+          let up: { url: string; box: Box } | undefined;
+          for (const d of await cdp.documents()) {
+            const b = (await cdp.evaluate(d.session, box(`[...document.querySelectorAll('iframe')].find((f) => f.src === ${JSON.stringify(at)})`)).catch(() => null)) as Box | null;
+            if (b !== null) { up = { url: d.url, box: b }; break; }
+          }
+          if (up === undefined) return undefined;
+          x += up.box.x; y += up.box.y; at = up.url;
+        }
+        return { x, y, width: card0.width, height: card0.height, scale: 1 };
+      };
+      const picture = async () => { const at = await clip(); return Buffer.from(((await cdp.send("Page.captureScreenshot", { format: "png", ...(at !== undefined ? { clip: at } : {}) }, page.session)) as { data: string }).data, "base64"); };
       const frames = part.n;
-      // The island holds the card hidden until its sealed frames are whole (see island-shown.ts), and a sealed frame's words and its picture are of what
-      // it then shows: nothing is read before the card is shown. On a runner at a load of 30 to 100 on 3 cores (the first minutes of a fresh macOS job) the
-      // card was whole 2 to 8 s after the frames were placed, and a read before that found no words, or the line without its "Always allow" (window-1 step 17,
-      // 6 of 12 fresh jobs, run 46883102241; the picture 2 s after the failing read held 11 to 13 colours). The failure line of a card that is never shown says
-      // how it stood.
-      // What a failing line says besides the failure: the card's own log lines, the runner's load, each sealed frame as the island holds it and as
-      // its document reads, and the island's picture again seconds later (a card that is whole by then was only late; one that is not is empty).
+      // A sealed frame's words and its picture are of what it then shows: nothing is read before the card is shown.
+      // What a failing line says besides the failure: the card's own log lines, the runner's load, each sealed frame as the window holds it and as
+      // its document reads, and the card's picture again seconds later (a card that is whole by then was only late; one that is not is empty).
       const diagnose = async (): Promise<string> => {
         const state = (await cdp.evaluate(part.session, `[...document.querySelectorAll(${JSON.stringify(`[data-moss-card="${card.id}"] iframe[data-moss-sealed]`)})].map((f) => { const r = f.getBoundingClientRect(); return Math.round(r.width) + "x" + Math.round(r.height) + " " + getComputedStyle(f).visibility; })`).catch(() => undefined)) as string[] | undefined;
         const docs = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
@@ -916,11 +922,11 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         const t0 = Date.now();
         for (const wait of [2_000, 6_000]) {
           await sleep(Math.max(0, wait - (Date.now() - t0)));
-          try { shots.push({ afterMs: Date.now() - t0, colours: distinctColours(Buffer.from(((await cdp.send("Page.captureScreenshot", { format: "png" }, surfacePage.session)) as { data: string }).data, "base64")).colours }); } catch { /* a page that cannot be captured */ }
+          try { shots.push({ afterMs: Date.now() - t0, colours: distinctColours(await picture()).colours }); } catch { /* a page that cannot be captured */ }
         }
-        return ` [diagnosis: ${loadNote()}; frames in the island: ${state === undefined ? "not readable" : state.join(", ") || "none"}; sealed documents: ${docs.map((d) => sealedFrameLine(d.url, card.id, d.text.length)).join(", ") || "none"}; ${silent} sealed frame(s) silent; the island's picture ${laterPictures(shots)}; the app's lines about the card: ${cardLogLines(ctx.appLog(), card.id).join(" | ") || "none"}]`;
+        return ` [diagnosis: ${loadNote()}; frames in the window: ${state === undefined ? "not readable" : state.join(", ") || "none"}; sealed documents: ${docs.map((d) => sealedFrameLine(d.url, card.id, d.text.length)).join(", ") || "none"}; ${silent} sealed frame(s) silent; the card's picture ${laterPictures(shots)}; the app's lines about the card: ${cardLogLines(ctx.appLog(), card.id).join(" | ") || "none"}]`;
       };
-      await until("the island to show the card (not held back)", 30_000, async () => ((await cdp.evaluate(part.session, cardShownJs(card.id)).catch(() => false)) === true ? true : undefined), async () => `${await dumpIsland()}${await diagnose()}`);
+      await until("the window to show the card", 30_000, async () => ((await cdp.evaluate(part.session, cardShownJs(card.id)).catch(() => false)) === true ? true : undefined), diagnose);
       // A listing leaves out a frame that does not answer within its time (cdp.documents), so under load a field document can be missing while the card is
       // whole: the read is asked again, within 10 s times the scale, until the fields' words are there. A card still without words then fails.
       let mine = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
@@ -930,42 +936,39 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         mine = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
         words = mine.filter((d) => decodeURIComponent(d.url).includes("/field:")).map((d) => d.text).join(" ").trim();
       }
-      if (words === "") fail(`the island's card frames hold no words (${frames} frames, ${mine.length} sealed documents)${await diagnose()}`);
+      if (words === "") fail(`the card's frames hold no words (${frames} frames, ${mine.length} sealed documents)${await diagnose()}`);
       // The line names the file the core resolved and sealed into the card, whole (its folder and its name), never only a name.
       const got = await rpc.request<{ card: { fields?: { paths?: { code?: string }; rule?: { rows?: { label: string; value: string }[] } } } }>("card.get", { id: card.id }).catch(() => undefined);
       const resolved = got?.card.fields?.paths?.code?.split("\n")[0];
       if (resolved !== undefined && resolved !== "") {
         const tail = resolved.split("/").slice(-2).join("/");
-        if (!words.includes(tail)) fail(`the island's line doesn't name the resolved file (${tail}): "${words.replace(/\s+/g, " ").slice(0, 160)}"`);
+        if (!words.includes(tail)) fail(`the card's line doesn't name the resolved file (${tail}): "${words.replace(/\s+/g, " ").slice(0, 160)}"`);
       }
       // An "always" on the card says how far it reaches: the thing, who it holds for and the environments, each as the rule the core would store has it.
       const rule = Object.fromEntries((got?.card.fields?.rule?.rows ?? []).map((r) => [r.label, r.value]));
       const always = alwaysLineProblem(words, { thing: rule.target ?? "", bot: rule.bot ?? "", where: (rule.computers ?? "").split("\n").filter((c) => c !== "") });
-      if (always !== undefined) fail(`the island's card doesn't say what "Always allow" would store: ${always}`);
+      if (always !== undefined) fail(`the card doesn't say what "Always allow" would store: ${always}`);
       const raw = /"(?:old_string|new_string|file_path|content)"\s*:|\\n/.exec(words);
-      if (raw !== null) fail(`the island's card shows raw JSON: "${words.slice(Math.max(0, raw.index - 20), raw.index + 40).replace(/\n/g, " ")}"`);
-      // The picture of the island: more than one colour in it (a black or empty rectangle is one), measured over the whole
-      // page the app drew (the island's window, which is transparent outside the card).
+      if (raw !== null) fail(`the card shows raw JSON: "${words.slice(Math.max(0, raw.index - 20), raw.index + 40).replace(/\n/g, " ")}"`);
+      // The picture of the card: more than one colour in it (a black or empty rectangle is one).
       // Taken again until it is painted, within 10 s times the scale (the card's frames are painted a moment after their words on a loaded runner); a picture still under 3 colours then fails.
       await sleep(600);
       const painted = await retakeUntilPainted(async () => {
-        const shot = (await cdp.send("Page.captureScreenshot", { format: "png" }, surfacePage.session)) as { data: string };
-        return distinctColours(Buffer.from(shot.data, "base64"));
+        return distinctColours(await picture());
       }, { min: 3, withinMs: scaled(10_000), everyMs: 500 });
       const { colours, width, height } = painted.shot;
-      if (colours < 3) fail(`the island's picture (${width}x${height}) has ${colours} colour(s): an empty or one-colour card [plugins/moss/plugins/island/src/ui/CardContent.tsx, apps/desktop/src/layer/moss/hosts.tsx APP_KIT]${await diagnose()}`);
+      if (colours < 3) fail(`the card's picture (${width}x${height}) has ${colours} colour(s): an empty or one-colour card [packages/plugin-sdk/src/ui/answers, apps/desktop/src/layer/moss/hosts.tsx APP_KIT]${await diagnose()}`);
       said = `${frames} sealed frames, words "${words.replace(/\s+/g, " ").slice(0, 70)}", ${colours} colours in a ${width}x${height} picture (first full paint after ${painted.waitedMs + 600} ms from the words); idle ${idle} surface requests in ${IDLE_MS / 1000} s`;
-      } finally { await hold.stop(); }
     });
     if (/window: shown while headless/.test(ctx.appLog())) fail("a window was shown while headless");
     return said === "" ? fail("the card turn ended with no card inspected") : said;
   });
 
-  // 9: the island and the pill, at idle, paint only their own shape. Each surface page is captured with its default
+  // 9: the pill, at idle, paints only its own shape. Its surface page is captured with its default
   // background cleared, so a pixel nothing painted has alpha 0 (up to 8 of 255, a dither, counts as none: a soft shadow
-  // is not none, which is why the pill and the island draw no drop shadow); the four corners must be clear, and no more than three
+  // is not none, which is why the pill draws no drop shadow); the four corners must be clear, and no more than three
   // quarters of the window may be painted (an iframe whose colour scheme differs from its document's gets an opaque canvas:
-  // the dark box that sat behind both). In dark and in light, whatever the machine is set to.
+  // the dark box that sat behind it). In dark and in light, whatever the machine is set to.
   await step(9, async () => {
     await sleep(1_500);
     const said: string[] = [];
@@ -973,7 +976,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       for (const scheme of ["dark", "light"] as const) {
         for (const d of await cdp.documents()) await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] }, d.session).catch(() => undefined);
         await sleep(500);
-        for (const surface of ["island", "pill"] as const) {
+        for (const surface of ["pill"] as const) {
           const page = (await cdp.documents()).find((d) => new RegExp(`[?&]surface=${surface}`).test(d.url));
           if (page === undefined) { fail(`the ${surface}'s surface page isn't there`); continue; }
           await cdp.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } }, page.session);
@@ -1051,33 +1054,29 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
   // 11: the Theme choice. Chosen in Settings the user's way (the segmented Dark / Light / System in Appearance), it is the
   // core's `appearance`, and the app's main process applies it to `nativeTheme.themeSource`, so every window's
   // `prefers-color-scheme` follows without a restart. Read while a card is pending (a card page is one more window to
-  // check): the main window's tree, the island's and the pill's pages and the card's sealed documents all say the same;
-  // the island and the pill stay see-through in each. System goes back to the OS's value, and a page that is emulated
+  // check): the main window's tree, the pill's page and the card's sealed documents all say the same;
+  // the pill stays see-through in each. System goes back to the OS's value, and a page that is emulated
   // (the OS cannot be flipped headless) follows the emulation under it.
   await step(11, async () => {
     if (ctx.cardTurn === undefined) return fail("no card turn can run here (the run has no plugin tool turn to press)");
     // A card page draws in the scheme the app tells it (`data-scheme` on its root, sealed-scheme.ts), the media query only before that;
     // any other page reads its media query.
     const darkOf = async (session: string) => (await cdp.evaluate(session, "(() => { const s = document.documentElement.getAttribute('data-scheme'); return s === 'dark' || s === 'light' ? s === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches; })()").catch(() => undefined)) as boolean | undefined;
-    const schemes = async (cardId: string): Promise<{ main?: boolean; seen: { what: string; dark: boolean; url?: string; drawnDark?: boolean; island?: boolean; under?: string[] }[] }> => {
-      const seen: { what: string; dark: boolean; url?: string; drawnDark?: boolean; island?: boolean; under?: string[] }[] = [];
+    const schemes = async (cardId: string): Promise<{ main?: boolean; seen: { what: string; dark: boolean; url?: string; drawnDark?: boolean; under?: string[] }[] }> => {
+      const seen: { what: string; dark: boolean; url?: string; drawnDark?: boolean; under?: string[] }[] = [];
       let main: boolean | undefined;
       const docs = await cdp.documents();
       for (const d of docs) {
-        const what = d.url.startsWith(`moss-sealed://card/${encodeURIComponent(cardId)}/`) ? "card page" : /[?&]surface=(island|pill)/.test(d.url) ? `${/surface=island/.test(d.url) ? "island" : "pill"} page` : d.url.startsWith("moss-plugin://moss/") ? "main window" : d.url.startsWith("moss-core://") ? "core page" : undefined;
+        const what = d.url.startsWith(`moss-sealed://card/${encodeURIComponent(cardId)}/`) ? "card page" : /[?&]surface=pill/.test(d.url) ? "pill page" : d.url.startsWith("moss-plugin://moss/") ? "main window" : d.url.startsWith("moss-core://") ? "core page" : undefined;
         if (what === undefined) continue;
         const dark = await darkOf(d.session);
         if (dark === undefined) continue;
         // What a person sees on a card page: the colour its text is DRAWN in (the page's body), light text on a dark card and dark on a light one.
         // Where it is drawn: the addresses of the frames that hold it, the nearest first (its target's parents), cut to what names the window.
         const under = what === "card page" ? (await cdp.ancestry(d.session).catch(() => [])).map((u) => u.replace(/[?#].*$/, (q) => (/surface=[^&#]*/.exec(q)?.[0] !== undefined ? `?${/surface=[^&#]*/.exec(q)![0]}` : "")).slice(0, 70)) : [];
-        // A card frame held under the ISLAND's page draws the island's own colours in either scheme: light text on its black. That is specified,
-        // not accepted because it was seen: `island.text` has no light form (packages/plugin-sdk/src/catalogs/tokens.ts: "The island's words", #FFFFFF,
-        // no dark variant) and the island's sealed UI hands its frames `card.text` from it (plugins/moss/plugins/island/src/ui/sealed.tsx, ISLAND_CARD_SOURCES).
-        // Every other card frame draws the chosen scheme's colours.
-        const onIsland = under.some((u) => /surface=island/.test(u));
+        // A card frame draws the chosen scheme's colours.
         const drawn = what === "card page" ? await cdp.evaluate(d.session, "(() => { const m = /rgba?\\((\\d+), (\\d+), (\\d+)/.exec(getComputedStyle(document.body).color); return m ? (0.2126 * +m[1] + 0.7152 * +m[2] + 0.0722 * +m[3]) / 255 > 0.5 : null; })()").catch(() => undefined) : undefined;
-        seen.push({ what, dark, ...(what === "card page" ? { url: d.url.replace(/[?#].*/, "").replace(/se_[0-9a-f]+/g, "se_").slice(0, 90) } : {}), ...(typeof drawn === "boolean" ? { drawnDark: drawn, ...(onIsland ? { island: true } : {}) } : {}), ...(under.length > 0 ? { under } : {}) });
+        seen.push({ what, dark, ...(what === "card page" ? { url: d.url.replace(/[?#].*/, "").replace(/se_[0-9a-f]+/g, "se_").slice(0, 90) } : {}), ...(typeof drawn === "boolean" ? { drawnDark: drawn } : {}), ...(under.length > 0 ? { under } : {}) });
         if (what === "main window") main = dark;
       }
       return { ...(main === undefined ? {} : { main }), seen };
@@ -1100,7 +1099,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       });
       await cdp.click(radio.session, radio.c.x, radio.c.y);
     };
-    const shape = async (surface: "island" | "pill", scheme: string): Promise<string> => {
+    const shape = async (surface: "pill", scheme: string): Promise<string> => {
       const page = (await cdp.documents()).find((d) => new RegExp(`[?&]surface=${surface}`).test(d.url));
       if (page === undefined) return fail(`the ${surface}'s surface page isn't there (${scheme})`);
       await cdp.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } }, page.session);
@@ -1131,8 +1130,8 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
           return r.seen.some((x) => x.what === "card page") ? r : undefined;
         });
         // The value that arrived AND the colours drawn: a card page whose text is drawn in the other scheme's colour is wrong whatever it was told.
-        const wrong = got.seen.filter((x) => x.dark !== dark || (x.drawnDark !== undefined && x.drawnDark !== (x.island === true ? true : dark)));
-        if (wrong.length > 0) fail(`with ${word} chosen, ${wrong.length} card/window document(s) drew the other scheme: ${wrong.map((x) => `${x.what}${x.url !== undefined ? ` ${decodeURIComponent(x.url.split("/").pop() ?? "")}` : ""} says ${x.dark ? "dark" : "light"}, drew ${x.drawnDark === undefined ? "-" : x.drawnDark ? "light text" : "dark text"}${x.island === true ? " (island)" : ""}${x.under !== undefined ? ` under ${x.under.join(" > ")}` : ""}`).join("; ")} (all: ${JSON.stringify(got.seen).slice(0, 1800)})`);
+        const wrong = got.seen.filter((x) => x.dark !== dark || (x.drawnDark !== undefined && x.drawnDark !== dark));
+        if (wrong.length > 0) fail(`with ${word} chosen, ${wrong.length} card/window document(s) drew the other scheme: ${wrong.map((x) => `${x.what}${x.url !== undefined ? ` ${decodeURIComponent(x.url.split("/").pop() ?? "")}` : ""} says ${x.dark ? "dark" : "light"}, drew ${x.drawnDark === undefined ? "-" : x.drawnDark ? "light text" : "dark text"}${x.under !== undefined ? ` under ${x.under.join(" > ")}` : ""}`).join("; ")} (all: ${JSON.stringify(got.seen).slice(0, 1800)})`);
         note = `${got.seen.filter((x) => x.what === "card page").length} card page doc(s)`;
       });
       return note;
@@ -1147,11 +1146,11 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await choose(word);
       const got = await until(`every window to follow ${word}`, 15_000, async () => {
         const r = await schemes("");
-        return r.main === dark && r.seen.length >= 3 && r.seen.every((x) => x.dark === dark) ? r : undefined;
+        return r.main === dark && r.seen.length >= 2 && r.seen.every((x) => x.dark === dark) ? r : undefined;
       }, async () => JSON.stringify(await schemes("")));
       const kept = await until(`the daemon to keep appearance ${word.toLowerCase()}`, 10_000, async () => (ctx.uiSettings().appearance === word.toLowerCase() ? word.toLowerCase() : undefined), async () => JSON.stringify(ctx.uiSettings())).catch(() => ctx.uiSettings().appearance);
       if (kept !== word.toLowerCase()) fail(`the daemon keeps appearance ${String(kept)}, not ${word.toLowerCase()}`);
-      const shapes = word === "System" ? [] : [await shape("island", word), await shape("pill", word)];
+      const shapes = word === "System" ? [] : [await shape("pill", word)];
       const card = await cardAgrees(dark, word);
       parts.push(`${word}: ${got.seen.length} windows ${dark ? "dark" : "light"}, ${card}${shapes.length > 0 ? ` (${shapes.join(", ")} painted)` : ""}`);
     }
@@ -3003,7 +3002,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         return measure("with the main window closed", 2_500);
       }, async () => {
         const back = reopening({ ask: () => cdp.send("Target.getTargets", {}), gone: async () => {
-          // The window's own page: the island and the render windows are the same document with no start page.
+          // The window's own page: the pill and the render windows are the same document with no start page.
           const app = (await cdp.documents()).find((d) => d.url === "moss-core://app/");
           if (app !== undefined && drawing === undefined) drawing = String(await cdp.evaluate(app.session, `(() => { const slow = document.createElement("canvas").getContext("webgl"), fast = document.createElement("canvas").getContext("webgl", { failIfMajorPerformanceCaveat: true }); const i = slow?.getExtension("WEBGL_debug_renderer_info"); return "drawn by " + (i ? slow.getParameter(i.UNMASKED_RENDERER_WEBGL) : "no WebGL") + ", fast " + (fast !== null); })()`).catch(() => "unread"));
           if (app !== undefined && await cdp.evaluate(app.session, `document.querySelector(".start-bend") !== null`).catch(() => false) === true) bent = true;

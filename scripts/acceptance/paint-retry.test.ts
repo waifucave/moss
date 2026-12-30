@@ -29,9 +29,9 @@ class StepOwn extends Error {}
 test("a check that fails in a card's inspection ends the step with its message; the step's own errors pass as they are", async () => {
   const keep = (e: unknown) => e instanceof StepOwn;
   const make = (m: string) => new StepOwn(m);
-  const err = await runInspection(async () => { throw new Check("the island's picture has 1 colour(s)"); }, {}, keep, make).catch((e: unknown) => e);
+  const err = await runInspection(async () => { throw new Check("the card's picture has 1 colour(s)"); }, {}, keep, make).catch((e: unknown) => e);
   expect(err).toBeInstanceOf(StepOwn);
-  expect((err as Error).message).toBe("the island's picture has 1 colour(s)");
+  expect((err as Error).message).toBe("the card's picture has 1 colour(s)");
   const own = new StepOwn("blocked");
   expect(await runInspection(async () => { throw own; }, {}, keep, make).catch((e: unknown) => e)).toBe(own);
   await runInspection(async () => {}, {}, keep, make);

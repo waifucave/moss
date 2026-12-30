@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 /** Notices the run's engine is given (the Notices pill needs one on every system; only Windows raises one by itself): written into the
  *  run's own throwaway home as `notices.json` before its first daemon starts, which loads it as its list (engine-notices/store.ts), unseen
- *  but an hour old so the island draws no line for it. Nothing in the engine or the app is changed. */
+ *  but an hour old so nothing speaks of it by itself. Nothing in the engine or the app is changed. */
 export function seedNotice(home: string): void {
   mkdirSync(home, { recursive: true, mode: 0o700 });
   const at = Date.now() - 3_600_000;

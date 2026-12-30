@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "acceptance-tab",
   "name": "Acceptance tab",
-  "description": "The browser row's island clauses' fixture: a third-party plugin, installed from its folder, with an entry that is a tab of the island and another that puts a line on it (the island's island.line point). Its client is TSX that draws a line of its own words; its host half keeps the one line the run tells it to show (the command acceptance-tab.say). No network.",
+  "description": "The browser row's fixture: a third-party plugin, installed from its folder, with an entry that was a tab of the island and another that put a line on it; it runs, and nothing shows either (the island's island.line point). Its client is TSX that draws a line of its own words; its host half keeps the one line the run tells it to show (the command acceptance-tab.say). No network.",
   "version": "0.0.1",
   "engines": {
     "moss": "^1.0.0"
@@ -32,7 +32,7 @@
     "commands": [
       {
         "name": "say",
-        "description": "Sets the line the plugin puts on the island, or clears it when no text is given.",
+        "description": "Sets the plugin's line, or clears it when no text is given.",
         "args": {
           "type": "object",
           "properties": {

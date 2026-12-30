@@ -64,8 +64,8 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
   const dir = join(root, "builder-examples");
   rmSync(dir, { recursive: true, force: true });
 
-  // The app up and told of cards before the first one comes (its island's layer connected).
-  await until("the app's island connected to the core", 30_000, () => (ctx.appLog().includes("layers: moss/island's layer connected to the core") ? true : undefined));
+  // The app up and told of cards before the first one comes (its pill's layer connected).
+  await until("the app's pill connected to the core", 30_000, () => (ctx.appLog().includes("layers: moss/pill's layer connected to the core") ? true : undefined));
   await new Promise((r) => setTimeout(r, 2_000));
 
   // 1. Every example installed from its folder and OK'd.

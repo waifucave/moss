@@ -209,7 +209,7 @@ export function writeClaudePlugin(root: string): string {
 /** The bot the plugin-with-a-bot fixture brings (§5.5, the owner's rule of November 14). */
 export const BOT_PARTS_BOT = "Juniper";
 
-/** A plugin with a bot: an island tab beside it (`"app": true`), a tool server inside it (`own-bot`, JuniperStage) and
+/** A plugin with a bot: a sidebar button beside it (`"app": true`), a tool server inside it (`own-bot`, JuniperStage) and
  *  one beside it (JuniperNotes), and its tab's Browser panel replaced. `model` is the model Alpha runs, so its bot's
  *  turns reach the run's fake provider. */
 export function writeBotParts(root: string, model: string, o: { client?: string; settings?: Record<string, unknown>; ownPanels?: boolean } = {}): string {
@@ -229,7 +229,7 @@ export function writeBotParts(root: string, model: string, o: { client?: string;
       agents: [{ id: "helper", name: "Juniper's helper", backend: "moss-code", instructions: "agents/helper.md", scope: "own-bot" }],
       commands: [{ name: "scene", description: "Sets Juniper's scene", handler: "scene", scope: "own-bot", args: { type: "object", additionalProperties: false } }],
       ui: [
-        { spot: "island.tab", id: "day", title: "Juniper's day", component: "Day", app: true },
+        { spot: "sidebar.app", id: "day", title: "Juniper's day", component: "Day", app: true },
         { spot: "panel", ...(o.ownPanels === true ? { id: "browser" } : {}), key: "browser", component: "Browser" },
         // Panels of her own (§5.5): Scene inside her, on her tab only; Desk beside her (`app`), on every tab.
         ...(o.ownPanels === true ? [{ spot: "panel", id: "scene", key: "scene", title: "Scene", component: "Scene" }, { spot: "panel", id: "desk", key: "desk", title: "Desk", component: "Desk", app: true }] : []),
@@ -288,7 +288,7 @@ export const BOT_PARTS_SETTINGS = {
 /** Its OK card's lines for its parts (packages/plugin-sdk/src/manifest/validate.ts's `botPartLines`), and its checkbox
  *  for the parts beyond its bot's tab (packages/core/src/registry/core.ts). */
 export const BOT_PARTS_LINES = [
-  "Everywhere, with a switch of its own: an island tab, tools, skills.",
+  "Everywhere, with a switch of its own: a sidebar button, tools, skills.",
   `It replaces the Browser panel on ${BOT_PARTS_BOT}'s tab.`,
 ] as const;
 export const BOT_PARTS_CHECKBOX = { id: `${FIELDS_IDS.bot}#app`, label: `Its parts beyond ${BOT_PARTS_BOT}'s tab`, checked: true } as const;

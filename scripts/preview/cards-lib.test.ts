@@ -36,7 +36,7 @@ describe("what a card is called and where it is", () => {
   });
   test("placement in words", () => {
     expect(placeWords({ kind: "conversation", program: "code", window: "main" })).toContain("conversation");
-    expect(placeWords({ kind: "island" })).toContain("has none");
+    expect(placeWords({ kind: "island" })).toContain("no window");
     expect(placeWords(undefined)).toBe("not placed yet");
     expect(placeWords({ kind: "elsewhere" })).toContain("nowhere");
   });

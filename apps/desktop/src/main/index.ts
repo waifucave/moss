@@ -1414,6 +1414,8 @@ async function ready(): Promise<void> {
         else if (command === "display-metrics-changed") emitOn(screen, command, {}, real, ["scaleFactor"]);
         else if (command === "suspend" || command === "resume" || command === "unlock-screen") emitOn(powerMonitor, command);
         else if ((command === "front" || command === "back") && program === "host") hostDeps().front?.(command === "front");
+        // What a four-finger tap does (no run reads a trackpad).
+        else if (command === "tap") tapSurfaces();
         // The owner's Quit, as the Quit menu runs it (the engine told, the windows closed): Windows has no SIGTERM an app can answer, so a test's quit is a line here.
         else if (command === "quit") void requestQuit("menu");
         // A notification as the engine asks for one, and the person's press on one this run kept instead of showing it (`notifications`).
@@ -4263,6 +4265,10 @@ function applyLegacyHidden(s: Surface): void {
  *  manifest says `summon: ["tap"]`. */
 let touches: TouchAddon | undefined | null = null;
 let fourFingerTap: FourFingerTap | undefined;
+/** What a four-finger tap does: calls each surface that says it comes with one, or puts it away. */
+function tapSurfaces(): void {
+  for (const s of [...surfaces.values()]) if (s.tap && askedFor(s) === undefined) setSurfaceMode(s, afterTap(modeOf(s), frontRule(s), surfaceWants(s), mainState()), "by the four-finger tap");
+}
 function syncFourFingerTap(): void {
   try {
     syncFourFingerTapUnguarded();
@@ -4275,9 +4281,7 @@ function syncFourFingerTapUnguarded(): void {
   if (touches === null) touches = loadTouches(join(here, "native", "touches.node"), log);
   if (touches === undefined) return;
   if (fourFingerTap === undefined) {
-    fourFingerTap = new FourFingerTap(touches, () => {
-      for (const s of [...surfaces.values()]) if (s.tap && askedFor(s) === undefined) setSurfaceMode(s, afterTap(modeOf(s), frontRule(s), surfaceWants(s), mainState()), "by the four-finger tap");
-    }, log);
+    fourFingerTap = new FourFingerTap(touches, tapSurfaces, log);
     powerMonitor.on("resume", () => fourFingerTap?.reattach());
     powerMonitor.on("unlock-screen", () => fourFingerTap?.reattach());
   }

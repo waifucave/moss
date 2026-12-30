@@ -25,7 +25,7 @@
  *   6. The engine started detached (`daemon run`, its output in `~/.moss-dev/logs/dev-copy-engine.log`), then both apps once its
  *      socket is there, each with the window mark ("MOSS Code Dev · lane/x · abc1234").
  *   7. The commit, each step's time, the total, the build worktree's size with its caches, and what the dev copy leaves out: no
- *      island (its cards show in the dev window), no login item, no update check, no browser native host.
+ *      message pill (its cards show in the dev window), no login item, no update check, no browser native host.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";

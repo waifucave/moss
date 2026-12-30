@@ -203,7 +203,7 @@ const OTHERS: readonly Unit[] = [
   { id: "host", rows: [HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, BOT_HOLD_STEP, NOTIFICATION_CLICK_STEP], phase: "serial", estimate: 520, ownHome: true },
   // …and the Browser rows with that host running (the controller's ruling: every browser row passes with a host too).
   { id: "browser-host", rows: [BROWSER_HOST_STEP], phase: "serial", estimate: 90, ownHome: true },
-  // lane HS: row 65 (the island and pill copies) with the background host drawing the screen (the controller's R12 ruling).
+  // lane HS: row 65 (the pill's copy) with the background host drawing the screen (the controller's R12 ruling).
   { id: "surface-copy-host", rows: [SURFACE_COPY_HOST_STEP], phase: "serial", estimate: 120, ownHome: true },
 ];
 
