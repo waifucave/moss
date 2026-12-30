@@ -514,7 +514,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .secret-card .secret-card__where { position: fixed; position-anchor: --secret-why; inset: auto; bottom: calc(anchor(top) + 6px); justify-self: anchor-center; padding: 8px 14px; border: 1px solid var(--card-rim); border-radius: 18px; background: var(--bot-bg); color: var(--text); font-size: 13px; box-shadow: var(--shadow); }
 .secret-card small { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
 /* The field is a question's row (`.ask__option`). */
-.secret-card input { outline: 0; }
+.secret-card input { min-width: 0; cursor: text; }
+.secret-card input:focus-visible { outline: 2px solid var(--approve); outline-offset: 1px; }
 .secret-card input::placeholder { color: var(--muted); }
 .secret-card__answers { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .secret-card__answers button { height: 36px; padding: 0 12px; border: 0; border-radius: 18px; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--muted); font: inherit; cursor: pointer; }

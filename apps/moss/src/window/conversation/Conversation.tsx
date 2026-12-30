@@ -554,12 +554,9 @@ export function Conversation(props: { /** Opens the bot's screen beside the chat
   useLayoutEffect(followEnd, [pairing?.startedAt, pairing?.checking, pairing?.ended, comparison?.id, followEnd]);
   // Keep the pairing's result with the turn that requested it as later turns arrive.
   const pairAt = pairing ? shown.findIndex(m => m.from === "user" && m.at > (pairing.startedAt ?? Infinity)) : -1;
-  // A secret just given has its card in the chat, where it was given: what comes later stands under it.
-  const [given, setGiven] = useState<Record<string, { name: string; after?: string }>>({});
-  const saved = props.compact ? undefined : given[id], savedAt = saved === undefined ? -1 : shown.findIndex((m) => m.id === saved.after) + 1 || shown.length;
-  useLayoutEffect(followEnd, [saved, props.secret?.request, followEnd]);
+  useLayoutEffect(followEnd, [props.secret?.request, followEnd]);
   const blocks = useRef<readonly RowBlock<Shown>[]>([]);
-  blocks.current = rowBlocks(shown, blocks.current, pairAt >= 0 ? pairAt : savedAt >= 0 ? savedAt : undefined);
+  blocks.current = rowBlocks(shown, blocks.current, pairAt >= 0 ? pairAt : undefined);
   const timeline: ReactNode[] = blocks.current.map((block, i) => <Rows key={block.key} block={block} asker={props.bot.id} askerName={props.bot.name} live={turnLive && block.draws} accent={accent} onAction={pressSend} last={i === blocks.current.length - 1} />);
   if (pairing) {
     timeline.splice(pairAt < 0 ? timeline.length : blocks.current.findIndex((b) => b.at === pairAt), 0,
@@ -569,9 +566,6 @@ export function Conversation(props: { /** Opens the bot's screen beside the chat
         style={{ "--pair-accent": appearance.color } as CSSProperties}>
         {comparison ? <CardFrame key={comparison.id} card={comparison} /> : <PairDevice pairing={pairing} chat />}
       </section>);
-  } else if (saved !== undefined) {
-    const next = blocks.current.findIndex((b) => b.at >= savedAt);
-    timeline.splice(next < 0 ? timeline.length : next, 0, <SavedSecret key={`secret-${id}`} name={saved.name} />);
   }
   // After the end is followed: every bubble is drawn from where it was.
   useLayoutEffect(() => {
@@ -613,8 +607,7 @@ export function Conversation(props: { /** Opens the bot's screen beside the chat
           {props.localNotHere !== undefined ? <> <span data-setup-local-coming>{props.localNotHere}</span></> : null}
         </p> : state === "ready" && messages.length === 0 ? <p className="messages__note">{windowText("moss.bots.pages.hello", { name: props.bot.name })}</p> : null}
         <OpenThread.Provider value={inThreads ? openThread : undefined}><RepeatedSessions.Provider value={repeated}><PageGrew.Provider value={pageGrew}><Before take={take}>{timeline}</Before></PageGrew.Provider></RepeatedSessions.Provider></OpenThread.Provider>
-        {props.secret !== undefined && !props.compact ? <SecretEntry key={props.secret.request} prompt={props.secret} {...(accent !== undefined ? { accent } : {})}
-          onSaved={() => { const name = props.secret!.name, after = shown.at(-1)?.id; setGiven((all) => ({ ...all, [id]: { name, ...(after !== undefined ? { after } : {}) } })); }} /> : null}
+        {props.secret !== undefined && !props.compact && !away ? <SecretEntry key={props.secret.request} prompt={props.secret} {...(accent !== undefined ? { accent } : {})} /> : null}
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.compact ? props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />) : null}
         {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
@@ -859,6 +852,7 @@ function DrawBubble(props: BubbleProps) {
   const files = m.from === "bot" && m.files !== undefined && photoBlocks(m.text).length > 0 ? m.files.filter((f) => f.kind !== "image") : m.files;
   if (m.takenBack === true) return <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id}><div className="bubble-gone">{m.from === "user" ? windowText("moss.bots.you") : props.askerName} {windowText("moss.bots.tookThisMessageBack")}</div></div>;
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
+  if (m.from === "note" && m.savedSecret !== undefined) return <SavedSecret name={m.savedSecret} />;
   if (m.from === "note" && (m.failed || m.why)) return <FailedNote text={turnFailureText(m.failureCode, m.text)} detail={m.failureDetail} bot={m.recovery === "none" ? undefined : props.bot} shorten={m.recovery === "shorten"} />;
   if (m.warning !== undefined) return <WarningCard text={m.text} red={m.warning === "model_ended"} />;
   if (m.from === "note") return <p className="note" data-bubble="note">{m.text}<DeliveryMark delivery={m.delivery} /></p>;

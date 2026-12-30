@@ -8,7 +8,7 @@ import { bridge } from "../bridge";
 
 /** A bot asks for a secret: a card in the chat with the ground, the rim and the corners of the others. The secret lives in this uncontrolled field only,
  *  never the composer, a draft or the view. */
-export function SecretEntry({ prompt, accent, onSaved }: { prompt: SecretPrompt; /** The bot's colour. */ accent?: string; onSaved: () => void }) {
+export function SecretEntry({ prompt, accent }: { prompt: SecretPrompt; /** The bot's colour. */ accent?: string }) {
   const field = useRef<HTMLInputElement>(null), form = useRef<HTMLFormElement>(null);
   const look = approval(accent), why = `secret-why-${prompt.request}`;
   const [filled, setFilled] = useState(false);
@@ -20,7 +20,7 @@ export function SecretEntry({ prompt, accent, onSaved }: { prompt: SecretPrompt;
     field.current.value = "";
     setFilled(false);
     setBusy(true);
-    void sending.catch(() => false).then(ok => { setBusy(false); setFailed(!ok && !cancel); if (ok && !cancel) onSaved(); });
+    void sending.catch(() => false).then(ok => { setBusy(false); setFailed(!ok); });
   };
   // Its buttons are Apple's continuous pill, as on every permission card.
   useLayoutEffect(() => {
@@ -31,13 +31,13 @@ export function SecretEntry({ prompt, accent, onSaved }: { prompt: SecretPrompt;
   }, []);
   return <form ref={form} className="secret-card" data-secret-card autoComplete="off" style={{ "--approve": look.fill, "--approve-ink": look.ink } as React.CSSProperties} onSubmit={e => { e.preventDefault(); submit(false); }}
     onKeyDown={(e) => { if (e.key === "Escape" && !e.nativeEvent.isComposing) { e.preventDefault(); submit(true); } }}>
-    <div><h2 id={`secret-${prompt.request}`}>{prompt.replacing ? "Replace" : "Save"} <bdi>{prompt.name}</bdi>?</h2><button type="button" className="secret-card__why" aria-label="Where it is kept" popoverTarget={why}><MossIcon name="help" size={18} /></button><p><bdi>{prompt.purpose}</bdi></p></div>
-    <input ref={field} className="ask__option" type="password" aria-labelledby={`secret-${prompt.request}`} placeholder="Paste or type it here" maxLength={8192} autoComplete="new-password" spellCheck={false} disabled={busy} onInput={(e) => setFilled(e.currentTarget.value !== "")} />
-    <p id={why} className="secret-card__where" popover="auto">Kept in your keychain, not in the chat.</p>
-    {failed && <small role="alert"><MossIcon name="alert" size={14} />Couldn’t save it. Try again.</small>}
+    <div><h2 id={`secret-${prompt.request}`}>{prompt.replacing ? windowText("moss.bots.secret.replace", { name: prompt.name }) : windowText("moss.bots.secret.save", { name: prompt.name })}</h2><button type="button" className="secret-card__why" aria-label={windowText("moss.bots.secret.where")} popoverTarget={why}><MossIcon name="help" size={18} /></button><p><bdi>{prompt.purpose}</bdi></p></div>
+    <input ref={field} className="ask__option" type="password" aria-labelledby={`secret-${prompt.request}`} placeholder={windowText("moss.bots.secret.placeholder")} onCopy={e => e.preventDefault()} onCut={e => e.preventDefault()} onDragStart={e => e.preventDefault()} maxLength={8192} autoComplete="new-password" spellCheck={false} disabled={busy} onInput={(e) => setFilled(e.currentTarget.value !== "")} />
+    <p id={why} className="secret-card__where" popover="auto">{windowText("moss.bots.secret.help")}</p>
+    {failed && <small role="alert"><MossIcon name="alert" size={14} />{windowText("moss.bots.secret.failed")}</small>}
     <div className="secret-card__answers">
-      <button type="submit" disabled={busy || !filled}>{busy ? "Saving" : "Save"}</button>
-      <button type="button" disabled={busy} onClick={() => submit(true)}>Not now</button>
+      <button type="submit" disabled={busy || !filled}>{windowText("moss.bots.save")}</button>
+      <button type="button" disabled={busy} onClick={() => submit(true)}>{windowText("moss.bots.release.later")}</button>
     </div>
   </form>;
 }
@@ -45,7 +45,7 @@ export function SecretEntry({ prompt, accent, onSaved }: { prompt: SecretPrompt;
 /** The secret just given: its name, on one line, in a block like a link's. The secret itself is never shown. */
 export function SavedSecret({ name }: { name: string }) {
   return <div className="basic-reply secret-saved" data-part="links" data-secret-saved>
-    <div className="basic-session" role="note" aria-label={`${name}, saved`}>
+    <div className="basic-session" role="note" aria-label={windowText("moss.bots.secret.saved", { name })}>
       <span className="basic-session__mark"><MossIcon name="key" size={20} /></span>
       <span className="basic-session__words"><bdi className="basic-session__name">{name}</bdi></span>
       <MossIcon name="check-circle" size={18} />

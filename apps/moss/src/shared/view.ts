@@ -289,6 +289,8 @@ export interface QuestionState {
 export const MESSAGE_MAX = 100_000;
 
 export interface Message {
+  /** A core receipt in the conversation. The name alone. */
+  savedSecret?: string;
   id: string;
   from: "user" | "bot" | "note" | "question" | "report";
   /** A report or a message from someone else (a coding agent, another bot, a session, a plugin), when `from` is `report`: a small card

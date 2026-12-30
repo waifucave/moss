@@ -128,6 +128,7 @@ export interface FakeEngineOptions {
   pairScanWhileFile?: string;
   /** No approval cards at all (a render of a scene that is about something else: its sealed fields cannot draw offscreen). */
   noCards?: boolean;
+  privateCard?: boolean;
   /** A connector beside the plugins, as `tool.permissions` answers for it (its own plugin row follows from it). */
   connector?: ToolsAnswer;
   /** A third card waiting (Cobalt's): the strip scene with three cards. */
@@ -526,6 +527,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { sessions: coding.sessions };
       case "agent.backends":
         return { backends: coding.backends };
+      case "secret.pending":
+        return { prompts: o.privateCard ? [{ request: "dc17303e-9097-4657-b9b5-e428853bf249", bot: "juniper", name: "FORECAST_KEY", replacing: false,
+          purpose: o.language === "ja" ? "Juniper が朝のまとめで天気予報を確認するためにキーを必要としています。" : "Juniper needs your weather key to add the forecast to your morning summary." }] : [] };
       case "bot.records":
         piece("bots", method);
         return { bots: bots.list() };

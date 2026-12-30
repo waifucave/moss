@@ -263,6 +263,9 @@ describe("MOSS's window", () => {
     const prompt = { request: crypto.randomUUID(), bot: "juniper", name: "calendar", purpose: "Read upcoming events", replacing: false };
     const r = await draw(view({ secretPrompts: [prompt] }), { bot: "juniper", hasMore: false, messages: [] });
     const field = r.container.querySelector('input[type="password"]') as HTMLInputElement;
+    expect(field.closest("[data-secret-card]")).toBeTruthy();
+    expect(field.closest(".composer")).toBeNull();
+    expect(field.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
     const value = crypto.randomUUID();
     let received = false;
     window.moss!.submitSecret = async (id, text) => { received = id === prompt.request && text === value; return true; };
@@ -273,6 +276,24 @@ describe("MOSS's window", () => {
     expect(field.value.length).toBe(0);
     expect(sent.length).toBe(before);
     expect(r.container.innerHTML.includes(value)).toBe(false);
+    r.unmount();
+  });
+
+  test("Escape declines the private request and earlier receipts stay in order", async () => {
+    const prompt = { request: crypto.randomUUID(), bot: "juniper", name: "API_KEY", purpose: "Juniper needs a key to fetch the forecast.", replacing: true };
+    const r = await draw(view({ secretPrompts: [prompt] }), { bot: "juniper", hasMore: false, messages: [
+      { id: "s:1", at: 1, from: "note", text: "FIRST", savedSecret: "FIRST" },
+      { id: "s:2", at: 2, from: "bot", text: "Between" },
+      { id: "s:3", at: 3, from: "note", text: "SECOND", savedSecret: "SECOND" },
+    ] });
+    expect([...r.container.querySelectorAll("[data-secret-saved] bdi")].map(el => el.textContent)).toEqual(["FIRST", "SECOND"]);
+    let refused = false;
+    window.moss!.submitSecret = async (id, value) => (refused = id === prompt.request && value === null);
+    const field = r.container.querySelector('input[type="password"]') as HTMLInputElement;
+    fireEvent.input(field, { target: { value: crypto.randomUUID() } });
+    await act(async () => { fireEvent.keyDown(field, { key: "Escape" }); });
+    expect(refused).toBe(true);
+    expect(field.value.length).toBe(0);
     r.unmount();
   });
 

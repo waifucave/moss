@@ -1138,6 +1138,10 @@ const DESKTOP_BAR = `(() => {
 
 /** The scenes a run draws: those whose name starts with `only` (or with one of several, parted by commas); with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
+  if (only?.startsWith("private-entry")) return [1, 1.75].map((zoom): Scene => ({
+    name: only + (zoom === 1 ? "" : "-largest"), zoom, go: { bot: "juniper", panel: false, strip: false },
+    run: NEED("[data-secret-card] input[type=password]"),
+  }));
   if (only === "warnings-dismiss") return ["rest", "hover"].map((state): Scene => ({
     name: `warnings-dismiss-${state}`, cards: "warnings", go: { bot: "juniper", panel: false, strip: false },
     run: `(async () => {
@@ -1798,7 +1802,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
       nativeTheme.themeSource = theme;
-      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only?.startsWith("desktop-bar") ? [{ name: "wide", width: 1512, height: 949 } as const, SIZES[1]] : only === "warnings-dismiss" || only?.startsWith("triggers") || only === "paste-picture" || only === "photo-row" || only?.startsWith("file-") || only === "page-watch-before" || only === "page-watch-after" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
+      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only?.startsWith("desktop-bar") ? [{ name: "wide", width: 1512, height: 949 } as const, SIZES[1]] : only === "warnings-dismiss" || only?.startsWith("private-entry") || only?.startsWith("triggers") || only === "paste-picture" || only === "photo-row" || only?.startsWith("file-") || only === "page-watch-before" || only === "page-watch-after" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
         win.setContentSize(size.width, size.height);
         const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);
