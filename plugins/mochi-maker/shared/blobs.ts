@@ -17,5 +17,5 @@ export function fromBase64(text: string): Uint8Array {
 /** The files of a project or an export: a relative path and its bytes. */
 export type Files = [string, Uint8Array][];
 
-/** The most of a file that one message carries. */
-export const PIECE = 16 * 1024 * 1024;
+/** The most of a file that one message carries: a larger write waits for the disk on Windows. */
+export const PIECE = 8 * 1024 * 1024;

@@ -3,6 +3,8 @@
 // before, the project is as it was; after, the next one to open the folder finishes it. The desktop app, the command and the MCP server
 // refuse to save where one lies that they can't finish, so it goes once everything it says is done.
 
+import { sha256Hex } from "../../office/shared/save-guard";
+
 export const JOURNAL = ".mochi-save.json";
 export const MANIFEST = "mochi-project.json";
 const MiB = 2 ** 20;
@@ -17,11 +19,8 @@ export interface Change { path: string; oldHash: string | null; newHash: string 
 const OWN = /^(mochi-project|parameters|parts|layers|glues|physics|motionsync|sounds)\.json$|^(meshes|deformers|expressions|motions)\/[^/\\:\0]+\.json$|^assets\/sha256-[0-9a-f]{64}\.(png|wav)$/;
 export const isOwnFile = (path: string): boolean => OWN.test(path) && !path.includes("..");
 
-/** A file's hash; undefined where the page can't work one out. */
-export async function hashOf(bytes: Uint8Array): Promise<string | undefined> {
-  const d = await globalThis.crypto?.subtle?.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>);
-  return d === undefined ? undefined : Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
-}
+/** A file's hash, in a page that has no `crypto.subtle` too (one that isn't served over HTTPS). */
+export const hashOf = (bytes: Uint8Array): Promise<string> => sha256Hex(bytes);
 const textOf = (bytes: Uint8Array): string => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
 const isHash = (h: unknown): boolean => h === null || (typeof h === "string" && /^[a-f0-9]{64}$/.test(h));
 
@@ -49,8 +48,8 @@ export async function readJournal(bytes: Uint8Array): Promise<Change[] | undefin
   return record.files as Change[];
 }
 
-/** The folder's files with an interrupted save finished, or the file (`changed`) or the record (`damaged`) for which it can't be. */
-export async function finished(files: readonly (readonly [string, Uint8Array])[], journal: Uint8Array): Promise<{ files: [string, Uint8Array][] } | { changed: string } | { damaged: true }> {
+/** The folder's files with an interrupted save finished and the ones that save removes, or the file (`changed`) or the record (`damaged`) for which it can't be. */
+export async function finished(files: readonly (readonly [string, Uint8Array])[], journal: Uint8Array): Promise<{ files: [string, Uint8Array][]; removed: string[] } | { changed: string } | { damaged: true }> {
   const changes = await readJournal(journal), out = new Map(files.map(([p, b]) => [p, b] as const));
   if (changes === undefined) return { damaged: true };
   for (const c of changes) {
@@ -58,25 +57,24 @@ export async function finished(files: readonly (readonly [string, Uint8Array])[]
     if (actual !== c.oldHash && actual !== c.newHash) return { changed: c.path };
   }
   for (const c of changes) if (c.text === null) out.delete(c.path); else out.set(c.path, new TextEncoder().encode(c.text));
-  return { files: [...out] };
+  return { files: [...out], removed: changes.filter((c) => c.text === null).map((c) => c.path) };
 }
 
 /** The journal of a save: `now` gives what a file holds (null: there is none). Undefined where the save goes without one: it is too large
- *  for one, or the page can't work out hashes. */
+ *  for one. */
 export async function journalOf(files: readonly (readonly [string, Uint8Array])[], removed: readonly string[], now: (path: string) => Promise<Uint8Array | null>): Promise<{ changes: Change[]; bytes: Uint8Array } | undefined> {
   const changes: Change[] = [];
-  const held = async (path: string): Promise<string | null | undefined> => { const b = await now(path); return b === null ? null : hashOf(b); };
+  const held = async (path: string): Promise<string | null> => { const b = await now(path); return b === null ? null : hashOf(b); };
   let size = 0;
   for (const [path, bytes] of files) {
     size += bytes.length;
     if (!isOwnFile(path) || bytes.length > FILE_MAX || size > JOURNAL_MAX) return undefined;
     const oldHash = await held(path), newHash = await hashOf(bytes);
-    if (oldHash === undefined || newHash === undefined) return undefined;
     if (oldHash !== newHash) changes.push({ path, oldHash, newHash, text: textOf(bytes) });
   }
   for (const path of removed) {
     const oldHash = await held(path);
-    if (oldHash === undefined || !isOwnFile(path)) return undefined;
+    if (!isOwnFile(path)) return undefined;
     if (oldHash !== null) changes.push({ path, oldHash, newHash: null, text: null });
   }
   const bytes = new TextEncoder().encode(JSON.stringify({ version: 1, files: changes }));

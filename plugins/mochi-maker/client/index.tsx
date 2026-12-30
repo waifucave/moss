@@ -24,7 +24,7 @@ const BOOT_MS = 30_000;
 const REPLY_OVERHEAD = 8 * 1024;
 
 /** A line over the editor, for what the panel itself has to say. */
-const NOTE: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", padding: "8px 12px", borderRadius: 10, background: "var(--moss-color-surface)", color: "var(--moss-color-text)", border: "1px solid var(--moss-color-hairline)" };
+const NOTE: CSSProperties = { fontSize: 13, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", padding: "8px 12px", borderRadius: 10, background: "var(--moss-color-surface)", color: "var(--moss-color-text)", border: "1px solid var(--moss-color-hairline)" };
 
 type Status = { state: "loading" } | { state: "ready" } | { state: "error"; message: string };
 

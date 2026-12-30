@@ -86,7 +86,7 @@ export class MossDesktop implements DesktopApi {
   private readonly seen = new Map<string, Set<string>>();
   private readonly wrote = new Map<string, Set<string>>();
   /** Per folder: the interrupted save it held when it was opened or picked here, by its hash, and whether it could be finished. */
-  private readonly cut = new Map<string, { id: string | undefined; why?: string }>();
+  private readonly cut = new Map<string, { id: string; why?: string }>();
   private artListener: ((path: string) => void) | undefined;
   private stopWatch: (() => void) | undefined;
   private saveAndClose: (() => void) | undefined;
@@ -202,6 +202,8 @@ export class MossDesktop implements DesktopApi {
     const whole = await finished(files, cut);
     if ("files" in whole) {
       this.cut.set(token, { id: await hashOf(cut) });
+      // What that save took out of the project goes with the next one here, a file at the folder's top too.
+      this.wrote.set(token, new Set([...(this.wrote.get(token) ?? []), ...whole.removed]));
       this.o.onNote?.(kitText("moss.kit.mochi.finished"));
       return { dir: label, name, files: whole.files };
     }
