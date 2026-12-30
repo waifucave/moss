@@ -17,6 +17,7 @@ import { ReplyFile } from "@waifucave/moss-protocol";
 import type { Kept, Where } from "./kept-files";
 import { listedFile, osOpen, treeToLocal, type ReplyFileDoorDeps } from "./reply-file-door";
 import { outdirPath } from "./outdir";
+import { heldNow } from "../computers/held-files";
 import { smallPreview } from "./picture-previews";
 import { ownFile } from "./library/own";
 import { writtenPlace } from "./reply-files";
@@ -177,7 +178,7 @@ async function here(deps: NamedFilesDeps, id: string, { path, output, own }: Pla
     const root = same(s.computer, deps.computer) ? (s.root === undefined ? undefined : treeToLocal(deps, s.root)) : (s.moved ?? []).findLast((m) => same(m.from, deps.computer))?.root.was;
     at = root === undefined || slashes(path).split("/").includes("..") ? undefined : under(root, path);
   }
-  const real = at === undefined ? undefined : await realpath(at).catch(() => undefined);
+  const real = at === undefined ? undefined : await realpath(await heldNow(deps.mossHome, id, at)).catch(() => undefined);
   if (real === undefined) return undefined;
   const why = await deps.refusal?.(id, real);
   if (why !== undefined) throw new ContractError("refused", `That file can't be read on ${deps.computer} (${why}).`);

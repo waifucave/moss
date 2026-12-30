@@ -6,8 +6,8 @@
 //   The clearing at the engine's start leaves such a name (`plugin-host/plugin-tmp-clear.ts`), and it is put in the outputs folder once that works.
 // * A deleted session's go with it, waiting or not (`deletion/session-files.ts`).
 import { constants, readdirSync, type Stats } from "node:fs";
-import { copyFile, link, lstat, mkdir, readdir, rename, unlink } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { copyFile, link, lstat, mkdir, readdir, realpath, rename, unlink } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { outdirPath } from "../sessions/outdir";
 import { checkRoomToCopy } from "./copy-room";
 
@@ -47,6 +47,26 @@ export async function putNew(from: string, dir: string, name: string, env: { lin
 export async function holdFile(from: string, session: string, name: string): Promise<string> {
   const held = join(dirname(from), `${HELD_PREFIX}${session}~${name}`);
   return rename(from, held).then(() => held, () => from);
+}
+
+/** What a file of `session`'s that waits at `path` is called in its outputs folder; undefined: `path` is no such place. */
+async function heldName(home: string, session: string, path: string): Promise<string | undefined> {
+  const file = basename(path), prefix = `${HELD_PREFIX}${session}~`;
+  if (!file.startsWith(prefix) || file.length === prefix.length) return undefined;
+  const real = (at: string) => realpath(at).catch(() => at);
+  const root = dirname(dirname(path)), ours = join(home, "run", "plugin-tmp");
+  return root === ours || await real(root) === await real(ours) ? file.slice(prefix.length) : undefined;
+}
+
+/** Where the file the session was told of at `path` is now: one that waited there may have been moved to its outputs folder since. */
+export async function heldNow(home: string, session: string, path: string): Promise<string> {
+  const name = await heldName(home, session, path);
+  return name === undefined || await lstat(path).then(() => true, () => false) ? path : join(outdirPath(home, session), name);
+}
+
+/** Whether `path` is a file of this session's own that waits: it reads it as it reads its outputs folder. */
+export async function isOwnHeld(home: string, session: string, path: string): Promise<boolean> {
+  return await heldName(home, session, path) !== undefined && await lstat(path).then((s) => s.isFile(), () => false);
 }
 
 /** Where a session's files wait, for its deletion. */
