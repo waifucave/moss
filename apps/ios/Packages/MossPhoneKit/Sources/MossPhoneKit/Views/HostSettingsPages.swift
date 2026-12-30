@@ -189,6 +189,9 @@ struct PluginPage: View {
                     }
                     if up.signIn { signIns(plugin) }
                 }
+                if model.app == .code, model.there == nil {
+                    PluginLinks(client: model.client, plugin: plugin)
+                }
                 ToolsOfPlugin(model: model, plugin: id)
                 if plugin.removable, model.there == nil {
                     Section {
