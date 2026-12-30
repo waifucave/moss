@@ -75,6 +75,32 @@ async function memberHashes(files: Iterable<readonly [string, Uint8Array]>): Pro
   return hashes;
 }
 
+// Opening a folder is not proof that every JSON file there belongs to the
+// model. Each object names itself. Pictures and sound are named by the
+// layer and sound collections. Keep unrelated neighbours out of the journal.
+function projectMembers(files: Iterable<readonly [string, Uint8Array]>): Set<string> {
+  const members = new Set<string>();
+  const types: Record<string, string[]> = { meshes: ["artMesh"], deformers: ["warp", "rotation"], expressions: ["expression"], motions: ["motion"] };
+  const collections: Record<string, string> = { "parameters.json": "parameters", "parts.json": "parts", "layers.json": "layers", "glues.json": "glues",
+    "physics.json": "settings", "motionsync.json": "settings", "sounds.json": "sounds" };
+  for (const [path, bytes] of files) {
+    if (!isProjectFile(path) || path.startsWith("assets/") || path === MANIFEST) continue;
+    let value;
+    try { value = JSON.parse(new TextDecoder().decode(bytes)); } catch { continue; }
+    const dir = path.split("/")[0]!;
+    if (types[dir]?.includes(value?.kind) && typeof value.uid === "string" && path === dir + "/" + value.uid + ".json") members.add(path);
+    const collection = collections[path];
+    if (!collection || !Array.isArray(value?.[collection])) continue;
+    members.add(path);
+    if (collection !== "layers" && collection !== "sounds") continue;
+    for (const item of value[collection]) {
+      if (typeof item?.asset === "string" && /^[a-f0-9]{64}$/.test(item.asset))
+        members.add("assets/sha256-" + item.asset + (collection === "sounds" ? ".wav" : ".png"));
+    }
+  }
+  return members;
+}
+
 function revision(hashes: Map<string, string>): Promise<string> {
   const entries = [...hashes].sort(([a], [b]) => a < b ? -1 : a === b ? 0 : 1);
   return hashOf(new TextEncoder().encode(JSON.stringify(entries)));
@@ -158,7 +184,7 @@ export class MossDesktop implements DesktopApi {
         if (!("files" in whole)) throw new Error(kitText("moss.kit.mochi.otherSave"));
         this.cut.set(token, { id: await hashOf(cut) });
       }
-      this.wrote.set(token, new Set(there.keys()));
+      this.wrote.set(token, projectMembers(there));
     }
     this.opened.set(token, await revision(await memberHashes(there)));
     return picked;
@@ -237,7 +263,7 @@ export class MossDesktop implements DesktopApi {
         const hashes = await memberHashes(files);
         if (cut) hashes.set(JOURNAL, await hashOf(cut));
         this.opened.set(token, await revision(hashes));
-        this.seen.set(token, new Set(files.map(([path]) => path)));
+        this.seen.set(token, projectMembers(files));
         this.wrote.delete(token);
         return this.recover(token, label, name, files, cut);
       } catch (e) {
@@ -332,11 +358,9 @@ export class MossDesktop implements DesktopApi {
     return out;
   }
 
-  /** A project is written through Mochi Maker's save journal (save-journal.ts): cut short, the next opening finishes it. A file the new save no longer has is removed only when this panel knows it as the
-   *  project's: a file inside the project's folders (meshes/, deformers/, expressions/, motions/, assets/) that the open read
-   *  listed or a save here wrote, or a top-level file a save here wrote. Anything else in the folder, a `package.json`
-   *  included, is left alone, and so is everything when the folder was only just picked. Only the project's own file names
-   *  are written. */
+  /** A save names every removal and its previous hash in the journal. Only
+   * objects and media identified on open, recorded removals and members
+   * previously written here may go. A fresh pick alone owns no files. */
   async saveProject(dir: string | null, _name: string, files: Files, key: string): Promise<{ dir: string; name: string } | null> {
     for (const [p] of files) if (!isProjectFile(p)) throw new Error(`${p} is not a file of a Mochi Maker project.`);
     let token: string;
@@ -356,7 +380,8 @@ export class MossDesktop implements DesktopApi {
         files.reduce((total, [, b]) => total + b.length, 0) > caps.maxTotalBytes)
       throw new Error(kitText("moss.kit.mochi.largeRecord"));
     const busy = kitText("moss.kit.mochi.locked", { name: label });
-    const held = await this.o.channel.request<boolean | "readOnly">("beginSave", { token }, { timeoutMs: WRITE_MS });
+    const held = await this.o.channel.request<boolean | "readOnly" | "unsupported">("beginSave", { token }, { timeoutMs: WRITE_MS });
+    if (held === "unsupported") throw new Error(kitText("moss.kit.mochi.unsupportedSave"));
     if (held === "readOnly") throw new Error(kitText("moss.kit.mochi.readOnly", { name: label }));
     if (held !== true) throw new Error(busy);
     try {
@@ -409,7 +434,7 @@ export class MossDesktop implements DesktopApi {
       throw new Error(kitText("moss.kit.mochi.reopen"));
     };
     const remove = async (path: string) => {
-      await this.o.channel.request("removeProjectFile", { path: join(token, path) }, { timeoutMs: WRITE_MS });
+      await this.o.channel.request("removeProjectFile", { path: join(token, path), journalHash: hashes.get(JOURNAL) }, { timeoutMs: WRITE_MS });
       hashes.delete(path);
     };
     // Update the expected revision after each successful step. A retry in this

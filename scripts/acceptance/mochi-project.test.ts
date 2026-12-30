@@ -21,11 +21,14 @@ test("Mochi Maker opens and saves a changed project through the engine's picked-
     await mkdir(join(mossHome, "plugins-state"), { recursive: true });
     await mkdir(join(folder, "meshes"), { recursive: true });
     await writeFile(join(folder, "mochi-project.json"), "{}");
-    await writeFile(join(folder, "meshes/a.json"), "{}");
+    await writeFile(join(folder, "meshes/a.json"), '{"kind":"artMesh","uid":"a"}');
+    await writeFile(join(folder, "meshes/notes.json"), "{}");
     await writeFile(join(folder, "notes.txt"), "mine");
     const grants = new PluginGrants({ userHome: home, mossHome, installed: id => id === pluginId,
       fenced: () => new MossFence({ home, mossHome }).fencedSet() });
-    const routes = filesApiRoutes({} as CoreTree, () => grantFiles(grants));
+    const picked = grantFiles(grants);
+    const routes = filesApiRoutes({} as CoreTree, () => picked);
+    delete routes["files.path"]; // No direct host access to the folder.
     const files = Object.fromEntries(Object.entries(routes).map(([name, route]) =>
       [name.slice("files.".length), (...args: unknown[]) => route(args, { pluginId } as never)])) as unknown as FilesLike & PickedFiles;
     files.pickFolder = async (options) => {
@@ -43,7 +46,8 @@ test("Mochi Maker opens and saves a changed project through the engine's picked-
     await desktop.saveProject("絵", "絵", [["mochi-project.json", new TextEncoder().encode('{"v":2}')]], "k");
     expect(await readFile(join(folder, "mochi-project.json"), "utf8")).toBe('{"v":2}');
     expect(await readFile(join(folder, "notes.txt"), "utf8")).toBe("mine");
-    expect(await readdir(join(folder, "meshes"))).toEqual([]);
+    expect(await readdir(join(folder, "meshes"))).toEqual(["notes.json"]);
+    expect(await readFile(join(folder, "meshes/notes.json"), "utf8")).toBe("{}");
     expect((await readdir(folder)).filter(f => f.startsWith(".mochi-"))).toEqual([]);
     link.close();
   } finally { await stop(); await rm(home, { recursive: true, force: true }); }

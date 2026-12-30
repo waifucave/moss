@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { MossDesktop, READ_PART, WHOLE_READ, WRITE_ONE } from "../client/editor-files";
 import { assetName, bytes, channelFor, fakeFiles, startHost, text, type FakeFiles, type Hub } from "./fakes";
 
+const oldMesh = '{"kind":"artMesh","uid":"a"}';
 let files: FakeFiles;
 let hub: Hub;
 let desktop: MossDesktop;
@@ -30,7 +31,7 @@ beforeEach(() => {
   files = fakeFiles();
   hub = startHost(files);
   files.tree.set("grant:g1/mochi-project.json", bytes('{"v":1}'));
-  files.tree.set("grant:g1/meshes/a.json", bytes("old mesh"));
+  files.tree.set("grant:g1/meshes/a.json", bytes(oldMesh));
   files.tree.set("grant:g1/notes.txt", bytes("mine"));
   files.tree.set(`grant:g1/${assetName("a")}`, bytes("png-a"));
   files.picks.folder.push({ token: "grant:g1", name: "Hana" });
@@ -43,7 +44,7 @@ describe("opening a project", () => {
     expect(opened?.dir).toBe("Hana");
     expect(opened?.name).toBe("Hana");
     expect(Object.fromEntries((opened?.files ?? []).map(([p, b]) => [p, text(b)]))).toEqual({
-      "mochi-project.json": '{"v":1}', "meshes/a.json": "old mesh", "notes.txt": "mine", [assetName("a")]: "png-a",
+      "mochi-project.json": '{"v":1}', "meshes/a.json": oldMesh, "notes.txt": "mine", [assetName("a")]: "png-a",
     });
     expect(files.pickedFolderWriting).toEqual([true]);
   });
@@ -188,6 +189,7 @@ describe("a folder that holds another project", () => {
   });
 
   test("saved over, it is the new project alone; the person's other files stay", async () => {
+    files.tree.set("grant:g1/layers.json", bytes(JSON.stringify({ layers: [{ kind: "layer", asset: "a".repeat(64) }] })));
     const d = panel(true), dir = await d.pickFolder("project");
     expect(await d.saveProject(dir, "New", project, "k")).toEqual({ dir: "Hana", name: "Hana" });
     expect([...files.tree.keys()].sort()).toEqual(["grant:g1/meshes/n.json", "grant:g1/mochi-project.json", "grant:g1/notes.txt"]);
@@ -303,7 +305,7 @@ describe("Mochi Maker's save journal", () => {
   test("a save of the desktop app cut short: the project opens with all of it, the person is told, and MOSS's next save finishes it and takes the record away", async () => {
     // Large, as a real one is: no size keeps it from being seen.
     const long = `{"v":2,"note":"${"x".repeat(2_500_000)}"}`;
-    files.tree.set(at, record(["mochi-project.json", '{"v":1}', long], ["meshes/a.json", "old mesh", null], ["glues.json", "[1]", null], ["meshes/b.json", null, "new mesh"]));
+    files.tree.set(at, record(["mochi-project.json", '{"v":1}', long], ["meshes/a.json", oldMesh, null], ["glues.json", "[1]", null], ["meshes/b.json", null, "new mesh"]));
     // A file at the folder's top that this save takes out: it goes too, or it would be back in the project the next time.
     files.tree.set("grant:g1/glues.json", bytes("[1]"));
     // One of its changes had been made already.
@@ -323,7 +325,7 @@ describe("Mochi Maker's save journal", () => {
       files.picks.folder.push({ token: "grant:g1", name: "Hana" });
       files.tree.set(at, bad);
       const before = here();
-      expect((await opened())["meshes/a.json"]).toBe("old mesh");
+      expect((await opened())["meshes/a.json"]).toBe(oldMesh);
       expect(told).toEqual([expect.stringContaining(why)]);
       await expect(desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")]], "k")).rejects.toThrow("save a copy in another folder");
       expect(here()).toEqual(before);
@@ -361,7 +363,7 @@ describe("Mochi Maker's save journal", () => {
       files.picks.folder.push({ token: "grant:g1", name: "Hana" });
       desktop = new MossDesktop({ files, channel });
       const { [assetName("b")]: _, ...got } = await opened();
-      const old = { "mochi-project.json": '{"v":1}', "meshes/a.json": "old mesh", "notes.txt": "mine", [assetName("a")]: "png-a" };
+      const old = { "mochi-project.json": '{"v":1}', "meshes/a.json": oldMesh, "notes.txt": "mine", [assetName("a")]: "png-a" };
       const whole = { "mochi-project.json": '{"v":2}', "parameters.json": "[1]", "meshes/c.json": "third", "notes.txt": "mine", [assetName("a")]: "png-a" };
       expect([stop, got]).toEqual([stop, got["mochi-project.json"] === '{"v":1}' ? old : whole]);
       await desktop.saveProject("Hana", "Hana", next.map(([p, t]) => [p, bytes(t)]), "k");
@@ -625,6 +627,25 @@ describe("two editors in one picked folder", () => {
     expect(existsSync(path)).toBe(false);
   });
 
+  test("an older engine opens normally and refuses a save before changing anything", async () => {
+    hub = startHost(files, undefined, true);
+    make();
+    await desktop.openProject();
+    await expect(save()).rejects.toThrow("Update MOSS");
+    expect(files.removes).toEqual([]);
+    expect(requests.some(r => r.method === "writeFile")).toBe(false);
+    expect(existsSync(files.diskPath(lock))).toBe(false);
+  });
+
+  test("names alone never add another file to a project's removal list", async () => {
+    const neighbours = ["meshes/notes.json", "meshes/wrong.json", assetName("b")];
+    for (const n of neighbours) files.tree.set("grant:g1/" + n, bytes(n.includes("wrong") ? oldMesh : "{}"));
+    await desktop.openProject();
+    await save();
+    for (const n of neighbours) expect(files.tree.has("grant:g1/" + n)).toBe(true);
+    expect(files.tree.has("grant:g1/meshes/a.json")).toBe(false);
+  });
+
   test("a folder that can be read but cannot be locked stays unchanged", async () => {
     const original = files.diskPath;
     files.diskPath = (ref) => {
@@ -663,7 +684,7 @@ describe("two editors in one picked folder", () => {
     ], unchanged: { "meshes/a.json": sha("earlier"), [assetName("a")]: sha("png-a") } })));
     const got = new Map((await desktop.openProject())!.files);
     expect(text(got.get("mochi-project.json"))).toBe("new");
-    expect(text(got.get("meshes/a.json"))).toBe("old mesh");
+    expect(text(got.get("meshes/a.json"))).toBe(oldMesh);
     expect(notes.at(-1)).toContain("meshes/a.json");
   });
 

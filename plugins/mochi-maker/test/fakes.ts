@@ -2,7 +2,8 @@
 import { readFileSync, statSync, mkdtempSync, mkdirSync, existsSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
-import type { FileStat } from "@waifucave/moss-plugin-sdk";
+import { FolderSaves } from "../../../packages/core/src/fence/folder-saves";
+import type { FileStat, FolderSaveOperation } from "@waifucave/moss-plugin-sdk";
 import { fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { answerRequests } from "../client/answer";
 import { channelAdapter, type CallOf, type ChannelLike, type PanelChannel } from "../client/channel";
@@ -199,7 +200,7 @@ export interface Hub {
 }
 
 /** Starts the real host half on a fake API and returns a hub to open fake panels on. */
-export function startHost(o?: FakeFiles | { editorFolder: string }, files2?: FakeFiles): Hub {
+export function startHost(o?: FakeFiles | { editorFolder: string }, files2?: FakeFiles, older = false): Hub {
   const files = o !== undefined && "tree" in o ? o : files2;
   const editorFolder = o !== undefined && "editorFolder" in o ? o.editorFolder : undefined;
   const hub: Hub = { ...(files ? { files } : {}), callSession: "s1", panels: [], sent: [], dataFolder: tmp() };
@@ -208,6 +209,15 @@ export function startHost(o?: FakeFiles | { editorFolder: string }, files2?: Fak
   host.stop();
   setEditorFolder(editorFolder);
   const pieced = fakePiecedWrites(files?.tree);
+  const saves = new FolderSaves({
+    resolve(_plugin, ref, access) {
+      const token = ref.split("/")[0]!;
+      if (!files || (access === "write" && !files.writable.has(token))) throw new Error("picked to open, not to save");
+      const root = files.diskPath(token);
+      mkdirSync(root, { recursive: true });
+      return { path: files.diskPath(ref), grant: { path: root, kind: "folder" } };
+    },
+  });
   host.start({
     ui: { send(event, data) { hub.sent.push({ event, data }); if (event === REQUEST_EVENT) for (const l of [...listeners]) l(data, { session: hub.callSession }); } },
     storage: { dataFolder: hub.dataFolder },
@@ -225,11 +235,7 @@ export function startHost(o?: FakeFiles | { editorFolder: string }, files2?: Fak
         if (!files.writable.has(path.split("/")[0]!)) throw new Error("that file was picked to open, not to save");
         return pieced.writeBegin(path);
       },
-      async path(ref: string) {
-        const path = files.diskPath(ref);
-        if (!ref.includes("/")) mkdirSync(path, { recursive: true });
-        return path;
-      },
+      ...(older ? {} : { folderSave: (token: string, op: FolderSaveOperation) => saves.run("editor", token, op) }),
     } }),
   });
   return hub;
