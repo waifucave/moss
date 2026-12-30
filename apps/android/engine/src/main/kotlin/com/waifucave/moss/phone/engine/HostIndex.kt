@@ -116,6 +116,16 @@ data class HostIndex(
             earlier.filter { old -> old.prefix != made.prefix && slots.none { it !in earlier && it.prefix == old.prefix } }
     }
 
+    /**
+     * The list without the environments the store holds nothing of. A removal deletes an environment's keys before it writes
+     * the shorter list, so one whose list was never written (the write failed, or the app ended in between) stays removed.
+     */
+    fun stillHeld(names: List<String>): HostIndex {
+        val kept = slots.filter { slot -> names.any { ownsItem(slot.prefix, it) } }
+        if (kept.size == slots.size) return this
+        return HostIndex(kept, activeId?.takeIf { id -> kept.any { it.id == id } } ?: kept.firstOrNull()?.id)
+    }
+
     fun encode(): ByteArray {
         val obj = buildJsonObject {
             if (activeId != null) put("activeId", activeId)
@@ -161,7 +171,7 @@ data class HostIndex(
             HostIndex(slots, resolvedActive)
         }.getOrNull()
 
-        fun load(store: HostSecretStore): HostIndex? = store.load(INDEX_KEY)?.let(::decode)
+        fun load(store: HostSecretStore): HostIndex? = store.load(INDEX_KEY)?.let(::decode)?.stillHeld(store.itemNames())
 
         fun save(store: HostSecretStore, index: HostIndex) {
             store.save(INDEX_KEY, index.encode())
