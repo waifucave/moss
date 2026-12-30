@@ -206,6 +206,15 @@ export class KeptCopies {
     });
   }
 
+  /** The panel on `channel` has just written its document to a file, and named the copy of it: that goes, whether or not the panel is still there to say so. */
+  async saved(channel: Channel, id: unknown): Promise<void> {
+    if (typeof id !== "string") return;
+    await this.#serial(async () => {
+      await this.#load();
+      if (!this.#others(id, { channel })) await this.#forget(id);
+    }).catch(() => undefined);
+  }
+
   /** A panel's own request over its channel. */
   serve(channel: Channel, m: KeptToHost, bytes: Uint8Array | undefined, reply: { (msg: unknown, bytes?: Uint8Array): Promise<void>; fail(text: string): Promise<void> }, now: FileNow): Promise<void> {
     return this.#serial(async () => {

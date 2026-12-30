@@ -638,19 +638,26 @@ export class PanelController {
     }));
   }
 
+  /** The copy of the unsaved work that a save of the document makes needless: named with the save, it goes with it though the panel is closed at once. */
+  #ofWork(): { kept?: string } {
+    const kept = this.#work?.copy;
+    return kept === undefined ? {} : { kept };
+  }
+
   /** `was`: what the file held when it was opened or last saved here, for a save over the document's own file; answers what it holds now. */
-  async #write(to: Target, bytes: Uint8Array, own: { was?: string; replace?: boolean } = {}): Promise<string | undefined> {
+  async #write(to: Target, bytes: Uint8Array, own: { was?: string; replace?: boolean; kept?: string } = {}): Promise<string | undefined> {
     const ch = this.#channel;
     if (ch === undefined) throw new Error("the Office plugin isn't connected; try again in a moment");
     const wire = to.kind === "path" ? { kind: "path" as const, path: to.path } : { kind: "grant" as const, token: to.token };
     let answer: WriteAnswer | undefined;
     try {
-      answer = (await ch.request({ op: "write", to: wire, ...(own.was !== undefined ? { was: own.was } : {}), ...(own.replace === true ? { replace: true } : {}) }, bytes, { timeoutMs: WRITE_MS })).msg as WriteAnswer | undefined;
+      answer = (await ch.request({ op: "write", to: wire, ...(own.was !== undefined ? { was: own.was } : {}), ...(own.replace === true ? { replace: true } : {}), ...(own.kept !== undefined ? { kept: own.kept } : {}) }, bytes, { timeoutMs: WRITE_MS })).msg as WriteAnswer | undefined;
     } catch (e) {
       if ((e as { code?: unknown }).code === "timeout") throw new Error(`the write didn't answer in ${WRITE_MS / 1000} s; it may still complete`);
       throw e;
     }
     if (answer?.ok === false) throw new SaveRefused(answer.refused);
+    if (own.kept !== undefined) this.#work?.written(own.kept);
     return answer?.was;
   }
 
@@ -683,7 +690,7 @@ export class PanelController {
       if (!looksLike(plan.format, r.bytes)) throw new Error(`the editor's file isn't a .${plan.format} file, so nothing was written`);
       // The document the plan was made for must still be the open one: nothing else may have moved the name or the target.
       if (this.view.name !== planned.name || this.view.target !== planned.target) throw new Error(DIFFERENT_DOCUMENT);
-      this.#was = await this.#write(plan.target, r.bytes, { ...(this.#was !== undefined ? { was: this.#was } : {}), replace });
+      this.#was = await this.#write(plan.target, r.bytes, { ...(this.#was !== undefined ? { was: this.#was } : {}), replace, ...this.#ofWork() });
       const to = plan.target.kind === "path" ? plan.target.path : plan.target.name;
       this.#unwritten = false;
       this.#o.editor.saved(targetName(plan.target));
@@ -749,7 +756,7 @@ export class PanelController {
       if (!looksLike(f.format, r.bytes)) throw new Error(`the editor's file isn't a .${f.format} file, so nothing was written`);
       const { path } = g as { path?: string };
       const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true, ...(path !== undefined ? { path } : {}) };
-      this.#was = await this.#write(target, r.bytes);
+      this.#was = await this.#write(target, r.bytes, this.#ofWork());
       this.#unwritten = false;
       this.#blocked = undefined;
       // The document has a file of its own now: the round trip for the file it was opened from is over.

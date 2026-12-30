@@ -22,6 +22,7 @@ function host(folder: string | undefined, o: { total?: number; most?: number } =
     const channel = { onClose: (fn: () => void) => { closed.push(fn); return () => {}; } } as unknown as Channel;
     let gone = false;
     return {
+      channel,
       close: () => { gone = true; for (const fn of closed) fn(); },
       ask: (m: KeptToHost, bytes?: Uint8Array) => new Promise<{ msg: unknown; bytes?: Uint8Array }>((ok, no) => {
         if (gone) return no(new Error("closed"));
@@ -263,7 +264,7 @@ function panelOf(h: ReturnType<typeof host>, o: { tab?: string; disk?: boolean; 
   const type = (s: string) => { doc.text += s; on.get("keydown")!(); w.look(); };
   const after = async (ms: number) => { clock.now += ms; await w.tick(); };
   const settled = async () => { for (let i = 0; i < 5; i++) await Bun.sleep(1); };
-  return { w, doc, type, after, on, src, settled, drop: () => p.close(), stop: () => { w.dispose(); p.close(); } };
+  return { w, doc, type, after, on, src, settled, channel: p.channel, drop: () => p.close(), stop: () => { w.dispose(); p.close(); } };
 }
 
 test("a copy is made once the hands are off it, not again while nothing was done, and at most every fifteen seconds", async () => {
@@ -376,6 +377,30 @@ test("changed again after a save that met a copy on its way: that copy goes, and
   expect(a.w.state).toBeUndefined();
   await a.after(3_000);
   expect([a.w.state, readdirSync(join(dir, "kept")).length]).toEqual(["current", 1]);
+  a.stop();
+  const b = panelOf(h, { tab: "s/t" });
+  expect([await b.w.connected() !== undefined, b.doc.text]).toEqual([true, "Hello again"]);
+  b.stop();
+});
+
+test("a save names the copy it makes needless: written, that copy goes though the panel is closed before it can say so; what was changed meanwhile has one again", async () => {
+  const dir = home(), h = host(dir), a = panelOf(h, { tab: "s/t" }), other = h.panel(), there = () => readdirSync(join(dir, "kept"));
+  expect(a.w.copy).toBeUndefined();
+  a.type("Hello");
+  await a.after(3_000);
+  const name = a.w.copy!;
+  expect(there()).toEqual([name]);
+  // Not another panel's save, nor one that names nothing.
+  await h.store.saved(other.channel, name);
+  await h.store.saved(a.channel, undefined);
+  expect(there()).toEqual([name]);
+  await h.store.saved(a.channel, name);
+  expect(there()).toEqual([]);
+  a.type(" again");
+  a.w.written(name);
+  expect([a.w.copy, a.w.kept]).toEqual([undefined, false]);
+  await a.after(3_000);
+  expect([a.w.state, there().length]).toEqual(["current", 1]);
   a.stop();
   const b = panelOf(h, { tab: "s/t" });
   expect([await b.w.connected() !== undefined, b.doc.text]).toEqual([true, "Hello again"]);
