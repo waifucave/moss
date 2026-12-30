@@ -38,6 +38,7 @@ MENUS = {
     "PrivateEntryCard.swift": ["short"],  # One sentence of help, no actions. PrivateEntryUITests opens it.
     "ProjectPages.swift": ["list"],
     "RailReorder.swift": ["short"],
+    "RestWatch.swift": ["short"],  # Tests only: an empty page to measure beside ours. RestUITests opens it.
     "ScreenClipboardButton.swift": ["opens testTheWatchedScreensMore"],
     "ScreenWatchScreen.swift": ["list"],
     "SessionTerminal.swift": ["list", "list", "short"],
