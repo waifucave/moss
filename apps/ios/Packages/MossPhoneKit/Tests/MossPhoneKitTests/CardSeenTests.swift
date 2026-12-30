@@ -54,6 +54,41 @@ import UIKit
         #expect(try await takesAYes(cards), "it stands in sight again")
     }
 
+    /// What the keyboard and the bars take, and the size of the letters, change under a card that waits.
+    @Test func aCardTakesAYesWhateverChangesAroundIt() async throws {
+        let (cards, place) = try await standing()
+        defer { place.end() }
+        for (n, size) in [UIContentSizeCategory.extraLarge, .extraSmall, .large].enumerated() {
+            place.host.additionalSafeAreaInsets.bottom = n % 2 == 0 ? 320 : 0
+            place.host.traitOverrides.preferredContentSizeCategory = size
+            await cards.apply(.cardRequested(card(n % 2 == 0 ? "3" : "4")))
+            place.window.layoutIfNeeded()
+            place.host.additionalSafeAreaInsets.bottom = 0
+            #expect(try await takesAYes(cards), "\(size.rawValue)")
+        }
+    }
+
+    @Test func aCardWhoseWordsScrollTakesAYesOnceTheirLastLineWasInSight() async throws {
+        let cards = CardsModel(client: FakeEngineClient(scenario: .quiet), app: .moss, now: { SampleData.now }, settleWait: .zero)
+        await cards.load()
+        let short = card("5"), words = (1...60).map { "Line \($0) of what it does." }.joined(separator: "\n")
+        await cards.apply(.cardRequested(Card(id: short.id, kind: short.kind, session: short.session, bot: short.bot, origin: short.origin, issuedAt: 0, expiresAt: .max, hash: short.hash,
+                                              fields: ["title": .text("Go on?"), "what": .text(words)], options: short.options)))
+        let place = Place(cards)
+        defer { place.end() }
+        try await Task.sleep(for: .seconds(2))
+        let waiting = try #require(cards.cards.first)
+        #expect(!cards.mayAnswer(waiting))
+        for name in waiting.cutFields { cards.open(name, of: waiting) }
+        try await Task.sleep(for: .seconds(1))
+        #expect(!cards.mayAnswer(waiting), "opening is not reading")
+        func scroll(_ v: UIView) -> UIScrollView? { v as? UIScrollView ?? v.subviews.lazy.compactMap(scroll).first }
+        let box = try #require(scroll(place.host.view))
+        #expect(box.contentSize.height > box.bounds.height + 1)
+        box.setContentOffset(CGPoint(x: 0, y: box.contentSize.height - box.bounds.height), animated: false)
+        #expect(try await takesAYes(cards))
+    }
+
     @Test func aCardReadAgainWhereItStandsTakesAYes() async throws {
         let (cards, place) = try await standing()
         defer { place.end() }

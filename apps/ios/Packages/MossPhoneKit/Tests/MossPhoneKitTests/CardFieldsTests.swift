@@ -253,19 +253,26 @@ final class CardFieldsTests: XCTestCase {
     @MainActor
     func testWithItsAnswersInSightAYesWaitsForTheEndOfTheWords() async {
         let (model, card) = await tallModel()
-        let at = CardsModel.SurfaceLayout(contentSize: CGSize(width: 400, height: 600), visible: CGRect(x: 0, y: 0, width: 400, height: 300))
-        model.answersStand(beside: card)
-        model.surface("s", inFront: true)
-        model.layout("s", at, userScrolling: false); frame(model, "s")
-        model.sighted(card, on: "s"); frame(model, "s")
+        var frames = 0
+        model.nextFrame = { frames += 1; await Task.yield() }
+        func stands(end: Bool, front: Bool = true) async {
+            model.stands("box", .init(card, height: 600, scrolls: true, endInSight: end, inFront: front))
+            for _ in 0..<50 { await Task.yield() }
+        }
+        await stands(end: false)
         XCTAssertFalse(model.mayAnswer(card))
         XCTAssertEqual(model.waitReason(card), "Scroll to the end of the card first.")
         XCTAssertTrue(model.mayAnswer(card, with: CardOption(id: "deny", kind: .deny, label: "Deny")))
-        model.wordsEnded(card, on: "s")
+        await stands(end: true, front: false)
+        XCTAssertFalse(model.mayAnswer(card), "something lies over it")
+        XCTAssertEqual(frames, 0, "nothing to ask yet")
+        model.stands("box", .init(card, height: 600, scrolls: true, endInSight: true, inFront: true))
         XCTAssertFalse(model.mayAnswer(card), "not before a frame is presented after it")
-        frame(model, "s")
+        for _ in 0..<200 where !model.mayAnswer(card) { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(model.mayAnswer(card))
         XCTAssertNil(model.waitReason(card))
+        await stands(end: false)
+        XCTAssertTrue(model.mayAnswer(card), "read once, whatever stands in sight now")
     }
 
     /// (c) The offset moved without a size change, by no hand of the person's (the anchor placing it at its bottom): the

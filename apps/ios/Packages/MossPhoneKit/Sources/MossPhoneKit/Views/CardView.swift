@@ -488,8 +488,8 @@ private extension Card {
 }
 
 /// A card's words over its answers: the answers take what they need and stay, the words scroll in what is left of `room`. The words are a surface of their own
-/// for the card's "was it read": in the message box the only one, on a page that scrolls in front only while they stand wholly in sight there. With the answers beside them, an approval waits until
-/// their end has been on screen (`CardsModel.wordsEnded`).
+/// for what is opened in them: in the message box the only one, on a page that scrolls in front only while they stand wholly in sight there. With the answers beside them, an approval waits until
+/// their last line has been in sight: the model is told how the card stands now, whenever that changes, and asks by itself (`CardsModel.stands`).
 private struct WordsOverAnswers<Words: View, Answers: View>: View {
     let model: CardsModel
     let card: Card
@@ -499,20 +499,33 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
     @ViewBuilder let answers: Answers
     @State private var whole: CGFloat = 0
     @State private var below: CGFloat = 0
+    /// The height of the price beside the answers, which stands there only while the words scroll: it is no part of whether they do.
+    @State private var priced: CGFloat = 18
+    /// Where the last line stands, from the top of what the words show.
+    @State private var end: CGFloat = .infinity
     @State private var inSight = false
+    @State private var here = false
+    @State private var place = UUID().uuidString
+    @Environment(\.cardsCovered) private var covered
     @Environment(\.cardViewport) private var around
     /// The page that scrolls around them, if one does.
     @Environment(\.cardSurface) private var page
 
-    private var most: CGFloat { max(96, room - below - 12) }
-    private var long: Bool { whole > most + 1 }
+    private var free: CGFloat { max(96, room - below - 12) }
+    private var long: Bool { whole > free + 1 }
+    private var most: CGFloat { long && price != nil ? max(96, free - priced - 12) : free }
+    private func standing(here: Bool) -> CardsModel.Standing {
+        .init(card, height: whole, scrolls: long, endInSight: whole > 0 && below > 0 && (!long || end <= most + 1), inFront: here && !covered && (page.isEmpty || inSight))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     words.frame(maxWidth: .infinity, alignment: .leading)
-                    Color.clear.frame(height: 1).whenSeen { model.wordsEnded(card, on: $0) }.id(card.hash)
+                    // As much room as a pill's press area reaches past it, so the last one is never cut.
+                    Color.clear.frame(height: 8)
+                        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView(axis: .vertical)).maxY }) { end = $0 }
                 }
                 .onGeometryChange(for: CGSize.self, of: { $0.size }) { new in
                     // Before it has its width its words stand in a narrow, very high column: that is no height of theirs.
@@ -535,13 +548,14 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
                 // Its words don't stand whole: what it costs stands beside the answers too.
                 if long, let price {
                     Text(phoneText("Price: {0}", Sealed.visible(cardRowWords("Price", price).value))).font(.footnote).foregroundStyle(Color.primary).accessibilityIdentifier("card-price")
+                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { priced = $0 }
                 }
-                answers
+                answers.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { below = $0 }
             }
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { below = $0 }
         }
-        .onAppear { model.answersStand(beside: card) }
-        .onChange(of: card.hash) { model.answersStand(beside: card) }
+        .onChange(of: standing(here: here), initial: true) { _, now in model.stands(place, now) }
+        .onAppear { here = true; model.stands(place, standing(here: true)) }
+        .onDisappear { here = false; model.leaves(place) }
     }
 }
 
