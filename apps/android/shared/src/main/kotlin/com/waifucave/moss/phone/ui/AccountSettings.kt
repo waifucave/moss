@@ -177,7 +177,7 @@ internal fun OtherAgentsPage(model: SettingsModel) {
             PressRow(phoneText("Look for them"), "settings-others-look", enabled = !busy, press = ::look)
             if (failed) HostNote(phoneText("That didn't work. Try again."))
         }
-        HostNote(phoneText("Instructions, connectors, read rules, skills, commands and agents you set up in Claude Code, Codex or OpenCode.") + " " +
+        HostNote(phoneText("Instructions, connectors, read rules, skills, commands and agents you set up in Claude Code, Codex or OpenCode.") + (if (PhoneWords.language == "ja") "" else " ") +
             phoneText("MOSS looks once in these files of yours. You tick what it takes over; nothing changes there."), Modifier.padding(horizontal = 16.dp))
         return
     }

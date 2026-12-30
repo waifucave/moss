@@ -175,7 +175,8 @@ private struct ShowsPanels: ViewModifier {
     let controls: SessionControls
     let client: any EngineClient
     let beside: Bool
-    @Binding var width: CGFloat
+    @Environment(\.codePages) private var pages
+    private struct Shown: Equatable { let board: ObjectIdentifier?, row: SessionRow }
     private struct Sheet: Identifiable { let id: String }
     private var sheet: Binding<Sheet?> {
         Binding(get: {
@@ -186,14 +187,16 @@ private struct ShowsPanels: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: beside && board != nil, initial: true) { _, _ in board?.beside = beside }
-            .modifier(BesideTheChat(width: $width, shown: beside && board?.shownAsTabs == true) {
-                if let board { WorkPanel(board: board, controls: controls, beside: true) }
-            })
+            .onChange(of: Shown(board: beside && board?.shownAsTabs == true ? board.map(ObjectIdentifier.init) : nil, row: controls.row), initial: true) { _, now in
+                if now.board != nil, let board { pages?.column = .init(board: board, controls: controls) } else { drop() }
+            }
+            .onDisappear { drop() }
             .sheet(item: sheet) { shown in
                 if shown.id == "folders" { FoldersSheet(row: controls.row, client: client) }
                 else if let board { WorkPanel(board: board, controls: controls) }
             }
     }
+    private func drop() { if pages?.column?.controls.row.id == controls.row.id { pages?.column = nil } }
 }
 
 struct ShowsWork: ViewModifier {
@@ -203,10 +206,9 @@ struct ShowsWork: ViewModifier {
     @Environment(\.scenePhase) private var scene
     @Environment(\.codePages) private var pages
     @State private var board: WorkBoard?
-    /// An iPad's page is wide enough for a panel beside the chat.
-    @State private var width: CGFloat = 0
     private static let besideFrom: CGFloat = 900
-    private var beside: Bool { UIDevice.current.userInterfaceIdiom == .pad && width >= Self.besideFrom }
+    /// An iPad's page is wide enough for a panel beside the chat.
+    private var beside: Bool { (pages?.room ?? 0) >= Self.besideFrom }
     private struct Watch: Equatable {
         let id: String
         let agentCall: String?
@@ -325,7 +327,7 @@ struct ShowsWork: ViewModifier {
                 .task(id: sees ? here.map { "\($0.id)-\(row.pinsAt ?? 0)" } : nil) {
                     if scene == .active, !model.reconnecting { await here?.readPins() }
                 }
-                .modifier(ShowsPanels(board: here, controls: controls, client: client, beside: beside, width: $width))
+                .modifier(ShowsPanels(board: here, controls: controls, client: client, beside: beside))
                 .alert("Couldn’t update the session", isPresented: Binding(get: { here?.failed == true && here?.showing == nil }, set: { here?.failed = $0 })) {
                     Button("OK") {}
                 }
@@ -557,22 +559,27 @@ struct ProposalLine: View {
     }
 }
 
-/// A panel's column at the end of a wide page. (Its width is known to the sheet too: with room for the column there is none.)
-private struct BesideTheChat<Panel: View>: ViewModifier {
-    @Binding var width: CGFloat
+/// A session's panels in a column beside the chat and the tab row under it, where an iPad's window is wide enough.
+struct PanelColumn: ViewModifier {
+    let pages: CodePageSelection
+    /// The sessions are on show, not another place.
     let shown: Bool
-    @ViewBuilder let panel: () -> Panel
+    @State private var width: CGFloat = 0
     func body(content: Content) -> some View {
         if UIDevice.current.userInterfaceIdiom == .pad {
+            let column = shown ? pages.column : nil
             HStack(spacing: 0) {
                 content.frame(maxWidth: .infinity)
-                if shown {
+                if let column {
                     Divider().ignoresSafeArea()
-                    panel().frame(width: min(620, max(380, width * 0.42))).endsAtTabs().transition(.move(edge: .trailing))
+                    WorkPanel(board: column.board, controls: column.controls, beside: true)
+                        .id(ObjectIdentifier(column.board))
+                        .environment(\.sessionControls, column.controls)
+                        .frame(width: min(620, max(380, width * 0.42))).transition(.move(edge: .trailing))
                 }
             }
-            .animation(.snappy(duration: 0.25), value: shown)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .animation(.snappy(duration: 0.25), value: column == nil)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0; pages.room = $0 }
         } else { content }
     }
 }

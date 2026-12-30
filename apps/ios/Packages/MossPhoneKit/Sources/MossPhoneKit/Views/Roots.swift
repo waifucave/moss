@@ -1027,6 +1027,7 @@ public struct MossCodeRoot: View {
                 }
             }
             .phoneTabs($tab, items: CodeTab.icons, codeHome: .home)
+            .modifier(PanelColumn(pages: pages, shown: tab == .home))
         }
         .id(paired.id)
         .task(id: "\(sidebarOpen)\(paired.id)") { await hostsRail.follow(whileOpen: sidebarOpen) }

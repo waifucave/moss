@@ -110,6 +110,7 @@ struct SettingsFilePage: View {
                 Spacer()
             }
         }
+        .background(Color.cardsPage)
         .navigationTitle(phoneText("Settings file"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(edit.dirty)
@@ -182,6 +183,7 @@ private struct PlainText: UIViewRepresentable {
 struct OtherAgentsPage: View {
     @Bindable var model: SettingsModel
     @State private var found: [OtherAgentFound]?
+    @Environment(\.settingsOpensAt) private var opensAt
     @State private var ticked: Set<String> = []
     @State private var taken: [String: TakenOver] = [:]
     @State private var busy = false
@@ -220,10 +222,12 @@ struct OtherAgentsPage: View {
                     if failed { HostNote(text: phoneText("That didn't work. Try again.")) }
                 } footer: {
                     Text(phoneText("Instructions, connectors, read rules, skills, commands and agents you set up in Claude Code, Codex or OpenCode.")
-                        + " " + phoneText("MOSS looks once in these files of yours. You tick what it takes over; nothing changes there.")).foregroundStyle(Theme.subtle).cardNote()
+                        + (PhoneWords.current.language == "ja" ? "" : " ") + phoneText("MOSS looks once in these files of yours. You tick what it takes over; nothing changes there.")).foregroundStyle(Theme.subtle).cardNote()
                 }
             }
         }
+        // A picture asks for what is found.
+        .task { if opensAt?.hasSuffix("|look") == true { during { try await look() } } }
     }
 
     @ViewBuilder private func row(_ item: OtherAgentFound.Item) -> some View {

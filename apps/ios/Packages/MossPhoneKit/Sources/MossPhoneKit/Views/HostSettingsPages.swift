@@ -50,7 +50,7 @@ struct PageRow: View {
         NavigationLink(value: page) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
+                    Text(title).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: under ? 5 : 2)
                     if whole { Text(line).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
                     else if !line.isEmpty { Text(line).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2) }
                     if under, !value.isEmpty { Text(value).font(.footnote).foregroundStyle(Theme.subtle) }
