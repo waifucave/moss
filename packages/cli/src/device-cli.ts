@@ -1,4 +1,5 @@
 import { t, usage } from "./words";
+import { engineWords } from "./engine-words";
 // `moss device` (lane XC, step 5): pairing a computer from the user's own terminal, so a computer with only the engine
 // (a server after `moss-core server install`) can be paired by a person. It speaks to the running daemon as the `cli`
 // role with this run's harness token, over the doors the engine already serves to that role:
@@ -162,7 +163,7 @@ export async function runDevice(args: readonly string[], conn: DeviceConn, io: D
     }
     return { code: 2, output: DEVICE_USAGE };
   } catch (e) {
-    return { code: 1, output: plain(e instanceof Error ? e.message : String(e), 500) };
+    return { code: 1, output: plain(engineWords(e instanceof Error ? e.message : String(e)), 500) };
   } finally {
     conn.close();
   }
@@ -246,7 +247,7 @@ async function pair(rest: readonly string[], conn: DeviceConn, io: DeviceIo): Pr
     wake();
   });
   const ended = (ev: PairingEvent): CliRun => ev.step === "done" ? { code: 0, output: t("cli.device.paired") }
-    : { code: 1, output: ev.step === "expired" ? t("cli.device.pairExpired") : t("cli.device.pairEnded", { reason: plain(ev.reason ?? t("cli.device.noReason"), 200) }) };
+    : { code: 1, output: ev.step === "expired" ? t("cli.device.pairExpired") : t("cli.device.pairEnded", { reason: plain(engineWords(ev.reason ?? t("cli.device.noReason")), 200) }) };
   const unknown = { code: 1, output: t("cli.device.joinUnknown") };
   const cancelled = { code: 1, output: t("cli.device.joinCancelled") };
   let id: string | undefined;
