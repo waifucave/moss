@@ -545,7 +545,7 @@
     "cli.plugin.formatNewest": "every file is in its format's newest version",
     "cli.app.takesValue": "{flag} takes a value",
     "cli.app.unknown": "unknown argument {flag}",
-    "cli.app.window": "--window takes main, island, pill, another window's name, or all",
+    "cli.app.window": "--window takes main, pill, another window's name, or all",
     "cli.app.out": "screenshot needs --out <dir>, the folder its PNGs go in",
     "cli.app.noOut": "frames takes no --out (it draws no pictures; screenshot --frames does both)",
     "cli.app.where": "where takes nothing more",

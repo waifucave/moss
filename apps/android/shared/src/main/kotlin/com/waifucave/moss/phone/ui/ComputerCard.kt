@@ -26,6 +26,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.waifucave.moss.phone.R
 import com.waifucave.moss.phone.model.Bot
 import com.waifucave.moss.phone.model.BotFaceSpec
+import com.waifucave.moss.phone.model.ScreenWork
 import com.waifucave.moss.phone.vm.BotScreenModel
 import com.waifucave.moss.phone.vm.ComputerInUse
 import com.waifucave.moss.phone.vm.ConversationModel
@@ -71,8 +72,14 @@ internal fun ComputerCard(name: String, /** The bot's, for its pointer's colour.
 @Composable
 internal fun ComputerScreen(model: ConversationModel, bot: Bot?, onClose: () -> Unit) {
     val source = if (bot != null) ConversationModel.Source.OfBot(bot) else model.source
-    // What it showed as it was pressed: the page stays with that computer and that tab.
-    val card = remember(model) { model.computer.now }
+    // What it showed as it was pressed: the page stays with that computer and that tab, also when Android starts the window again.
+    val kept = LocalOpenScreens.current
+    val worker = model.computer.worker
+    val card = remember(model) {
+        kept?.page?.takeIf { it.of == worker.id && it.computer != null }?.let { ScreenWork(worker, it.computer!!, if (it.tab == null) ScreenWork.On.screen else ScreenWork.On.browser, tab = it.tab) }
+            ?: model.computer.now
+    }
+    Stands(kept, model, put = { page = OpenScreens.Page(worker.id, card?.computer, card?.tab) }, gone = { page = null })
     val screen = remember(model) { BotScreenModel(source, model.engine, card?.computer) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         // The app's tabs don't stand over it.

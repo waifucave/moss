@@ -1,7 +1,7 @@
 // Settings, Appearance, "Text size": one factor on MOSS Code's windows. A window's page is drawn at the factor (Chromium's page zoom, set by the
 // preload for that window alone), and so is every frame in it: the shell, each part, a card's sealed frame. What the pages say in their own pixels
 // and what the system says in the window's points meet only here: page = points / factor, points = page * factor. At Default the factor is 1 and
-// nothing is set at all. The island, the pill and the floating picture are no windows of MOSS Code's and keep their size.
+// nothing is set at all. The pill and the floating picture are no windows of MOSS Code's and keep their size.
 // Pure: no Electron import (test/text-size.test.ts).
 
 export const TEXT_SIZES = ["small", "default", "large"] as const;

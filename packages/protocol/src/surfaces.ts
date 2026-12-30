@@ -9,9 +9,8 @@
 //   visible and which session or bot each shows (`presence.report`), never a plugin part. A report expires when its
 //   connection drops or after `PRESENCE_TTL_MS` without a new one; a change places the pending cards again.
 // * Placement: the router names one live place per computer for each pending card (`card_placed`, `card.placement`):
-//   the conversation of the focused window showing its session or bot, else the focused window's own strip, a card with
-//   no session in the focused window that asked for it, else the island, else nowhere on this computer (the phone or the
-//   CLI answers). Item 91 is unchanged: every device shows a pending card and the first answer wins.
+//   the conversation of the focused window showing its session or bot, else the focused window's own strip; with none
+//   focused, a window that is open; else nowhere on this computer until one is (the phone or the CLI may answer). Item 91 is unchanged: every device shows a pending card and the first answer wins.
 // * One answer key per (device, program): MOSS, MOSS Code and the host each register their own (`device.programKey.set`),
 //   the program being the connection's signed identity, never the hello's `surface` (which stands in on Windows and
 //   Linux); an answer's proof names its program (`programCardAnswerSigningInput`).
@@ -67,7 +66,7 @@ export type Place = z.infer<typeof Place>;
 /** What the engine mounts on each surface (§3.4, G1): the window and screen core points (§5.3) whose contributions that
  *  surface's plugin runtime loads, and whether it runs the browser's offscreen pages (§12.1, item 111). `moss` mounts
  *  nothing from plugins: MOSS's window is built in, and draws only the sealed cards the router places there. A point a
- *  plugin declares inside one of these (a spot of the shell, `island.tab`) is mounted wherever its declarer is. */
+ *  plugin declares inside one of these (a spot of the shell, `pill.target`) is mounted wherever its declarer is. */
 export const MountList = z.object({
   surface: Surface,
   /** The core points of §5.3 this surface's plugin runtime reads. */
@@ -140,19 +139,18 @@ export const PRESENCE_REFRESH_MS = 3_000;
 // Placement
 // -------------------------------------------------------------------------------------------------
 
+/** In MOSS's window, a card that the engine's own notice tells (`noticesTell`) and nobody there showed: MOSS says it. */
+const MossTells = z.literal("moss").optional();
 /** Where the router places a pending card on this computer (ruling A, R1). One place at a time per computer. */
 export const CardPlacement = z.discriminatedUnion("kind", [
-  /** In the conversation of the focused window that shows the card's session or bot. */
-  z.object({ kind: z.literal("conversation"), program: WindowProgram, window: WindowId }),
-  /** In the focused window's own strip, drawn by the core: the window shows another session, or the card has none and
-   *  that window asked for it. */
-  z.object({ kind: z.literal("strip"), program: WindowProgram, window: WindowId }),
-  /** On the island, on the background host: no window of the product is focused. */
-  z.object({ kind: z.literal("island") }),
-  /** No surface on this computer (no window, no host): the card waits for a device or the CLI. */
+  /** In the conversation of the window that shows the card's session or bot: the focused one, or with none focused one that is open. */
+  z.object({ kind: z.literal("conversation"), program: WindowProgram, window: WindowId, tells: MossTells }),
+  /** In that window's own strip, drawn by the core: it shows another session, or the card has none. */
+  z.object({ kind: z.literal("strip"), program: WindowProgram, window: WindowId, tells: MossTells }),
+  /** No window is open on this computer: the card waits for one, a device or the CLI. */
   z.object({ kind: z.literal("elsewhere"),
-    /** The one program that says with a notification that it waits. For what the person started: the background host, without one MOSS, without that MOSS Code. For
-     *  what a session or a bot asks: the one the engine's own notification went to, else MOSS. None runs, and nobody does. */
+    /** The one program that says with a notification that it waits: the background host; without one MOSS Code for a card whose engine's notice it showed as the
+     *  card came (`noticesTell`), else MOSS, and MOSS Code where MOSS doesn't run. None runs, and nobody does. */
     tells: z.enum(MOSS_PROGRAMS).optional() }),
 ]);
 export type CardPlacement = z.infer<typeof CardPlacement>;
@@ -164,22 +162,20 @@ export const RoutedCard = z.object({
   session: SessionId.optional(),
   bot: BotId.optional(),
   askedFrom: z.object({ program: WindowProgram, window: WindowId }).optional(),
-  /** What the person started themselves (`personsCard`, card-starter.ts). It is never placed on the island, which is for what
-   *  an agent or a bot asks: with no window focused it goes to a window that is open, else it waits `elsewhere` until one is. */
+  /** What the person started themselves (`personsCard`, card-starter.ts). */
   own: z.literal(true).optional(),
   /** Among those, a device's add card: its four words stay in one window while the person compares them, whichever is focused. */
   pairing: z.literal(true).optional(),
 });
 export type RoutedCard = z.infer<typeof RoutedCard>;
 
-/** Where a press on a card's sealed button came from: a window's sealed frame, or the island's. */
-export type PressPlace = { kind: "window"; program: WindowProgram; window: string } | { kind: "island" };
+/** Where a press on a card's sealed button came from: a window's sealed frame. */
+export type PressPlace = { kind: "window"; program: WindowProgram; window: string };
 
-/** Whether a press from `from` may be taken for a card placed at `placement` (the island's press gate follows the
- *  placement, never window focus, §3.5). A press is never forwarded from one program to another. Presence decides only
+/** Whether a press from `from` may be taken for a card placed at `placement` (never judged by window
+ *  focus, §3.5). A press is never forwarded from one program to another. Presence decides only
  *  where; the press rules of §5.5 still judge the press itself. */
 export function pressMatchesPlacement(placement: CardPlacement, from: PressPlace): boolean {
-  if (from.kind === "island") return placement.kind === "island";
   return (placement.kind === "conversation" || placement.kind === "strip") && placement.program === from.program && placement.window === from.window;
 }
 
@@ -261,7 +257,7 @@ export const SURFACES_METHODS = {
 export const SURFACES_EVENTS = {
   cardPlaced: defineEvent({
     type: "card_placed", owner: "RT", roles: ["app"], schema: CardPlacedEvent, transient: true,
-    fixture: { type: "card_placed", ts: 1781270000000, card: "card_abcdef", place: { kind: "island" }, before: { kind: "strip", program: "code", window: "main" } },
+    fixture: { type: "card_placed", ts: 1781270000000, card: "card_abcdef", place: { kind: "elsewhere", tells: "host" }, before: { kind: "strip", program: "code", window: "main" } },
     doc: "A pending card's place on this computer, and where it moved from; transient (presence is live state).",
   }),
 } as const;

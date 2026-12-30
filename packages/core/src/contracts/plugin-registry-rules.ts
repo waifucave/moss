@@ -45,7 +45,7 @@ export interface RegistryPlugin {
 
 export interface RegistryRuleOptions {
   /** The catalog's declaration of a well-known name (the plugin SDK's `catalogPointDecl`). */
-  catalog: (name: string) => (PointDecl & { platform?: boolean }) | undefined;
+  catalog: (name: string) => (PointDecl & { platform?: boolean; unshown?: boolean }) | undefined;
   /** The user confirmed they are 18 or older (§5.7). */
   adultConfirmed: boolean;
   /** This computer's platform (`darwin-arm64`, …): a plugin whose `platforms` leaves it out is off here, with why.
@@ -244,7 +244,11 @@ export function computeRegistry(plugins: ReadonlyMap<string, RegistryPlugin>, op
     }
     if (!grew) break;
   }
-  for (const c of all) if (c.state === "waiting") c.reason = `waiting for \`${needsPoint(c)}\``;
+  for (const c of all) {
+    if (c.state !== "waiting") continue;
+    // Nothing shows it any more, so there is nothing to wait for: the rest of its plugin runs as if it weren't there.
+    if (opts.catalog(needsPoint(c)!)?.unshown === true) { c.state = "off"; c.reason = "nothing shows it any more"; } else c.reason = `waiting for \`${needsPoint(c)}\``;
+  }
 
   const points: RegisteredPoint[] = [];
   const firstDeclarer = new Map<string, string>();

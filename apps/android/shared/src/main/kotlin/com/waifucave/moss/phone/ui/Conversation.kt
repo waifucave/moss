@@ -258,7 +258,8 @@ fun ConversationScreen(
     }
     val busy = model.turnLine != null || (bot != null && (mood == FaceMood.thinking || mood == FaceMood.working))
     val usesComputer = model.computer.uses
-    var showsScreen by remember(model) { mutableStateOf(false) }
+    val openScreens = LocalOpenScreens.current
+    var showsScreen by remember(model) { mutableStateOf(openScreens?.page?.of == model.computer.worker.id) }
     if (showsScreen) ComputerScreen(model, bot) { showsScreen = false }
     // A bot's answer, a card or a question stands instead of its line.
     val writes = busy && (bot == null || (model.stepLine != null && model.question == null && privatePrompts.isEmpty() && waitingCards.none { cards.note(it) == null }))

@@ -124,7 +124,7 @@ test("a client ahead reaches the release door only: its status, its bring and th
   c.close();
 });
 
-test("an app ahead of the engine is kept out of the surface door: it holds no host slot, doesn't draw the island, doesn't make the working copy leave", async () => {
+test("an app ahead of the engine is kept out of the surface door: it holds no host slot, doesn't make the working copy leave", async () => {
   const b = await boot();
   const live = await Client.connect(b.socketPath);
   expect((await live.hello("app", b.appToken, { release: "1.2.0", surface: "host" })).result.release.standing).toBe("same");

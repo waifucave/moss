@@ -213,6 +213,7 @@ fun MossApp(
     val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val active by rememberUpdatedState(inFront())
     val draftStore = rememberSaveable(saver = HostDraftStore.Saver) { HostDraftStore() }
+    val openScreens = rememberSaveable(saver = remember { OpenScreens.saver() }) { OpenScreens() }
     val environmentScreen = remember { mutableStateOf<com.waifucave.moss.phone.vm.EnvironmentScreenModel?>(null) }
     val pairing = remember { PairingModel(client, PhoneApp.moss) }
     var activeHost by remember { mutableStateOf(sample?.let { if (it.unpaired) null else PairedComputer(it.computerName, "Phone") }) }
@@ -311,7 +312,7 @@ fun MossApp(
             WhereMessagesGoPage(PhoneApp.moss) { WhereMessagesGo.agree(context); asksFirst = false }
         } else ReportsAnswers(PhoneApp.moss) {
             val hostID = activeHost?.id ?: "default"
-            EnvironmentScreenHost(environmentScreen, client, PhoneApp.moss, "MOSS", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }) { key(hostEpoch, hostID) { CompositionLocalProvider(LocalKeptForms provides KeptForms(draftStore, hostID)) {
+            EnvironmentScreenHost(environmentScreen, client, PhoneApp.moss, "MOSS", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }, openScreens) { key(hostEpoch, hostID) { CompositionLocalProvider(LocalKeptForms provides KeptForms(draftStore, hostID)) {
                 val pinStore = remember(hostID) { if (sample == null) PrefsPinStore(context, hostID) else MemoryPinStore(sample.pinned) }
                 val bots = remember { BotsListModel(client, pinStore) }
                 val privateRequests = remember { PrivateRequests(client) }
@@ -328,7 +329,10 @@ fun MossApp(
                 var showNewBot by remember { mutableStateOf(hostEpoch == 0 && launch.screen == AppLaunch.Screen.newBot || draftStore.form(hostID, "new-bot/open") != null) }
                 val stack = remember {
                     mutableStateListOf<MossDest>(MossDest.Home).also { s ->
-                        if (reopenSettings) {
+                        if (openScreens.own == hostID) {
+                            s.add(MossDest.Settings)
+                            s.add(MossDest.Screen)
+                        } else if (reopenSettings) {
                             s.add(MossDest.Settings)
                         } else if (hostEpoch == 0) {
                             when (launch.screen) {
@@ -528,7 +532,10 @@ fun MossApp(
                                 sampleCode = sample?.pairCode,
                             )
                             is MossDest.SetUp -> SettingsScreen(setUpModel(dest.place, client, settings), "MOSS", onUnpaired = {}, onBack = { stack.leave(dest) }, cards = cards, plugin = dest.place.plugin)
-                            MossDest.Screen -> ScreenFlow(client, computerName) { stack.leave(dest) }
+                            MossDest.Screen -> {
+                                Stands(openScreens, hostID, put = { own = hostID }, gone = { own = null })
+                                ScreenFlow(client, computerName) { stack.leave(dest) }
+                            }
                         }
                     }
                     LaunchedEffect(cards.setUpWanted) { cards.setUpPage()?.let { bell = false; stack.add(MossDest.SetUp(it)) } }
@@ -605,6 +612,7 @@ fun MossCodeApp(
     val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val active by rememberUpdatedState(inFront())
     val draftStore = rememberSaveable(saver = HostDraftStore.Saver) { HostDraftStore() }
+    val openScreens = rememberSaveable(saver = remember { OpenScreens.saver() }) { OpenScreens() }
     // Where the person is (environment, tab, session, page), for when Android ends the app behind their back. Only in the
     // state it hands back: a fresh start begins at the list.
     var leftAt by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
@@ -704,7 +712,7 @@ fun MossCodeApp(
             WhereMessagesGoPage(PhoneApp.code) { WhereMessagesGo.agree(context); asksFirst = false }
         } else ReportsAnswers(PhoneApp.code) {
             val hostID = activeHost?.id ?: "default"
-            EnvironmentScreenHost(environmentScreen, client, PhoneApp.code, "MOSS Code", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }) { key(hostEpoch, hostID) { CompositionLocalProvider(LocalKeptForms provides KeptForms(draftStore, hostID)) {
+            EnvironmentScreenHost(environmentScreen, client, PhoneApp.code, "MOSS Code", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }, openScreens) { key(hostEpoch, hostID) { CompositionLocalProvider(LocalKeptForms provides KeptForms(draftStore, hostID)) {
                 val sessions = remember { SessionsListModel(client) }
                 // The sample's date is for expiry. The short delay after a card moves always uses elapsed time.
                 val cards = remember { CardsModel(client, PhoneApp.code, now = { sample?.now ?: System.currentTimeMillis() }) }
@@ -732,7 +740,10 @@ fun MossCodeApp(
                 var showEditor by remember { mutableStateOf(hostEpoch == 0 && launch.screen == AppLaunch.Screen.barEdit) }
                 val stack = remember {
                     mutableStateListOf<CodeDest>(CodeDest.Home).also { s ->
-                        if (reopenSettings) {
+                        if (openScreens.own == hostID) {
+                            s.add(CodeDest.Settings)
+                            s.add(CodeDest.Screen)
+                        } else if (reopenSettings) {
                             s.add(CodeDest.Settings)
                         } else if (hostEpoch == 0) {
                             when (launch.screen) {
@@ -1041,7 +1052,10 @@ fun MossCodeApp(
                                         sampleCode = sample?.pairCode,
                                     )
                                     is CodeDest.SetUp -> SettingsScreen(setUpModel(dest.place, client, settings), "MOSS Code", onUnpaired = {}, onBack = { stack.leave(dest) }, settingsFollowed = dest.place.there == null, cards = cards, plugin = dest.place.plugin)
-                                    CodeDest.Screen -> ScreenFlow(client, computerName) { stack.leave(dest) }
+                                    CodeDest.Screen -> {
+                                        Stands(openScreens, hostID, put = { own = hostID }, gone = { own = null })
+                                        ScreenFlow(client, computerName) { stack.leave(dest) }
+                                    }
                                     CodeDest.NewProject -> projectStart?.let { start ->
                                         ProjectStartScreen(start, sessions) { row ->
                                             if (stack.lastOrNull() == CodeDest.NewProject) {

@@ -44,8 +44,8 @@ export function visibleOnXvfb(input: { platform: NodeJS.Platform; env: Readonly<
   return { on: true, line: `window: visible-on-xvfb: ${display} is served by Xvfb; the windows are real visible ones` };
 }
 
-/** The host's surfaces this mode makes visible: the island and the pill (by their ids in the plugin's entry), and no other. Any other window of the host
+/** The host's surface this mode makes visible: the pill (by its id in the plugin's entry), and no other. Any other window of the host
  *  that is shown still fails the "shown while headless" check. */
 export function visibleSurface(on: boolean, surfaceId: string | undefined): boolean {
-  return on && (surfaceId === "island" || surfaceId === "pill");
+  return on && surfaceId === "pill";
 }

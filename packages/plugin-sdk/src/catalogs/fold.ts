@@ -14,7 +14,7 @@ const CONFUSABLES: Readonly<Record<string, string>> = Object.fromEntries([
 ]);
 const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu;
 
-/** Small capitals and Cherokee letters that read as Latin ones (lane G's island comparison, kept in agreement). */
+/** Small capitals and Cherokee letters that read as Latin ones (lane G's comparison). */
 const LOOKALIKES: Readonly<Record<string, string>> = Object.fromEntries([
   // Small capitals
   ..."ᴀaʙbᴄcᴅdᴇeꜰfɢgʜhɪiᴊjᴋkʟlᴍmɴnᴏoᴘpǫqʀrꜱsᴛtᴜuᴠvᴡwʏyᴢz".match(/../gu)!.map((p) => [...p] as [string, string]),
@@ -27,10 +27,9 @@ const LOOKALIKES: Readonly<Record<string, string>> = Object.fromEntries([
   // Cherokee capitals (a small letter is upper-cased to its capital first)
   ..."ᎪaᏴbᏟcᎠdᎬeᏀgᎻhᏆlᎫjᏦkᏞlᎷmᏢpᏒrᏚsᎢtᏙvᎳwᏔwᎩyᏃz".match(/../gu)!.map((p) => [...p] as [string, string]),
 ]);
-/** The island's own lookalike tables (lane G, before #264), folded in so the manifest check refuses everything the
- *  island did: Cyrillic, Greek, Armenian and Cherokee letters that read as Latin ones, in both cases, and Latin's
+/** More lookalikes (lane G, before #264): Cyrillic, Greek, Armenian and Cherokee letters that read as Latin ones, in both cases, and Latin's
  *  small capitals. One entry of theirs is left out as too loose: Greek η, which reads as an "n" only in some faces. */
-const ISLAND_LOOKALIKES: Readonly<Record<string, string>> = Object.fromEntries([
+const MORE_LOOKALIKES: Readonly<Record<string, string>> = Object.fromEntries([
   // Cyrillic capitals and small letters
   ..."АaВbЕeЁeЗ3КkМmНhОoРpСcТtУyХxЅsІlЇlЈjҮyԚqԜwӀlꙆl".match(/../gu)!.map((p) => [...p] as [string, string]),
   ..."аaвbеeёeгrз3кkмmнhоoпnрpсcтtуyхxѕsіlїlјjԁdһhӏlԛqԝwүyҽeѵvꙇl".match(/../gu)!.map((p) => [...p] as [string, string]),
@@ -45,8 +44,8 @@ const ISLAND_LOOKALIKES: Readonly<Record<string, string>> = Object.fromEntries([
   ..."ɑaɡgıiȷjɩiʋuɣyꞵbǀl".match(/../gu)!.map((p) => [...p] as [string, string]),
 ]);
 
-/** Every lookalike, one map: the confusables, the small capitals and Latin letters with a stroke, and the island's. */
-const LOOKALIKE: Readonly<Record<string, string>> = { ...ISLAND_LOOKALIKES, ...LOOKALIKES, ...CONFUSABLES };
+/** Every lookalike, one map: the confusables, the small capitals and Latin letters with a stroke, and the rest. */
+const LOOKALIKE: Readonly<Record<string, string>> = { ...MORE_LOOKALIKES, ...LOOKALIKES, ...CONFUSABLES };
 
 /** The Latin letter a character reads as, or undefined when it reads as itself (the merged map foldTitle uses). */
 export function lookalikeOf(ch: string): string | undefined {
@@ -64,7 +63,7 @@ const CHEROKEE_SMALL = /[\uAB70-\uABBF\u13F8-\u13FD]/gu;
 const DROPPED_MARKS = /[\u2122\u00AE\u00A9\u2120\u2117\uA4F8-\uA4FD]/gu;
 
 /** A title as reserved titles, plugin names that could pose as them, and bot names compare it (#179's review; lane
- *  G's island comparison, #264). Folding too much only reserves more. It runs in three passes of the lookalike map:
+ *  G's comparison, #264). Folding too much only reserves more. It runs in three passes of the lookalike map:
  *  1. The text as written, after NFKD (width, mathematical letters, ligatures decomposed), every accent and other mark
  *     stripped, and invisible characters dropped (zero-width spaces and joiners, bidi marks, variation selectors):
  *     a capital that reads as a Latin letter folds here, before case can turn it into a small form the map lacks

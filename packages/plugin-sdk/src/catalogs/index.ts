@@ -7,6 +7,7 @@ import { CAPABILITIES } from "./capabilities";
 import { CLAUDE_HOOK_EVENTS, HOOK_DEFAULT_TIMEOUT_MS, HOOK_EVENTS, HOOK_RETURNS } from "./hooks";
 import type { PointDecl } from "../manifest/types";
 import { CORE_POINTS, DATA_POINTS, WELL_KNOWN_POINT_NAMES, dataPointInfo } from "./points";
+import { UNSHOWN_POINTS } from "./retired";
 import { SPOTS, spotInfo } from "./spots";
 import { TOKENS } from "./tokens";
 import { DEVICE_TURNS } from "./turns";
@@ -29,18 +30,19 @@ const schema = (s: z.ZodType) => z.toJSONSchema(s, { target: "draft-2020-12", io
  *  for that point whoever declares it, so its `keep` and `needs` hold whatever the declarer wrote (review S2). A plugin
  *  that declares a well-known name declares only its shape and whether it is a spot (`{ shape, props: {} }` is
  *  enough); the rest is the catalog's. Undefined for any other name, the core's own points included. */
-export function catalogPointDecl(name: string): (PointDecl & { platform?: true }) | undefined {
+export function catalogPointDecl(name: string): (PointDecl & { platform?: true; /** Nothing shows it any more (`UNSHOWN_POINTS`): an entry with no declarer waits for nothing. */ unshown?: true }) | undefined {
   if (!WELL_KNOWN_POINT_NAMES.has(name)) return undefined;
+  const unshown = UNSHOWN_POINTS.has(name) ? { unshown: true as const } : {};
   const s = spotInfo(name);
   if (s) {
     return {
       shape: s.shape, fields: schema(s.fields), props: schema(s.props),
       ...(s.needs ? { needs: [...s.needs] } : {}), ...(s.keep ? { keep: [...s.keep] } : {}), ...(s.gates ? { gates: { ...s.gates } } : {}),
-      ...(s.context ? { context: [...s.context] } : {}), doc: s.doc,
+      ...(s.context ? { context: [...s.context] } : {}), doc: s.doc, ...unshown,
     };
   }
   const p = dataPointInfo(name)!;
-  return { shape: p.shape, fields: schema(p.entry), doc: p.doc, ...(p.declaredBy === "core" ? { platform: true as const } : {}), ...(p.oneAtATime === true ? { oneAtATime: true, ...(p.title !== undefined ? { title: p.title } : {}) } : {}) };
+  return { shape: p.shape, fields: schema(p.entry), doc: p.doc, ...unshown, ...(p.declaredBy === "core" ? { platform: true as const } : {}), ...(p.oneAtATime === true ? { oneAtATime: true, ...(p.title !== undefined ? { title: p.title } : {}) } : {}) };
 }
 
 export function catalogJson() {

@@ -3,7 +3,7 @@
 // app (`app.capture` → `app.window.capture`), whose main process takes Electron's own picture of each window's page,
 // never the screen: no Screen Recording permission, no prompt, and no window shown, raised, focused or resized.
 //
-//   moss-core app screenshot [--window main|island|pill|all] --out <dir> [--frames]
+//   moss-core app screenshot [--window main|pill|all] --out <dir> [--frames]
 //   moss-core app frames [--window …]            (the frame list alone, no pictures)
 //   moss-core app open <target> [--window main]  (bot:<id>, app:<key> or a page's key, settings[:<section>], plugins,
 //                                                   archive, code: the route the app's own sidebar uses)
@@ -17,7 +17,7 @@ import { join, resolve } from "node:path";
 import type { AppCaptureResult, AppOpenResult, CapturedWindow } from "@waifucave/moss-protocol";
 import { t, usageOfCore } from "./words";
 
-export const APP_USAGE = usageOfCore("usage: moss-core app screenshot [--window main|island|pill|all] --out <dir> [--frames]\n       moss-core app frames [--window main|island|pill|all]\n       moss-core app open <bot:<id>|app:<key>|<page key>|settings[:<section>]|plugins|archive|code> [--window main]\n       moss-core app where");
+export const APP_USAGE = usageOfCore("usage: moss-core app screenshot [--window main|pill|all] --out <dir> [--frames]\n       moss-core app frames [--window main|pill|all]\n       moss-core app open <bot:<id>|app:<key>|<page key>|settings[:<section>]|plugins|archive|code> [--window main]\n       moss-core app where");
 
 export interface AppCliDeps {
   /** One call to the daemon: `app.capture` answers an `AppCaptureResult`, `app.open` and `app.where` an `AppOpenResult`. */

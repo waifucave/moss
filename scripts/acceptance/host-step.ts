@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import type { Cdp } from "./cdp";
 
-export const HOST_STEP = "the background host (lane HS): the engine starts it with no app window, one island in it and none in MOSS Code's window; with the window's process quit the island draws a pending card and takes its press, a background part keeps making its muted tone, and a bot's js call opens a page of the built-in browser; a restarted engine adopts the running host and starts no second; three crashes in two minutes start it in safe mode with no third-party part mounted, the engine's plugins still running";
+export const HOST_STEP = "the background host (lane HS): the engine starts it with no app window, one pill in it and none in MOSS Code's window; with the window's process quit a pending card waits, a notification says so, and a window that opens takes its answer; a background part keeps making its muted tone, and a bot's js call opens a page of the built-in browser; a restarted engine adopts the running host and starts no second; three crashes in two minutes start it in safe mode with no third-party part mounted, the engine's plugins still running";
 
 /** The pid holding the host lock (the file's word, read under the host's own lock; only a live holder writes it). */
 export function hostLockPid(home: string): number | undefined {
@@ -25,9 +25,9 @@ export function processAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
-/** The island's own window in a program's DevTools targets. */
-export function islandTarget(cdp: Cdp): { url: string } | undefined {
-  return [...cdp.frames.values()].find((f) => f.type === "page" && f.url.startsWith("moss-core://app/?surface=island"));
+/** The pill's own window in a program's DevTools targets. */
+export function pillTarget(cdp: Cdp): { url: string } | undefined {
+  return [...cdp.frames.values()].find((f) => f.type === "page" && f.url.startsWith("moss-core://app/?surface=pill"));
 }
 
 /** A background fixture part's attributes (manifest-fields-step.ts's `Ticker`), read in whichever program mounts it. */
@@ -78,11 +78,11 @@ function onscreenWindowsX11(): { pid: number; alpha: number; w: number; h: numbe
 }
 
 /** lane HC: the owner's host spun about 55% of a core in its main process and 35% in two renderers for 37 minutes after a lid
- *  opened, logging nothing. The row plays that evening to a host whose island and pill are real composited windows (invisible:
+ *  opened, logging nothing. The row plays that evening to a host whose pill is a real composited window (invisible:
  *  opacity 0, deaf to the mouse) and reads the host's own counters (`MOSS_IPC_STATS`: messages by channel, CPU by process). The
- *  samples, symbolized, named the cause: Chromium's Tab-order focus passed between the island's root, its frame and the window
+ *  samples, symbolized, named the cause: Chromium's Tab-order focus passed between a surface's root, its frame and the window
  *  for ever, a window with nothing to focus never ending a Tab; the row's last part presses that Tab. */
-export const HOST_IDLE_STEP = "an idle host settles (lane HC): the background host with its island shown, after the island steps aside and back, the display moves, goes and comes back and the computer suspends and resumes, sends its pages next to nothing and stays near idle, and one Tab into the island with nothing in it to focus leaves it idle";
+export const HOST_IDLE_STEP = "an idle host settles (lane HC): the background host's pill rests off the screen, comes with a four-finger tap and goes by itself; kept on the screen, after it steps aside and back, the display moves, goes and comes back and the computer suspends and resumes, sends its pages next to nothing and stays near idle, and one Tab into the pill leaves it idle";
 
 /** The host idle row's budget once the sequence has settled: messages per second between the host's main process and its pages
  *  (both ways), and the host's CPU (every process of it, in percent of one core), each the mean over the measured windows. A
@@ -95,7 +95,7 @@ export const BROWSER_HOST_STEP = "the Browser rows again with the background hos
 
 export const HOST_GAVE_UP_STEP = "a host that never starts (lane HS, the reviewer's B2, never nowhere): the engine gives up after its bounded starts, and with its window behind a plugin's OK card is shown in MOSS Code's window, where a real press answers it";
 
-export const SURFACE_COPY_HOST_STEP = "the island and pill copies' row again with the background host running (lane HS, the controller's R12 ruling): the copy island in the host is the OK card's drawer and stays while a third-party part holding no card stands down, and takes the press";
+export const SURFACE_COPY_HOST_STEP = "the pill copy's row again with the background host running (lane HS, the controller's R12 ruling): a third-party part on the screen stands down while a card waits, and the card is answered in the window";
 
 /** How many times a daemon log says the host was ready. */
 export function readyCount(log: string): number {

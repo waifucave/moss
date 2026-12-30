@@ -108,7 +108,7 @@ async function crossWorld(ctx: ExampleCtx) {
   const start = async (prompt: string): Promise<string> => (await rpc.request<{ session: string }>("agent.start", { backend: CROSS_ID, computer, root: `home/${computer}/cross-work`, prompt }, 60_000)).session;
   const answered = new Set<string>();
   const history = (session: string): Promise<Ev[]> => ctx.history(session).catch(() => [] as Ev[]);
-  /** Waits for `probe` over a session's events, answering the cards its turns raise (this row's agents ask for nothing, but a card left would hold the island). */
+  /** Waits for `probe` over a session's events, answering the cards its turns raise (this row's agents ask for nothing, but a card left would hold the window). */
   const heard = <T>(what: string, session: string, probe: (evs: Ev[]) => T | undefined, extra?: () => string) => until(what, 90_000, async () => {
     for (const c of (await rpc.request<{ cards: Card[] }>("card.list")).cards) {
       if (c.session !== session || answered.has(c.id)) continue;

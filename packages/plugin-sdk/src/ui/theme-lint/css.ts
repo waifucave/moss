@@ -397,7 +397,7 @@ function moves(declarations: readonly Declaration[]): boolean {
 }
 
 export interface CssCheckOptions {
-  /** A part's own stylesheet (the island's, the pill's, the avatar's): its layout positions elements, so the
+  /** A part's own stylesheet (the pill's, the avatar's): its layout positions elements, so the
    *  overlap rule (3) is checked on the rendered part instead (`./sealed.ts`, `sealedProblems`). */
   component?: boolean;
   /** Where the file sits in its plugin (`theme.css`, `styles/tab.css`), for resolving its url()s. */

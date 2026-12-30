@@ -10,7 +10,7 @@ const doc = (o: Partial<DocRead>): DocRead => ({ url: "moss-plugin://moss/?mount
 
 describe("the scroll bars row's reading", () => {
   test("Linux: every document marked, every bar thin, hidden or its own; a system bar fails naming its element, never the frame's token", () => {
-    const ok = judge("MOSS Code", [doc({ bars: [bar("thin", 10), bar("none", 0), bar("own", 8, "div.island")], pseudoOnThin: ["10px"] })], "linux");
+    const ok = judge("MOSS Code", [doc({ bars: [bar("thin", 10), bar("none", 0), bar("own", 8, "div.pill")], pseudoOnThin: ["10px"] })], "linux");
     expect(ok.problems).toEqual([]);
     expect(ok.bars).toEqual({ thin: 1, none: 1, own: 1, wrong: 0 });
     const bad = judge("MOSS Code", [doc({ bars: [bar("thin", 10), bar("wrong", 15, "div.cl-sidebar__list")] }), doc({ url: MAIN_PAGE_URL, marked: false })], "linux");
@@ -40,12 +40,12 @@ describe("the scroll bars row's reading", () => {
       doc({ url: MAIN_PAGE_URL, frames: [{ src: "moss-plugin://moss/?mount=a", x: 0, y: 0 }] }),
       doc({ url: "moss-plugin://moss/?mount=a", frames: [{ src: "moss-plugin://moss/?mount=b", x: 260, y: 45 }] }),
       doc({ url: "moss-plugin://moss/?mount=b", frames: [{ src: "moss-sealed://card/c/own?token=t", x: 20, y: 300 }] }),
-      doc({ url: "moss-plugin://island/?mount=z" }),
+      doc({ url: "moss-plugin://aside/?mount=z" }),
     ];
     const at = frameOffsets(reads, MAIN_PAGE_URL);
     expect(at.get("moss-plugin://moss/?mount=b")).toEqual({ x: 260, y: 45 });
     expect(at.get("moss-sealed://card/c/own?token=t")).toEqual({ x: 280, y: 345 });
-    expect(at.has("moss-plugin://island/?mount=z")).toBe(false);
+    expect(at.has("moss-plugin://aside/?mount=z")).toBe(false);
     // A frame whose own address differs from its iframe's src in its query: found by its address alone, when one frame has it.
     expect(offsetOf(at, "moss-plugin://moss/?mount=b#x")).toBeUndefined();
     expect(offsetOf(at, "moss-sealed://card/c/own?token=other")).toEqual({ x: 280, y: 345 });

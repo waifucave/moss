@@ -32,7 +32,7 @@ describe("Alpha's theme", () => {
     expect(existsSync(join(ALPHA, theme.css))).toBe(true);
   });
 
-  test("styles her own tab's approval cards through the card tokens alone, and leaves the island and the pill to the app", () => {
+  test("styles her own tab's approval cards through the card tokens alone, and leaves the pill to the app", () => {
     // Card styling is a theme's `card.*` tokens and nothing else reaches inside a card (spec §5.5); a change to them waits for
     // its own OK. She sets the card's face, words, rim, buttons and type (`cards.test.ts` holds them legible) and no more.
     const allowed = new Set(["background", "text", "muted", "rim", "radius", "approve.background", "approve.text", "deny.background", "deny.text", "button.radius", "font.family", "font.size"].map((n) => `card.${n}`));

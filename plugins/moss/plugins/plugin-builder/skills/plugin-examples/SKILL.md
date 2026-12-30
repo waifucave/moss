@@ -701,7 +701,7 @@ export function Hello({ props }: { props: { size?: string } }) {
 ### Example: A bot, and parts beside it (`ex-buddy`)
 
 A plugin with a bot gives MOSS a bot (its `bot` entry); a bot has no tab in MOSS Code's window, so what the plugin draws
-is beside the bot. A part for anywhere (a Settings section, the status bar, an island tab) is beside the bot: here the Settings section is the
+is beside the bot. A part for anywhere (a Settings section, the status bar, a sidebar button) is beside the bot: here the Settings section is the
 same plugin's entry marked `"app": true`, which follows the app's rules, gets a line of its own on the OK card and comes
 under one switch with every other part beside the bot. A child plugin in `plugins/<folder>/` is the other way, with a
 switch of its own; here the status-bar line is one. One OK covers the folder.

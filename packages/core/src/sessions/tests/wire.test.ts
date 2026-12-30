@@ -204,6 +204,7 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
       { from: "session", session: "s_2", text: "Hello" }, { from: "plugin", pluginId: "weather", text: "Rain" },
       { from: "notice", label: "Not delivered", text: "It ended." }, { from: "task", task: "bash_1", status: "completed", text: "Built." },
       { from: "note", label: "Browser", text: "The person took over the tab.", by: { kind: "core" } },
+      { from: "note", label: "Screen", text: "The person took over the screen of Studio.", by: { kind: "core" } },
       // What became of a command they answered, and that a routine was paused (the owner, 2026-12-27: "just the approval cards").
       { from: "notice", label: "Command approval", text: "It ran.", approval: { callId: "call_1", tool: "Bash", command: "ls", outcome: "finished", exitCode: 0 } },
       // Nor a plugin's own note, and where the conversation went on before (the owner, the same day).

@@ -154,9 +154,9 @@ describe("cards placed in the session's window", () => {
   });
   test("a press is taken from the window the card is placed in, and refused from the other", () => {
     const placed = { kind: "conversation" as const, program: "code" as const, window: "session.1" };
-    expect(pressMayBeTaken({ from: "window", placed, front: true, window: "session.1" })).toBe(true);
-    expect(pressMayBeTaken({ from: "window", placed, front: true, window: MAIN_WINDOW })).toBe(false);
-    expect(pressMayBeTaken({ from: "window", placed, front: true })).toBe(false);
+    expect(pressMayBeTaken({ from: "window", placed, window: "session.1" })).toBe(true);
+    expect(pressMayBeTaken({ from: "window", placed, window: MAIN_WINDOW })).toBe(false);
+    expect(pressMayBeTaken({ from: "window", placed })).toBe(false);
   });
   test("a click from the main window to a session window is reported before a press is judged", async () => {
     let at = "main";

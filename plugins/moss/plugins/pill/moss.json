@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Dispatch pill",
-  "description": "A pill at the bottom of the screen for messaging a bot from anywhere: it grows as you type, shows the bot at work, and turns into its questions and approvals. Plugins add other targets to it.",
+  "description": "A pill at the bottom of the screen for messaging a bot from anywhere. It comes when you call it and grows as you type. Plugins add other targets to it.",
   "engines": {
     "moss": "^1.0.0"
   },
@@ -14,6 +14,15 @@
     "tray",
     "user.send"
   ],
+  "settings": {
+    "keepOnScreen": {
+      "type": "boolean",
+      "title": { "en": "Keep the message pill on the screen", "ja": "メッセージバーを画面に表示したままにする" },
+      "description": { "en": "Off, it comes when you call it: with a four-finger tap on a Mac's trackpad, or with Dispatch Pill in the menu bar or tray.", "ja": "オフの場合は、呼び出したときに表示されます。Macのトラックパッドを4本指でタップするか、メニューバーまたはトレイの「メッセージバー」を選びます。" },
+      "default": false,
+      "page": "appearance"
+    }
+  },
   "client": {
     "entry": "client/index.tsx"
   },

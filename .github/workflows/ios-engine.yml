@@ -453,6 +453,7 @@ jobs:
         run: |
           # (What it types is the pairing code: only these lines are shown.)
           grep -E "Test Case|error:|skipped|Executed|TEST (SUCC|FAIL)|IW " "$RUNNER_TEMP/screen.log" | grep -v "Type '" | cut -c1-600 || true
+          echo "What the app says of the card's first picture:"; xcrun simctl spawn "$SIM" log show --style compact --last 25m --predicate 'subsystem == "com.waifucave.moss.ios" AND category == "screen" AND eventMessage BEGINSWITH "computer card"' 2>&1 | cut -c1-300 | tail -10 || true
           at="$(xcrun simctl get_app_container "$SIM" com.waifucave.moss.ios.pagetests.xctrunner data || true)/tmp"
           for png in "$at"/moss-screen-on-engine*.png "$RUNNER_TEMP"/moss-screen-on-engine-computer.png; do
             [ -f "$png" ] || continue

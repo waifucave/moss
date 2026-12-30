@@ -56,6 +56,7 @@ export function servePanel(channel: Channel, files: () => FileCalls, held: () =>
       const changed = m.replace === true ? undefined : await changedSince(files(), to, m.was);
       if (changed !== undefined) return void (await reply({ ok: false, changed } satisfies WriteAnswer));
       await writeDocument(files(), to, bytes, undefined, m.replace ? undefined : m.was);
+      await copies.saved(channel, m.kept);
       await reply({ ok: true, bytes: bytes.length, was: hashOf(bytes) } satisfies WriteAnswer);
       return;
     }

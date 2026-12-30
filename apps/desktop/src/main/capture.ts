@@ -53,7 +53,7 @@ export interface WindowLike {
 }
 
 export interface CaptureDeps {
-  /** The windows by name: `main`, then each surface (`island`, `pill`…). */
+  /** The windows by name: `main`, then each surface (`pill`…). */
   windows(): readonly { name: string; win: WindowLike }[];
   /** The scale factor of the display a window is on. */
   scaleOf(bounds: Rect): number;
@@ -67,7 +67,7 @@ export interface CaptureDeps {
 
 const MAX_PNG_BYTES = 5_000_000;
 
-/** A surface's name: its entry id (`<plugin>#island` → `island`). */
+/** A surface's name: its entry id (`<plugin>#pill` → `pill`). */
 export function surfaceName(id: string): string {
   return id.includes("#") ? id.slice(id.lastIndexOf("#") + 1) : id;
 }

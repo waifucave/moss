@@ -112,11 +112,20 @@ final class ScreenOnEngineUITests: XCTestCase {
         let began = Date()
         _ = try await harness.run("appSend", ["session": session, "text": "work on the screen"])
         try must(shown.waitForExistence(timeout: 90), app.debugDescription)
+        let there = Date()
+        // What the phone shows by then, from its own screen: reading the page below waits until the app is at rest, which takes far longer.
+        try await Task.sleep(for: .seconds(2))
+        try XCUIScreen.main.screenshot().pngRepresentation.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("moss-screen-on-engine-card-soon.png"), options: .atomic)
+        let soon = Date()
         try must(shown.label == "Alpha is using Studio: Writing in Notes", shown.label)
         // Its bar alone is one line high; the picture makes it higher.
         for _ in 0..<60 where shown.frame.height < 200 { try await Task.sleep(for: .seconds(1)) }
         try must(shown.frame.height >= 200, "the card has no picture: \(shown.frame)")
-        print("IW screen: the card with its picture \(String(format: "%.1f", Date().timeIntervalSince(began))) s after the work began")
+        let pictured = Date()
+        func acts() async throws -> [String: Any] { try await harness.run("screenActs") as! [String: Any] }
+        let first = Date(timeIntervalSince1970: (try await acts()["first"] as! Double) / 1000)
+        func after(_ d: Date) -> String { String(format: "%.1f", d.timeIntervalSince(began)) }
+        print("IW screen: s after the work began: the engine had the first picture \(after(first)), the test saw the card \(after(there)), took the phone's screen \(after(soon)), and read its picture's size \(after(pictured))")
         try keep("moss-screen-on-engine-card")
         shown.tap()
         try must(app.buttons["screen-take-over"].firstMatch.waitForExistence(timeout: 60), app.debugDescription)
@@ -124,6 +133,29 @@ final class ScreenOnEngineUITests: XCTestCase {
         try keep("moss-screen-on-engine-card-page")
         app.buttons["bot-screen-done"].firstMatch.tap()
         try must(shown.waitForExistence(timeout: 20), "the card after the page is closed")
+
+        // Taken over: the screen is in the person's hands, and the bot has stopped. Given back, it goes on.
+        shown.tap()
+        let take = app.buttons["screen-take-over"].firstMatch
+        try must(take.waitForExistence(timeout: 60), app.debugDescription)
+        let refused = try await acts()["refused"] as! Int
+        let pressed = Date()
+        take.tap()
+        try must(app.buttons["Keyboard"].firstMatch.waitForExistence(timeout: 90), app.debugDescription)
+        print("IW screen: in control \(String(format: "%.1f", Date().timeIntervalSince(pressed))) s after Take over")
+        try must(picture.exists, "the screen's picture")
+        try must(!element("start-card").exists, "the page is still opening over the picture")
+        func eventually(_ what: String, _ holds: () async throws -> Bool) async throws {
+            for _ in 0..<30 { if try await holds() { return }; try await Task.sleep(for: .seconds(1)) }
+            try must(false, what)
+        }
+        try await eventually("the bot stops") { try await acts()["refused"] as! Int == refused + 1 }
+        let acted = try await acts()["acted"] as! Int
+        try keep("moss-screen-on-engine-card-taken")
+        app.buttons["screen-done"].firstMatch.tap()
+        try await eventually("the bot goes on") { try await acts()["acted"] as! Int > acted }
+        try must(app.buttons["bot-screen-done"].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        app.buttons["bot-screen-done"].firstMatch.tap()
         _ = try await harness.run("screenDone")
         try must(shown.waitForNonExistence(timeout: 60), "the card after the bot is done")
         try keep("moss-screen-on-engine-card-gone")

@@ -1,4 +1,4 @@
-// The scheme a card page draws in. A card page (the sealed frame of a card, drawn in a window, in the island, or offscreen) takes it
+// The scheme a card page draws in. A card page (the sealed frame of a card, drawn in a window or offscreen) takes it
 // from a value the app SENDS, never from `prefers-color-scheme` alone: a frame that is hidden, never shown or not yet laid out does
 // not re-evaluate its media queries when the Theme changes, so it stayed on the scheme it was made under (a Linux run read nine of
 // fifteen card pages light after Dark was chosen). The page's CSS keys on `data-scheme` on its root, which the page
