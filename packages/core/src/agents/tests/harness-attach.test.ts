@@ -168,7 +168,7 @@ describe("the one honest guard", () => {
       { id: "3", kind: "execute", title: `mcp__${SERVER}__exec_command` }, { id: "4", kind: "edit", title: "Edit " + "x".repeat(100) },
     ]));
     expect(rows.map((r) => r["displayTitle"])).toEqual([
-      "cat /etc/hosts — ran on this environment", undefined, undefined, expect.stringMatching(/^Edit x+… — ran on this environment$/),
+      "cat /etc/hosts — ran on this environment", undefined, undefined, `Edit ${"x".repeat(29)} — ran on this environment`,
     ]);
     expect((rows[3]!["displayTitle"] as string).length).toBeLessThanOrEqual(60);
   });

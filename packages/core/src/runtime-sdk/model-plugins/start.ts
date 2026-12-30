@@ -10,7 +10,7 @@
 import { sayStartSummary } from "../../loop-watch";
 import type { PluginHost } from "../../contracts/plugin-host";
 import type { ApiHandlers } from "../../plugin-host/api/router";
-import type { PluginRegistry } from "../../contracts/plugin-registry";
+import type { PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { ContractError } from "../../contracts/common";
 import type { SecretStore as ContractSecretStore } from "../../contracts/secret-store";
 import type { PluginSecrets } from "../../plugin-host/daemon-host";
@@ -19,6 +19,7 @@ import type { ProviderRefresher } from "../host-credentials";
 import { installedModelPlugins, installModelPlugins, modelCatalogMaybeChanged } from "./index";
 import { keychainModelPluginCredentials } from "./keychain-tokens";
 import { modelPluginApiHandlers, secretStoreCredentials, type ModelPluginApiOptions } from "./plugin-api";
+import { withSettingHosts } from "./setting-hosts";
 import { ModelPlugins, ModelPluginsStopped, type ModelPluginsOptions } from "./service";
 import type { StartLine } from "../../plugin-host/start-line";
 import { registryMacKey } from "../../registry/open";
@@ -114,11 +115,13 @@ export async function startModelPlugins(opts: StartModelPluginsOptions): Promise
     ...(opts.log !== undefined ? { log: opts.log } : {}),
   });
   await credentials.prime();
+  const settings = opts.settings;
   const removeHandlers = opts.addApiHandlers?.(modelPluginApiHandlers({
     registry: opts.registry, tokens: credentials.tokens, secret: credentials.secret, ...(opts.fetch !== undefined ? { fetch: opts.fetch } : {}),
     ...(opts.audit !== undefined ? { audit: opts.audit } : {}), ...(opts.dangerousAdded !== undefined ? { dangerousAdded: opts.dangerousAdded } : {}),
     ...(opts.log !== undefined ? { log: opts.log } : {}),
     ...(opts.userEndpoint !== undefined ? { userEndpoint: opts.userEndpoint } : {}),
+    ...(settings !== undefined ? { settingHosts: (record: PluginRecord) => withSettingHosts(record, (id) => settings.valuesOf(id).account) } : {}),
     ...(opts.accountTokens !== undefined ? { accountTokens: opts.accountTokens } : {}),
     ...(opts.accountUse !== undefined ? { accountUse: opts.accountUse } : {}),
     ...(opts.waifucaveTarget !== undefined ? { waifucaveTarget: opts.waifucaveTarget } : {}),

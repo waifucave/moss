@@ -1,3 +1,4 @@
+import { toolPreview } from "../../tool-preview";
 import { assertDaemonPathAccess, readDaemonTextFile } from "../../runtime-sdk/daemon-path-fence";
 import { z } from "zod";
 import { readdirSync } from "node:fs";
@@ -101,7 +102,7 @@ function oneLinePreview(absPath: string, line0: number, home?: string): string |
     if (raw === undefined) return undefined;
     const trimmed = raw.trim();
     if (!trimmed) return undefined;
-    return trimmed.length > PREVIEW_MAX ? trimmed.slice(0, PREVIEW_MAX) + "…" : trimmed;
+    return toolPreview(trimmed, PREVIEW_MAX);
   } catch {
     return undefined; // file unreadable/vanished since the server reported it — omit the preview, still show the location
   }

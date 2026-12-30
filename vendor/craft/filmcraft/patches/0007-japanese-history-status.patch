@@ -1,0 +1,7 @@
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+--- a/crates/ui-egui/src/quiet.rs
++++ b/crates/ui-egui/src/quiet.rs
+@@ -339,2 +339,2 @@
+-        let text = app.ui.status.clone();
++        let text = parts::caption(&app.ui.status).to_owned();
+         let width = (left - row.min.x).max(0.0);

@@ -268,7 +268,8 @@ export function askHtml(s: CardSummary, language?: string): string {
   if (s.ask !== undefined) return `${e(s.ask)}${s.note !== undefined ? ` <span class="note also">${e(s.note)}</span>` : ""}`;
   const many = s.count !== undefined && s.count > 1;
   const target = s.target === undefined ? "" : many ? ` ${s.count} files, the first <b class="target">${e(s.target)}</b>` : ` <b class="target">${e(s.target)}</b>`;
-  const asked = s.asked !== undefined ? ` <span class="note">(asked as ${e(s.asked)})</span>` : "";
+  const omitted = s.askedOmitted ? " " + esc(cardWord(s.askedOmitted === 1 ? "(1 more character)" : "({count} more characters)", language).replace("{count}", String(s.askedOmitted))) : "";
+  const asked = s.asked !== undefined ? ` <span class="note">(asked as ${e(s.asked)}${omitted})</span>` : "";
   return `<span class="by">${e(s.who)}</span> wants to ${e(s.verb)}${target}${asked}${s.note !== undefined ? ` <span class="note">${e(s.note)}</span>` : ""}`;
 }
 

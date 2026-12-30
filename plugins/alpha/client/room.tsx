@@ -1,3 +1,4 @@
+import { fades } from "./fades";
 import { roomText } from "./words";
 // Alpha's room: everything she keeps in front of her stage, in one frame of her plugin that fills the scene's left part. Her name in a big italic, how
 // she is and the scene and mood chips; a pinned paper note; the day's tally in serif; a speech bubble for what she is doing now; and the grass (in
@@ -23,6 +24,7 @@ const MOOD_NAMES: Record<string, string> = { get calm() { return roomText("alpha
 export const SAY_RIGHT = "calc(100% - min(260px, 30%) - 16px)";
 
 const CSS = `
+${fades}
 html, body { background: transparent !important; margin: 0; height: 100%; overflow: hidden; -webkit-font-smoothing: antialiased; font-family: ${UI}; }
 .rm { --ink: #1B2247; --ink2: #465078; --ink3: #6D7598; --glass: rgba(255,253,247,.72); --glass-line: rgba(27,34,71,.10); --field: rgba(27,34,71,.06);
   --gold: #A8823A; --gold-soft: rgba(168,130,58,.25); --moss: #2F9E6A; --cyan: #1D86CF; --paper: #FFFAF0; --paper-ink: #2A2A44; --seg-on: #1B2247; --seg-on-ink: #FFFAF0; --shadow-ink: 255,255,255;
@@ -49,7 +51,7 @@ html, body { background: transparent !important; margin: 0; height: 100%; overfl
 .rm[data-state="thinking"] .rm__dot { animation: rm-pulse 1.1s ease-in-out infinite; }
 .rm[data-state="asleep"] .rm__dot, .rm[data-state="paused"] .rm__dot { background: var(--ink3); box-shadow: none; }
 @keyframes rm-pulse { 50% { transform: scale(1.6); } }
-.rm__credit { font-size: 11px; color: var(--ink3); margin-top: 6px; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.rm__credit { font-size: 11px; color: var(--ink3); margin-top: 6px; max-width: 46ch; overflow: hidden; max-block-size: 2lh; animation: cl-fade-below linear both; animation-timeline: scroll(self block); }
 .rm__chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .rm__chip { display: flex; align-items: center; gap: 7px; padding: 6px 12px 6px 9px; border-radius: 999px; background: var(--glass); border: 1px solid var(--glass-line); font-size: 13px; color: var(--ink2); backdrop-filter: blur(12px); }
 .rm__chip b { font-weight: 600; color: var(--ink); }
@@ -71,7 +73,7 @@ html, body { background: transparent !important; margin: 0; height: 100%; overfl
 .rm__say small { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #6f6a80; }
 .rm__say small i { width: 6px; height: 6px; border-radius: 50%; background: var(--moss); }
 .rm__say p { margin: 4px 0 0; font: 400 21px/1.2 ${SERIF}; }
-.rm__say em { display: block; font-size: 13.5px; font-style: normal; color: #6f6a80; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm__say em { display: block; font-size: 13.5px; font-style: normal; color: #6f6a80; margin-top: 4px; overflow: hidden; text-overflow: clip; animation: cl-fade-end linear both; animation-timeline: scroll(self inline); white-space: nowrap; }
 .rm__say[data-attention] { box-shadow: 0 0 0 3px var(--gold), 0 16px 40px -14px rgba(0,0,0,.55); }
 
 .rm:not([data-size="wide"]) :is(.rm__left, .rm__chips, .rm__say, .rm__credit) { display: none; }
@@ -82,7 +84,11 @@ html, body { background: transparent !important; margin: 0; height: 100%; overfl
 .rm:not([data-size="wide"]) .rm__status { margin-top: 0; font-size: 13px; }
 /* A narrow tab (800 px or less): the figure is a band across the top, the pane under it takes the width; her title and stats stay out. */
 .rm[data-size="narrow"] .rm__title { display: none; }
-@media (prefers-reduced-motion: reduce) { .rm *, .rm *::before, .rm *::after { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) {
+  .rm *, .rm *::before, .rm *::after { animation: none !important; transition: none !important; }
+  .rm .rm__credit { animation: cl-fade-below linear both !important; animation-timeline: scroll(self block) !important; }
+  .rm .rm__say em { animation: cl-fade-end linear both !important; animation-timeline: scroll(self inline) !important; }
+}
 `;
 
 const MOON = <MossIcon name="moon" size={14} />;
@@ -174,7 +180,7 @@ export function AlphaRoom({ props }: { props: { bot: BotRef } }) {
       <header className="rm__title">
         <h1 className="rm__name">{props.bot.name}</h1>
         <div className="rm__status" title={bot?.model ? roomText("alpha.room.model", { name: bot.model }) : undefined}><i className="rm__dot" />{WORDS[state] ?? state}</div>
-        {bot?.credit ? <div className="rm__credit" title={bot.credit}>{bot.credit}</div> : null}
+        {bot?.credit ? <div className="rm__credit" dir="auto" title={bot.credit}>{bot.credit}</div> : null}
         <div className="rm__chips">
           <span className="rm__chip">{night ? MOON : SUN}{stage.scene === "meadow" ? (night ? roomText("alpha.room.night") : roomText("alpha.room.day")) : (SCENE_NAMES[stage.scene] ?? stage.scene)}</span>
           <span className="rm__chip">{HEART}{roomText("alpha.room.mood")} <b>{MOOD_NAMES[stage.mood] ?? stage.mood}</b></span>
@@ -190,7 +196,7 @@ export function AlphaRoom({ props }: { props: { bot: BotRef } }) {
       <aside className="rm__say" data-attention={seen.waiting || undefined} aria-label={roomText("alpha.room.now")}>
         <small>{running || seen.waiting ? <i /> : null}{roomText("alpha.room.now")}</small>
         <p>{now.title}</p>
-        {now.sub ? <em>{now.sub}</em> : null}
+        {now.sub ? <em dir="auto" title={now.sub}>{now.sub}</em> : null}
       </aside>
     </div>
   );

@@ -41,6 +41,7 @@ export interface CardSummary {
   count?: number;
   /** The path as the model wrote it, when that is not the resolved one ("asked as ~/Downloads/photos/config"). */
   asked?: string;
+  askedOmitted?: number;
   /** A fact the line carries after the place ("replaces every match"). */
   note?: string;
   /** What "Always allow" would save, in MOSS's words, from the rule the core sealed with the card. */
@@ -61,7 +62,7 @@ export function nameFromId(id: string): string {
 }
 
 function clipLine(line: string): { text: string; cut: boolean } {
-  return line.length > PREVIEW_COLUMNS ? { text: `${line.slice(0, PREVIEW_COLUMNS - 1)}…`, cut: true } : { text: line, cut: false };
+  return line.length > PREVIEW_COLUMNS ? { text: line.slice(0, PREVIEW_COLUMNS).replace(/[\uD800-\uDBFF]$/, ""), cut: true } : { text: line, cut: false };
 }
 
 /** The first `PREVIEW_LINES` lines of `text`, each clipped; how many lines went unshown, and whether anything was cut. */
@@ -167,7 +168,7 @@ export function ruleSentence(rule: StoredRule, botName?: string, home?: string):
     return `Always allow ${who} to click and type on ${site}, on ${where} only.`;
   }
   // A cut text says how much is hidden, so a cut command never reads as whole.
-  const clip = (t: string) => (t.length > 70 ? `${t.slice(0, 70)}… (${t.length - 70} more characters)` : t);
+  const clip = (t: string) => (t.length > 70 ? `${t.slice(0, 70)} (${t.length - 70} more characters)` : t);
   const what = rule.kind === "command" ? `this exact command (${clip(rule.target.replace(/\s+/g, " "))}), in any folder`
     : rule.kind === "file" ? `edits to ${shortenPath(underHome(rule.target, home))}`
     : rule.kind === "tool" ? `every ${rule.target} call, whatever it touches`
@@ -255,20 +256,27 @@ export function summarize(card: { kind: string; say?: CardSay; fields: Readonly<
   const base = { who, ...(title !== undefined ? { title } : {}), ...(always !== undefined ? { always } : {}) };
   // The place the card names is the core's resolved path alone. What the model wrote is shown only beside it, and only
   // when it differs.
-  const place = (raw: unknown): { target?: string; count?: number; asked?: string } => {
+  const place = (raw: unknown): { target?: string; count?: number; asked?: string; askedOmitted?: number } => {
     if (resolved.length === 0) return {};
     const target = shortenPath(underHome(resolved[0]!, home));
     const written = typeof raw === "string" && raw !== "" ? raw : undefined;
     const askedAs = written !== undefined ? underHome(written, home) : undefined;
-    const differs = askedAs !== undefined && askedAs !== underHome(resolved[0]!, home);
-    return { target, ...(resolved.length > 1 ? { count: resolved.length } : {}), ...(differs ? { asked: askedAs!.length > 80 ? `${askedAs!.slice(0, 79)}…` : askedAs! } : {}) };
+    const place = { target, ...(resolved.length > 1 ? { count: resolved.length } : {}) };
+    if (askedAs === undefined || askedAs === underHome(resolved[0]!, home)) return place;
+    const asked = askedAs.slice(0, 80).replace(/[\uD800-\uDBFF]$/, "");
+    const omitted = Array.from(askedAs.slice(asked.length)).length;
+    return { ...place, asked, ...(omitted ? { askedOmitted: omitted } : {}) };
   };
 
   // A Browser acting card ("Browser: click and type on <site>"): one sentence, and the act in words on a line of its own
   // (the core's `command` line, from the element the session's read listed; the raw call stays under "show everything").
   if (browserCard) {
     const out: CardSummary = { ...base, verb: what.slice(BROWSER_WHAT.length), shortened: false };
-    if (command !== undefined && command !== "") out.preview = { kind: "lines", lines: [clipLine(command.replace(/\s+/g, " ")).text], hidden: 0, mono: false };
+    if (command !== undefined && command !== "") {
+      const act = clipLine(command.replace(/\s+/g, " "));
+      out.preview = { kind: "lines", lines: [act.text], hidden: 0, mono: false };
+      out.shortened = act.cut;
+    }
     return out;
   }
   switch (what) {
@@ -276,12 +284,12 @@ export function summarize(card: { kind: string; say?: CardSay; fields: Readonly<
       const p = place(input?.file_path);
       const oldS = str(input?.old_string);
       const newS = str(input?.new_string);
-      const out: CardSummary = { ...base, verb: "edit", ...p, shortened: false };
+      const out: CardSummary = { ...base, verb: "edit", ...p, shortened: !!p.askedOmitted };
       if (oldS !== undefined && newS !== undefined) {
         const a = head(oldS);
         const b = head(newS);
         out.preview = { kind: "diff", removed: oldS === "" ? [] : a.lines, added: newS === "" ? [] : b.lines, hiddenRemoved: a.hidden, hiddenAdded: b.hidden };
-        out.shortened = a.hidden > 0 || b.hidden > 0 || a.cut || b.cut;
+        out.shortened ||= a.hidden > 0 || b.hidden > 0 || a.cut || b.cut;
       }
       if (input?.replace_all === true) out.note = "(replaces every match)";
       return out;
@@ -290,7 +298,7 @@ export function summarize(card: { kind: string; say?: CardSay; fields: Readonly<
       const p = place(input?.file_path);
       const edits = Array.isArray(input?.edits) ? (input!.edits as unknown[]) : [];
       const first = edits[0] !== null && typeof edits[0] === "object" ? (edits[0] as Record<string, unknown>) : undefined;
-      const out: CardSummary = { ...base, verb: "edit", ...p, shortened: edits.length > 1 };
+      const out: CardSummary = { ...base, verb: "edit", ...p, shortened: !!p.askedOmitted || edits.length > 1 };
       const oldS = str(first?.old_string);
       const newS = str(first?.new_string);
       if (oldS !== undefined && newS !== undefined) {
@@ -302,24 +310,26 @@ export function summarize(card: { kind: string; say?: CardSay; fields: Readonly<
       return out;
     }
     case "NotebookEdit": {
-      return { ...base, verb: "edit", ...place(input?.notebook_path), shortened: false };
+      const p = place(input?.notebook_path);
+      return { ...base, verb: "edit", ...p, shortened: !!p.askedOmitted };
     }
     case "Write": {
       const p = place(input?.file_path);
       const content = str(input?.content);
-      const out: CardSummary = { ...base, verb: "write", ...p, shortened: false };
+      const out: CardSummary = { ...base, verb: "write", ...p, shortened: !!p.askedOmitted };
       if (content !== undefined) {
         const h = head(content);
         const total = content.replace(/\r\n/g, "\n").split("\n").length - (content.endsWith("\n") ? 1 : 0);
         const bytes = new TextEncoder().encode(content).length;
         const size = bytes < 1024 ? `${bytes} bytes` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
         out.preview = { kind: "lines", label: `${total} ${total === 1 ? "line" : "lines"}, ${size}`, lines: h.lines, hidden: h.hidden, mono: true };
-        out.shortened = h.hidden > 0 || h.cut;
+        out.shortened ||= h.hidden > 0 || h.cut;
       }
       return out;
     }
     case "Read": {
-      return { ...base, verb: "read", ...place(input?.file_path), shortened: false };
+      const p = place(input?.file_path);
+      return { ...base, verb: "read", ...p, shortened: !!p.askedOmitted };
     }
     case "Bash":
     case "PowerShell":
@@ -334,7 +344,7 @@ export function summarize(card: { kind: string; say?: CardSay; fields: Readonly<
         const h = head(text);
         // The folder it runs in, above the command, when the card names one.
         out.preview = { kind: "lines", ...(folder !== undefined ? { label: `In ${shortenPath(underHome(folder, home))}` } : {}), lines: h.lines, hidden: h.hidden, mono: true };
-        out.shortened = h.hidden > 0 || h.cut;
+        out.shortened ||= h.hidden > 0 || h.cut;
       }
       return out;
     }
@@ -351,7 +361,7 @@ export function summarize(card: { kind: string; say?: CardSay; fields: Readonly<
     // What an agent is asked to do reads as text, whole up to the preview's lines; a command as a command.
     const h = words !== undefined ? prose(words) : head(command!);
     out.preview = { kind: "lines", lines: h.lines, hidden: h.hidden, mono: words === undefined };
-    out.shortened = h.hidden > 0 || h.cut;
+    out.shortened ||= h.hidden > 0 || h.cut;
   } else if (input !== undefined) {
     const entries = Object.entries(input);
     const rows = entries.slice(0, PREVIEW_ROWS).map(([k, v]) => {

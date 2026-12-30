@@ -58,7 +58,7 @@ ${rows.map((r, i) => html`<li class="botrow${i === 0 ? " is-on" : ""}"${r.steps 
 ${face({ name: r.name, pins: r.pins, mood: r.mood, size: "row", surface: "list" })}
 <span class="botrow__text">
 <span class="botrow__top"><span class="botrow__name">${r.name}</span><span class="botrow__time">${r.time}</span></span>
-<span class="botrow__line"><span class="botrow__status mood-${r.mood}" data-status>${r.status}</span><span class="botrow__last" data-line>${r.line}</span></span>
+<span class="botrow__line"><span class="botrow__status mood-${r.mood}" data-status>${r.status}</span><span class="botrow__last" dir="auto" data-line>${r.line}</span></span>
 </span>
 ${r.unread === true ? html`<span class="botrow__unread"><span class="visually-hidden">Unread</span></span>` : ""}
 </li>`)}

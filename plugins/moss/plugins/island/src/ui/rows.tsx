@@ -5,6 +5,7 @@
 // actions, links and groups are words. Each tab keeps the shape that fits its data. The island's own
 // tabs (Usage, Devices — M2) and any plugin's `island.tab` entry can build on these.
 
+import { FadingText } from "@waifucave/moss-plugin-sdk/ui";
 import type { ReactElement, ReactNode } from "react";
 import { Glyph } from "./glyphs";
 
@@ -48,8 +49,8 @@ export function LiftRow({ title, side, mark, quiet = false, hovered = false, tra
       <span className="clv-row-mark">{mark ? <StatusMarkView mark={mark} /> : null}</span>
       <span className="clv-row-main">
         <span className="clv-row-title-line">
-          <span className="clv-row-title">{title}</span>
-          {side ? <span className="clv-row-side">{side}</span> : null}
+          <FadingText className="clv-row-title" text={title} />
+          {side ? <FadingText className="clv-row-side" text={side} /> : null}
           <span className="clv-row-spacer" />
           {trailing}
         </span>
@@ -62,7 +63,7 @@ export function LiftRow({ title, side, mark, quiet = false, hovered = false, tra
 export function RowWords({ text, color, trailing }: { text: string; color?: string; trailing?: ReactNode }): ReactElement {
   return (
     <span className="clv-row-words">
-      <span style={color ? { color } : undefined}>{text}</span>
+      <FadingText text={text} color={color} />
       <span className="clv-row-spacer" />
       {trailing}
     </span>

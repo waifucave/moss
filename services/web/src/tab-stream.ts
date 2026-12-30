@@ -101,7 +101,7 @@ export function jpegSize(jpeg: Uint8Array): { width: number; height: number } | 
 
 function capped(message: string): string {
   const chars = Array.from(message);
-  return chars.length <= ENDED_MESSAGE_MAX ? message : `${chars.slice(0, ENDED_MESSAGE_MAX - 1).join("")}…`;
+  return chars.length <= ENDED_MESSAGE_MAX ? message : chars.slice(0, ENDED_MESSAGE_MAX).join("");
 }
 
 export interface TabStreamViewOptions {

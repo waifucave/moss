@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       editors:
-        description: "installer-sizes compares ref to this branch, bot-window for native editor windows, bot-app for interaction tests, or a comma list of documents, sheets, slides, vector, pdf, design, photos, video, motion, mochi, vscode, scene, preview, and photo (no release yet: only with web_builds); empty or all is every one but photo"
+        description: "installer-sizes compares ref to this branch, programs pictures the pinned command-line programs' text on all four systems, bot-window for native editor windows, bot-app for interaction tests, or a comma list of documents, sheets, slides, vector, pdf, design, photos, video, motion, mochi, vscode, scene, preview, and photo (no release yet: only with web_builds); empty or all is every one but photo"
         type: string
         default: ""
       os:
@@ -100,6 +100,51 @@ jobs:
       - name: Check the release program, notices and signed workbook
         run: bun scripts/craft/sheets-program.ts ${{ matrix.target }}
 
+  # One line of Japanese and emoji as the pinned programs of Documents, Slides and Photo draw it on each system (scripts/craft/program-pictures.ts).
+  programs:
+    if: inputs.editors == 'programs'
+    name: programs' text · ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, runner: ubuntu-24.04 }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+          - { target: darwin-arm64, runner: macos-15 }
+          - { target: windows-x64, runner: windows-2025 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: As on a person's computer
+        run: bun scripts/craft/program-pictures.ts ${{ matrix.target }} "$RUNNER_TEMP/program-pictures"
+      - name: With the programs' own faces
+        if: runner.os == 'Linux'
+        run: |
+          bash scripts/ci/apt-retry.sh update -qq
+          bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends poppler-utils
+          sudo mv /usr/share/fonts "$RUNNER_TEMP/fonts-aside"
+          bun scripts/craft/program-pictures.ts ${{ matrix.target }} "$RUNNER_TEMP/program-pictures" --own-faces
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: program-pictures-${{ matrix.target }}
+          path: ${{ runner.temp }}/program-pictures
+          retention-days: 7
+
   # Compare unsigned installers on clean runners of the same kind. Keep only the build's
   # file lengths in the log. No signing, package upload or publication.
   sizes:
@@ -145,12 +190,14 @@ jobs:
       - name: Build unsigned installers and check the artifact table
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A plugin's build file may pin a CI artifact until its release is out (the editors' programs): it is read with this token.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           bash scripts/ci/bun-install-retry.sh --frozen-lockfile
           case "$SYSTEM" in
-            linux-*) bun scripts/build-packages.ts --arch "${SYSTEM#linux-}" --check ;;
-            *) bun scripts/release/build.ts --channel latest ;;
+            linux-*) bun scripts/build-packages.ts --arch "${SYSTEM#linux-}" --check --allow-ci-artifacts ;;
+            *) bun scripts/release/build.ts --channel latest --allow-ci-artifacts ;;
           esac
           bun scripts/release/check-artifacts.ts --os "$SYSTEM"
           echo "Measured commit $(git rev-parse HEAD)"
@@ -162,7 +209,7 @@ jobs:
           '
 
   pictures:
-    if: inputs.editors != 'installer-sizes'
+    if: inputs.editors != 'installer-sizes' && inputs.editors != 'programs'
     name: picture-craft · the panels beside the Files panel · ${{ inputs.os || 'linux' }}
     runs-on: ${{ inputs.os == 'windows' && 'windows-latest' || inputs.os == 'macos' && 'macos-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 150

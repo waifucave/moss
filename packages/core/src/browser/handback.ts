@@ -16,6 +16,7 @@
 // * Only the tabs this environment's browser keeps, of a bot or a session: its own, and those it opened on the person's phone
 //   (whose holds the phone reports). A tab on another environment is told by that one. The person's own tabs and a plugin's
 //   have no session to tell.
+import { toolPreview } from "../tool-preview";
 import type { TabOwner } from "./contract";
 import type { DeliveredInput } from "../contracts/session-host";
 import type { BrowserEvent } from "./service";
@@ -30,7 +31,7 @@ export const HANDBACK_URL_MAX = 200;
 /** A page-derived word in one line: control characters and line breaks become spaces, the length is capped. */
 export function oneLine(text: string, max: number): string {
   const flat = text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+  return toolPreview(flat, max);
 }
 
 const titleOf = (title: string): string => oneLine(title, HANDBACK_TITLE_MAX) || "untitled";

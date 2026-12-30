@@ -37,3 +37,12 @@ test("a batch-2 editor's own display name is found in its own build folder, and 
   writeFileSync(join(other, "app_bg.wasm"), new Uint8Array([0, ...Buffer.from("Welcome to LightCraft"), 0]));
   expect(nameHits([other])).toEqual([]);
 });
+
+test("a name in a Windows program's UTF-16 text (its version details) is found, at an even or an odd place", () => {
+  const dir = join(tmp, "windows");
+  mkdirSync(dir, { recursive: true });
+  for (const pad of [2, 3]) {
+    writeFileSync(join(dir, "photocraft-cli.exe"), Buffer.concat([Buffer.alloc(pad, 7), Buffer.from("by ArtCraft", "utf16le")]));
+    expect(nameHits([dir]).map((h) => [h.name, h.offset]), String(pad)).toEqual([["ArtCraft", pad + 6]]);
+  }
+});

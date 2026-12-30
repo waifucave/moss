@@ -1029,7 +1029,7 @@ function numbered(body: string, path: string, offset?: number, limit?: number): 
   for (let n = start; n <= end; n++) {
     const line = lines[n - 1]!;
     const long = line.length > LINE_MAX;
-    const row = `${String(n).padStart(6)}\t${long ? `${line.slice(0, LINE_MAX)}…[line truncated]` : line}`;
+    const row = `${String(n).padStart(6)}\t${long ? `${line.slice(0, LINE_MAX)} [line truncated]` : line}`;
     if (size + row.length + 1 > READ_CHARS_MAX) {
       if (limit !== undefined) {
         return { text: `Error: the requested range (offset ${start}, limit ${limit}) is more than ${READ_CHARS_MAX} characters, exceeding the ${READ_CHARS_MAX}-character limit per read -- reduce limit and retry`, isError: true, start, end: start - 1 };

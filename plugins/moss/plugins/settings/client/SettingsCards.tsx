@@ -38,15 +38,15 @@ function OneCard({ c }: { c: CardMeta }) {
     <Card id={c.id} onReview={() => setWhole(true)}>
       {/* The shape of a session's permission card: the question on a strip of its own, what it is about under it, the answers at its foot. */}
       <div className="cl-settings__card" data-subject={c.subject ?? c.kind}>
-        {/* The question is never cut: it takes the lines it needs (no `lines`). */}
+        {/* Let every field take its full height. The body scrolls between the question and the answers. */}
         <div className="cl-settings__card-head"><Card.Field name="title" /></div>
         <div className="cl-settings__card-body">
           {/* A device's add card draws its rows with its words (one frame). Every other card's rows say which one it is about (the title never
               carries a name): a plugin's stand first in `source`, a device's in `detail`. */}
           {c.subject === "device-add" ? <Card.Field name="what" />
-            : c.subject === "device-revoke" ? <><Card.Field name="detail" lines={8} /><Card.Field name="what" /></>
-            : <><Card.Field name="source" lines={6} /><Card.Field name="what" />{c.kind === "plugin-ok" ? null : <Card.Field name="detail" lines={8} />}</>}
-          {c.subject === "device-add" ? null : <Card.Field name="reason" lines={2} />}
+            : c.subject === "device-revoke" ? <><Card.Field name="detail" /><Card.Field name="what" /></>
+            : <><Card.Field name="source" /><Card.Field name="what" />{c.kind === "plugin-ok" ? null : <Card.Field name="detail" />}</>}
+          {c.subject === "device-add" ? null : <Card.Field name="reason" />}
           {c.kind === "plugin-ok" ? <MoreWords /> : null}
         </div>
         {/* No key presses an answer here: the app gives a key to an agent's request alone, and most of these can't be taken back. */}

@@ -60,7 +60,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -122,6 +121,8 @@ private sealed class Item {
     /** Its card is answered on that environment. */
     data class There(val environment: String) : Item()
     data object Status : Item()
+    /** What it sees on the computer it uses. */
+    data object Computer : Item()
     /** A bot's open question whose message isn't among the loaded ones. */
     data class Question(val asked: AskQuestion) : Item()
     /** Before the first thing that came since the person last saw the session's end. */
@@ -135,6 +136,7 @@ private fun rowKey(item: Item): String = when (item) {
     is Item.CardItem -> "c-" + item.card.id
     is Item.Private -> "private-" + item.prompt.request
     Item.Status -> "status"
+    Item.Computer -> "computer"
     is Item.Question -> "question-" + item.asked.callId
     Item.New -> "new-line"
     is Item.There -> "there"
@@ -252,6 +254,9 @@ fun ConversationScreen(
         else -> (bot?.state ?: BotState.idle).faceMood
     }
     val busy = model.turnLine != null || (bot != null && (mood == FaceMood.thinking || mood == FaceMood.working))
+    val usesComputer = model.computer.uses
+    var showsScreen by remember(model) { mutableStateOf(false) }
+    if (showsScreen) ComputerScreen(model, bot) { showsScreen = false }
     // A bot's answer, a card or a question stands instead of its line.
     val writes = busy && (bot == null || (model.stepLine != null && model.question == null && privatePrompts.isEmpty() && waitingCards.none { cards.note(it) == null }))
     // What is drawn: as it was when a finger came down on a card, else what there is.
@@ -318,6 +323,8 @@ fun ConversationScreen(
         if (writing) add(Item.Status)
         drawn.private.forEach { add(Item.Private(it)) }
         if (bot != null && !model.gone) drawn.question?.takeIf { q -> visible.none { it.question?.callId == q.callId } }?.let { add(Item.Question(it)) }
+        // The last thing in the chat for as long as it is there: what is said meanwhile comes in over it.
+        if (usesComputer) add(Item.Computer)
     }
     // How many bubbles stand between each row and the end.
     val below = remember(rows) {
@@ -433,7 +440,7 @@ fun ConversationScreen(
     }
     // A search target or a picture's initial position applies once, never again on an incoming answer.
     // An answer that gains a bubble is followed like a new message; so are the lines of its files, which the library says a moment later.
-    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, newestUser, model.answerRevision, writing, model.sentRevision, cardPlaces, model.keptFiles.states, unfolded) {
+    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, newestUser, model.answerRevision, writing, model.sentRevision, cardPlaces, model.keptFiles.states, unfolded, if (usesComputer) model.computer.shape else null) {
         val incoming = codeSend?.changed(newestUser) == true
         val opened = openingSteps
         openingSteps = null
@@ -824,6 +831,7 @@ fun ConversationScreen(
                                         groupShown = group != null)
                                 }
                             }
+                            Item.Computer -> ComputerCard(speaker, bot?.face, model.computer, !showsScreen, Modifier.padding(top = if (!writing && visible.lastOrNull()?.role == MessageRole.user) 12.dp else 0.dp).moves(room, 0)) { showsScreen = true }
                         }
                     }
                 }
@@ -1432,8 +1440,8 @@ internal fun MessageRow(
                 Column(modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(said, style = MossType.footnote, color = c.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     message.approval.commandLine?.let {
-                        Text(it, style = MossType.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = c.secondary,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        FadingText(it, style = MossType.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = c.secondary,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2)
                     }
                 }
             } else Text(if (message.text == "This agent doesn't offer an effort setting for this model. MOSS cleared your choice.") phoneText(message.text) else PhoneWords.notice(message.lineWarning?.code, message.text), style = MossType.footnote, color = c.secondary,
@@ -1775,7 +1783,7 @@ internal fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, back
                 // A long line fades and gives way before the sentence does; the largest letters wrap instead.
                 if (largeText()) Text(listOfNotNull(phoneText(action.words), said).joinToString(" · "), style = MossType.line, color = c.text, modifier = Modifier.weight(1f).testTag("sent-message"))
                 else Row(Modifier.weight(1f).testTag("sent-message"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(phoneText(action.words), style = MossType.line, color = c.text, maxLines = 1, softWrap = false)
+                    FadingText(phoneText(action.words), style = MossType.line, color = c.text, maxLines = 1, softWrap = false)
                     if (said != null) NameText(said, MossType.line, c.secondary, Modifier.weight(1f, fill = false))
                 }
             } else if (action.longLabel) WorkName(LocalWork.current, "call:" + action.callId, action.words, Modifier.weight(1f))

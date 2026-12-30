@@ -7,6 +7,7 @@
 // The body clips with rounded corners and `overflow: hidden`, never a clip-path or a mask, and the morph's
 // blur and fade are inline only while it moves: Needs you places sealed approval parts in here.
 
+import { FadingText } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactElement, type ReactNode } from "react";
 import type { Mood } from "@waifucave/moss-plugin-sdk/ui";
 import type { CardFacePins, IslandCard, QuestionDraft } from "../model/cards";
@@ -155,7 +156,7 @@ export function OpenHeader({ title, count, tabs, onSelectTab, height, housingWid
   return (
     <div className="clv-open-header" style={{ height }} onClick={onBand}>
       <div className="clv-open-header-side">
-        <span className="clv-open-title">{title}</span>
+        <FadingText className="clv-open-title" text={title} />
         {count !== undefined && count > 0 ? <span className="clv-count-badge">{count}</span> : null}
       </div>
       {housingWidth ? <div style={{ width: housingWidth, flex: "none" }} /> : null}

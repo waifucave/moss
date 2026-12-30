@@ -1179,6 +1179,7 @@
     "moss.kit.said.pictureOnly": "Only pictures can be given here (PNG, JPEG, WebP or GIF).",
     "moss.kit.said.pictureAboutEach": "about ${amount} a picture",
     "moss.kit.said.stepPricing": "Asking what it costs",
-    "moss.kit.said.stepPicture": "Making a picture"
+    "moss.kit.said.stepPicture": "Making a picture",
+    "moss.kit.said.providerFieldFirst": "Enter “{field}” in this provider's settings first: it is empty, or can't stand in an address."
   }
 }

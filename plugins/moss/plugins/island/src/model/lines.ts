@@ -15,7 +15,7 @@
 export const LINE_ICONS = ["bolt", "check", "clock", "info", "sync", "link"] as const;
 export type LineIcon = (typeof LINE_ICONS)[number];
 
-/** A line's text at most, in characters; longer is cut with an ellipsis. */
+/** A line's text at most, in characters; the view fades longer lines. */
 export const LINE_TEXT_MAX = 80;
 /** Entries the island calls at one poll, and lines one plugin may show, and lines shown at once (the rest are counted). */
 export const LINE_ENTRIES_MAX = 24;
@@ -45,6 +45,7 @@ export interface Line {
   key: string;
   pluginId: string;
   text: string;
+  cut?: boolean;
   icon?: LineIcon;
   progress?: number;
   bot?: string;
@@ -65,8 +66,9 @@ export function cleanLine(entry: LineEntry, raw: unknown): Line | undefined {
   const words = v.text.replace(CONTROL, " ").replace(/\s+/g, " ").trim();
   if (words === "") return undefined;
   const chars = [...words];
-  const text = chars.length > LINE_TEXT_MAX ? `${chars.slice(0, LINE_TEXT_MAX - 1).join("").trimEnd()}…` : words;
+  const text = chars.length > LINE_TEXT_MAX ? chars.slice(0, LINE_TEXT_MAX).join("").trimEnd() : words;
   const line: Line = { key: `${entry.pluginId}\u0000${entry.entryId}`, pluginId: entry.pluginId, text };
+  if (chars.length > LINE_TEXT_MAX) line.cut = true;
   if (typeof v.icon === "string" && (LINE_ICONS as readonly string[]).includes(v.icon)) line.icon = v.icon as LineIcon;
   if (typeof v.progress === "number" && Number.isFinite(v.progress)) line.progress = Math.min(1, Math.max(0, v.progress));
   // The bot's name stands beside a line only when the sender is that bot's own plugin (its folder is the bot's id): a plugin

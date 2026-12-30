@@ -1,6 +1,7 @@
 // `McpResources`: what a session's connectors offer to read besides their tools (MCP resources: files, records, pages of theirs). One tool for a
 // bot and for an agent's session: without a `uri` it lists, with one it reads. It is offered only while a server of the session says it has some.
 // The runtime's own pair (`ListMcpResourcesTool`, `ReadMcpResourceTool`) can't: our servers reach it as in-process ones, which hand on tools alone.
+import { toolPreview } from "../../tool-preview";
 import type { Caller } from "@waifucave/moss-protocol";
 import type { McpResult } from "../../computers/mcp";
 import type { BotMcpServer } from "./servers";
@@ -34,7 +35,7 @@ export interface ResourceDoor {
 
 const SHOWN = 100, TEXT_MAX = 100_000, PICTURE_MAX = 4 * 1024 * 1024;
 const PICTURES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
-const line = (t: string, max: number): string => { const s = t.replace(/\s+/g, " ").trim(); return s.length > max ? `${s.slice(0, max - 1)}…` : s; };
+const line = (t: string, max: number): string => { const s = t.replace(/\s+/g, " ").trim(); return toolPreview(s, max); };
 const size = (n: number): string => (n < 1024 ? `${n} bytes` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 /** The session's servers that have resources here. */

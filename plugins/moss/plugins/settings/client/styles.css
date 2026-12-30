@@ -831,6 +831,16 @@
   gap: var(--moss-space-m);
 }
 
+.cl-settings__level-label {
+  display: block;
+  overflow: hidden;
+}
+
+[data-item="secrets"] .cl-settings__text,
+.cl-settings__row:has([data-level], .cl-settings__level-label) .cl-settings__text {
+  overflow-wrap: anywhere;
+}
+
 .cl-settings__level {
   color: var(--moss-color-text-secondary);
 }

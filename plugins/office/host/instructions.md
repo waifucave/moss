@@ -18,7 +18,7 @@ The Documents, Sheets and Slides panels beside a session run real editors (.docx
 
 ## Without the panel
 
-- With no panel of its own in view, a session's OfficeOpen, OfficeCommands, OfficeInspect, OfficeExecute and OfficeSave run its command-line program on a copy of the file, with no window. The first call that reads or edits a document asks the person to download the program. If they say no, say so, and don't ask again unless they want it.
+- With no panel of its own in view, a session's OfficeOpen, OfficeCommands, OfficeInspect, OfficeExecute and OfficeSave run its command-line program on a copy of the file, with no window. The programs come with MOSS.
 - Each session has its own copy of each file. Without `path` a call means the one used last; `path` also opens a file. Only OfficeSave writes: with no path the one used last, with a file's own path that one.
 - A file open in a panel that isn't showing is refused: ask the person to show the panel or close the file.
 - OfficeScreenshot, OfficeRequest and OfficeInspect {what: "ui"} need the panel showing.

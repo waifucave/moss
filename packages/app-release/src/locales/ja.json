@@ -27,6 +27,8 @@
     "moss.card.openedMoss": "MOSSのウィンドウで開きました。そこで項目を選んでください。",
     "moss.card.notReady": "準備中です。もう一度押してください。",
     "moss.card.all": "承認する内容をすべて表示",
+    "moss.card.omittedOne": "（ほか1文字）",
+    "moss.card.omitted": "（ほか{count}文字）",
     "moss.card.shortened": "ここでは省略しています。判断する前にすべて表示して確認してください。",
     "moss.card.more": "その他のオプション",
     "moss.card.request": "リクエスト",

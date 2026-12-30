@@ -38,7 +38,7 @@ const backends = (more = false) => [...BACKENDS, ...(more ? EXTRA_BACKENDS : [])
 /** The window's bar's height (the base theme's, its rule included). */
 const BAR_HEIGHT = 45;
 
-function World({ scene, at = 0, live = true, initial, params, onRoute, botState = "idle", sessionStates, more = false }: { more?: boolean; scene: readonly SessionSceneStep[]; at?: number; live?: boolean; initial?: CanvasStartProps["initial"]; params?: { session?: string }; onRoute?: (r: string) => void; botState?: string | Record<string, string>; sessionStates?: Record<string, string> }) {
+function World({ scene, last, at = 0, live = true, initial, params, onRoute, botState = "idle", sessionStates, more = false }: { last?: string; more?: boolean; scene: readonly SessionSceneStep[]; at?: number; live?: boolean; initial?: CanvasStartProps["initial"]; params?: { session?: string }; onRoute?: (r: string) => void; botState?: string | Record<string, string>; sessionStates?: Record<string, string> }) {
   const runtime = useMemo(() => {
     const handlers: Record<string, (p: any) => unknown> = {
       "agent.backends": () => ({ backends: backends(more).map((b) => ({ ...b, canOrchestrate: true })) }),
@@ -61,7 +61,7 @@ function World({ scene, at = 0, live = true, initial, params, onRoute, botState 
     });
     const api = {
       settings: { get: async () => undefined, set: async () => undefined },
-      sessions: { history: async (s: string) => ({ events: LAST_LINES[s] ?? [], hasMore: false }) },
+      sessions: { history: async (s: string) => ({ events: last ? [{ type: "assistant_message", text: last }] : LAST_LINES[s] ?? [], hasMore: false }) },
       bots: { list: async () => BOTS.map((b) => ({ id: b.id, name: b.name, face: b.face })) },
       // The activity feed: each bot's live state and each session's mood.
       activity: {
@@ -73,7 +73,7 @@ function World({ scene, at = 0, live = true, initial, params, onRoute, botState 
       },
     };
     return runtimeWith({ core: () => core, api: () => api, userSend: () => async () => undefined });
-  }, [scene, at, live, more, JSON.stringify(botState), JSON.stringify(sessionStates ?? {})]);
+  }, [scene, at, live, last, more, JSON.stringify(botState), JSON.stringify(sessionStates ?? {})]);
   // As the window draws it: the window's frosted bar (the shell's, a stand-in here) holds the canvas's line and +
   // (`page.bar`), and the canvas runs up under it.
   return (
@@ -271,6 +271,7 @@ export const STORIES: Story[] = [
   { id: "new-agents", title: "OpenCode, Copilot, Qwen and Kimi", notes: "The four newest agent plugins beside Claude Code and Codex: each block shows its plugin's mark and colour (OpenCode wears the text's colour; Kimi has a black K on light, a white one on dark, and its blue).", render: () => <World scene={newAgentsScene()} more live={false} /> },
   { id: "wave", title: "Every agent's colour", notes: "Each agent in its icon's own colour: Claude Code, Codex (blue-violet), MOSS's own agent (gold), Gemini (two colours), OpenCode and Cursor (the text colour). At 9 s Codex answers Claude Code: the dotted line lights from Codex's point to Claude Code's.", render: () => <World scene={PALETTE} at={8_600} /> },
   { id: "still", title: "Everything still", notes: "The scene's end, every session idle or ended: nothing moves.", render: () => <World scene={SAMPLE_SESSION_SCENE} at={20_000} live={false} initial={{ showEnded: true }} /> },
+  { id: "fade-last", title: "An open block with a long last line", render: () => <World scene={SAMPLE_SESSION_SCENE} at={0} live={false} initial={{ open: "s_a" }} last="I checked the notes for each supported environment and updated the examples in the guide." /> },
   { id: "open", title: "A block open", notes: "It grows a little: the session's last line, a composer that sends as you, Open tab.", render: () => <World scene={PALETTE} at={9_500} live={false} initial={{ open: "s_a" }} /> },
   { id: "bot", title: "A bot's block open", notes: "Open in MOSS: the bot's conversation is MOSS's. Its face as MOSS draws it, idle.", render: () => <World scene={SAMPLE_SESSION_SCENE} at={8_000} live={false} initial={{ open: "bot:moss" }} /> },
   { id: "bot-thinking", title: "A bot thinking", notes: "The same face, its expression from the activity feed's state (thinking); its words beside it.", render: () => <World scene={SAMPLE_SESSION_SCENE} at={8_000} live={false} botState="thinking" /> },

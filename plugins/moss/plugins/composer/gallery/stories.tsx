@@ -488,6 +488,14 @@ export const stories: Story[] = [
     ] }] })) })} /></Bottom>,
   },
   {
+    id: "composer/fade-result",
+    title: "A long command result and a short refusal",
+    render: () => <Bottom>
+      <Demo slash={slashOf({ name: "notes", text: "The following pages have updated examples. ".repeat(9), refused: false })} />
+      <Demo slash={slashOf({ name: "notes", text: "No folder selected.", refused: true })} />
+    </Bottom>,
+  },
+  {
     id: "composer/slash-result",
     title: "A command's result, and a refusal",
     notes: "One small row above the box, until dismissed. It stays in the composer: the bot never reads it.",

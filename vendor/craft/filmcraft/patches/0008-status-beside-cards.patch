@@ -1,0 +1,32 @@
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+--- a/crates/ui-egui/src/quiet.rs
++++ b/crates/ui-egui/src/quiet.rs
+@@ -336,2 +336,13 @@
+-    let row = Rect::from_min_size(pos2(places.canvas.min.x + 16.0, y), vec2((places.canvas.width() - 32.0).min(420.0), 24.0));
++    let open = parts::open();
++    let mut x = places.canvas.min.x + 16.0;
++    let mut end = places.canvas.max.x - 16.0;
++    if !places.narrow() {
++        if open.left {
++            x = places.card(true, parts::LEFT_W, 0.0).max.x + parts::GAP;
++        }
++        if open.right {
++            end = places.card(false, parts::RIGHT_W, 0.0).min.x - parts::GAP;
++        }
++    }
++    let row = Rect::from_min_size(pos2(x, y), vec2((end - x).clamp(0.0, 420.0), 24.0));
+     let left = app.job_status(ui, row, t).map_or(row.max.x, |x| x - 8.0);
+diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
+--- a/crates/ui-egui/src/quiet_tests.rs
++++ b/crates/ui-egui/src/quiet_tests.rs
+@@ -69,2 +69,10 @@
++#[test]
++fn status_clears_the_open_media_card() {
++    let mut p = Panel::new(1100.0);
++    parts::ask("left".into());
++    p.app.ui.status = "There is nothing to redo.".into();
++    p.frames(2);
++    assert!(p.at("status.text").unwrap().min.x > p.at("quiet.import").unwrap().max.x);
++}
+ #[test]
+ fn narrow_status_shows_the_end_of_an_explanation() {
