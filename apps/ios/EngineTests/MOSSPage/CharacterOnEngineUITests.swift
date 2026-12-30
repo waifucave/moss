@@ -86,7 +86,8 @@ final class CharacterOnEngineUITests: XCTestCase {
     private struct Used { var app = 0.0, page = 0.0, memory = 0, pageMemory = 0, process = 0 }
     private func used(_ harness: Harness) async throws -> Used {
         var out = Used()
-        for p in try XCTUnwrap(try await harness.run("programs") as? [[String: Any]]) {
+        let said = try await harness.run("programs") as? [[String: Any]]
+        for p in try XCTUnwrap(said) {
             let cpu = (p["cpu"] as? NSNumber)?.doubleValue ?? 0, mb = (p["mb"] as? NSNumber)?.intValue ?? 0
             if p["name"] as? String == "app" { out.app += cpu; out.memory += mb; out.process = (p["pid"] as? NSNumber)?.intValue ?? 0 } else { out.page += cpu; out.pageMemory += mb }
         }
@@ -143,7 +144,7 @@ final class CharacterOnEngineUITests: XCTestCase {
         // One start differs from another by more than she costs: three of each, by turns, and the middle one of each three is judged.
         let kinds: [(figure: String?, says: String?, name: String)] = [(nil, nil, "without her"), ("alpha", "MOSS", "2D"), ("alpha-vrm", "MOSS (3D)", "3D")]
         var took: [String: [Int]] = [:]
-        for _ in 0..<3 { for k in kinds { took[k.name, default: []].append(try await readsBack(k.figure, says: k.says, k.name)) } }
+        for _ in 0..<3 { for k in kinds { let ms = try await readsBack(k.figure, says: k.says, k.name); took[k.name, default: []].append(ms) } }
         func middle(_ name: String) -> Int { took[name, default: []].sorted()[1] }
         for k in kinds { print("IW long chat, \(k.name): the middle frame of three reads back \(took[k.name, default: []].map(String.init).joined(separator: ", ")) ms, judged by \(middle(k.name)) ms") }
         for k in kinds.dropFirst() { XCTAssertLessThanOrEqual(middle(k.name), middle("without her") + 17, "\(k.name): the chat's frames take longer while she draws: \(took)") }

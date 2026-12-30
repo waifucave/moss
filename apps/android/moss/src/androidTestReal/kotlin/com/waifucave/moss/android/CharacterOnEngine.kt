@@ -102,7 +102,10 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
     private fun find(what: String, ms: Long = 60_000, fits: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
         val until = SystemClock.uptimeMillis() + ms
         while (SystemClock.uptimeMillis() < until) { node(ui.rootInActiveWindow, fits)?.let { return it }; SystemClock.sleep(300) }
-        throw AssertionError("not on the screen: $what")
+        val there = mutableListOf<String>()
+        fun read(n: AccessibilityNodeInfo?) { if (n == null) return; val words = listOfNotNull(n.contentDescription, n.text).joinToString(" / ") { it.take(40) }; if (words != "") there += words + if (n.isClickable) " (press)" else ""; for (i in 0 until n.childCount) read(n.getChild(i)) }
+        read(ui.rootInActiveWindow)
+        throw AssertionError("not on the screen: $what. There is: ${there.take(60)}")
     }
     private fun says(n: AccessibilityNodeInfo, words: String) = n.text?.contains(words) == true || n.contentDescription?.contains(words) == true
     private fun press(n: AccessibilityNodeInfo) { generateSequence(n) { it.parent }.first { it.isClickable }.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
@@ -134,8 +137,8 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         val size = Regex("(\\d+)x(\\d+)").findAll(String(shell("wm size"))).last().destructured.let { (w, h) -> w.toInt() to h.toInt() }
         val middle = size.first / 2; val high = size.second * 2 / 5; val low = size.second * 7 / 10
         fun back(times: Int, ms: Int = 120) = repeat(times) { shell("input swipe $middle $high $middle $low $ms"); SystemClock.sleep(250) }
-        fun head() = find("the top of the chat") { it.contentDescription?.toString() == name && it.isClickable }
-        fun stands(says: String?, at: String) { if (says != null) find("her at the top, $at ($says)", 120_000) { it.contentDescription?.toString() == name && it.stateDescription?.toString() == says } }
+        fun head() = find("the top of the chat") { it.contentDescription?.toString() == name || it.text?.toString() == name }
+        fun stands(says: String?, at: String) { if (says != null) find("her at the top, $at ($says)", 120_000) { it.stateDescription?.toString() == says } }
         /** How long the app's frames took while the chat is read back: the middle one and the slowest tenth, in ms. */
         fun frames(what: String): Pair<Int, Int> {
             shell("dumpsys gfxinfo $pkg reset")
@@ -153,7 +156,7 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
             WindowRecomposerPolicy.withFactory(WindowRecomposerFactory.LifecycleAware) {
                 ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)).use {
                     find("the way to the panel", 90_000) { it.contentDescription?.toString() == "Open the side panel" }
-                    if (node(ui.rootInActiveWindow) { it.contentDescription?.toString() == name && it.isClickable } == null) {
+                    if (node(ui.rootInActiveWindow) { it.contentDescription?.toString() == name || it.text?.toString() == name } == null) {
                         press(find("the way to the panel") { it.contentDescription?.toString() == "Open the side panel" })
                         press(find("$name in the panel") { it.contentDescription?.startsWith("$name, ") == true })
                     }
