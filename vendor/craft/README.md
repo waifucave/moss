@@ -530,6 +530,10 @@ is; before that, the clean-up took it for shadowed paper and drew stripes and wh
 The layer's own font, for pages with letters beyond Western European ones, is described (`FontDescriptor`, in
 `crates/engine/src/ocr/layer.rs`): without that macOS finds no word on such a page.
 
+Vector's page holds each font it fetches once (`vectorcraft/patches/0009-each-font-once.patch`: `crates/text`,
+`xtask/src/web_fonts.rs`): the documents read the interface's own files in `fonts/ui/`, where they had a second copy of each.
+Effects' page has its Japanese face once for its text and its interface (`effectcraft/patches/0005-japanese-text-face.patch`).
+
 Vector (`vectorcraft/patches/0007-quiet.patch`). `0008-stays-whole.patch` (`crates/ui-egui/src/canvas.rs`, `quiet.rs`, `quiet_tests.rs`,
 `state.rs`): a drawing opens with its whole artboard in the panel, whatever view it was saved with, and is fitted again when the
 panel's size changes, until the person zooms or moves it:
