@@ -1,7 +1,7 @@
 name: runtime-pin
 
 # Writes what a new agent runtime pin changes and a machine without package access can't: both lockfiles and the bundled model
-# plugins' generated catalogs. Its artifact is the patch; nothing is pushed.
+# plugins' generated catalogs. The patch is printed into the log; nothing is pushed.
 on:
   push:
     branches: ["lane/moss-pictures-2"]
@@ -39,7 +39,9 @@ jobs:
           grep -rl imagePluginHandlers "$D/" --include=*.js --include=*.d.ts | head
           mkdir -p out && for f in $(grep -rl "imagePluginHandlers\|image/" "$D/dist" --include=*.d.ts | head -12); do cp "$f" "out/$(basename "$(dirname "$f")")-$(basename "$f")"; done
       - run: git add -A && git diff --cached --binary > out/pin.patch && git diff --cached --stat | tail -40
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: runtime-pin
-          path: out
+      - name: The patch, in the log
+        run: |
+          tar czf "$RUNNER_TEMP/pin.tgz" -C out .
+          echo "@@BEGIN pin $(sha256sum "$RUNNER_TEMP/pin.tgz" | cut -d' ' -f1)"
+          base64 -w 4000 "$RUNNER_TEMP/pin.tgz" | sed 's/^/@@D /'
+          echo "@@END pin"
