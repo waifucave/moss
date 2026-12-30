@@ -98,6 +98,15 @@ final class AccountSettingsTests: XCTestCase {
         XCTAssertEqual(try HostRequest.onePicks.answer(#"{"points":[{"point":"a","title":"A","fillers":[{"pluginId":"p","entryId":"e","name":"P"}]}]}"#) { $0 }, [], "one filler is no choice")
     }
 
+    func testAFileThePersonPickedForAPluginIsTakenBack() async throws {
+        let (client, _) = await make()
+        let files = try await client.host(.pickedFiles("weather"))
+        XCTAssertEqual(files, [PickedFile(id: "g_1", path: "/Users/me/Documents/forecast.csv", folder: false, writes: false)])
+        _ = try await client.host(.takeBack(files[0], from: "weather"))
+        let left = try await client.host(.pickedFiles("weather"))
+        XCTAssertTrue(left.isEmpty)
+    }
+
     func testARelayServersAddressIsAField() async throws {
         let (_, model) = await make()
         let entry = try XCTUnwrap(model.entry(id: "links.relayAddress"))

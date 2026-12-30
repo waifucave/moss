@@ -997,6 +997,8 @@
       "plugin.auth.signOut",
       "plugin.connector.list",
       "plugin.get",
+      "plugin.grant.list",
+      "plugin.grant.remove",
       "plugin.index.add",
       "plugin.index.list",
       "plugin.index.remove",

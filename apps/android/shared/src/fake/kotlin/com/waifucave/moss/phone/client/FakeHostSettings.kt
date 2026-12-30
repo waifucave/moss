@@ -153,6 +153,8 @@ internal class FakeHostSettings(private val name: String, now: Long) {
     """.trimIndent()
     private var settingsAt = 1_766_000_000_000
     private var notesApp = "moss/mac-notes"
+    /** What the person picked for a plugin: its token, its place and what the plugin may do with it. */
+    private val pickedFiles = mutableListOf(Triple("g_1", "/Users/me/Documents/forecast.csv", "read"))
 
     /** Each bot's instructions, by its id. */
     val instructions = mutableMapOf("alpha" to "Plan our meals for the week and write the shopping list. We don't eat fish.")
@@ -290,6 +292,8 @@ internal class FakeHostSettings(private val name: String, now: Long) {
                 "active" to json("pluginId" to notesApp, "entryId" to "notes"),
                 "fillers" to list(listOf("moss/mac-notes" to "Apple Notes", "mcp-notes" to "Notes").map { json("pluginId" to it.first, "entryId" to "notes", "name" to it.second) })))))
             "point.active.set" -> { notesApp = p.getJSONObject("entry").getString("pluginId"); answer("ok" to true) }
+            "plugin.grant.list" -> answer("grants" to list(pickedFiles.map { json("token" to it.first, "path" to it.second, "kind" to "file", "access" to it.third, "addedAt" to 1_766_000_000_000) }))
+            "plugin.grant.remove" -> answer("removed" to pickedFiles.removeAll { it.first == p.getString("token") })
             "reads.list" -> ruleList()
             "reads.deny" -> {
                 val typed = p.getString("rule")

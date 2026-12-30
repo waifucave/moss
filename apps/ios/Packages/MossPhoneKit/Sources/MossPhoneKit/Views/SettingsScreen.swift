@@ -29,6 +29,7 @@ public struct SettingsScreen: View {
     @State private var setAside: String?
     @Environment(\.settingsOpensAt) private var opensAt
     @Environment(\.codeSetting) private var codeSetting
+    @Environment(\.openURL) private var openURL
     @Environment(SessionsListModel.self) private var sessions: SessionsListModel?
     @Environment(\.startsSession) private var startsSession
 
@@ -452,6 +453,10 @@ public struct SettingsScreen: View {
             Section {
                 FadingDetailRow(label: phoneText("Version"), value: model.version)
                 if let built = model.built { FadingDetailRow(label: phoneText("Built"), value: built) }
+            }
+            Section {
+                PressRow(title: phoneText("Help"), id: "settings-help") { openURL(URL(string: "https://moss.waifucave.com/docs/")!) }
+                PressRow(title: phoneText("Give feedback"), id: "settings-feedback") { openURL(URL(string: "https://github.com/waifucave/moss/issues")!) }
             }
             Section { NavigationLink(phoneText("Licences"), value: SettingsPage.licences).accessibilityIdentifier("settings-licences") }
         }

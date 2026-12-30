@@ -72,7 +72,18 @@ public struct OnePick: Identifiable, Equatable, Sendable {
     public var active: String?
 }
 
+/// A file or folder the person picked for a plugin at the environment.
+public struct PickedFile: Identifiable, Equatable, Sendable {
+    /// Handed back to the engine exactly.
+    public var id: String
+    public var path: String
+    public var folder: Bool
+    /// The plugin may change it, not only read it.
+    public var writes: Bool
+}
+
 private enum Wire {
+    struct Picks: Decodable { struct Row: Decodable { let token: String; let path: String; let kind: String; let access: String }; let grants: Lossy<Row> }
     struct Lossy<T: Decodable>: Decodable {
         let rows: [T]
         private struct Other: Decodable {}
@@ -160,6 +171,22 @@ public extension HostRequest where Answer == [TakenOver] {
     static func takeOver(_ ids: [String]) -> Self {
         make("others.take", ["ids": ids]) { data, visible in
             try JSONDecoder().decode(Wire.Taken.self, from: data).done.rows.map { TakenOver(id: $0.id, ok: $0.ok, card: $0.card, why: $0.why.map(visible)) }
+        }
+    }
+}
+public extension HostRequest where Answer == [PickedFile] {
+    static func pickedFiles(_ plugin: String) -> Self {
+        make("plugin.grant.list", ["pluginId": plugin]) { data, visible in
+            try JSONDecoder().decode(Wire.Picks.self, from: data).grants.rows.map { PickedFile(id: $0.token, path: visible($0.path), folder: $0.kind == "folder", writes: $0.access != "read") }
+        }
+    }
+}
+public extension HostRequest where Answer == HostOutcome {
+    static func takeBack(_ file: PickedFile, from plugin: String) -> Self {
+        make("plugin.grant.remove", ["pluginId": plugin, "token": file.id]) { data, _ in
+            struct Gone: Decodable { let removed: Bool }
+            guard try JSONDecoder().decode(Gone.self, from: data).removed else { throw NotSaved() }
+            return .applied
         }
     }
 }

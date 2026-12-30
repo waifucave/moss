@@ -39,6 +39,9 @@ data class OnePick(val id: String, val title: String, val fillers: List<Filler>,
     data class Filler(val plugin: String, val entry: String, val name: String) { val id get() = "$plugin#$entry" }
 }
 
+/** A file or folder the person picked for a plugin at the environment. [id] is handed back to the engine exactly; [writes]: the plugin may change it, not only read it. */
+data class PickedFile(val id: String, val path: String, val writes: Boolean)
+
 /** `on`: another environment of the person's, by its name; null for the one this phone is with. */
 object AccountCalls {
     private fun of(on: String?, vararg more: Pair<String, Any?>) = JSONObject().apply { put("computer", on); more.forEach { (k, v) -> put(k, v) } }
@@ -88,6 +91,11 @@ object AccountCalls {
     fun takeOver(ids: List<String>) = HostRequest("others.take", JSONObject().put("ids", JSONArray(ids))) { o, visible ->
         o.rows("done").mapNotNull { TakenOver(it.text("id") ?: return@mapNotNull null, it.optBoolean("ok"), it.text("card"), it.text("why")?.let(visible)) }
     }
+
+    fun pickedFiles(plugin: String) = HostRequest("plugin.grant.list", JSONObject().put("pluginId", plugin)) { o, visible ->
+        o.rows("grants").mapNotNull { PickedFile(it.text("token") ?: return@mapNotNull null, visible(it.text("path") ?: return@mapNotNull null), it.text("access") != "read") }
+    }
+    fun takeBack(file: PickedFile, plugin: String) = HostRequest("plugin.grant.remove", JSONObject().put("pluginId", plugin).put("token", file.id)) { o, _ -> if (o.opt("removed") != true) throw NotSaved() }
 
     /** The places with a choice: two or more could fill each. */
     val onePicks get() = HostRequest("point.active.list") { o, visible ->

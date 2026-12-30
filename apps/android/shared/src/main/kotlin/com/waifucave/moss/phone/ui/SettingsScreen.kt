@@ -535,6 +535,12 @@ fun SettingsScreen(
                     }
                 }
                 Spacer(Modifier.height(18.dp))
+                val browser = androidx.compose.ui.platform.LocalUriHandler.current
+                SettingsGroup {
+                    PressRow(phoneText("Help"), "settings-help") { runCatching { browser.openUri("https://moss.waifucave.com/docs/") } }
+                    PressRow(phoneText("Give feedback"), "settings-feedback") { runCatching { browser.openUri("https://github.com/waifucave/moss/issues") } }
+                }
+                Spacer(Modifier.height(18.dp))
                 SettingsGroup {
                     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { page = "licences" }.testTag("settings-licences").heightIn(min = 54.dp).padding(start = 18.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(phoneText("Licences"), Modifier.weight(1f), style = MossType.body, color = c.text)

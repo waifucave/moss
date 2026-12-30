@@ -91,6 +91,14 @@ class AccountSettingsTest {
             AccountCalls.onePicks.answer("""{"points":[{"point":"a","title":"A","fillers":[{"pluginId":"p","entryId":"e","name":"P"}]}]}""") { it })
     }
 
+    @Test fun aFileThePersonPickedForAPluginIsTakenBack() = runTest {
+        val (client, _) = made()
+        val files = client.host(AccountCalls.pickedFiles("weather"))
+        assertEquals(listOf(PickedFile("g_1", "/Users/me/Documents/forecast.csv", false)), files)
+        client.host(AccountCalls.takeBack(files[0], "weather"))
+        assertTrue(client.host(AccountCalls.pickedFiles("weather")).isEmpty())
+    }
+
     @Test fun aRelayServersAddressIsAField() = runTest {
         val entry = made().second.entry("links.relayAddress")!!
         assertEquals(SettingKind.text, entry.knownKind)

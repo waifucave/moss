@@ -98,6 +98,8 @@ struct FakeHostSettings {
     """
     var settingsAt: Int64 = 1_766_000_000_000
     var notesApp = "moss/mac-notes"
+    /// What the person picked for a plugin: its token, its place and what the plugin may do with it.
+    var pickedFiles = [("g_1", "/Users/me/Documents/forecast.csv", "read")]
     static let others = """
     {"found":[{"agent":"claude-code","items":[
       {"id":"o_rules","kind":"instructions","name":"CLAUDE.md","about":"Write short answers. Run the tests before you say it is done."},
@@ -229,6 +231,11 @@ struct FakeHostSettings {
             return .json(json(["points": [["point": "notes.app", "title": ["en": "Where notes go"], "declaredBy": "core", "active": ["pluginId": notesApp, "entryId": "notes"],
                                            "fillers": fillers.map { ["pluginId": $0.0, "entryId": $0.1, "name": $0.2] }]]]))
         case "point.active.set": notesApp = (p["entry"] as? [String: Any])?["pluginId"] as? String ?? notesApp; return .json(ok)
+        case "plugin.grant.list": return .json(json(["grants": pickedFiles.map { ["token": $0.0, "path": $0.1, "kind": "file", "access": $0.2, "addedAt": 1_766_000_000_000] as [String: Any] }]))
+        case "plugin.grant.remove":
+            let before = pickedFiles.count
+            pickedFiles.removeAll { $0.0 == p["token"] as? String }
+            return .json(json(["removed": pickedFiles.count < before]))
         case "plugin.connector.list":
             return .json(json(["connectors": [["id": "notes", "name": "Notes", "about": "Read notes", "address": "https://example.com/notes", "access": "sign-in"]]]))
         case "plugin.get":

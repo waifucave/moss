@@ -1083,6 +1083,7 @@
 "Files aren't copied between the two screens." = "Files aren't copied between the two screens.";
 "Files can't be added here." = "Files can't be added here.";
 "Files in your working folders will stay." = "Files in your working folders will stay.";
+"Files it may open" = "Files it may open";
 "Fill in {0} first: the steps on {1}'s page say where it comes from." = "Fill in {0} first: the steps on {1}'s page say where it comes from.";
 "Fill in %@ first: the steps on %@'s page say where it comes from." = "Fill in %1$@ first: the steps on %2$@'s page say where it comes from.";
 "Fill in %@ first: the steps on %lld's page say where it comes from." = "Fill in %1$@ first: the steps on %2$lld's page say where it comes from.";
@@ -1201,6 +1202,7 @@
 "GitHub can't be reached now. MOSS tries again by itself." = "GitHub can't be reached now. MOSS tries again by itself.";
 "GitHub repositories" = "GitHub repositories";
 "Give back" = "Give back";
+"Give feedback" = "Give feedback";
 "Give this session another name" = "Give this session another name";
 "Go" = "Go";
 "Go back" = "Go back";
@@ -2933,6 +2935,9 @@
 "Tablet" = "Tablet";
 "Tabs" = "Tabs";
 "Take back" = "Take back";
+"Take back {0}" = "Take back {0}";
+"Take back %@" = "Take back %1$@";
+"Take back %lld" = "Take back %1$lld";
 "Take back {0}{1} Always allow" = "Take back {0}{1} Always allow";
 "Take back %@%@ Always allow" = "Take back %1$@%2$@ Always allow";
 "Take back %@%lld Always allow" = "Take back %1$@%2$lld Always allow";
@@ -3289,6 +3294,8 @@
 "Title from commits" = "Title from commits";
 "Title from commits if blank" = "Title from commits if blank";
 "To" = "To";
+"To read" = "To read";
+"To read and change" = "To read and change";
 "To speak instead of typing, allow the microphone for this app in Settings." = "To speak instead of typing, allow the microphone for this app in Settings.";
 "To use another paired environment, switch in Sessions first." = "To use another paired environment, switch in Sessions first.";
 "To use another paired environment, switch in Settings first." = "To use another paired environment, switch in Settings first.";

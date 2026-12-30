@@ -580,14 +580,14 @@ export const PLUGINS_METHODS = {
     doc: "The app's main process registers a file or folder the user picked in a plugin's page (lane G's pickers), before the page gets its token: that plugin alone then reaches exactly it (§5.4). Refused, with a sentence to show, for the whole disk or home folder, MOSS's own folder, a secret place, a fenced place, or a folder holding one.",
   }),
   pluginGrantRemove: defineMethod({
-    name: "plugin.grant.remove", owner: "A", roles: ["app"], userOnly: true,
+    name: "plugin.grant.remove", owner: "A", roles: ["app", "remote"], userOnly: true,
     chat: { action: "plugin.grant.remove" },
     params: z.object({ pluginId: AnyPluginId, token: GrantToken }),
     result: z.object({ removed: z.boolean() }),
     doc: "The user removes a picked file or folder from a plugin (its page in Settings): the plugin no longer reaches it.",
   }),
   pluginGrantList: defineMethod({
-    name: "plugin.grant.list", owner: "A", roles: ["app"],
+    name: "plugin.grant.list", owner: "A", roles: ["app", "remote"], userOnly: true,
     params: z.object({ pluginId: AnyPluginId }),
     result: z.object({ grants: z.array(PluginGrantView).max(256) }),
     doc: "The files and folders the user picked for a plugin, for its page in Settings. Kept until the user removes them or the plugin.",
