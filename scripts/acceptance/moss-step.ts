@@ -1769,8 +1769,61 @@ async function scrollMaterials(w: MossWindow): Promise<void> {
   }
 }
 
-/** A bot's character: picked on its look page, drawn at the top of its chat, and taken away again. */
+/** A bot's character: picked on its look page, drawn at the top of its chat, alive in the list too, and taken away again. */
 async function characterRow(s: UnitState): Promise<string> {
+  // The person's setting is part of what is looked at, so the row says it: GitHub's Macs have Reduce Motion on, and then the list shows the still portrait.
+  const motion = async (value?: "no-preference" | "reduce"): Promise<unknown> => s.w.cdp.send("Emulation.setEmulatedMedia", { features: value === undefined ? [] : [{ name: "prefers-reduced-motion", value }] }, await s.w.main());
+  await motion("no-preference");
+  try { return await characterParts(s, motion); } finally { await motion().catch(() => undefined); }
+}
+
+/** She lives in the list: with the window hidden she stands where she is and goes on when it is back; with less motion asked for the still portrait is there;
+ *  while another bot's chat is open she is drawn there by herself, and back in her own it is the drawing at the top again. */
+async function aliveInList({ w }: UnitState, motion: (value: "no-preference" | "reduce") => Promise<unknown>): Promise<void> {
+  const row = "[data-bot-row=alpha]", canvas = `document.querySelector('${row} .live-portrait[data-alive] canvas')`;
+  const mirrored = (when: string) => w.waitFor(`the drawing at the top of the chat, shown in the list too (${when})`, `!!${canvas} && !document.querySelector('${row} iframe')`, 60_000);
+  const picture = `(() => { const from = ${canvas}; if (!from) return ""; const c = document.createElement("canvas"); c.width = from.width; c.height = from.height; c.getContext("2d").drawImage(from, 0, 0); return c.toDataURL(); })()`;
+  const moves = async (when: string) => {
+    const was = await w.eval<string>(picture);
+    await w.waitFor(`the character moving in the list (${when})`, `(() => { const now = ${picture}; return now !== "" && now !== ${JSON.stringify(was)}; })()`, 30_000);
+  };
+  await mirrored("picked");
+  await moves("picked");
+  // What the window's own page is told when it is hidden and shown (main/preload.ts), in the character's document.
+  const hidden = async (on: boolean) => {
+    const docs = (await w.cdp.documents()).filter((d) => d.url.startsWith("moss-figure:"));
+    if (docs.length === 0) throw new Error("the character's document isn't among the window's");
+    for (const d of docs) await w.cdp.evaluate(d.session, `(document.documentElement.toggleAttribute("data-moss-paused", ${on}), document.dispatchEvent(new Event("moss:visibilitychange")), true)`);
+  };
+  await hidden(true);
+  let last = "";
+  for (const end = Date.now() + 30_000; ;) {
+    const now = await w.eval<string>(picture);
+    if (now !== "" && now === last) break;
+    if (Date.now() > end) throw new Error("the character goes on moving in the list while the window is hidden");
+    last = now;
+    await sleep(2_000);
+  }
+  await hidden(false);
+  await moves("the window was hidden");
+  await motion("reduce");
+  await w.waitFor("the still portrait in the list, with less motion asked for", `!!document.querySelector('${row} .live-portrait:not([data-alive]) img.bot-portrait') && !document.querySelector('${row} .live-portrait canvas')`, 20_000);
+  await motion("no-preference");
+  await mirrored("less motion no longer asked for");
+  const other = await w.eval<string | null>(`document.querySelector('[data-bot-row]:not(${row})')?.getAttribute("data-bot-row") ?? null`);
+  if (other === null) throw new Error("there is no second bot to go to");
+  const open = async (id: string) => {
+    await w.click(`[data-bot-row=${JSON.stringify(id)}]`);
+    await w.waitFor("the bot's chat open", `document.querySelector('[data-bot-row][aria-current="true"]')?.getAttribute("data-bot-row") === ${JSON.stringify(id)}`, 20_000);
+  };
+  await open(other);
+  await w.waitFor("the character alive in the list while another bot's chat is open", `!!document.querySelector('${row} .live-portrait[data-alive] iframe')`, 90_000);
+  await open("alpha");
+  await mirrored("back in her chat");
+  await moves("back in her chat");
+}
+
+async function characterParts(s: UnitState, motion: (value: "no-preference" | "reduce") => Promise<unknown>): Promise<string> {
   const { w, c, x } = s;
   await openBot(s, "alpha", "MOSS");
   const top = (): Promise<number> => w.eval<number>("Math.round(document.querySelector('.conversation__capsule').getBoundingClientRect().top)");
@@ -1789,12 +1842,12 @@ async function characterRow(s: UnitState): Promise<string> {
   const value = await kept(), after = await top();
   const inList = `document.querySelector("[data-bot-row=alpha] img.bot-portrait")?.getAttribute("src")?.startsWith("data:image/webp;base64,")`;
   await w.waitFor("its portrait in the list of bots, in the place of its face", `${inList} === true && !document.querySelector("[data-bot-row=alpha] .face")`, 60_000);
-  await w.waitFor("the drawing at the top of the chat, shown in the list too", "!!document.querySelector('[data-bot-row=alpha] .live-portrait[data-alive] canvas') && !document.querySelector('[data-bot-row=alpha] iframe')", 60_000);
+  await aliveInList(s, motion);
   if (value !== "pack:moss/alpha-figure#alpha") x.fail(`the engine keeps ${JSON.stringify(value)} as the bot's character`);
   if (after !== before) x.fail(`the bot's name moved from ${before} to ${after}`);
   await pick("None");
   await w.waitFor("the face back at the top of the chat", "!!document.querySelector('.bot-head .face') && !document.querySelector('.bot-head iframe') && !document.querySelector('[data-bot-row=alpha] .bot-portrait')", 30_000);
-  return `MOSS's character picked on its look page (kept as ${String(value)}), drawn in the face's place with the name at ${after} as before, its portrait in the list and then the same drawing alive; None, and the face is back`;
+  return `MOSS's character picked on its look page (kept as ${String(value)}), drawn in the face's place with the name at ${after} as before, its portrait in the list and then the same drawing, moving there, also after the window was hidden, with less motion no longer asked for, and after another bot's chat; None, and the face is back`;
 }
 
 async function glassRow(s: UnitState): Promise<string> {
