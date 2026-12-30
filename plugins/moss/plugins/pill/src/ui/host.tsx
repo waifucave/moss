@@ -18,6 +18,8 @@ export interface PillHost {
   environment?: SurfaceEnvironment;
   /** Opens, moves and sizes the pill's window, and passes clicks outside its regions through (lane E). */
   window?: SurfaceHostApi;
+  /** Puts the pill away again, while the person has it called up (`rest.ts`); absent, it stays on the screen. */
+  leave?(): void;
   /** `bots.read`: every bot, in the order the user keeps them. */
   bots: readonly PillBot[];
   /** The `pill.target` entries the spot shows (a question for lane B: how a declaring component lists them). */
@@ -69,6 +71,7 @@ export function PillApp(_: PillEntryProps<{ surface: string }>): ReactElement | 
       setPicked(id);
     },
     onSend: (text: string) => host.send(userSendTarget(target.ref), text),
+    ...(host.leave !== undefined ? { onLeave: host.leave } : {}),
   };
   return host.environment ? <PillSurface {...common} environment={host.environment} host={host.window} /> : <DispatchPill {...common} />;
 }

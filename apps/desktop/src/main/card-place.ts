@@ -1,15 +1,11 @@
-// Where a pending card is drawn in this program (MOSS Code's window process, which draws the island too until lane HS moves
-// it to the background host), one place at a time, by the ENGINE's router (spec revision 19, §3.5, ruling A, R1; lane RT):
-// this main process reports its window's presence (`presence.report`: focused or not, which session or bot it shows) and
+// Where a pending card is drawn in MOSS Code's window process, one place at a time, by the ENGINE's router (spec §3.5, ruling A, R1;
+// lane RT): this main process reports its window's presence (`presence.report`: focused or not, which session or bot it shows) and
 // follows the placement the engine sends back (`card_placed`, `card.placement`). The engine's place maps to this window's:
 //   conversation  the window shows the card's session or bot: its conversation draws it in place;
-//   strip         the window is focused and shows something else (or the card has no session): the window's own strip,
-//                 drawn by the core (the app's own card page, docked inside the window), unless the conversation on screen
-//                 already draws it;
-//   island        no window of the product is focused: the island draws it; `elsewhere` cannot happen while this program
-//                 draws the island, and is drawn there too, so a card is never left where nobody sees it.
-// Until the engine has placed a card (an engine before lane RT's, or the beat before its first `card_placed`), the old
-// window-local rule stands in (the owner's ruling, 2026-11-13: the island shows cards only while the window is not in front).
+//   strip         the window shows something else (or the card has no session): the window's own strip, drawn by the core (the app's
+//                 own card page, docked inside the window), unless the conversation on screen already draws it;
+//   elsewhere     no window of the product is open: the card waits for one, and a system notification says so.
+// Until the engine has placed a card (the beat before its first `card_placed`), it is this window's while that is in front.
 // The press gate follows the placement (`pressMatchesPlacement`), never window focus. Pure, so each placement and each move
 // is tested; index.ts feeds it the engine's placement, the window's state and which cards its own frames asked for.
 import { pressMatchesPlacement, type CardPlacement, type PresenceReport, type Showing } from "@waifucave/moss-protocol";
@@ -17,26 +13,27 @@ import { pressMatchesPlacement, type CardPlacement, type PresenceReport, type Sh
 /** This program's one window, as it names itself to the router. */
 export const MAIN_WINDOW = "main";
 
-/** Where this program draws a card: its conversation, the window's own strip (`window`), or the island. */
-export type CardPlace = "conversation" | "window" | "island";
+/** Where this program draws a card: its conversation, the window's own strip (`window`), or nowhere yet: it waits for a window. */
+export type CardPlace = "conversation" | "window" | "waits";
 
 /** The place for a card now. `drawnInWindow`: a part of the main window (its conversation) has asked for the card's frames, so
  *  it is drawn there in place; a card no part of the window draws (a plugin OK from the Plugins page or the CLI, the card of a
  *  conversation that isn't the one on screen) is the app's own card. */
 export function placeCard(input: { front: boolean; drawnInWindow: boolean }): CardPlace {
-  if (!input.front) return "island";
+  if (!input.front) return "waits";
   return input.drawnInWindow ? "conversation" : "window";
 }
 
 const WHY: Record<CardPlace, string> = {
   conversation: "shown in the conversation (window foreground)",
   window: "shown in the window's own card (window foreground, no conversation draws it)",
-  island: "shown on the island (window not foreground)",
+  waits: "waits for a window (none is open)",
 };
 
 /** The one log line for a card's place: where it went and why, or where it moved from and to. Ids and words of the app only. */
 export function placeLine(cardId: string, now: CardPlace, before?: CardPlace): string {
-  return before === undefined ? `card: ${cardId} ${WHY[now]}` : `card: ${cardId} moved to ${now === "island" ? "the island (window not foreground)" : now === "conversation" ? "the conversation (window foreground)" : "the window's own card (window foreground)"} from ${before === "island" ? "the island" : before === "conversation" ? "the conversation" : "the window's own card"}`;
+  const of = (p: CardPlace) => (p === "waits" ? "waiting for a window" : p === "conversation" ? "the conversation" : "the window's own card");
+  return before === undefined ? `card: ${cardId} ${WHY[now]}` : `card: ${cardId} moved to ${of(now)} from ${of(before)}`;
 }
 
 /** The place for a card by the engine's placement (`placed`), or by the window-local rule while the engine has placed none. */
@@ -44,48 +41,37 @@ export function placeFromEngine(placed: CardPlacement | undefined, input: { fron
   if (placed === undefined) return placeCard(input);
   if (placed.kind === "conversation") return "conversation";
   if (placed.kind === "strip") return input.drawnInWindow ? "conversation" : "window";
-  return "island";
+  return "waits";
 }
 
-/** Whether a surface of the island may place a card's frames right now: only for a card the engine placed on the island (or,
- *  while it has placed none, while the window is not in front). */
-export function islandMayDraw(placed: CardPlacement | undefined, front: boolean): boolean {
-  if (placed === undefined) return !front;
-  return placed.kind === "island" || placed.kind === "elsewhere";
-}
+/** Where a press came from in this program: the window (its conversation or its strip), or the app's own fallback card, the
+ *  2-second safety net shown when no part put the buttons up (it answers wherever the card is placed: it is the one place left
+ *  that shows it). */
+export type PressSource = "window" | "fallback";
 
-/** Where a press came from in this program: the island's frame, the window (its conversation or its strip), or the app's own
- *  fallback card, the 2-second safety net shown when no surface put the buttons up (it answers wherever the card is placed:
- *  it is the one place left that shows it). */
-export type PressSource = "island" | "window" | "fallback";
-
-/** Whether a press is taken, by the engine's placement (`pressMatchesPlacement`): the island only for a card placed there, the
- *  window only for one placed in it. While the engine has placed none, the window-local rule: no island press while the
- *  window is in front. The sealed page's own gates (and the engine's own placement check at `card.answer`) still judge it. */
-export function pressMayBeTaken(input: { from: PressSource; placed: CardPlacement | undefined; front: boolean; /** The window the press was made in, by its presence name: the main window's (`MAIN_WINDOW`) unless said, a session window's (`session.<n>`) when it is one. */ window?: string }): boolean {
-  if (input.from === "fallback") return true;
-  if (input.placed === undefined) return !(input.from === "island" && input.front);
-  const placed: CardPlacement = input.placed.kind === "elsewhere" ? { kind: "island" } : input.placed;
-  return pressMatchesPlacement(placed, input.from === "island" ? { kind: "island" } : { kind: "window", program: "code", window: input.window ?? MAIN_WINDOW });
+/** Whether a press is taken, by the engine's placement (`pressMatchesPlacement`): the window only for a card placed in it, and one
+ *  the engine hasn't placed yet. The sealed page's own gates (and the engine's own placement check at `card.answer`) still judge it. */
+export function pressMayBeTaken(input: { from: PressSource; placed: CardPlacement | undefined; /** The window the press was made in, by its presence name: the main window's (`MAIN_WINDOW`) unless said, a session window's (`session.<n>`) when it is one. */ window?: string }): boolean {
+  if (input.from === "fallback" || input.placed === undefined) return true;
+  return pressMatchesPlacement(input.placed, { kind: "window", program: "code", window: input.window ?? MAIN_WINDOW });
 }
 
 /** What the app calls each program of the product. */
 const PROGRAM_NAME: Record<string, string> = { code: "MOSS Code", moss: "MOSS" };
 const programName = (program: string): string => PROGRAM_NAME[program] ?? program;
 
-/** The words for where a card really is, by the router's placement: "on the island", "in MOSS Code's window, its conversation"
- *  (or "its own card", the window's strip), "nowhere on this computer" (no window or host to draw it), or "not placed yet".
+/** The words for where a card really is, by the router's placement: "in MOSS Code's window, its conversation" (or "its own card",
+ *  the window's strip), "nowhere on this environment" (no window to draw it), or "not placed yet".
  *  Ids and words of the app only: the one name the refusal's log line and its reason both use. */
 export function cardPlaceName(placed: CardPlacement | undefined): string {
   if (placed === undefined) return "not placed yet";
-  if (placed.kind === "island") return "on the island";
-  if (placed.kind === "elsewhere") return "nowhere on this environment (no window of MOSS's is in front)";
+  if (!("program" in placed)) return "nowhere on this environment (no window of MOSS's is open)";
   return `in ${programName(placed.program)}'s window, ${placed.kind === "conversation" ? "its conversation" : "its own card"}`;
 }
 
 /** The words for where a press came from. */
 export function pressSourceName(from: PressSource): string {
-  return from === "island" ? "the island" : from === "window" ? "MOSS Code's window" : "MOSS Code's own card";
+  return from === "window" ? "MOSS Code's window" : "MOSS Code's own card";
 }
 
 /** A refused press: the log line, and the reason the person reads (where the card is now, in the app's words). */
@@ -93,17 +79,8 @@ export function pressRefusal(from: PressSource, placed: CardPlacement | undefine
   const at = placed === undefined ? "the router has not placed yet" : `the router placed ${cardPlaceName(placed)}`;
   const log = `sealed: answer refused (a press from ${pressSourceName(from)} for a card ${at})`;
   if (placed === undefined) return { log, reason: "this card has no place yet; try again in a moment" };
-  if (placed.kind === "island") return { log, reason: "this card is on the island now" };
-  if (placed.kind === "elsewhere") return { log, reason: "this card is waiting: no window of MOSS's was in front to take it; bring MOSS Code forward and press it again" };
+  if (!("program" in placed)) return { log, reason: "this card is waiting: no window of MOSS's was open to take it; bring MOSS Code forward and press it again" };
   return { log, reason: `this card is in ${programName(placed.program)}'s window now` };
-}
-
-/** Whether the frames of a window count as showing a card's buttons: only those of the place the router put the card (the island's
- *  surfaces for a card on the island, the window's own frames for one in the window). A button in a place a press is refused
- *  from shows the card to nobody who can answer it. While the engine has placed none, every window counts. */
-export function windowShowsCard(placed: CardPlacement | undefined, isIslandWindow: boolean): boolean {
-  if (placed === undefined) return true;
-  return placed.kind === "island" || placed.kind === "elsewhere" ? isIslandWindow : !isIslandWindow;
 }
 
 /** A pending card's place went away: where it goes now (the same rule as its first place) and whether the safety net's timer
@@ -114,7 +91,7 @@ export function replacement(i: { placed: CardPlacement | undefined; front: boole
 
 /** What a card's move from one place to another does to the app's own card: nothing when the place did not change (an open one
  *  stays open, a running timer runs on); to the window's own place, its card at once unless one is already open; to the
- *  conversation or the island, an open one stands down and the safety net's timer starts over. */
+ *  conversation, an open one stands down and the safety net's timer starts over. */
 export function netMove(before: CardPlace | undefined, now: CardPlace, netOpen: boolean): "none" | "show-strip" | "stand-down" {
   if (before === now) return "none";
   if (now === "window") return netOpen ? "none" : "show-strip";
@@ -174,7 +151,7 @@ export function mossFront(main: WatchedWindow | undefined, cardWindows: Iterable
   return { exists: true, visible: shown || live.some((w) => w.isVisible()), minimized: !shown && live.some((w) => w.isMinimized()), focused };
 }
 
-/** The preview's window state: it has no island and no host, so no other place could draw a card; its one window counts as in front (focused, visible) whenever it
+/** The preview's window state: it has no host; its one window counts as in front (focused, visible) whenever it
  *  exists, whatever the screen's focus is, and the router keeps every card in it. Used only by the preview build (index.ts `mainState`). */
 export function previewMainState(main: { isDestroyed(): boolean } | undefined): { exists: boolean; visible: boolean; minimized: boolean; focused: boolean } {
   return main === undefined || main.isDestroyed() ? { exists: false, visible: false, minimized: false, focused: false } : { exists: true, visible: true, minimized: false, focused: true };

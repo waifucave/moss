@@ -21,6 +21,7 @@ import { CardBody } from "./Card";
 import { Children } from "./Children";
 import { BROWSER_FRAMES, Plume, type FrameTimers } from "./Plume";
 import { Preview } from "./Preview";
+import { useLeaves } from "./rest";
 import { Shell } from "./Shell";
 import { usePillStyles } from "./styles";
 
@@ -71,6 +72,8 @@ export interface DispatchPillProps {
   initialMenu?: BarMenu;
   reducedMotion?: boolean;
   timers?: FrameTimers;
+  /** The person called it and it is on the screen: Escape and being left for a while end that (`rest.ts`). Absent, it stays. */
+  onLeave?: () => void;
 }
 
 /** How long the old content takes to fade before a swap moves the shape. */
@@ -133,6 +136,8 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
   const [inFlight, setInFlight] = useState<ReadonlySet<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [hovered, setHovered] = useState(false);
+  /** The caret is in it. (A window that lost the keyboard keeps its active element, so the window's own focus counts.) */
+  const [held, setHeld] = useState(false);
   // The pill's shape never changes between a press and its release: a press on the Send circle also moves the focus (into or out of the
   // field), and the focus handlers widen or fold the pill, which moves the circle from under the pointer before the click it was
   // aimed at (the click lands on nothing and the words stay). A change the focus asks for while a pointer is down waits for the release
@@ -381,6 +386,20 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
     });
   }, [onPieces, s.target.width, s.target.height, openMenu, menuMeasured.width, menuHeight, agents.length]);
 
+  // Called up and left again: it goes by itself. (The pointer that was on it when it went is no sign of the next time.)
+  const onLeave = props.onLeave;
+  useEffect(() => { if (onLeave === undefined) setHovered(false); }, [onLeave]);
+  useEffect(() => {
+    const win = stageRef.current?.ownerDocument.defaultView;
+    if (!win) return;
+    const gone = () => setHeld(false);
+    const back = () => setHeld(stageRef.current?.contains(stageRef.current.ownerDocument.activeElement) === true);
+    win.addEventListener("blur", gone);
+    win.addEventListener("focus", back);
+    return () => { win.removeEventListener("blur", gone); win.removeEventListener("focus", back); };
+  }, []);
+  useLeaves(onLeave, !hovered && !held && draft.length === 0 && menu === null && card === null);
+
   const setDraft = (text: string) => {
     if (props.draft === undefined) setOwnDraft(text);
     props.onDraft?.(text);
@@ -410,6 +429,7 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
     }
     setPresentation("compact");
     inputRef.current?.blur();
+    onLeave?.();
   };
 
   const questionDraft = (c: QuestionCard) => questionDrafts[c.id] ?? emptyDraft();
@@ -457,7 +477,7 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
   const shownPreview = drawn.startsWith("preview:") ? turnPreview(exchanges, Number(drawn.slice(8))) : null;
 
   return (
-    <div ref={stageRef} className="clp-stage" data-hovered={hovered && !reducedMotion ? "true" : undefined} data-presentation={presentation} data-running={running || undefined} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+    <div ref={stageRef} className="clp-stage" data-hovered={hovered && !reducedMotion ? "true" : undefined} data-presentation={presentation} data-running={running || undefined} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.nativeEvent.isComposing && e.keyCode !== 229) collapse(); }}>
       <div className="clp-stack">
         <Children
           items={agents}

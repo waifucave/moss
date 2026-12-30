@@ -339,6 +339,11 @@ export interface SurfaceRequest {
   bounds?: Rect;
   /** In the window's own space. */
   regions?: readonly Rect[];
+  /** It rests off the screen: it shows only once the person calls it (its tray line, a tap its manifest asks for), until they put
+   *  it away again or it asks for that itself (`away`). Its environment says when it was called (`called`). */
+  rests?: boolean;
+  /** The person is done with it: it is put away, as its tray line would. */
+  away?: true;
 }
 
 /** Where a surface window lives, as its part reads it (lane G's `SurfaceEnvironment`): the OS, on Linux the display
@@ -349,6 +354,8 @@ export interface SurfaceEnvironment {
   os: "macos" | "windows" | "linux";
   session?: "wayland" | "x11";
   display: { bounds: Rect; workArea: Rect; notch: Rect | null };
+  /** The person called up a surface that rests off the screen, and hasn't put it away again. */
+  called?: boolean;
 }
 
 /** A place in the app the core opens on a part's request (the island's Usage and Devices tabs open Settings there). */

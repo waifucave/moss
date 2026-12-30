@@ -605,6 +605,8 @@
     "moss.settings.list.whenAnAgentFinishes": "When an agent finishes",
     "moss.settings.list.anAgentABotStartedHas": "An agent a bot started has finished its work.",
     "moss.settings.list.playSounds": "Play sounds",
+    "moss.settings.list.keepThePill": "Keep the message pill on the screen",
+    "moss.settings.list.keepThePillHelp": "Off, it comes when you call it: with a four-finger tap on a Mac's trackpad, or with Dispatch Pill in the menu bar or tray.",
     "moss.settings.list.letYourEnvironmentPlayItsNotification": "Let your environment play its notification sound. Off, the banners show silently.",
     "moss.settings.list.whatEveryToolOfThisPlugin": "What every tool of this plugin may do. Ask follows the environment's level; a connector's tool asks on a card at every level below fully automatic.",
     "moss.settings.list.alwaysBlock": "Always block",
