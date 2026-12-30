@@ -191,14 +191,16 @@ final class CharacterOnEngineUITests: XCTestCase {
             app.otherElements["phone-tabs"].buttons["Chat"].tap()
             stands(says, "\(name), back from another tab")
             XCUIDevice.shared.press(.home)
-            try await Task.sleep(for: .seconds(3))
-            let behind = try await draws(harness)
+            // (Followed for a while: what the system does once as it puts an app away isn't drawing, and drawing would go on.)
+            var away: [Double] = []
+            for _ in 0..<4 { away.append(try await draws(harness)) }
+            let behind = away[3]
             app.activate()
             stands(says, "\(name), back in front")
-            print("IW long chat, \(name): her page used \(front) s of processor in 5 s in front, \(tab) s behind another tab, \(behind) s behind another app")
+            print("IW long chat, \(name): her page used \(front) s of processor in 5 s in front, \(tab) s behind another tab, and behind another app \(away.map { String(format: "%.3f", $0) }.joined(separator: ", ")) s in four times 5 s one after the other")
             XCTAssertGreaterThan(front, 0.05, "\(name): she draws in front")
             XCTAssertLessThan(tab, front / 4, "\(name): she draws behind another tab")
-            XCTAssertLessThan(behind, front / 4, "\(name): she draws behind another app")
+            XCTAssertLessThan(behind, front / 4, "\(name): she still draws behind another app after 15 s: \(away)")
         }
         // The same measure of the chat alone, to know what is the chat's and what is hers.
         _ = try await readsBack(nil, says: nil, "without her")
