@@ -180,6 +180,20 @@ export class KeptWork {
     this.#timer ??= setInterval(() => void this.tick(), LOOK_MS);
   }
 
+  /** The name of the copy the plugin's half has of the work: a save of the document says it, and the copy goes with that. */
+  get copy(): string | undefined { return this.#handed || this.#sent !== undefined ? this.#id : undefined; }
+
+  /** The document was written to its file, and the copy `id` went with that. */
+  written(id: string): void {
+    if (this.#ended || id !== this.#id) return;
+    if (this.#copying) { this.#over = true; return; }
+    this.#id = crypto.randomUUID();
+    this.#handed = this.#made = false;
+    this.#sent = this.#last = undefined;
+    // What was changed while it was being written has no copy yet.
+    this.#behind();
+  }
+
   /** The document has nothing unsaved any more: its copy goes. */
   #let(): void {
     clearInterval(this.#timer);
@@ -191,7 +205,7 @@ export class KeptWork {
     this.#touched = this.#tooLarge = false;
     if (had) void this.#say({ op: "kept-drop", id }).catch(() => undefined);
     this.#made = false;
-    if (had) this.#tell();
+    if (had || this.#told !== this.state) this.#tell();
   }
 
   #due(): boolean {
