@@ -32,6 +32,8 @@ s = s.replace(a, () => a + `    if (!what.startsWith("keys from the message box"
         await chord(doc, "j", "KeyJ", 74);
         await sleep(700);
         const at = await cdp.centerOf(doc, BOX);
+        const where = String(await cdp.evaluate(doc, "(() => { const r = (q) => { const e = document.querySelector(q); if (e === null) return 'none'; const b = e.getBoundingClientRect(); return [b.x, b.y, b.right, b.bottom].map(Math.round).join(' '); }; const n = [...document.querySelectorAll('[role=menu] button, [role=menu] [role^=menuitem]')].find((e) => /New session/.test(e.textContent)); const q = n === undefined ? 'none' : (() => { const b = n.getBoundingClientRect(); return [b.x, b.y, b.right, b.bottom].map(Math.round).join(' '); })(); return 'menu ' + r('[role=menu]') + '; its New session ' + q + '; the pill ' + r('.cl-composer__under [data-place=environment]') + '; the box ' + r('.cl-composer textarea'); })()"));
+        if (i < 3) console.error("LOOK places: " + where + "; the middle " + JSON.stringify(at));
         const under = at === undefined ? "" : String(await cdp.evaluate(doc, "document.elementFromPoint(" + at.x + "," + at.y + ")?.closest('button')?.textContent ?? 'the box'"));
         await inBox();
         await sleep(500);

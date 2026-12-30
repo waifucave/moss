@@ -16,12 +16,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
-        box: [as it was, mended]
+        box: [as it was]
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
       MOSS_ACCEPT_MEASURE: "mac-only"
-      LOOK_ROUNDS: "30"
+      LOOK_ROUNDS: "15"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - if: runner.os == 'macOS'
@@ -46,6 +46,11 @@ jobs:
           git fetch --depth 1 origin bbfbc3ed9ef3199468879d461f4219ca45944748
           git checkout bbfbc3ed9ef3199468879d461f4219ca45944748 -- plugins/moss/plugins/composer/client
       - run: bun scripts/look/patch.ts
+      - name: A name as long as the Macs' have
+        run: |
+          n=iad20-gt1021-3846a305-de52-4782-a3cf-5f58f08b09d0-A659C1AC4598
+          echo "127.0.0.1 $n" | sudo tee -a /etc/hosts > /dev/null
+          sudo hostname "$n"
       - name: The part, sixty times
         shell: bash
         run: |
