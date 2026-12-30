@@ -151,6 +151,8 @@ export interface DaemonLinksInput {
   personAt?: () => boolean;
   /** The daemon's update gate (`RunningDaemon.updateGate`, lane M): the lease renews just before an update's restart. */
   updateGate?: UpdateRestartGate;
+  /** This computer was removed and gets a new key at its next start, which is due (`DeviceLinksOptions.onNewKeyDue`). */
+  onNewKeyDue?: DeviceLinksOptions["onNewKeyDue"];
   /** The handshake: at the account settings' `handshakeUrl` (production's unless a dev or test build overrides it) by
    *  default; a test's local stand-in, or null for none. */
   handshake?: HandshakeClient | null;
@@ -230,6 +232,7 @@ export async function startDaemonLinks(input: DaemonLinksInput): Promise<DaemonL
     ...(input.mainComputer !== undefined ? { mainComputer: input.mainComputer } : {}),
     ...(driver !== undefined ? { driver } : {}),
     ...(input.updateGate ? { updateGate: input.updateGate } : {}),
+    ...(input.onNewKeyDue ? { onNewKeyDue: input.onNewKeyDue } : {}),
     openCard,
     ...(input.startingUntil ? { transport: { startingUntil: input.startingUntil } } : {}),
     ...(input.onRegistry ? { onRegistry: input.onRegistry } : {}),

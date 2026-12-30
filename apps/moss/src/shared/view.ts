@@ -387,6 +387,8 @@ export interface RoutineRow {
   once?: true;
   /** Its runs of the last 30 days, and how many brought something. */
   lately?: { runs: number; brought: number };
+  /** Who made it, as far as that is known, and when. */
+  made?: { by: "itself" | "conversation"; at?: number };
   /** Its schedule trigger as written (`every 6h`, `0 8 * * 1-5`), for the edit form; none when it has no schedule. */
   scheduleSpec?: string;
   /** The type of the plugin's trigger that starts it, where that alone does. */
@@ -518,6 +520,8 @@ export interface BotSetting {
   options?: { value: string; title: string; detail?: string; help?: string }[];
   /** The options aren't all there is: another may be typed. */
   more?: true;
+  /** The plugin offers its default through a null write. */
+  reset?: true;
   min?: number;
   max?: number;
   value?: unknown;
@@ -535,16 +539,13 @@ export interface BotRecordRow {
   isDefault?: boolean;
   /** The "visual answers" switch: absent reads as on. */
   visualAnswers?: boolean;
-  /** Whether it starts things by itself: absent reads as on. */
+  /** "Sets routines by itself": absent reads as on. */
   ownWork?: boolean;
   /** Whether its pages may open what is on the local network (the settings list's entry); absent where that can't be changed. */
   lan?: boolean;
   face?: BotFace;
   instructionsBytes: number;
 }
-
-/** One of a bot's looks for something to do by itself (the protocol's `BotLook`). */
-export interface BotLookRow { at: number; endedAt?: number; outcome: "running" | "nothing" | "did" | "stopped" | "failed"; found?: string; said?: string }
 
 /** A change to a bot's record or instructions; `null` clears a field back to the default. */
 export interface BotEdit {
@@ -702,8 +703,6 @@ export interface MossBridge {
   removeRoutine?(bot: string, id: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A bot's memory files and one file's text (`memory.list`, `memory.read`): read only. */
   memory(bot: string): Promise<MemoryFileRow[] | { waiting: true }>;
-  /** What a bot did by itself, the newest first, and when it looks next (`bot.looks`). */
-  botLooks?(bot: string): Promise<{ looks: BotLookRow[]; next?: number } | { waiting: true }>;
   memoryFile(bot: string, path: string): Promise<{ text: string } | { ok: false; why: string }>;
   pictures(bot: string): Promise<PictureRow[] | { waiting: true }>;
   openPicture(id: string): Promise<boolean>;
@@ -902,7 +901,6 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   runRoutine: "call",
   editRoutine: "call", removeRoutine: "call", copyRoutineAddress: "call", createRoutine: "call",
   memory: "none",
-  botLooks: "none",
   memoryFile: "none",
   pictures: "none",
   openPicture: "none",

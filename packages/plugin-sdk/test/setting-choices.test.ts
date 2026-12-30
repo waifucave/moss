@@ -24,3 +24,16 @@ test("a long list keeps its first 256, and still says that there are more", () =
   const many = Array.from({ length: 256 }, (_, i) => ({ value: `v${i}`, title: `Voice ${i}` }));
   expect(settingChoiceList([...many, { more: true }])).toMatchObject({ more: true, choices: { length: 256 } });
 });
+
+test("a named reset stays separate from values, including a real voice named default", () => {
+  const reset = { reset: true } as const;
+  const named = { value: "default", title: "Default recording" };
+  const entries: SettingChoiceAnswer = [reset, named, { more: true }];
+  expect(settingChoiceList(entries)).toEqual({ choices: [named], reset: true, more: true });
+  expect(SettingChoice.safeParse(reset).success).toBe(false);
+  expect(settingChoiceList([named])).toEqual({ choices: [named] });
+  expect(settingChoiceList([{ value: "", title: "Empty" }, { reset: "true" }])).toEqual({ choices: [] });
+  expect(settingChoiceList([{ ...named, reset: true }])).toEqual({ choices: [named] });
+  const many = Array.from({ length: 256 }, (_, i) => ({ value: String(i), title: "Voice" }));
+  expect(settingChoiceList([...many, reset, { more: true }])).toEqual({ choices: many, reset: true, more: true });
+});

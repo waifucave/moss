@@ -79,8 +79,8 @@ export type Os = (typeof OSES)[number];
 export const DEVICE_ID_RE = /^[a-z2-7]{32}$/;
 /** A Supabase user id (the account): what the services accept as `sub`. */
 export const ACCOUNT_RE = /^[\x21-\x7e]{1,128}$/;
-/** An Ed25519 signature, 64 bytes, base64url. */
-export const SIG_RE = /^[A-Za-z0-9_-]{86}$/;
+/** An Ed25519 signature, 64 bytes, base64url. Canonical: the last character carries 2 bits and four zero bits. */
+export const SIG_RE = /^[A-Za-z0-9_-]{85}[AQgw]$/;
 
 export const LIMITS = {
   /** How far a statement's `t` (ms) may be from the service's clock. */
@@ -99,6 +99,14 @@ export const LIMITS = {
   revokedRowKeepMs: 30 * 24 * 3600_000,
   /** Revoked ids kept per account; past it the oldest is forgotten first. */
   maxRevokedIds: 1024,
+  /** Removed ids kept of devices that never were on the list (phones, computers paired without the account), counted by themselves; past it the oldest is
+   *  forgotten first, so the newest always fits and none of the ids above goes for one. */
+  maxRemovedUnlisted: 1024,
+  /** Sessions noted per account, each with the devices it registered (`maxSessionDevices` at most); past it the one noted longest ago is forgotten, and is noted
+   *  again when its device next registers. And the ended ones, kept by themselves; past it the one ended longest ago is forgotten. */
+  maxSessions: 1024,
+  maxSessionDevices: 8,
+  maxEndedSessions: 1024,
   /** How long a revoke's answer waits for the other services to confirm it. */
   revokeAnswerMs: 2_000,
   /** When a service that didn't confirm a revoke is told again: past the call's own time limit, then as a deletion's steps are. */

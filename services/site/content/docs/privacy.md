@@ -120,7 +120,7 @@ When you pair your environments and phones:
 
 **Phone notifications**, once you set them up, go from your environment through a WaifuCave service to Apple or Google, and on to your phone. They need a WaifuCave account on that environment. The text is encrypted for your phone, so none of the three can read it. The service sees your account, which app, your phone's push address and when something was sent. [Phone notifications](/docs/phone-notifications/) has the rest.
 
-If you signed in to an account at WaifuCave, **Delete account** in Settings, or `moss account delete` in a terminal, deletes it for good: your sign-in, your devices' list with their names and keys, your phones' push addresses, your environments' webhook keys and the webhooks waiting for them, and what MOSS Cloud counted for you. Your other environments and phones sign out the next time they reach WaifuCave. Your conversations, bots, memory, settings and files, and your providers' keys, stay on your environment.
+If you signed in to an account at WaifuCave, **Delete account** in Settings, or `moss account delete` in a terminal, deletes it for good: your sign-in, your devices' list with their names and keys and a mark of the sign-in each one used, your phones' push addresses, your environments' webhook keys and the webhooks waiting for them, and what MOSS Cloud counted for you. Your other environments and phones sign out the next time they reach WaifuCave. Your conversations, bots, memory, settings and files, and your providers' keys, stay on your environment.
 
 ## Maps
 

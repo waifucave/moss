@@ -33,6 +33,7 @@ import { ContractError, type Unsubscribe } from "../../contracts/common";
 import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../../contracts/plugin-registry";
 import { RestartTracker, type RestartRules } from "../../registry/restarts";
 import { ENGINE, type StreamEvent, type StreamHub } from "../../streams/hub";
+import { programStart } from "../../agents/program-path";
 import { userEnv } from "./outside";
 import { endChild, readInto, restartRulesOf, Ring, SERVER_STOP_GRACE_MS, spawnChild, type ChildInput, type ServerChild } from "./outside-process";
 
@@ -117,6 +118,8 @@ interface Spawn {
   /** The program as the manifest names it, and the tree it was started from. */
   program: string;
   treeHash: string | undefined;
+  /** Where the program is, and what is started for it with its arguments (`programStart`). */
+  at: string;
   argv: string[];
   /** Where it runs when not in the user's home: a staged program's own folder. */
   cwd?: string;
@@ -271,11 +274,13 @@ export class PluginSpawns {
         const mode = statSync(resolved.at).mode;
         if ((mode & 0o100) === 0) chmodSync(resolved.at, (mode & 0o777) | 0o500);
       }
+      const start = await programStart(resolved.at, { ...userEnv(), ...env });
+      now = this.#startableNow(who.pluginId, name);
       const values: Record<string, string> = resolved.downloadDir !== undefined ? { downloadDir: resolved.downloadDir } : {};
       s = {
         pluginId: who.pluginId, name, program, treeHash: now.treeHash,
         ...(resolved.cwd !== undefined ? { cwd: resolved.cwd } : {}),
-        argv: [resolved.at, ...args.map((a) => fill(a, values))],
+        at: resolved.at, argv: [...start, ...args.map((a) => fill(a, values))],
         env: { ...userEnv(), ...Object.fromEntries(Object.entries(env).map(([k, v]) => [k, fill(v, values)])) },
         wanted: true, restarts: new RestartTracker(), waiters: [],
       };
@@ -326,7 +331,7 @@ export class PluginSpawns {
     const names: string[] = [];
     const exits: Promise<unknown>[] = [];
     for (const s of [...this.#spawns.values()]) {
-      const at = s.argv[0] ?? "";
+      const at = s.at;
       if (!folders.some((f) => at.startsWith(f + sep))) continue;
       names.push(`${s.pluginId}/${s.name}`);
       exits.push(this.#halt(s, why));

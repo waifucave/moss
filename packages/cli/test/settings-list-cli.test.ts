@@ -27,6 +27,7 @@ function fake(o: { yes?: boolean } = {}) {
       return { applied: true, entry: { ...e, ...(e.kind === "secret" ? { set: p.value !== null } : { value: p.value }) } };
     }
     if (method === "settings.choices" && p.list === "telemetry.preview") return { choices: [{ value: "0", title: "[" }, { value: "1", title: "]" }] };
+    if (method === "settings.choices" && p.list === "voices") return { reset: true, choices: [{ value: "default", title: "Recording" }] };
     if (method === "settings.choices") return { choices: [{ value: "anthropic/claude-x", title: "Claude X" }] };
     throw new Error(method);
   };
@@ -86,6 +87,7 @@ describe("moss settings", () => {
 
   test("choices lists a long list from its environment", async () => {
     const f = fake();
+    expect(await f.run(["choices", "voices"])).toBe("none  Use default\ndefault  Recording");
     expect(await f.run(["choices", "models"])).toBe("anthropic/claude-x  Claude X");
   });
 

@@ -56,3 +56,5 @@ form.composer textarea { flex: 1; font: inherit; padding: 8px; border-radius: 8p
 .tab .title { font-weight: 600; overflow-wrap: anywhere; }
 .url { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 canvas.live { display: block; width: 100%; height: auto; margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; background: #000; }
+canvas.live[tabindex="0"] { touch-action: none; }
+[hidden] { display: none !important; }

@@ -1,6 +1,7 @@
 // The account's side of the device registry (spec §8.1): with a waifucave account, signing in is enough to add a
 // device. This device registers its link key and box key with the account service; every device of the account is
-// taken into the registry from the account's list (`{via: "account"}`), and a device revoked there is revoked here.
+// taken into the registry from the account's list (`{via: "account"}`), and a device removed there is out here: one of its list, or one that never was on it
+// (a phone, a computer paired without the account), which the answer names by its id.
 //
 // And revocation's fan-out (§8.1, the controller's rulings): after the local revoke, which cuts the links at once,
 // the revoking device tells every service that keeps state for the revoked one: the account service, the hooks
@@ -35,6 +36,41 @@ export interface AccountDevicesOptions {
   account: AccountClient;
   device: DeviceKey;
   boxKey: BoxKey;
+  /** The ids the account says were removed, as each answer has them. */
+  heard?(removed: ReadonlySet<string>): void;
+  /** The person's devices as one group: what the account says was removed is told to the others as a removal made here is. */
+  group?: RevokeOptions["group"];
+  /** Taken out here because the account says so: what is left of its pair with this device ends. */
+  ended?(ids: readonly string[]): void;
+  /** The account says that this device itself was removed. */
+  selfRemoved?(): Promise<void>;
+}
+
+type Listing = Awaited<ReturnType<AccountClient["listDevices"]>>;
+
+/** Puts out here what the account says was removed; the ids that were still let in. */
+async function takeRemoved(o: Pick<AccountDevicesOptions, "registry" | "heard" | "group" | "ended">, listing: Listing): Promise<string[]> {
+  const ids = new Set([...listing.removed, ...listing.devices.filter((d) => d.revokedAt !== undefined).map((d) => d.id)]);
+  o.heard?.(ids);
+  const self = o.registry.self().id, out: string[] = [], done: Promise<void>[] = [];
+  for (const d of o.registry.list()) {
+    if (d.id === self || !ids.has(d.id) || out.includes(d.id)) continue;
+    const family = o.registry.phoneFamily(d.id);
+    // (One the account alone brought in is told to the others where the group has it too: links/one-group.ts, `removedOnAccount`.)
+    if (d.addedBy !== "account") o.group?.signRemoved(family);
+    done.push(o.registry.revoke(d.id, "removed on the account"));
+    out.push(...family);
+  }
+  if (out.length === 0) return out;
+  o.group?.tellAll();
+  o.ended?.(out);
+  await Promise.all(done);
+  return out;
+}
+
+/** Only what the account says was removed, without registering or adding anything: at the start, before anybody is let in. */
+export async function syncRemoved(o: Pick<AccountDevicesOptions, "registry" | "account" | "heard" | "group" | "ended">): Promise<string[]> {
+  return takeRemoved(o, await o.account.listDevices());
 }
 
 /** Registers this device with the account and takes the account's devices into the registry. */
@@ -42,11 +78,19 @@ export async function syncAccountDevices(o: AccountDevicesOptions): Promise<{ ad
   const sub = await o.account.accountId();
   if (sub === null) throw new ContractError("refused", "not signed in");
   const self = o.registry.self();
-  await o.account.registerDevice({ name: self.name, kind: self.kind, ...(self.os ? { os: self.os } : {}), boxKey: o.boxKey.publicKeyBase64Url });
+  // Refused (this device was removed, or the account is full), it still hears who was.
+  const refused = await o.account.registerDevice({ name: self.name, kind: self.kind, ...(self.os ? { os: self.os } : {}), boxKey: o.boxKey.publicKeyBase64Url }).then(() => undefined, (err: unknown) => ({ err }));
+  if (refused !== undefined && !(refused.err instanceof ContractError && (refused.err.code === "refused" || refused.err.code === "conflict"))) throw refused.err;
+  const answer = await o.account.listDevices();
+  const revoked = await takeRemoved(o, answer);
+  if (answer.removed.includes(self.id) || answer.devices.some((d) => d.id === self.id && d.revokedAt !== undefined)) {
+    await o.selfRemoved?.();
+    return { added: [], revoked, dropped: [] };
+  }
+  if (refused !== undefined) throw refused.err;
   o.registry.setBoxKey(self.id, o.boxKey.publicKeyBase64Url);
   const added: string[] = [];
-  const revoked: string[] = [];
-  const listing = await o.account.listDevices();
+  const listing = answer.devices;
   // A device the account brought in that it no longer lists (it left at sign-out, or its revoke was kept past 30 days
   // and cut to its id): forgotten here, so it isn't trusted on the account's word any more.
   const listed = new Set(listing.map((d) => d.id));
@@ -54,13 +98,7 @@ export async function syncAccountDevices(o: AccountDevicesOptions): Promise<{ ad
   for (const d of listing) {
     if (d.id === self.id) continue;
     const local = o.registry.get(d.id);
-    if (d.revokedAt !== undefined) {
-      if (local && local.revokedAt === undefined) {
-        await o.registry.revoke(d.id, "revoked on the account");
-        revoked.push(d.id);
-      }
-      continue;
-    }
+    if (d.revokedAt !== undefined) continue;
     if (!local) {
       const runsCore = d.kind === "desktop" || d.kind === "server" || d.kind === "cloud";
       try {

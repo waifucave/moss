@@ -73,7 +73,7 @@ export function liveTalk(d: LiveTalkDeps): { tell(state: unknown): void; close()
         const me = on;
         if (me?.id !== id || me.mic !== mic) return;
         me.out ??= api.streams.open("live-mic", { meta: { talk: id } }).then((w) => w.getWriter());
-        void me.out.then((w) => w.write(pcm)).catch(() => { if (on === me) { delete me.out; still(id); } });
+        void me.out.then((w) => on === me && me.mic === mic ? w.write(pcm) : undefined).catch(() => { if (on === me) { delete me.out; still(id); } });
       },
       failed: (denied) => { void Promise.resolve(api.host.call("talkFailed", { talk: id, why: denied ? S.holdDenied : S.dictationRefused })).catch(() => undefined); },
     });

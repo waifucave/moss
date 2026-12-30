@@ -13,46 +13,21 @@
 //   sender may reach, and a name or an id that no reachable session answers to is refused in ONE sentence whether the id
 //   is unknown, ended-and-forbidden or someone else's, so a refusal tells nothing about a session the sender may not reach.
 //   Message text is never logged.
-// * **The limit counts every send,** refused ones too, per sending session (a guess at ids cannot go on forever), and it is
-//   taken before anything else is read.
+// * **Nothing counts them** (the owner, 2026-12-29): sessions write each other as often and for as long as they like.
 // * A delivery is `{ from: "session" }` to any coding or agent session and to another bot's conversation, from any session (the
 //   receiver's `session_message`; its turn's origin is `agent`, never the person's: `originOf`); `{ from: "agent" }` from a bot's
 //   agent to its own bot's conversation or side thread, as today (`deliveredAs`).
 import {
-  LIST_SESSIONS_MAX, ReachableSession, SESSION_SEND_LIMIT, SESSION_SEND_WINDOW_MS, type SendMessageToolInput,
+  LIST_SESSIONS_MAX, ReachableSession, type SendMessageToolInput,
   mayReach, reachRefusal, resolveSessionTo, type SessionView, type WroteFirst,
 } from "@waifucave/moss-protocol";
 import type { SessionMessenger, SessionMessengerWorld } from "../../contracts/session-reach";
-import type { DeliveredInput, Disposition, TurnInput } from "../../contracts/session-host";
+import type { DeliveredInput, Disposition } from "../../contracts/session-host";
 import { isNotDeliveredOff } from "../../links/outbox";
-import { EXCHANGE_DEPTH_LIMIT, ExchangeDepths, brakeRefusal } from "../../sessions/exchange-depth";
-import { archivedMessage, drivenElsewhere, hasEnded, noticeAlone, noticeRefusal, notDelivered, notSent, programMissingRefusal, readSendMessage, sendWithNotice, TOO_MANY, type NoticeAsked, type ReportsTo } from "../../sessions/send-message";
+import { archivedMessage, drivenElsewhere, hasEnded, noticeAlone, noticeRefusal, notDelivered, notSent, programMissingRefusal, readSendMessage, sendWithNotice, type NoticeAsked, type ReportsTo } from "../../sessions/send-message";
 import type { IdleNotices } from "../../sessions/session-watches";
 
-export { EXCHANGE_DEPTH_LIMIT };
 export { AGENT_PROGRAM_MISSING, deliveryOutcome, programMissingRefusal } from "../../sessions/send-message";
-
-/** What counts a session's sends: the bots' `SendLimiter` is one. */
-export interface SendSlots {
-  /** Takes one send for `session`; false when it is over the limit. */
-  take(session: string): boolean;
-}
-
-/** The sends of each session over the last `SESSION_SEND_WINDOW_MS`. */
-export function sendSlots(now: () => number): SendSlots {
-  const sent = new Map<string, number[]>();
-  return {
-    take(session) {
-      const t = now();
-      const recent = (sent.get(session) ?? []).filter((at) => t - at < SESSION_SEND_WINDOW_MS);
-      const ok = recent.length < SESSION_SEND_LIMIT;
-      if (ok) recent.push(t);
-      if (recent.length === 0) sent.delete(session);
-      else sent.set(session, recent);
-      return ok;
-    },
-  };
-}
 
 /** The world the engine's messenger stands on: `SessionMessengerWorld`, with a delivery the host answers later and a link
  *  the session graph may take (the graph, lane CG, hears each delivery through the host). */
@@ -103,8 +78,8 @@ function withBots(sessions: readonly SessionView[]): Map<string, SessionView> {
 /** The form a message takes to its receiver, and so how the receiver's wire and prompt name the sender (never the person): a bot's own
  *  session to anything of a bot's is `bot`; a bot's agent to its own bot's conversation or side thread is `agent`; every other
  *  (a session to a session, a session to another bot's conversation) is that session's own message (`session`). */
-export function deliveredAs(me: Pick<SessionView, "id" | "kind" | "bot">, target: Pick<SessionView, "kind" | "bot">, text: string, depth: number, summary?: string): DeliveredInput {
-  const said = { text, depth, ...(summary === undefined ? {} : { summary }) };
+export function deliveredAs(me: Pick<SessionView, "id" | "kind" | "bot">, target: Pick<SessionView, "kind" | "bot">, text: string, summary?: string): DeliveredInput {
+  const said = { text, ...(summary === undefined ? {} : { summary }) };
   if (me.bot !== undefined && target.bot !== undefined) {
     if (me.kind === "bot" || me.kind === "side-thread") return { from: "bot", bot: me.bot, session: me.id, ...said };
     if ((target.kind === "bot" || target.kind === "side-thread") && target.bot === me.bot) return { from: "agent", agent: me.id, ...said };
@@ -116,30 +91,8 @@ const isEnded = (s: SessionView) => s.status === "stopped" || s.status === "fail
 
 export class EngineSessionMessenger implements SessionMessenger {
   readonly #world: EngineMessengerWorld;
-  readonly #slots: SendSlots;
-  /** The depth of each session's current exchange: the host's store when given (its turns feed it), else one of its own. */
-  readonly #depths: ExchangeDepths;
 
-  constructor(world: EngineMessengerWorld, slots: SendSlots = sendSlots(() => world.now()), depths: ExchangeDepths = new ExchangeDepths()) {
-    this.#world = world;
-    this.#slots = slots;
-    this.#depths = depths;
-  }
-
-  /** A turn of `session` starts on `input` (the driver's hook): its depth is the one the input puts it at. */
-  turnStarted(session: string, input: TurnInput): void {
-    this.#depths.turnStarted(session, input);
-  }
-
-  /** The person answered one of `session`'s cards or questions: it is back at depth 0. */
-  personSpoke(session: string): void {
-    this.#depths.personSpoke(session);
-  }
-
-  /** How far the exchange `session`'s current turn is in has gone without the person. */
-  depthOf(session: string): number {
-    return this.#depths.depthOf(session);
-  }
+  constructor(world: EngineMessengerWorld) { this.#world = world; }
 
   /** The bots that have messaged `session` before, as the rule's third input. */
   #wroteTo(session: string): WroteFirst {
@@ -160,13 +113,11 @@ export class EngineSessionMessenger implements SessionMessenger {
     return out;
   }
 
-  /** `approve`: the approval a bot's agent's message waits for after the rule and the brake have judged it (the manager's, over the
+  /** `approve`: the approval a bot's agent's message waits for after the rule has judged it (the manager's, over the
    *  bots' approval check): the plain refusal to give the agent, or undefined to go on. Never run for a target the sender may not reach. */
   /** `waitingFor`: the target's computer answers but hasn't taken it yet. `notice`: what came of `notifyWhenIdle`; `about`: the session it is
    *  asked of where nothing was sent. */
   async send(from: string, raw: SendMessageToolInput, approve?: (target: SessionView) => Promise<string | undefined>): Promise<{ delivered: string; disposition?: Disposition; waitingFor?: string; waitingForBackend?: string; notice?: NoticeAsked } | { about: string; notice: NoticeAsked } | { refused: string }> {
-    // Every send counts, the refused ones too: first, before anything is read.
-    if (!this.#slots.take(from)) return { refused: TOO_MANY };
     const input = readSendMessage(raw);
     if ("refused" in input) return input;
     const views = withBots(this.#world.sessions());
@@ -203,17 +154,10 @@ export class EngineSessionMessenger implements SessionMessenger {
     // A session an outside client drives answers MOSS's messages with a refusal: refused here, before "Sent".
     const client = input.message === undefined ? undefined : this.#world.drivenFrom?.(to);
     if (client !== undefined) return { refused: drivenElsewhere(client) };
-    // The brake, after the rule has judged the target (so what it says tells nothing of a session the sender may not reach):
-    // the depth of the sender's own turn, which the engine kept, and never anything the model wrote.
-    const depth = this.depthOf(from);
-    if (depth + 1 > EXCHANGE_DEPTH_LIMIT) {
-      return { refused: brakeRefusal(depth) };
-    }
-    const at = depth + 1;
     const notices = input.notifyWhenIdle === true ? this.#world.notices?.() : undefined;
     const noNotice = input.notifyWhenIdle === true ? noticeRefusal(notices, from, to, input.message === undefined) : undefined;
     if (noNotice !== undefined) return { refused: noNotice };
-    const asking = { reportsTo: this.#world.reportsTo, asking: from, session: to, depth: at };
+    const asking = { reportsTo: this.#world.reportsTo, asking: from, session: to };
     // The notice alone: nothing goes there, so nothing of a delivery is asked either.
     if (input.message === undefined) return { about: to, notice: noticeAlone({ ...asking, notices: notices! }) };
     // An agent placed on a computer that is off would take it and then fail its turn: refused now, as the outbox does.
@@ -225,7 +169,7 @@ export class EngineSessionMessenger implements SessionMessenger {
     if (refusal !== undefined) return { refused: refusal };
     // A message to a session the person started reaches it as that session's own (`session_message`, with the sender's title
     // and id), whoever sent it, a bot's session too: never the person's. Between bot sessions it stays the bots' own forms.
-    const delivered = deliveredAs(me, target, input.message, at, input.summary);
+    const delivered = deliveredAs(me, target, input.message, input.summary);
     const deliver = async (): Promise<unknown> => this.#world.deliver(to, delivered);
     let answer: unknown, notice: NoticeAsked | undefined;
     try {

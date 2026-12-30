@@ -346,9 +346,9 @@ export class SettingsList {
     const c = this.#find(p.computer);
     if (c.self) return this.listHere(p.list);
     this.#reachable(c);
-    const r = (await this.#carry(c.name, "settings.choices", { computer: c.name, list: p.list }, () => this.#o.request(c.device, "settings.choices", { list: p.list }))) as { choices?: unknown; more?: unknown };
+    const r = (await this.#carry(c.name, "settings.choices", { computer: c.name, list: p.list }, () => this.#o.request(c.device, "settings.choices", { list: p.list }))) as { choices?: unknown; more?: unknown; reset?: unknown };
     const parsed = z.array(z.unknown()).max(10_000).safeParse(r?.choices);
-    return { choices: parsed.success ? (parsed.data as SettingChoice[]) : [], ...(r?.more === true ? { more: true as const } : {}) };
+    return { choices: parsed.success ? (parsed.data as SettingChoice[]) : [], ...(r?.more === true ? { more: true as const } : {}), ...(r?.reset === true ? { reset: true as const } : {}) };
   }
 
   /** A list of this environment's, with whether it is complete: only a plugin's own may not be. */

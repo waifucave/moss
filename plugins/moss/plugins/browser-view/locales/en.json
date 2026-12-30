@@ -69,7 +69,7 @@
     "moss.browser-view.servers.list": "Dev servers",
     "moss.browser-view.servers.elsewhere": "{title}, runs on {environment}",
     "moss.browser-view.servers.inside": "Only this session's own commands can reach it",
-    "moss.browser-view.runsOn": "This page runs on {environment}. Press in it to take over.",
+    "moss.browser-view.runsOn": "This page runs on {environment}. You see pictures of it until you take over.",
     "moss.browser-view.runsOnHeld": "This page runs on {environment}. You have it now; your agent waits until you give it back.",
     "moss.browser-view.more": "More",
     "moss.browser-view.copyAddress": "Copy address",

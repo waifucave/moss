@@ -939,7 +939,7 @@ export const ui = {
   },
   /** The choices of a bot's `voice` setting: what the provider it speaks with lists, and the one it has though it isn't listed. Another can be typed where the
    *  provider has more than it lists, or can't say now. */
-  async voiceChoices(args: unknown): Promise<(Choice | { more: true })[]> {
+  async voiceChoices(args: unknown): Promise<(Choice | { more: true } | { reset: true })[]> {
     const bot = named((args as { bot?: unknown } | null)?.bot);
     if (bot === undefined) return [{ more: true }];
     const a = need();
@@ -955,12 +955,13 @@ export const ui = {
     const listed = (Array.isArray(said?.voices) ? (said.voices as { id?: unknown; name?: unknown; description?: unknown }[]) : []).flatMap((x) => {
       const id = named(x?.id), detail = words(x?.description, 200);
       return id === undefined || id.length > 256 ? [] : [{ value: id, title: words(x.name, 200) || id.slice(0, 200), ...(detail !== "" ? { detail } : {}) }];
-    }).slice(0, 200);
+    });
+    const shown = listed.slice(0, 200);
     return [
-      ...(entry === undefined || entry.value.ownVoice === true ? [{ value: "", title: "The provider's own" }] : []),
-      ...(has !== undefined && !listed.some((c) => c.value === has) ? [{ value: has, title: has.slice(0, 200) }] : []), ...listed,
+      ...(entry === undefined || entry.value.ownVoice === true ? [{ reset: true as const }] : []),
+      ...(has !== undefined && !shown.some((c) => c.value === has) ? [{ value: has, title: has.slice(0, 200) }] : []), ...shown,
       // Asked for one language it leaves others out, whatever it says.
-      ...(said?.more === false && language === undefined ? [] : [{ more: true as const }]),
+      ...(said?.more === false && language === undefined && listed.length === shown.length ? [] : [{ more: true as const }]),
     ];
   },
   /** The choices of a bot's `model` setting: the voice models of the provider that bot speaks with. One it has that isn't among them stays its choice. */

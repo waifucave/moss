@@ -69,7 +69,7 @@
     "moss.browser-view.servers.list": "開発サーバー",
     "moss.browser-view.servers.elsewhere": "{title}（{environment}で実行中）",
     "moss.browser-view.servers.inside": "このセッションのコマンドからのみ接続できます",
-    "moss.browser-view.runsOn": "このページは{environment}で開いています。クリックして操作を引き継げます。",
+    "moss.browser-view.runsOn": "このページは{environment}で開いています。操作を引き継ぐまで静止画です。",
     "moss.browser-view.runsOnHeld": "このページは{environment}で開いています。操作を返すまでエージェントは待機します。",
     "moss.browser-view.more": "その他",
     "moss.browser-view.copyAddress": "アドレスをコピー",

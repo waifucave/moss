@@ -1,9 +1,16 @@
 package com.waifucave.moss.phone
 
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
 import com.waifucave.moss.phone.model.KeepCount
+import com.waifucave.moss.phone.model.PhoneApp
+import com.waifucave.moss.phone.ui.BackgroundKeeper
+import com.waifucave.moss.phone.ui.Foreground
 import com.waifucave.moss.phone.ui.KeepCurrentService
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,5 +34,31 @@ class KeepCurrentServiceTest {
         assertEquals(KeepCurrentService.ID, shadow.lastForegroundNotificationId)
         assertTrue("still in the foreground", shadow.isForegroundStopped)
         assertTrue("still running", shadow.isStoppedBySelf)
+    }
+
+    /** The person leaves and is back before the service has run its first line. Stopping it then closes the app (Android), so it
+     *  is left to start, goes to the foreground and ends by itself. */
+    @Test fun comingBackBeforeItHasStartedDoesNotTakeItAway() {
+        KeepCount.set(1)
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val keeper = BackgroundKeeper(app, Foreground(), PhoneApp.code)
+        keeper.onStop(changingConfigurations = false)
+        val asked = shadowOf(app).nextStartedService
+        keeper.onStart()
+        assertNull("stopped before it started", shadowOf(app).nextStoppedService)
+        val shadow = shadowOf(Robolectric.buildService(KeepCurrentService::class.java, asked).create().startCommand(0, 1).get())
+        assertEquals(KeepCurrentService.ID, shadow.lastForegroundNotificationId)
+        assertTrue("still running", shadow.isStoppedBySelf)
+    }
+
+    /** One that has started is stopped when the person is back, as before. */
+    @Test fun comingBackLaterStopsIt() {
+        KeepCount.set(1)
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val keeper = BackgroundKeeper(app, Foreground(), PhoneApp.code)
+        keeper.onStop(changingConfigurations = false)
+        Robolectric.buildService(KeepCurrentService::class.java, shadowOf(app).nextStartedService).create().startCommand(0, 1)
+        keeper.onStart()
+        assertNotNull(shadowOf(app).nextStoppedService)
     }
 }

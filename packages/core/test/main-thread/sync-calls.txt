@@ -160,9 +160,7 @@ agents/backend-icons.ts | openSync | 1 | NOT YET JUDGED (LS)
 agents/backend-icons.ts | readSync | 1 | NOT YET JUDGED (LS)
 agents/backend-icons.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 agents/backend-icons.ts | statSync | 1 | NOT YET JUDGED (LS)
-agents/backend.ts | Bun.which | 1 | NOT YET JUDGED (LS)
 agents/backend.ts | mkdirSync | 3 | NOT YET JUDGED (LS)
-agents/backend.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 agents/backend.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 agents/bot-child.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 agents/claude-code/placement.ts | cpSync | 1 | NOT YET JUDGED (LS)
@@ -202,9 +200,6 @@ agents/plugin-reach.ts | Glob.scanSync | 1 | NOT YET JUDGED (LS)
 agents/plugin-reach.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 agents/plugin-reach.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 agents/plugin-reach.ts | statSync | 2 | NOT YET JUDGED (LS)
-agents/program-path.ts | Bun.which | 1 | kept sync: Windows only, the one lookup of node on the PATH for a program whose start waits for it (backend.ts looks its programs up the same way)
-agents/program-path.ts | existsSync | 3 | kept sync: Windows only, one small .cmd and the files it names, beside the program whose start waits for them
-agents/program-path.ts | readFileSync | 2 | kept sync: Windows only, one small .cmd and the files it names, beside the program whose start waits for them
 agents/records.ts | appendFileSync | 2 | kept sync: one line added to a small file in MOSS's own run folder when an agent session begins; written before anything runs on it
 agents/records.ts | mkdirSync | 3 | NOT YET JUDGED (LS)
 agents/records.ts | readFileSync | 4 | kept sync: one small file in MOSS's own run folder; a move changes the session's two records in one step, with nothing running in between
@@ -744,6 +739,7 @@ deletion/session-files.ts | readdirSync | 1 | kept sync: the names in the plugin
 deletion/tombstones.ts | statSync | 1 | NOT YET JUDGED (LS)
 dev-copy.ts | statSync | 1 | kept sync: once at start, on the engine's own program file
 devices/json-file.ts | readFileSync | 1 | NOT YET JUDGED (LS)
+devices/new-key.ts | rmSync | 2 | kept sync: two small files in MOSS's own devices folder, each once after this computer was removed: when its copies are written down, and at the start with its new key
 devices/terminal-changes.ts | existsSync | 1 | NOT YET JUDGED (LS)
 devices/terminal-changes.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 devices/terminal-changes.ts | readFileSync | 1 | NOT YET JUDGED (LS)
@@ -1405,7 +1401,6 @@ plugin-host/api/outside.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 plugin-host/api/outside.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 plugin-host/api/outside.ts | readdirSync | 2 | NOT YET JUDGED (LS)
 plugin-host/api/outside.ts | realpathSync | 1 | NOT YET JUDGED (LS)
-plugin-host/api/outside.ts | statSync | 1 | NOT YET JUDGED (LS)
 plugin-host/bundles.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 plugin-host/connector-icons.ts | mkdirSync | 1 | kept sync: its own folder in the home's cache, when a connector gives its picture
 plugin-host/connector-icons.ts | readdirSync | 1 | kept sync: its own folder in the home's cache (one picture a connector), once at start

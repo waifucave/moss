@@ -23,7 +23,12 @@ export default {
       return new Response(await request.text(), { headers: { "content-type": request.headers.get("content-type") ?? "text/plain" } });
     }
     if (url.pathname.startsWith("/count/")) {
-      const name = decodeURIComponent(url.pathname.slice("/count/".length));
+      let name: string;
+      try {
+        name = decodeURIComponent(url.pathname.slice("/count/".length));
+      } catch {
+        return new Response("bad name", { status: 400 });
+      }
       return env.COUNTER.get(env.COUNTER.idFromName(name)).fetch(request);
     }
     return new Response("not found", { status: 404 });

@@ -154,6 +154,7 @@ private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, isOpen: Boolean, o
                 "duplicate" -> phoneText("A copy of another routine")
                 else -> phoneText(r.state.replaceFirstChar { it.uppercase() })
             })).filter { it.isNotEmpty() }.joinToString(" · "), style = MossType.footnote, color = c.quiet)
+            r.madeWords?.let { Text(it, color = c.quiet, style = MossType.footnote, modifier = Modifier.testTag("routine-made-${r.id}")) }
             if (r.runs != null && r.brought != null) Text(phoneText("{0} of {1} runs brought something", r.brought, r.runs), color = c.quiet, style = MossType.footnote, modifier = Modifier.testTag("routine-lately-${r.id}"))
             r.pausedWhy?.let { Text(it, color = c.quiet, style = MossType.footnote) }
             model.notes[r.id]?.let { Text(phoneText(it), color = c.quiet, style = MossType.footnote, modifier = Modifier.testTag("routine-note-${r.id}")) }
@@ -216,6 +217,10 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (R
                     return@Column
                 }
                 if (model.isNew) Text(phoneText("New for {0}", bot.name), style = MossType.footnote, color = c.secondary)
+                val kept = "routine/${bot.computer.orEmpty()}/${bot.id}/${model.routine.id}"
+                KeptField("$kept/name", model.name, { model.name = it }, of = model, base = model.routine.name, label = phoneText("Name"))
+                KeptField("$kept/instructions", model.instructions, { model.instructions = it }, of = model, base = model.loaded.orEmpty(), label = phoneText("What it does"))
+                KeptField("$kept/line", model.line, { model.line = it }, of = model, base = model.routine.schedule.orEmpty(), label = phoneText("When"))
                 NameField(model.name, { model.name = it }, phoneText("Name"), fields, Modifier.fillMaxWidth().testTag("routine-name"), enabled = !model.checking)
                 model.webhook?.let { Address(it.url) }
                 val trigger = model.trigger

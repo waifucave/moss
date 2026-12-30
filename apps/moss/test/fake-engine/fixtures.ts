@@ -91,11 +91,11 @@ export function routinesOf(bot: string, now: number): RoutineView[] {
   const file = (n: string) => `home/Studio/.moss/routines/${bot}/${n}.md`;
   if (bot === "juniper") {
     return [
-      { ...base, id: `${bot}-prices`, name: "Watch flight prices", file: file("prices"), triggers: [{ type: "schedule", summary: "Every day at 7:00" }], state: "active", nextRunAt: nextAt(now, 7, 0) },
+      { ...base, id: `${bot}-prices`, name: "Watch flight prices", file: file("prices"), triggers: [{ type: "schedule", summary: "Every day at 7:00" }], state: "active", made: { by: "conversation", at: now - 9 * 86_400_000 }, nextRunAt: nextAt(now, 7, 0) },
       { ...base, id: `${bot}-inbox`, name: "Sort the travel inbox", file: file("inbox"), triggers: [{ type: "schedule", summary: "Weekdays at 9:00" }], state: "active", nextRunAt: nextAt(now, 9, 0, [1, 2, 3, 4, 5]) },
       { ...base, id: `${bot}-visa`, name: "Visa paperwork reminders", file: file("visa"), triggers: [{ type: "schedule", summary: "Mondays at 8:30" }], state: "paused" },
       { ...base, id: `${bot}-passport`, name: "Pick up the passport", file: file("passport"), triggers: [{ type: "schedule", summary: `at ${new Date(nextAt(now, 16, 0)).toISOString()}` }], state: "active", once: true, thread: "main", nextRunAt: nextAt(now, 16, 0) },
-      { ...base, id: `${bot}-ferry`, name: "Ferry to Barreiro", file: file("ferry"), triggers: [{ type: "schedule", summary: "every 12h" }], state: "active", chat: true, thread: "fork", lately: { runs: 9, brought: 2 }, nextRunAt: nextAt(now, 19, 0) },
+      { ...base, id: `${bot}-ferry`, name: "Ferry to Barreiro", file: file("ferry"), triggers: [{ type: "schedule", summary: "every 12h" }], state: "active", chat: true, thread: "fork", lately: { runs: 9, brought: 2 }, made: { by: "itself", at: now - 6 * 86_400_000 }, nextRunAt: nextAt(now, 19, 0) },
     ];
   }
   if (bot === "fern") return [{ ...base, id: `${bot}-notes`, name: "Meeting notes digest", file: file("notes"), triggers: [{ type: "schedule", summary: "30 12 * * 1-5" }], state: "active", thread: "new", zone: "America/New_York" },

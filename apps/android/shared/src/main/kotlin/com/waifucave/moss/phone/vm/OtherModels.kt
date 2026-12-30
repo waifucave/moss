@@ -443,10 +443,7 @@ class SettingsModel(
     fun unpairFailureRead() { unpairFailed = false; hostError = null }
 
     /** What the bot should do, for the Instructions tab of its settings. */
-    /** The bot's last looks for something to do by itself; null where its environment doesn't offer them, or can't be asked now. */
-    suspend fun looks(bot: Bot): com.waifucave.moss.phone.model.OwnWorkListing? =
-        try { client.looks(bot.mainSession) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-    val instructions = editingBot?.let { BotInstructionsModel(it.id, client) }
+    val instructions = editingBot?.let { BotInstructionsModel(it.id, client, it.computer) }
     private val listener = Listener()
     /** The paired environment's own pages beside the list; [hostRevision] moves when they are to be read again. */
     val host = HostSettingsModel(client, app, there)
@@ -765,10 +762,13 @@ class SettingsModel(
         return choicesErrors[choicesKey(env, list)]
     }
 
+    fun isCurrent(choice: SettingChoice, entry: SettingsEntry): Boolean =
+        if (choice.value == SettingValue.Null) entry.value?.editableText.isNullOrEmpty() else choice.value == entry.value
+
     fun displayTitle(entry: SettingsEntry): String {
+        choices(entry).firstOrNull { isCurrent(it, entry) }?.let { return if (it.value == SettingValue.Null) phoneText("Default") else it.title }
         val current = entry.value ?: return "None"
         if (current is SettingValue.Null) return "None"
-        choices(entry).firstOrNull { it.value == current }?.let { return it.title }
         return current.displayText
     }
 
@@ -989,6 +989,13 @@ class SettingsModel(
         try {
             hostError = null
             unpairFailed = false
+            // Which one can't be read: nothing is taken, and it is said. (Asked without one, the phone would forget whichever is in use.)
+            if (pressed.isNullOrEmpty()) {
+                hostError = REMOVE_FAILED
+                unpairFailed = true
+                confirmingUnpair = false
+                return false
+            }
             val failed = try { client.unpair(pressed); false } catch (e: CancellationException) { throw e } catch (_: Exception) { true }
             // What is so now is what is shown and gone on from: it is still here where the phone failed, or where another was in use by then.
             val left = knownHosts()

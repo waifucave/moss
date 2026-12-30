@@ -56,7 +56,7 @@ function plugin(home: string, id: string, host: Record<string, unknown>, version
   writeFileSync(join(root, "host", "index.js"), HOST);
 }
 
-test("the folders it names: in the user's home, never the whole home or the MOSS home; a program by name on the PATH", () => {
+test("the folders it names: in the user's home, never the whole home or the MOSS home; a program by name on the PATH", async () => {
   const userHome = temp("cf-out-user-");
   const mossHome = join(userHome, ".moss");
   mkdirSync(join(userHome, "Notes"), { recursive: true });
@@ -72,9 +72,13 @@ test("the folders it names: in the user's home, never the whole home or the MOSS
   writeFileSync(join(bin, "probe"), "#!/bin/sh\necho hi\n");
   chmodSync(join(bin, "probe"), 0o755);
   writeFileSync(join(bin, "plain"), "not a program");
-  expect(findProgram("probe", `/nonexistent:${bin}`)).toBe(join(bin, "probe"));
-  expect(findProgram("plain", bin)).toBeUndefined();
-  expect(findProgram("/bin/cat", undefined)).toBe("/bin/cat");
+  expect(await findProgram("probe", `/nonexistent:${bin}`)).toBe(join(bin, "probe"));
+  expect(await findProgram("plain", bin)).toBeUndefined();
+  // Named as the PATH names its folder, also through a link.
+  const linked = join(temp("cf-out-link-"), "bin");
+  symlinkSync(bin, linked);
+  expect(await findProgram("probe", linked)).toBe(join(linked, "probe"));
+  expect(await findProgram("/bin/cat", undefined)).toBe("/bin/cat");
 });
 
 test("\"of yours\": a program in MOSS's folder, the plugin's own or one it can write is refused, by its path or on the PATH; never run in MOSS's folder", async () => {
@@ -101,7 +105,7 @@ test("\"of yours\": a program in MOSS's folder, the plugin's own or one it can w
   const refused = async (args: unknown[]) => { try { await run(args); return "ran"; } catch (e) { return (e as Error).message; } };
   for (const p of [inMoss, inOwn, inPick]) expect(await refused([p])).toContain("isn't a program of yours");
   // A bare name skips the PATH folder inside MOSS's home and finds the user's own.
-  expect(findProgram("tool", `${mossBin}:${bin}`, [mossHome])).toBe(join(bin, "tool"));
+  expect(await findProgram("tool", `${mossBin}:${bin}`, [mossHome])).toBe(join(bin, "tool"));
   expect(await run(["tool"])).toMatchObject({ code: 0, stdout: "ran\n" });
   // Run in the user's home by default; never in MOSS's folder.
   expect(await refused(["tool", [], { cwd: mossBin }])).toContain("MOSS's own folder");

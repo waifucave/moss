@@ -98,6 +98,8 @@ import { readJson, readJsonOrWhy, writeJsonAtomic } from "./atomic-file";
 import { type FlushError, MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } from "./event-log";
 import { ReplyBubbles } from "../bots/reply-bubbles";
 import { TurnTimes } from "../bots/turn-times";
+import { goesBackToABot, unaskedTurn } from "../bots/unasked";
+import { sentOffNow } from "../approvals/sent-off";
 import { MESSAGE_CHANGED_EVENT, MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT, messageIdOf, MessageLedger, messageOf, type BotMessage, type Party, type Untold } from "../bots/messages/ledger";
 import { endsAnswer, type LiveEvent } from "../sync/live-turns";
 import { CONTEXT_EVENT, keepContext } from "./context-kept";
@@ -112,7 +114,6 @@ import { missing } from "./missing";
 import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionFileStem, sessionFolder, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
 import { copiedFields } from "./copied-fields";
 import { COMMANDS_MAX, cutCommandsNote, isKeptCommand, type KeptCommand } from "./cut-commands";
-import { ExchangeDepths } from "./exchange-depth";
 import { EngineSessionGraph, derivedStarter } from "./session-graph";
 import { SessionIcons, sessionIconsPath } from "./session-icons";
 import { projectsPath, ProjectStore } from "../projects/store";
@@ -1353,9 +1354,6 @@ export class DurableSessionHost implements SessionHost {
   readonly #shows = new Map<string, NonNullable<SessionView["shows"]>>();
   /** The terminal tabs its agent opened (`computers/agent-terminals.ts`), in memory alone. */
   readonly #terminals = new Map<string, NonNullable<SessionView["terminals"]>>();
-  /** How far each session's exchange with other sessions has gone without the person (the loop brake): fed here as each turn of
-   *  any session starts, read by both `SendMessage` tools (agents/bridge/messenger.ts, bots/tools.ts). */
-  readonly depths = new ExchangeDepths();
   /** The engine's titles of code sessions, when a titler is given. */
   readonly titles: EngineSessionTitles | undefined;
   /** A session's reply-file checks, when wired (`sessions/reply-files.ts`). */
@@ -1819,8 +1817,8 @@ export class DurableSessionHost implements SessionHost {
    *  `computer_offline`. */
   /** `opts.engine`: the engine's own delivery (an owed report or "not delivered" message, here or relayed from a paired
    *  computer's engine), whose id may carry `ENGINE_DELIVERY_PREFIX`; any other sender's may not. */
-  async deliver(id: string, input: DeliveredInput, opts: { engine?: boolean } = {}): Promise<Delivered> {
-    const known = this.#sessions.get(id);
+  async deliver(id: string, sent: DeliveredInput, opts: { engine?: boolean } = {}): Promise<Delivered> {
+    const input = this.#begunAlone(sent), known = this.#sessions.get(id);
     if (!known) throw missing(this, id);
     // Never the user's: their messages come only through `sendUser` (review S2).
     if (!DELIVERED_FROM.has((input as { from?: unknown }).from as string)) {
@@ -1925,6 +1923,18 @@ export class DurableSessionHost implements SessionHost {
   /** The bots whose conversation or side thread has delivered a message to the session (see `SessionMeta.wroteBy`). */
   botsThatWrote(id: string): readonly string[] {
     return [...(this.#sessions.get(id)?.meta.wroteBy ?? [])];
+  }
+
+  /** Whether the session's turn goes back to its bot alone (`bots/unasked.ts`). */
+  unasked(id: string): boolean { return unaskedTurn(this, id, sentOffNow(id)); }
+
+  /** A message of a session that runs here leaves with who began the turn it comes from (`bots/unasked.ts`). One that came over a link has it from there. */
+  #begunAlone(input: DeliveredInput): DeliveredInput {
+    const from = input.from === "bot" || input.from === "session" ? input.session : input.from === "agent" || input.from === "task-notification" ? input.agent : undefined;
+    const sender = from === undefined ? undefined : this.#sessions.get(from);
+    if (sender === undefined || this.#elsewhere(sender)) return input;
+    const { unasked: _u, ...rest } = input as DeliveredInput & { unasked?: true };
+    return (goesBackToABot(this, from!, sentOffNow(from!)) ? { ...rest, unasked: true } : rest) as DeliveredInput;
   }
 
   /** Whether the person has written into the session themselves (their window, phone or command line), ever: no message of a bot, another session, a
@@ -2152,7 +2162,7 @@ export class DurableSessionHost implements SessionHost {
     const s = this.#sessions.get(id);
     if (s === undefined) return;
     const { watchedSessions: _were, idleNotices: _asked, ...meta } = s.meta, asked = notices.filter((n) => sessions.includes(n.session));
-    this.#keepMeta(s, { ...meta, ...(sessions.length === 0 ? {} : { watchedSessions: [...sessions] }), ...(asked.length === 0 ? {} : { idleNotices: asked.map((n) => ({ ...n })) }) });
+    this.#keepMeta(s, { ...meta, ...(sessions.length === 0 ? {} : { watchedSessions: [...sessions] }), ...(asked.length === 0 ? {} : { idleNotices: asked.map((n) => ({ ...n, depth: 0 })) }) });
   }
 
   /** How the session's last turn ended, as the end of its log here says; undefined where that says nothing of it. */
@@ -2629,7 +2639,6 @@ export class DurableSessionHost implements SessionHost {
     this.graph.forget(id);
     this.tasks.forget(id);
     this.#work.delete(id);
-    this.depths.ended(id);
   }
 
   /**
@@ -3959,7 +3968,6 @@ export class DurableSessionHost implements SessionHost {
     }
     if (input.from !== "user" && s.driver?.canFold && !(input.from === "routine" && input.wakes !== undefined)) {
       const record = this.#record(s, { type: "input", input, disposition: "folded" });
-      this.depths.folded(s.meta.id, input);
       this.#fold(s, s.running, { seq: record.seq, input });
       return { disposition: "folded", seq: record.seq };
     }
@@ -4127,11 +4135,7 @@ export class DurableSessionHost implements SessionHost {
       },
     };
     const begin = (): void => void Promise.resolve()
-      .then(() => {
-        // The brake's depth of this turn, set before the session can send anything (a turn's input puts it at one).
-        this.depths.turnStarted(s.meta.id, input);
-        return driver.turn(this.#named(s, running.start), ctl);
-      })
+      .then(() => driver.turn(this.#named(s, running.start), ctl))
       .then(
         (end) => this.#completed(s, running, end),
         (err: unknown) => this.#completed(s, running, { reason: "failed", failure: "error", text: errorText(err) }),
@@ -5606,7 +5610,6 @@ export class DurableSessionHost implements SessionHost {
     if (isEnded(status)) {
       this.#markEnded(s);
       if (this.graph.has(s.meta.id)) this.graph.ended(s.meta.id);
-      this.depths.ended(s.meta.id);
     }
     // A turn (or a compaction) began: its starter waits for it again (`waiting.children`, §9.5).
     if (status === "prompting" && this.graph.has(s.meta.id)) this.graph.busy(s.meta.id);
