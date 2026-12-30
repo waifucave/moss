@@ -3675,6 +3675,9 @@ export class BotSessionDriver implements SessionDriver {
           ctl.record(e);
         } },
       });
+      // Runtime frames go to the book’s control, including output kept inside
+      // the bot’s thread. A response there also ends the loading wait.
+      book.ctl = seen;
       try { return await this.#hostTurn(seen, inc, book, notes, first, loading, silent); }
       finally { done(); }
     } finally {
