@@ -87,14 +87,13 @@ function read(): { all: Set<string>; refusals: Refusal[]; cards: Refusal[] } {
     visit(file);
     if (path.startsWith("packages/core/src/")) if (!/plugin-host\/own-tools|computers\/stdio-mcp/.test(path)) for (const [text, line] of forCards(file).filter(([t]) => !JAPANESE.test(t))) onCards.push({ text, code: "", at: `${path}:${line}` });
   }
-  // What a maker's model answers a person is worded in the runtime's own package, as it is installed. Why it came to nothing is said with the maker's words after it.
+  // What a maker's model answers a person is worded in the runtime's own package, as it is installed (bundled: a name used twice has a number). Why it came to nothing is said with the maker's words after it.
   const runtime = dirname(Bun.resolveSync("@waifucave/clover-provider-runtime", join(root, "packages/core")));
-  for (const found of new Glob("{image,speech}/**/*.{js,ts}").scanSync(runtime)) {
-    if (/\.d\.ts$|\.test\./.test(found)) continue;
+  for (const found of new Glob("**/*.js").scanSync(runtime)) {
     const file = ts.createSourceFile(found, readFileSync(join(runtime, found), "utf8"), ts.ScriptTarget.Latest, true);
     const visit = (n: ts.Node): void => {
       if (ts.isStringLiteralLike(n) || ts.isTemplateExpression(n)) for (const t of says(n)) all.add(plain(t));
-      if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && ["why", "refused"].includes(n.expression.text) && n.arguments[0] !== undefined) for (const t of says(n.arguments[0])) if (/[a-z]{3}/.test(t)) all.add(plain(`${t}: {}`));
+      if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && /^(?:why|refused)\d*$/.test(n.expression.text) && n.arguments[0] !== undefined) for (const t of says(n.arguments[0])) if (/[a-z]{3}/.test(t)) all.add(plain(`${t}: {}`));
       ts.forEachChild(n, visit);
     };
     visit(file);
