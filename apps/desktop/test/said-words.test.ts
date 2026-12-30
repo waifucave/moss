@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Glob } from "bun";
 import ts from "typescript";
+import { fillsLine } from "@waifucave/moss-plugin-sdk";
 import { errorWords, saidWords, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import said from "../../../packages/plugin-sdk/src/ui/said/en.json" with { type: "json" };
 import saidJa from "../../../packages/plugin-sdk/src/ui/said/ja.json" with { type: "json" };
@@ -69,7 +70,7 @@ interface Refusal { text: string; code: string; at: string }
 /** Every sentence of the sources, and every refusal among them with its place. */
 function read(): { all: Set<string>; refusals: Refusal[]; cards: Refusal[] } {
   const all = new Set<string>(), refusals: Refusal[] = [], onCards: Refusal[] = [];
-  const globs = ["packages/core/src/**/*.ts", "packages/protocol/src/**/*.ts", "packages/plugin-sdk/src/api/*.ts", "services/shared/telemetry.ts", "apps/moss/src/main/*.ts", "apps/desktop/src/main/*.ts", "plugins/moss/plugins/{voice,system-voice,usage,fish-audio,elevenlabs}/{host,src}/**/*.ts"];
+  const globs = ["packages/core/src/**/*.ts", "packages/protocol/src/**/*.ts", "packages/plugin-sdk/src/api/*.ts", "services/shared/telemetry.ts", "apps/moss/src/main/*.ts", "apps/desktop/src/main/*.ts", "plugins/moss/plugins/*/{host,src}/**/*.ts", "plugins/*/{host,src}/**/*.ts"];
   for (const g of globs) for (const found of new Glob(g).scanSync(root)) {
     // Use the same source folders and card checks on Windows and POSIX.
     const path = found.replaceAll("\\", "/");
@@ -95,9 +96,15 @@ test("the scan includes the approval card in the engine and keeps its test fixtu
   expect(source.cards.some(c => c.at.startsWith("packages/core/src/computers/rpc.ts:") && c.text === "Switch to Fully automatic?")).toBe(true);
   expect(source.refusals.some(r => r.at.includes("conformance"))).toBe(false);
 });
+/** What a plugin's own point says on another plugin's card, as the engine writes it from the point's manifest. */
+const pointLines = ["plugins/*/moss.json", "plugins/moss/plugins/*/moss.json"].flatMap((g) => [...new Glob(g).scanSync(root)]).flatMap((path) => {
+  const m = JSON.parse(readFileSync(join(root, path), "utf8")) as { name: string | { en: string }; host?: { declares?: Record<string, { title?: string; fills?: { ok: string } }> } };
+  return Object.values(m.host?.declares ?? {}).flatMap((p) => p.title !== undefined && typeof p.fills?.ok === "string" ? [fillsLine({ by: typeof m.name === "string" ? m.name : m.name.en, id: path.replaceAll("\\", "/").split("/").at(-2)!, title: p.title, ok: p.fills.ok })] : []);
+});
 /** What the engine puts together from pieces, by the engine's own functions. */
 const NOW = 1_800_000_000_000;
 const made = [
+  ...pointLines,
   // Speed labels in the settings list come from the model catalog.
   ...activeCatalog().models.flatMap(m => m.variant?.value ? [m.variant.value.label] : []),
   ...[true, false].flatMap((local) => [NOW + 3_600_000, NOW + 9 * 86_400_000].flatMap((until) => { const o = { name: "MOSS Cloud", now: NOW, until, local }, n = usedUpNotice(o); return [usedUpText(o), n.title, n.said]; })),
@@ -126,6 +133,7 @@ const JOINED: ReadonlySet<string> = new Set([
   "{} can use {} once you have closed it and opened it again.",
   "click and type on {} on {}",
   "start another session on {}",
+  "spend money with {} from {}",
   "remove {} worktrees",
   "have you always allow {}",
   "have MOSS ask before {}",
@@ -141,7 +149,6 @@ const JOINED: ReadonlySet<string> = new Set([
   "Always: {} may use {} from {} on {}, whatever it is given",
   "edit {} on {}", "turn on {}, which adds {}", "start {} with {}, with your {} key", "start {} with {} of {}, with a key of yours", "start {} with {}, with your {} key, on {}", "start {} with {} of {}, with a key of yours, on {}", "It runs with {}.", "It runs with {}, with your {} key.", "It runs with {} of {}, with a key of yours.",
   "delete this and everything in it{}",
-  "Fills {}'s ({}) \"Image models\": when a bot or a session makes a picture with it, it is sent the words asked for and any picture given to change, on your own account there",
   "request permission{}",
   "(asked as {})",
 ].map(plain));

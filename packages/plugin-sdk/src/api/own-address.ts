@@ -74,7 +74,7 @@ export function imagesHeedingOwnAddress<A, B, R extends { ready: boolean }, C ex
     async *draw(args: A, ctx: C) {
       let own = false;
       for await (const piece of h.draw(args, watched(ctx, () => { own = true; }))) {
-        if (own) return yield new TextEncoder().encode(`${JSON.stringify({ refused: `${name} is ${why}.` })}\n`);
+        if (own) return yield new TextEncoder().encode(`${JSON.stringify({ refused: `${name} is set to an address of your own, which MOSS doesn't use for pictures.` })}\n`);
         yield piece;
       }
     },
