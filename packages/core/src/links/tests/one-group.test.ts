@@ -402,7 +402,7 @@ for (const service of [false, true]) {
       expect([told, current.wanted, current.up]).toEqual([[], true, true]);
       expect(await b.links.transport.connect(idOf(a))).toBe(current);
       await remove(a, b);
-      await waitFor(() => b.asksToRestart, "Laptop to hear");
+      await waitFor(() => b.asksToRestart === true, "Laptop to hear");
       expect(listOf(b)).toEqual([]);
       const removed = idOf(b);
       expect(a.links.registry.get(removed)?.revokedAt).toBeDefined();
