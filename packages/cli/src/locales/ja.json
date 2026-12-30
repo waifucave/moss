@@ -84,6 +84,7 @@
     "cli.settings.cantChange": "{title}は「設定」から変更できません",
     "cli.settings.doThere": "{name}で操作してください",
     "cli.settings.oneKey": "キーを1つ入力してください。",
+    "cli.settings.confirmLevel": "{title}：{name}で「{value}」に変更しますか？ [y/N] ",
     "cli.settings.confirm": "{title}：{name}で「{value}」に変更しますか？ エージェントが確認なしで動作するようになります。[y/N] ",
     "cli.settings.unchanged": "何も変更しませんでした。",
     "cli.settings.keyNotSaved": "キーを保存できませんでした。キーを確認して、もう一度お試しください。",

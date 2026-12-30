@@ -75,6 +75,7 @@ describe("moss settings", () => {
     const f = fake({ yes: true });
     await f.run(["set", "computer.level", "automatic", "--on", "Beta"]);
     expect(f.asked.length).toBe(1);
+    expect(f.asked[0]).toContain("without asking");
     expect(f.asked[0]).not.toMatch(/\bcomputers?\b/i);
     expect(f.sent.at(-1)).toEqual({ method: "settings.set", params: { computer: "Beta", id: "computer.level", value: "automatic", confirmed: true } });
   });

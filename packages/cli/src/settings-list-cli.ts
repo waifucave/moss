@@ -142,7 +142,9 @@ export async function runSettings(argv: readonly string[], call: Call, io: Setti
     const chosen = e.choices?.find((x) => x.value === value);
     let confirmed: boolean | undefined;
     if (!c.self && chosen?.confirm === true && (e.value !== value || (e.id === "computer.level" && value === "ask-risky"))) {
-      if (!(await io.ask(t("cli.settings.confirm", { title: said.title, value: said.choices?.find((x) => x.value === value)?.title ?? chosen.title, name: c.computer })))) throw new Error(t("cli.settings.unchanged"));
+      const words = { title: said.title, value: said.choices?.find((x) => x.value === value)?.title ?? chosen.title, name: c.computer };
+      const prompt = value === "automatic" ? t("cli.settings.confirm", words) : t("cli.settings.confirmLevel", words);
+      if (!(await io.ask(prompt))) throw new Error(t("cli.settings.unchanged"));
       confirmed = true;
     }
     let r;
