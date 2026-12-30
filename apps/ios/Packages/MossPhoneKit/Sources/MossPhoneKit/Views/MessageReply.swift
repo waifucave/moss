@@ -68,6 +68,7 @@ struct MessageActions: ViewModifier {
     @State private var offset: CGFloat = 0
     @State private var crossed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reportAnswer) private var reportAnswer
 
     private var words: String {
         if message.text.isEmpty { return message.file?.name ?? message.files.first?.name ?? "" }
@@ -108,7 +109,7 @@ struct MessageActions: ViewModifier {
                     Button(phoneText("Copy"), moss: .copy) { UIPasteboard.general.string = words }
                 }
                 .accessibilityActions { if model.canWriteAnew(message) { Button("Edit") { model.writeAnew(message) } } }
-        } else if model.kind == .codingSession, model.branches == .answer || model.asksBeside || board?.pins != nil, [.bot, .agent].contains(message.role), !words.isEmpty {
+        } else if model.kind == .codingSession, model.branches == .answer || model.asksBeside || board?.pins != nil || reportAnswer != nil, [.bot, .agent].contains(message.role), !words.isEmpty {
             // The marks stand under the last answer only; a held one has what can be done from any.
             content
                 .contentShape(Rectangle())
@@ -117,11 +118,13 @@ struct MessageActions: ViewModifier {
                     pinAction
                     if model.asksBeside { Button(phoneText(SideAsk.about), moss: .chat) { model.opens = .ask(about: words) } }
                     if model.canBranch(message) { Button(phoneText(Branches.title), moss: .branch) { model.branch(from: message) } }
+                    if let reportAnswer { Button(phoneText(AnswerReport.title), moss: .flag) { reportAnswer(words) } }
                 }
                 .accessibilityActions {
                     pinAction
                     if model.asksBeside { Button(phoneText(SideAsk.about)) { model.opens = .ask(about: words) } }
                     if model.canBranch(message) { Button(phoneText(Branches.title)) { model.branch(from: message) } }
+                    if let reportAnswer { Button(phoneText(AnswerReport.title)) { reportAnswer(words) } }
                 }
         } else { content }
     }

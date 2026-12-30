@@ -397,6 +397,8 @@ struct Session {
     screens: screen_watch::ScreenBook,
     /// Features named in `protocol.hello`'s result (for example `"settings.list"`).
     features: StdMutex<Vec<String>>,
+    /// The MOSS version the environment gave in the same answer.
+    server_version: StdMutex<Option<String>>,
 }
 
 /// One frame waiting for the writer, holding its room in the queue until written or dropped.
@@ -1041,6 +1043,7 @@ impl Inner {
             watches: tab_watch::WatchBook::default(),
             screens: screen_watch::ScreenBook::default(),
             features: StdMutex::new(Vec::new()),
+            server_version: StdMutex::new(None),
         });
         // A failure seen before the session is handed out is reported through this too.
         let report = {
@@ -1098,6 +1101,7 @@ impl Inner {
                 )
                 .await?;
             *s.features.lock().unwrap_or_else(PoisonError::into_inner) = crate::engine::hello_features(&hello_res);
+            *s.server_version.lock().unwrap_or_else(PoisonError::into_inner) = crate::engine::hello_version(&hello_res);
             if !self.options.areas.is_empty() {
                 if let Err(e) = s.request("events.subscribe", json!({ "areas": self.options.areas }), timeout).await {
                     // An engine older than the screen area refuses the whole list: the rest is subscribed without it (a
@@ -1945,6 +1949,10 @@ impl Connection {
             .as_ref()
             .map(|s| s.features.lock().unwrap_or_else(PoisonError::into_inner).clone())
             .unwrap_or_default()
+    }
+    /// The MOSS version the paired environment runs, as it said in `protocol.hello`; none while the link is down.
+    pub fn server_version(&self) -> Option<String> {
+        self.inner.session.borrow().as_ref().and_then(|s| s.server_version.lock().unwrap_or_else(PoisonError::into_inner).clone())
     }
     pub async fn register_push(&self, seed: Vec<u8>, token: String, environment: String) -> Result<crate::push::PushKey, CoreError> {
         typed!(self, |i| crate::push::register(&*i, &i.computer, &i.identity.id, seed, token, environment))

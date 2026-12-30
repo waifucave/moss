@@ -11,6 +11,7 @@ import { dirname, join, resolve } from "node:path";
 import { readConfig, REPO_ROOT, SITE_DIR, withSwitches, type ReleaseState, type SiteConfig } from "./config";
 import { docsPages } from "./docs";
 import { html, tidy } from "./html";
+import { legalPages } from "./legal";
 import { LANDING_DESCRIPTION, LANDING_TITLE, landingBody } from "./landing";
 import { page, type Assets } from "./layout";
 import { AASA_PATH, appleAppSiteAssociation, ASSETLINKS_PATH, assetLinks, pairPage, pairPath, PHONE_APPS } from "./pairing";
@@ -92,12 +93,8 @@ export async function buildSite(opts: BuildOptions = {}): Promise<BuildResult> {
   const docs = docsPages(config);
   for (const p of docs.pages) put(p.url, p.title, p.description, p.body, true);
   write(out, "/docs/search.json", JSON.stringify(docs.search));
-  // Privacy and Terms: placeholders until the first release, when the real ones are published.
-  put("/privacy/", "Privacy: MOSS", "MOSS's privacy policy comes with the first release.", html`<section class="wrap lost">
-<h1>Privacy</h1>
-<p class="lead">MOSS's privacy policy is coming with the first release.</p>
-<p>Until then, <a href="/docs/privacy/">What leaves your environment</a> says what MOSS's code sends, and to whom.</p>
-</section>`, false);
+  for (const p of legalPages(config)) put(p.url, p.title, p.description, p.body, false);
+  // Terms: a placeholder until the first release, when the real ones are published.
   put("/terms/", "Terms: MOSS", "MOSS's terms of use come with the first release.", html`<section class="wrap lost">
 <h1>Terms</h1>
 <p class="lead">MOSS's terms of use are coming with the first release.</p>

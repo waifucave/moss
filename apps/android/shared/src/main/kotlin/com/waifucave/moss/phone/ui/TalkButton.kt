@@ -49,6 +49,7 @@ internal fun TalkButton(client: EngineClient, session: String, bot: Bot? = null,
             permission.launch(Manifest.permission.RECORD_AUDIO)
         else requested = true
     }
+    val demo = LocalDemoExamples.current != null
     val panel = preview || requested || conversation != null
     DisposableEffect(panel) {
         onPanel(panel)
@@ -56,7 +57,7 @@ internal fun TalkButton(client: EngineClient, session: String, bot: Bot? = null,
     }
     // A bot checks the environment each time its sheet opens, even if the switch was off last time.
     LaunchedEffect(client, session, front, preview, requested) {
-        if (!front || conversation != null || (bot != null && !preview && !requested)) return@LaunchedEffect
+        if (demo || !front || conversation != null || (bot != null && !preview && !requested)) return@LaunchedEffect
         checking = true
         val link = workReply { client.phoneTalk() }
         val status = link?.let { workReply { it.ready() } }
@@ -80,7 +81,8 @@ internal fun TalkButton(client: EngineClient, session: String, bot: Bot? = null,
                 icon = { Icon(MossIcon.Waveform.vector, null, tint = accent ?: colors.text) },
                 title = { Text(bot.name) },
                 text = {
-                    if (checking) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (demo) Text(phoneText("Voice conversations need a paired environment. You can type a message in the demo."))
+                    else if (checking) LinearProgressIndicator(Modifier.fillMaxWidth())
                     else if (!available) Text(phoneText("Check Voice in Settings on your linked environment."))
                     else Text(phoneText("Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Android may pause the microphone when the screen locks."))
                 },
