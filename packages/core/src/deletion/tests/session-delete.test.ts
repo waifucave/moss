@@ -239,20 +239,30 @@ describe("confirmed deletion on a paired phone", () => {
     expect(isDeletedSession(w.home, other)).toBe(false);
   });
 
-  test("a bot, side chat, unlisted child and private chat are not offered as deletable coding sessions", async () => {
+  test("a bot, an unlisted child and a private chat are not offered as deletable coding sessions", async () => {
     const w = world({ computer: "Studio" });
     w.host.open({ id, kind: "coding", computer: "Studio" }, new FakeSessionDriver());
-    w.host.duplicate(id, other, "Beside", { side: true });
-    expect(w.host.get(other)?.sideOf).toBe(id);
     w.host.open({ id: child, kind: "coding", computer: "Studio", parent: id }, new FakeSessionDriver());
     w.host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
     w.host.open({ id: "c_private11111", kind: "coding", private: true, chat: {}, computer: "Studio" }, new FakeSessionDriver());
     const remove = sessionDeletionMethods({ ...w.deps, phoneMay })["session.delete"]!;
-    for (const target of [other, child, "b_alpha", "c_private11111"]) {
+    for (const target of [child, "b_alpha", "c_private11111"]) {
       await expect(remove({ id: target, confirm: true }, phone("ios"))).rejects.toThrow("Only a coding session");
       expect(w.host.get(target)).toBeDefined();
     }
     expect(w.removed).toEqual([]);
+  });
+
+  test("a phone deletes a side chat of a listed session after the question, and the session stays", async () => {
+    const w = world({ computer: "Studio" });
+    w.host.open({ id, kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+    w.host.duplicate(id, other, "Beside", { side: true });
+    expect(w.host.get(other)?.sideOf).toBe(id);
+    const remove = sessionDeletionMethods({ ...w.deps, phoneMay })["session.delete"]!;
+    await expect(remove({ id: other }, phone("ios"))).rejects.toThrow("Confirm deletion");
+    expect(await remove({ id: other, confirm: true }, phone("ios"))).toEqual({ applied: true });
+    expect(w.host.get(other)).toBeUndefined();
+    expect(w.host.get(id)).toBeDefined();
   });
 
   test("a phone keeps the copy while the keeper is off, and only the keeper can withdraw its other copies", async () => {

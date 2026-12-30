@@ -1889,13 +1889,13 @@ export const SESSIONS_METHODS = {
     /** The person only (the deletion lane, item 3; the standing rule: sessions are deleted only by the person): from an
      *  app the engine raises its sealed card naming what goes, and deletes on its yes alone; in their own terminal
      *  `confirm: true` is the CLI's typed confirmation. A paired phone asks first and may delete only a listed coding
-     *  session. The desktop's separate rule for deleting a bot's conversation is unchanged. */
+     *  session or a side chat of one. The desktop's separate rule for deleting a bot's conversation is unchanged. */
     name: "session.delete", owner: "D", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
     chat: { action: "session.delete" },
     params: z.object({ id: SessionId, confirm: z.literal(true).optional() }),
     roleParams: { remote: z.strictObject({ id: SessionId, confirm: z.literal(true) }) },
     result: DeletionResult,
-    doc: "Deletes a session with its transcript, side chats, versions, staged and received files, outputs, agent transcripts, runtime state and logs. The person confirms on the paired phone before deleting one listed coding session. A bot's conversation requires the desktop or CLI. Each deletion emits session_removed.",
+    doc: "Deletes a session with its transcript, side chats, versions, staged and received files, outputs, agent transcripts, runtime state and logs. The person confirms on the paired phone before deleting one listed coding session or a side chat of one. A bot's conversation requires the desktop or CLI. Each deletion emits session_removed.",
   }),
 } as const;
 

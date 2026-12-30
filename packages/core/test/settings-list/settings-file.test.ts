@@ -56,6 +56,49 @@ describe("the settings file on a phone", () => {
     expect(f.disk()).toEqual(before);
   });
 
+  describe("a key among a command's words, whose places move as words come and go", () => {
+    const notes = (args: readonly unknown[]) => ({ notes: { type: "stdio", command: "notes", args } });
+    const saved = async (stored: string[], typed: string[]) => {
+      const f = start({ mcpServers: notes(stored) });
+      const got = await f.read();
+      const answer = await f.save(JSON.stringify({ schemaVersion: 3, mcpServers: notes(typed) }), got);
+      return { answer, args: (f.disk().mcpServers as { notes: { args: string[] } }).notes.args };
+    };
+    test("a word before it is deleted", async () => {
+      expect(await saved(["--verbose", "--api-key", "key-one"], ["--api-key", HIDDEN])).toMatchObject({ answer: { saved: true }, args: ["--api-key", "key-one"] });
+    });
+    test("a word is added before it", async () => {
+      expect(await saved(["--api-key", "key-one"], ["--verbose", "--api-key", HIDDEN])).toMatchObject({ answer: { saved: true }, args: ["--verbose", "--api-key", "key-one"] });
+    });
+    test("a new one is typed over it, alone and beside another that stays", async () => {
+      expect(await saved(["--verbose", "--api-key", "key-one"], ["--verbose", "--api-key", "key-new"])).toMatchObject({ answer: { saved: true }, args: ["--verbose", "--api-key", "key-new"] });
+      expect(await saved(["--api-key", "key-one", "--token", "key-two"], ["--api-key", "key-new", "--token", HIDDEN])).toMatchObject({ answer: { saved: true }, args: ["--api-key", "key-new", "--token", "key-two"] });
+    });
+    test("of two the first is deleted: it is said where, and nothing is written", async () => {
+      const two = ["--api-key", "key-one", "--token", "key-two"];
+      expect(await saved(two, ["--token", HIDDEN])).toEqual({ answer: { saved: false, why: "invalid", say: "mcpServers.notes.args.1" }, args: two });
+    });
+    test("two that changed places are not given to each other", async () => {
+      const two = ["--api-key", "key-one", "--token", "key-two"];
+      expect(await saved(two, ["--token", HIDDEN, "--api-key", HIDDEN])).toMatchObject({ answer: { saved: false, why: "invalid" }, args: two });
+    });
+    test("both stay as a word is added before them", async () => {
+      expect(await saved(["--api-key", "key-one", "--token", "key-two"], ["--verbose", "--api-key", HIDDEN, "--token", HIDDEN])).toMatchObject({ answer: { saved: true }, args: ["--verbose", "--api-key", "key-one", "--token", "key-two"] });
+    });
+  });
+
+  test("entries of a list keep their own key wherever they stand; one that moved and changed is said", async () => {
+    const one = { name: "one", token: "key-one" }, two = { name: "two", token: "key-two" }, sign = (of: { name: string }) => ({ ...of, token: HIDDEN });
+    const save = async (list: unknown[]) => {
+      const f = start({ ofAPlugin: [one, two] });
+      return [await f.save(JSON.stringify({ schemaVersion: 3, ofAPlugin: list })), f.disk().ofAPlugin];
+    };
+    expect(await save([sign(two), sign(one)])).toMatchObject([{ saved: true }, [two, one]]);
+    expect(await save([sign(two)])).toMatchObject([{ saved: true }, [two]]);
+    expect(await save([sign({ ...one, name: "renamed" }), sign(two)])).toMatchObject([{ saved: true }, [{ ...one, name: "renamed" }, two]]);
+    expect(await save([sign({ ...two, name: "renamed" }), sign(one)])).toMatchObject([{ saved: false, why: "invalid", say: "ofAPlugin.0" }, [one, two]]);
+  });
+
   test("one that changed since is not written over, unless the person chose it", async () => {
     const f = start();
     const got = await f.read();

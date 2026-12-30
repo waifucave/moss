@@ -142,6 +142,20 @@ class SideChatScreensTest {
         compose.onNodeWithTag("side-chat-rename").assertIsDisplayed()
     }
 
+    /** Its menu deletes it too, after the question every session has; the list with the other one is there again. */
+    @Test fun aSideChatIsDeletedAfterTheQuestion() {
+        app()
+        compose.onNodeWithTag("side-chat-waits").performClick()
+        shows(hasText("Which runs do you mean?"))
+        compose.onAllNodesWithContentDescription("Session actions").onLast().performClick()
+        compose.onNodeWithTag("side-chat-delete").performClick()
+        shows(hasText("Delete?"))
+        compose.onNodeWithTag("delete-session-confirm").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("delete-session-question").fetchSemanticsNodes().isEmpty() }
+        shows(hasTestTag("side-chat-side2"))
+        compose.onNodeWithTag("side-chat-side1").assertDoesNotExist()
+    }
+
     private fun open(session: String) {
         val launch = FakeLaunch.of(AppLaunch.Screen.session, FakeEngineClient.Scenario.branches, openID = session).still()
         val client = launch.client()
