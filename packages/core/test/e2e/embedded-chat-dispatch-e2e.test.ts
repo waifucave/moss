@@ -367,9 +367,14 @@ describe("embedded sessions under failure — a real daemon", () => {
     }
   }, E2E_TEST_MS);
 
-  test("I-2: the wrapper throws mid-turn; its engine is stopped with it, and the resume never runs a second one beside it", async () => {
+  // The wrapper stops the turn it leaves (runtime 0.0.167): the engine goes by itself. One that doesn't hear it is still there when the session
+  // goes on, and the resume ends it first.
+  for (const [how, worker, stays] of [
+    ["the engine stops with the turn, and the session goes on in a new one", "embedded-garble-worker.ts", false],
+    ["an engine that hears nothing runs on; the resume KILLS it and never runs a second engine beside it", "embedded-deaf-worker.ts", true],
+  ] as const) test(`I-2: the wrapper throws mid-turn: ${how}`, async () => {
     const events: Array<{ backendSessionId: string; event: "start" | "exited"; worker: number }> = [];
-    const ctx = await bootWith({ workerEntry: join(import.meta.dir, "..", "fixtures", "embedded-garble-worker.ts"), onLifecycle: (e) => events.push(e) });
+    const ctx = await bootWith({ workerEntry: join(import.meta.dir, "..", "fixtures", worker), onLifecycle: (e) => events.push(e) });
     try {
       const { client, daemon } = ctx;
       const { sessionId: sid } = await client.call<{ sessionId: string }>(METHODS.sessionCreate, { scope: "e2e", mode: "chat", model: "winter-test/hang" });
@@ -381,10 +386,10 @@ describe("embedded sessions under failure — a real daemon", () => {
       const t0 = Date.now();
       while (driver.state === "live" && Date.now() - t0 < WAIT_BOUND_MS) await Bun.sleep(20);
       expect(driver.state).toBe("resumable");
-      // …and its engine, whose hang turn never ends on its own, is gone too: from agent SDK 0.0.167 leaving a query in the middle of a turn stops the turn.
       const backend = ctx.rt.records.get(sid)!.backendSessionId!;
-      await Bun.sleep(300);
-      expect(daemon.embedded.live()).toEqual([]);
+      if (stays) await Bun.sleep(1_000);
+      else while (daemon.embedded.live().length > 0 && Date.now() - t0 < WAIT_BOUND_MS) await Bun.sleep(20);
+      expect(daemon.embedded.live()).toEqual(stays ? [backend] : []);
       // The resume: a second incarnation of the same backend session.
       await client.call(METHODS.sessionSetModel, { sessionId: sid, model: "winter-test/echo" });
       const evCount = client.events.length;

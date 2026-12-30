@@ -208,7 +208,14 @@ final class ScreenOnEngineUITests: XCTestCase {
         _ = try await harness.run("confirm", ["pairingId": pairing, "words": words])
         print("IW screen: paired")
         let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Don’t Allow"]
-        try must(element("bot-top-name").waitForExistence(timeout: 90), app.debugDescription)
+        // Once on this phone, before anything can be sent; another row of this run may have agreed.
+        let agree = app.buttons["Agree and continue"], name = element("bot-top-name")
+        let until = Date().addingTimeInterval(90)
+        while !agree.exists, !name.exists, Date() < until { usleep(300_000) }
+        if ask.exists { ask.tap() }
+        // The opening lies over it for a moment and takes what is pressed.
+        for _ in 0..<10 where agree.exists { agree.tap(); usleep(1_000_000) }
+        try must(name.waitForExistence(timeout: 90), app.debugDescription)
         if ask.exists { ask.tap() }
     }
 

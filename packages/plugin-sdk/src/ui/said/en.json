@@ -1209,6 +1209,8 @@
     "moss.kit.said.pictureNoneMadeCode": "{model} made no picture ({code}).",
     "moss.kit.said.pictureNoneMadeCodeWhy": "{model} made no picture ({code}): {words}",
     "moss.kit.said.pictureNotTaken": "{name} didn't take the request.",
-    "moss.kit.said.pictureNotTakenWhy": "{name} didn't take the request: {words}"
+    "moss.kit.said.pictureNotTakenWhy": "{name} didn't take the request: {words}",
+    "moss.kit.said.noPriceKnown": "No price is known.",
+    "moss.kit.said.conversationNotSaved": "This conversation is no longer being saved: {why}. The session goes on, but what is said until a write succeeds again will be missing when it is resumed."
   }
 }

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { daemonLogPathFor, installDaemonLogFile, logBatchLanded } from "../src/daemon-log-file";
-import { SYNC_SINK, type SyncSink } from "../src/sync-clock";
 
 describe("daemon log file (tee of stdout/stderr into <home>/logs/daemon.log)", () => {
   const homes: string[] = [];
@@ -113,29 +113,31 @@ describe("daemon log file (tee of stdout/stderr into <home>/logs/daemon.log)", (
     expect(kept).toContain(`daemon log: ${10 - lines} line(s) not kept`);
   });
 
-  test("the console's and the streams' own writes are timed by the sync clock, by kind and with no path", () => {
+  // The engine as a program of its own, its output read by nobody for a while: a pipe holds some tens of kilobytes, and this says far more.
+  test("a reader of the engine's output that takes nothing doesn't hold the engine: it goes on, and everything arrives, in order, once it is read", async () => {
     const h = home();
-    const g = globalThis as unknown as Record<symbol, unknown>;
-    const before = g[SYNC_SINK];
-    const seen: { tally: string; arg: unknown }[] = [];
-    g[SYNC_SINK] = ((tallyName, _name, arg) => { seen.push({ tally: tallyName, arg }); }) satisfies SyncSink;
-    const handle = installDaemonLogFile(h);
+    const through = join(h, "through");
+    const program = join(h, "says-much.ts");
+    writeFileSync(program, [
+      `import { writeFileSync } from "node:fs";`,
+      `import { installDaemonLogFile } from ${JSON.stringify(join(import.meta.dir, "..", "src", "daemon-log-file.ts"))};`,
+      `installDaemonLogFile(${JSON.stringify(h)});`,
+      `for (let i = 0; i < 3000; i++) (i % 2 === 0 ? console.error : (l: string) => process.stderr.write(l + "\\n"))("said " + i + " " + "x".repeat(200));`,
+      `writeFileSync(${JSON.stringify(through)}, "through");`,
+    ].join("\n"));
+    const child = spawn(process.execPath, [program], { stdio: ["ignore", "ignore", "pipe"] });
     try {
-      console.error("timed line");
-      process.stderr.write("timed chunk\n");
-      process.stdout.write("timed out chunk\n");
+      for (let i = 0; i < 400 && !existsSync(through); i++) await new Promise((r) => setTimeout(r, 50));
+      expect(existsSync(through)).toBe(true);
+      let read = "";
+      child.stderr!.setEncoding("utf8").on("data", (d: string) => { read += d; });
+      await new Promise((r) => child.once("close", r));
+      const numbers = [...read.matchAll(/^said (\d+) /gm)].map((m) => Number(m[1]));
+      expect(numbers).toEqual(Array.from({ length: 3000 }, (_, i) => i));
     } finally {
-      handle.close();
-      g[SYNC_SINK] = before;
+      child.kill();
     }
-    const tallies = seen.map((x) => x.tally);
-    expect(tallies).toContain("sync console write");
-    expect(tallies).toContain("sync stderr write");
-    expect(tallies).toContain("sync stdout write");
-    expect(seen.filter((x) => x.tally.endsWith(" write")).every((x) => x.arg === undefined)).toBe(true);
-    // The file still has every line, once.
-    expect(readFileSync(daemonLogPathFor(h), "utf8").split("\n").filter((l) => l.endsWith("timed line"))).toHaveLength(1);
-  });
+  }, 60_000);
 
   test("an unwritable home disables the sink without throwing into the daemon", () => {
     const handle = installDaemonLogFile("/dev/null/not-a-dir");

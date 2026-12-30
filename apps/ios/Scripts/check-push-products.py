@@ -37,12 +37,14 @@ def check(products, name, bundle_id, push):
         require("aps-environment" not in signed, f"{name}: unexpected APNs entitlement")
         require(len(groups) == 2, f"{name}: unexpected keychain group")
         require(not extensions, f"{name}: unexpected embedded extension")
+        require("remote-notification" not in info.get("UIBackgroundModes", []), f"{name}: unexpected quiet pushes")
         require("MossPushGroup" not in info and "MossPushEnvironment" not in info, f"{name}: unexpected push configuration")
         print(f"{name}: ordinary build, original groups, no APNs or extension")
         return
 
     require(signed.get("aps-environment") == "development", f"{name}: missing development APNs entitlement")
     require(info.get("MossPushEnvironment") == "sandbox", f"{name}: expected sandbox registration")
+    require(sorted(info.get("UIBackgroundModes", [])) == ["audio", "remote-notification"], f"{name}: expected quiet pushes beside audio")
     group = info.get("MossPushGroup", "")
     require(group.endswith(bundle_id + ".push") and group in groups, f"{name}: wrong push group")
     require(len(extensions) == 1 and extensions[0].parent == app / "PlugIns", f"{name}: expected one embedded extension")

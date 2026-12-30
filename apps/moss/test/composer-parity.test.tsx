@@ -140,6 +140,26 @@ describe("the MOSS composer", () => {
     expect(within(r.container).queryByRole("status")).toBeNull();
   });
 
+  test("a held microphone is let go by the release, not by the pointer no longer being over it (the button moves when a reply ends)", async () => {
+    const fake = fakeBridge();
+    const r = render(h(Conversation, { bot: botA, cards: [], panelOpen: false, onPanel: () => {}, talk: { ready: true as const } }));
+    await settle();
+    const mic = within(r.container).getByRole("button", { name: "Hold to talk" });
+    fireEvent.pointerDown(mic, { pointerId: 1 });
+    fireEvent.pointerLeave(mic, { pointerId: 1 });
+    expect(fake.talked).toEqual(["down kite"]);
+    fireEvent.pointerUp(mic, { pointerId: 1 });
+    expect(fake.talked).toEqual(["down kite", "up kite"]);
+    // The system taking the pointer away ends it too, and so does a release that lands somewhere else (the button gone from under it).
+    fireEvent.pointerDown(mic, { pointerId: 2 });
+    fireEvent.pointerCancel(mic, { pointerId: 2 });
+    expect(fake.talked.slice(2)).toEqual(["down kite", "up kite"]);
+    fireEvent.pointerDown(mic, { pointerId: 3 });
+    fireEvent.pointerUp(document.body, { pointerId: 3 });
+    fireEvent.pointerUp(document.body, { pointerId: 3 });
+    expect(fake.talked.slice(4)).toEqual(["down kite", "up kite"]);
+  });
+
   test("unsent speech waits for its own bot's draft when switching conversations", async () => {
     const fake = fakeBridge();
     fake.drafts.set("juniper", "Already written.");

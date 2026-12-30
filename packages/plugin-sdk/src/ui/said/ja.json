@@ -1209,6 +1209,8 @@
     "moss.kit.said.pictureNoneMadeCode": "{model}は画像を作りませんでした（{code}）。",
     "moss.kit.said.pictureNoneMadeCodeWhy": "{model}は画像を作りませんでした（{code}）：{words}",
     "moss.kit.said.pictureNotTaken": "{name}が依頼を受け付けませんでした。",
-    "moss.kit.said.pictureNotTakenWhy": "{name}が依頼を受け付けませんでした：{words}"
+    "moss.kit.said.pictureNotTakenWhy": "{name}が依頼を受け付けませんでした：{words}",
+    "moss.kit.said.noPriceKnown": "料金はわかりません。",
+    "moss.kit.said.conversationNotSaved": "この会話は保存できなくなりました：{why}。セッションは続きますが、もう一度保存できるようになるまでの内容は、再開したときに残っていません。"
   }
 }

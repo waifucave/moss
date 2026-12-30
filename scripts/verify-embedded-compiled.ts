@@ -164,6 +164,7 @@ async function main(): Promise<void> {
       ["the chat session's Worker was live during its turn", result.workerLive === true],
       ["the turn: user_message, turn_started, assistant_message, turn_completed", JSON.stringify(result.turn) === JSON.stringify(["user_message", "turn_started", "assistant_message", "turn_completed"])],
       ["stop() left no embedded Worker behind", result.workersAfterStop === 0],
+      ["a session's WebSocket carries its headers (a conversation's connection to its model)", result.socketCarriesHeaders === true],
       ["probe exited 0", probe.code === 0],
       ["the probe used a FileSecretStore under the temp home (never the Keychain)", existsSync(join(tmpHome, "probe-secrets"))],
       ["__runtime-workflow-worker reached the RUNTIME's worker (exit 78, undriven)", wf.code === 78 && wf.stderr.includes("without --bridge")],

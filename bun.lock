@@ -567,6 +567,7 @@
       "dependencies": {
         "@waifucave/clover-provider-catalog": "0.0.168",
         "@waifucave/clover-provider-runtime": "0.0.168",
+        "@waifucave/moss-plugin-sdk": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "1.4.4",
@@ -591,6 +592,7 @@
       "dependencies": {
         "@waifucave/clover-provider-catalog": "0.0.168",
         "@waifucave/clover-provider-runtime": "0.0.168",
+        "@waifucave/moss-plugin-sdk": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "1.4.4",

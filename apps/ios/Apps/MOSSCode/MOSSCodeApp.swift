@@ -37,7 +37,7 @@ struct MOSSCodeApp: App {
         PhoneDoors.shared.namesChanged = { MOSSCodeShortcuts.updateAppShortcutParameters() }
     }
     var body: some Scene {
-        WindowGroup { MossCodeRoot(engine: engine).phoneBrowserSheet(phoneBrowser).phoneLanguage()
+        WindowGroup { MossCodeRoot(engine: engine).offersDemo(.code).phoneBrowserSheet(phoneBrowser).phoneLanguage()
             #if MOSS_PHONE_PUSH
             .onChange(of: phase, initial: true) { _, value in PhonePushDelegate.active(value == .active) }
             #endif

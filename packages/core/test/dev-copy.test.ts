@@ -45,7 +45,7 @@ describe("the dev copy leaves the island out", () => {
     door.watch(() => router.hostLive(door.islandLive()));
     door.admit({ connId: 1, role: "app", surface: "code" } as Parameters<EngineSurfaceDoor["admit"]>[0]);
     router.report({ connId: 1, program: "code" }, { windows: [{ window: "main", focused: false, visible: true, showing: null }] });
-    expect(router.pending({ id: "c1" })).toEqual({ kind: "elsewhere" });
+    expect(router.pending({ id: "c1" })).toEqual({ kind: "elsewhere", tells: "code" });
     expect(cardPressGate({ door, router }, 1, "c1")).toBeUndefined();
   });
 });

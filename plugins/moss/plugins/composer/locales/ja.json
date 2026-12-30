@@ -221,6 +221,7 @@
     "moss.composer.eachAsks": "それぞれが操作ごとに確認します。",
     "moss.composer.refusal": "{sentence} メッセージはここに残っています。",
     "moss.composer.cost": "費用は約{cost}でした",
+    "moss.composer.unpriced": "料金はわかりません",
     "moss.composer.goBackAbout": {
       "other": "{count}ファイルを当時の状態に戻し、それ以降の書き込みを取り消します。"
     },

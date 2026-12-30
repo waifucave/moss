@@ -160,6 +160,8 @@ describe("the conversation", () => {
     expect(plan({ kind: "plugin", pluginId: "pack" })).not.toHaveProperty("warning");
     for (const label of ["Plugin stopped", "Earlier on Studio"]) expect(messageOf({ type: "note", from: { kind: "core" }, label, seq: 6, sessionId: "s", ts: 1, text: "Said." })).toBeUndefined();
     expect(messageOf({ type: "continuity_warning", warning: "compacted", seq: 6, sessionId: "s", ts: 1, text: "Compacted." })).toBeUndefined();
+    expect(messageOf({ type: "continuity_warning", warning: "runtime_notice", seq: 6, sessionId: "s", ts: 1, text: "It is no longer being saved." })).toMatchObject({ from: "note", text: "It is no longer being saved." });
+    expect(messageOf({ type: "hook_notice", level: "warning", seq: 6, sessionId: "s", ts: 1, threadId: "main", text: "careful" })).toBeUndefined();
     expect(messageOf({ type: "turn_completed", seq: 7, sessionId: "s", ts: 1, stopReason: "error" })).toMatchObject({ from: "note", failed: true });
     // A routine report given to the bot as a notification is not drawn at all: the bot's own reply follows it.
     expect(messageOf({ type: "routine_notification", seq: 12, sessionId: "s", ts: 1, routine: "r_x", name: "Brief", sideThread: "t_1", text: "Done: 3 mails.", failed: false, at: 1 })).toBeUndefined();
@@ -559,6 +561,14 @@ describe("MOSS with the background host (lane HS)", () => {
     engine.notification("core.event", { type: "card_placed", card: "card_juniper_book", place: { kind: "conversation", program: "moss", window: "main" } });
     engine.notification("core.event", { type: "card_placed", card: "card_juniper_book", place: { kind: "elsewhere" } });
     expect(told).toHaveLength(2);
+    // One MOSS Code tells is not told here too, until MOSS is the one to say it.
+    const juniper = (tells: string) => engine.notification("core.event", { type: "card_placed", card: "card_juniper_book", place: { kind: "elsewhere", tells } });
+    engine.notification("core.event", { type: "card_placed", card: "card_juniper_book", place: { kind: "conversation", program: "moss", window: "main" } });
+    juniper("code");
+    expect(told).toHaveLength(2);
+    juniper("moss");
+    juniper("moss");
+    expect(told.splice(2)).toEqual([{ id: "card_juniper_book", bot: "juniper", botName: "Juniper" }]);
     // An unknown or answered card is never told.
     engine.notification("core.event", { type: "card_placed", card: "card_nobody", place: { kind: "elsewhere" } });
     expect(told).toHaveLength(2);

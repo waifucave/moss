@@ -1158,7 +1158,7 @@ export interface UsageApi {
   rows(query: { since: number; until?: number; computer?: string; source?: UsageRow["source"]; bot?: string; session?: string; cursor?: string; limit?: number }): Promise<{ rows: UsageRow[]; next?: string }>;
   plans(): Promise<PlanReading[]>;
   /** `day` is the date in `timeZone` (an IANA name; without it, the environment's own zone); a row with no bot or session groups under `-`. */
-  summary(query: { from: number; to: number; groupBy: "source" | "model" | "bot" | "computer" | "day" | "session"; bot?: string; session?: string; timeZone?: string }): Promise<{ key: string; inputTokens: number; outputTokens: number; costUsd?: number }[]>;
+  summary(query: { from: number; to: number; groupBy: "source" | "model" | "bot" | "computer" | "day" | "session"; bot?: string; session?: string; timeZone?: string }): Promise<{ key: string; inputTokens: number; outputTokens: number; costUsd?: number; /** By model: how fast it usually answers the bots here (medians of the last four weeks). */ speed?: { tokensPerSecond?: number; firstWordMs?: number; answers: number } }[]>;
   watch(listener: (since: number) => void): Unsubscribe;
 }
 

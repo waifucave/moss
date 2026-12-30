@@ -17,11 +17,16 @@ import { dirname, join } from "node:path";
 import { PRIVATE_CHATS_USAGE, type UsageRow, type UsageSource } from "@waifucave/moss-protocol";
 import { ownDay } from "@waifucave/moss-protocol/own-day";
 import { ContractError } from "../contracts/common";
+import { median, type AnswerSpeed } from "./answer-speed";
 import { toolName, type CountTool } from "./tool-calls";
 
 export const LEDGER_SCHEMA_VERSION = 1;
 export const ROWS_PAGE_DEFAULT = 1_000;
 export const ROWS_PAGE_MAX = 10_000;
+/** How fast a model answers is told from the last weeks, and from its latest answers where there were very many. Older ones are deleted. */
+const DAY_MS = 86_400_000;
+export const SPEED_DAYS = 28;
+export const SPEED_ANSWERS = 1_000;
 
 export function mossUsageDbPath(home: string): string {
   return join(home, "usage", "moss.db");
@@ -83,6 +88,13 @@ export interface UsageTotals {
   costUsd?: number;
 }
 
+/** How fast a model usually answers the bots here: the medians of the last weeks, and how many answers they rest on. */
+export interface UsualSpeed {
+  tokensPerSecond?: number;
+  firstWordMs?: number;
+  answers: number;
+}
+
 export interface RowsQuery {
   since: number;
   until?: number;
@@ -142,12 +154,14 @@ export class UsageLedger {
   #flushing: Promise<void> | undefined;
   #again = false;
   readonly #timeZone: string | undefined;
+  readonly #now: () => number;
   /** Who hears that rows were added (`watch`), with the earliest `at` among them. */
   readonly #watchers = new Set<(since: number) => void>();
 
-  constructor(opts: { path: string; computer: string; timeZone?: string }) {
+  constructor(opts: { path: string; computer: string; timeZone?: string; now?: () => number }) {
     this.computer = opts.computer;
     this.#timeZone = opts.timeZone;
+    this.#now = opts.now ?? Date.now;
     mkdirSync(dirname(opts.path), { recursive: true });
     this.#db = new Database(opts.path, { create: true });
     this.#db.exec("PRAGMA journal_mode = WAL");
@@ -176,6 +190,9 @@ export class UsageLedger {
       CREATE INDEX IF NOT EXISTS rows_session ON rows(session, at);
       CREATE TABLE IF NOT EXISTS cursors (session TEXT PRIMARY KEY, seq INTEGER NOT NULL, ts INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS answers (n INTEGER PRIMARY KEY AUTOINCREMENT, day INTEGER NOT NULL, model TEXT NOT NULL, speed REAL, wait INTEGER);
+      CREATE INDEX IF NOT EXISTS answers_day ON answers(day);
+      CREATE INDEX IF NOT EXISTS answers_model ON answers(model, n);
       PRAGMA user_version = ${LEDGER_SCHEMA_VERSION};
     `);
     // (Added later, and by name: a MOSS from before it goes on reading and writing the file.)
@@ -184,6 +201,7 @@ export class UsageLedger {
     if (!columns.has("estimate")) this.#db.exec("ALTER TABLE rows ADD COLUMN estimate INTEGER");
     this.#db.query("INSERT OR IGNORE INTO meta (key, value) VALUES ('database', $v)").run({ $v: randomBytes(6).toString("hex") });
     this.database = (this.#db.query("SELECT value FROM meta WHERE key = 'database'").get() as { value: string }).value;
+    this.#dropOldAnswers();
   }
 
   close(): void {
@@ -193,6 +211,7 @@ export class UsageLedger {
 
   // Batch bursts of calls into one WAL transaction. Diagnostic writes never stop a turn.
   readonly #toolDeltas = new Map<string, number>();
+  readonly #answers: (AnswerSpeed & { day: number })[] = [];
   #toolTimer: ReturnType<typeof setTimeout> | undefined;
   readonly countTool: CountTool = (raw, field) => {
     const name = toolName(raw);
@@ -205,15 +224,49 @@ export class UsageLedger {
   #flushTools(): void {
     clearTimeout(this.#toolTimer);
     this.#toolTimer = undefined;
-    if (!this.#toolDeltas.size) return;
+    const answers = this.#answers.splice(0);
+    if (!this.#toolDeltas.size && !answers.length) return;
     try {
       const add = this.#db.query("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = value + excluded.value");
       this.#db.transaction(() => {
         for (const [key, n] of this.#toolDeltas) add.run(key, n);
+        const answer = this.#db.query("INSERT INTO answers (day, model, speed, wait) VALUES (?, ?, ?, ?)");
+        for (const a of answers) answer.run(a.day, a.model, a.tokensPerSecond ?? null, a.firstWordMs ?? null);
+        if (answers.length > 0) this.#dropOldAnswers(new Set(answers.map((a) => a.model)));
       })();
       this.#flushSoon();
     } catch { /* best effort, independent of the usage rows */ }
     this.#toolDeltas.clear();
+  }
+
+  /** What a turn's answers told of their models' speed, written with the next batch of tool counts. Kept with the day alone: no session, no bot, no time. */
+  readonly answered = (answers: readonly AnswerSpeed[]): void => {
+    const day = Math.floor(this.#now() / DAY_MS);
+    this.#answers.push(...answers.map((a) => ({ ...a, day })));
+    this.#toolTimer ??= setTimeout(() => this.#flushTools(), 250).unref();
+  };
+
+  /** Those older than the weeks that are told of; of each of `models` also those beyond the most that are kept. */
+  #dropOldAnswers(models: Iterable<string> = []): void {
+    this.#db.query("DELETE FROM answers WHERE day <= ?").run(Math.floor(this.#now() / DAY_MS) - SPEED_DAYS);
+    for (const m of models) this.#db.query("DELETE FROM answers WHERE model = ?1 AND n <= (SELECT n FROM answers WHERE model = ?1 ORDER BY n DESC LIMIT 1 OFFSET ?2)").run(m, SPEED_ANSWERS);
+  }
+
+  /** Each model's usual speed and wait. */
+  speeds(): Map<string, UsualSpeed> {
+    this.#flushTools();
+    const byModel = new Map<string, { speeds: number[]; waits: number[] }>();
+    for (const r of this.#db.query("SELECT model, speed, wait FROM answers WHERE day > ?").all(Math.floor(this.#now() / DAY_MS) - SPEED_DAYS) as { model: string; speed: number | null; wait: number | null }[]) {
+      const of = byModel.get(r.model) ?? { speeds: [], waits: [] };
+      if (r.speed !== null) of.speeds.push(r.speed);
+      if (r.wait !== null) of.waits.push(r.wait);
+      byModel.set(r.model, of);
+    }
+    return new Map([...byModel].map(([model, { speeds, waits }]) => {
+      const speed = median(speeds), wait = median(waits);
+      // (An answer without a speed can still have a wait. The speed is the first thing told, so the count is its own where there is one.)
+      return [model, { ...(speed === undefined ? {} : { tokensPerSecond: Math.max(0.1, Math.round(speed * 10) / 10) }), ...(wait === undefined ? {} : { firstWordMs: Math.round(wait) }), answers: speeds.length || waits.length }];
+    }));
   }
 
   /** Resolves once the drive holds all that was added so far (or can't be asked). */
@@ -331,8 +384,9 @@ export class UsageLedger {
   }
 
   /** Totals over `[from, to)`, grouped (`usage.summary`). A group's input is what a model read for the first time, kept in its cache or not:
-   *  a written token is paid for as input is, and dearer. What it read again from the cache is not counted (`rows` has each apart). `day` is the date in `timeZone`, else in the ledger's own zone. */
-  summary(q: { from: number; to: number; groupBy: UsageGroupBy; bot?: string; session?: string; timeZone?: string }): { key: string; inputTokens: number; outputTokens: number; costUsd?: number }[] {
+   *  a written token is paid for as input is, and dearer. What it read again from the cache is not counted (`rows` has each apart). `day` is the date in `timeZone`, else in the ledger's own zone.
+   *  By model, each also has its usual speed, which is of the last weeks and of every bot, whatever the period. */
+  summary(q: { from: number; to: number; groupBy: UsageGroupBy; bot?: string; session?: string; timeZone?: string }): { key: string; inputTokens: number; outputTokens: number; costUsd?: number; speed?: UsualSpeed }[] {
     const where = ["at >= $from", "at < $to"];
     const params: Record<string, string | number> = { $from: q.from, $to: q.to };
     if (q.bot !== undefined) (where.push("bot = $bot"), (params.$bot = q.bot));
@@ -370,7 +424,10 @@ export class UsageLedger {
       session: "COALESCE(session, '-')",
       kind: service("COALESCE(kind, '-')"),
     }[q.groupBy];
-    return out(this.#db.query(`SELECT ${key} AS k, ${READ_ANEW} AS i, SUM(output) AS o, ${KNOWN_COST} AS c FROM rows WHERE ${where.join(" AND ")} GROUP BY k ORDER BY k`).all(params) as { k: string; i: number; o: number; c: number | null }[]);
+    const groups = out(this.#db.query(`SELECT ${key} AS k, ${READ_ANEW} AS i, SUM(output) AS o, ${KNOWN_COST} AS c FROM rows WHERE ${where.join(" AND ")} GROUP BY k ORDER BY k`).all(params) as { k: string; i: number; o: number; c: number | null }[]);
+    if (q.groupBy !== "model" || q.bot !== undefined || q.session !== undefined || groups.length === 0) return groups;
+    const speeds = this.speeds();
+    return groups.map((g) => ((speed) => (speed === undefined ? g : { ...g, speed }))(speeds.get(g.key)));
   }
 
   /** Everything a bot or a session has used, over all time or a period. */

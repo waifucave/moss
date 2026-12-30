@@ -5,8 +5,8 @@
   "settings": {
     "accountIdentifier": {
       "type": "string",
-      "title": "accountIdentifier",
-      "description": "Your Snowflake Cortex REST API (OpenAI dialect) accountIdentifier, as its endpoint names it (https://<account-identifier>.snowflakecomputing.com/api/v2/cortex/v1).",
+      "title": "Account identifier",
+      "description": "Enter your organization and account name with a hyphen between them, for example myorg-account1. Write any underscore as a hyphen.",
       "required": true
     }
   },
@@ -23,7 +23,7 @@
           {
             "method": "api-key",
             "secret": "api-key",
-            "help": "Your Snowflake Cortex REST API (OpenAI dialect) API key. MOSS keeps it in your credential store and adds it to Snowflake Cortex REST API (OpenAI dialect)'s requests itself."
+            "help": "A Snowflake programmatic access token. MOSS keeps it in your credential store and adds it to Snowflake's requests itself."
           }
         ],
         "endpoint": {

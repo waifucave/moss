@@ -2191,7 +2191,7 @@
   },
   {
    "name": "net.java.dev.jna:jna",
-   "version": "5.15.0",
+   "version": "5.17.0",
    "licence": "Apache-2.0",
    "texts": [
     141

@@ -159,3 +159,72 @@ test("while the person is at another environment that tells them of their sessio
     expect(first.deskElsewhere()).toBeUndefined();
   } finally { stop(); end(); }
 });
+
+test("a phone hears the true number of what waits; when something is over the number falls and it learns what still waits, with nothing shown", async () => {
+  const store = new MemorySecretStore(), id = "c".repeat(32), other = "d".repeat(32);
+  const phones: DeviceRecord[] = [id, other].map((x) => ({ id: x, kind: "phone", app: "moss", os: "ios", addedAt: 1, addedBy: "code", name: "Phone", publicKey: "", runsCore: false }));
+  const prefs: Record<string, boolean> = {};
+  type Waits = Parameters<PhoneAlerts["notify"]>[0];
+  const luna: Waits = { kind: "message", bot: "luna", session: "b_luna", sessionKind: "bot" }, alpha: Waits = { kind: "card", bot: "alpha", session: "b_alpha", sessionKind: "bot" };
+  const code: Waits = { kind: "agent-finished", session: "s_1", sessionKind: "coding" };
+  let waiting: Waits[] = [luna, alpha, alpha, code], desktop = false;
+  const sent: { path: string; badge: number; sealed: Record<string, { nonce: string; ciphertext: string }> }[] = [];
+  const alerts = new PhoneAlerts({
+    store, preferences: () => prefs, registry: () => ({ get: (x) => phones.find((p) => p.id === x), list: () => phones }), device: () => "studio", front: () => desktop, now: () => 100,
+    account: () => ({ accountId: async () => "demo", mint: async () => ({ value: new Secret("test"), expiresAt: 60_000 }) }), waiting: () => waiting, settleMs: 1,
+    fetch: async (req) => { if (req.method === "POST") sent.push({ path: new URL(req.url).pathname, ...await req.json() as object } as never); return new Response(null, { status: 204 }); },
+  });
+  const keys = new Map<string, string>();
+  for (const x of [id, other]) keys.set(x, ((await alerts.state(x, { v: 1, registration: { app: "moss", env: "sandbox", at: 1, publicKey: "", token: "", signature: "" } })) as { key: string }).key);
+  const open = (x: string, blob: { nonce: string; ciphertext: string }) => {
+    const bytes = Buffer.from(blob.ciphertext, "base64url"), d = createDecipheriv("aes-256-gcm", Buffer.from(keys.get(x)!, "base64url"), Buffer.from(blob.nonce, "base64url"));
+    d.setAuthTag(bytes.subarray(-16));
+    return JSON.parse(Buffer.concat([d.update(bytes.subarray(0, -16)), d.final()]).toString()) as object;
+  };
+  const settle = async () => { sent.length = 0; alerts.settle(); alerts.settle(); await Bun.sleep(15); };
+
+  // Two cards at Alpha's and something to read at Luna's; the coding session is the other app's.
+  await alerts.notify(alpha);
+  expect([sent[0]!.path, sent[0]!.badge]).toEqual(["/v1/notify", 3]);
+  // One card answered at the desktop: one quiet push to each phone, though the desktop is in front, with ids alone in it.
+  desktop = true; waiting = [luna, alpha, code];
+  await settle();
+  expect(sent.map((s) => [s.path, s.badge, Object.keys(s.sealed).sort()])).toEqual([["/v1/quiet", 2, [id, other]]]);
+  expect(open(id, sent[0]!.sealed[id]!)).toEqual({ waits: ["luna", "alpha"] });
+  // Nothing changed: nothing is sent. The phone in front hears it in the answer to its presence instead, and only the other one is told.
+  await settle();
+  expect(sent).toEqual([]);
+  waiting = [luna, code];
+  expect(await alerts.state(id, { v: 1, front: true })).toMatchObject({ badge: 1, waits: ["luna"] });
+  await settle();
+  expect(sent.map((s) => [s.badge, Object.keys(s.sealed)])).toEqual([[1, [other]]]);
+  // A bot whose notifications are off doesn't count; read everywhere, the number goes.
+  prefs["bot.luna"] = false;
+  expect(await alerts.state(id, { v: 1, front: true })).toMatchObject({ badge: 0, waits: [] });
+  delete prefs["bot.luna"]; waiting = [];
+  expect(await alerts.state(id, { v: 1, front: false })).toMatchObject({ badge: 0, waits: [] });
+  // Withdrawn, a phone hears no more of it.
+  expect(await alerts.state(id, { v: 1, front: false, off: true })).toEqual({ v: 1, status: "off" });
+});
+
+test("an engine's start: a phone hears once what still waits, never before the sessions are known", async () => {
+  const id = "c".repeat(32), store = new MemorySecretStore(), sent: { path: string; badge: number }[] = [];
+  const phone: DeviceRecord = { id, kind: "phone", app: "moss", os: "ios", addedAt: 1, addedBy: "code", name: "Phone", publicKey: "", runsCore: false };
+  let waiting: { kind: "card"; bot: string; session: string }[] | undefined;
+  const engine = () => new PhoneAlerts({
+    store, registry: () => ({ get: () => phone, list: () => [phone] }), device: () => "studio", front: () => false, now: () => 100, waiting: () => waiting, settleMs: 1,
+    account: () => ({ accountId: async () => "demo", mint: async () => ({ value: new Secret("test"), expiresAt: 60_000 }) }),
+    fetch: async (req) => { const path = new URL(req.url).pathname; if (req.method === "POST") sent.push({ path, badge: ((await req.json()) as { badge: number }).badge }); return new Response(null, { status: 204 }); },
+  });
+  await engine().state(id, { v: 1, registration: { app: "moss", env: "sandbox", at: 100, publicKey: "", token: "", signature: "" } });
+  const next = engine();
+  await next.sweep();
+  await Bun.sleep(20);
+  expect([sent, await next.state(id, { v: 1, front: false })]).toEqual([[], expect.not.objectContaining({ badge: expect.anything() })]);
+  waiting = [];
+  next.settle();
+  await Bun.sleep(20);
+  next.settle();
+  await Bun.sleep(20);
+  expect(sent).toEqual([{ path: "/v1/quiet", badge: 0 }]);
+});

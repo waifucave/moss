@@ -31,6 +31,8 @@ targets:
       properties:
         MossPushGroup: $(AppIdentifierPrefix)com.waifucave.moss.ios.push
         MossPushEnvironment: $(MOSS_PUSH_ENV)
+        # (A quiet push wakes the app to take away what doesn't wait any more. It shows nothing and asks for nothing. Beside the ordinary project's own list, which this one is added to.)
+        UIBackgroundModes: [remote-notification]
     entitlements:
       properties:
         aps-environment: $(MOSS_APS_ENV)
@@ -49,6 +51,8 @@ targets:
       properties:
         MossPushGroup: $(AppIdentifierPrefix)com.waifucave.moss.code.ios.push
         MossPushEnvironment: $(MOSS_PUSH_ENV)
+        # (A quiet push wakes the app to take away what doesn't wait any more. It shows nothing and asks for nothing. Beside the ordinary project's own list, which this one is added to.)
+        UIBackgroundModes: [remote-notification]
     entitlements:
       properties:
         aps-environment: $(MOSS_APS_ENV)

@@ -80,7 +80,7 @@ import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { LostWork } from "./lost-work";
 import { automaticQuestion, joinWords, nativeText, pageQuestionWords, pageSaveWords } from "./native-words";
 import { AtDesk } from "./at-desk";
-import { CardNotices, clickPlace, Notifications, type AboutSession } from "./notify";
+import { cardNotice, CardNotices, cardOver, clickPlace, Notifications, systemId, takeLeft, type AboutSession } from "./notify";
 import { gateAnswer, RegistryReadOrder } from "./registry-gate";
 import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
@@ -126,7 +126,7 @@ import { readUiPlugins, type UiPluginExtras } from "./ui/model";
 import { CLICK_THROUGH_NEAR_MS, CLICK_THROUGH_POLL_MS, cursorNear, ClickThrough, fitsOneCall, MenuGate, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
 import type { OpenTarget, SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { IpcStats, cpuMeter, ipcStatsOn, startIpcStats } from "./ui/ipc-stats";
-import { guardContents, hardenSession, installIpc, installUiSession, pageAnswers, registerSchemes, startCensus } from "./ui/electron";
+import { endWedgedParts, guardContents, hardenSession, installIpc, installUiSession, pageAnswers, registerSchemes, startCensus } from "./ui/electron";
 import { madePageOf, readMadePage } from "./ui/app-page";
 import { FrameWatches } from "./ui/frame-watches";
 import { LAYER_SCHEME } from "./ui/documents";
@@ -145,7 +145,7 @@ import { PrivateChatsHere } from "./private-chats";
 import { cleanAsk, dropDecision, listedSessions, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { notifierTells } from "@waifucave/moss-protocol/card-starter";
-import { appThere, behindDialog, bringWindowForward, leftToTheWindow, isOwnChangeCard, isPairingCard, needsYouSwitch, dimsUnderOwnCard, ownCardPlace, ownCardsIn, ownCardsOf, tellsOwnChange, ownChangeMayDock, OwnChangeNotifier } from "./own-change";
+import { appThere, behindDialog, bringWindowForward, leftToTheWindow, waitsForTheWindow, isOwnChangeCard, isPairingCard, needsYouSwitch, dimsUnderOwnCard, ownCardPlace, ownCardsIn, ownCardsOf, tellsOwnChange, ownChangeMayDock, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
 import { hasRoom, hideScript, LOOK_AGAIN_MS, lookAgainScript, redraw } from "./sealed-redraw";
@@ -1996,7 +1996,7 @@ const ownChangeNotifier = new OwnChangeNotifier({
   },
   showNotification: (payload, onClick, card) => {
     if (!sealed.isPending(card)) return;
-    const n = new Notification(payload);
+    const n = new Notification({ ...(process.platform === "darwin" ? { id: systemId(cardNotice(card)) } : {}), ...payload });
     ownChangeNotices.show(card, n);
     n.on("click", onClick);
     n.show();
@@ -2209,6 +2209,8 @@ async function showFallbackCard(cardId: string, asStrip = false): Promise<void> 
   // The person's answer is on its way to the core: no card window for a card they just answered (a refusal arms it again).
   // MOSS's own shell draws it over its window (`ownCardsOf`), so it gets no window of its own, on this computer's screen or in the app's.
   if (leftToTheWindow({ own, shellDraws: shellDrawsOwn(), pressedFor: pagesAsked.has(cardId) })) { fallbacks.delete(cardId); log(`card: ${cardId} is the window's own to draw`); return; }
+  // The window has only just started: looked at again when the net's own time is over.
+  if (waitsForTheWindow({ own, shellDraws: shellDrawsOwn(), pressedFor: pagesAsked.has(cardId), safeMode: runtime.safeMode, waited: Date.now() - (cardArrived.get(cardId)?.at ?? 0) })) { fallbacks.arm(cardId); log(`card: ${cardId} waits for the window to draw it`); return; }
   if (!own && !headless && behindDialog(enginePlaces.get(cardId), shellDimmedWindows())) { fallbacks.delete(cardId); log(`card: ${cardId} waits behind what is open over its window`); return; }
   if (sealed.isAnswering(cardId)) { log(`card: the fallback card for ${cardId} was not drawn (its answer is on its way to the core)`); return; }
   // lane HS (B1): and only it draws one (the host never docks a strip: it has no window; a window never draws the island's).
@@ -2425,6 +2427,7 @@ function makePair(): Pair {
       void listCardsUntilRead(client, cardWaitingAtConnect, () => pair.client === client).then((listed) => {
         if (listed === undefined) return;
         const gone = sealed.dropUnlisted(knownBefore, listed);
+        if (process.platform === "darwin" && !quiet && Notification.isSupported()) void takeLeft(Notification, cardOver((id) => sealed.isPending(id)));
         if (gone.length === 0) return;
         for (const id of gone) { enginePlaces.delete(id); pagesAsked.delete(id); replacer.forget(id); disarmFallback(id); heldOffFallbacks.delete(id); cardArrived.delete(id); cardPlaces.delete(id); windowDraws.delete(id); }
         ownChangeNotices.settle((id) => sealed.isPending(id));
@@ -5252,6 +5255,8 @@ async function pageGone(win: BrowserWindow, details: { reason: string; exitCode:
   // Not in the event itself, and never for a window on its way out.
   await new Promise((r) => setTimeout(r, 100));
   if (win.isDestroyed()) return;
+  // Whatever comes of this window (also one that is given up on), the process MOSS's parts share is looked at: a page's end can leave it answering nothing.
+  void endWedgedParts(runtime, { stop: stopLayer, stopped: stoppedLayers }, log).catch(() => log("layers: could not look at MOSS's parts"));
   const end: PartEnd = silentPages.delete(win.id) ? { why: "silent" } : { why: "ended", exit: { reason: details.reason, code: details.exitCode } };
   if (!runtime.pageEnded(win.id, end)) {
     if (surfaceGaveUp(win.id) || headless || !win.isVisible()) return;
@@ -5322,11 +5327,13 @@ const notifications = new Notifications((req, onClick) => {
     log(`notify: ${quiet ? "a headless run shows no notification" : "this desktop has no notifications"} (${req.id})`);
     return undefined;
   }
-  const n = new Notification({ title: req.title, ...(req.body !== undefined ? { body: req.body } : {}), ...(req.silent === true ? { silent: true } : {}), ...(process.platform === "linux" && req.urgent === true ? { urgency: "critical" as const } : {}) });
+  const n = new Notification({ ...(process.platform === "darwin" ? { id: systemId(req.id) } : {}), title: req.title, ...(req.body !== undefined ? { body: req.body } : {}), ...(req.silent === true ? { silent: true } : {}), ...(process.platform === "linux" && req.urgent === true ? { urgency: "critical" as const } : {}) });
   n.on("click", onClick);
   n.show();
   return n;
-}, (session, id) => { void notificationPressed(session, aboutThen.get(id)).catch((err: unknown) => log(`notify: a click opened nothing: ${why(err)}`)); });
+}, (session, id) => { void notificationPressed(session, aboutThen.get(id)).catch((err: unknown) => log(`notify: a click opened nothing: ${why(err)}`)); },
+  // (One an earlier run of the app showed: the system still knows it by its id.)
+  (id) => { if (process.platform === "darwin" && !quiet && Notification.isSupported()) void takeLeft(Notification, (about) => about === id); });
 /** What each notification was about when it was shown, by its id: the last 200. */
 const aboutThen = new Map<string, Promise<AboutSession | undefined>>();
 const sessionNow = async (id: string): Promise<AboutSession | undefined> => {
@@ -5848,7 +5855,7 @@ async function smoke(): Promise<void> {
   // answers nothing from its start on; `page`, the process of the window's own page ends; `anew`, the window's page loads anew with such words, and the app looks for lost pages all the while. Nothing is
   // pressed after that: the run waits for the shell to be there again by itself. `held-own`, `held-above`, `held-window`: another part holds work that isn't
   // saved, and its own process, the shell's or the window's page's ends: what the bell then says. `surface-<id>`: that surface's page ends four times,
-  // and its line in the tray's menu is pressed.
+  // and its line in the tray's menu is pressed. `wedged`: the process the window's shell runs in answers nothing and the pill's page ends then.
   const stopHow = app.isPackaged ? undefined : process.env.MOSS_SMOKE_STOP;
   const box = JSON.stringify(".cl-window textarea, .cl-window [contenteditable=true]");
   const unsent = "words that are not sent yet";
@@ -5930,6 +5937,17 @@ async function smoke(): Promise<void> {
         if (line !== undefined) runTrayLine(line.ref);
       } else if (surfaceBack === false && page !== undefined && page !== surfacePid && runtime.documents().some((x) => x.windowId === part?.win.id && x.layer === "moss")) surfaceBack = true;
       if (surfaceBack !== true) { await new Promise((r) => setTimeout(r, 200)); continue; }
+    } else if (stopHow === "wedged" && drawn && stoppedShell === undefined) {
+      const f = windowShell();
+      const pill = [...surfaces.values()].find((x) => x.id === "pill");
+      if (f !== undefined && pill !== undefined && runtime.documents().some((x) => x.windowId === pill.win.id && x.layer === "moss")) {
+        await f.executeJavaScript("window.__mossSmokeFirst = true").catch(() => undefined);
+        stoppedShell = { pid: f.osProcessId };
+        void f.executeJavaScript("for (;;) {}").catch(() => undefined);
+        await new Promise((r) => setTimeout(r, 500));
+        process.kill(pill.win.webContents.getOSProcessId(), "SIGKILL");
+        continue;
+      }
     } else if (stopHow !== undefined && stopHow !== "silent" && drawn && stoppedShell === undefined) {
       const f = windowShell();
       const typed = await f?.executeJavaScript(`(() => { const e = document.querySelector(${box}); if (!e) return false; if ("value" in e) Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(e, ${JSON.stringify(unsent)}); else e.textContent = ${JSON.stringify(unsent)}; e.dispatchEvent(new Event("input", { bubbles: true })); return window.__mossSmokeFirst = true; })()`).catch(() => false);
@@ -5949,7 +5967,7 @@ async function smoke(): Promise<void> {
     if (stoppedShell !== undefined && cameBack === undefined && drawn) {
       const now = await windowShell()?.executeJavaScript(`(() => { const e = document.querySelector(${box}); return { first: window.__mossSmokeFirst === true, words: e ? (e.value ?? e.textContent) : null, }; })()`).catch(() => undefined) as { first: boolean; words: string | null } | undefined;
       const words = now?.words ?? undefined;
-      if (now?.first === false && (stopHow === "silent" ? shell.osPid !== stoppedShell.pid : words === unsent)) cameBack = { before: stoppedShell.pid, after: shell.osPid, ...(words !== undefined ? { words } : {}) };
+      if (now?.first === false && (stopHow === "silent" || stopHow === "wedged" ? shell.osPid !== stoppedShell.pid : words === unsent)) cameBack = { before: stoppedShell.pid, after: shell.osPid, ...(words !== undefined ? { words } : {}) };
     }
     if (stopHow !== undefined && cameBack === undefined && toldOfLost === undefined && surfaceBack !== true) { await new Promise((r) => setTimeout(r, 200)); continue; }
     // Every layer's part has drawn, as many other layers as the run expects are there, and any text it waits for.
