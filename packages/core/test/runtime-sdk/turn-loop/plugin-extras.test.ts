@@ -537,7 +537,7 @@ describe("the pictures a call names", () => {
     const refs = [file("tall.png", png(600, 900)), file("wide.png", png(900, 600)), file("square.png", png(500, 500)), file("photo.jpg", photo)];
     const want = [[600, 900], [900, 600], [500, 500], [3024, 4032]].map(([width, height]) => ({ width, height }));
     const looked = await lookAtInputPictures(deps(), refs), copied = await copyInputPictures(deps(), refs, temp());
-    for (const r of [looked, copied]) expect("shown" in r && refs.map((f) => r.shown.get(f))).toEqual(want);
+    for (const r of [looked, copied]) expect("shown" in r ? refs.map((f) => r.shown.get(f)!) : []).toEqual(want as { width: number; height: number }[]);
     // On another environment no more than the first bytes cross the link.
     const asked: number[] = [], big = Buffer.concat([png(600, 900), Buffer.alloc(4 * 1024 * 1024)]);
     const far = deps({ elsewhere: (p) => `disk/Laptop${p}`, files: { locateTree: () => ({ computer: "Laptop", local: false }), refusal: () => undefined, statTree: async () => ({ size: big.length }) }, readTree: async (_t, at, n) => { asked.push(n); return big.subarray(at, at + n); } });
