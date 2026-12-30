@@ -522,7 +522,7 @@ fn waiting_error(error: CoreError, closed: Option<&str>, elapsed: bool) -> CoreE
     } else {
         match closed {
             Some("denied") => CoreError::refused("the environment declined pairing"),
-            Some("words differ") => CoreError::refused("the words don't match"),
+            Some("words differ" | "the words don't match") => CoreError::refused("the words don't match"),
             Some("cancelled") => CoreError::refused("the environment cancelled pairing"),
             _ if matches!(error, CoreError::Protocol { .. }) => error,
             _ => CoreError::offline("the pairing connection was lost"),
@@ -535,6 +535,10 @@ fn expiry_is_distinct_from_declining_the_card() {
     for (reason, elapsed) in [(Some("expired"), false), (None, true)] {
         let e = waiting_error(CoreError::offline("closed"), reason, elapsed);
         assert!(matches!(e, CoreError::Refused { reason } if reason == "the pairing has expired"));
+    }
+    for mismatch in ["words differ", "the words don't match"] {
+        let e = waiting_error(CoreError::offline("closed"), Some(mismatch), false);
+        assert!(matches!(e, CoreError::Refused { reason } if reason == "the words don't match"));
     }
     let declined = waiting_error(CoreError::offline("closed"), Some("denied"), false);
     assert!(matches!(declined, CoreError::Refused { reason } if reason.contains("declined")));
