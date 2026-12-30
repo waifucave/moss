@@ -579,6 +579,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         }
         // No internet: the model MOSS runs itself answered, or the message waits. The runtime's other notices aren't shown here.
         const text = str(e.text)?.trim();
+        if (e.warning === "runtime_notice" && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text: saidWords(text), tone: "warning" });
         if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended" || e.warning === "project_rules_unfinished") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, notice: e.warning, tone: "info" });
         break;
       }

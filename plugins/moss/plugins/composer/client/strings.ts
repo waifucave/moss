@@ -180,6 +180,7 @@ export const S = {
     get micOff() { return t("moss.composer.talk.micOff"); },
     get micOn() { return t("moss.composer.talk.micOn"); },
     get over() { return t("moss.composer.talk.over"); },
+    get unpriced() { return t("moss.composer.unpriced"); },
     cost: (usd: number) => t("moss.composer.cost", { cost: usd < 0.01 ? "$0.01" : `$${usd.toFixed(2)}` }),
     get settings() { return t("moss.composer.talk.settings"); },
   },

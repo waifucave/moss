@@ -70,11 +70,15 @@
 "24 hours" = "24時間";
 "30 days" = "30日間";
 "7 days" = "7日間";
+"A Cloudflare API token that may use Workers AI. MOSS keeps it in your credential store and adds it to Cloudflare's requests itself." = "Workers AI を使える Cloudflare の API トークンです。MOSS が認証情報ストアに保管し、Cloudflare へのリクエストに自動で追加します。";
+"A Snowflake programmatic access token. MOSS keeps it in your credential store and adds it to Snowflake's requests itself." = "Snowflake のプログラムアクセストークンです。MOSS が認証情報ストアに保管し、Snowflake へのリクエストに自動で追加します。";
 "A bot" = "ボット";
 "A call or another app is using it. Tap the microphone again when it is free." = "通話または他のアプリがマイクを使用中です。使用が終わったら、もう一度マイクをタップしてください。";
 "A coding routine runs every five minutes at most." = "コーディングのルーチンは最短でも5分ごとの実行です。";
 "A coding session" = "コーディングセッション";
 "A conversation already running may keep it loaded until it ends." = "進行中の会話では、終了まで読み込まれたままになることがあります。";
+"A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own." = "会話はひとつの接続（WebSocket）を使い続け、新しい内容だけを送ります。手順の多い作業が速くなります。このプロバイダーの返答が止まったり失敗したりするときは、オフにしてください。各手順が個別のリクエストになります。";
+"A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own. A classic deployment (with an API version) never uses one." = "会話はひとつの接続（WebSocket）を使い続け、新しい内容だけを送ります。手順の多い作業が速くなります。このプロバイダーの返答が止まったり失敗したりするときは、オフにしてください。各手順が個別のリクエストになります。従来のデプロイ（APIバージョンを入力したもの）では使われません。";
 "A copy of another routine" = "他のルーチンのコピー";
 "A copy of it" = "ボットのコピー";
 "A folder and a branch of its own, from the last commit." = "最新のコミットから専用のフォルダとブランチを作ります。";
@@ -108,6 +112,8 @@
 "Accept the new key" = "新しいキーを承認";
 "Access" = "アクセス";
 "Account" = "アカウント";
+"Account ID" = "アカウント ID";
+"Account identifier" = "アカウント識別子";
 "Actions" = "操作";
 "Active" = "有効";
 "Activity" = "アクティビティ";
@@ -997,10 +1003,12 @@
 "Enter a value up to 8,192 characters." = "8,192文字以内で入力してください。";
 "Enter owner/repository to find another one." = "別のリポジトリは所有者名/リポジトリ名で検索できます。";
 "Enter privately" = "非公開で入力";
+"Enter the account ID from your Cloudflare dashboard." = "Cloudflare のダッシュボードに表示されるアカウント ID を入力してください。";
 "Enter the model ID enabled in this workspace." = "このワークスペースで有効なモデル ID を入力してください。";
 "Enter the pairing code" = "ペアリングコードを入力";
 "Enter the resource name, without the rest of the address." = "アドレス全体ではなく、リソース名だけを入力してください。";
 "Enter the workspace ID from your Virginia endpoint." = "バージニアのエンドポイントに含まれるワークスペース ID を入力してください。";
+"Enter your organization and account name with a hyphen between them, for example myorg-account1. Write any underscore as a hyphen." = "組織名とアカウント名をハイフンでつないで入力してください（例：myorg-account1）。アンダースコアはハイフンに置き換えてください。";
 "Enter {0}'s password first." = "先に{0}のパスワードを入力してください。";
 "Enter %@'s password first." = "先に%1$@のパスワードを入力してください。";
 "Enter %lld's password first." = "先に%1$lldのパスワードを入力してください。";
@@ -1400,6 +1408,7 @@
 "Japanese" = "日本語";
 "Join" = "参加";
 "Keep" = "残す";
+"Keep a connection open" = "接続を開いたままにする";
 "Keep awake" = "スリープを防ぐ";
 "Keep editing" = "編集を続ける";
 "Keep it" = "残す";

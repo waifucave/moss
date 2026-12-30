@@ -37,10 +37,14 @@ export interface ApiChannelOptions {
   fetchLimits?: FetchChannelOptions["limits"];
   /** Whether a plugin runs in this connection's process (`fetchChannel`'s `owns`). */
   owns?: (pluginId: string) => boolean;
+  /** Whether a plugin brings models (`socketChannel`'s `models`). */
+  models?: (pluginId: string) => boolean;
 }
 
 export interface ApiChannel {
   methods: Record<string, MethodHandler>;
+  /** A plugin's key was replaced (`SocketChannel.keyReplaced`). */
+  keyReplaced(pluginId: string): { closed: number; after: number };
   /** The connection closed: every watch it opened ends. */
   closeAll(): void;
   /** Open watches, for tests and status. */
@@ -98,7 +102,7 @@ export function apiChannel(o: ApiChannelOptions): ApiChannel {
   const send = o.send;
   const fetches = send === undefined ? undefined : fetchChannel({ process: o.process, router: o.router, invocations: o.invocations, send, ...(o.fetchLimits !== undefined ? { limits: o.fetchLimits } : {}), ...(o.owns !== undefined ? { owns: o.owns } : {}) });
   if (fetches !== undefined) Object.assign(methods, fetches.methods);
-  const sockets = send === undefined ? undefined : socketChannel({ process: o.process, router: o.router, invocations: o.invocations, send, ...(o.owns !== undefined ? { owns: o.owns } : {}) });
+  const sockets = send === undefined ? undefined : socketChannel({ process: o.process, router: o.router, invocations: o.invocations, send, ...(o.owns !== undefined ? { owns: o.owns } : {}), ...(o.models !== undefined ? { models: o.models } : {}) });
   if (sockets !== undefined) Object.assign(methods, sockets.methods);
   return {
     methods,
@@ -110,6 +114,7 @@ export function apiChannel(o: ApiChannelOptions): ApiChannel {
       fetches?.closeAll();
       sockets?.closeAll();
     },
+    keyReplaced: (pluginId) => sockets?.keyReplaced(pluginId) ?? { closed: 0, after: 0 },
     get watches() {
       return subs.size;
     },
