@@ -1936,6 +1936,7 @@ sessions/work-labels.ts | mkdirSync | 1 | kept sync: the session's own folder un
 sessions/work-labels.ts | readFileSync | 1 | kept sync: one small file (at most 500 short labels) under MOSS's home, once a session; never a live folder
 sessions/work/seen.ts | existsSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
 sessions/work/seen.ts | readFileSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
+settings-list/settings-file.ts | statSync | 1 | kept sync: the size and time of the one settings file under MOSS's home, as a phone opens or saves it; never a live folder
 settings-list/wiring.ts | readFileSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
 settings-watcher.ts | lstatSync | 1 | kept sync: whether settings.json is a link, once as the watch starts
 settings-watcher.ts | realpathSync | 1 | kept sync: where a linked settings.json leads, once as the watch starts
