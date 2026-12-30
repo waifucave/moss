@@ -140,6 +140,26 @@ describe("pairing", () => {
     } finally { fsWriteIo.flush = real; }
   });
 
+  test("a failed second credential write ends the wait, removes the partial pair and allows Cancel", async () => {
+    const net = new MemoryNetwork();
+    const host = await device(net, "Studio", { account: "account" });
+    const joining = await device(net, "Laptop", {
+      slowSet: (ref) => ref.name.startsWith("pair:") && ref.name.endsWith(":secret") ? Promise.reject(new Error("storage unavailable")) : undefined,
+    });
+    const view = await host.pairing.begin();
+    const joined = await joining.pairing.join(view.qr!, { appJoin: true });
+    const id = view.pairingId;
+    await waitFor(() => host.pairing.get(id)?.status === "words");
+    await host.pairing.confirm(id, joined.words!, { terminal: true });
+    await waitFor(() => joining.pairing.get(id)?.status === "failed");
+    expect(joining.pairing.get(id)?.error).toBe("the pairing could not be completed");
+    await joining.pairing.cancel(id);
+    expect(joining.pairing.get(id)).toBeUndefined();
+    expect(joining.registry.get(host.key.id)).toBeUndefined();
+    expect(joining.registry.pairs()).toEqual([]);
+    expect((await joining.store.list({ kind: "device" })).filter((m) => m.ref.name.startsWith("pair:"))).toEqual([]);
+  });
+
   test("a device removed in the same step its pair is recorded: the record is refused, the pairing ends refused, and the pair's items are gone", async () => {
     const net = new MemoryNetwork();
     const a = await device(net, "Studio");
