@@ -1,6 +1,6 @@
-// Unsaved work in Vector and Design has its copy (plugins/office/client/kept.ts): the real controller, editors and host half over the fake page APIs.
+// Unsaved work in Creative's editors has its copy (plugins/office/client/kept.ts): the real controller, editors and host half over the fake page APIs.
 import { afterEach, describe, expect, test } from "bun:test";
-import { contentOf, type FakeFig, live, svgFile, textOf, world, zipFile } from "./world";
+import { contentOf, type FakeFig, type FakePdf, type FakePhoto, live, pdfFile, photoFile, svgFile, textOf, world, zipFile } from "./world";
 
 afterEach(() => { for (const c of live.splice(0)) c.dispose(); });
 const until = async (is: () => boolean) => { for (let i = 0; i < 300 && !is(); i++) await Bun.sleep(10); expect(is()).toBe(true); };
@@ -113,15 +113,67 @@ test("an editor that starts again to drop its changes leaves no copy of them", a
   expect((await opens).error).toBe(false);
 });
 
-test("a PDF and a photo have no copy: their editors can't give one while somebody works", async () => {
-  for (const id of ["pdfcraft", "photocraft"] as const) {
-    const w = await world(id, {}, { tab: "s1/t" });
-    w.craft.add("New", "x");
+for (const [id, ext, make, own] of [["pdfcraft", "pdf", pdfFile, "file.save"], ["photocraft", "psd", (t: string) => photoFile("psd", t), "app.save"]] as const) describe(id, () => {
+  const A = `home/S/A.${ext}`, a0 = make("first"), held = (b: Uint8Array) => contentOf(b).replace(/^(8BPS\0\x01)+/, "");
+  const edited = async (o: Parameters<typeof world>[2] = {}) => {
+    const w = await world(id, { [A]: a0 }, { tab: "s1/t", ...o });
+    await w.tool("CreativeOpen", { path: A, app: id });
     w.craft.edit("+edit");
     await w.editor.refresh();
-    await Bun.sleep(1_200);
-    expect(w.ctl.view).toMatchObject({ dirty: true });
-    expect(w.ctl.view.copied).toBeUndefined();
+    return w;
+  };
+
+  test("the page stops with an edit in it: its tab has the edit back by itself, unsaved, without the editor's own Save, and Save writes it", async () => {
+    const w = await edited();
+    await w.rest();
+    expect([w.ctl.view.dirty, w.craft.shown!.dirty, w.craft.shown!.title, w.fs.store.get(A)]).toEqual([true, true, `A.${ext}`, a0]);
+    const calls = (w.craft as FakePdf | FakePhoto).calls;
+    expect([calls.includes("file.saveCopy"), calls.includes(own)]).toEqual([true, false]);
     w.ctl.dispose();
-  }
+    const x = await world(id, {}, { of: w, tab: "s1/t" });
+    await until(() => x.ctl.view.name !== undefined);
+    expect(x.ctl.view).toMatchObject({ name: `A.${ext}`, target: { kind: "path", path: A }, dirty: true, copied: "current" });
+    expect(x.craft.shown!.content).toEndWith("first+edit");
+    expect(await x.ctl.save()).toMatchObject({ saved: true });
+    expect([held(x.fs.store.get(A)!), x.ctl.view.dirty, x.ctl.view.copied]).toEqual(["first+edit", false, undefined]);
+  });
+
+  test("a copy was made, the document changes again and is saved in the same panel: it is saved whole, and the copy is gone", async () => {
+    const w = await edited();
+    await w.rest();
+    w.craft.edit("+two");
+    await w.editor.refresh();
+    expect(await w.ctl.save()).toMatchObject({ saved: true });
+    expect([held(w.fs.store.get(A)!), w.ctl.view.dirty, w.ctl.view.copied]).toEqual(["first+edit+two", false, undefined]);
+  });
+
+  test("an older build without the command has no copy, as before: nothing says there is one, and Save works", async () => {
+    const w = await edited({ older: true });
+    await expect(w.rest()).rejects.toThrow("no copy");
+    expect([w.ctl.view.dirty, w.ctl.view.copied, (w.craft as FakePdf | FakePhoto).calls.includes(own)]).toEqual([true, undefined, false]);
+    expect(await w.ctl.save()).toMatchObject({ saved: true });
+    expect(held(w.fs.store.get(A)!)).toBe("first+edit");
+  });
 });
+
+test("a PDF editor that doesn't answer at first whether it gives copies is asked again", async () => {
+  const w = await world("pdfcraft", {}, { tab: "s1/t" });
+  (w.craft as FakePdf).mute = 2;
+  w.craft.add("New", "x");
+  w.craft.edit("+edit");
+  await w.editor.refresh();
+  await w.rest();
+  expect([w.ctl.view.copied, (w.craft as FakePdf).mute]).toEqual(["current", 0]);
+}, 15_000);
+
+test("a photo's first copy waits until the person is away from it, as it may hold the page for seconds", async () => {
+  const w = await world("photocraft", {}, { tab: "s1/t" });
+  w.craft.add("New", "x");
+  w.craft.edit("+edit");
+  await w.editor.refresh();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "b" }));
+  await Bun.sleep(4_200);
+  expect([w.ctl.view.dirty, w.ctl.view.copied]).toEqual([true, undefined]);
+  await w.rest();
+  expect(w.ctl.view.copied).toBe("current");
+}, 15_000);
