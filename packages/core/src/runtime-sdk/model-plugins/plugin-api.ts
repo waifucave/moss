@@ -71,6 +71,8 @@ export interface ModelPluginApiOptions {
    *  call: the plugin's fetch reaches that origin with its key (the provider's API calls), and its declared hosts
    *  without it. */
   userEndpoint?: (pluginId: string) => string | undefined;
+  /** The gate's (`ApiRouterOptions.settingHosts`): a call's record comes filled from there; a held socket asks again. */
+  settingHosts?: (record: PluginRecord) => { record: PluginRecord };
   /** The platform fetch to a host on this computer a plugin declared (`withThisComputer`): by default the pinned fetch
    *  reaching loopback addresses only. A test passes its own. */
   loopbackFetch?: (url: string, init: RequestInit) => Promise<Response>;
@@ -175,8 +177,8 @@ export function authEntriesOf(record: Pick<PluginRecord, "manifest">): Map<strin
 
 /** A plugin's `network:` hosts. */
 export function networkHostsOf(record: Pick<PluginRecord, "capabilities">): string[] {
-  // One that takes a label from a setting (`${setting:resource}.openai.azure.com`) names no host here, and the keyed
-  // fetch refuses a whole list for it: the plugin's other entries say which hosts it reaches.
+  // One that takes a label from a setting and wasn't filled (`setting-hosts.ts`) names no host, and the keyed fetch
+  // refuses a whole list for it: the plugin's other entries say which hosts it reaches.
   return record.capabilities.filter((c) => c.startsWith("network:") && !c.includes("${")).map((c) => c.slice("network:".length));
 }
 
@@ -343,7 +345,8 @@ export function modelPluginApiHandlers(opts: ModelPluginApiOptions): ApiHandlers
         off?.();
       });
       const check = () => {
-        const now = opts.registry.get(record.id);
+        const as = opts.registry.get(record.id);
+        const now = as === undefined ? undefined : opts.settingHosts?.(as).record ?? as;
         if (now === undefined || !now.enabled || !socketHostGranted(now, url)) held.refuse("the plugin is off, or its OK no longer names this host");
       };
       // One that has ended already (the server spoke and left) has nothing to watch.
