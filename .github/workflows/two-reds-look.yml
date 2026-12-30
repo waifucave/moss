@@ -9,16 +9,14 @@ permissions:
   packages: read
 jobs:
   keys:
-    name: keys · ${{ matrix.os }} · ${{ matrix.n }}
+    name: keys · ${{ matrix.os }} · ${{ matrix.box }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest]
-        n: [1, 2, 3, 4]
-        include:
-          - { os: ubuntu-24.04, n: 1 }
+        os: [ubuntu-24.04, macos-latest]
+        box: [as it was, mended]
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
@@ -42,6 +40,11 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
+      - name: The box as it was before this branch's change
+        if: matrix.box == 'as it was'
+        run: |
+          git fetch --depth 1 origin bbfbc3ed9ef3199468879d461f4219ca45944748
+          git checkout bbfbc3ed9ef3199468879d461f4219ca45944748 -- plugins/moss/plugins/composer/client
       - run: bun scripts/look/patch.ts
       - name: The part, sixty times
         shell: bash

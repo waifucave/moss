@@ -1,40 +1,36 @@
-// Temporary: what takes MOSS Code's window to New session in step 105 (removed again before this branch is joined). Patches the checkout in place.
+// Temporary: a press on the message box as soon as it is drawn after Back, many times (removed again before this branch is joined).
 import { readFileSync, writeFileSync } from "node:fs";
-function sub(path: string, pairs: [string, string][]): void {
-  let s = readFileSync(path, "utf8");
-  for (const [a, b] of pairs) { if (s.split(a).length !== 2) throw new Error(`${path}: ${s.split(a).length - 1} times: ${a.slice(0, 80)}`); s = s.replace(a, () => b); }
-  writeFileSync(path, s);
-}
-sub("plugins/moss/plugins/shell/client/Shell.tsx", [
-  ["  const navigate = (asked: ShellRoute, looking?: string) => {\n", `  const navigate = (asked: ShellRoute, looking?: string) => {
-    console.warn("LOOK " + Math.round(performance.now()) + " navigate " + JSON.stringify(asked) + " by " + (new Error().stack ?? "").split("\\n").slice(2, 9).map((l) => l.trim().replace(/\\(.*\\//, "(")).join(" < "));
-`],
-  ["  const goBack = walk(-1), goForward = walk(1);\n", `  const goBack = walk(-1), goForward = walk(1);
-  useEffect(() => { console.warn("LOOK " + Math.round(performance.now()) + " route " + routeKey); }, [routeKey]);
-  useEffect(() => { console.warn("LOOK " + Math.round(performance.now()) + " places " + places.at + " of " + places.list.map((p) => p.route + (p.params.session ?? "").slice(-4)).join(",")); }, [places]);
-  useEffect(() => {
-    console.warn("LOOK " + Math.round(performance.now()) + " the shell is made");
-    const say = (e: Event) => { const k = e as KeyboardEvent, m = e as MouseEvent, t = e.target as Element; console.warn("LOOK " + Math.round(performance.now()) + " " + e.type + " " + (k.key ?? m.clientX + "," + m.clientY) + (k.metaKey ? " meta" : "") + (k.repeat ? " repeat" : "") + " on " + t.tagName + "." + String(t.className ?? "").slice(0, 60) + " " + (t.closest?.("button")?.getAttribute("aria-label") ?? "")); };
-    for (const n of ["keydown", "keyup", "pointerdown", "pointerup", "click"]) document.addEventListener(n, say, true);
-    return () => { console.warn("LOOK the shell goes"); for (const n of ["keydown", "keyup", "pointerdown", "pointerup", "click"]) document.removeEventListener(n, say, true); };
-  }, []);
-`],
-]);
-sub("scripts/acceptance/code-turns-step.ts", [
-  ["  const drawn = (what: string, selector: string) => until(what, 30_000, () => holding(selector));", "  const drawn = (what: string, selector: string) => until(what, 6_000, () => holding(selector));"],
-  ["  const part = async (what: string, run: () => Promise<string>) => {\n", `  const part = async (what: string, run: () => Promise<string>) => {
-    if (!what.startsWith("keys from the message box")) return;
+const path = "scripts/acceptance/code-turns-step.ts";
+let s = readFileSync(path, "utf8");
+const a = "  const part = async (what: string, run: () => Promise<string>) => {\n";
+if (s.split(a).length !== 2) throw new Error("the part's start isn't there once");
+s = s.replace(a, () => a + `    if (!what.startsWith("keys from the message box")) return;
+    void run;
     const rounds = Number(process.env.LOOK_ROUNDS ?? "40");
-    let bad = 0;
+    const seenAs: Record<string, number> = {};
     for (let i = 0; i < rounds; i++) {
-      const from = cdp.console.length;
-      let why = "";
-      await clearBox().catch(() => undefined);
-      try { await run(); } catch (err) { bad++; why = String((err as Error).message).slice(0, 120); }
-      if (why !== "" || i === 1) console.error(\`LOOK round \${i} \${why === "" ? "good" : "BAD " + why}\\n\` + cdp.console.slice(from).filter((e) => e.text.includes("LOOK")).map((e) => e.text.slice(0, 420)).slice(-70).join("\\n") + "\\nLOOK end of round");
+      await open();
+      const doc = await drawn("the message box", BOX);
+      ctx.pressKey!("n", [MOD]);
+      await drawn("the New session page", ".cl-new-session, .cv-start__page");
+      await cdp.evaluate(doc, "(() => { window.__look = undefined; const watch = () => { const e = document.querySelector('.cl-agent-tab[data-place=main] .cl-composer textarea, .cl-composer textarea'); if (e === null || document.querySelector('.cl-new-session, .cv-start__page') !== null) return requestAnimationFrame(watch); const r = e.getBoundingClientRect(); window.__look = { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; }; watch(); })()");
+      await chord((await drawn("the sidebar", ".cl-sidebar"))!, "[", "BracketLeft", 219);
+      let aim: { x: number; y: number } | undefined;
+      for (let n = 0; n < 1500 && aim === undefined; n++) { aim = await cdp.evaluate(doc, "window.__look") as never; if (aim === undefined) await sleep(4); }
+      if (aim === undefined) { seenAs["no box"] = (seenAs["no box"] ?? 0) + 1; continue; }
+      await sleep(100);
+      await cdp.click(doc, aim.x, aim.y);
+      await sleep(300);
+      const stands = await read(BOX, "Math.round(e.getBoundingClientRect().y + e.getBoundingClientRect().height / 2)");
+      const menu = await read("[role=menu]", "e.getAttribute('aria-label')");
+      let then = "";
+      if (menu !== undefined) { await inBox(); await sleep(400); then = (await holding(".cl-new-session, .cv-start__page")) !== undefined ? ", and the next press on the box began a New session" : ", and the next press on the box closed it"; }
+      const said = "aimed at " + aim.y + ", the box stands at " + stands + ", the press " + (menu === undefined ? "opened nothing" : "opened a menu" + then);
+      seenAs[said] = (seenAs[said] ?? 0) + 1;
+      if (i < 2) console.error("LOOK first rounds: " + said + (menu === undefined ? "" : " (" + String(menu) + ")"));
     }
-    console.error(\`LOOK \${bad} of \${rounds} rounds were bad\`);
+    for (const [k, n] of Object.entries(seenAs)) console.error("LOOK " + n + " of " + rounds + ": " + k);
     done.push("looked at");
     return;
-`],
-]);
+`);
+writeFileSync(path, s);
