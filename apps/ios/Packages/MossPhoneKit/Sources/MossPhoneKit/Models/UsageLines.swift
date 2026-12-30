@@ -71,8 +71,9 @@ extension UsageTotals {
     /// whatever the lines are by: a model has a price or none, so only these say whether the sum is all of it.
     func headline(_ by: UsageMeasure, models: UsageTotals? = nil) -> (large: String, beside: String, note: String?) {
         let (total, partly) = (models ?? self).sum
-        guard by == .tokens else { return (total.costWords, total.tokenWords, partly ? phoneText("Some of it is not priced: the cost is at least this") : nil) }
-        return (total.amount(.tokens), total.costUsd == nil ? total.tokenWords : total.words, nil)
+        let note = partly ? phoneText("Some of it is not priced: the cost is at least this") : nil
+        guard by == .tokens else { return (total.costWords, total.tokenWords, note) }
+        return (total.amount(.tokens), total.costUsd == nil ? total.tokenWords : total.words, note)
     }
 
     /// Of totals by day: every day of the person's own (`zone`, the one they were asked for) from `from` to `to`, one without use at 0, oldest first; the

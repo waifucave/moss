@@ -63,19 +63,24 @@ final class LibraryModel {
         do {
             let page = try await client.library(asked, cursor: nil)
             guard asked == ask, !Task.isCancelled else { return false }
-            met(page.items)
-            let first = page.items.filter { !gone.contains($0.id) }
-            if of != asked { missed = false }
-            // (Where the first page is all there is, what stood under it was deleted elsewhere.)
-            if of != asked || items.count <= Self.page || page.next == nil && !page.asking {
-                if items != first { items = first }
-                if next != page.next { next = page.next }
-            } else {
-                // What was scrolled to stays under them, after the last one both know.
-                let known = Dictionary(items.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a }), new = Set(first.map(\.id))
-                let all = first + items.dropFirst(first.last { known[$0.id] != nil }.map { known[$0.id]! + 1 } ?? Self.page).filter { !new.contains($0.id) }
-                if items != all { items = all }
+            // Refresh only the loaded pages, keeping the previous list intact until the last reply.
+            let before = items
+            let depth = of == asked ? max(1, (before.count + Self.page - 1) / Self.page) : 1
+            var fresh = page.items, last = page
+            if depth > 1 && last.asking { return true }
+            for _ in 1..<depth {
+                guard let cursor = last.next else { break }
+                last = try await client.library(asked, cursor: cursor)
+                guard asked == ask, !Task.isCancelled, items == before else { return false }
+                if last.asking || last.next == cursor { return true }
+                fresh += last.items
             }
+            met(fresh)
+            var seen = gone
+            let all = fresh.filter { seen.insert($0.id).inserted }
+            if of != asked { missed = false }
+            if items != all { items = all }
+            if next != last.next { next = last.next }
             of = asked
             if failed { failed = false }
             let here = !(items.isEmpty && page.asking)

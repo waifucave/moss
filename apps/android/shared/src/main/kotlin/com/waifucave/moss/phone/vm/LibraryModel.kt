@@ -53,14 +53,23 @@ class LibraryModel(private val client: EngineClient) {
             return false
         }
         if (asked != ask) return false
-        val first = page.items.filter { it.id !in gone }
-        if (of != asked) missed = false
-        // (Where the first page is all there is, what stood under it was deleted elsewhere.)
-        if (of != asked || items.size <= PAGE || page.next == null && !page.asking) { items = first; next = page.next } else {
-            // What was scrolled to stays under them, after the last one both know.
-            val known = items.withIndex().associate { (n, i) -> i.id to n }; val new = first.map { it.id }.toSet()
-            items = first + items.drop(first.lastOrNull { it.id in known }?.let { known.getValue(it.id) + 1 } ?: PAGE).filter { it.id !in new }
+        // Refresh the pages already shown. Never publish a partial replacement or undo paging during the read.
+        val before = items
+        val depth = if (of == asked) (before.size + PAGE - 1) / PAGE else 1
+        val fresh = page.items.toMutableList()
+        var last = page
+        if (depth > 1 && last.asking) return true
+        for (index in 1 until depth) {
+            val cursor = last.next ?: break
+            last = try { client.library(asked.copy(words = asked.words.trim()), cursor) }
+                catch (e: CancellationException) { throw e } catch (_: Exception) { return false }
+            if (ask != asked || items !== before) return false
+            if (last.asking || last.next == cursor) return true
+            fresh.addAll(last.items)
         }
+        if (of != asked) missed = false
+        items = fresh.filter { it.id !in gone }.distinctBy { it.id }
+        next = last.next
         of = asked; failed = false; loaded = !(items.isEmpty() && page.asking)
         readSpace()
         val unknown = items.mapNotNull { it.kept.firstOrNull() }.filter { it !in kept.states }

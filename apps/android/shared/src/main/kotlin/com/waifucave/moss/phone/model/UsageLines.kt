@@ -66,8 +66,9 @@ internal fun List<TokenAmount>.drawn(by: UsageMeasure, models: List<TokenAmount>
  *  the lines are by: a model has a price or none, so only these say whether the sum is all of it. */
 internal fun List<TokenAmount>.headline(by: UsageMeasure, models: List<TokenAmount> = this): Triple<String, String, String?> {
     val (all, partly) = models.sum()
-    if (by == UsageMeasure.Tokens) return Triple(all.amount(by), if (all.usd == null) all.tokenWords else all.words, null)
-    return Triple(all.costWords, all.tokenWords, phoneText("Some of it is not priced: the cost is at least this").takeIf { partly })
+    val note = phoneText("Some of it is not priced: the cost is at least this").takeIf { partly }
+    if (by == UsageMeasure.Tokens) return Triple(all.amount(by), if (all.usd == null) all.tokenWords else all.words, note)
+    return Triple(all.costWords, all.tokenWords, note)
 }
 
 /** Of totals by day: every day of the person's own ([zone], the one they were asked for) from [from] to [to], one without use at 0, oldest first; the

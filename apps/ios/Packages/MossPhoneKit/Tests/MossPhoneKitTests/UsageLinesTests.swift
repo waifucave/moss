@@ -62,7 +62,7 @@ final class UsageLinesTests: XCTestCase {
         XCTAssertEqual(sources.headline(.cost, models: models).large, "$3.00")
         XCTAssertEqual(sources.headline(.cost, models: models).beside, "1k in · 100 out")
         XCTAssertEqual(sources.headline(.cost, models: models).note, "Some of it is not priced: the cost is at least this")
-        XCTAssertNil(sources.headline(.tokens, models: models).note)
+        XCTAssertEqual(sources.headline(.tokens, models: models).note, "Some of it is not priced: the cost is at least this")
         // A day of free use and use without a price is not told as free.
         let day = UsageTotals(groups: [of("2026-11-05", 1000, 100, nil)]), mixed = UsageTotals(groups: [of("a", 600, 60, 0), of("b", 400, 40, nil)])
         XCTAssertEqual(day.headline(.cost, models: mixed).large, "Not priced")

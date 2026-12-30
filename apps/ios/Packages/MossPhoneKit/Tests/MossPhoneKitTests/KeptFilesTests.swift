@@ -373,6 +373,12 @@ final class KeptFilesTests: XCTestCase {
         XCTAssertEqual(model.items.count, 60)
         await model.load()
         XCTAssertEqual(model.items.count, 120)
+        let left = Self.many.filter { $0.id != "f75" }
+        await client.setLibrary(left)
+        await model.load()
+        XCTAssertEqual(model.items, Array(left.prefix(120)))
+        await model.more()
+        XCTAssertEqual(model.items, left)
         await client.setLibrary(Array(Self.many.prefix(50)))
         await model.load()
         XCTAssertEqual(model.items.count, 50)

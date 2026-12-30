@@ -64,7 +64,7 @@ class UsageLinesTest {
         val sources = listOf(of("moss", 1000, 100, 3.0)); val models = listOf(of("a", 600, 60, 3.0), of("b", 400, 40, null))
         assertEquals(null, sources.headline(UsageMeasure.Cost).third)
         assertEquals(Triple("$3.00", "1k in · 100 out", "Some of it is not priced: the cost is at least this"), sources.headline(UsageMeasure.Cost, models))
-        assertEquals(null, sources.headline(UsageMeasure.Tokens, models).third)
+        assertEquals("Some of it is not priced: the cost is at least this", sources.headline(UsageMeasure.Tokens, models).third)
         // A day of free use and use without a price is not told as free.
         val day = listOf(of("2026-11-05", 1000, 100, null)); val mixed = listOf(of("a", 600, 60, 0.0), of("b", 400, 40, null))
         assertEquals("Not priced", day.headline(UsageMeasure.Cost, mixed).first)

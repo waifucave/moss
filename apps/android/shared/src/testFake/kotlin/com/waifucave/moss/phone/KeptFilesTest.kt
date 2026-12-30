@@ -377,6 +377,12 @@ class KeptFilesTest {
         assertEquals(60, model.items.size)
         model.load()
         assertEquals(120, model.items.size)
+        val left = many.filterNot { it.id == "f75" }
+        client.libraryItems = left
+        model.load()
+        assertEquals(left.take(120), model.items)
+        model.more(model.items.last())
+        assertEquals(left, model.items)
         client.libraryItems = many.take(50)
         model.load()
         assertEquals(50, model.items.size)
