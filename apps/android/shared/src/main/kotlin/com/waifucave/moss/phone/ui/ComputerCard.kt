@@ -31,8 +31,6 @@ import com.waifucave.moss.phone.vm.ConversationModel
 
 /** A picture of a tall window stands in the middle of a room not much higher than it is wide, or it would fill the page. */
 private const val TALLEST = 0.85f
-/** It stands a little freer than the next bubble of the same speaker, as on the desktop. */
-internal val COMPUTER_ABOVE = 6.dp
 
 /**
  * The last thing in a conversation while its bot or its coding session uses a computer: what it sees there, with who uses which computer under the picture;

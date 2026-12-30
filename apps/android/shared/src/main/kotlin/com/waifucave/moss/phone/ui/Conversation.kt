@@ -832,7 +832,7 @@ fun ConversationScreen(
                                         groupShown = group != null)
                                 }
                             }
-                            Item.Computer -> ComputerCard(speaker, bot?.face, model.computer, !showsScreen, Modifier.padding(top = if (!writing && visible.lastOrNull()?.role == MessageRole.user) 12.dp else COMPUTER_ABOVE).moves(room, 0)) { showsScreen = true }
+                            Item.Computer -> ComputerCard(speaker, bot?.face, model.computer, !showsScreen, Modifier.padding(top = if (!writing && visible.lastOrNull()?.role == MessageRole.user) 12.dp else 0.dp).moves(room, 0)) { showsScreen = true }
                         }
                     }
                 }

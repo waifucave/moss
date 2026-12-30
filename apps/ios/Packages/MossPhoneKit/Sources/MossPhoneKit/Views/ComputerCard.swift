@@ -12,8 +12,6 @@ struct ComputerCard: View {
     @Environment(\.scenePhase) private var scene
     @Environment(\.dynamicTypeSize) private var letters
 
-    /// It stands a little freer than the next bubble of the same speaker, as on the desktop.
-    static let above: CGFloat = 6
     /// One of a tall window stands in the middle of a room not much higher than it is wide, or it would fill the page.
     private static let tallest: CGFloat = 0.85
     /// The phone's whole width; beside a wide page a set one, as the other cards.

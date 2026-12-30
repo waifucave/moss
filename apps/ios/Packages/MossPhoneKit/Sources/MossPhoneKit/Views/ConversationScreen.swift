@@ -288,7 +288,7 @@ public struct ConversationScreen: View {
                             if topBot != nil, docked, let show = botControls?.showScreen { show(model.computer.now) } else { showsScreen = true }
                         }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured("computer", $0) }
-                        .padding(.top, max(ComputerCard.above, writing ? 0 : ChatRhythm.extra(after: topBot == nil ? messages.last?.role : messages.last?.stands, before: .bot)))
+                        .padding(.top, writing ? 0 : ChatRhythm.extra(after: topBot == nil ? messages.last?.role : messages.last?.stands, before: .bot))
                         .transition(.opacity)
                         .id("computer")
                     }
