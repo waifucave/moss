@@ -263,7 +263,7 @@ export const TRAY_LINES_PER_PLUGIN = 3;
 export const TRAY_LINES_MAX = 12;
 
 /** A surface to open (see `surfaceEntries`). */
-export interface SurfaceEntry { id: string; ref: string; pluginId: string; /** What it is called, in the app's language. */ title: string; window: NonNullable<UiEntry["window"]>; floats: boolean; cards: boolean; stepsAside: boolean; /** The person moves it (`window.moves`). */ moves: boolean; /** It shows only while MOSS or MOSS Code runs (`window.with`). */ withApps: boolean; tap: boolean; /** Its `when.setting`: the surface is opened only while its plugin's settings hold these values. */ setting?: Readonly<Record<string, unknown>>; /** Its `when.anySetting`: opened only while one of these is on. */ anySetting?: readonly string[] }
+export interface SurfaceEntry { id: string; ref: string; pluginId: string; /** What it is called, in the app's language. */ title: string; window: NonNullable<UiEntry["window"]>; floats: boolean; stepsAside: boolean; /** The person moves it (`window.moves`). */ moves: boolean; /** It shows only while MOSS or MOSS Code runs (`window.with`). */ withApps: boolean; tap: boolean; /** Its `when.setting`: the surface is opened only while its plugin's settings hold these values. */ setting?: Readonly<Record<string, unknown>>; /** Its `when.anySetting`: opened only while one of these is on. */ anySetting?: readonly string[] }
 /** A line a plugin adds to the tray menu (see `trayEntries`): `surface` is the ref of the surface it hides and shows. */
 export interface TrayEntry { ref: string; pluginId: string; /** Its plugin's name (a command's line says whose it is). */ pluginName: string; title: string; surface?: string; command?: string }
 
@@ -1106,7 +1106,7 @@ export class UiRuntime {
   }
 
   /** A spot the part declares, as its entries (lane B's `useSpotEntries`, lane G's ask): for a part that draws them
-   *  one at a time with `<Spot entry>` (the island's tabs, the pill's targets). In the spot's order; only the
+   *  one at a time with `<Spot entry>` (the pill's targets). In the spot's order; only the
    *  declaring part lists it. */
   entries(frame: FrameRef, mountId: string, spot: string, key?: string, bot?: string, session?: string): SpotEntryView[] {
     const doc = this.requireDoc(frame);
@@ -1589,12 +1589,11 @@ export class UiRuntime {
   }
 
   // ----------------------------------------------------------------------------------------------
-  // Surfaces (the island, the pill: `app.surface` entries with a `window`)
+  // Surfaces (the pill: `app.surface` entries with a `window`)
   // ----------------------------------------------------------------------------------------------
 
   /** The surfaces to open: every `app.surface` entry with a `window` that may run now. Its id is the surface's. What it may do is
-   *  what its plugin's capabilities say, never its id: `floats` (`overlay`: above everything, on every Space, any size) and
-   *  `cards` (`window.cards` with `approvals` and `approvals.all`: it draws the pending cards while the main window is not in front). */
+   *  what its plugin's capabilities say, never its id: `floats` (`overlay`: above everything, on every Space, any size). */
   surfaceEntries(): SurfaceEntry[] {
     const out: SurfaceEntry[] = [];
     for (const p of this.plugins) {
@@ -1607,7 +1606,6 @@ export class UiRuntime {
         out.push({
           id: e.id, ref: entryRef(e), pluginId: p.id, title: String(this.entryFields(e).title ?? p.name ?? p.id), window: e.window,
           floats: caps.has("overlay"),
-          cards: e.window.cards === true && caps.has("approvals") && caps.has("approvals.all"),
           stepsAside: e.window.front === "steps-aside",
           tap: e.window.summon?.includes("tap") === true,
           moves: e.window.moves === true,
@@ -1863,10 +1861,6 @@ export class UiRuntime {
     return (await this.onCardPage?.(cardId)) ?? false;
   }
 
-  /** Whether a surface that draws the cards (`window.cards`) may be given this card's frames now: only for a card the engine's
-   *  router placed on the island (lane RT, §3.5). */
-  cardSurfaceMayDraw?: (cardId: string) => boolean;
-
   /** Whether a plugin may place a card's sealed frames: any card with `approvals.all`, else a card the core says is its own
    *  (`ownedBy`, by top-level id: the card a call to its own tool raised, or its moved bot's), as the core tells it of them. */
   #mayPlace(plugin: UiPlugin, card: { ownedBy?: readonly string[] }): boolean {
@@ -1956,9 +1950,9 @@ export class UiRuntime {
     // session or bot's turn; its moved bot's). Any other card (a core tool's, a plugin's OK, a change from Settings) is
     // `approvals.all`'s alone.
     if (!this.#mayPlace(part.plugin, card)) throw new LayerError("placing a sealed frame takes a card of this plugin's own tools, or the approvals.all capability");
-    // One place at a time: a surface that declares `window.cards` is given no frame of a card the router placed elsewhere ("not
-    // yet": it asks again when it shows the card).
-    if (part.plugin.capabilities.has("approvals.all") && this.#surfaceEntryOf(part)?.window?.cards === true && this.cardSurfaceMayDraw?.(cardId) === false) return undefined;
+    // A surface that declares `window.cards` (it stood in for the windows while none was in front) is given none: a card shows in the
+    // apps' windows (the owner, 2026-12-30). The field stays accepted, so its plugin runs on.
+    if (this.#surfaceEntryOf(part)?.window?.cards === true) return undefined;
     // A field the card lacks draws nothing: the part's holder stays empty and takes no room.
     if (element.startsWith("field:") && !this.hasField(card, element.slice("field:".length), part)) return "";
     // A glyph only on the button it fits (✓ approves, ✕ denies, ↗ opens a link); any other pairing is the label.
@@ -1971,7 +1965,7 @@ export class UiRuntime {
     // The card tokens go in alone (§5.5): the part's resolved ones, clipped to `card.*` names.
     const tokens: Record<string, TokenValue> = {};
     for (const [name, value] of Object.entries(part.tokens)) if (name.startsWith("card.")) tokens[name] = value;
-    // What the part resolved for this card itself (the island's own tokens, say) goes over the part's: style in, nothing out.
+    // What the part resolved for this card itself (the pill's own tokens, say) goes over the part's: style in, nothing out.
     // Only from a plugin with `approvals.all` (it shows every card, and its OK card says so): the sealed page keeps its own text
     // from going clear (`readable()`), and the sealed words are what the user decides by.
     if (given !== undefined && part.plugin?.capabilities.has("approvals.all")) for (const [name, value] of Object.entries(given)) if (name.startsWith("card.")) tokens[name] = value;

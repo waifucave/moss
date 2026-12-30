@@ -95,6 +95,9 @@ export const AuthSchema = z.discriminatedUnion("method", [
   z.strictObject({ method: z.literal("core"), flow: z.enum(CORE_SIGN_IN_FLOWS), help: utf16(2000).optional(), placement: KeyPlacementSchema.optional() }),
 ]);
 
+/** The pages of Settings a bundled plugin's setting may stand on (`page`). */
+export const SETTING_PAGES = ["appearance", "models", "notifications"] as const;
+
 export const SettingSchema = z.strictObject({
   type: z.enum(["string", "number", "boolean", "enum", "color", "secret"]),
   title: Text,
@@ -126,6 +129,9 @@ export const SettingSchema = z.strictObject({
    *  after their press in it. Its scope is `device` or `bot-device`, and its default isn't true. One that `dependsOn` another setting goes on by itself
    *  when the person picks that one there for the first time, and off when that one goes back to its default. */
   userOnly: z.boolean().optional(),
+  /** The page of Settings it stands on, in both apps and on the phones, in place of its plugin's own. For the plugins MOSS ships only, and not for a
+   *  bot's value. */
+  page: z.enum(SETTING_PAGES).optional(),
 });
 
 // -------------------------------------------------------------------------------------------------
@@ -427,8 +433,7 @@ export const UiSchema = z.object({
     /** How the surface stands when the main window is in front: `stays` (the default) or `steps-aside` (it leaves the
      *  screen and comes back when another app is in front). */
     front: z.enum(["stays", "steps-aside"]).optional(),
-    /** The surface draws the pending cards (with `approvals` and `approvals.all`): the platform's rule is one place at a
-     *  time, so it shows them only while the main window is not in front, and the window draws them otherwise. */
+    /** Accepted, and does nothing any more: a card that waits shows in the windows of MOSS and MOSS Code, never in a surface of its own. */
     cards: z.boolean().optional(),
     /** How the user summons it: `tap` (a four-finger tap on the trackpad, when the add-on is there). */
     summon: z.array(z.enum(["tap"])).max(1).optional(),

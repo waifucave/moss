@@ -50,7 +50,7 @@ export function settingRows(entries: readonly ListedSetting[], extra: readonly {
   const pages = [...names].map(([id, title]): WindowAction => ({ id: `setting-page:${id}`, title, about: S.title, setting: true, words: ["settings", ...((INDEX as Partial<Record<string, string[]>>)[id] ?? [])], ...icon(id), run: to(id) }));
   const rows = entries.flatMap((entry): WindowAction[] => {
     const e = listedWords(entry);
-    const place = placeOf(e.id, "code");
+    const place = placeOf(e.id, "code", e.section);
     const title = names.get(place !== undefined && "page" in place ? place.page : "");
     if (place === undefined || !("page" in place) || title === undefined) return [];
     const value = valueOf(e);

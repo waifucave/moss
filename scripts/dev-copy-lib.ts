@@ -218,7 +218,7 @@ export function transitionNeeded(o: { macos: boolean; defaultHome: boolean; unlo
 
 /** What the dev copy leaves out, said in every run's output. */
 export const LEFT_OUT: readonly string[] = [
-  "no island and no pill while the installed MOSS runs (the dev copy's cards then show in its window); alone it has its own",
+  "no message pill while the installed MOSS runs (its own is there); alone the dev copy has its own",
   "no login item: the command never runs autostart, and neither the apps nor the background host get an engine binary to register one with",
   "no update check (an unpackaged app never checks) and no engine self-update (no install record)",
   "no browser native host is registered",
@@ -226,8 +226,8 @@ export const LEFT_OUT: readonly string[] = [
   "the link is on with the dev home's own key, unpaired until you pair it",
 ];
 
-/** Said when the commit predates the dev copy (no packages/core/src/dev-copy.ts in it): its apps carry no mark and draw their island. */
-export const OLDER_COMMIT_LINE = "this commit predates the dev copy: its windows carry no commit mark and MOSS Code Dev draws its own island (it may sit beside the installed app's)";
+/** Said when the commit predates the dev copy (no packages/core/src/dev-copy.ts in it): its apps carry no mark and draw their own parts on the screen. */
+export const OLDER_COMMIT_LINE = "this commit predates the dev copy: its windows carry no commit mark and MOSS Code Dev draws its own message pill (it may sit beside the installed app's)";
 
 /** The first line: the identity the command signs with, by name and hash as `security find-identity` prints it. */
 export function identityLine(identity: { name: string; hash: string } | undefined): string {

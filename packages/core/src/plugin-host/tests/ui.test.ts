@@ -262,7 +262,7 @@ describe("plugin.ui and plugin.layer.api", () => {
   });
 
   test("layers: the whole moss tree shares `moss`; any other id writes `/` as `--`", () => {
-    expect([layerOf("moss"), layerOf("moss/island"), layerOf("luna"), layerOf("luna/tarot-panel"), layerOf("mossish")]).toEqual(["moss", "moss", "luna", "luna--tarot-panel", "mossish"]);
+    expect([layerOf("moss"), layerOf("moss/pill"), layerOf("luna"), layerOf("luna/tarot-panel"), layerOf("mossish")]).toEqual(["moss", "moss", "luna", "luna--tarot-panel", "mossish"]);
   });
 
   test("files that come with a point's entries reach the view (a word-list point, nothing about figures): the folder of each active entry's path, the declared kinds, a cap over the kind's ceiling clamped; a data plugin with no UI still shows", () => {

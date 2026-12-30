@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { appIdentity } from "../apps/desktop/src/main/identity";
 import { locateDaemonBinary } from "../packages/app-release/src/engine-launch";
 import { mossIdentity } from "../apps/moss/src/main/identity";
-import { followInstalledHost as followInApps, lookForInstalledHost as lookInApps } from "../packages/app-release/src/dev-copy";
-import { devCopyHostBundle, followInstalledHost, lookForInstalledHost } from "../packages/core/src/dev-copy";
+import { followInstalledHost, lookForInstalledHost } from "../packages/app-release/src/dev-copy";
+import { devCopyHostBundle } from "../packages/core/src/dev-copy";
 import { hostHelperPath } from "../packages/core/src/host/world";
 import { helperSocketPath } from "../packages/core/src/computer-use/protocol";
 import { loginLabel } from "../packages/core/src/platform/login/render";
@@ -48,7 +48,7 @@ describe("only the controller runs it", () => {
     expect(r.stdout).toContain(`home     ${join(scratch, "home")}`);
     expect(r.stdout).toContain("lane/x → origin/lane/x (branch lane/x)");
     expect(r.stdout).toContain("MOSS Host Dev.app");
-    expect(r.stdout).toContain("no island and no pill while the installed MOSS runs");
+    expect(r.stdout).toContain("no message pill while the installed MOSS runs");
   });
 
   test("a ref is a commit or a pushed branch", () => {
@@ -125,7 +125,7 @@ describe("what the dev copy leaves out", () => {
     expect(source).not.toContain("transitionDevKeychain");
     expect(source).not.toMatch(/Bun\.secrets|add-generic-password|NativeMessagingHosts|writeHostManifests|globalShortcut|setAsDefaultProtocolClient/);
     expect(source).not.toMatch(/pkill|killall/);
-    expect(LEFT_OUT.join("\n")).toContain("no island and no pill while the installed MOSS runs");
+    expect(LEFT_OUT.join("\n")).toContain("no message pill while the installed MOSS runs");
     expect(LEFT_OUT.join("\n")).toContain("no global shortcut");
     expect(LEFT_OUT.join("\n")).toContain("no login item");
     expect(LEFT_OUT.join("\n")).toContain("no update check");
@@ -171,30 +171,26 @@ describe("the dev copy's background host", () => {
     for (const none of [undefined, "", "1", "x"]) expect(devCopyHostToStop(none, EXE, ps(EXE))).toBeUndefined();
   });
 
-  test("the installed MOSS's host is known by its own lock's pid and its program; the apps and the engine go by the same", async () => {
+  test("the installed MOSS's host is known by its own lock's pid and its program", async () => {
     const user = join(scratch, "user");
     const lock = join(user, ".moss", "run", "host.lock");
     const dist = "/Applications/MOSS.app/Contents/Frameworks/MOSS Host.app/Contents/MacOS/MOSS Host";
-    for (const up of [lookForInstalledHost, lookInApps]) {
-      rmSync(user, { recursive: true, force: true });
-      expect(await up({ userHome: user, image: async () => dist, alive: () => true })).toBe(false);
-      mkdirSync(join(user, ".moss", "run"), { recursive: true });
-      writeFileSync(lock, "4242\n");
-      expect(await up({ userHome: user, image: async () => dist, alive: () => true })).toBe(true);
-      expect(await up({ userHome: user, image: async () => dist, alive: () => false })).toBe(false);
-      expect(await up({ userHome: user, image: async () => EXE, alive: () => true })).toBe(false);
-      expect(readFileSync(lock, "utf8")).toBe("4242\n");
-    }
+    rmSync(user, { recursive: true, force: true });
+    expect(await lookForInstalledHost({ userHome: user, image: async () => dist, alive: () => true })).toBe(false);
+    mkdirSync(join(user, ".moss", "run"), { recursive: true });
+    writeFileSync(lock, "4242\n");
+    expect(await lookForInstalledHost({ userHome: user, image: async () => dist, alive: () => true })).toBe(true);
+    expect(await lookForInstalledHost({ userHome: user, image: async () => dist, alive: () => false })).toBe(false);
+    expect(await lookForInstalledHost({ userHome: user, image: async () => EXE, alive: () => true })).toBe(false);
+    expect(readFileSync(lock, "utf8")).toBe("4242\n");
   });
 
   test("it is looked for now and then, and said once and at each change", async () => {
-    for (const follow of [followInstalledHost, followInApps]) {
-      const answers = [true, true, false, false, true], heard: boolean[] = [];
-      const end = follow((up) => { heard.push(up); }, async () => answers.shift() ?? true, 2);
-      await Bun.sleep(60);
-      end();
-      expect(heard).toEqual([true, false, true]);
-    }
+    const answers = [true, true, false, false, true], heard: boolean[] = [];
+    const end = followInstalledHost((up) => { heard.push(up); }, async () => answers.shift() ?? true, 2);
+    await Bun.sleep(60);
+    end();
+    expect(heard).toEqual([true, false, true]);
   });
 });
 

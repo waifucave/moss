@@ -1,6 +1,6 @@
 /* MOSS's Dispatch pill, rebuilt from the Swift pill (the Swift reference's DispatchPill sources): a black
    capsule that grows into a typing box, a pinned turn or a card, a rocket plume while its bot works, and a
-   row of child pills above it. Dark whatever the appearance, like the island. Every colour reads a token;
+   row of child pills above it. Dark whatever the appearance. Every colour reads a token;
    the fallback after it is the base theme's value (`styles.test.ts` keeps the two equal).
 
    Sealed approval parts sit inside `.clp-shell` and `.clp-content`: neither, nor anything between them and

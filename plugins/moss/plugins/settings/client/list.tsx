@@ -8,7 +8,7 @@ import { APP_ENTRY, AppMark } from "./AppMark";
 import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
 import { IconCheck, IconSearch } from "./icons";
 import { label, modelWords, refusal } from "./listed-words";
-import { placeOf, type SettingsAppName } from "./places";
+import { placeKey, placeOf, type SettingsAppName } from "./places";
 import { Choice, marks, Row, RowToCome, Saves, Subhead, TextBox, Toggle, useDraft } from "./rows";
 import { SetUp, useSetUp } from "./SetUp";
 import { S } from "./strings";
@@ -253,8 +253,16 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
 export function EntryRows({ door, app, page, item }: { door: SettingsDoor | undefined; app: SettingsAppName; page: string; item?: string | undefined }) {
   const here = ownEnvironment(door);
   if (door === undefined || here === undefined) return null;
-  const entries = here.entries.filter((e) => { const p = placeOf(e.id, app); return p !== undefined && "page" in p && p.page === page; });
+  const entries = here.entries.filter((e) => { const p = placeOf(e.id, app, e.section); return p !== undefined && "page" in p && p.page === page; });
   if (!entries.length && page !== "opensky") return <p className="cl-settings__note" role="status">{S.later}</p>;
+  return <>{entries.map((e) => <EntryRow key={e.id} entry={e} computer={here.computer} door={door} item={item} />)}</>;
+}
+
+/** The plugins' settings that stand on this page by their manifest's word (`page`), below the page's own rows. */
+export function PluginRows({ door, app, page, item }: { door: SettingsDoor | undefined; app: SettingsAppName; page: string; item?: string | undefined }) {
+  const here = ownEnvironment(door);
+  if (door === undefined || here === undefined) return null;
+  const entries = here.entries.filter((e) => { const p = placeKey(e.id) === "plugin:*" ? placeOf(e.id, app, e.section) : undefined; return p !== undefined && "page" in p && p.page === page; });
   return <>{entries.map((e) => <EntryRow key={e.id} entry={e} computer={here.computer} door={door} item={item} />)}</>;
 }
 
@@ -281,7 +289,7 @@ export function SubPage({ title, onBack, children }: { title: string; onBack: ()
 
 /** The entries of a plugin's own Settings page. */
 export const pluginEntries = (door: SettingsDoor | undefined, app: SettingsAppName, id: string): ListedSetting[] =>
-  (ownEnvironment(door)?.entries ?? []).filter((e) => e.id.startsWith(`plugin:${id}.`) && (() => { const p = placeOf(e.id, app); return p !== undefined && "page" in p && p.page === "plugins"; })());
+  (ownEnvironment(door)?.entries ?? []).filter((e) => e.id.startsWith(`plugin:${id}.`) && (() => { const p = placeOf(e.id, app, e.section); return p !== undefined && "page" in p && p.page === "plugins"; })());
 
 /** MOSS's own parts: their notices can't be muted (the engine's rule), and they are turned off, never removed. */
 const mossOwn = (id: string): boolean => id === "moss" || id.startsWith("moss/");
@@ -331,7 +339,7 @@ export function PluginPage({ plugin, door, app, item, tools, onSetTool, onTakeBa
 export function environmentEntries(env: ListedEnvironment, app: SettingsAppName): ListedSetting[] {
   if (env.online === false || env.older === true) return [];
   return env.entries.filter((e) => {
-    const p = placeOf(e.id, app);
+    const p = placeOf(e.id, app, e.section);
     return e.belongs === "computer" && e.change === "yes" && p !== undefined && "page" in p && p.page !== "levels" && p.page !== "bot";
   });
 }
@@ -339,7 +347,7 @@ export function environmentEntries(env: ListedEnvironment, app: SettingsAppName)
 export function EnvironmentPage({ env, door, app, onBack }: { env: ListedEnvironment; door: SettingsDoor; app: SettingsAppName; onBack: () => void }) {
   const groups = new Map<string, ListedSetting[]>();
   for (const e of environmentEntries(env, app)) {
-    const p = placeOf(e.id, app) as { page: string };
+    const p = placeOf(e.id, app, e.section) as { page: string };
     const title = (S.section as Record<string, string>)[p.page] ?? S.section.plugins;
     groups.set(title, [...(groups.get(title) ?? []), e]);
   }

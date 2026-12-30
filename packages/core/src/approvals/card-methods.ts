@@ -55,7 +55,7 @@ function usersOwn(conn: MossConn, method: string): void {
 
 /** What `card.answer` checks on this computer's own app connections before the broker (lane RT, spec revision 19 §3.5,
  *  §5.5): where the router placed the card (`surfaces/routing.ts`'s `cardPressGate`: the press is taken only by the
- *  program and window, or the island, drawing it), and whether computer use is acting here, read at the answer itself
+ *  program and window drawing it), and whether computer use is acting here, read at the answer itself
  *  rather than by a round trip from the app before it (a 3 s request at the press, refused under load). */
 export interface AnswerGates {
   log?(line: string): void;

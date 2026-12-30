@@ -21,6 +21,7 @@ export class FakeCardRouter implements CardRouter {
   readonly #cards = new Map<string, { card: RoutedCard; place: CardPlacement }>();
   readonly #listeners = new Listeners<PlacementChange>();
   #host = true;
+  #last: WindowProgram | undefined;
   #seq = 0;
 
   constructor(opts: { clock: Clock; ttlMs?: number; hostLive?: boolean }) {
@@ -64,19 +65,25 @@ export class FakeCardRouter implements CardRouter {
     return found;
   }
 
-  #placeOf(card: RoutedCard): CardPlacement {
-    const f = this.#focused();
-    if (f) {
-      const s = f.w.showing;
-      const shows = s !== null && ((s.kind === "session" && card.session !== undefined && s.id === card.session) || (s.kind === "bot" && card.bot !== undefined && s.id === card.bot));
-      return { kind: shows ? "conversation" : "strip", program: f.program, window: f.w.window };
-    }
-    return this.#host ? { kind: "island" } : { kind: "elsewhere" };
+  #placeOf(card: RoutedCard, was?: CardPlacement): CardPlacement {
+    const shows = (w: WindowPresence): boolean => {
+      const s = w.showing;
+      return s !== null && ((s.kind === "session" && card.session !== undefined && s.id === card.session) || (s.kind === "bot" && card.bot !== undefined && s.id === card.bot));
+    };
+    const open = [...this.#reports.values()].flatMap(({ program, report }) => report.windows.filter((w) => w.visible).map((w) => ({ program, w })));
+    const main = (program: WindowProgram | undefined) => open.find((o) => o.program === program && o.w.window === "main");
+    const f = this.#focused() ?? open.find((o) => was !== undefined && "window" in was && o.program === was.program && o.w.window === was.window)
+      ?? open.find((o) => shows(o.w)) ?? main(this.#last) ?? main("moss") ?? main("code");
+    if (f !== undefined) return { kind: shows(f.w) ? "conversation" : "strip", program: f.program, window: f.w.window };
+    const runs = new Set([...this.#reports.values()].map((r) => r.program));
+    const tells = this.#host ? "host" as const : runs.has("moss") ? "moss" as const : runs.has("code") ? "code" as const : undefined;
+    return { kind: "elsewhere", ...(tells === undefined ? {} : { tells }) };
   }
 
   #replace(): void {
+    this.#last = this.#focused()?.program ?? this.#last;
     for (const [id, held] of this.#cards) {
-      const place = this.#placeOf(held.card);
+      const place = this.#placeOf(held.card, held.place);
       if (same(held.place, place)) continue;
       const before = held.place;
       held.place = place;
@@ -105,8 +112,6 @@ export class FakeCardRouter implements CardRouter {
 
   mayPress(id: string, from: PressPlace): boolean {
     const place = this.#cards.get(id)?.place;
-    // As the engine's (lane HS, B2): an `elsewhere` card takes MOSS Code's window's press (its fallback card's place).
-    if (place?.kind === "elsewhere" && from.kind === "window" && from.program === "code") return true;
     return place !== undefined && pressMatchesPlacement(place, from);
   }
 

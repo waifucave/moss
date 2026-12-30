@@ -68,7 +68,7 @@ function fakeBridge(views: Record<string, SpotView>) {
     composer: async (mount, op, args) => { calls.push({ op: "composer", args: [mount, op, args] }); return undefined; },
     entries: async (mount, spot, key) => {
       calls.push({ op: "entries", args: [mount, spot, key] });
-      return [{ ref: "moss/island#usage", id: "usage", pluginId: "moss/island", pluginName: "Island", bundled: true, fields: { title: "Usage" } }, { ref: "vn#tab", id: "tab", pluginId: "vn", pluginName: "VN", bundled: false, fields: { title: "VN" } }];
+      return [{ ref: "moss/pill#notes", id: "notes", pluginId: "moss/pill", pluginName: "Pill", bundled: true, fields: { title: "Notes" } }, { ref: "vn#tab", id: "tab", pluginId: "vn", pluginName: "VN", bundled: false, fields: { title: "VN" } }];
     },
     api: async (mount, method, params) => {
       calls.push({ op: "api", args: [mount, method, params] });
@@ -222,7 +222,7 @@ describe("the UI API in a layer", () => {
     const Sidebar = ({ props, entry }: { props: { route: string }; entry: { pluginId: string } }) => {
       const tokens = ui.useTokens();
       hooks.t = ui.useT();
-      const list = ui.useSpotEntries("island.tab");
+      const list = ui.useSpotEntries("pill.target");
       hooks.entries = () => list.entries;
       hooks.loaded = () => list.loaded;
       const q = ui.useQuestions();
@@ -518,10 +518,10 @@ describe("the UI API in a layer", () => {
 
   test("a spot's entries for its declaring part, and one entry shown by its ref; questions; the moss tree's parts have useUserSend", async () => {
     await tick();
-    expect(hooks.entries!().map((e) => e.ref)).toEqual(["moss/island#usage", "vn#tab"]);
+    expect(hooks.entries!().map((e) => e.ref)).toEqual(["moss/pill#notes", "vn#tab"]);
     // Answered: a list that is empty before the first answer says so (`loaded` false), so a host does not read it as the spot being unfilled.
     expect(hooks.loaded!()).toBe(true);
-    expect(fake.calls).toContainEqual({ op: "entries", args: ["m2", "island.tab", undefined] });
+    expect(fake.calls).toContainEqual({ op: "entries", args: ["m2", "pill.target", undefined] });
     // The questions the core sends (to a plugin that may read them), kept current.
     expect(hooks.questions!()).toEqual([]);
     const q = { session: "s_alpha", callId: "c1", at: 1, questions: [{ question: "Which one?", options: [{ label: "A" }, { label: "B" }] }] };

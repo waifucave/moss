@@ -73,7 +73,6 @@ const CATALOG_PARENT: Readonly<Record<string, string | undefined>> = {
   composer: "composer",
   conversation: "conversation",
   "file-view": undefined,
-  island: "app.surface",
   pill: "app.surface",
 };
 

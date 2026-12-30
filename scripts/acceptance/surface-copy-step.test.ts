@@ -12,7 +12,7 @@ const root = mkdtempSync(join(tmpdir(), "clv-mirror-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe("the copies the surface clause installs", () => {
-  for (const kind of ["island", "pill"] as const satisfies readonly Mirror[]) {
+  for (const kind of ["pill"] as const satisfies readonly Mirror[]) {
     test(`the ${kind} copy is a valid third-party manifest under its own id`, () => {
       const manifest = mirrorManifest(kind);
       const report = validateManifest(manifest, { folderName: MIRROR_ID[kind] });
@@ -25,9 +25,9 @@ describe("the copies the surface clause installs", () => {
     });
   }
   test("a copy's client builds to a module that keeps only the layers' imports", async () => {
-    const dir = await buildMirror("island", root);
+    const dir = await buildMirror("pill", root);
     const js = readFileSync(join(dir, "client", "index.js"), "utf8");
-    expect(js).toContain("IslandApp");
+    expect(js).toContain("PillApp");
     const bare = [...js.matchAll(/^(?:import|export)\b[^;\n]*?\bfrom\s*"([^"./][^"]*)"/gm)].map((m) => m[1]!);
     expect(bare.length).toBeGreaterThan(0);
     for (const spec of bare) expect(["react", "react/jsx-runtime", "@waifucave/moss-plugin-sdk/ui"].some((a) => spec === a || spec.startsWith(`${a}/`))).toBe(true);

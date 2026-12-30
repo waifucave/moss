@@ -74,7 +74,7 @@ beforeAll(() => {
   if (!enabled) return;
   if (!ci) refuseForegroundElectron();
   // Always the test-marked build: its front seam (MOSS_TEST_MAIN_FRONT_FILE) lets a headless run say its window is in front,
-  // which these tests need (a card goes to the island unless the window is in front, and these press the window's own frame).
+  // which these tests need (a card waits unless the window is open, and these press the window's own frame).
   const built = spawnSync("bun", ["run", "scripts/build.ts", "--test-build"], { cwd: root, encoding: "utf8" });
   expect(built.status, built.stderr).toBe(0);
   fakeBin = join(mkdtempSync(join(tmpdir(), "ce1-bins-")), `moss-core${exe}`);
@@ -142,7 +142,7 @@ async function runApp(opts: {
   // The app proves itself to the daemon over `protocol.prove`: the daemon must report this app's own pid. Spawn the
   // app first (it retries the connection), learn its pid, then start the fake daemon bound to it.
   // The window stands as in front (a headless run's windows never are): the card is the conversation's, drawn in the window the
-  // press is made in. The island's own placing is tested in island/card-place tests.
+  // press is made in. Its placing is tested in card-place.test.ts.
   const frontFile = join(h, "main-front");
   writeFileSync(frontFile, "front");
   const app = spawn(electron(), [root, "--moss-smoke", `--log-net-log=${join(h, "net.json")}`], {

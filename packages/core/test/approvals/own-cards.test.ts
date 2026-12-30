@@ -90,12 +90,12 @@ describe("who is told of a card, and lists it, with plain approvals", () => {
   function setup() {
     const clock = new FakeClock();
     const broker = new MossApprovalBroker({ clock, levels: () => "ask" });
-    const acme = layer("acme"), acmePart = layer("acme/panel"), sol = layer("sol"), island = layer("moss/island"), noCap = layer("plain");
-    const holds: Record<string, string[]> = { "moss/island": ["approvals", "approvals.all"], plain: [] };
+    const acme = layer("acme"), acmePart = layer("acme/panel"), sol = layer("sol"), pill = layer("moss/pill"), noCap = layer("plain");
+    const holds: Record<string, string[]> = { "moss/pill": ["approvals", "approvals.all"], plain: [] };
     const caps = (id: string) => holds[id] ?? ["approvals"];
-    const r = { connections: () => [acme.c, acmePart.c, sol.c, island.c, noCap.c], pluginCapabilities: caps };
+    const r = { connections: () => [acme.c, acmePart.c, sol.c, pill.c, noCap.c], pluginCapabilities: caps };
     offs.push(approvalCoreEvents(broker, (e, o) => sendCoreEvent(r, e, o), () => clock.now()));
-    return { broker, acme, acmePart, sol, island, noCap, caps };
+    return { broker, acme, acmePart, sol, pill, noCap, caps };
   }
 
   test("a call to acme's tool in a code session: acme's parts hear it pending and resolved, and list it; sol never does", async () => {
@@ -104,14 +104,14 @@ describe("who is told of a card, and lists it, with plain approvals", () => {
     await Bun.sleep(0);
     expect(w.acme.types()).toEqual(["card_pending"]);
     expect(w.acmePart.types()).toEqual(["card_pending"]);
-    expect(w.island.types()).toEqual(["card_pending"]);
+    expect(w.pill.types()).toEqual(["card_pending"]);
     expect(w.sol.types()).toEqual([]);
     const m = cardMethods(() => w.broker, w.caps);
     const list = async (id: string) => ((await m["card.pending"]!({ role: "layer", caller: { kind: "plugin", pluginId: id } } as never, {})) as { cards: { id: string }[] }).cards.map((c) => c.id);
     const id = w.acme.got[0]![1].card!.id;
     expect(await list("acme")).toEqual([id]);
     expect(await list("sol")).toEqual([]);
-    expect(await list("moss/island")).toEqual([id]);
+    expect(await list("moss/pill")).toEqual([id]);
     w.broker.cancelSession("agent_s1");
     await p;
     expect(w.acme.types()).toEqual(["card_pending", "card_resolved"]);
@@ -129,14 +129,14 @@ describe("who is told of a card, and lists it, with plain approvals", () => {
     expect(w.acme.got.map(([, e]) => e.type)).toEqual(["card_pending"]);
     expect(w.sol.got.map(([, e]) => e.type)).toEqual(["card_pending"]);
     expect(w.acme.got[0]![1].card!.id).not.toBe(w.sol.got[0]![1].card!.id);
-    expect(w.island.types()).toEqual(["card_pending", "card_pending", "card_pending", "card_pending"]);
+    expect(w.pill.types()).toEqual(["card_pending", "card_pending", "card_pending", "card_pending"]);
   });
 
   test("a plugin named in a card's owners but without `approvals` hears nothing; `approvals.all` alone hears nothing", () => {
     expect(cardAudience({ ownedBy: ["plain"] })("plain", [])).toBe(false);
     expect(cardAudience({ ownedBy: ["acme"] })("acme", ["approvals"])).toBe(true);
     expect(cardAudience({})("acme", ["approvals"])).toBe(false);
-    expect(cardAudience({})("island", ["approvals.all"])).toBe(false);
-    expect(cardAudience({})("island", ["approvals", "approvals.all"])).toBe(true);
+    expect(cardAudience({})("pill", ["approvals.all"])).toBe(false);
+    expect(cardAudience({})("pill", ["approvals", "approvals.all"])).toBe(true);
   });
 });

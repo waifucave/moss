@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DATA_FILE_CAPS, clampDataFileCap, contributionLabels, PLUGIN_API_VERSION, backgroundOkLines, describeOk, hookOkLines, HOST_START_OK_LINES, ISLAND_LINE_OK_LINE, NOTIFIER_OK_LINE, PILL_TARGET_OK_LINE, interpolate, localNetworkHosts, mcpServerKey, parseInterpolation, parseJsonc, validateManifest, type ManifestReport } from "../src/index";
+import { DATA_FILE_CAPS, clampDataFileCap, contributionLabels, PLUGIN_API_VERSION, backgroundOkLines, describeOk, hookOkLines, HOST_START_OK_LINES, NOTIFIER_OK_LINE, PILL_TARGET_OK_LINE, interpolate, localNetworkHosts, mcpServerKey, parseInterpolation, parseJsonc, validateManifest, type ManifestReport } from "../src/index";
 
 const codes = (r: ManifestReport) => r.issues.map((i) => `${i.severity}:${i.refuses}:${i.code}:${i.path}`);
 const has = (r: ManifestReport, code: string, refuses?: string) =>
@@ -101,6 +101,14 @@ describe("the envelope", () => {
   test("a server's `preloadWith` names one of the plugin's bot settings", () => {
     const codes = (preloadWith: string) => validateManifest({ ...min(), host: { entry: "host.js" }, settings: { figure: { type: "string", title: "Figure", scope: "bot", default: "" }, all: { type: "string", title: "All" } }, contributes: { mcpServers: { figure: { type: "host", preloadWith } } } }).issues.map((f) => f.code).filter((c) => c === "mcp_preload_with");
     expect([codes("figure"), codes("all"), codes("nothing")]).toEqual([[], ["mcp_preload_with"], ["mcp_preload_with"]]);
+  });
+
+  test("a setting of a plugin MOSS ships says on which page of Settings it stands, from a closed list; another plugin's stays on its own page and is told so", () => {
+    const at = (page: string, bundled: boolean, scope = "account") => validateManifest({ ...min(), settings: { a: { type: "boolean", title: "A", scope, page } } }, { bundled });
+    expect([at("appearance", true).ok, at("appearance", false).ok, at("elsewhere", true).ok]).toEqual([true, true, false]);
+    expect(at("appearance", false).issues.map((f) => [f.severity, f.code])).toContainEqual(["warning", "setting_page_bundled_only"]);
+    expect(at("appearance", true).issues.map((f) => f.code)).not.toContain("setting_page_bundled_only");
+    expect(at("appearance", true, "bot").issues.map((f) => f.code)).toContain("setting_page");
   });
 
   test("a bot's settings: what depends on another names one of the bot's, a switch only the person turns on is a switch, a portrait names what it is of", () => {
@@ -355,8 +363,8 @@ describe("contributes", () => {
     expect(said(ui({ spot: "panel", key: "terminal", component: "T" }), "bot_panel_not_offered")).toBe("Bots offers the Browser and agent panels on Luna's tab, and a panel of its own (any other key, with a title); \"terminal\" isn't one of them.");
     expect(said(ui({ spot: "panel", component: "T" }), "bot_panel_not_offered")).toBe("Bots offers the Browser and agent panels on Luna's tab, and a panel of its own (any other key, with a title); an entry with no key would fill every panel.");
     expect(said(ui({ spot: "composer", component: "C", when: { bot: "alpha" } }), "bot_when_other_bot")).toBe("\"composer\" inside Luna's tab is Luna's; dressing other bots' tabs is an app part: add \"app\": true.");
-    // Beside the bot (`app`): the app's rules, as any plugin's: other bots' tabs and the island included.
-    expect(ui({ spot: "island.tab", component: "T", title: "Tarot", app: true }, { spot: "composer", component: "C", when: { bot: "alpha" }, app: true }).issues).toEqual([]);
+    // Beside the bot (`app`): the app's rules, as any plugin's: other bots' tabs and the sidebar included.
+    expect(ui({ spot: "sidebar.app", component: "T", title: "Tarot", icon: "icon.svg", opens: "tarot", app: true }, { spot: "composer", component: "C", when: { bot: "alpha" }, app: true }).issues).toEqual([]);
     // The sidebar, Settings and the Edit page look the same on every tab: nothing tied to a bot's tab dresses them,
     // whichever plugin's it is; a part beside the bot for every tab may.
     expect(said(ui({ spot: "sidebar", component: "S", when: { bot: "luna" }, app: true }), "bot_tied_not_offered")).toBe("\"sidebar\" looks the same on every tab: nothing tied to a bot's tab dresses it.");
@@ -955,16 +963,18 @@ describe("a host of its own that runs programs (`host.programs`, the owner's vid
   });
 });
 
-describe("the OK says a plugin puts a line on the island", () => {
-  test("a plugin that fills island.line says so, once, after what it adds; a plugin that doesn't says nothing of it", () => {
-    const withLine = validateManifest({ manifest: 1, id: "svc", name: "Svc", engines: { moss: `^${PLUGIN_API_VERSION}` }, host: { entry: "host/index.ts" }, contributes: { "island.line": [{ id: "job", handler: "islandLine" }] } });
-    expect(withLine.issues.filter((i) => i.severity === "error")).toEqual([]);
-    const lines = describeOk(withLine);
-    expect(lines.filter((l) => l === ISLAND_LINE_OK_LINE)).toHaveLength(1);
-    expect(lines).toContain("It adds: island.line.");
-    expect(lines.indexOf(ISLAND_LINE_OK_LINE)).toBe(lines.indexOf("It adds: island.line.") + 1);
-    const without = validateManifest({ manifest: 1, id: "svc", name: "Svc", engines: { moss: `^${PLUGIN_API_VERSION}` }, host: { entry: "host/index.ts" }, contributes: {} });
-    expect(describeOk(without)).not.toContain(ISLAND_LINE_OK_LINE);
+describe("a point nothing shows any more is accepted, and said in one line", () => {
+  const base = { manifest: 1, id: "svc", name: "Svc", engines: { moss: `^${PLUGIN_API_VERSION}` }, host: { entry: "host/index.ts" }, client: { entry: "client/index.ts" } };
+  const said = (contributes: Record<string, unknown>) => validateManifest({ ...base, contributes });
+  test("a line, a tab or both: valid, one warning that names them, nothing of it on the OK beyond what it adds", () => {
+    const line = { "island.line": [{ id: "job", handler: "islandLine" }] }, tab = { ui: [{ spot: "island.tab", id: "day", component: "Day", title: "Day" }] };
+    for (const [contributes, names, path] of [[line, "`island.line`", "/contributes/island.line"], [tab, "`island.tab`", "/contributes/ui/0/spot"], [{ ...line, ...tab }, "`island.tab` and `island.line`", "/contributes/ui/0/spot"]] as const) {
+      const r = said(contributes);
+      expect(r.ok).toBe(true);
+      expect(r.issues.map((i) => [i.severity, i.code, i.path, i.message])).toEqual([["warning", "point_unshown", path, `${names}: MOSS has no island any more, so this is shown nowhere; the rest of the plugin works as before`]]);
+      expect(describeOk(r).filter((l) => l.includes("island") && !l.startsWith("It adds:"))).toEqual([]);
+    }
+    expect(said({}).issues).toEqual([]);
   });
 });
 

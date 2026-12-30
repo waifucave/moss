@@ -909,7 +909,6 @@
     "moss.card.p.floatingWindows": "floating windows",
     "moss.card.p.partsThatRunWithNoWindow": "parts that run with no window",
     "moss.card.p.translations": "translations",
-    "moss.card.p.partsOfTheWindow": "parts of the window",
-    "moss.card.p.aLineInTheIsland": "a line in the island"
+    "moss.card.p.partsOfTheWindow": "parts of the window"
   }
 }

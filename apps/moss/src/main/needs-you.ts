@@ -115,7 +115,7 @@ export async function takeLeft(system: { getHistory(): Promise<readonly { id: st
 export const cardNotice = (card: string): string => `card:${card}`;
 export const cardOver = (waits: (card: string) => boolean) => (about: string): boolean => about.startsWith("card:") && !waits(about.slice(5));
 
-/** Handles an arriving own-change card without ever raising, showing, restoring, focusing or opening a window.
+/** Handles an arriving card without ever raising, showing, restoring, focusing or opening a window.
  *  When the window is in front, does nothing (the card draws in the window). Otherwise shows ONE silent notification
  *  per card (unless headless, notifications are unsupported, or the needsYou switch is off). */
 export class OwnChangeNotifier {
@@ -145,7 +145,7 @@ export class OwnChangeNotifier {
       : undefined;
 
     if (reason !== undefined) {
-      this.log(`card: ${card.id} (a change the person made) left the window as it was; notification not shown (${reason})`);
+      this.log(`card: ${card.id} left the window as it was; notification not shown (${reason})`);
       return false;
     }
     if (this.deps.isFront() || this.deps.tells?.(card.id) === false) {
@@ -160,10 +160,10 @@ export class OwnChangeNotifier {
 
     try {
       this.deps.showNotification(payload, () => this.deps.bringForward(card.id), card.id);
-      this.log(`card: ${card.id} (a change the person made) left the window as it was; notification shown`);
+      this.log(`card: ${card.id} left the window as it was; notification shown`);
       return true;
     } catch {
-      this.log(`card: ${card.id} (a change the person made) left the window as it was; notification not shown (no notifications)`);
+      this.log(`card: ${card.id} left the window as it was; notification not shown (no notifications)`);
       return false;
     }
   }

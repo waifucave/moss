@@ -1061,7 +1061,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
     return true;
   }
 
-  // ---- a peer's program keys (lane XC: a yes pressed in MOSS, MOSS Code or on the host's island, checked here) ----
+  // ---- a peer's program keys (lane XC: a yes pressed in MOSS, MOSS Code or on the host's own card, checked here) ----
 
   /** Takes a paired computer's program answer keys from what IT sent over its own link: `id` is the device the link
    *  authenticated (never a field of the message, so no computer passes on a third one's keys), and its link key signs

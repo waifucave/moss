@@ -38,9 +38,6 @@ export interface SpotInfo {
   /** For a keyed spot: a key no plugin fills shows the declaring part's placeholder, which offers to find a plugin
    *  for it (lane F's request): the plugins page, searched for that spot and key. */
   readonly placeholder?: true;
-  /** Entry ids and titles only the bundled `moss` tree may use here (lane G's review: a third-party island tab can't
-   *  pose as Needs you). Titles compare folded (`foldTitle`). */
-  readonly reserved?: { readonly ids: readonly string[]; readonly titles: readonly string[] };
   /** The spot's own entry fields (title, icon, opens…), beyond the `ui` entry's. */
   readonly fields: z.ZodType;
   /** What the spot hands each component (provisional, see above). */
@@ -83,7 +80,7 @@ export const SPOTS: readonly SpotInfo[] = [
     doc: "What stands in MOSS at the top of a bot's chat, in a circle in the place of its face, such as a character: the first entry whose bot has something. `size` names the plugin's `bot` setting that says how large it stands there (`small`, `medium` or `large`); while a setting it `dependsOn` is at its default, the bot has nothing here and its face shows. The part says `stands(true)` once it is drawn; until then, and after `stands(false)`, the face shows. `still`: nothing is shown; the part only makes the bot's picture (a setting `about: \"portrait\"`), for a bot that has none yet." },
   { name: "app.surface", shape: "list", declaredBy: "app", botsOffer: false, context: ["surface", "os"], fields: titledOpt,
     props: z.object({ surface: z.string() }),
-    doc: "Top-level floating windows, such as the island and the Dispatch pill; `window` says how they float." },
+    doc: "Top-level floating windows, such as the Dispatch pill; `window` says how they float." },
   { name: "app.background", shape: "list", declaredBy: "app", botsOffer: false, context: ["os"], fields: none,
     props: none,
     doc: "A part with no place in the window: it runs in a hidden window of its own while MOSS is open and the plugin runs, outlives the main window, is never slept or slowed, and may play sound when the plugin holds `audio`. At most two per plugin; in a plugin with a bot it needs \"app\": true." },
@@ -160,8 +157,8 @@ export const SPOTS: readonly SpotInfo[] = [
   // Surfaces.
   { name: "island.tab", shape: "list", declaredBy: "island", botsOffer: false, context: ["surface"],
     fields: z.object({ title: Text, icon: Path.optional(), size: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).optional(), idle: z.boolean().optional(), attention: z.enum(["never", "badge", "expand"]).optional() }),
-    props: z.object({ expanded: z.boolean() }), reserved: { ids: ["needs-you"], titles: ["Needs you"] },
-    doc: "A tab of the island, such as Needs you, Devices or Usage. The island labels a third-party tab with its plugin's name, and only the `moss` tree's tabs raise the strip's attention." },
+    props: z.object({ expanded: z.boolean() }),
+    doc: "Accepted and shown nowhere: MOSS's island, the bar at the top of the screen, is gone. A plugin that fills it installs and runs as before." },
   { name: "pill.target", acceptsText: true, shape: "list", declaredBy: "pill", botsOffer: false, context: ["surface"], fields: titled.extend({ handler: HandlerName }), props: none,
     doc: "Something the Dispatch pill can message besides the bots: `handler` (a `PillTargetHandler`) gets the user's words. The pill names it with its plugin's name, and leaves out one titled as a bot." },
 ];
@@ -232,19 +229,13 @@ export function spotInfo(name: string): SpotInfo | undefined {
   return SPOTS.find((s) => s.name === name);
 }
 
-/** Names only the bundled `moss` tree's plugins may have (lane G's ask): the app's own, beside the titles spots
- *  reserve. */
-export const RESERVED_PLUGIN_NAMES: readonly string[] = ["MOSS"];
+/** Names only the bundled `moss` tree's plugins may have (lane G's ask): the app's own, and the words it says a card waits with. */
+export const RESERVED_PLUGIN_NAMES: readonly string[] = ["MOSS", "Needs you"];
 
-/** Every title some spot reserves for the `moss` tree, folded. */
-export function reservedTitles(): ReadonlySet<string> {
-  return new Set(SPOTS.flatMap((s) => s.reserved?.titles ?? []).map(foldTitle));
-}
-
-/** Whether a plugin outside the `moss` tree may not be named so: it reads as a reserved title or as MOSS itself. */
+/** Whether a plugin outside the `moss` tree may not be named so: it reads as MOSS itself or as its own word. */
 export function isReservedPluginName(name: string): boolean {
   const folded = foldTitle(name);
-  return reservedTitles().has(folded) || RESERVED_PLUGIN_NAMES.some((n) => foldTitle(n) === folded);
+  return RESERVED_PLUGIN_NAMES.some((n) => foldTitle(n) === folded);
 }
 
 /** Whether a keyed spot's entry key covers a key: exact, or a `*` pattern after the exact ones (§5.5). */

@@ -10,7 +10,7 @@
 // * the subagents an agent reports through its own tool calls (`SessionSubagent`, `SessionView.subagents`): a small list
 //   on the parent's view, never sessions of their own (no one can message one).
 //
-// General, not the canvas's: the sidebar, an island tab, a phone and any plugin that reads sessions can draw the same.
+// General, not the canvas's: the sidebar, a phone and any plugin that reads sessions can draw the same.
 // A plugin hears a link only when it may read BOTH of its sessions (`pluginMayHear`, activity.ts): a plugin that may not
 // read a session never learns of its links.
 import { z } from "zod";

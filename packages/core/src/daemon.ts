@@ -60,7 +60,7 @@ import { OwnBrowser, connectionSaid, extensionName, extensionStage, fileOwnBrows
 import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, FreeNotice } from "./approvals/browser-choice";
 import { AccessLink, callRunsOn, partsOfPeerSession, peerSession } from "./approvals/app-access-link";
 import { AtWorkList, atWorkMethods } from "./approvals/at-work";
-import { ASIDE_TAKES, AsideQuestion, asideAnswer, SCREEN_CARD, ScreenUseList, screenUseMethods, StoppedNotice, WHO_META, whoOnScreen } from "./approvals/screen-use";
+import { ASIDE_TAKES, AsideQuestion, asideAnswer, ScreenUseList, screenUseMethods, StoppedNotice, WHO_META, whoOnScreen } from "./approvals/screen-use";
 import { ownerTold } from "./browser/handback";
 import { hearsWork, ofCodeWindow, ScreenWorks, screenWorksHandlers } from "./screen/works";
 import { BotScreens, botScreenHandlers, LOOK_TAKES, LookNotice, privacyOf, screenEndedText, screenHeldLine, shrinkForLink, type Work } from "./screen/bot-screen";
@@ -101,7 +101,7 @@ import { readFile as readSettingsFile } from "node:fs/promises";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { launchApp } from "./host/world";
 import { DIST_BUILD, isCompiledBinary, missingProcessHolder } from "./build-kind";
-import { devCopyHostBundle, devCopyNoIsland, engineAbout, followInstalledHost } from "./dev-copy";
+import { devCopyHostBundle, engineAbout, isDevCopy } from "./dev-copy";
 import { randomBytes, randomUUID } from "node:crypto";
 import { bootstrapMossDirLater, resolveMossHome, isDefaultMossHome } from "./moss-dir";
 import { assertNotOtherInstallHome, realPathOf } from "./other-installs";
@@ -164,7 +164,6 @@ import { sessionMeter, unseenThinking } from "./usage/answer-speed";
 import { sessionToolCount } from "./usage/tool-calls";
 import { EngineNoticeStore } from "./engine-notices/store";
 import { noticeAudience, noticeMethods } from "./engine-notices/rpc";
-import { noticeLineEntry } from "./engine-notices/island";
 import { homeItemsNoticesWin } from "./fence/win-home-registry";
 import { windowsPortsNotice } from "./fence/win-ports-notice";
 import { elevatedGate, windowsMarks } from "./fence/win-marks";
@@ -4215,10 +4214,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let mossServer: MossServer | undefined;
   // lane HS: start. The background host's supervision (below, once the socket listens); read by the server's door.
   let hostSupervision: HostSupervision | undefined;
-  // The dev copy's own background host (dev-copy.ts), and whether the installed MOSS's runs beside it.
+  // The dev copy's own background host (dev-copy.ts).
   const devCopyHost = devCopyHostBundle(process.env, resolveMossProfile(), DIST_BUILD);
-  // (Until the first look answers it counts as running: no island is drawn for a moment beside the other's.)
-  let installedHere = devCopyHost !== undefined, installedLook: (() => void) | undefined;
   // lane HS: end
   const pairSide: DaemonPairSide | undefined = opts.pair === false ? undefined : await startDaemonPairSide({
     runDir: dirs.runDir,
@@ -4413,7 +4410,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   Object.assign(mossLaneHandlers, atWorkMethods(atWork));
   /** Who works with the whole screen here now, for the window that goes small meanwhile (approvals/screen-use.ts). */
   const screenUse = new ScreenUseList({ now: () => Date.now(), small: () => settings?.smallWindow !== false, changed: (now) => void mossServer?.coreEvent({ type: "computers_screen_use_changed", ...now }) });
-  Object.assign(mossLaneHandlers, screenUseMethods(screenUse, (card) => pluginMcp?.tellScreens(SCREEN_CARD, { card })));
+  Object.assign(mossLaneHandlers, screenUseMethods(screenUse));
   /** The person pressed Stop on the sign OpenSky draws: the turn ends as with the chat's Stop, wherever it runs. OpenSky does nothing more for the session until
    *  it hears that the use is over: from the turn's end, or from here when none ran any more. */
   const stoppedOnScreen = async (session: string): Promise<void> => {
@@ -5119,7 +5116,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   };
   const releaseService = new ReleaseService({
     home: releaseHome, engine: { release: engineRelease, ...(ENGINE_BUILD !== undefined ? { build: ENGINE_BUILD } : {}), path: process.execPath,
-      ...engineAbout({ ...(ENGINE_BUILD !== undefined ? { build: ENGINE_BUILD } : {}), env: process.env, devCopy: devCopyNoIsland(process.env, resolveMossProfile(), DIST_BUILD), binary: process.execPath }) }, gate: updateGate, policy: releasePolicy, homeDir: dirs.home,
+      ...engineAbout({ ...(ENGINE_BUILD !== undefined ? { build: ENGINE_BUILD } : {}), env: process.env, devCopy: isDevCopy(process.env, resolveMossProfile(), DIST_BUILD), binary: process.execPath }) }, gate: updateGate, policy: releasePolicy, homeDir: dirs.home,
     // lane HS: the background host's supervisor: stopped for the swap, and started again after one that failed.
     host: { stop: (reason) => hostSupervision?.supervisor.stop(reason), boot: async () => hostSupervision?.boot(),
       running: () => { const s = hostSupervision?.supervisor.status().state; return s === "running" || s === "starting" || s === "safe-mode"; } },
@@ -5270,9 +5267,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     // lane HS: a code window mounts the screen too only while no background host owns it.
     hostOwnsScreen: () => hostOwnsScreen(hostSupervision?.supervisor.status().state),
-    // The dev copy (dev-copy.ts): its windows draw no island, and its host none beside the installed MOSS's.
-    hostIsland: () => devCopyHost === undefined || !installedHere,
-    hostGaveUp: () => devCopyNoIsland(process.env, resolveMossProfile(), DIST_BUILD) || hostSupervision?.supervisor.status().gaveUp === true,
+    // The dev copy (dev-copy.ts) draws nothing beside its windows but by its own host, as for a host the engine gave up on.
+    hostGaveUp: () => isDevCopy(process.env, resolveMossProfile(), DIST_BUILD) || hostSupervision?.supervisor.status().gaveUp === true,
     windowConnected: () => { windowSeen = true; daemonParts?.node?.appConnected(); },
     pagesProgramChanged: () => daemonParts?.browser?.service.pagesProgramChanged(),
     lateDoors,
@@ -5563,11 +5559,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     openPlace: (program, what) => (mossServer === undefined ? Promise.reject(new Error("the daemon's endpoint isn't open")) : mossServer.openPlace(program, what)),
     botOf: (session) => { const side = offlineParts?.side(), bot = side?.host.get(session)?.bot; return bot !== undefined && side?.bots.has(bot) === true ? bot : undefined; },
     notice: (n) => void engineNotices.add(n),
-    // The windows' mounts (and the router's island) and the pair follow the host's state.
+    // The windows' mounts and the pair follow the host's state.
     screenChanged: (owns) => mossServer?.hostScreen(owns),
     // R12: the host's surfaces are this computer's own windows, which a computer-use plugin must not act on.
     surfacesAt: (windows) => { const r = daemonParts?.node?.registry; if (r) r.setMossWindows(r.self().name, [...windows]); },
-    // Whether a window is in front (the router's presence): the host's island hides its strip line then.
+    // Whether a window is in front (the router's presence): what the host draws steps aside for it.
     windowFront: () => mossServer?.surfaces.router.front() ?? false,
   });
   // A closed connection drops only its own unsaved-work hold.
@@ -5580,11 +5576,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     mossServer.surfaces.router.watchFront((front) => hs.door.frontChanged(front));
     mossServer.surfaces.door.watch((live) => { if (live.some((l) => l.program === "moss" || l.program === "code")) hs.supervisor.poke(); queueMicrotask(() => hs.appsChanged()); });
   }
-  if (devCopyHost !== undefined) installedLook = followInstalledHost((up) => {
-    console.error(up ? "[host] the installed MOSS runs: the dev copy's island is left out, and its cards show in its window" : "[host] the installed MOSS doesn't run: the dev copy draws its own island");
-    if (installedHere === (installedHere = up)) return;
-    mossServer?.hostIslandChanged();
-  });
   void hostSupervision?.boot().catch((err: unknown) => console.error(`[host] boot failed: ${(err as Error).message}`));
   // lane HS: end
   // C-M2 and the daemon integration: H's links, then J's computer node and D's bot side over them (daemon-parts.ts),
@@ -5884,7 +5875,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       broker: pluginsBroker, stopping: () => partsStopping, computer: () => daemonParts?.node?.registry.self().name,
       log: (line) => console.error(`[plugins] ${line}`),
       onOkApproved: (id) => okTicks.approved(id),
-      ...(devCopyNoIsland(process.env, resolveMossProfile(), DIST_BUILD) ? { tryServices: true } : {}),
+      ...(isDevCopy(process.env, resolveMossProfile(), DIST_BUILD) ? { tryServices: true } : {}),
       indexes: {
         cacheDir: join(mossHome, "plugins-state", "index-cache"),
         // A test build only (compiled out of a real one), or a test's own seam: the indexes and npm reach the acceptance
@@ -5942,8 +5933,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     pluginHost = await (opts.pluginHost ?? ((registry) => startPluginHost({
       home: mossHome, computer: hostComputer, registry, secrets: contractSecrets, starts,
       bots: () => daemonParts?.bots?.bots.records?.list().map((b) => b.id),
-      // The engine's notice as the island's line, answered by the engine itself for the bundled island alone (engine-notices/island.ts).
-      coreEntries: [noticeLineEntry({ list: () => engineNotices.list().notices, watch: (l) => engineNotices.watch(l) })],
       // A point entry's `path` fields reach its declarer as the app's asset route (`/_t/<plugin>/<path>`), served to every layer.
       assetUrl: (pluginId: string, path: string) => `/_t/${encodeURIComponent(pluginId)}/${path}`,
       // The daemon's own notion of the user's home: the real one only on its default home (as usage's, `wiring.ts`); any
@@ -8451,7 +8440,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       else pairSide?.keepApp();
       pairSide?.dispose();
       hostSupervision?.dispose();
-      installedLook?.();
       mossServer?.dispose();
       telemetry.stop();
       settingsListWire.stop();

@@ -4,7 +4,6 @@
 import type { CoreClient } from "@waifucave/moss-plugin-sdk/ui";
 import { createContext, useContext, type ReactElement } from "react";
 import type { UsageApi } from "../model/usage";
-import { UsageTab } from "./UsageTab";
 import { UsageView } from "./UsageView";
 import { setLanguage, setTranslator, type Translator } from "../strings";
 
@@ -49,13 +48,6 @@ export interface UsageEntryProps<P> {
   props: P;
   tokens?: Readonly<Record<string, unknown>>;
   entry?: { pluginId: string; id: string; spot: string; key?: string };
-}
-
-/** The `island.tab` entry: Usage. */
-export function UsageTabEntry(_: UsageEntryProps<{ expanded: boolean }>): ReactElement | null {
-  const host = useUsageHost();
-  if (!host) return null;
-  return <UsageTab api={host.usage} now={host.now} onOpenDetails={host.openDetails} />;
 }
 
 /** The `settings.section` entry: Usage. */

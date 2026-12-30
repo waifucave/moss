@@ -33,7 +33,7 @@ const page: typeof sealedPage = (input, body, ...rest) =>
 /** What a sealed page says of a press, one word each: taken, or why not (the app logs it with the card's id). */
 /** How long a press waits for the visibility report it asks for (a new observer made at the press) before it is refused as not checked:
  *  FRESH_LIMIT_MS (below); the report itself takes about a frame. */
-/** A test build's switch (`MOSS_SMOKE_PIN_VISIBLE`, set by index.ts only in a test or acceptance build): the island button page's periodic verdict
+/** A test build's switch (`MOSS_SMOKE_PIN_VISIBLE`, set by index.ts only in a test or acceptance build): a card's button page's periodic verdict
  *  stays "visible" once seen, so a press reaches the fresh-report check and not the page's older gate. Off in every real build. */
 export const pinVisible = { on: false };
 
@@ -269,7 +269,7 @@ export function previewHtml(s: CardSummary, language?: string): string {
  *  button shows, uncovered, at its own visible size (IOv2 in the page; S4's run of it keeps the count honest), and
  *  the answer passes the option (B1: plain JS, the button's own dataset). Nothing in production relaxes `isTrusted`
  *  or the open-delay: a trusted press from the real input path is the only way an answer leaves this page. */
-/** A part's own approve button on a card that has boxes (the island's, a plugin page's) says this and answers nothing: it brings the app's own
+/** A part's own approve button on a card that has boxes (a plugin page's) says this and answers nothing: it brings the app's own
  *  card, which draws the boxes, forward. Deny still answers from the part. */
 export const REVIEW_IN_MOSS_TEXT = "Review in MOSS";
 export const REVIEW_OPENED_TEXT = "Opened in MOSS's window: tick the boxes there.";
@@ -308,7 +308,7 @@ export function buttonPage(input: { language?: string; cardId: string; token: st
     }
     if (freshWatch !== null) freshWatch(entries);
   }, { threshold: [0, 0.25, 0.5, 0.75, 1], trackVisibility: true, delay: 200 });
-  // A part that takes its card's frames away (the island folding a card back into its strip) leaves nothing showing: the
+  // A part that takes its card's frames away (a surface closing over it) leaves nothing showing: the
   // page says so as it goes, so the fallback's timer runs again.
   window.addEventListener("pagehide", () => { visible = false; try { b.visible?.(false); } catch (e) { /* going */ } });
   window.addEventListener("DOMContentLoaded", () => {
@@ -331,7 +331,7 @@ export function buttonPage(input: { language?: string; cardId: string; token: st
   const mark = () => { if (document.body === null) return; document.body.dataset.ready = isReady() ? "yes" : "no"; };
   const markTimer = setInterval(mark, 100);
   window.addEventListener("pagehide", () => clearInterval(markTimer));
-  // The window holding this page hid and showed again (the pill steps aside for the main window; the island folds): a hidden
+  // The window holding this page hid and showed again (the pill steps aside for the main window): a hidden
   // page's intersection callbacks don't run, so what it knew of itself is stale. It forgets being seen, tells the main
   // process, and on showing starts both waits over (the 400 ms open delay and the 500 ms visible) and looks again.
   document.addEventListener("visibilitychange", () => {

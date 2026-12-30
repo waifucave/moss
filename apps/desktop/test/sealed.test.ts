@@ -29,18 +29,18 @@ const parent = { parent: doc };
 const main0 = { main: { processId: 1, routingId: 2 } };
 
 describe("two documents placing the same card's button", () => {
-  test("each keeps its own token: a mint for one document's frame doesn't kill the other's (the island and the conversation both place a card)", () => {
+  test("each keeps its own token: a mint for one document's frame doesn't kill the other's (the pill and the conversation both place a card)", () => {
     const store = new SealedFrames();
     store.fromCore(CARD);
-    const island = store.mint(CARD.id, "button:allow_once", parent)!.token;
+    const pill = store.mint(CARD.id, "button:allow_once", parent)!.token;
     const conversation = store.mint(CARD.id, "button:allow_once", { parent: { processId: 100, routingId: 300 } })!.token;
     // A token answers only for the frame it was minted for.
-    expect(store.buildAnswer(island, "allow_once", undefined, "p:100:300", signer, "dev_a")).toMatchObject({ error: "no such sealed button" });
+    expect(store.buildAnswer(pill, "allow_once", undefined, "p:100:300", signer, "dev_a")).toMatchObject({ error: "no such sealed button" });
     expect(store.buildAnswer(conversation, "allow_once", undefined, "p:100:300", signer, "dev_a")).not.toMatchObject({ error: expect.anything() });
     // And the same document asking again still replaces its own older token.
     const again = store.mint(CARD.id, "button:allow_once", parent)!.token;
-    expect(store.buildAnswer(island, "allow_once", undefined, "p:100:200", signer, "dev_a")).toMatchObject({ error: "no such sealed button" });
-    expect(again).not.toBe(island);
+    expect(store.buildAnswer(pill, "allow_once", undefined, "p:100:200", signer, "dev_a")).toMatchObject({ error: "no such sealed button" });
+    expect(again).not.toBe(pill);
   });
   test("the menu's row that also raises the level stands beside the button of the same option: each keeps its own token", () => {
     const store = new SealedFrames();
@@ -184,17 +184,17 @@ describe("the sealed frames' store", () => {
   test("both buttons visible, anywhere or in one window: which surface shows them", () => {
     const store = new SealedFrames();
     store.fromCore(CARD);
-    const island = { parent: { processId: 300, routingId: 7 } };
-    const islandApprove = store.mint(CARD.id, "button:allow_once", island, 7)!;
-    const islandDeny = store.mint(CARD.id, "button:deny", island, 7)!;
+    const pill = { parent: { processId: 300, routingId: 7 } };
+    const pillApprove = store.mint(CARD.id, "button:allow_once", pill, 7)!;
+    const pillDeny = store.mint(CARD.id, "button:deny", pill, 7)!;
     const mainDeny = store.mint(CARD.id, "button:deny", parent, 1)!;
-    expect(store.windowOf(islandApprove.token)).toBe(7);
-    store.markVisible(islandApprove.token, true);
+    expect(store.windowOf(pillApprove.token)).toBe(7);
+    store.markVisible(pillApprove.token, true);
     store.markVisible(mainDeny.token, true);
     expect(store.buttonsVisible(CARD.id)).toBe(true);
     expect(store.buttonsVisible(CARD.id, 7)).toBe(false);
     expect(store.buttonsVisible(CARD.id, 1)).toBe(false);
-    store.markVisible(islandDeny.token, true);
+    store.markVisible(pillDeny.token, true);
     expect(store.buttonsVisible(CARD.id, 7)).toBe(true);
   });
 
@@ -331,7 +331,7 @@ describe("a fresh reading that never came in time is 'late', not 'covered' (lane
 });
 
 describe("a card's place going away (the surface closed, the document loaded again)", () => {
-  // Windows: 10 the bundled island, 11 a copy of the island, 12 the pill, 1 the main window.
+  // Windows: 10 the main window, 11 a session's, 12 the pill.
   const showing = (store: SealedFrames, win: number, bind: { parent: { processId: number; routingId: number } }) => {
     const approve = store.mint(CARD.id, "button:allow_once", bind, win)!.token;
     const deny = store.mint(CARD.id, "button:deny", bind, win)!.token;
@@ -340,16 +340,15 @@ describe("a card's place going away (the surface closed, the document loaded aga
     return { approve, deny };
   };
   const at = (n: number) => ({ parent: { processId: 100, routingId: n } });
-  const island = (id: number) => (w: number | undefined) => w === id || w === 10 || w === 11 || w === 12;
 
-  for (const [name, win] of [["the bundled island", 10], ["a copy of the island", 11], ["the pill", 12]] as const) {
+  for (const [name, win] of [["the main window", 10], ["a session's window", 11], ["the pill", 12]] as const) {
     test(`${name} closing: the card's buttons no longer show, the card is named for placing again`, () => {
       const store = new SealedFrames();
       store.fromCore(CARD);
       showing(store, win, at(win));
-      expect(store.buttonsVisible(CARD.id, island(win))).toBe(true);
+      expect(store.buttonsVisible(CARD.id)).toBe(true);
       expect(store.windowGone(win, true)).toEqual([CARD.id]);
-      expect(store.buttonsVisible(CARD.id, island(win))).toBe(false);
+      expect(store.buttonsVisible(CARD.id)).toBe(false);
       // Its frames are gone with it: a press carrying one is nothing.
       expect(store.size.channels).toBe(0);
     });
@@ -361,7 +360,7 @@ describe("a card's place going away (the surface closed, the document loaded aga
     showing(store, 10, at(10));
     showing(store, 11, at(11));
     expect(store.windowGone(10, true)).toEqual([CARD.id]);
-    expect(store.buttonsVisible(CARD.id, island(10))).toBe(true);
+    expect(store.buttonsVisible(CARD.id)).toBe(true);
     expect(store.windowGone(10, true)).toEqual([]);
     expect(store.windowGone(11, true)).toEqual([CARD.id]);
     expect(store.buttonsVisible(CARD.id)).toBe(false);
