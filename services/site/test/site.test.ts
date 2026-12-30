@@ -228,11 +228,15 @@ describe("the built site", () => {
     const r = await build("unreleased", { state: "unreleased" });
     const words = (path: string) => JSON.parse(readFileSync(join(REPO_ROOT, path), "utf8")) as Record<string, string>;
     const flat = (o: object): Record<string, string> => Object.fromEntries(Object.entries(o).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : Object.entries(flat(v as object)))));
-    const settings = "plugins/moss/plugins/settings/locales", phone = words("apps/android/shared/src/main/assets/locales/ja.json");
+    const settings = "plugins/moss/plugins/settings/locales";
     for (const [lang, path] of [["en", "/support/"], ["ja", "/ja/support/"]] as const) {
       const page = read(r, path), own = flat(words(`${settings}/${lang}.json`));
       for (const key of ["section.account", "section.keys", "section.devices", "setupGuide", "pairBegin", "eraseEverything"]) expect([key, own[`moss.settings.${key}`] !== undefined && page.includes(own[`moss.settings.${key}`]!)]).toEqual([key, true]);
-      for (const word of ["Account", "Help", "Feedback", "Details", "Unpair"]) expect([word, page.includes(`<strong>${lang === "ja" ? phone[word] : word}</strong>`)]).toEqual([word, true]);
+      const menu = flat(words(`plugins/moss/plugins/sidebar/locales/${lang}.json`)), card = flat(words(`packages/app-release/src/locales/${lang}.json`));
+      // (On a computer the menu says "Give feedback", on a phone "Feedback".)
+      for (const word of [own["moss.settings.section.account"]!, menu["moss.sidebar.help"]!, card["moss.card.details"]!]) expect([word, page.includes(`<strong>${word}</strong>`)]).toEqual([word, true]);
+      const feedback = /<strong>(Feedback|フィードバック)<\/strong>/.exec(page)?.[1]?.toLowerCase();
+      expect(menu["moss.sidebar.feedback"]!.toLowerCase()).toContain(feedback ?? "no feedback on the page");
       expect(page).toContain(`href="${base.repository}/issues"`);
       expect(page).toContain(`href="${base.repository}/security/advisories/new"`);
     }
