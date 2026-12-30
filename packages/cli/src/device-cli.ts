@@ -264,7 +264,7 @@ async function pair(rest: readonly string[], conn: DeviceConn, io: DeviceIo): Pr
     const stopped = new Promise<"stopped">((r) => { stop = () => r("stopped"); });
     const off = io.onStop?.(stop);
     let joined: PairingView | undefined;
-    const cancelIt = async () => { if (joined !== undefined) await conn.request("device.pair.cancel", { pairingId: joined.pairingId }).catch(() => undefined); };
+    const cancelIt = async () => joined !== undefined && await conn.request("device.pair.cancel", { pairingId: joined.pairingId }).then(() => true, () => false);
     try {
       joined = await conn.request<PairingView>("device.pair.join", { code: theirs });
       const { pairingId, words, peerName } = joined;
@@ -276,9 +276,14 @@ async function pair(rest: readonly string[], conn: DeviceConn, io: DeviceIo): Pr
       over.catch(() => undefined);
       const first = await Promise.race([stopped, over]);
       if (first !== "stopped") return first.step === "done" ? { code: 0, output: t("cli.device.paired") } : { code: 1, output: ended(first) };
-      await cancelIt();
-      // Confirmed there in the same moment: then it is paired on both, and said so.
-      if (events.some((e) => e.pairingId === pairingId && e.step === "done")) return { code: 0, output: t("cli.device.joinAlready") };
+      const acknowledged = await cancelIt();
+      // A slow save can outlast the RPC. The original subscription still
+      // carries its result. A lost connection cannot establish cancellation.
+      const end = events.find((e) => e.pairingId === pairingId && (e.step === "done" || e.step === "failed" || e.step === "expired"))
+        ?? (acknowledged ? undefined : await over.catch(() => undefined));
+      if (end?.step === "done") return { code: 0, output: t("cli.device.joinAlready") };
+      if (end !== undefined) return { code: 1, output: ended(end) };
+      if (!acknowledged) return { code: 1, output: t("cli.device.joinUnknown") };
       return { code: 1, output: t("cli.device.joinCancelled") };
     } catch (e) {
       await cancelIt();

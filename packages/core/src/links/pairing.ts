@@ -478,7 +478,17 @@ export class PairingService {
     if (!p) return;
     // Both sides have confirmed: it is being written down on both, and ending it here alone would leave it paired on the other.
     if (p.ownConfirm && p.peerConfirm && p.status === "confirmed") {
-      for (let i = 0; i < 200 && (p.status as PairingStatus) === "confirmed"; i++) await new Promise<void>((r) => setTimeout(r, 50));
+      // Wait for the write itself. The last confirm may still be in transit,
+      // in which case #finish has not assigned its promise yet.
+      if (p.done !== undefined) return p.done;
+      await new Promise<void>((resolve) => {
+        const off = this.watch((change) => {
+          if (change.type === "removed" ? change.pairingId !== pairingId :
+              change.pairing.view.pairingId !== pairingId || change.pairing.status === "confirmed") return;
+          off();
+          resolve();
+        });
+      });
       return;
     }
     return this.#end(p);
@@ -486,8 +496,8 @@ export class PairingService {
 
   async #end(p: Pending): Promise<void> {
     if (p.status !== "paired") {
-      await this.#send(p, ["cancel"]).catch(() => undefined);
       p.status = "cancelled";
+      await this.#send(p, ["cancel"]).catch(() => undefined);
       p.conn?.close(CLOSE_NORMAL, "cancelled");
     }
     this.#remove(p);

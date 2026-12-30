@@ -495,7 +495,10 @@ describe("pairing", () => {
       const p = await asked({ slowSet: (ref) => (ref.name.includes("pair") ? slow : undefined) });
       p.answer(true);
       await waitFor(() => p.host.registry.get(p.phone.key.id) !== undefined && p.phone.registry.get(p.host.key.id) !== undefined);
-      const cancels = [p.host.pairing.cancel(p.id), p.phone.pairing.cancel(p.id)];
+      let settled = false;
+      const cancels = [p.host.pairing.cancel(p.id).then(() => { settled = true; }), p.phone.pairing.cancel(p.id)];
+      await Promise.resolve();
+      expect(settled).toBe(false);
       let_go();
       expect(await p.pressed).toBe("paired");
       await Promise.all(cancels);

@@ -6,7 +6,7 @@ import { runDevice, typedWords, type DeviceConn } from "./device-cli";
 const WORDS = ["amber", "river", "stone", "cloud"];
 
 /** A daemon that answers as the engine does for the `cli` role, and says the pairing's steps as events. */
-function fakeDaemon(o: { joinEnd?: Record<string, unknown> | null; cancelled?: () => void; end?: "done" | "failed"; refuses?: string; mainHolder?: string; main?: string } = {}) {
+function fakeDaemon(o: { joinEnd?: Record<string, unknown> | null; cancelled?: () => void; lostReply?: boolean; lateDone?: boolean; end?: "done" | "failed"; refuses?: string; mainHolder?: string; main?: string } = {}) {
   const calls: { method: string; params: unknown }[] = [];
   let listener: (ev: Record<string, unknown>) => void = () => {};
   const say = (ev: Record<string, unknown>) => queueMicrotask(() => listener(ev));
@@ -32,6 +32,8 @@ function fakeDaemon(o: { joinEnd?: Record<string, unknown> | null; cancelled?: (
           return { applied: true } as T;
         }
         case "device.pair.cancel":
+          if (o.lateDone) setTimeout(() => listener({ type: "pairing_changed", pairingId: "p2", step: "done" }), 5);
+          if (o.lostReply) throw new Error("no reply");
           if (o.cancelled) listener({ type: "pairing_changed", pairingId: (params as { pairingId: string }).pairingId, step: "done" });
           return { ok: true } as T;
         case "device.list": return { devices: [{ id: "d1", name: "Server", isThis: true, runsCore: true }, { id: "d2", name: "Laptop", runsCore: true }] } as T;
@@ -135,13 +137,23 @@ describe("moss device pair", () => {
   });
 
   test("--join stopped by the person (Ctrl+C) cancels it, also while it still dials; confirmed in that same moment it says paired", async () => {
-    for (const [when, cancelled, output] of [["waiting", undefined, "cancelled: nothing was paired"], ["dialling", undefined, "cancelled: nothing was paired"], ["waiting", () => {}, "paired: it was confirmed before you cancelled"]] as const) {
+    for (const [when, cancelled, output] of [["waiting", undefined, "cancelled: nothing was paired"], ["dialling", undefined, "cancelled: nothing was paired"], ["waiting", () => {}, "Paired before cancellation. To remove it, run moss device revoke <name>."]] as const) {
       const d = fakeDaemon({ joinEnd: null, ...(cancelled ? { cancelled } : {}) });
       let off = 0;
       const r = await runDevice(["pair", "--join"], d.conn, { ...io(["ABCD-EFGH"]), onStop: (stop) => { if (when === "dialling") stop(); else setTimeout(stop, 20); return () => { off++; }; } });
       expect([when, r.output, r.code]).toEqual([when, output, cancelled ? 0 : 1]);
       expect(d.calls.at(-1)).toEqual({ method: "device.pair.cancel", params: { pairingId: "p2" } });
       expect(off).toBe(1);
+    }
+  });
+
+  test("a slow final answer after Ctrl+C says paired, and a lost answer directs the person to the list", async () => {
+    for (const lateDone of [true, false]) {
+      const d = fakeDaemon({ joinEnd: null, lostReply: true, lateDone });
+      const r = await runDevice(["pair", "--join"], d.conn, { ...io(["ABCD-EFGH"]), waitMs: 200, onStop: (stop) => { stop(); return () => {}; } });
+      expect(r.code).toBe(lateDone ? 0 : 1);
+      expect(r.output).toContain(lateDone ? "Paired before cancellation" : "moss device list");
+      expect(r.output).toContain("moss device revoke");
     }
   });
 
