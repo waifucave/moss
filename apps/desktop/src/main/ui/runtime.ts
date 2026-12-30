@@ -215,6 +215,9 @@ export interface WindowInfo {
   render?: true;
   /** A session window (session-windows.ts): the session it is given to, handed to its `app.root` part as the `session` prop. */
   session?: string;
+  /** With `session`: one panel of it (`<plugin id>#<key>`) and nothing else, drawn out of sight for another of the person's devices
+   *  (`app.panel.open`); handed to the same part as `onlyPanel`. */
+  onlyPanel?: string;
 }
 
 export interface RuntimeOptions {
@@ -631,8 +634,8 @@ export class UiRuntime {
   // ----------------------------------------------------------------------------------------------
 
   /** A window's core root: `app.root` for the main window, one `app.surface` entry for a surface window. */
-  openWindow(windowId: number, input: { material: Material; surface?: { id: string; ref: string; spot?: "app.surface" | "app.background" }; render?: boolean; session?: string }): string {
-    this.windows.set(windowId, { material: input.material, frame: defaultFrameMetrics(this.opts.platform ?? "darwin"), narrow: false, ...(input.render === true ? { render: true as const } : {}), ...(input.session !== undefined && input.surface === undefined ? { session: input.session } : {}) });
+  openWindow(windowId: number, input: { material: Material; surface?: { id: string; ref: string; spot?: "app.surface" | "app.background" }; render?: boolean; session?: string; onlyPanel?: string }): string {
+    this.windows.set(windowId, { material: input.material, frame: defaultFrameMetrics(this.opts.platform ?? "darwin"), narrow: false, ...(input.render === true ? { render: true as const } : {}), ...(input.session !== undefined && input.surface === undefined ? { session: input.session, ...(input.onlyPanel !== undefined ? { onlyPanel: input.onlyPanel } : {}) } : {}) });
     const id = this.mountId();
     const m: Mount = {
       id,
@@ -659,8 +662,8 @@ export class UiRuntime {
   /** The props the core gives the part it mounts in a window's `app.root`: the session of a session window; none otherwise. */
   private rootProps(parent: Mount, spot: string): Record<string, unknown> {
     if (parent.kind !== "root" || spot !== "app.root") return {};
-    const session = this.windows.get(parent.windowId)?.session;
-    return session === undefined ? {} : { session };
+    const { session, onlyPanel } = this.windows.get(parent.windowId) ?? {};
+    return session === undefined ? {} : { session, ...(onlyPanel !== undefined ? { onlyPanel } : {}) };
   }
 
   /** The session a session window is given to (`openWindow`'s `session`); none for any other window. */
@@ -1515,6 +1518,11 @@ export class UiRuntime {
    *  not in it: nothing is lost. */
   heldTitles(): string[] {
     return [...this.mounts.values()].filter((m) => this.holdsUnsaved(m)).map((m) => this.heldTitle(m));
+  }
+
+  /** Whether a part in this window holds unsaved work now. */
+  windowHolds(windowId: number): boolean {
+    return [...this.mounts.values()].some((m) => m.windowId === windowId && this.holdsUnsaved(m));
   }
 
   /** Which panels those are: two of one title are two. */

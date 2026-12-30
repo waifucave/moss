@@ -12,6 +12,15 @@ function onOneLine(key: string): string {
   try { return JSON.stringify(JSON.parse(key)); } catch { return key; }
 }
 
+/** `moss credentials list` asks every enabled plugin for its sign-ins, hundreds of requests: they go over ONE held connection (`held`).
+ *  On Windows the engine makes a pipe for each new connection and allows 200 in 10 s, so a connection for each request never got through the list. */
+export async function runAuthCommand(argv: readonly string[], call: Call, held: () => Promise<{ request: Call; close(): void }>, readKey: () => Promise<string>): Promise<string> {
+  if (argv[0] !== "credentials" || (argv[1] ?? "list") !== "list" || argv.length > 2) return runAuth(argv, call, readKey);
+  const connection = await held();
+  try { return await runAuth(argv, (method, params) => connection.request(method, params), readKey); }
+  finally { connection.close(); }
+}
+
 export async function runAuth(argv: readonly string[], call: Call, readKey: () => Promise<string>): Promise<string> {
   const [cmd, ...args] = argv;
   const action = cmd === "credentials" ? args.shift() ?? "list" : cmd;

@@ -263,9 +263,9 @@ async function render(): Promise<void> {
         // app keeps trying, and draws the shell as soon as a daemon answers).
         connecting();
         dawn?.say(undefined);
-        const engine = state as { down?: boolean; unverified?: boolean; environment?: string } | undefined;
+        const engine = state as { down?: boolean; unverified?: boolean; environment?: string; full?: string } | undefined;
         localName = engine?.environment;
-        if (engine?.down) dawn?.fail(engine.unverified ? kitText("moss.kit.part.unverified") : undefined);
+        if (engine?.down) dawn?.fail(engine.unverified ? kitText("moss.kit.part.unverified") : engine.full !== undefined ? t("root.no-room", { missing: engine.full }) : undefined);
         syncDrag();
         return;
       }

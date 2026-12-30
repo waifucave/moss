@@ -76,7 +76,7 @@ export const SimulatorHandlers = z.strictObject({
 
 export const SPOTS: readonly SpotInfo[] = [
   // The app's core points (§5.3).
-  { name: "app.root", shape: "single", declaredBy: "app", botsOffer: false, fields: none, props: z.object({ session: z.string().optional() }),
+  { name: "app.root", shape: "single", declaredBy: "app", botsOffer: false, fields: none, props: z.object({ session: z.string().optional(), onlyPanel: z.string().optional() }),
     doc: "A window's root: the shell, which declares every other spot. `session`: set in a window given to one session (a session window)." },
   { name: "bot.head", shape: "list", declaredBy: "app", botsOffer: false, fields: z.object({ size: utf16(128, 1).optional() }),
     props: z.object({ bot: z.string(), stands: z.unknown(), still: z.boolean().optional() }),

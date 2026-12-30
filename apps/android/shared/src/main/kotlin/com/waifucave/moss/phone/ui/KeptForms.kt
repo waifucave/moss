@@ -24,7 +24,7 @@ import com.waifucave.moss.phone.vm.HostDraftStore
 import com.waifucave.moss.phone.vm.markOf
 
 /** Where a form's typed words are held: with the unsent messages, for the environment in use. */
-internal class KeptForms(private val words: HostDraftStore, private val hostID: String) {
+internal class KeptForms(private val words: HostDraftStore, val hostID: String) {
     operator fun get(field: String) = words.form(hostID, field)
     operator fun set(field: String, value: String?) = words.setForm(hostID, field, value)
 }

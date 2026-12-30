@@ -203,6 +203,8 @@ public final class Dictation {
 #if DEBUG
 /// An ear with nothing behind it, for pictures and tests: it "hears" the words it is given, or refuses.
 public final class ScriptedEar: DictationEar, @unchecked Sendable {
+    /// One of them was asked to listen (`-comesWhileSpeaking`).
+    nonisolated(unsafe) static var began = false
     private let steps: [(String, String)]
     private let refuses: DictationRefusal?
     private let fetches: Bool
@@ -231,6 +233,7 @@ public final class ScriptedEar: DictationEar, @unchecked Sendable {
         if fetches { await getting(); try await Task.sleep(for: .seconds(600)) }
         let (stream, out) = AsyncStream<DictationHeard>.makeStream()
         self.out = out
+        Self.began = true
         let steps = steps, pause = pause
         task = Task {
             for (i, s) in steps.enumerated() {

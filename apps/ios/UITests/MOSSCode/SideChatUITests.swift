@@ -15,6 +15,13 @@ final class SideChatUITests: XCTestCase {
         XCTAssertTrue(other.waitForExistence(timeout: 10))
         other.tap()
         XCTAssertTrue(app.descendants(matching: .any)["You: Why does the test wait at all?"].firstMatch.waitForExistence(timeout: 15))
+        // Its name can be changed, as at the computer.
+        app.buttons["side-chat-rename"].tap()
+        let name = app.alerts.textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.typeText(" again")
+        app.alerts.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "identifier == 'side-chats-title' AND label CONTAINS 'again'")).firstMatch.waitForExistence(timeout: 10))
         app.buttons["Done"].firstMatch.tap()
         // The session's menu lists them too.
         app.buttons["session-more"].tap()

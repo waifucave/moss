@@ -203,10 +203,37 @@ export class BrowserHost {
     return tab.toView();
   }
 
+  /** A panel of the app's own (`app.panel.open`), in a window that is never shown, watched and used as a tab from another of the person's devices. */
+  draw(args: { id: string; owner: TabOwner; window: BrowserWindow; title: string; viewport: Size }): TabView {
+    if (this.tabs.has(args.id)) throw new Error(`there's already a tab ${args.id}`);
+    const tab = OffscreenTab.adopt(args.id, args.owner, args.window, { ...this.env, panel: { title: args.title } });
+    this.tabs.set(args.id, tab);
+    this.drawnUse.set(args.id, Date.now());
+    tab.contents.once("destroyed", () => { this.drawnUse.delete(args.id); this.forget(args.id); });
+    tab.setPlace("headless", args.viewport);
+    return tab.toView();
+  }
+  resize(id: string, viewport: Size): TabView {
+    const tab = this.tabs.get(id);
+    if (tab === undefined || tab.closed) throw new Error(`there's no tab ${id}`);
+    this.drawnUse.set(id, Date.now());
+    tab.setPlace("headless", viewport);
+    return tab.toView();
+  }
+  /** When each drawn panel was last asked for something. */
+  private readonly drawnUse = new Map<string, number>();
+
+  /** How long nobody has watched or used a drawn panel. */
+  idle(id: string): number {
+    if (this.streams().some((s) => s.tab === id)) this.drawnUse.set(id, Date.now());
+    return Date.now() - (this.drawnUse.get(id) ?? Date.now());
+  }
+
   /** `app.tab.command`. */
   async command(id: string, command: AppTabCommand): Promise<unknown> {
     const tab = this.tabs.get(id);
     if (tab === undefined || tab.closed) throw new Error(`there's no tab ${id}`);
+    if (this.drawnUse.has(id)) this.drawnUse.set(id, Date.now());
     switch (command.kind) {
       case "close":
         tab.close();

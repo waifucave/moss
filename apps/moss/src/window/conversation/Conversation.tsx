@@ -1303,6 +1303,18 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   // neighbours are by then (a card may have taken the box's place). The pointer leaving the button lets nothing go.
   const talkEnd = useRef(release);
   talkEnd.current = release;
+  // Stop stands after the microphone, so an answer's end would move the microphone from under the pointer, and a press on its way would miss it: while the
+  // pointer is over it, or it is held, Stop's room stays, empty, until the pointer has left.
+  const [micOver, setMicOver] = useState(false);
+  const boxEmpty = text.trim() === "" && images.length === 0 && files.length === 0;
+  const micShown = props.card === undefined && (props.compact || boxEmpty || holding);
+  const stopShows = turnLive && (props.compact === true || boxEmpty);
+  const micTouched = micShown && (micOver || holding);
+  const stopStood = useRef(false);
+  if (!micTouched) stopStood.current = false;
+  else if (turnLive) stopStood.current = stopShows;
+  const stopRoom = !turnLive && micTouched && stopStood.current;
+  useEffect(() => { if (!micShown) setMicOver(false); }, [micShown]);
   useEffect(() => {
     if (!holding) return;
     const end = (): void => talkEnd.current();
@@ -1374,8 +1386,8 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
           if (paste(data) && !data?.getData?.("text/plain")) e.preventDefault();
         }} aria-label={windowText("moss.bots.named.sendTo", { name: props.bot.name })} />
         {/* One of the two: with something to send it is Send, and Escape still stops. */}
-        {turnLive && (props.compact || (text.trim() === "" && images.length === 0 && files.length === 0)) ? (
-          <button type="button" className="icon-button stop" aria-label={windowText("moss.bots.stop")} title={windowText("moss.bots.named.stopTurn", { name: props.bot.name })} data-stop onClick={() => void stop()}>
+        {stopShows || stopRoom ? (
+          <button type="button" className="icon-button stop" aria-label={windowText("moss.bots.stop")} title={windowText("moss.bots.named.stopTurn", { name: props.bot.name })} data-stop={stopShows || undefined} data-stop-room={stopRoom || undefined} style={stopRoom ? { visibility: "hidden" } : undefined} onClick={() => void stop()}>
             <MossIcon name="stop" size={props.compact ? 17 : 21} selected />{props.compact ? null : <KeyCap>esc</KeyCap>}
           </button>
         ) : null}
@@ -1386,6 +1398,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
           // Without a voice plugin's talk command the button stays, dimmed, and a press says why (voice.ts talkCommandOf).
           title={props.talk?.ready === false ? props.talk.why : windowText("moss.bots.holdToTalkCtrlShiftSpace")} data-talk={props.talk?.ready === false ? "none" : "ready"}
           onClick={() => { if (props.talk?.ready === false) setDimmed((d) => !d); }}
+          onPointerEnter={() => setMicOver(true)} onPointerLeave={() => setMicOver(false)}
           onPointerDown={(e) => { if (props.talk?.ready === false) return; e.currentTarget.setPointerCapture?.(e.pointerId); talkHeld.current = true; setHolding(true); bridge().talk("down", props.bot.id); }}
         >
           <MossIcon name="microphone" size={props.compact ? 17 : 24} />

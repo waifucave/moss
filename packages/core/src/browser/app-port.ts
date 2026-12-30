@@ -40,6 +40,9 @@ export function appTabPort(deps: AppTabDeps): () => AppTabPort | undefined {
         const out = BROWSER_METHODS.appTabOpen.result.parse(await ask("app.tab.open", args));
         return out.tab;
       },
+      async openPanel(args) {
+        return BROWSER_METHODS.appPanelOpen.result.parse(await ask("app.panel.open", args)).tab;
+      },
       async command(id, command) {
         return BROWSER_METHODS.appTabCommand.result.parse(await ask("app.tab.command", { id, command })).result;
       },

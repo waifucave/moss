@@ -12,7 +12,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import com.waifucave.moss.phone.vm.*
 import androidx.compose.ui.Alignment
-import java.util.UUID
 
 @Composable
 internal fun WorkspacePage(page: CodePage, sessions: SessionsListModel, row: SessionRow?, open: (String) -> Unit,
@@ -88,18 +87,17 @@ internal fun WorkspacePage(page: CodePage, sessions: SessionsListModel, row: Ses
                             content.members.filter { it.title.contains(query, true) && (status == "All" || status == it.status || (status == "Needs you" && it.attention)) }.forEach { m ->
                                 SheetRow(m.title, m.computer + " · " + if (m.attention) phoneText("Needs you") else phoneText(m.status), false, "open-member") { member(m.id) }
                             }
-                            var words by remember { mutableStateOf("") }
-                            val message = remember(words) { UUID.randomUUID().toString() }
+                            val message = sessions.projectMessage(id)
+                            val scope = rememberCoroutineScope()
                             if (!project.finished) {
-                                CodeField(phoneText("Message all active conversations"), words, "tell-all", false) { words = it }
-                                TextButton(enabled = words.isNotBlank() && !op.busy, onClick = {
-                                    val sent = words
-                                    op.run {
-                                        val (told, missed) = code.tellProject(id, sent, message)
-                                        op.notice = phoneText("Sent to {0}.", told) + if (missed.isEmpty()) "" else phoneText(" Not confirmed for ") + missed.joinToString()
-                                        if (words == sent) words = ""
-                                    }
+                                CodeField(phoneText("Message all active conversations"), message.words, "tell-all", false) { if (!message.sending) message.words = it }
+                                TextButton(enabled = message.canSend && !op.busy, modifier = Modifier.testTag("tell-all-send"), onClick = {
+                                    // (Not the page's own: leaving it doesn't end the sending.)
+                                    sessions.beyond(scope) { message.send { words, id2 -> code.tellProject(id, words, id2).let { (told, missed) -> ProjectMessage.Delivery(told, missed) } } }
                                 }) { Text(phoneText("Send to all")) }
+                                if (message.sending) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                message.report?.let { CodeNote(phoneText("Sent to {0}.", it.told) + if (it.missed.isEmpty()) "" else phoneText(" Not confirmed for ") + it.missed.joinToString()) }
+                                if (message.unconfirmed && message.report == null) CodeNote(phoneText("The environment didn’t confirm the request. Check the project before trying again."))
                             }
                         }
                     }
@@ -114,6 +112,12 @@ internal fun WorkspacePage(page: CodePage, sessions: SessionsListModel, row: Ses
 private fun ProjectEditor(original: ProjectInfo, op: SheetOperation, save: suspend (ProjectInfo) -> Unit) {
     var draft by remember(original) { mutableStateOf(original) }
     var folders by remember(original) { mutableStateOf(original.folders.joinToString("\n")) }
+    // What is changed and not saved is there again when the page was left.
+    val kept = "project/${original.id}"
+    KeptField("$kept/name", draft.name, { draft = draft.copy(name = it) }, closes = false, of = original, base = original.name, label = phoneText("Name"))
+    KeptField("$kept/goal", draft.goal, { draft = draft.copy(goal = it) }, closes = false, of = original, base = original.goal, label = phoneText("Goal"))
+    KeptField("$kept/folders", folders, { folders = it }, closes = false, of = original, base = original.folders.joinToString("\n"), label = phoneText("Folders"))
+    KeptField("$kept/instructions", draft.instructions, { draft = draft.copy(instructions = it) }, closes = false, of = original, base = original.instructions, label = phoneText("Instructions"))
     CodeField(phoneText("Name"), draft.name, "edit-project-name") { draft = draft.copy(name = it) }
     CodeField(phoneText("Goal"), draft.goal, "edit-goal", false) { draft = draft.copy(goal = it) }
     CodeField(phoneText("Repository and folder paths, one per line"), folders, "project-folders", false) { folders = it }
@@ -126,6 +130,20 @@ private fun ProjectEditor(original: ProjectInfo, op: SheetOperation, save: suspe
     val next = draft.copy(folders = folders.lines().filter { it.isNotBlank() })
     Button(enabled = next != original && next.name.isNotBlank() && next.name.length <= 120 && next.goal.length <= 2000 &&
         next.instructions.length <= 16000 && next.folders.size <= 20 && !op.busy, onClick = { op.run { save(next) } }) { Text(phoneText("Save project")) }
+}
+
+/** Words of the instructions and notes not saved yet, by environment and file: the page may be left. */
+internal object UnsavedNotes {
+    private val kept = mutableMapOf<String, Pair<String, String>>()
+    fun place(host: String?, project: String?, note: String?) = listOf(host.orEmpty(), project.orEmpty(), note.orEmpty()).joinToString("\n")
+    /** What the box holds as the file is opened: the person's own words while some wait, and whether the file changed under them. */
+    fun open(place: String, file: String): Pair<String, Boolean> {
+        val waiting = kept[place]
+        if (waiting == null || waiting.second == file) { kept.remove(place); return file to false }
+        return waiting.second to (waiting.first != file)
+    }
+    fun wrote(place: String, file: String, words: String) { if (words == file) kept.remove(place) else kept[place] = (kept[place]?.first ?: file) to words }
+    fun forget(place: String) { kept.remove(place) }
 }
 
 @Composable
@@ -145,11 +163,19 @@ private fun Notes(code: CodeTools, op: SheetOperation) {
         }
     } else {
         TextButton({ selected = null }) { Text(phoneText("All instructions and notes")) }
+        val kept = LocalKeptForms.current
         CodeRead(current, { code.note(current.first, current.second) }) { text ->
-            var words by remember(text) { mutableStateOf(text) }
-            CodeField(current.second ?: phoneText("Instructions"), words, "note-editor", false) { words = it }
+            val place = remember(kept, current) { UnsavedNotes.place(kept?.hostID, current.first, current.second) }
+            var words by remember(text, place) { mutableStateOf(UnsavedNotes.open(place, text).first) }
+            var changed by remember(text, place) { mutableStateOf(UnsavedNotes.open(place, text).second) }
+            fun write(next: String) { words = next; UnsavedNotes.wrote(place, text, next) }
+            CodeField(current.second ?: phoneText("Instructions"), words, "note-editor", false) { write(it) }
+            if (changed) {
+                CodeNote(phoneText("This file changed since you wrote this. Saving replaces it with your words."))
+                TextButton({ write(text); changed = false }) { Text(phoneText("Discard my changes")) }
+            }
             Button(enabled = !op.busy && words != text && words.length <= 65536, onClick = {
-                op.run { code.saveNote(current.first, current.second, words); selected = null }
+                op.run { code.saveNote(current.first, current.second, words); UnsavedNotes.forget(place); selected = null }
             }) { Text(phoneText("Save")) }
             if (current.second != null) {
                 var removing by remember { mutableStateOf(false) }

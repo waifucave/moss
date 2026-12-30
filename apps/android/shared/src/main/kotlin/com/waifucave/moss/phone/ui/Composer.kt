@@ -119,7 +119,8 @@ private fun NoPicture(why: String, close: () -> Unit) {
 @Composable
 fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit, closeRequest: Int = 0, /** The bot's colour, which Send wears; a coding session has none. */ accent: String? = null, onControls: (String) -> Unit = {},
     /** The text with its cursor, held by the screen where something may stand in the box's place. */
-    box: BoxText = rememberBoxText(model, { model.draft }, { model.draft = it }), /** Counts the times the keyboard is to come back. */ again: Int = 0, voicePanel: Boolean = false) {
+    box: BoxText = rememberBoxText(model, { model.draft }, { model.draft = it }), /** Counts the times the keyboard is to come back. */ again: Int = 0, voicePanel: Boolean = false,
+    /** The microphone is on, from the tap that starts it to the last words: the box stays that long. */ onSpeaking: (Boolean) -> Unit = {}) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -148,6 +149,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     val attached = model.attached || model.coming.isNotEmpty()
     val primary = ComposerRules.primary(model.isRunning, model.draft, takes = model.box != null, attached = attached, bot = !twoRow)
     val dictation = rememberDictation(model, covered = pickerOpen || voicePanel)
+    LaunchedEffect(dictation.isOn) { onSpeaking(dictation.isOn) }
+    DisposableEffect(Unit) { onDispose { onSpeaking(false) } }
     // Spoken words in the box: the microphone stays beside Send until it is empty again.
     var spoken by remember(model) { mutableStateOf(false) }
     if (dictation.isOn) spoken = true else if (model.draft.isEmpty()) spoken = false

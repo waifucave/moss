@@ -184,6 +184,8 @@ fun ConversationScreen(
     onBotSettings: (Bot) -> Unit = {},
     /** A press on the bot's name: its look and its name; holding it opens the settings. */
     onBotLook: (Bot) -> Unit = onBotSettings,
+    /** A side chat's name is changed where it was opened from. */
+    onRename: (() -> Unit)? = null,
     onBell: (() -> Unit)? = null,
     onNewSession: (() -> Unit)? = null,
     onOpenSession: (SessionRow) -> Unit = {},
@@ -272,14 +274,16 @@ fun ConversationScreen(
     var returnLine by remember(model) { mutableStateOf<String?>(null) }
     val holding = remember(model, bot != null) { if (bot != null) Holding(model, flight, scope) else null }
     val boxHold = remember(model) { BoxHold() }
-    val asking = if (bot == null) null else cards.asks(waitingCards)
+    // The person speaks into the message box: a card or a question takes its place when they are done.
+    var speaking by remember(model) { mutableStateOf(false) }
+    val asking = if (bot == null || speaking) null else cards.asks(waitingCards)
     SideEffect { boxHold.asks(asking) }
     val boxCard = boxHold.shown(asking)
     var boxed by remember(model) { mutableStateOf(boxCard != null) }
     val read = remember(drawn.messages, bot != null) { if (bot != null) readQuestions(drawn.messages) else QuestionsRead(drawn.messages, emptyMap()) }
     val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session
     val row = original?.let { current -> sessions?.sessions?.firstOrNull { it.id == current.id } ?: current }
-    val work = sessionWork(row, sessions, drawn.messages, model.reconnecting, onOpenSession)
+    val work = sessionWork(row, sessions, drawn.messages, model.reconnecting, model, onOpenSession)
     val mode = model.turnInfo.mode
     var unfolded by remember(model, mode) { mutableStateOf(emptySet<String>()) }
     var openingSteps by remember(model, mode) { mutableStateOf<String?>(null) }
@@ -600,7 +604,7 @@ fun ConversationScreen(
         (model.opens as? BoxPanel.Ask)?.let { model.opens = null; sideChats = SideChatsAt(null, it.about); return@LaunchedEffect }
         val panel = model.opens as? BoxPanel.SideChat ?: return@LaunchedEffect
         model.opens = null
-        panel.unsent?.let { sessions?.unsent?.put(panel.id, it) }
+        sessions?.keepQuestion(panel.unsent, panel.id)
         sessions?.openingSideChat = panel.id
     }
     // LazyColumn also composes rows behind the floating header and composer.
@@ -873,7 +877,7 @@ fun ConversationScreen(
                         }
                     }
                     if (bot == null && row != null && drawn.question == null && waitingCards.isEmpty()) QuestionReminder(row, model)
-                    val q = drawn.question.takeIf { bot == null }
+                    val q = drawn.question.takeIf { bot == null && !speaking }
                     // The draft stays out of sight while a question or a permission card has the field's place.
                     if (!model.gone && (q != null || boxCard != null)) {
                         val landing = LocalLanding.current
@@ -897,7 +901,7 @@ fun ConversationScreen(
                     } else if (bot != null && (boxCard != null || boxed)) {
                         PermissionBox(boxCard, boxHold, cards, replyAccent) { boxed = false; if (backToKeys) { backToKeys = false; keysAgain++ } }
                     } else {
-                        Box(if (room == null) Modifier else Modifier.onGloballyPositioned { room.field = it.boundsInRoot() }) { Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, closeRequest = closeRequest, accent = botAccent, onControls = { controlsOpen = it }, box = boxText, again = keysAgain, voicePanel = voicePanel) }
+                        Box(if (room == null) Modifier else Modifier.onGloballyPositioned { room.field = it.boundsInRoot() }) { Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, closeRequest = closeRequest, accent = botAccent, onControls = { controlsOpen = it }, box = boxText, again = keysAgain, voicePanel = voicePanel, onSpeaking = { speaking = it }) }
                     }
                 }
             },
@@ -952,7 +956,7 @@ fun ConversationScreen(
         }
     }
     else if (row != null) Column(if (showProject || sideWaits != null) Modifier.background(c.background) else Modifier) {
-        ConversationHeader(model, row, onBack, onNewSession, sessions, onArchived, measureTitle, onBrowser = { model.watchModel()?.let(onBrowser) },
+        ConversationHeader(model, row, onBack, onNewSession, sessions, onArchived, measureTitle, onBrowser = { model.watchModel()?.let(onBrowser) }, onRename = onRename,
             onSideChats = if (beside?.of(row.id).isNullOrEmpty() && !model.asksBeside) null else ({ sideChats = SideChatsAt(null) }))
         if (summary != null && work != null) {
             TextButton(onClick = { work.open(work.list?.activeGroup) },
@@ -1091,13 +1095,14 @@ private data class SideChatsAt(val chat: String?, /** The answer a new one is as
 private fun sessionHeaderHeight() = if (largeText()) 96.dp else 64.dp
 
 @Composable
-private fun ConversationHeader(model: ConversationModel, session: SessionRow, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, modifier: Modifier, onBrowser: () -> Unit, onSideChats: (() -> Unit)? = null) {
+private fun ConversationHeader(model: ConversationModel, session: SessionRow, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, modifier: Modifier, onBrowser: () -> Unit, onSideChats: (() -> Unit)? = null, onRename: (() -> Unit)? = null) {
     val c = MossTheme.colors
     val side = session.sideOf != null
     var menu by remember(session.id) { mutableStateOf(false) }
     var organizing by remember(session.id) { mutableStateOf(false) }
     val context = LocalContext.current
-    var action by remember(session.id) { mutableStateOf<CodeAction?>(null) }
+    var action by model::panelAction
+    DisposableEffect(model) { onDispose { model.panelAction = null; model.pluginPanel = null } }
     // (Without a connection nothing is said of it: it is one all the same.)
     val privateChat = session.isPrivate || session.id in model.engine.code.controls.collectAsState().value.privateChats
     var deleting by remember(session.id) { mutableStateOf(false) }
@@ -1125,12 +1130,14 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
     var requestedFile by remember(session.id) { mutableStateOf<String?>(null) }
     val request = model.turnInfo.request?.takeIf { it.at != model.requestedPanel?.at && it.what in setOf("terminal", "file", "page", "changes", "tasks") }
     val boardHere = LocalWork.current
-    if (sessions != null) key(session.id) {
+    val panelRow = remember(model, boardHere) { PanelRow(model, boardHere) }
+    if (sessions != null) CompositionLocalProvider(LocalPanels provides panelRow.takeIf { !side }) { key(session.id) {
+        model.pluginPanel?.let { key(it.id) { PluginPanelPage(panelRow, it) } }
         SessionActionPanel(session, sessions, action, onArchived, requestedFile) { action = null; requestedFile = null }
         val board = LocalWork.current
         model.page?.let { page ->
             when (page) {
-                CodePage.Move, CodePage.Folders, CodePage.New, CodePage.Files, CodePage.Options, CodePage.Tasks, CodePage.Overview ->
+                CodePage.Move, CodePage.Folders, CodePage.New, CodePage.Files, CodePage.Changes, CodePage.Options, CodePage.Tasks, CodePage.Overview ->
                     LaunchedEffect(page) {
                         model.page = null
                         when (page) {
@@ -1138,6 +1145,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                             CodePage.Folders -> foldering = true
                             CodePage.New -> create?.invoke()
                             CodePage.Files -> action = CodeAction.Files
+                            CodePage.Changes -> action = CodeAction.Changes
                             CodePage.Options -> action = CodeAction.Options
                             else -> board?.open(overview = page == CodePage.Overview)
                         }
@@ -1145,7 +1153,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                 else -> key(page) { SessionTools(page, session, model, sessions, onBrowser) }
             }
         }
-    }
+    } }
     if (sessions != null && !side) SessionKeys(session, model) { action = it }
     val height = if (largeText()) Modifier.heightIn(min = sessionHeaderHeight()).padding(vertical = 6.dp)
         else Modifier.height(sessionHeaderHeight())
@@ -1205,6 +1213,9 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                             onClick = { menu = false; action = CodeAction.NestUnder })
                     }
                     copyId()
+                    session.branch?.takeIf { it.isNotEmpty() }?.let { branch ->
+                        DropdownMenuItem({ Text(phoneText("Copy branch")) }, leadingIcon = { Icon(MossIcon.Copy.vector, null) }, onClick = { menu = false; copyMessage(context, branch, false) })
+                    }
                     if (sessions != null && session.isProjectLead) DropdownMenuItem({ Text(phoneText("Finish project")) }, leadingIcon = { Icon(MossIcon.CheckCircle.vector, null) }, onClick = {
                         menu = false
                         action = CodeAction.FinishProject
@@ -1224,6 +1235,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                         onClick = { menu = false; action = if (session.pinned) CodeAction.Unpin else CodeAction.Pin })
                     DropdownMenuItem({ Text(phoneText("Rename")) }, leadingIcon = { Icon(MossIcon.Pencil.vector, null) }, onClick = { menu = false; action = CodeAction.Rename })
                 }
+                else if (onRename != null) DropdownMenuItem({ Text(phoneText("Rename")) }, leadingIcon = { Icon(MossIcon.Pencil.vector, null) }, modifier = Modifier.testTag("side-chat-rename"), onClick = { menu = false; onRename() })
                 if (organizes) DropdownMenuItem({ Text(phoneText("Organize")) }, { organizing = true }, modifier = Modifier.testTag("session-menu-organize"),
                     leadingIcon = { Icon(MossIcon.Layers.vector, null) }, trailingIcon = { Icon(MossIcon.ChevronRight.vector, null) })
                 else copyId()

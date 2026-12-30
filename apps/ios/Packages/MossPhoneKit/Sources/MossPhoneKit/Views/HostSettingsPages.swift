@@ -35,7 +35,7 @@ private struct HelpHeader: View {
 }
 
 /// A row that opens a page: its name, one quiet line and the value at its end.
-private struct PageRow: View {
+struct PageRow: View {
     let page: SettingsPage
     let title: String
     var line = ""
@@ -50,7 +50,7 @@ private struct PageRow: View {
         NavigationLink(value: page) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
+                    Text(title).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: under ? 5 : 2)
                     if whole { Text(line).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
                     else if !line.isEmpty { Text(line).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2) }
                     if under, !value.isEmpty { Text(value).font(.footnote).foregroundStyle(Theme.subtle) }
@@ -69,7 +69,7 @@ private struct PageRow: View {
 }
 
 /// A plain press on a row of its own.
-private struct PressRow: View {
+struct PressRow: View {
     let title: String
     var destructive = false
     var disabled = false
@@ -88,7 +88,7 @@ private struct PressRow: View {
     }
 }
 
-private struct PageList<Content: View>: View {
+struct PageList<Content: View>: View {
     let title: String
     @ViewBuilder let content: () -> Content
     var body: some View {
@@ -116,6 +116,7 @@ struct PluginsTab: View {
             let many = plugins.filter(\.provider)
             if !many.isEmpty { PageRow(page: .modelPlugins, title: phoneText("Model providers"), value: "\(many.count)", id: "settings-model-plugins") }
         } header: { HelpHeader(title: phoneText("Installed plugins"), help: phoneText("Each runs with only the OKs you gave it. Turn one off to stop everything it adds.")) }
+        .background { if model.host.offers("onePicks") { Color.clear.task { await model.host.loadOnePicks() } } }
         .task {
             if model.app == .code, model.there == nil {
                 catalogue = (try? await model.client.phoneControls())?.features.contains("plugins") == true
@@ -763,7 +764,7 @@ struct DevicesTab: View {
         if d.isUnconfirmed { return phoneText(d.kind.rawValue) + phoneText(" · Not confirmed, so it isn't let in") }
         let since = paired ? d.added.map { [phoneText("Paired ") + Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .abbreviated, time: .shortened)] } ?? [] : []
         let seen = d.online ? phoneText("Online now") : d.lastSeen.map { phoneText("Last seen ") + TimeText.divider(at: $0, now: now) } ?? phoneText("Not seen yet")
-        return ([d.kind.rawValue] + (apps ? d.apps : []).map { $0 == .moss ? "MOSS" : "MOSS Code" } + since + [seen]).joined(separator: " · ")
+        return ([phoneText(d.kind.rawValue)] + (apps ? d.apps : []).map { $0 == .moss ? "MOSS" : "MOSS Code" } + since + [seen]).joined(separator: " · ")
     }
 }
 

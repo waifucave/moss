@@ -145,10 +145,24 @@ export function windowsShells(env: Readonly<Record<string, string | undefined>> 
   return { bash, powershell: ps !== null && exists(ps) ? ps : null };
 }
 
+/** Windows PowerShell writes to a pipe, pipes to a program and reads its input in the console's OEM code page: a letter outside that page comes
+ *  out as "?" (or as another letter, on a computer set to another language), and the engine reads and writes UTF-8. This line gives PowerShell
+ *  itself UTF-8, without a byte-order mark, and then puts the console's code page back: `cmd` reads a batch file in that page, so a person's
+ *  `.bat` with a name in their own letters runs as before (.NET keeps the encodings it was handed). The price: what `cmd` or another program
+ *  that writes in the console's page prints in such letters is still not readable, and PowerShell reads it as UTF-8 too. Where a console
+ *  won't take the change, the command runs as it did. */
+export const PS_UTF8 = "try { $mossPage = [Console]::OutputEncoding.CodePage; [Console]::InputEncoding = [Console]::OutputEncoding = $OutputEncoding = New-Object System.Text.UTF8Encoding $false; & ($env:SystemRoot + '\\System32\\chcp.com') $mossPage > $null } catch {}";
+/** A script whose first statement must be its own (`using`, `param` with or without attributes, `begin`/`process`/`end`): nothing may go before it. */
+const PS_OWN_FIRST = /^\s*(?:(?:<#[\s\S]*?#>|#[^\n]*\n)\s*)*(?:using\s+(?:namespace|module|assembly)\b|(?:\[\s*[\w.]+\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*\]\s*)*param\s*\(|(?:begin|process|end|dynamicparam)\s*\{)/i;
+/** `command` as Windows PowerShell is handed it: the UTF-8 line on a line of its own before it, so an error still shows only the command's. */
+export function psCommand(command: string, newline = "\n"): string {
+  return PS_OWN_FIRST.test(command) ? command : `${PS_UTF8}${newline}${command}`;
+}
+
 /** The argv that runs `command` in `shell`. PowerShell starts without profiles (`-NoProfile`: a profile is a place
  *  the OS runs code from, fenced) and never reads its input interactively. */
 export function shellArgv(shell: WinShell, exe: string, command: string): string[] {
-  return shell === "powershell" ? [exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command] : [exe, "-c", command];
+  return shell === "powershell" ? [exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", psCommand(command)] : [exe, "-c", command];
 }
 
 /** A command longer than this many characters is handed to the shell as a script file (`shellScriptArgv`): the command, the
@@ -172,7 +186,7 @@ export function writeCommandScript(shell: WinShell, command: string, dir: string
   const path = join(dir, shell === "powershell" ? "command.ps1" : "command.sh");
   // A script file ends with exit code 0 when its last statement fails (-File), a `-Command` with 1: the script ends with the same test
   // as `-Command` makes (`$?` of the last statement, which this reads before anything else runs); an explicit `exit N` ends it before.
-  writeFileSync(path, shell === "powershell" ? `\uFEFF${command}\r\nif ($?) { exit 0 } else { exit 1 }\r\n` : command, { mode: 0o600 });
+  writeFileSync(path, shell === "powershell" ? `\uFEFF${psCommand(command, "\r\n")}\r\nif ($?) { exit 0 } else { exit 1 }\r\n` : command, { mode: 0o600 });
   return path;
 }
 

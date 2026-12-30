@@ -1,0 +1,39 @@
+{
+  "description": "StepFun International's models, on its openai-chat endpoint, and a voice to talk with for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "capabilities": [
+    "network:api.stepfun.ai"
+  ],
+  "contributes": {
+    "moss.voice.conversations": [
+      {
+        "id": "stepfun-intl",
+        "name": "StepFun",
+        "talk": "talk",
+        "ready": "ready",
+        "models": [
+          {
+            "id": "stepaudio-3-realtime",
+            "title": "StepAudio 3 Realtime",
+            "words": "itself",
+            "detail": "$7.50 an hour",
+            "help": "It talks by itself and hands work to the agent. $7.50 an hour on your own StepFun account (as of 30 December 2026), beside what the agent costs."
+          },
+          {
+            "id": "stepaudio-2.5-realtime",
+            "title": "StepAudio 2.5 Realtime",
+            "words": "itself",
+            "detail": "$1.50 per million tokens in, $10 out",
+            "help": "It talks by itself and hands work to the agent. Billed by tokens on your own StepFun account (as of 30 December 2026), beside what the agent costs. StepFun doesn't say how many a talk used, so MOSS can't say what one cost."
+          }
+        ]
+      }
+    ]
+  }
+}

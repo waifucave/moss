@@ -26,6 +26,8 @@ export const S = {
   get talkNotOpened() { return t("moss.voice.talkNotOpened"); },
   get talkListening() { return t("moss.voice.talkListening"); },
   get talkHearing() { return t("moss.voice.talkHearing"); },
+  get talkWaitHold() { return t("moss.voice.talkWaitHold"); },
+  get talkWaitAgain() { return t("moss.voice.talkWaitAgain"); },
   get talkSlow() { return t("moss.voice.talkSlow"); },
   get talkInBox() { return t("moss.voice.talkInBox"); },
   get talkNothing() { return t("moss.voice.talkNothing"); },

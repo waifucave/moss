@@ -208,8 +208,11 @@ describe("the 3D panel", () => {
     await flush();
     expect(screen.getByRole("option", { name: /Desk 20/ })).toBeTruthy();
     fireEvent.click(screen.getByText("Remove a kept copy"));
-    fireEvent.click(screen.getAllByRole("button", { name: "Remove" }).at(-1)!);
-    expect(removed).toEqual([]);
+    // It keeps its place, greyed, before the question's two answers: a second press there answers nothing.
+    const remove = screen.getAllByRole<HTMLButtonElement>("button", { name: "Remove" }).at(-1)!;
+    fireEvent.click(remove);
+    fireEvent.click(remove);
+    expect([removed, remove.disabled, remove.nextElementSibling?.textContent]).toEqual([[], true, "Remove this copy"]);
     fireEvent.click(screen.getByText("Remove this copy"));
     await flush();
     expect(removed).toEqual([item(20).id]);

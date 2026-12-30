@@ -424,6 +424,25 @@ describe("the local model on this computer", () => {
     expect(await ask()).toBe(200);
   }, 60_000);
 
+  test("while it looks for its files, at each change of a setting, Settings has the download's row all along, and a press counts", async () => {
+    const s = await fileServer({ "small.gguf": madeUp("small.gguf"), "eyes.gguf": madeUp("eyes.gguf") });
+    s.status = 503;
+    const f = fakeLocalModel({ files: { fetch: s.fetch, conditions: async () => undefined, free: async () => 100 * 1024 ** 3, waits: { firstMs: 60_000, lookMs: 1, brokeMs: 60_000 } } });
+    await f.service.apply();
+    expect(f.service.files()?.at).toBe("waiting");
+    let over = false;
+    const seen = new Set<string>();
+    const looking = f.service.apply().finally(() => { over = true; });
+    while (!over) { seen.add(`${f.service.state().state} ${f.service.files()?.at}`); await new Promise<void>((next) => setImmediate(next)); }
+    await looking;
+    expect([...seen]).toEqual(["coming waiting"]);
+    s.status = undefined;
+    const press = [f.service.apply(), f.service.filesAre("on")];
+    await Promise.all(press);
+    await until(() => f.service.files()?.at === "here" && localModel() !== undefined);
+    expect(f.service.state().state).toBe("ready");
+  }, 30_000);
+
   test("an app that is moved or being replaced when a turn comes: its engine is found again by itself, and the next turn is answered", async () => {
     const f = fakeLocalModel();
     await f.service.apply();
@@ -642,27 +661,24 @@ describeWithEmbeddedRuntime("a bot on the local model, through the real runtime"
     }
   }, 60_000);
 
-  test("two chats ask when the engine has ended: that is one start that ended, not two", async () => {
+  test("two chats ask on while the engine ends each time it answers: it is started three times in all, each chat hears why, and a later message begins anew", async () => {
     const f = fakeLocalModel({ crashes: true });
     await f.service.apply();
     // An answer that breaks off is asked again by the runtime; a 422 is the last word on it.
-    const ask = async (): Promise<number | undefined> => {
-      const res = await fetch(`${localModel()!.baseUrl}/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "small", messages: [{ role: "user", content: "hello" }] }) }).catch(() => undefined);
+    const ask = async (chat: string): Promise<number | undefined> => {
+      const res = await fetch(`${localModel()!.addressOf!(chat)}/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "small", messages: [{ role: "user", content: "hello" }] }) }).catch(() => undefined);
       await res?.text().catch(() => "");
       return res?.status;
     };
-    const stopped = (answers: (number | undefined)[]) => answers.includes(422);
-    // A broken HTTP connection can be observed before the host receives the child's exit.
-    // Ask both chats together on each ended start, never while it is still running.
-    for (const n of [1, 2, 3]) {
-      const answers = n === 1 ? [await ask()] : await Promise.all([ask(), ask()]);
-      expect(stopped(answers)).toBe(false);
-      await until(() => f.exits() >= n);
-      expect([f.starts(), f.exits()]).toEqual([n, n]);
-    }
+    // It waits between its tries, as the runtime does: a process that has just died may be seen a moment later.
+    const askOn = async (chat: string): Promise<number | undefined> => {
+      for (const end = Date.now() + 20_000; Date.now() < end; await Bun.sleep(25)) if ((await ask(chat)) === 422) return 422;
+      return undefined;
+    };
+    expect(await Promise.all([askOn("one"), askOn("two")])).toEqual([422, 422]);
     expect(f.starts()).toBe(3);
-    expect(stopped([await ask()])).toBe(true);
-    expect(f.starts()).toBe(3);
+    expect(await ask("one")).not.toBe(422);
+    expect(f.starts()).toBe(4);
   }, 60_000);
 
   test("a picture in the first message of a conversation begun anew: it comes with the person's words alone, what was said before is in the prompt", async () => {

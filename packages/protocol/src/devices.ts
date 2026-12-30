@@ -424,21 +424,22 @@ export const DEVICES_METHODS = {
   }),
   accountStatus: defineMethod({
     name: "account.status", owner: "H", roles: ["app", "cli", "remote"],
-    params: Empty, result: AccountView,
-    doc: "The waifucave account this computer is signed in with, if any (§8.1).",
+    params: z.object({ computer: ComputerName.optional() }), result: AccountView,
+    doc: "The waifucave account this computer, or another of the person's environments (`computer`), is signed in with, if any (§8.1).",
   }),
   accountSignIn: defineMethod({
-    name: "account.signIn", owner: "H", roles: ["app", "cli"], userOnly: true,
+    name: "account.signIn", owner: "H", roles: ["app", "cli", "remote"], userOnly: true,
     chat: { hand: "accountSignIn" },
-    params: z.object({ provider: z.enum(["email", "discord", "google"]) }),
-    result: z.object({ url: z.string().url() }),
-    doc: "Starts a sign-in; the client opens the URL. Signing in is enough to add a device (§8.1).",
+    params: z.object({ provider: z.enum(["email", "discord", "google"]), computer: ComputerName.optional() }),
+    /** Asked from a phone, or for another environment, the page opens in the browser of the environment that signs in, and no address is told: it comes back there. */
+    result: z.object({ url: z.string().url().optional(), opened: z.literal(true).optional() }),
+    doc: "Starts a sign-in; the client opens the URL. For a phone the environment opens the page itself. Signing in is enough to add a device (§8.1).",
   }),
   accountSignOut: defineMethod({
-    name: "account.signOut", owner: "H", roles: ["app", "cli"], userOnly: true,
+    name: "account.signOut", owner: "H", roles: ["app", "cli", "remote"], userOnly: true,
     chat: { action: "account.signOut" },
-    params: Empty, result: Ok,
-    doc: "Signs this computer out of the account: it leaves the account's device list first, then its sign-in ends here.",
+    params: z.object({ computer: ComputerName.optional() }), result: Ok,
+    doc: "Signs this computer, or another of the person's environments (`computer`), out of the account: it leaves the account's device list first, then its sign-in ends here.",
   }),
   accountDelete: defineMethod({
     /** The person only (the deletion lane, item 1): from an app the engine raises its sealed card naming what goes and

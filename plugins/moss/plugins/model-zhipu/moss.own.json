@@ -1,0 +1,39 @@
+{
+  "description": "Zhipu BigModel API (OpenAI dialect)'s models, on its openai-chat endpoint, and a voice to talk with for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "capabilities": [
+    "network:open.bigmodel.cn"
+  ],
+  "contributes": {
+    "moss.voice.conversations": [
+      {
+        "id": "zhipu",
+        "name": "Zhipu",
+        "talk": "talk",
+        "ready": "ready",
+        "models": [
+          {
+            "id": "glm-realtime-flash",
+            "title": "GLM Realtime Flash",
+            "words": "itself",
+            "detail": "0.18 yuan a minute",
+            "help": "It talks by itself and hands work to the agent. 0.18 yuan a minute on your own Zhipu account (as of 30 December 2026), beside what the agent costs. MOSS counts in dollars, so Usage shows no price for it. It remembers about the last two minutes of a talk."
+          },
+          {
+            "id": "glm-realtime-air",
+            "title": "GLM Realtime Air",
+            "words": "itself",
+            "detail": "0.3 yuan a minute",
+            "help": "It talks by itself and hands work to the agent. 0.3 yuan a minute on your own Zhipu account (as of 30 December 2026), beside what the agent costs. MOSS counts in dollars, so Usage shows no price for it. It remembers about the last two minutes of a talk."
+          }
+        ]
+      }
+    ]
+  }
+}

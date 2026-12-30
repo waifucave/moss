@@ -606,8 +606,14 @@ export class PanelController {
     return r;
   }
 
+  /** The copy of the unsaved work that a save of the document makes needless: named with the save, it goes with it though the panel is closed at once. */
+  #ofWork(): { kept?: string } {
+    const kept = this.#work?.copy;
+    return kept === undefined ? {} : { kept };
+  }
+
   /** `was`: what the file held when it was opened or last saved here, for a save over the document's own file; answers what it holds now. */
-  async #write(to: Target, bytes: Uint8Array, o: { fresh?: boolean; was?: string; replace?: boolean } = {}): Promise<string | undefined> {
+  async #write(to: Target, bytes: Uint8Array, o: { fresh?: boolean; was?: string; replace?: boolean; kept?: string } = {}): Promise<string | undefined> {
     const ch = this.#channel;
     if (ch === undefined) throw new Error("the Creative plugin isn't connected; try again in a moment");
     const files = this.#o.api.files;
@@ -627,17 +633,18 @@ export class PanelController {
       const late = new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error(lateWrite(ms))), ms)));
       await Promise.race([writeFromPage(files, path, bytes, undefined, check), late]).finally(() => clearTimeout(timer));
       const now = await heldBy(bytes);
-      if (now !== undefined) await ch.request({ op: "wrote", to: wire, was: now }, undefined, { timeoutMs: SINCE_MS }).catch(() => undefined);
+      if (now !== undefined) await ch.request({ op: "wrote", to: wire, was: now, ...(o.kept !== undefined ? { kept: o.kept } : {}) }, undefined, { timeoutMs: SINCE_MS }).then(() => { if (o.kept !== undefined) this.#work?.written(o.kept); }, () => undefined);
       return now;
     }
     let answer: WriteAnswer | undefined;
     try {
-      answer = (await ch.request({ op: "write", to: wire, ...(o.fresh === true ? { fresh: true as const } : {}), ...(o.was !== undefined ? { was: o.was } : {}), ...(o.replace === true ? { replace: true } : {}) }, bytes, { timeoutMs: WRITE_MS })).msg as WriteAnswer | undefined;
+      answer = (await ch.request({ op: "write", to: wire, ...(o.fresh === true ? { fresh: true as const } : {}), ...(o.was !== undefined ? { was: o.was } : {}), ...(o.replace === true ? { replace: true } : {}), ...(o.kept !== undefined ? { kept: o.kept } : {}) }, bytes, { timeoutMs: WRITE_MS })).msg as WriteAnswer | undefined;
     } catch (e) {
       if ((e as { code?: unknown }).code === "timeout") throw new Error(lateWrite(WRITE_MS));
       throw e;
     }
     if (answer?.ok === false) throw new ChangedSince(answer.changed);
+    if (o.kept !== undefined) this.#work?.written(o.kept);
     return answer?.was;
   }
 
@@ -668,7 +675,7 @@ export class PanelController {
       if (!looksLike(plan.format, r.bytes)) throw new Error(`the editor's file isn't a .${plan.format} file, so nothing was written`);
       // The document the plan was made for must still be the open one: nothing else may have moved the name or the target.
       if (this.view.name !== planned.name || this.view.target !== planned.target) throw new Error(DIFFERENT_DOCUMENT);
-      this.#was = await this.#write(plan.target, r.bytes, { ...(this.#was !== undefined ? { was: this.#was } : {}), replace });
+      this.#was = await this.#write(plan.target, r.bytes, { ...(this.#was !== undefined ? { was: this.#was } : {}), replace, ...this.#ofWork() });
       const to = plan.target.kind === "path" ? plan.target.path : plan.target.name;
       this.#stale = false;
       await this.#o.editor.saved(targetName(plan.target));
@@ -702,7 +709,7 @@ export class PanelController {
       const r = await this.#make(() => this.#o.editor.copy(plan.format, plan.suggestedName));
       if (!looksLike(plan.format, r.bytes)) throw new Error(`the editor's file isn't a .${plan.format} file, so nothing was written`);
       const target: Target = { kind: "path", path: plan.path };
-      this.#was = await this.#write(target, r.bytes, { fresh: true });
+      this.#was = await this.#write(target, r.bytes, { fresh: true, ...this.#ofWork() });
       this.#stale = false;
       await this.#o.editor.saved(plan.suggestedName);
       await this.#o.editor.bindActive(plan.suggestedName);
@@ -765,9 +772,10 @@ export class PanelController {
       // opened version check even though the panel reached it through its Save As route.
       const current = this.view.target;
       const same = path !== undefined && path === current?.path;
-      const was = await this.#write(target, r.bytes, same && this.#was !== undefined ? { was: this.#was } : {});
       // An export is a copy: the document keeps its own name, file and unsaved state.
-      if (apart || !this.#o.app.copies.includes(format)) {
+      const exported = apart || !this.#o.app.copies.includes(format);
+      const was = await this.#write(target, r.bytes, { ...(same && this.#was !== undefined ? { was: this.#was } : {}), ...(exported ? {} : this.#ofWork()) });
+      if (exported) {
         this.#stillUnsaved(wasDirty);
         this.#update({ note: { text: `${apart ? "Saved a copy as" : "Exported"} ${g.name}.` } });
         return { saved: true, name: g.name, to: g.name };
@@ -817,7 +825,7 @@ export class PanelController {
           if (!a.copies.includes(extOf(g.name))) throw new Error(`${a.title} saves ${a.copies.map((c) => `.${c}`).join(" or ")} files; ${g.name} isn't one`);
           to = { kind: "grant", token: g.token, name: g.name, writable: true };
         }
-        this.#was = await this.#write(to, s.bytes, to === t && this.#was !== undefined ? { was: this.#was } : {});
+        this.#was = await this.#write(to, s.bytes, { ...(to === t && this.#was !== undefined ? { was: this.#was } : {}), ...this.#ofWork() });
         const moved = t === undefined || targetName(t) !== targetName(to) || (t.kind === "path" && to.kind === "path" && t.path !== to.path);
         this.#stale = false;
         e.confirmSaved?.(s.id);

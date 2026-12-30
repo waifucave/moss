@@ -482,7 +482,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     override suspend fun plugin(id: String): PluginInfo {
         val item = requireNotNull(call("plugin.get", p("id" to id))["plugin"].obj())
         return PluginInfo(clean(item["version"].str().orEmpty()), clean(Decode.text(item["description"]).orEmpty()),
-            item["scope"].str().orEmpty(), item["pinned"].bool() == true, item["capabilities"].arr().mapNotNull { it.str()?.let(clean) },
+            item["scope"].str().orEmpty(), item["pinned"].bool() == true, listOf("capabilities", "networkHosts", "helperPermissions").flatMap { item[it].arr() }.mapNotNull { it.str()?.let(clean) },
             item["computers"].obj().orEmpty().mapValues { (_, v) -> v.arr().mapNotNull { it.str() } })
     }
     private fun pluginResult(o: JsonElement?) = when {

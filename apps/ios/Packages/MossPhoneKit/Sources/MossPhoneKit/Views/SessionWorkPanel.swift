@@ -3,9 +3,10 @@ import SwiftUI
 /// The conversation and its sheets share the small task index. Output belongs to an open detail only.
 @MainActor @Observable
 final class WorkBoard {
-    enum Place: Identifiable, Equatable {
+    enum Place: Identifiable, Hashable {
         static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
-        case edits([String]), file(FolderMatches.Hit)
+        func hash(into hasher: inout Hasher) { hasher.combine(id) }
+        case edits([String]), file(FolderMatches.Hit), plugin(PluginPanel)
         case simulator, messages, panels, files, changes, library
         case overview, tasks, controls, browser, terminal, commands, export, folders, memory, plugins, connectors, voice, detail(SessionWork.Row)
         var id: String {
@@ -19,6 +20,7 @@ final class WorkBoard {
             case .messages: "messages"
             case .edits: "edits"
             case .file(let hit): "file-" + hit.id
+            case .plugin(let panel): "plugin-" + panel.id
             case .tasks: "tasks"
             case .controls: "controls"
             case .browser: "browser"
@@ -64,11 +66,34 @@ final class WorkBoard {
     var pins: [AnswerPins.Pin]?
     var showing: Place? {
         didSet {
-            guard let page = showing.flatMap(PanelChoice.init) else { return }
+            if showing == nil || shownAsTabs { under = showing }
+            guard let page = showing?.tab else { return }
             if !tabs.contains(page) { tabs.append(page) }
         }
     }
-    var tabs: [PanelChoice] = []
+    /// The panels stand beside the chat, and what a sheet of its own shows leads back to them.
+    var beside = false
+    private var under: Place?
+    func leave() { showing = beside && !shownAsTabs ? under : nil }
+    /// The panels the person opened, in their order.
+    var tabs: [Place] = []
+    /// Those that are still offered: they stand side by side over an open panel.
+    var openTabs: [Place] { tabs.filter { PanelChoice($0)?.offered(features) ?? true } }
+    private(set) var pluginPanels: [PluginPanel] = []
+    func loadPluginPanels() async {
+        guard features.contains("pluginPanels"), let read = try? await client.host(.pluginPanels(of: id)), !Task.isCancelled else { return }
+        pluginPanels = read
+        // One whose plugin is off now has no tab any more.
+        tabs.removeAll { if case .plugin(let panel) = $0 { !read.contains { $0.id == panel.id } } else { false } }
+    }
+    /// The one beside it comes in its place; the last one goes with the panel.
+    func closeTab(_ place: Place) {
+        let open = openTabs
+        if showing == place, let at = open.firstIndex(of: place) { showing = at + 1 < open.count ? open[at + 1] : at > 0 ? open[at - 1] : nil }
+        tabs.removeAll { $0 == place }
+    }
+    /// The panels and their list are one sheet, or one column beside the chat; whatever else is shown is a sheet of its own.
+    var shownAsTabs: Bool { showing.map { $0.isTab || $0 == .panels } == true }
     private(set) var retrying: String?
     private(set) var retried: String?
     private(set) var retryFailed: String?
@@ -144,6 +169,36 @@ extension EnvironmentValues {
     @Entry var workBoard: WorkBoard? = nil
 }
 
+/// What the board shows: its tabs beside the chat where the page is wide enough, everything else as a sheet.
+private struct ShowsPanels: ViewModifier {
+    let board: WorkBoard?
+    let controls: SessionControls
+    let client: any EngineClient
+    let beside: Bool
+    @Environment(\.codePages) private var pages
+    private struct Shown: Equatable { let board: ObjectIdentifier?, row: SessionRow }
+    private struct Sheet: Identifiable { let id: String }
+    private var sheet: Binding<Sheet?> {
+        Binding(get: {
+            guard let board, let place = board.showing, !(beside && board.shownAsTabs) else { return nil }
+            return Sheet(id: board.shownAsTabs ? "panels" : place.id)
+        }, set: { if $0 == nil { board?.leave() } })
+    }
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: beside && board != nil, initial: true) { _, _ in board?.beside = beside }
+            .onChange(of: Shown(board: beside && board?.shownAsTabs == true ? board.map(ObjectIdentifier.init) : nil, row: controls.row), initial: true) { _, now in
+                if now.board != nil, let board { pages?.column = .init(board: board, controls: controls) } else { drop() }
+            }
+            .onDisappear { drop() }
+            .sheet(item: sheet) { shown in
+                if shown.id == "folders" { FoldersSheet(row: controls.row, client: client) }
+                else if let board { WorkPanel(board: board, controls: controls) }
+            }
+    }
+    private func drop() { if pages?.column?.controls.row.id == controls.row.id { pages?.column = nil } }
+}
+
 struct ShowsWork: ViewModifier {
     let model: ConversationModel
     @Environment(SessionsListModel.self) private var sessions: SessionsListModel?
@@ -151,6 +206,9 @@ struct ShowsWork: ViewModifier {
     @Environment(\.scenePhase) private var scene
     @Environment(\.codePages) private var pages
     @State private var board: WorkBoard?
+    private static let besideFrom: CGFloat = 900
+    /// An iPad's page is wide enough for a panel beside the chat.
+    private var beside: Bool { (pages?.room ?? 0) >= Self.besideFrom }
     private struct Watch: Equatable {
         let id: String
         let agentCall: String?
@@ -159,6 +217,21 @@ struct ShowsWork: ViewModifier {
         let last: String?
         let reconnecting: Bool
     }
+    #if DEBUG
+    /// The panels a picture asks for.
+    private func openAsked(_ here: WorkBoard) async {
+        guard let names = pages?.opens, !names.isEmpty else { return }
+        pages?.opens = []
+        await here.loadPluginPanels()
+        for name in names {
+            switch name {
+            case "panels": here.showing = .panels
+            case "plugin": if let first = here.pluginPanels.first { here.showing = .plugin(first) }
+            default: if let choice = PanelChoice(rawValue: name) { here.showing = choice.data.place }
+            }
+        }
+    }
+    #endif
     func body(content: Content) -> some View {
         if let controls, let client = controls.client, !controls.row.chat, controls.row.sideOf == nil {
             let row = controls.row
@@ -166,6 +239,9 @@ struct ShowsWork: ViewModifier {
             let watch = Watch(id: row.id, agentCall: row.many?.call, waiting: row.waiting, status: row.status,
                               last: row.waiting == nil ? nil : model.messages.last(where: { $0.step != nil })?.id,
                               reconnecting: model.reconnecting)
+            let started: String? = here == nil ? nil : pages?.work?.1.id
+            let sees = scene == .active && !model.reconnecting
+            let counts: String? = sees && (beside || here?.showing == nil) && (here?.list?.running ?? 0) > 0 ? here?.id : nil
             content.environment(\.workBoard, here)
                 .onDisappear { here?.reader.stop() }
                 .onChange(of: scene) { _, state in if state != .active { here?.reader.stop() } }
@@ -174,7 +250,7 @@ struct ShowsWork: ViewModifier {
                     if let place = here?.showing { pages?.work = (row.id, place) }
                     else if pages?.work?.0 == row.id { pages?.work = nil }
                 }
-                .onChange(of: here.map { _ in pages?.work?.1.id } ?? nil, initial: true) { _, _ in
+                .onChange(of: started, initial: true) { _, _ in
                     if let (session, place) = pages?.work, session == row.id { here?.showing = place }
                 }
                 .onChange(of: sessions?.match?.session == row.id, initial: true) { _, yes in
@@ -222,18 +298,21 @@ struct ShowsWork: ViewModifier {
                     if !Task.isCancelled { await current.refresh() }
                 }
                 .onChange(of: here?.offersPanels, initial: true) { _, offers in model.offersWork = offers == true }
-                .task(id: scene == .active && !model.reconnecting && here?.showing == nil && (here?.list?.running ?? 0) > 0 ? here?.id : nil) {
-                    guard let here, scene == .active, !model.reconnecting, here.showing == nil else { return }
+                .task(id: counts) {
+                    guard let here, scene == .active, !model.reconnecting, beside || here.showing == nil else { return }
                     while (here.list?.running ?? 0) > 0 {
                         do { try await Task.sleep(for: .seconds(5)) } catch { return }
                         if !Task.isCancelled { await here.refresh() }
                     }
                 }
-                .task(id: scene == .active && !model.reconnecting ? here?.id : nil) {
+                .task(id: sees ? here?.id : nil) {
                     guard let here, scene == .active, !model.reconnecting else { return }
                     let features = (try? await client.phoneControls())?.features ?? []
                     guard !Task.isCancelled else { return }
                     here.features = features
+                    #if DEBUG
+                    await openAsked(here)
+                    #endif
                     here.voiceReady = false
                     model.offersTerminal = features.contains("terminals")
                     model.offersPlugins = features.contains("plugins")
@@ -245,13 +324,10 @@ struct ShowsWork: ViewModifier {
                         here.voiceReady = available
                     }
                 }
-                .task(id: scene == .active && !model.reconnecting ? here.map { "\($0.id)-\(row.pinsAt ?? 0)" } : nil) {
+                .task(id: sees ? here.map { "\($0.id)-\(row.pinsAt ?? 0)" } : nil) {
                     if scene == .active, !model.reconnecting { await here?.readPins() }
                 }
-                .sheet(item: Binding(get: { here?.showing }, set: { here?.showing = $0 })) { place in
-                    if case .folders = place { FoldersSheet(row: row, client: client) }
-                    else if let here { WorkPanel(board: here, controls: controls, place: place) }
-                }
+                .modifier(ShowsPanels(board: here, controls: controls, client: client, beside: beside))
                 .alert("Couldn’t update the session", isPresented: Binding(get: { here?.failed == true && here?.showing == nil }, set: { here?.failed = $0 })) {
                     Button("OK") {}
                 }
@@ -483,13 +559,77 @@ struct ProposalLine: View {
     }
 }
 
+/// A session's panels in a column beside the chat and the tab row under it, where an iPad's window is wide enough.
+struct PanelColumn: ViewModifier {
+    let pages: CodePageSelection
+    /// The sessions are on show, not another place.
+    let shown: Bool
+    @State private var width: CGFloat = 0
+    func body(content: Content) -> some View {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let column = shown ? pages.column : nil
+            HStack(spacing: 0) {
+                content.frame(maxWidth: .infinity)
+                if let column {
+                    Divider().ignoresSafeArea()
+                    WorkPanel(board: column.board, controls: column.controls, beside: true)
+                        .id(ObjectIdentifier(column.board))
+                        .environment(\.sessionControls, column.controls)
+                        .frame(width: min(620, max(380, width * 0.42))).transition(.move(edge: .trailing))
+                }
+            }
+            .animation(.snappy(duration: 0.25), value: column == nil)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0; pages.room = $0 }
+        } else { content }
+    }
+}
+
+/// The panels that are open, side by side in a row, and the one that is picked under it. One that was shown stays as it was left while another is.
 private struct WorkPanel: View {
     @Bindable var board: WorkBoard
     @Environment(SessionsListModel.self) private var sessions
     let controls: SessionControls
-    let place: WorkBoard.Place
-    @Environment(\.dismiss) private var dismiss
+    /// A column beside the chat, and no sheet over it.
+    var beside = false
+    @Environment(\.windowTop) private var windowTop
+    @Environment(\.scenePhase) private var scene
+    /// The last one, while the sheet goes.
+    @State private var last: WorkBoard.Place?
+    @State private var visited: Set<String> = []
+    private var place: WorkBoard.Place? { board.showing ?? last }
+
     var body: some View {
+        VStack(spacing: 0) {
+            let open = board.openTabs
+            if let place, place.isTab, open.count > 1 {
+                PageTabs(items: open.map { ($0.id, $0.tabTitle) }, picked: Binding(get: { place.id }, set: { id in board.showing = open.first { $0.id == id } }), small: true,
+                         close: { id in if let tab = open.first(where: { $0.id == id }) { board.closeTab(tab) } })
+                    .padding(.horizontal, 12).padding(.top, beside ? windowTop + 4 : 10)
+                    .accessibilityIdentifier("panel-tabs")
+            }
+            ZStack {
+                ForEach(open.filter { visited.contains($0.id) || $0 == place }) { tab in
+                    let here = tab == place
+                    page(tab).opacity(here ? 1 : 0).allowsHitTesting(here).accessibilityHidden(!here)
+                        // (Out of sight it rests, as with the app put away: no stream, no reading again.)
+                        .environment(\.scenePhase, here ? scene : .background)
+                }
+                if let place, !open.contains(place) { page(place).id(place.id) }
+            }
+        }
+        .background(Color(uiColor: .systemBackground))
+        .onChange(of: board.showing, initial: true) { _, now in
+            guard let now else { return }
+            last = now
+            if now.isTab { visited.insert(now.id) }
+        }
+        .tint(.primary)
+        .modifier(WorkFileConfirmation(board: board))
+        .modifier(LeavesSheetForCard(sheet: !beside))
+        .alert("Couldn’t update the session", isPresented: $board.failed) { Button("OK") {} }
+    }
+
+    private func page(_ place: WorkBoard.Place) -> some View {
         NavigationStack {
             Group {
                 switch place {
@@ -511,6 +651,7 @@ private struct WorkPanel: View {
                 case .connectors: PluginCatalogueScreen(client: board.client, connectors: true, session: board.id)
                 case .voice: VoiceConversation(client: board.client, row: controls.row)
                 case .folders: EmptyView()
+                case .plugin(let panel): PluginPanelView(board: board, panel: panel)
                 case .export: SessionExport(client: board.client, row: controls.row)
                 case .browser: SessionBrowser(board: board, row: controls.row)
                 case .terminal: SessionTerminal(board: board, row: controls.row)
@@ -524,14 +665,16 @@ private struct WorkPanel: View {
                         Button(phoneText("Panels"), moss: .panel) { board.showing = .panels }.labelStyle(.iconOnly)
                     }
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { board.leave() } }
             }
         }
-        .tint(.primary)
-        .modifier(WorkFileConfirmation(board: board))
-        .modifier(LeavesForCard())
-        .alert("Couldn’t update the session", isPresented: $board.failed) { Button("OK") {} }
     }
+}
+
+/// (Beside the chat nothing covers its cards.)
+private struct LeavesSheetForCard: ViewModifier {
+    let sheet: Bool
+    func body(content: Content) -> some View { if sheet { content.modifier(LeavesForCard()) } else { content } }
 }
 
 private struct WorkFileConfirmation: ViewModifier {

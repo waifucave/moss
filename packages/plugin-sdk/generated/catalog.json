@@ -709,6 +709,9 @@
         "properties": {
           "session": {
             "type": "string"
+          },
+          "onlyPanel": {
+            "type": "string"
           }
         }
       }

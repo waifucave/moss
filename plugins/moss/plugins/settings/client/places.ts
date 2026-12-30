@@ -43,6 +43,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "model.offline": both("models"),
   "model.routinesOffline": moss("models"),
   "links.relay": both("devices"),
+  "links.relayAddress": both("devices"),
   "screen.permissions": both("devices"),
   "computers.mode": both("devices"),
   "coding.toolType": code("coding.toolType", CODING),

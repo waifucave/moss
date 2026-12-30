@@ -175,10 +175,6 @@ function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
         <button type="button" className="cl-library__close" aria-label={L.close} title={L.close} onClick={() => props.onSelect(undefined)}><Icon name="close" /></button>
       </header>
       <p className="cl-library__facts">{[...facts, ...(item.size === undefined ? [] : [sizeOf(item.size)])].join(" · ")}</p>
-      {leaving !== undefined && (
-        <Leaving item={item} leaving={leaving} {...(editing?.name === undefined ? {} : { named: { name: editing.name, onName: editing.onName } })} />
-      )}
-      {leaving === undefined && props.deleting !== undefined && <Deleting item={item} deleting={props.deleting} />}
       {!fresh && <div className="cl-library__acts">
         {item.session !== undefined && !props.made && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onSession(item.session!)}>{item.chat === true ? L.chat : L.session}</button>}
         {item.session === undefined && item.bot !== undefined && props.onBot !== undefined && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onBot!(item.bot!.id)}>{L.chat}</button>}
@@ -189,6 +185,11 @@ function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
         {item.off !== true && props.source !== undefined && <button type="button" className="cl-library__act" aria-pressed={props.source.on} onClick={() => props.source!.onChange(!props.source!.on)}>{L.source}</button>}
         {item.kept !== undefined && props.onAskDelete !== undefined && <button type="button" className="cl-library__act" onClick={props.onAskDelete}>{L.remove}</button>}
       </div>}
+      {/* A question stands under the buttons: over them it moved them away, and its own answer came under the press that asked it. */}
+      {leaving !== undefined && (
+        <Leaving item={item} leaving={leaving} {...(editing?.name === undefined ? {} : { named: { name: editing.name, onName: editing.onName } })} />
+      )}
+      {leaving === undefined && props.deleting !== undefined && <Deleting item={item} deleting={props.deleting} />}
       {props.problem !== undefined && <p className="cl-library__say" role="alert">{props.problem}</p>}
       <div className="cl-library__body"><Body item={item} shown={props.shown} viewer={props.viewer} /></div>
     </aside>

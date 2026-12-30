@@ -201,10 +201,11 @@ export interface ComposerWaiting {
   text: string;
   /** How many files and pictures go with it. */
   attachments: number;
-  onSendNow: () => void;
-  onTakeBack: () => void;
+  /** Each says whether it was done: a refused one can be pressed again. */
+  onSendNow: () => void | Promise<boolean>;
+  onTakeBack: () => void | Promise<boolean>;
   /** Back into the box; absent where its files can't come with it. */
-  onEdit?: () => void;
+  onEdit?: () => void | Promise<boolean>;
 }
 
 export interface ComposerProps {
@@ -220,6 +221,8 @@ export interface ComposerProps {
   planNote?: ComposerPlanNote;
   /** The messages that wait for the turn's end, in the order they go. */
   waiting?: ComposerWaiting[];
+  /** Whose they are: another session's list keeps nothing of this one's. */
+  waitingOf?: string;
   /** A short line by the composer: why the last send did not go (the draft is still in the box). */
   /** Messages the person might write next, over an empty box. A press puts one into it. */
   next?: { messages: readonly string[]; onPick: (text: string) => void };
@@ -258,6 +261,8 @@ export interface ComposerProps {
   onContextOpen?: () => void;
   /** The meter comes with the session's first answer: its room is kept until then, so nothing in the row moves under the pointer. */
   contextLater?: boolean;
+  /** Its session is still being read: the row under the box keeps its room, so the box stands from its first drawing where it stays. */
+  rowLater?: boolean;
   /** What the branch's name can do; none: the name alone. There with no branch in `place`: the folder is on a commit alone. */
   branches?: ComposerBranches;
   /** The plugins this session has, in the + menu, each with a switch for this session; the way to their page. */
@@ -290,7 +295,7 @@ export interface ComposerProps {
   renderAction?: (id: ComposerActionId, standard: ReactNode) => ReactNode;
   /** The buttons plugins add (`composer.action` entries under keys of their own), in the spot's order, before stop and send. */
   added?: ReactNode;
-  /** The microphone button (a voice plugin's `composer.action` entry, handed here by the entry): it stands between Stop and Send,
+  /** The microphone button (a voice plugin's `composer.action` entry, handed here by the entry): it stands before Stop and Send,
    *  whatever is in the box, and with nothing to send it stands alone. */
   mic?: ReactNode;
   /** The wave (a voice plugin's button, handed here by the entry) beside the microphone: it opens a talk with this session, and ends it. */

@@ -893,6 +893,10 @@ public enum SampleData {
                         ],
                         value: .text("n0"), belongs: .computer, change: .yes, asOf: studioAt),
                     SettingsEntry(
+                        id: "links.relayAddress", section: "devices", title: "Relay server's address",
+                        help: "Like https://relay.example.com. Saving an address uses it. Empty: n0's public relays.",
+                        apps: ["moss", "moss-code"], kind: "text", value: .text(""), belongs: .computer, change: .yes, asOf: studioAt),
+                    SettingsEntry(
                         id: "screen.permissions", section: "devices", title: "Screen viewing",
                         help: "Lets your phone and your other environments watch and control this environment's screen.",
                         apps: ["moss", "moss-code"], kind: "state", value: .text("Allowed"),

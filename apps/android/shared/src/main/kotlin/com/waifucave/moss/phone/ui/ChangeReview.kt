@@ -49,11 +49,20 @@ internal fun UnchangedLines(gap: LongRange, code: CodeTools, id: String, path: S
     }) { Text(phoneText("Show unchanged lines ({0})", gap.last - from + 1)) }
 }
 
+/** A pull request's address, where it is a page to open: a web address with no sign-in in it. */
+internal fun pullLink(address: String): String? = address.takeIf {
+    runCatching { java.net.URI(it) }.getOrNull()?.let { url -> url.scheme.equals("https", true) && !url.host.isNullOrEmpty() && url.userInfo == null } == true
+}
+
 @Composable
 internal fun PullRequests(id: String, code: CodeTools) {
     val context = LocalContext.current
     var revision by remember { mutableIntStateOf(0) }
-    var writing by remember { mutableStateOf(false) }
+    // What is written of a new one is there again when the page was left; Cancel lets it go.
+    val kept = LocalKeptForms.current
+    val fields = listOf("title", "body", "base").map { "pull/$id/$it" }
+    var writing by remember { mutableStateOf(fields.any { kept?.get(it) != null }) }
+    fun forget() = fields.forEach { kept?.set(it, null) }
     val op = rememberSheetOperation()
     op.Status()
     CodeRead(id to revision, { code.overview(id) }) { overview ->
@@ -61,10 +70,11 @@ internal fun PullRequests(id: String, code: CodeTools) {
         if (heading.isNotBlank()) CodeNote(heading)
         overview.prs.forEach { pr ->
             SheetRow("#${pr.number}  ${pr.title}", pr.status, false, "pr-open") {
-                val url = Uri.parse(pr.url)
-                if (url.scheme != "https" || runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url)) }.isFailure)
+                val url = pullLink(pr.url)?.let(Uri::parse)
+                if (url == null || runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url)) }.isFailure)
                     op.notice = phoneText("Couldn’t open the pull request.")
             }
+            pullLink(pr.url)?.let { url -> TextButton({ copyMessage(context, url, false) }, Modifier.testTag("pr-copy")) { Text(phoneText("Copy link")) } }
             if (pr.linked) TextButton(enabled = !op.busy, onClick = { op.run { code.unlinkPr(id, pr.url); revision++ } }) { Text(phoneText("Unlink #{0}", pr.number)) }
         }
         if (overview.canCreate) TextButton(enabled = !op.busy, onClick = { writing = true }) { Text(phoneText("Create pull request")) }
@@ -74,6 +84,9 @@ internal fun PullRequests(id: String, code: CodeTools) {
             var body by remember { mutableStateOf("") }
             var draft by remember { mutableStateOf(false) }
             var base by remember { mutableStateOf(overview.base.orEmpty()) }
+            KeptField(fields[0], title, { title = it }, closes = false)
+            KeptField(fields[1], body, { body = it }, closes = false)
+            KeptField(fields[2], base, { base = it }, closes = false, base = overview.base.orEmpty(), label = phoneText("Base branch"))
             CodeField(phoneText("Title from commits if blank"), title, "pr-title") { title = it }
             CodeField(phoneText("Description"), body, "pr-body", false) { body = it }
             CodeField(phoneText("Base branch"), base, "pr-base") { base = it }
@@ -86,10 +99,11 @@ internal fun PullRequests(id: String, code: CodeTools) {
                     val pr = code.createPr(id, title.trim().ifEmpty { null }, body.ifBlank { null }, base.trim().ifEmpty { null }, draft)
                     op.notice = phoneText("Created #{0}", pr.number)
                     writing = false
+                    forget()
                     revision++
                 }
             }) { Text(if (draft) phoneText("Push and create draft") else phoneText("Push and create pull request")) }
-            TextButton({ writing = false }, enabled = !op.busy) { Text(phoneText("Cancel")) }
+            TextButton({ writing = false; forget() }, enabled = !op.busy) { Text(phoneText("Cancel")) }
         }
     }
 }
