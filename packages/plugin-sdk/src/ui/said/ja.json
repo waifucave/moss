@@ -2,6 +2,10 @@
   "locale": 1,
   "lang": "ja",
   "strings": {
+    "moss.kit.said.pairAlready": "すでにペアリングされています",
+    "moss.kit.said.pairTaken": "このコードはすでに使用されています",
+    "moss.kit.said.pairRefused": "相手のデバイスがペアリングを拒否しました",
+    "moss.kit.said.pairSaveFailed": "この環境で変更を保存できませんでした。ディスクの状態を確認してください。保存される前に再起動すると、変更前の状態に戻ります。",
     "moss.kit.said.pairListedThere": "この環境は相手側でペアリング済みです。相手側の「設定」→「デバイス」で「{name}」を削除し、新しいコードを表示してもう一度ペアリングしてください。",
     "moss.kit.said.pairListedHere": "相手の環境はここでペアリング済みです。ここの「設定」→「デバイス」で「{name}」を削除し、新しいコードを取得してもう一度ペアリングしてください。",
     "moss.kit.said.pairPeerCancelled": "相手のデバイスがペアリングをキャンセルしました",

@@ -421,10 +421,15 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   const pairCall = (m: string, p: unknown): Promise<any> => (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p);
   const pairingFailed = (err: unknown): void => {
     pairingRef.current = undefined;
+    const reason = err instanceof Error ? errorWords(err) : "";
+    // Setup normally keeps unknown errors off the page. Only the known
+    // pairing outcomes and the engine's named recovery advice belong here.
     const message = err instanceof Error ? err.message : "";
-    const recovery = message.includes("is already paired there. In Settings → Devices there, remove") ||
+    const recovery = ["the other device refused the pairing", "already paired", "the pairing is taken"].some((line) => message.endsWith(line)) ||
+      message.includes("This change couldn't be saved on this environment. Check its disk:") ||
+      message.includes("is already paired there. In Settings → Devices there, remove") ||
       message.includes("is already paired here. In Settings → Devices here, remove");
-    setPairing({ ended: S.pairFailed((item !== "setup-join" || recovery) && err instanceof Error ? errorWords(err) : "") });
+    setPairing({ ended: S.pairFailed(item !== "setup-join" || recovery ? reason : "") });
   };
   // The core's choice, read again, is what the control shows from then on.
   useEffect(() => setThemePick(undefined), [loaded]);
