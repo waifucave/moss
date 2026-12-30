@@ -140,7 +140,7 @@ internal fun WithPanelColumn(page: @Composable () -> Unit) {
             CompositionLocalProvider(LocalPanelColumn provides column.takeIf { room >= BESIDE_FROM }, content = page)
         }
         if (drawn != null) {
-            VerticalDivider(color = c.stroke)
+            VerticalDivider(thickness = 0.5.dp, color = c.stroke)
             Box(Modifier.width((room * 0.42f).coerceIn(380.dp, 620.dp)).fillMaxHeight().background(c.background).statusBarsPadding().navigationBarsPadding().imePadding().testTag("panel-column")) {
                 key(drawn) { drawn.locals?.let { CompositionLocalProvider(it) { drawn.page() } } }
             }
