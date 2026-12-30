@@ -113,6 +113,19 @@ describe("the figure in its panel", () => {
     expect(m.api.sent.filter((x) => x.point === RENDERER && JSON.stringify(x.value).includes("cue"))).toEqual([{ point: RENDERER, to: "moss/vrm", value: { mount: mountId, cue: { type: "expression", name: "happy" } } }]);
   });
 
+  test("with less motion asked for, a call for a movement is answered with why it isn't made; an expression is played", async () => {
+    const real = globalThis.matchMedia;
+    globalThis.matchMedia = ((q: string) => ({ media: q, matches: q.includes("reduced-motion"), addEventListener: () => undefined, removeEventListener: () => undefined })) as never;
+    try {
+      const m = await mount({ packs: [pack("p", "a", "/_t/p/a.vrm", "vrm")], formats: [format("moss/vrm", "vrm", ["expressions", "motions"])] });
+      await act(async () => { m.api.deliver(RENDERER, "moss/vrm", { mount: m.drawn()!.mount, names: { expressions: ["happy"], motions: ["wave"], outfits: [] } }); await settle(4); });
+      await act(async () => { for (const cue of [{ type: "motion", name: "wave" }, { type: "expression", name: "happy" }]) m.tool({ id: cue.type, cue }, { session: "s1", kind: "coding" }); await settle(4); });
+      const answers = m.hostCalls.filter((c) => c.name === "answered").map((c) => c.args as { id: string; result: { ok: boolean; message?: string } });
+      expect(answers.map((a) => [a.id, a.result.ok])).toEqual([["motion", false], ["expression", true]]);
+      expect(answers[0]!.result.message).toContain("less motion");
+    } finally { globalThis.matchMedia = real; }
+  });
+
   test("on the screen a tool call from any coding session is taken; a bot's, anywhere, only while it follows bots", () => {
     const screen = { place: "screen" as const, followBotsSetting: false };
     expect(figureTakesCall(screen, { session: "s9", kind: "coding" })).toBe(true);
