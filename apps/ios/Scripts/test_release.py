@@ -6,7 +6,10 @@ HERE = pathlib.Path(__file__).resolve().parent
 XCODE = """#!/bin/bash
 echo "$*" >> "$ASKED"
 case "$1" in
-  -version) echo "Xcode 27.0" ;;
+  -version)
+    echo "${FIRST_LINE:-Xcode 27.1}"
+    echo "Build version 18A1"
+    ;;
   -exportArchive) while [ $# -gt 0 ]; do [ "$1" = -exportPath ] && { mkdir -p "$2"; touch "$2/app.ipa"; }; [ "$1" = -exportOptionsPlist ] && grep -o '<string>upload</string>' "$2" >> "$ASKED"; shift; done; true ;;
 esac
 """
@@ -78,6 +81,20 @@ class Release(unittest.TestCase):
         self.assertEqual(code, 0, said)
         self.assertIn("Xcode signs in to Apple", said)
         self.assertNotIn("<string>upload</string>", asked)
+
+    def test_xcode_version_is_read_once_in_full(self):
+        tool = self.tools / "xcodebuild"
+        tool.write_text(XCODE.replace('echo "Build version 18A1"', 'sleep 0.1; echo "Build version 18A1" || exit 1'))
+        code, said, asked = self.run_it("--unsigned")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(asked.splitlines().count("-version"), 1)
+
+    def test_an_older_or_unknown_xcode_stops_before_archiving(self):
+        for first in ("Xcode 26.4", "unknown"):
+            code, said, asked = self.run_it("--unsigned", FIRST_LINE=first)
+            self.assertEqual(code, 1)
+            self.assertIn(first, said)
+            self.assertNotIn("archive", asked)
 
     def test_unsigned_asks_apple_nothing(self):
         code, said, asked = self.run_it("--unsigned")

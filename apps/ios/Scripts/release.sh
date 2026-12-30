@@ -38,7 +38,10 @@ if [ "$MODE" = send ]; then
   [ -t 0 ] || stop "The last step asks for a yes: run it in a terminal, or with --check."
   [ -z "$(git -C "$ROOT" status --porcelain)" ] || stop "This checkout has changes: release from a clean copy of the approved commit."
 fi
-xcodebuild -version | head -1 | grep -q "Xcode 2[7-9]" || stop "Xcode 27 is needed ($(xcodebuild -version | head -1))."
+# Let Xcode finish writing both lines before reading the version.
+xcode="$(xcodebuild -version)" || stop "Could not read the Xcode version."
+first="${xcode%%$'\n'*}"
+[[ "$first" =~ ^Xcode[[:space:]]+([0-9]+)(\.|$) ]] && (( 10#${BASH_REMATCH[1]} >= 27 )) || stop "Xcode 27 or later is needed ($first)."
 command -v cargo >/dev/null || stop "Rust is needed for the phone core: https://rustup.rs"
 VERSION="$(cat "$ROOT/VERSION")"
 WORK="${MOSS_IOS_WORK:-$ROOT/dist/ios-release-$(date +%Y%m%d-%H%M%S)}"
