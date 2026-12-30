@@ -369,7 +369,12 @@ export class PairingService {
       // A peer can put anything in free text, including the code. Only show known reasons.
       const known = [UPDATE_PAIRING, "no such pairing", "the pairing is taken", "the pairing has expired", "already paired"];
       const reason = known.find((line) => line === said?.reason) ?? "the other device refused the pairing";
-      this.#fail(p, isRefusal(said?.code) ? JOINER_REFUSED[said.code] : reason);
+      // The local record may never have made it to disk, while the other
+      // environment still lists us. Keep the refusal and use our own name.
+      const help = reason === "already paired" && !this.#o.registry.get(hostId)
+        ? `This environment is already paired there. In Settings → Devices there, remove “${own.record.name}”, then show a new code and pair again.`
+        : reason;
+      this.#fail(p, isRefusal(said?.code) ? JOINER_REFUSED[said.code] : help);
       throw new ContractError("refused", p.error ?? "the other device refused");
     }
     if (reply[0] !== "welcome") return this.#protocol(p);
@@ -401,6 +406,14 @@ export class PairingService {
       this.#fail(p, UPDATE_PAIRING);
       conn.close(CLOSE_NORMAL, UPDATE_PAIRING);
       throw new ContractError("refused", UPDATE_PAIRING);
+    }
+    // In the opposite direction the host accepted the request but this
+    // environment still has its record. Give the same recovery advice here.
+    const existing = this.#o.registry.get(hostId);
+    if (p.appJoin && existing && existing.revokedAt === undefined) {
+      this.#fail(p, `The other environment is already paired here. In Settings → Devices here, remove “${existing.name}”, then get a new code and pair again.`);
+      conn.close(CLOSE_NORMAL, "already paired");
+      throw new ContractError("refused", p.error!);
     }
     p.peer = host;
     p.t = w.t;

@@ -159,6 +159,24 @@ describe("pairing", () => {
     expect(joining.registry.get(host.key.id)).toBeUndefined();
     expect(joining.registry.pairs()).toEqual([]);
     expect((await joining.store.list({ kind: "device" })).filter((m) => m.ref.name.startsWith("pair:"))).toEqual([]);
+    await waitFor(() => host.registry.get(joining.key.id) !== undefined);
+    const retry = await host.pairing.begin();
+    await expect(joining.pairing.join(retry.qr!, { appJoin: true })).rejects.toThrow("remove “Laptop”");
+    expect(host.registry.get(joining.key.id)?.revokedAt).toBeUndefined();
+    expect(joining.registry.get(host.key.id)).toBeUndefined();
+  });
+
+  test("when only the joiner still lists the host the retry names the local entry to remove", async () => {
+    const net = new MemoryNetwork();
+    const host = await device(net, "Studio"), laptop = await device(net, "Laptop");
+    await pairBoth(host, laptop);
+    // Reopen with the same device identity and a missing local registry.
+    await host.pairing.close();
+    const reopened = await device(net, "Studio", { store: host.store });
+    const retry = await reopened.pairing.begin();
+    await expect(laptop.pairing.join(retry.qr!, { appJoin: true })).rejects.toThrow("here, remove “Studio”");
+    expect(laptop.registry.get(host.key.id)?.revokedAt).toBeUndefined();
+    expect(reopened.registry.get(laptop.key.id)).toBeUndefined();
   });
 
   test("a device removed in the same step its pair is recorded: the record is refused, the pairing ends refused, and the pair's items are gone", async () => {

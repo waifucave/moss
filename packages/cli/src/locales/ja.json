@@ -2,6 +2,8 @@
   "locale": 1,
   "lang": "ja",
   "strings": {
+    "cli.core.pairListedThere": "この環境は相手側でペアリング済みです。相手側の「設定」→「デバイス」で「{name}」を削除し、新しいコードを表示してもう一度ペアリングしてください。",
+    "cli.core.pairListedHere": "相手の環境はここでペアリング済みです。ここの「設定」→「デバイス」で「{name}」を削除し、新しいコードを取得してもう一度ペアリングしてください。",
     "cli.core.pairPeerCancelled": "相手のデバイスがペアリングをキャンセルしました",
     "cli.core.pairPeerDeclined": "相手のデバイスでペアリングが承認されませんでした",
     "cli.core.pairWordsDiffer": "4つの単語が一致しません",

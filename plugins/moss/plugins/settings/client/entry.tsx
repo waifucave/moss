@@ -421,7 +421,10 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   const pairCall = (m: string, p: unknown): Promise<any> => (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p);
   const pairingFailed = (err: unknown): void => {
     pairingRef.current = undefined;
-    setPairing({ ended: S.pairFailed(item !== "setup-join" && err instanceof Error ? errorWords(err) : "") });
+    const message = err instanceof Error ? err.message : "";
+    const recovery = message.includes("is already paired there. In Settings → Devices there, remove") ||
+      message.includes("is already paired here. In Settings → Devices here, remove");
+    setPairing({ ended: S.pairFailed((item !== "setup-join" || recovery) && err instanceof Error ? errorWords(err) : "") });
   };
   // The core's choice, read again, is what the control shows from then on.
   useEffect(() => setThemePick(undefined), [loaded]);
