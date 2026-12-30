@@ -24,7 +24,7 @@ import type { McpChannel } from "../../../src/contracts/plugin-host";
 import type { Contribution, PluginRecord, RegistryChange } from "../../../src/contracts/plugin-registry";
 import { inputRefs, priceLine, readSpend, sendsLine, withInputPaths, type ToolSpend } from "../../../src/runtime-sdk/turn-loop/plugin-extras";
 import { PluginMcp, type PluginMcpOptions } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
-import { copyInputPictures, INPUT_PICTURES_BYTES, type InputPicturesDeps } from "../../../src/sessions/input-pictures";
+import { copyInputPictures, lookAtInputPictures, INPUT_PICTURES_BYTES, type InputPicturesDeps } from "../../../src/sessions/input-pictures";
 import { hostOs } from "../../../src/tree/names";
 
 const temps: string[] = [];
@@ -232,6 +232,26 @@ describe("a plugin tool's marks", () => {
     const mcp = await s.make({ inputFiles: async () => ({ refused: "Name a picture by its file_… id." }) });
     expect((await run(mcp, { images: ["/a.png"] })).content).toEqual([{ type: "text", text: "Name a picture by its file_… id." }]);
     expect(s.calls).toEqual([]);
+  });
+
+  test("the card's ask and the call both say how large the named pictures are shown; one that can't be had is refused before any card", async () => {
+    const s = server("host", ({ name }) => ({ content: name === "quote" ? [{ type: "text", text: "Lite" }] : [] }));
+    const sizes = new Map([["file_a", { width: 3, height: 4 }]]);
+    let look: () => Promise<{ shown: ReadonlyMap<string, { width: number; height: number }> } | { refused: string }> = async () => ({ shown: sizes });
+    const mcp = await s.make({ lookTimeoutMs: 20, inputSizes: () => look(), inputFiles: async ({ refs, into }) => ({ by: new Map(refs.map((r, i) => [r, join(into, `${i}.png`)])), shown: sizes }) });
+    const input = { prompt: "bluer", images: ["file_a", "file_b"] }, ask = () => mcp.cardRows("mcp__acme-p__Draw", input, SESSION, "c1")!.ask();
+    await ask();
+    await run(mcp, input);
+    expect(s.calls.map((c) => [c.name, c.meta["moss/inputSizes"]])).toEqual([["quote", [{ width: 3, height: 4 }, null]], ["Draw", [{ width: 3, height: 4 }, null]]]);
+    // On an environment that doesn't answer in time, or that goes away: the card comes, with no size known.
+    for (const slow of [() => new Promise<never>(() => {}), () => Promise.reject(new Error("link closed"))]) {
+      look = slow;
+      expect(await ask()).toHaveLength(2);
+      expect(s.calls.at(-1)!.meta["moss/inputSizes"]).toEqual([null, null]);
+    }
+    const before = s.calls.length;
+    look = async () => ({ refused: "That picture isn't there." });
+    expect([await ask(), s.calls.length]).toEqual([{ refused: "That picture isn't there." }, before]);
   });
 
   test("pictures whose environment goes away while they are read are refused in plain words, and no copy stays", async () => {
@@ -506,6 +526,29 @@ describe("the pictures a call names", () => {
     });
     expect("by" in await copyInputPictures(d, ["/pics/a.png"], temp())).toBe(true);
     expect(read).toEqual(["disk/Laptop/pics/a.png"]);
+  });
+
+  test("a picture is looked at by its first bytes alone: tall, wide and square, a photo as it is shown, and refused as it would be when copied", async () => {
+    const png = (w: number, h: number) => { const b = Buffer.alloc(33); Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]).copy(b); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; };
+    // A phone's portrait photo: stored lying, with the mark that says it is shown turned.
+    const exif = Buffer.concat([Buffer.from("Exif\0\0MM\0*\0\0\0\b\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0", "latin1")]);
+    const app1 = Buffer.concat([Buffer.from([0xff, 0xe1, 0, exif.length + 2]), exif]);
+    const photo = Buffer.concat([Buffer.from([0xff, 0xd8]), app1, Buffer.from([0xff, 0xc0, 0, 11, 8, 3024 >> 8, 3024 & 255, 4032 >> 8, 4032 & 255, 1, 1, 0x11, 0])]);
+    const refs = [file("tall.png", png(600, 900)), file("wide.png", png(900, 600)), file("square.png", png(500, 500)), file("photo.jpg", photo)];
+    const want = [[600, 900], [900, 600], [500, 500], [3024, 4032]].map(([width, height]) => ({ width, height }));
+    const looked = await lookAtInputPictures(deps(), refs), copied = await copyInputPictures(deps(), refs, temp());
+    for (const r of [looked, copied]) expect("shown" in r && refs.map((f) => r.shown.get(f))).toEqual(want);
+    // On another environment no more than the first bytes cross the link.
+    const asked: number[] = [], big = Buffer.concat([png(600, 900), Buffer.alloc(4 * 1024 * 1024)]);
+    const far = deps({ elsewhere: (p) => `disk/Laptop${p}`, files: { locateTree: () => ({ computer: "Laptop", local: false }), refusal: () => undefined, statTree: async () => ({ size: big.length }) }, readTree: async (_t, at, n) => { asked.push(n); return big.subarray(at, at + n); } });
+    const there = await lookAtInputPictures(far, ["/pics/a.png"]);
+    expect(["shown" in there && there.shown.get("/pics/a.png"), asked]).toEqual([{ width: 600, height: 900 }, [256 * 1024]]);
+    const why = async (d: InputPicturesDeps, ref: string): Promise<object[]> => [await lookAtInputPictures(d, [ref]), await copyInputPictures(d, [ref], temp())];
+    for (const [d, ref] of [[deps({}, "it is ruled out"), refs[0]!], [deps(), file("a.txt", Buffer.from("hello"))], [deps(), file("big.png", Buffer.concat([PNG, Buffer.alloc(INPUT_PICTURES_BYTES)]))], [deps(), "/none/there.png"]] as const) {
+      const [a, b] = await why(d, ref);
+      expect(a).toHaveProperty("refused");
+      expect(a).toEqual(b!);
+    }
   });
 
   test("what the session may not read, what isn't a picture and what is too big are refused; a bot names ids", async () => {

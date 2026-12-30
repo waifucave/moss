@@ -50,7 +50,7 @@ import { START_RANK, type StartLine, type StartRank } from "../../plugin-host/st
 import type { Contribution, PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { NAMESPACE_RE, parseInterpolation } from "@waifucave/moss-plugin-sdk";
 import { handedFile, dropOutputFiles, keepOutputFiles, mcpToolName, parseMcpToolName, placementFields, saveHandedFiles, type McpCaller, type McpFields, type McpResult, type McpServerPlacement, type McpToolDef, type ToolUi } from "../../computers/mcp";
-import { CARD_LINE_MAX, CARD_LINE_META, COSTS_META, FIXED_META, INPUT_FILES_META, PRICE, PRICE_META, REFUSED_META, SENDS_META, SPEND_ASK, SPEND_META, inputRefs, priceLine, readInputFields, readSpend, sendsLine, withInputPaths, type ToolSpend } from "./plugin-extras";
+import { CARD_LINE_MAX, CARD_LINE_META, COSTS_META, FIXED_META, INPUT_FILES_META, INPUT_SIZES_META, PRICE, PRICE_META, REFUSED_META, SENDS_META, SPEND_ASK, SPEND_META, inputRefs, priceLine, readInputFields, readSpend, sendsLine, withInputPaths, type ToolSpend } from "./plugin-extras";
 import { isBundledMoss } from "../model-plugins/load";
 import { macPart } from "../../registry/connector-list";
 import { toolDisplayTitle, displayText } from "../tool-display";
@@ -98,6 +98,8 @@ const HELD_SWEEP_MS = 60_000;
 const CARD_LINE_TIMEOUT_MS = 5_000;
 /** The same where the sentence says a price: the makers are asked one after another, and a card that spends money waits for what it costs. */
 const PRICE_TIMEOUT_MS = 60_000;
+/** How long a card waits for a look at the pictures its call names: one on a slow environment is then of a size nobody knows. */
+const LOOK_TIMEOUT_MS = 10_000;
 /** How long the answer of a stopped call that may have spent money is waited for: what the maker had already sent is kept. */
 const PAID_ANSWER_MS = 20_000;
 const FIXED_MAX = 256;
@@ -529,7 +531,11 @@ export interface PluginMcpOptions {
   /** Shows files a stopped call had made in its conversation. */
   showLate?(session: string, paths: readonly string[]): Promise<void>;
   /** Copies of the session's pictures a call names (`moss/inputFiles`), in `into`; `by` names each copy. */
-  inputFiles?(o: { as: Caller; session: string; refs: readonly string[]; into: string; signal?: AbortSignal }): Promise<{ by: ReadonlyMap<string, string> } | { refused: string }>;
+  inputFiles?(o: { as: Caller; session: string; refs: readonly string[]; into: string; signal?: AbortSignal }): Promise<{ by: ReadonlyMap<string, string>; shown?: ReadonlyMap<string, { width: number; height: number }> } | { refused: string }>;
+  /** How large each such picture is shown, before anything is copied, or why the call can't have it. */
+  inputSizes?(o: { as: Caller; session: string; refs: readonly string[]; signal?: AbortSignal }): Promise<{ shown: ReadonlyMap<string, { width: number; height: number }> } | { refused: string }>;
+  /** For tests: `LOOK_TIMEOUT_MS`. */
+  lookTimeoutMs?: number;
   /** The waits after each failed listing before it is tried again by itself (default `LIST_RETRY_MS`); empty turns it off. */
   listRetryMs?: readonly number[];
   /** The computers that run a `perComputer` server (lane J's node: each computer ticks its own, `mcpComputers`), none
@@ -2270,7 +2276,8 @@ export class PluginMcp {
           running?.over();
           return { content: [{ type: "text", text: read.refused }], isError: true };
         }
-        const { by } = read;
+        const { by, shown } = read;
+        meta[INPUT_SIZES_META] = refs.map((ref) => shown?.get(ref) ?? null);
         given = withInputPaths(input, def!.inputFiles!, (ref) => by.get(ref) ?? "");
       }
     }
@@ -2401,13 +2408,25 @@ export class PluginMcp {
     };
   }
 
+  /** How large the pictures a call names are shown, or why it can't have them; undefined where that can't be learnt in time. */
+  async #look(as: Extract<Caller, { kind: "session" }>, refs: readonly string[], signal?: AbortSignal): Promise<{ shown: ReadonlyMap<string, { width: number; height: number }> } | { refused: string } | undefined> {
+    if (this.#o.inputSizes === undefined) return undefined;
+    const late = AbortSignal.timeout(this.#o.lookTimeoutMs ?? LOOK_TIMEOUT_MS), until = signal === undefined ? late : AbortSignal.any([signal, late]);
+    const over = new Promise<undefined>((resolve) => { until.addEventListener("abort", () => resolve(undefined), { once: true }); });
+    return Promise.race([this.#o.inputSizes({ as, session: as.sessionId, refs, signal: until }).catch(() => undefined), over]);
+  }
+
   /** What the plugin says a call would do, in one sentence of its own, what it would cost, and who its files go to. Asked with a limit; no answer: nothing. */
   async cardLine(wire: string, input: Record<string, unknown>, as: Caller, signal?: AbortSignal, callId?: string): Promise<{ text?: string; sendsTo?: string; price?: unknown; refused?: string } | undefined> {
     const marks = this.cardMarks(wire);
     if (marks?.cardLine === undefined || as.kind !== "session") return undefined;
     const l = this.#listed.get(marks.server)!;
     try {
-      const r = await this.#client(marks.server, l.plugin, l.name, l.entry.type).request("tools/call", { name: marks.cardLine, arguments: input, _meta: { [SESSION_META]: as.sessionId } }, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: marks.costs === true ? PRICE_TIMEOUT_MS : CARD_LINE_TIMEOUT_MS });
+      const refs = marks.inputFiles === undefined ? [] : inputRefs(input, marks.inputFiles);
+      const looked = refs.length === 0 ? undefined : await this.#look(as, refs, signal);
+      if (looked !== undefined && "refused" in looked) return looked;
+      const sizes = refs.length === 0 ? {} : { [INPUT_SIZES_META]: refs.map((ref) => looked?.shown.get(ref) ?? null) };
+      const r = await this.#client(marks.server, l.plugin, l.name, l.entry.type).request("tools/call", { name: marks.cardLine, arguments: input, _meta: { [SESSION_META]: as.sessionId, ...sizes } }, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: marks.costs === true ? PRICE_TIMEOUT_MS : CARD_LINE_TIMEOUT_MS });
       if (!isObject(r)) return undefined;
       const meta = isObject(r._meta) ? r._meta : {};
       if (r.isError === true && meta[REFUSED_META] !== true) return undefined;

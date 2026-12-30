@@ -3,7 +3,7 @@
 //
 // * Nothing named: the person's choice in Settings, else the cheapest model that is ready. A picture priced by the maker comes before one billed by tokens.
 // * A model whose price hangs on size and quality is always asked for both: where the call names none, a size its maker has an estimate for, by the shape asked
-//   for, and "high". The card says and fixes them; nothing is left to the maker's own choice behind the person's back.
+//   for (a change to a picture: the first picture's own), and "high". The card says and fixes them; nothing is left to the maker's own choice behind the person's back.
 // * What a picture costs is written down by the engine BEFORE the maker is asked (the request `moss/spend`; with no yes to it nothing is asked for), and told
 //   again in the result (`moss/spend`), where `{ none: true }` says nothing was billed. A picture is never asked for twice.
 // * Once the maker's answer has begun, a stop ends nothing here: the picture is paid for, so it is taken whole and handed over.
@@ -43,6 +43,8 @@ export interface Quote { model: string; title: string; count: number; size?: str
 /** `asked`: the call with the size and the quality it is made with. */
 interface Picked { value: string; entry: PointEntry<Provider>; model: Model; by: "named" | "chosen" | "cheapest"; asked: Args; quote: Quote }
 type Args = Record<string, unknown>;
+/** `shown`: how large the pictures given are shown. `held`: the call is as its card said, and nothing is added to it. */
+interface How { shown?: unknown; held?: boolean }
 
 const obj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const nameOf = (e: PointEntry<Provider>): string => e.value.name ?? e.entryId;
@@ -50,12 +52,19 @@ const valueOf = (e: PointEntry<Provider>, m: Model): string => `${e.pluginId}#${
 /** A field the call leaves open; "auto" leaves it to the maker, which is the same. */
 const leftOpen = (v: unknown): boolean => v === undefined || (typeof v === "string" && /^(?:auto)?$/i.test(v.trim()));
 const QUALITY = "high";
-/** The size for the shape a call asks for: "3:2" is wide, "2:3" tall, none square. Undefined: it is no shape. */
+const SQUARE = "1024x1024", WIDE = "1536x1024", TALL = "1024x1536";
+/** The size for the shape a call asks for: "3:2" is wide, "2:3" tall. Undefined: it is no shape. */
 function sizeFor(shape: unknown): string | undefined {
-  if (leftOpen(shape)) return "1024x1024";
   const m = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(String(shape).trim()), wide = Number(m?.[1]), tall = Number(m?.[2]);
-  return !(wide > 0 && tall > 0) ? undefined : wide === tall ? "1024x1024" : wide > tall ? "1536x1024" : "1024x1536";
+  return !(wide > 0 && tall > 0) ? undefined : wide === tall ? SQUARE : wide > tall ? WIDE : TALL;
 }
+/** How large the first picture given is shown, as the engine says it (`moss/inputSizes`). */
+function firstOf(shown: unknown): number | undefined {
+  const s: unknown = Array.isArray(shown) ? shown[0] : undefined;
+  return obj(s) && typeof s.width === "number" && typeof s.height === "number" && s.width > 0 && s.height > 0 ? s.width / s.height : undefined;
+}
+/** The size nearest to a picture's own shape: half way between two by how much would be cut or added. */
+const nearest = (ratio: number): string => (Math.abs(Math.log(ratio)) < Math.log(1.5) / 2 ? SQUARE : ratio > 1 ? WIDE : TALL);
 /** Cheapest first: a price for a picture before a price for tokens. */
 const byPrice = (a: Model, b: Model): number => (a.usd ?? Infinity) - (b.usd ?? Infinity) || (a.usdPerMillion ?? Infinity) - (b.usdPerMillion ?? Infinity);
 
@@ -94,25 +103,27 @@ export function pictures(api: PicturesApi, now: () => number = Date.now) {
     api.points.call<Quote | { refused: string }>(PROVIDERS, entry, "quote", { ...asked, model: model.id }, { timeoutMs: 8_000 });
 
   /** The call with a size and a quality of MOSS's own where it names none, for a model that has a price only with both. */
-  const settled = async (p: { entry: PointEntry<Provider>; model: Model }, args: Args): Promise<Args> => {
+  const settled = async (p: { entry: PointEntry<Provider>; model: Model }, args: Args, given: number | undefined): Promise<Args> => {
     const noSize = leftOpen(args.size), noQuality = leftOpen(args.quality);
     if (p.model.usd !== undefined || (!noSize && !noQuality)) return args;
-    // A model that knows no shapes has the shape by its size.
-    const shaped = noSize && !(p.model.aspectRatios ?? []).length;
-    const size = sizeFor(shaped ? args.aspectRatio : undefined), quality = p.model.qualities?.includes(QUALITY) ? { quality: QUALITY } : {};
-    if (size === undefined || !p.model.sizes.includes(size)) return args;
-    const known = await priced(p, { size, ...quality });
+    const named = !leftOpen(args.aspectRatio), changes = Array.isArray(args.images) && args.images.length > 0;
+    // A picture whose shape nobody could tell stays without a size, and so without a price: never made square unasked.
+    const size = !noSize ? undefined : named ? sizeFor(args.aspectRatio) : !changes ? SQUARE : given === undefined ? undefined : nearest(given);
+    const quality = p.model.qualities?.includes(QUALITY) ? { quality: QUALITY } : {};
+    if (!p.model.sizes.includes(size ?? SQUARE) || (noSize && named && (size === undefined || (p.model.aspectRatios ?? []).length > 0))) return args;
+    const known = await priced(p, { size: size ?? SQUARE, ...quality });
     if ("refused" in known || known.usd === undefined) return args;
-    const { aspectRatio, ...rest } = args;
-    return { ...rest, ...(shaped || aspectRatio === undefined ? {} : { aspectRatio }), ...(noSize ? { size } : {}), ...(noQuality ? quality : {}) };
+    // A model that knows no shapes has the shape by its size.
+    const { aspectRatio, size: own, ...rest } = args;
+    return { ...rest, ...(noSize || aspectRatio === undefined ? {} : { aspectRatio }), ...(noSize ? (size === undefined ? {} : { size }) : { size: own }), ...(noQuality ? quality : {}) };
   };
 
   /** Whether the model takes what was asked: the maker's own row is what says so. */
-  const quote = async (p: { entry: PointEntry<Provider>; model: Model }, args: Args): Promise<Pick<Picked, "asked" | "quote"> | { refused: string }> => {
+  const quote = async (p: { entry: PointEntry<Provider>; model: Model }, args: Args, how: How): Promise<Pick<Picked, "asked" | "quote"> | { refused: string }> => {
     const images = Array.isArray(args.images) ? args.images.length : 0;
     if (images > p.model.takesImages) return { refused: p.model.takesImages === 0 ? `${p.model.title} makes pictures from words only.` : `${p.model.title} takes at most ${p.model.takesImages} pictures.` };
     if (args.mask !== undefined && !p.model.mask) return { refused: `${p.model.title} takes no mask.` };
-    const asked = await settled(p, args);
+    const asked = how.held === true ? args : await settled(p, args, firstOf(how.shown));
     const q = await priced(p, asked);
     if ("refused" in q) return q;
     const from = q.usd !== undefined && (images > 0 || args.mask !== undefined);
@@ -120,7 +131,7 @@ export function pictures(api: PicturesApi, now: () => number = Date.now) {
   };
 
   /** The model a call uses, and what it would cost, or why there is none. Throws when what it would cost can't be learnt. */
-  const pick = async (args: Args): Promise<Picked | { refused: string }> => {
+  const pick = async (args: Args, how: How = {}): Promise<Picked | { refused: string }> => {
     const all = await offered();
     if (all.length === 0) return { refused: "No image model is installed." };
     const named = typeof args.model === "string" ? args.model.trim() : "";
@@ -131,7 +142,7 @@ export function pictures(api: PicturesApi, now: () => number = Date.now) {
       if (p === undefined) return { refused: `There is no image model "${wanted}". Those here: ${all.map((x) => x.model.id).join(", ")}.` };
       const can = await ready(p.entry);
       if (!can.ready) return { refused: `${p.model.title} isn't ready: ${can.why ?? "set it up in Settings"}.` };
-      const q = await quote(p, args);
+      const q = await quote(p, args, how);
       return "refused" in q ? q : { ...p, value: valueOf(p.entry, p.model), by: named ? "named" : "chosen", ...q };
     }
     const states = new Map<PointEntry<Provider>, { ready: boolean; why?: string }>();
@@ -143,7 +154,7 @@ export function pictures(api: PicturesApi, now: () => number = Date.now) {
     for (const p of all.filter((x) => states.get(x.entry)!.ready).sort((a, b) => byPrice(a.model, b.model))) {
       if (silent.has(p.entry)) continue;
       let q: Awaited<ReturnType<typeof quote>>;
-      try { q = await quote(p, args); } catch (err) { silent.set(p.entry, err); continue; }
+      try { q = await quote(p, args, how); } catch (err) { silent.set(p.entry, err); continue; }
       if (!("refused" in q)) return { ...p, value: valueOf(p.entry, p.model), by: "cheapest", ...q };
       refused ??= q.refused;
     }
@@ -182,7 +193,7 @@ export const INPUT_SCHEMA = {
     images: { type: "array", items: { type: "string" }, description: "Pictures to change or to go by: file_… ids (a coding session may give full paths)." },
     mask: { type: "string", description: "A picture whose clear parts are the ones to change." },
     size: { type: "string", description: "Only when the person needs that very size, such as 1536x1024. Left out, MOSS takes one by the shape." },
-    aspectRatio: { type: "string", description: "The shape: 1:1 (square), 3:2 (wide) or 2:3 (tall). Left out, square: when changing a picture, name the shape it has." },
+    aspectRatio: { type: "string", description: "The shape: 1:1 (square), 3:2 (wide) or 2:3 (tall). Left out: square, or, when changing a picture, the shape it has." },
     quality: { type: "string", description: "Left out, \"high\" where the model has qualities. \"low\" for drafts, \"max\" only when the person asks for it." },
     count: { type: "integer", minimum: 1, maximum: 10 },
     transparent: { type: "boolean" },
@@ -337,21 +348,21 @@ export function tool(api: PicturesApi, o: { temp?: string; write?: typeof writeI
   const p = pictures(api);
   const temp = o.temp ?? tmpdir();
   return {
-    async quote(args: Args): Promise<ToolResult> {
+    async quote(args: Args, more: { shown?: unknown } = {}): Promise<ToolResult> {
       const no = (text: string): ToolResult => ({ content: [{ type: "text", text }], isError: true, _meta: { "moss/refused": true } });
       if (typeof args.prompt !== "string" || args.prompt.trim() === "") return no(NO_PROMPT);
-      const picked = await p.pick(args);
+      const picked = await p.pick(args, more);
       if ("refused" in picked) return no(picked.refused);
       const q = picked.quote;
       const line = `${q.title} from ${nameOf(picked.entry)} · ${q.count} ${q.count === 1 ? "picture" : "pictures"}${q.size === undefined ? "" : ` · ${q.size}`} · ${q.words}`;
       return { content: [{ type: "text", text: line }], _meta: { "moss/fixed": { model: picked.value, count: q.count, ...(q.size === undefined ? {} : { size: q.size }), ...(typeof picked.asked.quality === "string" ? { quality: picked.asked.quality } : {}), ...(args.aspectRatio !== undefined && picked.asked.aspectRatio === undefined ? { aspectRatio: null } : {}) }, "moss/sendsTo": nameOf(picked.entry), ...(q.usd === undefined ? {} : { "moss/price": { usd: q.usd, ...(q.from === undefined ? {} : { from: true }) } }) } };
     },
 
-    async make(args: Args, more: { fixed?: unknown; signal?: AbortSignal; notice?(spend: Record<string, unknown>): Promise<void> } = {}): Promise<ToolResult> {
+    async make(args: Args, more: { fixed?: unknown; shown?: unknown; signal?: AbortSignal; notice?(spend: Record<string, unknown>): Promise<void> } = {}): Promise<ToolResult> {
       const asked = held(args, more.fixed);
       if (typeof asked.prompt !== "string" || asked.prompt.trim() === "") return refusal(NO_PROMPT);
       let picked: Awaited<ReturnType<typeof p.pick>>;
-      try { picked = await p.pick(asked); } catch { return refusal("The image model didn't answer, so no picture was asked for."); }
+      try { picked = await p.pick(asked, { shown: more.shown, held: asked !== args }); } catch { return refusal("The image model didn't answer, so no picture was asked for."); }
       if ("refused" in picked) return refusal(picked.refused);
       const images: { bytes: Uint8Array; format: string }[] = [];
       for (const path of Array.isArray(asked.images) ? asked.images : []) {
@@ -459,9 +470,9 @@ export async function serve(transport: McpServerTransport, t: ReturnType<typeof 
       const args = obj(params.arguments) ? params.arguments : {};
       const stop = new AbortController();
       running.set(id, stop);
-      const answer = params.name === QUOTE_TOOL ? t.quote(args) : t.make(args, {
+      const answer = params.name === QUOTE_TOOL ? t.quote(args, obj(params._meta) ? { shown: params._meta["moss/inputSizes"] } : {}) : t.make(args, {
         signal: stop.signal,
-        ...(obj(params._meta) ? { fixed: params._meta["moss/fixed"] } : {}),
+        ...(obj(params._meta) ? { fixed: params._meta["moss/fixed"], shown: params._meta["moss/inputSizes"] } : {}),
         notice: (said) => spend(id, said),
       });
       void answer

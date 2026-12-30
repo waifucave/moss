@@ -31,7 +31,7 @@ import { BundledStageStopped, buildDevBundledPlugins, devBundledSource, stageBun
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
 import { DeviceLineTold } from "./sessions/device-line";
 import { replyFilesDepsFor } from "./sessions/reply-files-deps";
-import { copyInputPictures } from "./sessions/input-pictures";
+import { copyInputPictures, lookAtInputPictures, type InputPicturesDeps } from "./sessions/input-pictures";
 import { makePreview } from "./sessions/reply-files";
 import { type CommandShell, harmlessHere } from "./approvals/harmless-command";
 import { openEnv } from "./fence/open-env";
@@ -5678,7 +5678,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   };
   // A-M3: the plugins' host MCP servers for bots (the web plugin's WebSearch and WebFetch first), over that host.
   let pluginMcp: PluginMcp | undefined;
-  let pluginInputFiles: PluginMcpOptions["inputFiles"];
+  let pluginInputFiles: ((as: Caller, session: string) => InputPicturesDeps | undefined) | undefined;
   let toolCosts: ReturnType<typeof toolSpends> | undefined;
   let showMade: PluginMcpOptions["showLate"];
   // The retired Browser tool's choices still decide availability. Both the attach gate and a
@@ -6429,7 +6429,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       has: (session) => daemonParts?.bots?.host.get(session) !== undefined,
       showLate: async (session, paths) => { await showMade?.(session, paths); },
       sweepHeld: async () => { await placeHeld(mossHome); },
-      inputFiles: async (o) => (pluginInputFiles === undefined ? { refused: "Pictures of yours can't be read here yet." } : pluginInputFiles(o)),
+      inputFiles: async (o) => { const d = pluginInputFiles?.(o.as, o.session); return d === undefined ? { refused: "Pictures of yours can't be read here yet." } : copyInputPictures(d, o.refs, o.into, o.signal); },
+      inputSizes: async (o) => { const d = pluginInputFiles?.(o.as, o.session); return d === undefined ? { refused: "Pictures of yours can't be read here yet." } : lookAtInputPictures(d, o.refs, o.signal); },
       // The user's tool setting: the one input to what a model is offered and to whether a call to a tool runs.
       availability: (server, tool) => toolSettings.availabilityOf(server, tool),
       picked: (id, key, bot) => {
@@ -6883,9 +6884,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // folder on this computer, as the broker judges an edit's.
         const userHome = opts.parts?.userHome ?? homedir();
         // The pictures a plugin tool's call names, read as the session's own Read reads them (`sessions/input-pictures.ts`).
-        pluginInputFiles = async ({ as, session, refs, into, signal }) => {
+        pluginInputFiles = (as, session) => {
           const sessions = side()?.host;
-          if (node === undefined || sessions === undefined) return { refused: "Pictures of yours can't be read here yet." };
+          if (node === undefined || sessions === undefined) return undefined;
           const bot = sessions.callerOf(session).bot, kept = sessions.get(session)?.private === true ? undefined : daemonParts?.keptFiles;
           const files = replyFilesDepsFor(
             { tree: node.tree, fence, mossHome, userHome, self: node.registry.self().name, personReads, out: daemonParts?.outOf, records: () => sessions.history(session), kept: () => kept },
@@ -6895,13 +6896,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const at = attachments.get(session);
           const there = at === undefined ? undefined : node.registry.byDevice(at)?.name ?? node.registry.get(at)?.name ?? at;
           const elsewhere = there === undefined || there === node.registry.self().name ? undefined : (path: string) => node.tree.toDiskPath(there, path) ?? undefined;
-          return copyInputPictures({
+          return {
             files, kept, session, bot, elsewhere,
             readTree: async (tree, offset, length) => {
               const d = await node.tree.readPart(tree, { as, encoding: "base64", offset, length });
               return d.encoding === "base64" ? Buffer.from(d.data, "base64") : Buffer.from(d.text, "utf8");
             },
-          }, refs, into, signal);
+          };
         };
         // What a call had made as it was stopped, shown in its conversation as `send_file` shows a file.
         showMade = async (session, paths) => {

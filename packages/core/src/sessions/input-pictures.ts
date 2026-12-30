@@ -5,11 +5,14 @@
 //   as with its messages.
 // * A path is judged by the judge `send_file` and a message use (`replyRefusal`: the person's read rules, the guarded files, a bot's fence). A file on another
 //   environment is read there, as this session reads it.
+// * What a card says of a call can hang on how large its pictures are: they are looked at before it, by the same reading and the same checks, of which only
+//   the first bytes are taken (`lookAtInputPictures`).
 // * Pictures only, told by their first bytes, and no more than one message on the plugin's link carries.
-import { readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { open, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { fileIdsIn, isFileId } from "./file-by-id";
 import type { KeptFiles } from "./kept-files";
+import { HEADER_MAX, shownSizeOf } from "./picture-previews";
 import type { ReplyFilesDeps } from "./reply-files";
 
 export const INPUT_PICTURES_MAX = 16;
@@ -27,7 +30,9 @@ export interface InputPicturesDeps {
   elsewhere?: ((absolute: string) => string | undefined) | undefined;
 }
 
-type Read = { bytes: Uint8Array } | { refused: string };
+/** `size`: the whole file's, where only its first bytes were taken. */
+type Read = { bytes: Uint8Array; size: number } | { refused: string };
+export type ShownSize = { width: number; height: number };
 
 const kindOf = (b: Uint8Array): "png" | "jpg" | "webp" | "gif" | undefined => {
   const at = (i: number, s: string) => [...s].every((c, k) => b[i + k] === c.charCodeAt(0));
@@ -38,7 +43,7 @@ const kindOf = (b: Uint8Array): "png" | "jpg" | "webp" | "gif" | undefined => {
 };
 const TOO_MUCH = `The pictures are more than ${INPUT_PICTURES_BYTES / (1024 * 1024)} MB together. Name fewer or smaller ones.`;
 
-async function readAt(d: InputPicturesDeps, named: string, left: number): Promise<Read> {
+async function readAt(d: InputPicturesDeps, named: string, left: number, most: number): Promise<Read> {
   let path = named;
   if (d.elsewhere !== undefined && isAbsolute(named)) {
     const there = d.elsewhere(named);
@@ -54,18 +59,18 @@ async function readAt(d: InputPicturesDeps, named: string, left: number): Promis
       const st = await d.files.statTree?.(path);
       if (typeof st !== "object") return { refused: st === "offline" ? "The environment that picture is on can't be reached." : "That picture isn't there." };
       if (st.size > left) return { refused: TOO_MUCH };
-      const bytes = new Uint8Array(st.size);
+      const bytes = new Uint8Array(Math.min(most, st.size));
       try {
-        for (let n = 0; n < st.size; ) {
-          const piece = await d.readTree(path, n, Math.min(PIECE, st.size - n));
+        for (let n = 0; n < bytes.length; ) {
+          const piece = await d.readTree(path, n, Math.min(PIECE, bytes.length - n));
           if (piece.length === 0) return { refused: "That picture changed while it was read." };
-          bytes.set(piece.subarray(0, st.size - n), n);
+          bytes.set(piece.subarray(0, bytes.length - n), n);
           n += piece.length;
         }
       } catch {
         return { refused: "That picture couldn't be read." };
       }
-      return { bytes };
+      return { bytes, size: st.size };
     }
   }
   if (local === undefined) return { refused: "Name a picture by its full path or its file_… id." };
@@ -76,47 +81,69 @@ async function readAt(d: InputPicturesDeps, named: string, left: number): Promis
   const st = await stat(real).catch(() => undefined);
   if (st?.isFile() !== true) return { refused: "That picture isn't there." };
   if (st.size > left) return { refused: TOO_MUCH };
-  return { bytes: await readFile(real) };
+  if (most >= st.size) return { bytes: await readFile(real), size: st.size };
+  const h = await open(real, "r");
+  try {
+    const head = Buffer.alloc(most), { bytesRead } = await h.read(head, 0, most, 0);
+    return { bytes: head.subarray(0, bytesRead), size: st.size };
+  } finally { await h.close(); }
 }
 
-async function readRef(d: InputPicturesDeps, ref: string, left: number): Promise<Read> {
-  if (!isFileId(ref)) return d.bot === undefined ? readAt(d, ref, left) : { refused: "Name a picture by its file_… id." };
+async function readRef(d: InputPicturesDeps, ref: string, left: number, most = Infinity): Promise<Read> {
+  if (!isFileId(ref)) return d.bot === undefined ? readAt(d, ref, left, most) : { refused: "Name a picture by its file_… id." };
   const found = await d.files.byId?.(ref);
   if (found === undefined) return { refused: "There is no library here to take a picture from." };
   if ("refused" in found) return { refused: `${ref}: ${found.refused}.` };
-  if ("path" in found) return readAt(d, found.path, left);
+  if ("path" in found) return readAt(d, found.path, left, most);
   const w = await d.kept?.where(ref);
   if (d.kept !== undefined && w !== undefined && "file" in w) {
     if (w.file.size > left) return { refused: TOO_MUCH };
-    const bytes = new Uint8Array(w.file.size);
-    for (let n = 0; n < w.file.size; ) {
-      const piece = await d.kept.piece(w, n, Math.min(PIECE, w.file.size - n), d.session);
+    const bytes = new Uint8Array(Math.min(most, w.file.size));
+    for (let n = 0; n < bytes.length; ) {
+      const piece = await d.kept.piece(w, n, Math.min(PIECE, bytes.length - n), d.session);
       if (piece.length === 0) return { refused: "That picture couldn't be read." };
-      bytes.set(piece, n);
+      bytes.set(piece.subarray(0, bytes.length - n), n);
       n += piece.length;
     }
-    return { bytes };
+    return { bytes, size: w.file.size };
   }
   const at = found.entry.treePath ?? found.entry.written;
-  return at === undefined || fileIdsIn(at).length > 0 ? { refused: `${ref}: the library doesn't have it.` } : readAt(d, at, left);
+  return at === undefined || fileIdsIn(at).length > 0 ? { refused: `${ref}: the library doesn't have it.` } : readAt(d, at, left, most);
 }
 
-/** Copies of the named pictures in `into`, by the name the call gave each. */
-export async function copyInputPictures(d: InputPicturesDeps, refs: readonly string[], into: string, signal?: AbortSignal): Promise<{ by: ReadonlyMap<string, string> } | { refused: string }> {
+/** Each named picture once, read and checked in order. */
+async function eachPicture(d: InputPicturesDeps, refs: readonly string[], most: number, signal: AbortSignal | undefined, take: (ref: string, i: number, bytes: Uint8Array, kind: string) => void | Promise<void>): Promise<{ refused: string } | undefined> {
   const named = [...new Set(refs)];
   if (named.length > INPUT_PICTURES_MAX) return { refused: `At most ${INPUT_PICTURES_MAX} pictures can be given at once.` };
-  const by = new Map<string, string>();
   let left = INPUT_PICTURES_BYTES;
   for (const [i, ref] of named.entries()) {
     if (signal?.aborted) return { refused: "Stopped." };
-    const read = await readRef(d, ref, left);
+    const read = await readRef(d, ref, left, most);
     if ("refused" in read) return read;
     const kind = kindOf(read.bytes);
     if (kind === undefined) return { refused: "Only pictures can be given here (PNG, JPEG, WebP or GIF)." };
-    left -= read.bytes.length;
-    const copy = join(into, `${i + 1}.${kind}`);
-    await writeFile(copy, read.bytes, { mode: 0o600, flag: "wx" });
-    by.set(ref, copy);
+    left -= read.size;
+    await take(ref, i, read.bytes, kind);
   }
-  return { by };
+  return undefined;
+}
+const shownIn = (bytes: Uint8Array): ShownSize | undefined => shownSizeOf(Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.length, HEADER_MAX)));
+
+/** Copies of the named pictures in `into`, by the name the call gave each, and how large each is shown. */
+export async function copyInputPictures(d: InputPicturesDeps, refs: readonly string[], into: string, signal?: AbortSignal): Promise<{ by: ReadonlyMap<string, string>; shown: ReadonlyMap<string, ShownSize> } | { refused: string }> {
+  const by = new Map<string, string>(), shown = new Map<string, ShownSize>();
+  const no = await eachPicture(d, refs, Infinity, signal, async (ref, i, bytes, kind) => {
+    const copy = join(into, `${i + 1}.${kind}`), size = shownIn(bytes);
+    await writeFile(copy, bytes, { mode: 0o600, flag: "wx" });
+    by.set(ref, copy);
+    if (size !== undefined) shown.set(ref, size);
+  });
+  return no ?? { by, shown };
+}
+
+/** How large each named picture is shown, from its first bytes, or why the call can't have it. Nothing is copied. */
+export async function lookAtInputPictures(d: InputPicturesDeps, refs: readonly string[], signal?: AbortSignal): Promise<{ shown: ReadonlyMap<string, ShownSize> } | { refused: string }> {
+  const shown = new Map<string, ShownSize>();
+  const no = await eachPicture(d, refs, HEADER_MAX, signal, (ref, _i, bytes) => { const size = shownIn(bytes); if (size !== undefined) shown.set(ref, size); });
+  return no ?? { shown };
 }

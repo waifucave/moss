@@ -11,7 +11,8 @@
 //   (the card shows it beside its own words). Its `moss/fixed` comes back with the call, so what the card said is what runs. `moss/sendsTo`: who the files go to.
 //   `moss/price` `{ "usd": 0.03 }`: what it would cost. An error marked `moss/refused` is why the call can't be made at all: it is said, with no card.
 // * A listed tool's `moss/inputFiles` names input fields that hold pictures of the session's: the engine reads them as the session does and hands the
-//   tool copies in its own temporary folder (`sessions/input-pictures.ts`).
+//   tool copies in its own temporary folder (`sessions/input-pictures.ts`). With the call, and with the ask for its card's sentence, `_meta` has
+//   `moss/inputSizes`: how large each is shown, in the order the input names them (`{ "width": 3, "height": 4 }`, or null where that isn't known).
 
 export const SPEND_META = "moss/spend";
 /** The request a plugin makes before it spends: answered once the engine has written it down. */
@@ -23,6 +24,7 @@ export const CARD_LINE_META = "moss/cardLine";
 export const FIXED_META = "moss/fixed";
 export const SENDS_META = "moss/sendsTo";
 export const INPUT_FILES_META = "moss/inputFiles";
+export const INPUT_SIZES_META = "moss/inputSizes";
 
 /** The most one call's estimate may say and still be believed. */
 const SPEND_MAX_USD = 100;

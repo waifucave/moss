@@ -126,7 +126,7 @@ describe("GenerateImage", () => {
       }) as PicturesApi["points"]["call"];
       return w;
     };
-    const quoted = async (args: Record<string, unknown>, more?: Partial<Model>) => { const q = await tool(priced(more).api).quote({ prompt: "x", model: "priced", ...args }); return [text(q).split(" · ").slice(2).join(" · "), q._meta!["moss/price"]]; };
+    const quoted = async (args: Record<string, unknown>, more?: Partial<Model>, shown?: unknown) => { const q = await tool(priced(more).api).quote({ prompt: "x", model: "priced", ...args }, { shown }); return [text(q).split(" · ").slice(2).join(" · "), q._meta!["moss/price"]]; };
 
     test("a call that names neither gets a size by its shape and high quality, and its card a price", async () => {
       expect(await quoted({})).toEqual(["1024x1024 · about $0.05", { usd: 0.05 }]);
@@ -159,11 +159,41 @@ describe("GenerateImage", () => {
     test("a change to a picture costs from what the estimate says, on the card and in the answer", () => inTemp(async (temp) => {
       await writeFile(join(temp, "1.png"), new Uint8Array([9]));
       const w = priced(), t = tool(w.api, { temp }), args = { prompt: "bluer", model: "priced", images: [join(temp, "1.png")] };
-      const q = await t.quote(args);
+      const shown = [{ width: 800, height: 800 }], q = await t.quote(args, { shown });
       expect([text(q), q._meta!["moss/price"]]).toEqual(["Priced from OpenAI · 1 picture · 1024x1024 · from about $0.05", { usd: 0.05, from: true }]);
-      expect(text(await t.make(args))).toBe("Drawn with Priced (OpenAI), from about $0.05.");
+      expect(text(await t.make(args, { shown }))).toBe("Drawn with Priced (OpenAI), from about $0.05.");
       // One with no price has none to begin from.
-      expect(await quoted({ images: ["file_a"], quality: "max" })).toEqual(["1024x1024 · billed by tokens", undefined]);
+      expect(await quoted({ images: ["file_a"], quality: "max" }, {}, shown)).toEqual(["1024x1024 · billed by tokens", undefined]);
+    }));
+
+    test("a changed picture keeps its own shape: a tall, a wide and a square one, made as the card said and with no card too", () => inTemp(async (temp) => {
+      await writeFile(join(temp, "1.png"), new Uint8Array([9]));
+      const args = { prompt: "bluer", model: "priced", images: [join(temp, "1.png"), join(temp, "1.png")] };
+      for (const [width, height, size] of [[3024, 4032, "1024x1536"], [1920, 1080, "1536x1024"], [1000, 1000, "1024x1024"], [1100, 1000, "1024x1024"]] as const) {
+        // The first picture's shape counts, whatever the second's.
+        const shown = [{ width, height }, { width: height, height: width }];
+        for (const carded of [true, false]) {
+          const w = priced(), t = tool(w.api, { temp }), q = carded ? await t.quote(args, { shown }) : undefined;
+          if (q !== undefined) expect(text(q)).toBe(`Priced from OpenAI · 1 picture · ${size} · from about $0.05`);
+          // What the card said holds, also were the picture another by now.
+          await t.make(args, q === undefined ? { shown } : { fixed: q._meta!["moss/fixed"], shown: [{ width: height, height: width }] });
+          expect([carded, drawn(w)[0]!.size, drawn(w)[0]!.quality]).toEqual([carded, size, "high"]);
+        }
+      }
+      // A shape the call names is over the picture's own.
+      expect((await quoted({ images: ["file_a"], aspectRatio: "3:2" }, {}, [{ width: 3, height: 4 }]))[0]).toBe("1536x1024 · from about $0.05");
+    }));
+
+    test("a picture whose shape nobody could tell has no size and no price on its card, and is never made square", () => inTemp(async (temp) => {
+      await writeFile(join(temp, "1.png"), new Uint8Array([9]));
+      for (const shown of [undefined, [null], [{ width: 0, height: 3 }]]) {
+        const w = priced(), t = tool(w.api, { temp }), args = { prompt: "bluer", model: "priced", images: [join(temp, "1.png")] };
+        const q = await t.quote(args, { shown });
+        expect([text(q), q._meta!["moss/price"]]).toEqual(["Priced from OpenAI · 1 picture · billed by tokens", undefined]);
+        // It could be told by the time it is made: the card's word holds.
+        await t.make(args, { fixed: q._meta!["moss/fixed"], shown: [{ width: 3, height: 4 }] });
+        expect(drawn(w)[0]).not.toHaveProperty("size");
+      }
     }));
 
     test("the fields say what comes when they are left out", () => {
