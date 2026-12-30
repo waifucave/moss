@@ -59,6 +59,7 @@
     "moss.usage.speedTip": "直近4週間の、ボットへの普段の応答速度です",
     "moss.usage.voice": "音声",
     "moss.usage.free": "無料",
+    "moss.usage.inPlan": "プランに含まれます",
     "moss.usage.estimatedCost": "推定費用",
     "moss.usage.estimated": "推定",
     "moss.usage.partlyEstimated": "一部推定",

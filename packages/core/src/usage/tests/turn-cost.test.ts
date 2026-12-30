@@ -1,23 +1,22 @@
 import { expect, test } from "bun:test";
 import { contextUpdates, reportingContext } from "../../agents/moss-code/backend";
 import type { TurnUsageEvent } from "../counter";
-import { ReportedCost } from "../reported-cost";
+import { TurnCost } from "../turn-cost";
 
 const row = (tokens: number, costUSD: number, over: object = {}) => ({ inputTokens: tokens, outputTokens: tokens / 10, cacheReadInputTokens: 5, cacheCreationInputTokens: 0, costUSD, ...over });
 const result = (modelUsage: object) => ({ type: "result", subtype: "success", modelUsage });
 
-test("without a word of the provider's there is nothing; from the first one on each turn has its own part", () => {
-  const cost = new ReportedCost();
-  expect(cost.of(result({ "openai/a": row(100, 0.1, { costBasis: "list" }) }))).toEqual([]);
-  expect(cost.of({ type: "result" })).toEqual([]);
-  const next = cost.of(result({ "openai/a": row(150, 0.2, { costBasis: "list" }), "openrouter/b": row(40, 0.03, { costBasis: "reported" }) }));
-  expect(next).toMatchObject([
-    { model: "openai/a", inputTokens: 50 },
-    { model: "openrouter/b", inputTokens: 40, outputTokens: 4, cacheReadTokens: 5, costUsd: 0.03, reportedUsd: 0.03 },
-  ]);
-  expect(next[0]).not.toHaveProperty("costUsd");
+test("each answer is what was used since the last one, at the list's price or the provider's own word; a model without a price has none", () => {
+  const cost = new TurnCost();
+  expect(cost.of({})).toEqual([]);
+  expect(cost.of(result({ "openai/a": row(100, 0.1, { costBasis: "list" }) }))).toMatchObject([{ model: "openai/a", inputTokens: 100, outputTokens: 10, cacheReadTokens: 5, costUsd: 0.1 }]);
+  const next = cost.of(result({ "openai/a": row(150, 0.3, { costBasis: "list" }), "openrouter/b": row(40, 0.03, { costBasis: "reported", provider: "firstParty" }), "codex-oauth/c": row(10, 0) }));
+  expect(next.map((r) => [r.model, r.inputTokens, r.costUsd === undefined ? undefined : Number(r.costUsd.toFixed(4)), r.reportedUsd])).toEqual([["openai/a", 50, 0.2, undefined], ["openrouter/b", 40, 0.03, 0.03], ["codex-oauth/c", 10, undefined, undefined]]);
+  // A model's key names its provider; the runtime's word is the maker's family.
+  expect(next[1]).not.toHaveProperty("provider");
+  expect(cost.of(result({ "openai/a": row(150, 0.3, { costBasis: "list" }) }))).toEqual([]);
   // Nothing: the provider's own word too.
-  expect(new ReportedCost().of(result({ "openrouter/free": row(10, 0, { costBasis: "reported" }) }))).toMatchObject([{ costUsd: 0, reportedUsd: 0 }]);
+  expect(new TurnCost().of(result({ "openrouter/free": row(10, 0, { costBasis: "reported" }) }))).toMatchObject([{ costUsd: 0, reportedUsd: 0 }]);
 });
 
 test("a coding agent's turn tells it to MOSS beside its context", async () => {

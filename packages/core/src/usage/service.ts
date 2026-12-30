@@ -539,6 +539,13 @@ export class UsageService {
     return reading === undefined ? none("none") : this.judged(reading);
   }
 
+  /** Whether the program this source reads is signed in with a plan, by its latest reading: one with a window still good. Asks nothing. */
+  onPlan(id: string): boolean {
+    if (!this.tracked(id) || this.missing.has(id)) return false;
+    const reading = this.planCache.get(id)?.reading ?? this.kept(id);
+    return reading !== undefined && this.judged(reading).windows.some((w) => !w.stale);
+  }
+
   /** This computer woke, or its network changed (the links' watch says so): a source that asked for a pause is asked once
    *  before it ends, at the next plan read and never sooner than its own pace. */
   networkBack(): void {

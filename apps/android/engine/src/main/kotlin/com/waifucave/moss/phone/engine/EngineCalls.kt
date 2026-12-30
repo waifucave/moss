@@ -397,7 +397,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     private fun amounts(rows: JsonElement?) = rows.arr().map { r ->
         TokenAmount(clean(r["key"].str() ?: r["model"].str() ?: r["source"].str().orEmpty()), r["inputTokens"].long() ?: 0,
             r["outputTokens"].long() ?: 0, decimal(r["costUsd"]), r["at"].long(),
-            r["speed"].let { s -> s["answers"].long()?.let { AnswerSpeed(decimal(s["tokensPerSecond"]), s["firstWordMs"].long(), it) } }, decimal(r["reportedUsd"]))
+            r["speed"].let { s -> s["answers"].long()?.let { AnswerSpeed(decimal(s["tokensPerSecond"]), s["firstWordMs"].long(), it) } }, decimal(r["reportedUsd"]), r["inPlan"].bool() == true)
     }
     override suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String?, session: String?) =
         amounts(call("usage.summary", p("computer" to computer, "from" to from, "to" to to, "groupBy" to by, "bot" to bot, "session" to session,

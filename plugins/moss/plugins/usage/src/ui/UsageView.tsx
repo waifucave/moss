@@ -85,7 +85,7 @@ const OWN = " own";
 /** A bot's own work and service charges are part of the parent total. */
 const partRow = (row: BreakdownRow, own: UsageGroup, metric: Metric): BreakdownRow => {
   const value = (g: { inputTokens: number; outputTokens: number; costUsd?: number }): number => (metric === "cost" ? g.costUsd ?? 0 : g.inputTokens + g.outputTokens);
-  return { key: `${row.key} ${own.key}${OWN}`, title: own.key === "own" ? t("moss.usage.own") : groupTitle(own.key, "kind"), inputTokens: own.inputTokens, outputTokens: own.outputTokens, costUsd: own.costUsd, reportedUsd: own.reportedUsd, share: value(row) > 0 ? row.share * value(own) / value(row) : 0 };
+  return { key: `${row.key} ${own.key}${OWN}`, title: own.key === "own" ? t("moss.usage.own") : groupTitle(own.key, "kind"), inputTokens: own.inputTokens, outputTokens: own.outputTokens, costUsd: own.costUsd, reportedUsd: own.reportedUsd, inPlan: own.inPlan, share: value(row) > 0 ? row.share * value(own) / value(row) : 0 };
 };
 
 /** A single service may have both a receipt and uses with no price. */
@@ -152,8 +152,8 @@ export function UsageView(props: UsageViewProps): ReactElement {
   const { days, groups, models, plans, period, at, timeZone, own } = state.data;
   // By model, whatever the table is by: a model has a price or none, so only these say whether the sum is all of it.
   const sum = totals(models);
-  // Where all of it was free the cost draws an empty chart and shares of 0: how much was used says something.
-  const drawn: Metric = metric === "cost" && sum.costUsd === 0 ? "tokens" : metric;
+  // Where all of it was free, or came with a plan, the cost draws an empty chart and shares of 0: how much was used says something.
+  const drawn: Metric = metric === "cost" && (sum.costUsd === 0 || sum.inPlan === true) ? "tokens" : metric;
   const bars = dayBars(days, period.from, period.to, drawn, timeZone);
   const max = Math.max(...bars.map((b) => b.value), 0);
   const rows = breakdown(groups, by, drawn);
@@ -177,7 +177,7 @@ export function UsageView(props: UsageViewProps): ReactElement {
         <span className="cl-usage__hero">{hero}</span>
         <span className="cl-usage__muted">
           {metric === "cost" && basis !== undefined ? `${costName(basis)} · ` : ""}{t("moss.usage.totalIn", { count: compactCount(sum.inputTokens) })} · {t("moss.usage.totalOut", { count: compactCount(sum.outputTokens) })}
-          {metric === "tokens" && sum.costUsd !== undefined ? ` · ${namedCost(sum)}` : ""}
+          {metric === "tokens" && (sum.costUsd !== undefined || sum.inPlan === true) ? ` · ${namedCost(sum)}` : ""}
         </span>
         {metric === "cost" && sum.partlyPriced ? <span className="cl-usage__muted">{t("moss.usage.partlyPriced")}</span> : null}
       </div>}

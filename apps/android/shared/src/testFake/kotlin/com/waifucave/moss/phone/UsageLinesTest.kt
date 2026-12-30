@@ -132,6 +132,17 @@ class UsageLinesTest {
         assertEquals(listOf("$0", "$0.30"), days(reckoned.copy(title = "2026-11-05")))
     }
 
+    /** What comes with a plan has no price missing: beside paid use the sum is whole, alone the tokens are drawn. */
+    @Test fun whatComesWithAPlan() {
+        val plan = of("a", 300, 0, null).copy(inPlan = true); val paid = of("b", 100, 0, 0.3); val free = of("c", 100, 0, 0.0); val unknown = of("d", 100, 0, null)
+        assertEquals(Triple("In your plan", "300 in · 0 out", null), listOf(plan).headline(UsageMeasure.Cost))
+        assertEquals("300 in · 0 out · In your plan", listOf(plan).headline(UsageMeasure.Tokens).second)
+        assertEquals(UsageMeasure.Tokens, listOf(plan, free).drawn(UsageMeasure.Cost))
+        assertEquals(Triple("$0.30", "Estimated cost · 400 in · 0 out", null), listOf(plan, paid).headline(UsageMeasure.Cost))
+        assertEquals(listOf("100 in · 0 out · Estimated cost $0.30", "300 in · 0 out · In your plan"), listOf(plan, paid).lines(UsageSplit.Model).map { it.words })
+        assertEquals("Not priced", listOf(plan, unknown).headline(UsageMeasure.Cost).first)
+    }
+
     @Test fun compactInBothLanguages() {
         assertEquals(listOf("999", "1k", "1.2k", "34k", "999k", "3.4B"), listOf(999L, 1000, 1290, 34_900, 999_950, 3_400_000_000).map { UsageWords.compact(it, "en") })
         assertEquals(listOf("9999", "1.2万", "120万", "2.3億"), listOf(9999L, 12_000, 1_200_000, 230_000_000).map { UsageWords.compact(it, "ja") })

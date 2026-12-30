@@ -318,6 +318,17 @@ describe("the Usage section of Settings", () => {
     expect((await drawn([reported, reckoned], "tokens"))[0]).toBe("2.4k in · 600 out · $0.70, partly estimated");
   });
 
+  test("what comes with a plan says so, without an amount; alone the page draws the tokens, beside a paid key the paid sum is whole", async () => {
+    const plan = { ...use("s:1", "codex-oauth/a"), inPlan: true as const }, key = use("p:1", "openai/b", 0.3);
+    const alone = await page([plan]);
+    expect([alone.hero, alone.totals, alone.costs]).toEqual(["In your plan", "In your plan1.2k in · 300 out", ["In your plan"]]);
+    expect(alone.all).toContain("Tokens per day");
+    const both = await page([plan, key]);
+    expect([both.hero, both.costs, both.all.includes("not priced")]).toEqual(["$0.30", ["$0.30", "In your plan"], false]);
+    const unknown = await page([plan, use("u:1", "studio/text")]);
+    expect([unknown.hero, unknown.costs]).toEqual(["not priced", ["In your plan", "not priced"]]);
+  });
+
   test("a local server beside a paid provider: the paid sum alone, the server's own row Free", async () => {
     const both = await page([use("l:1", "ollama-local/qwen3:8b", 0), use("p:1", "anthropic/claude-sonnet-5-5", 0.5)]);
     expect([both.hero, both.costs]).toEqual(["$0.50", ["$0.50", "Free"]]);

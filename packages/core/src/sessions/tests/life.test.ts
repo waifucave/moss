@@ -10,6 +10,7 @@ import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { DeliveredInput, SessionRecord, UserInput } from "../../contracts/session-host";
 import { CacheTimedCompaction, DEFAULT_COMPACTION_POLICY } from "../compaction";
 import { COMPACTION_HOLD_MAX_MS, CORE_ONLY_EVENT_TYPES, DurableSessionHost, interruptedCallOutput, type CompactReason } from "../durable-host";
+import type { Compacted } from "../../contracts/session-host";
 import { SessionGrants, USER_BROWSER_PARTITION_GRANT } from "../grants";
 import { acpRecordEvent, projectRecords } from "../wire";
 
@@ -30,18 +31,18 @@ const driverEvents = (records: SessionRecord[], type: string) => records.flatMap
 /** A driver that compacts when the host asks, until the test finishes it or the signal aborts. */
 class CompactingDriver extends FakeSessionDriver {
   readonly compactions: { reason: CompactReason; signal: AbortSignal }[] = [];
-  #finish?: (r: { compacted: boolean }) => void;
-  compact(req: { reason: CompactReason; signal: AbortSignal }): Promise<{ compacted: boolean }> {
+  #finish?: (r: Compacted) => void;
+  compact(req: { reason: CompactReason; signal: AbortSignal }): Promise<Compacted> {
     this.compactions.push(req);
     return new Promise((resolve) => {
       this.#finish = resolve;
       req.signal.addEventListener("abort", () => resolve({ compacted: false }), { once: true });
     });
   }
-  finishCompaction(compacted = true): void {
+  finishCompaction(compacted = true, more: Partial<Compacted> = {}): void {
     const f = this.#finish;
     this.#finish = undefined;
-    f?.({ compacted });
+    f?.({ compacted, ...more });
   }
 }
 
@@ -79,6 +80,17 @@ describe("compaction on the host's word (§6.3)", () => {
       { type: "compaction", phase: "started", reason: "user" },
       { type: "compaction", phase: "ended", reason: "user", outcome: "compacted" },
     ]);
+  });
+
+  test("what a compaction's summary used is recorded with it, before its end", async () => {
+    const { host } = hostOn();
+    const d = openBot(host);
+    const done = host.compact("b_alpha", "user");
+    await flush();
+    const row = { type: "turn_usage" as const, model: "openai/a", inputTokens: 500, outputTokens: 40, costUsd: 0.01 };
+    d.finishCompaction(true, { spent: [row] });
+    expect(await done).toBe("compacted");
+    expect(host.history("b_alpha").flatMap((r) => (r.type === "driver" && (r.event.type === "turn_usage" || r.event.type === "compaction") ? [r.event.type === "compaction" ? r.event["phase"] : r.event] : []))).toEqual(["started", row, "ended"]);
   });
 
   test("the user's message drops a cache-timed compaction and runs at once; another bot's message waits for it", async () => {
