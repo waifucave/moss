@@ -28,23 +28,36 @@ final class RestUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 25)
         let after = says(app)
         print("IW REST \(code ? "code" : "moss") \(name): menu open \(String(format: "%.1f", opened)) s, closed \(String(format: "%.1f", closed)) s")
-        for (n, said) in after.enumerated() { print("IW REST \(code ? "code" : "moss") \(name) \(n < before.count ? "before" : n == after.count - 1 ? "after" : "menu") \(n): \(said)") }
+        for (n, said) in after.enumerated() { print("IW REST \(code ? "code" : "moss") \(name) \(n < before.count ? "before" : n == after.count - 1 ? "after" : "menu") \(n): \(said.prefix(160))") }
         XCTAssertGreaterThanOrEqual(cpu(before.last ?? ""), 0, "\(name) said nothing")
         XCTAssertGreaterThan(after.count, before.count, name)
         app.terminate()
     }
 
     func testAnEmptyPage() { rests("empty", ["-emptyPage"], menu: "empty-menu") }
+    func testAnEmptyPageWithMenusWithinItsMenu() { rests("empty, menus within", ["-emptyPage", "-menusWithin"], menu: "empty-menu") }
     func testTheList() {
-        if code { rests("list", ["-screen", "sessions", "-scenario", "work"], menu: "sessions-more") }
-        else { rests("list", ["-screen", "home", "-rail"], menu: "rail-bot-alpha", held: true) }
-    }
-    func testTheListStill() {
         guard code else { return }
-        rests("list, still", ["-screen", "sessions", "-scenario", "work", "-stillMotion"], menu: "sessions-more")
+        rests("list", ["-screen", "sessions", "-scenario", "work"], menu: "sessions-more")
     }
-    func testASession() {
-        guard code else { return rests("chat", ["-screen", "conversation", "-open", "alpha", "-scenario", "quiet"], menu: "Add to message") }
+    func testAnOpenOne() {
+        guard code else { return rests("chat, still", ["-screen", "conversation", "-open", "alpha", "-scenario", "quiet", "-stillMotion"], menu: "Add to message") }
         rests("session", ["-screen", "session", "-open", "c2", "-scenario", "quiet"], menu: "session-more")
+    }
+
+    /// A bot's face lives where it is seen. Under Settings it isn't.
+    func testABotUnderSettings() {
+        guard !code else { return }
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+        app.launchArguments = ["-screen", "settings", "-scenario", "quiet", "-restWatch"]
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 40))
+        Thread.sleep(forTimeInterval: 45)
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForNonExistence(timeout: 10))
+        for (n, said) in says(app).enumerated() { print("IW REST moss under settings \(n): \(said.prefix(60))") }
+        Thread.sleep(forTimeInterval: 22)
+        for (n, said) in says(app).enumerated() { print("IW REST moss under settings, then seen \(n): \(said.prefix(60))") }
+        XCTAssertGreaterThan(says(app).count, 5)
     }
 }

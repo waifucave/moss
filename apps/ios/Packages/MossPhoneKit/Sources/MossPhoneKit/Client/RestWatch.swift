@@ -27,7 +27,18 @@ private struct EmptyMenuPage: View {
     var body: some View {
         NavigationStack {
             Text(verbatim: "Empty")
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { Menu { Button("One") {}; Button("Two") {} } label: { Image(systemName: "ellipsis") }.accessibilityIdentifier("empty-menu") } }
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Menu {
+                    Button("One") {}
+                    Button("Two") {}
+                    // As the sessions' list has them: menus within the menu, in a part of its own.
+                    if ProcessInfo.processInfo.arguments.contains("-menusWithin") {
+                        Section {
+                            Menu("Three") { Button("Four") {} }
+                            Menu("Five") { Button("Six") {} }
+                            Button("Seven") {}
+                        }
+                    }
+                } label: { Image(systemName: "ellipsis") }.accessibilityIdentifier("empty-menu") } }
         }
     }
 }
@@ -37,11 +48,13 @@ private struct RestLabel: View {
     var body: some View {
         Text(verbatim: "Rest").font(.caption2).opacity(0.02).accessibilityIdentifier("rest-watch").accessibilityLabel(said.joined(separator: "\n")).allowsHitTesting(false)
             .task {
-                var used = RestWatch.used()
+                var used = RestWatch.used(), faces = FaceProbe.work.withLock { $0 }
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(10))
-                    let now = RestWatch.used()
-                    said.append(String(format: "cpu=%.1f%% ", (now - used) * 10) + RestWatch.moves())
+                    let now = RestWatch.used(), drawn = FaceProbe.work.withLock { $0 }
+                    said.append(String(format: "cpu=%.1f%% ", (now - used) * 10)
+                        + String(format: "faces=%d/10s work=%.1f%% ", drawn.pictures - faces.pictures, Double(drawn.nanoseconds - faces.nanoseconds) / 100_000_000) + RestWatch.moves())
+                    faces = drawn
                     used = RestWatch.used()
                 }
             }
