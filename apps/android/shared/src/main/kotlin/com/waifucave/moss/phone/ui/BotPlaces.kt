@@ -437,7 +437,7 @@ internal fun AgentsPage(client: EngineClient, cards: CardsModel, hostID: String,
                             val shown = shownAgents(group.agents, group.bot.id in whole, if (beside == 2) 4 else AGENTS_FIRST)
                             Column(Modifier.testTag("agents-" + group.bot.id), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
-                                    BotFace(group.bot.name, group.bot.face, (group.bot.state ?: BotState.idle).faceMood, 28.dp)
+                                    BotPicture(group.bot, (group.bot.state ?: BotState.idle).faceMood, 28.dp)
                                     Spacer(Modifier.width(10.dp))
                                     NameText(group.bot.name, MossType.chat.copy(fontWeight = FontWeight.SemiBold), c.text)
                                 }
