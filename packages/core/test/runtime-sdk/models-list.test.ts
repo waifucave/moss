@@ -5,6 +5,9 @@ import { ERR } from "@waifucave/moss-protocol";
 import { loadCatalog, type WinterCatalog } from "@waifucave/clover-provider-catalog";
 import { catalogModelListings, listModels, MODELS_LIST, ModelListing, modelsMethods, variantOfRow } from "../../src/runtime-sdk/models-list";
 import { modelPluginId } from "../../src/runtime-sdk/model-plugins/bundled";
+import { canBeHad, credentialPresenceFrom } from "../../src/runtime-sdk/keychain";
+import { installedModelPlugins, installModelPlugins } from "../../src/runtime-sdk/model-plugins/index";
+import { TENANTS, tenantProfile } from "../../src/runtime-sdk/model-plugins/tenant";
 import { toolsRefusedFor } from "../../src/runtime-sdk/provider-selection";
 import { setLocalServers } from "../../src/runtime-sdk/model-plugins/local-servers";
 
@@ -24,7 +27,7 @@ describe("models.list", () => {
       if (!parsed.success) throw new Error(`${m.id}: ${parsed.error.message}`);
     }
     // Every servable row is there: nothing was cut to fit. (The model MOSS runs itself is listed where this computer has it: `test/local-model`.)
-    const blockedProviders = new Set(catalog.providers.filter((p) => p.risk.class === "blocked" || p.scope !== "llm" || p.id === "local").map((p) => p.id));
+    const blockedProviders = new Set(catalog.providers.filter((p) => p.risk.class === "blocked" || p.scope !== "llm" || p.id === "local" || !canBeHad(p)).map((p) => p.id));
     // A mode the account's own list must show (the Codex tiers) is offered only once that list is read: none here.
     const servable = catalog.models.filter((r) => !blockedProviders.has(r.providerId) && r.status !== "blocked" && r.status !== "deprecated" && !toolsRefusedFor(r) && r.variant?.value.accountListed !== true);
     expect(result.models.map((m) => m.id).sort()).toEqual(servable.map((r) => r.key).sort());
@@ -53,6 +56,37 @@ describe("models.list", () => {
     expect(listed.length).toBe(rowsOf(a!.id).length - 1);
     expect(listed.every((m) => m.signedIn && m.plugin === modelPluginId(a!.id) && m.providerName === a!.displayName)).toBe(true);
     expect(catalogModelListings(cat, new Set()).every((m) => !m.signedIn)).toBe(true);
+  });
+
+  test("no model is listed that nobody could use: each one's provider has a place for its key or sign-in, or takes none, and an address", () => {
+    const typed = { resource: "team", workspaceId: "team", modelId: "team", accountIdentifier: "team", accountId: "0".repeat(32) };
+    // Where these answer is a place among the ones their plugin offers, chosen in its settings or by itself.
+    const byPlace = new Set(["bedrock", "vertex-anthropic"]);
+    const listed = new Set(catalogModelListings(catalog, everyProvider).map((m) => m.provider));
+    const wrong = [...listed].filter((id) => {
+      const p = catalog.providers.find((x) => x.id === id)!;
+      return !canBeHad(p) || !(p.defaultEndpoints.api !== undefined || byPlace.has(id) || (TENANTS.some((t) => t === id) && tenantProfile(id, typed) !== undefined));
+    });
+    expect(wrong).toEqual([]);
+    expect(listed.size).toBeGreaterThan(150);
+    for (const id of ["snowflake-cortex", "cloudflare-workers-ai", "xai-oauth", "codex-oauth", "bedrock", "vertex-anthropic"]) expect([id, listed.has(id)]).toEqual([id, true]);
+    // Gemini on Google Cloud has nowhere to say the project and the place it runs in.
+    for (const id of ["vertex", "azure-ai", "oci"]) expect([id, listed.has(id)]).toEqual([id, false]);
+  });
+
+  test("a sign-in to xAI's subscription counts once its plugin is served, and its models are listed as signed in", async () => {
+    const before = installedModelPlugins();
+    const store = { get: async (name: string) => (name === "xai-oauth:default" ? JSON.stringify({ kind: "oauth", accessToken: "t", refreshToken: "r", expiresAt: 1 }) : null), set: async () => {}, delete: async () => false };
+    const plugins = (served: { provider: string }[]) => ({ snapshot: { served: new Map(served.map((s) => [catalog.providers.find((p) => p.id === s.provider)!.adapterId, { ...s, pluginId: "moss/model-xai-oauth", description: { version: "1" } }])), set: { byProvider: new Map() } }, catalog, sessionKey: () => String(served.length), providerAdapterFor: () => undefined }) as never;
+    try {
+      installModelPlugins(plugins([{ provider: "xai-oauth" }]));
+      const now = await credentialPresenceFrom(store);
+      expect(now).toEqual({ byProvider: { "xai-oauth": "keychain" }, authByProvider: { "xai-oauth": { authFamily: "custom" } } });
+      const listed = catalogModelListings(catalog, new Set(Object.keys(now.byProvider))).filter((m) => m.signedIn);
+      expect(new Set(listed.map((m) => m.provider))).toEqual(new Set(["xai-oauth"]));
+      installModelPlugins(plugins([]));
+      expect((await credentialPresenceFrom(store)).byProvider).toEqual({});
+    } finally { installModelPlugins(before); }
   });
 
   test("the default model rides along; a session's runtime decides its list", async () => {

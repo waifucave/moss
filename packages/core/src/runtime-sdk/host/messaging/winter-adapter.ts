@@ -216,24 +216,29 @@ export function createWinterMessagingAdapter(deps: WinterMessagingAdapterDeps): 
     // resumed session could not be opened", which is a retryable answer about something that never
     // happened. `deliverIntoSession` has already refused that case; this is the belt.
     const prompt = renderAttributedTurn(message, { winterSessionId: entry.parsed.winterSessionId });
-    let seen = 0;
+    let seen = 0, reading: Promise<void> | undefined;
+    // THE ROUTER OPENED THIS INCARNATION, SO THE ROUTER ENDS ITS FOLDER. A Winter-leg run home has no
+    // working copy (spec §3.8), so it is safe the moment the stream is done, and nobody else observes
+    // this incarnation's end to dispose it.
+    const over = async (): Promise<void> => {
+      if (runHome === undefined) return;
+      deps.runHomes?.record(runHome.runId, "safe");
+      await runHome.dispose().catch(() => undefined);
+    };
     try {
-      const query = deps.sdk.query({ prompt, options });
-      for await (const sdkMessage of query) {
+      const messages = deps.sdk.query({ prompt, options })[Symbol.asyncIterator]();
+      for (let next = await messages.next(); next.done !== true; next = await messages.next()) {
         seen += 1;
-        if (sdkMessage.type === "assistant" || sdkMessage.type === "result") return resumedAndDelivered(message.messageId);
+        if (next.value.type !== "assistant" && next.value.type !== "result") continue;
+        // The sender has its answer, and the turn goes on: leaving a query in the middle of one stops it (runtime 0.0.167).
+        reading = (async () => { while ((await messages.next()).done !== true); })().catch(() => undefined).then(over);
+        return resumedAndDelivered(message.messageId);
       }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       return seen === 0 ? unavailable(message.messageId, true, `the resumed session could not be opened: ${reason}`) : deliveryUncertain(message.messageId, `the resumed session failed after it had started producing output: ${reason}`);
     } finally {
-      // THE ROUTER OPENED THIS INCARNATION, SO THE ROUTER ENDS ITS FOLDER. A Winter-leg run home has no
-      // working copy (spec §3.8), so it is safe the moment the stream is done, and nobody else observes
-      // this incarnation's end to dispose it.
-      if (runHome !== undefined) {
-        deps.runHomes?.record(runHome.runId, "safe");
-        await runHome.dispose().catch(() => undefined);
-      }
+      if (reading === undefined) await over();
     }
     return deliveryUncertain(message.messageId, "the resumed session ended without producing a turn, so whether the message was delivered cannot be established");
   }

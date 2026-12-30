@@ -75,6 +75,7 @@ import { rowForTag, testProviderNameFor, toolsRefusedFor } from "../provider-sel
 import { modelProviderKey } from "../model-plugins";
 import { sessionKept } from "../session-kept";
 import { MEMORY_GONE } from "../../agents/heard";
+import { RUNTIME_NOTICE, RuntimeWarnings, runtimeWarningOf } from "../../agents/runtime-warnings";
 import type { ResultFrame } from "../../projector/conversation";
 import { classifyResult, earlyReason, RuntimeNeverUp } from "../../projector/errors";
 import { failureWords } from "../../projector/failure-words";
@@ -2896,6 +2897,7 @@ export class BotSessionDriver implements SessionDriver {
       }
     } finally {
       inc.closed = true;
+      this.#warnings.over();
       // A copy that waited for what it had started (`goesOn`) would wait for good: it hears that it is gone, and goes on.
       const lost = this.#inc === inc && !this.#stopped && !inc.life.closing && this.#ctx.task !== undefined && (this.#turn === undefined || this.#turn.ended) ? [...inc.tasks][0] : undefined;
       if (this.#inc === inc) {
@@ -2920,6 +2922,7 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   readonly #talking = new Set<string>();
+  readonly #warnings = new RuntimeWarnings();
 
   /** This conversation as a copy of it begins (`copied-chat.ts`): its runtime open and as its next turn would have it. None where it has no saved one here. */
   async copyBase(): Promise<CopiedChat | undefined> {
@@ -3241,6 +3244,8 @@ export class BotSessionDriver implements SessionDriver {
     for (const events of [batch.broadcast, batch.persist]) {
       for (const e of events) this.#emit(e.type === "tool_call" ? { ...e, name: inc.names.host(e.name) } : e as never);
     }
+    const warning = runtimeWarningOf(msg);
+    if (warning !== undefined && this.#warnings.says(warning)) this.#emit({ type: "continuity_warning", threadId: "main", warning: RUNTIME_NOTICE, text: warning });
     // The runtime's own turn `#promptHold` ended for the host: its wake goes now, and its result is no host turn's.
     if (main && msg.type === "result" && msg.terminal_reason === "hook_stopped" && inc.wakes.length > 0) {
       const w = inc.wakes.shift()!;

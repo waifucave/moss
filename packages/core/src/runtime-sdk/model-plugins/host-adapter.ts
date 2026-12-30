@@ -17,6 +17,7 @@ import type { Caller } from "@waifucave/moss-protocol";
 import { MODEL_ADAPTER_INTERFACE_VERSION, ProviderRequestError, type HostModelAdapter, type HostModelAdapterContext, type ModelAdapterDescription, type ProviderEvent, type TurnRequest } from "@waifucave/clover-provider-runtime";
 import { ContractError, isContractError } from "../../contracts/common";
 import type { PluginHost } from "../../contracts/plugin-host";
+import { TURN_WAY_EVENT, type TurnWayEvent } from "@waifucave/moss-plugin-sdk/model-socket";
 
 /** A turn may stream this long at most before the host gives up on it (the adapter's own stall watchdog ends a silent one far sooner). */
 export const MODEL_TURN_LIMIT_MS = 6 * 60 * 60_000;
@@ -71,8 +72,9 @@ async function* readable<T>(stream: AsyncIterable<T>, name: string): AsyncGenera
   }
 }
 
-/** The plugin's adapter as the core serves it to one session. `name`: the plugin's, as the user knows it. */
-export function pluginHostModelAdapter(host: PluginHost, ref: PluginAdapterRef, opts: { caller: Caller; session?: string; countTokens?: boolean; name?: string }): HostModelAdapter {
+/** The plugin's adapter as the core serves it to one session. `name`: the plugin's, as the user knows it. `went`: told how a turn
+ *  goes, for the conversation it is of (`turn-ways.ts`), where the plugin says it (`overWebSocket`). */
+export function pluginHostModelAdapter(host: PluginHost, ref: PluginAdapterRef, opts: { caller: Caller; session?: string; countTokens?: boolean; name?: string; went?: (conversation: string, way: unknown) => void }): HostModelAdapter {
   const name = opts.name ?? ref.pluginId;
   const plain = <T>(p: Promise<T>): Promise<T> => p.catch((err: unknown) => { throw pluginFailure(err, name); });
   const base = { pluginId: ref.pluginId, handler: ref.handler, caller: opts.caller, ...(opts.session !== undefined ? { session: opts.session } : {}) };
@@ -83,8 +85,12 @@ export function pluginHostModelAdapter(host: PluginHost, ref: PluginAdapterRef, 
     return { connection, stallTimeoutMs: ctx.stallTimeoutMs };
   };
   const adapter: HostModelAdapter = {
-    streamTurn(req: TurnRequest, ctx: HostModelAdapterContext): AsyncIterable<ProviderEvent> {
-      return readable(host.stream<ProviderEvent, void>({ ...base, method: "streamTurn", args: { ...callArgs(ctx), req: withoutSignal(req) }, signal: ctx.signal, timeoutMs: MODEL_TURN_LIMIT_MS, ownLimit: true }), name);
+    async *streamTurn(req: TurnRequest, ctx: HostModelAdapterContext): AsyncGenerator<ProviderEvent, void, undefined> {
+      const events = readable(host.stream<ProviderEvent | TurnWayEvent, void>({ ...base, method: "streamTurn", args: { ...callArgs(ctx), req: withoutSignal(req) }, signal: ctx.signal, timeoutMs: MODEL_TURN_LIMIT_MS, ownLimit: true }), name);
+      for await (const event of events) {
+        if (event.type === TURN_WAY_EVENT) opts.went?.(req.cacheKey ?? opts.session ?? "", event.way);
+        else yield event;
+      }
     },
     listModels: (ctx) => plain(host.invoke({ ...base, method: "listModels", args: { ...callArgs(ctx), limits: ctx.limits }, signal: ctx.signal, timeoutMs: ctx.limits.timeoutMs })),
     validateCredential: (ctx) => plain(host.invoke({ ...base, method: "validateCredential", args: callArgs(ctx), signal: ctx.signal })),

@@ -36,9 +36,7 @@
  *    `gcp-service-account` / `gcp-access-token`, and `providers/credential-store.ts`'s
  *    `toMossMaterial` refuses those typed (MOSS's own material records are api-key/oauth/bearer
  *    only). A daemon-side gap, not an SDK one.
- *  - `winter.xai-oauth` — the SDK ships the adapter and the login flow, but MOSS has no login door
- *    for it and `credentialInventory()` derives no slot (it lists only api-key providers plus the two
- *    fixed OAuth accounts MOSS's own doors write), so nothing could resolve its credential.
+ *  - `winter.xai-oauth` — signed in to in its plugin, which alone reads the token; MOSS's own jobs don't run on it.
  *  - `winter.azure-openai`, `winter.local-openai` — `requiresUserEndpoint` / local-only rows, which
  *    `credentialInventory()` already excludes by construction.
  */

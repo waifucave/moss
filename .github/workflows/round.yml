@@ -3,7 +3,7 @@ name: round
 # The round before a joined version becomes lane-int/moss, on GitHub's machines (scripts/ci/round.ts: the list, the runner and the closing check).
 # It starts by a push to a branch of its own, lane/ctl-round-<number>: a workflow on a branch needs no copy on main to start that way. It tests the
 # change since the shared version (lane-int/moss as it is when the round starts, which has to be an ancestor). It pushes and publishes nothing and has
-# no right to: the one who joins reads `the round` and pushes.
+# no right to: the one who joins reads `the round` and pushes. It also starts the workflows the change needs beside it, and is red with them.
 #
 # It proves nothing for main: scripts/ci/proven.ts takes only ci.yml's own full runs on lane-int/moss. And one thing only the round on the person's Mac
 # showed: a Mac in use marks files with com.apple.provenance, a fresh runner does not, so a test that trips over the mark is green here.
@@ -53,6 +53,36 @@ jobs:
           echo "legs=$(bun scripts/ci/round.ts --legs --base "$base")" >> "$GITHUB_OUTPUT"
           echo "round on $(git rev-parse HEAD) since $base"
 
+  # The workflows that run on their own when their paths change and whose red is a fault a person meets (scripts/ci/lane-runs.ts COVERED: the local model
+  # on every system, the phones' core, the screen's helpers, the packages' folders and the rest): started here for all of the version's changes, and read by
+  # `the round`. The one job that may start a workflow; it changes nothing else.
+  beside:
+    name: what runs beside
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      covered: ${{ steps.start.outputs.covered }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: The shared version, to compare with
+        run: git fetch --no-tags --depth=1 origin ${{ needs.plan.outputs.base }}
+      - name: Start them
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+        run: bun scripts/ci/lane-runs.ts dispatch-covered --round --ref "$REF_NAME" --sha "$GITHUB_SHA" --base ${{ needs.plan.outputs.base }} --repo "$REPO"
+
   leg:
     name: ${{ matrix.leg.name }}
     needs: plan
@@ -100,10 +130,14 @@ jobs:
 
   round:
     name: the round
-    needs: [plan, leg]
+    needs: [plan, beside, leg]
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # (It waits for what runs beside the round, at most an hour and a quarter.)
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -126,3 +160,12 @@ jobs:
           bun scripts/ci/round.ts --collect "$RUNNER_TEMP/results/results" --base ${{ needs.plan.outputs.base }}
           # (a leg can also fail for a tree that isn't clean afterwards, which is no group's result)
           [ "$LEGS" = success ] || { echo "::error::a leg ended $LEGS"; exit 1; }
+      # Also when a leg is red: the one who joins sees all that is.
+      - name: Every part passed that runs beside the round
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          COVERED: ${{ needs.beside.outputs.covered }}
+        run: bun scripts/ci/lane-runs.ts read-covered --ref "$REF_NAME" --sha "$GITHUB_SHA" --repo "$REPO"

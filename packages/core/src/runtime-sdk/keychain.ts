@@ -169,11 +169,14 @@ let memoisedInventory: readonly CredentialSlot[] | undefined;
  *  (`openai:default`, `codex-oauth:default`) are visibly the same convention. */
 export const DEFAULT_CREDENTIAL_ACCOUNT_ID = "default";
 
+/** Those that need an address of the person's own and have the fields that make it (`model-plugins/tenant.ts`). */
+const ADDRESSED_BY_SETTINGS: ReadonlySet<string> = new Set(["alibaba-us", "azure-anthropic", "cloudflare-workers-ai", "snowflake-cortex"]);
+
 /** Spec §3's membership test, spelled once so `credentialInventory` and `credentialRows` (and any
  *  test that wants to reason about the same set) cannot drift. */
 export function isInScopeApiKeyProvider(p: WinterProviderDescriptor): boolean {
   return p.authKinds.includes("api-key") && p.risk.class !== "blocked" &&
-    (p.requiresUserEndpoint !== true || p.id === "alibaba-us" || p.id === "azure-anthropic");
+    (p.requiresUserEndpoint !== true || ADDRESSED_BY_SETTINGS.has(p.id));
 }
 
 export function credentialInventory(): readonly CredentialSlot[] {
@@ -307,6 +310,15 @@ export const PROVIDER_AUTH_FAMILY: Readonly<Record<string, "api-key" | "custom">
 // Presence only. A signing plugin's record must never enter the session credential broker's
 // inventory. The plugin reads its own item inside its signing process.
 export const SIGNING_PRESENCE: readonly CredentialSlot[] = ["bedrock", "vertex-anthropic"].map((provider) => ({ provider, kind: "keychain", secretName: `${provider}:default` }));
+/** xAI's subscription: signed in to in its plugin, which alone reads the token, as with the ones above. */
+export const PLUGIN_SIGN_IN_PRESENCE: readonly CredentialSlot[] = [{ provider: "xai-oauth", kind: "keychain", secretName: "xai-oauth:default" }];
+
+/** Whether a provider of the SDK's catalog can be had here at all: it takes no key, or there is a place its key or sign-in is counted from.
+ *  One that can't has no model to offer. Another plugin's provider answers for itself. */
+export function canBeHad(p: Pick<WinterProviderDescriptor, "id" | "authKinds">): boolean {
+  if (p.authKinds.includes("local-none") || !loadCatalog().providers.some((x) => x.id === p.id)) return true;
+  return [...credentialInventory(), ...SIGNING_PRESENCE, ...PLUGIN_SIGN_IN_PRESENCE].some((s) => s.provider === p.id);
+}
 /** Which of them are served now. */
 let signingActive: (() => readonly CredentialSlot[]) | undefined;
 export function setSigningPresenceSource(active: typeof signingActive): void { signingActive = active; }
@@ -344,7 +356,7 @@ export async function credentialPresenceFrom(
     const required = ANTHROPIC_ACCOUNT_REQUIRED_KIND[row.slot.secretName];
     if (row.material && (required === undefined || row.material.kind === required)) {
       byProvider[row.slot.provider] = row.slot.kind;
-      const authFamily = SIGNING_PRESENCE.includes(row.slot) ? "cloud-credential-chain" : authFamilies[row.slot.provider];
+      const authFamily = SIGNING_PRESENCE.includes(row.slot) ? "cloud-credential-chain" : PLUGIN_SIGN_IN_PRESENCE.includes(row.slot) ? "custom" : authFamilies[row.slot.provider];
       if (authFamily !== undefined) authByProvider[row.slot.provider] = { authFamily };
     }
   }

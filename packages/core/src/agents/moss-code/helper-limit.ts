@@ -28,6 +28,8 @@ export class HelperLimit {
   session(signal: AbortSignal) {
     // All ids are local to the query. A workflow gives the child's task id before it starts.
     const calls = new Set<string>();
+    /** Every call that had a place: an agent a message wakes again is a new task of the same call, and takes one again. */
+    const had = new Set<string>();
     const tasks = new Map<string, string>();
     const workflows = new Map<string, string>();
     const pending = new Map<string, { task: string; label: string; since: number; cancel(): void }>();
@@ -38,6 +40,7 @@ export class HelperLimit {
       const max = this.limit();
       if (this.#running >= max || calls.has(call)) return `The limit of ${max} ${max === 1 ? "helper" : "helpers"} across sessions has been reached. Wait for one to finish.`;
       calls.add(call);
+      had.add(call);
       this.#running++;
       return undefined;
     };
@@ -85,10 +88,14 @@ export class HelperLimit {
         });
       },
       frame: (raw: unknown) => {
-        if (!calls.size && !workflows.size && !pending.size) return;
+        if (closed || (!had.size && !workflows.size && !pending.size)) return;
         const m = raw as { type?: string; subtype?: string; tool_use_id?: string; task_id?: string; patch?: { status?: string }; message?: { content?: unknown } };
         if (m?.type === "system" && m.task_id) {
-          if (m.subtype === "task_started" && m.tool_use_id && calls.has(m.tool_use_id)) tasks.set(m.task_id, m.tool_use_id);
+          if (m.subtype === "task_started" && m.tool_use_id && had.has(m.tool_use_id)) {
+            // It runs already, so it isn't asked whether there is room.
+            if (!calls.has(m.tool_use_id)) { calls.add(m.tool_use_id); this.#running++; }
+            tasks.set(m.task_id, m.tool_use_id);
+          }
           if (m.subtype === "task_notification" || (m.subtype === "task_updated" && ["completed", "failed", "stopped", "killed"].includes(m.patch?.status ?? ""))) {
             const call = tasks.get(m.task_id);
             if (call && calls.delete(call)) this.#running--;

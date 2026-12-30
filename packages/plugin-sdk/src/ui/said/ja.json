@@ -1129,6 +1129,8 @@
     "moss.kit.said.theFileChangedWhileTheSave": "保存の承認を待つ間に、ファイルが変更されました",
     "moss.kit.said.theLocalModelIsOff": "ローカルモデルがオフになっています。先にオンにしてください。",
     "moss.kit.said.sessionCantBeReadOnThis": "現在、この環境ではセッション{id}を読み取れません。しばらくしてからもう一度お試しください。",
-    "moss.kit.said.providerFieldFirst": "先に、このプロバイダーの設定で「{field}」を入力してください。空欄か、アドレスに使えない値です。"
+    "moss.kit.said.providerFieldFirst": "先に、このプロバイダーの設定で「{field}」を入力してください。空欄か、アドレスに使えない値です。",
+    "moss.kit.said.noPriceKnown": "料金はわかりません。",
+    "moss.kit.said.conversationNotSaved": "この会話は保存できなくなりました：{why}。セッションは続きますが、もう一度保存できるようになるまでの内容は、再開したときに残っていません。"
   }
 }
