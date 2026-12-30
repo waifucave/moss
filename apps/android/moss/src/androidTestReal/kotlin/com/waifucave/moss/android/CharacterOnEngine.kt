@@ -136,12 +136,14 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         val name = "Fern"; val bot = Runner.json("/longchat?name=$name&messages=240").getString("id"); val pkg = context.packageName
         val size = Regex("(\\d+)x(\\d+)").findAll(String(shell("wm size"))).last().destructured.let { (w, h) -> w.toInt() to h.toInt() }
         val middle = size.first / 2; val high = size.second * 2 / 5; val low = size.second * 7 / 10
+        fun step(what: String) { Log.i("MossE2E", "long chat, step: $what") }
         fun back(times: Int, ms: Int = 120) = repeat(times) { shell("input swipe $middle $high $middle $low $ms"); SystemClock.sleep(250) }
         fun head() = find("the top of the chat") { it.contentDescription?.toString() == name || it.text?.toString() == name }
         fun stands(says: String?, at: String) { if (says != null) find("her at the top, $at ($says)", 120_000) { it.stateDescription?.toString() == says } }
         /** How long the app's frames took while the chat is read back: the middle one and the slowest tenth, in ms. */
         fun frames(what: String): Pair<Int, Int> {
             shell("dumpsys gfxinfo $pkg reset")
+            step("$what: it is read back")
             back(12)
             val said = String(shell("dumpsys gfxinfo $pkg"))
             fun number(words: String) = Regex("$words:?\\s+(\\d+)").find(said)?.groupValues?.get(1)?.toInt() ?: -1
@@ -153,15 +155,18 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         }
         fun opened(figure: String?, block: () -> Unit) {
             Runner.json("/character?bot=$bot" + if (figure == null) "" else "&figure=$figure")
+            step("the app is opened, ${figure ?: "without her"}")
             WindowRecomposerPolicy.withFactory(WindowRecomposerFactory.LifecycleAware) {
                 ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)).use {
                     find("the way to the panel", 90_000) { it.contentDescription?.toString() == "Open the side panel" }
+                    step("the app is there")
                     if (node(ui.rootInActiveWindow) { it.contentDescription?.toString() == name || it.text?.toString() == name } == null) {
                         press(find("the way to the panel") { it.contentDescription?.toString() == "Open the side panel" })
                         press(find("$name in the panel") { it.contentDescription?.startsWith("$name, ") == true })
                     }
                     head()
                     find("the chat's end") { says(it, "Message 240.") }
+                    step("the chat is there")
                     block()
                 }
             }
@@ -173,7 +178,10 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
                 press(find("the way to earlier messages") { n -> says(n, "Show earlier messages") })
                 SystemClock.sleep(2_000)
             }
-            back(8, 60)
+            val until = SystemClock.uptimeMillis() + 90_000
+            while (node(ui.rootInActiveWindow) { n -> says(n, "Message 1. ") } == null && SystemClock.uptimeMillis() < until) back(3, 60)
+            find("the chat's first message") { n -> says(n, "Message 1. ") }
+            step("all of it is read")
         }
         val scale = String(shell("settings get global animator_duration_scale")).trim()
         try {

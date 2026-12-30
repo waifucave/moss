@@ -255,9 +255,13 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          # How the emulator ended, and what the runner and it had of the memory until then: one that goes away in the middle says neither.
+          pre-emulator-launch-script: |
+            E="$ANDROID_HOME/emulator/emulator"; [ -e "$E.real" ] || { sudo mv "$E" "$E.real"; printf '#!/bin/sh\n"%s.real" "$@"; c=$?; echo "$(date -u +%%T) the emulator ($1 $2) ended with $c" >> "%s/emulator-end.txt"; exit $c\n' "$E" "$RUNNER_TEMP" | sudo tee "$E" > /dev/null; sudo chmod 755 "$E"; }
+            nohup sh -c 'while sleep 10; do echo "$(date -u +%T) free $(free -m | sed -n 2p | tr -s " ") emulator $(ps -eo rss=,comm= | grep qemu | tr -s " " | tr "\n" " ")"; done' > "$RUNNER_TEMP/memory.txt" 2>&1 &
           working-directory: apps/android
           # (What the phone says is also kept as it comes, and nothing waits for an emulator that has gone.)
-          script: (adb logcat -s MossE2E:V MossCharacter:V TestRunner:V AndroidRuntime:E MediaCodec:I CCodec:I DEBUG:V '*:F' > "$RUNNER_TEMP/logcat-live.txt" 2>&1 &) ; gradle --no-daemon --stacktrace --continue $VERIFY_ARGS ${{ inputs.only == 'screen' && '-Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.phone.screen.ScreenOnEngineTest :moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest' || ':moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest :moss:connectedFakeDebugAndroidTest :code:connectedFakeDebugAndroidTest' }} ; status=$? ; timeout 60 adb logcat -d -s MossE2E:V MossCharacter:V CodeE2E:V MossPage:V MossEngine:V TestRunner:V AndroidRuntime:E '*:F' > "$RUNNER_TEMP/logcat.txt" ; exit $status
+          script: (adb logcat -s MossE2E:V MossCharacter:V TestRunner:V AndroidRuntime:E MediaCodec:I CCodec:I DEBUG:V '*:F' > "$RUNNER_TEMP/logcat-live.txt" 2>&1 &) ; (adb logcat -v threadtime > "$RUNNER_TEMP/logcat-all.txt" 2>&1 &) ; gradle --no-daemon --stacktrace --continue $VERIFY_ARGS ${{ inputs.only == 'screen' && '-Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.phone.screen.ScreenOnEngineTest :moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest' || ':moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest :moss:connectedFakeDebugAndroidTest :code:connectedFakeDebugAndroidTest' }} ; status=$? ; timeout 60 adb logcat -d -s MossE2E:V MossCharacter:V CodeE2E:V MossPage:V MossEngine:V TestRunner:V AndroidRuntime:E '*:F' > "$RUNNER_TEMP/logcat.txt" ; exit $status
       - name: Both apps watched and drove the runner's screen
         if: ${{ !cancelled() }}
         run: |
@@ -392,7 +396,7 @@ jobs:
           echo "--- logcat"; cat "$RUNNER_TEMP/logcat.txt" || true
           [ "${{ inputs.only }}" = screen ] && { echo "--- as it came"; tail -400 "$RUNNER_TEMP/logcat-live.txt"; } || true
           # An emulator that went away leaves no log of its own to ask for: what it said until then, and whether the runner ended it.
-          [ -s "$RUNNER_TEMP/logcat.txt" ] || { echo "--- as it came, until the emulator went"; tail -400 "$RUNNER_TEMP/logcat-live.txt"; free -m; sudo dmesg | grep -iE "out of memory|killed process|segfault|traps:" | tail -20; } || true
+          [ -s "$RUNNER_TEMP/logcat.txt" ] || { echo "--- as it came, until the emulator went"; tail -400 "$RUNNER_TEMP/logcat-live.txt"; echo "--- all it said at the end"; tail -300 "$RUNNER_TEMP/logcat-all.txt"; free -m; echo "--- the runner's memory (MB: whole, used, free, shared, cache, to be had; the emulator's KB)"; tail -90 "$RUNNER_TEMP/memory.txt"; cat "$RUNNER_TEMP/emulator-end.txt"; sudo dmesg | grep -iE "out of memory|killed process|segfault|traps:" | tail -20; } || true
           find apps/android -path '*androidTest-results*' -name '*.xml' -exec cat {} \; 2>/dev/null | head -400 || true
       # A by-hand run that writes the checksums: also resolve what android.yml's tests and pictures use (Robolectric and
       # Roborazzi) and the build's own plugins, so one file covers both workflows. Their results don't matter here.

@@ -125,12 +125,35 @@ final class CharacterOnEngineUITests: XCTestCase {
         element("rail-bot-" + id).tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Message 240.'")).firstMatch.waitForExistence(timeout: 60), app.debugDescription)
 
+        // With a keyboard at the Mac the message field has the keys as the chat opens, and while they are up the bar at the foot is away: they are put away by
+        // a press beside the messages, as a person does.
+        func keysAway() {
+            guard app.keyboards.firstMatch.waitForExistence(timeout: 5) else { return }
+            page.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.35)).tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10), "the keyboard goes")
+        }
+        /// All 240 are read: the way to earlier messages is pressed once it stands clear of the bot's name and the chat has come to rest, and the first message is there.
+        func readsAll(_ name: String) async throws {
+            func clear() -> Bool { earlier.exists && earlier.frame.midY > top.frame.maxY + 24 }
+            for round in 1...3 {
+                for _ in 0..<30 where !clear() { page.swipeDown(velocity: .fast) }
+                try await Task.sleep(for: .seconds(1.5))
+                XCTAssertTrue(clear(), "\(name), round \(round): the way to earlier messages: \(earlier.exists ? "\(earlier.frame)" : "none") under \(top.frame)")
+                earlier.tap()
+                try await Task.sleep(for: .seconds(2))
+            }
+            let first = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Message 1. '")).firstMatch
+            for _ in 0..<30 where !first.exists { page.swipeDown(velocity: .fast) }
+            XCTAssertTrue(first.waitForExistence(timeout: 10), "\(name): the chat's first message isn't there")
+        }
+
         func readsBack(_ figure: String?, says: String?, _ name: String) async throws -> Int {
             _ = try await harness.run("giveCharacter", figure.map { ["bot": id, "figure": $0] } ?? ["bot": id])
             app.terminate()
             app.launchArguments = ["-readBack", "1000", "-readBackAfter", "30"]
             app.launch()
             XCTAssertTrue(top.waitForExistence(timeout: 90), app.debugDescription)
+            keysAway()
             stands(says, "\(name), before")
             let went = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'went '"), object: report)
             XCTAssertEqual(XCTWaiter().wait(for: [went], timeout: 120), .completed, "\(name): it says how it scrolled")
@@ -153,12 +176,7 @@ final class CharacterOnEngineUITests: XCTestCase {
             _ = try await readsBack(figure, says: says, name)
             // All of the chat, and what it takes.
             let short = try await used(harness)
-            for _ in 0..<3 {
-                for _ in 0..<20 where !(earlier.exists && earlier.frame.midY > top.frame.maxY + 24) { page.swipeDown(velocity: .fast) }
-                earlier.tap()
-                try await Task.sleep(for: .seconds(2))
-            }
-            for _ in 0..<6 { page.swipeDown(velocity: .fast) }
+            try await readsAll(name)
             stands(says, "\(name), at the chat's beginning")
             let long = try await used(harness)
             XCTAssertEqual(long.process, short.process, "\(name): the app ended")
@@ -166,7 +184,7 @@ final class CharacterOnEngineUITests: XCTestCase {
 
             // Away: another tab, then another app.
             let front = try await draws(harness)
-            XCTAssertTrue(app.otherElements["phone-tabs"].buttons["Routines"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.otherElements["phone-tabs"].buttons["Routines"].waitForExistence(timeout: 20), app.debugDescription)
             app.otherElements["phone-tabs"].buttons["Routines"].tap()
             XCTAssertTrue(app.navigationBars["Routines"].waitForExistence(timeout: 20))
             try await Task.sleep(for: .seconds(2))
@@ -186,12 +204,7 @@ final class CharacterOnEngineUITests: XCTestCase {
         // The same measure of the chat alone, to know what is the chat's and what is hers.
         _ = try await readsBack(nil, says: nil, "without her")
         let short = try await used(harness)
-        for _ in 0..<3 {
-            for _ in 0..<20 where !(earlier.exists && earlier.frame.midY > top.frame.maxY + 24) { page.swipeDown(velocity: .fast) }
-            earlier.tap()
-            try await Task.sleep(for: .seconds(2))
-        }
-        for _ in 0..<6 { page.swipeDown(velocity: .fast) }
+        try await readsAll("without her")
         let long = try await used(harness)
         print("IW long chat, without her: the app \(short.memory) MB with 60 messages, \(long.memory) MB with 240")
     }
