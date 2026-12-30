@@ -277,6 +277,7 @@ class ConversationModel(
         is Source.OfBot -> source.bot.mainSession
         is Source.OfSession -> source.session.id
     }
+        private set
     private val listener = Listener()
 
     val kind: ConversationKind get() = if (source is Source.OfBot) ConversationKind.bot else ConversationKind.codingSession
