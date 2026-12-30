@@ -2,6 +2,12 @@
   "locale": 1,
   "lang": "en",
   "strings": {
+    "moss.kit.said.pairAlready": "already paired",
+    "moss.kit.said.pairTaken": "the pairing is taken",
+    "moss.kit.said.pairRefused": "the other device refused the pairing",
+    "moss.kit.said.pairSaveFailed": "This change couldn't be saved on this environment. Check its disk: until it is saved, a restart brings back what was there before.",
+    "moss.kit.said.pairListedThere": "This environment is already paired there. In Settings → Devices there, remove “{name}”, then show a new code and pair again.",
+    "moss.kit.said.pairListedHere": "The other environment is already paired here. In Settings → Devices here, remove “{name}”, then get a new code and pair again.",
     "moss.kit.said.pairPeerCancelled": "the other device cancelled",
     "moss.kit.said.pairPeerDeclined": "the other device did not approve the pairing",
     "moss.kit.said.pairWordsDiffer": "the words don't match",

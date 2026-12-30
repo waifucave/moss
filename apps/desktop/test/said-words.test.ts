@@ -9,6 +9,7 @@ import ts from "typescript";
 import { errorWords, saidWords, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import said from "../../../packages/plugin-sdk/src/ui/said/en.json" with { type: "json" };
 import saidJa from "../../../packages/plugin-sdk/src/ui/said/ja.json" with { type: "json" };
+import { UNSAVED } from "../../../packages/core/src/devices/json-file";
 import { usedUpNotice, usedUpText } from "../../../packages/core/src/allowance-wait";
 import { CONNECTORS, MAC_PARTS, setUpList } from "../../../packages/core/src/registry/connector-list";
 import { LOCAL_MODEL_LIMIT } from "../../../packages/core/src/local-model/model";
@@ -213,6 +214,14 @@ test("both languages hold the same sentences, with the same names in them", () =
   expect(Object.keys(ja).sort()).toEqual(Object.keys(said.strings).sort());
   const names = (t: string): string[] => [...new Set(t.match(/\{\w+\}/g) ?? [])].sort();
   expect(Object.entries(said.strings).filter(([k, v]) => JSON.stringify(names(v)) !== JSON.stringify(names(ja[k]!))).map(([k]) => k)).toEqual([]);
+});
+
+test("pairing refusals and a failed save say what happened in Japanese", () => {
+  expect(saidWords("the other device refused the pairing")).toBe("相手のデバイスがペアリングを拒否しました");
+  expect(saidWords("already paired")).toBe("すでにペアリングされています");
+  expect(saidWords("the pairing is taken")).toBe("このコードはすでに使用されています");
+  expect(saidWords(UNSAVED)).toContain("ディスクの状態を確認してください");
+  expect(saidWords("This environment is already paired there. In Settings → Devices there, remove “Studio”, then show a new code and pair again.")).toContain("「Studio」を削除");
 });
 
 test("every sentence the kit says in Japanese is still written that way in the engine or a plugin", () => {

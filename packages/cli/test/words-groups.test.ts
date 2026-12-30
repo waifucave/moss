@@ -35,6 +35,9 @@ test("each command group speaks Japanese under MOSS_LANG=ja, and English otherwi
   expect(ja.pairing).toContain("相手のデバイスにこのペアリングが表示されていません");
   expect(ja.pairing).toContain("相手のデバイスがペアリングをキャンセルしました");
   expect(en.pairing).toContain("the other device cancelled");
+  expect(ja.pairing).toContain("相手のデバイスがペアリングを拒否しました");
+  expect(ja.pairing).toContain("ディスクの状態を確認してください");
+  expect(ja.pairing).toContain("「Studio」を削除");
   expect(ja.settings).toContain("外観");
   // A bot named like a title of the settings keeps its name.
   expect(ja.settings).toContain("bot:look.name  Appearance: name:");
