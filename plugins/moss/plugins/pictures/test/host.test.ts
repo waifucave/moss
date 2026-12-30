@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { INPUT_SCHEMA, QUOTE_TOOL, serve, tool, type Model, type PicturesApi } from "../host/index";
+import { INPUT_SCHEMA, QUOTE_TOOL, serve, tool, writeIn, type Model, type PicturesApi } from "../host/index";
 import manifest from "../moss.json" with { type: "json" };
 
 const model = (id: string, title: string, more: Partial<Model> = {}): Model => ({ id, title, words: "", sizes: [], maxCount: 4, takesImages: 4, mask: true, transparent: false, ...more });
@@ -67,6 +67,20 @@ describe("GenerateImage", () => {
     const w = world();
     const r = await tool(w.api, { temp: join(temp, "file") }).make({ prompt: "x" }, { notice: w.notice });
     expect([text(r), r._meta, drawn(w).length, w.said]).toEqual(["There isn't room on this environment's disk to keep a picture, so none was asked for. Free some space first.", { "moss/spend": { none: true } }, 0, []]);
+  }));
+
+  test("once the maker has answered, every picture that can be written is handed over, a large one first included", () => inTemp(async (temp) => {
+    const big = 9 * 1024 * 1024;
+    const w = world({ answer: { model: "google/lite", images: [{ format: "png", bytes: big }, { format: "png", bytes: 3 }] }, bytes: [...new Array<number>(big).fill(1), 2, 3, 4] });
+    const r = await tool(w.api, { temp }).make({ prompt: "x", count: 2 });
+    const sizes = await Promise.all(r.content.slice(1).map(async (l) => (await readFile(fileURLToPath(String(l.uri)))).length));
+    expect(sizes).toEqual([big, 3]);
+    let n = 0;
+    const some = world({ answer: { model: "google/lite", images: [{ format: "png", bytes: 1 }, { format: "png", bytes: 1 }] }, bytes: [1, 2] });
+    const half = await tool(some.api, { temp, write: async (room, others, to, bytes) => { if (++n === 2) throw new Error("full"); return writeIn(room, others, to, bytes); } }).make({ prompt: "x", count: 2 });
+    expect([half.content.length, half.isError]).toEqual([2, undefined]);
+    expect(text(half)).toContain("1 of 2 couldn't be written to this environment's disk, though drawn and billed.");
+    expect(half._meta).toEqual({ "moss/spend": { provider: "google", model: "lite", usd: 0.06 } });
   }));
 
   test("a maker that isn't ready is passed over, and with none ready it says why", () => inTemp(async (temp) => {

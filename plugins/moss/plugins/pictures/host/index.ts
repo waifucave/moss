@@ -177,18 +177,30 @@ export async function takeRoom(temp: string, count: number): Promise<string[] | 
 }
 const giveBack = (paths: readonly string[]): Promise<unknown> => Promise.all(paths.map((p) => unlink(p).catch(() => {})));
 
-/** A picture written into its room, under its own name. A picture larger than the room gets what the others' held. */
-async function writeIn(room: string | undefined, others: readonly string[], to: string, bytes: Uint8Array): Promise<void> {
-  if (room === undefined) return writeFile(to, bytes, { mode: 0o600, flag: "wx" });
-  if (bytes.length > ROOM_BYTES) await giveBack(others);
-  const h = await open(room, "r+");
-  try {
-    for (let at = 0; at < bytes.length; ) at += (await h.write(bytes, at, bytes.length - at, at)).bytesWritten;
-    await h.truncate(bytes.length);
-  } finally {
-    await h.close();
+/** A picture written into its room, under its own name; where the room can't take it (or is gone), written as any file is, with all the room given back first. */
+export async function writeIn(room: string | undefined, others: readonly string[], to: string, bytes: Uint8Array): Promise<void> {
+  if (room !== undefined) {
+    try {
+      const h = await open(room, "r+");
+      try {
+        for (let at = 0; at < bytes.length; ) at += (await h.write(bytes, at, bytes.length - at, at)).bytesWritten;
+        await h.truncate(bytes.length);
+      } finally {
+        await h.close();
+      }
+      await rename(room, to);
+      return;
+    } catch {
+      // Written below.
+    }
   }
-  await rename(room, to);
+  await giveBack(room === undefined ? others : [room, ...others]);
+  try {
+    await writeFile(to, bytes, { mode: 0o600, flag: "wx" });
+  } catch (err) {
+    await unlink(to).catch(() => {});
+    throw err;
+  }
 }
 
 /** A picture the engine handed over: a file of this process's temporary folder, and no other. */
@@ -232,7 +244,7 @@ function held(args: Args, fixed: unknown): Args {
   return { ...args, model: fixed.model, ...(count === undefined ? {} : { count }), ...(typeof fixed.size === "string" ? { size: fixed.size } : {}) };
 }
 
-export function tool(api: PicturesApi, o: { temp?: string } = {}) {
+export function tool(api: PicturesApi, o: { temp?: string; write?: typeof writeIn } = {}) {
   const p = pictures(api);
   const temp = o.temp ?? tmpdir();
   return {
@@ -278,16 +290,24 @@ export function tool(api: PicturesApi, o: { temp?: string } = {}) {
         if (made.length === 0) return refusal(may, estimate);
         const usd = typeof head.costUsd === "number" && head.costUsd > 0 ? head.costUsd : q.usd;
         const links: Record<string, unknown>[] = [];
+        let lost = 0;
         for (const [i, m] of made.entries()) {
           const path = join(temp, `${randomUUID()}.${m.format === "jpeg" ? "jpg" : m.format}`);
-          await writeIn(room[i], room.slice(i + 1), path, m.bytes);
+          // The maker has answered and is paid: what can be kept is handed over, whatever one of them does.
+          try {
+            await (o.write ?? writeIn)(room[i], room.slice(i + 1), path, m.bytes);
+          } catch {
+            lost++;
+            continue;
+          }
           const name = `${slug(asked.prompt)}${made.length === 1 ? "" : `-${i + 1}`}`;
           links.push({ type: "resource_link", uri: pathToFileURL(path).href, name, mimeType: MIME[m.format], _meta: { "moss/output": true } });
         }
         const cost = usd === undefined ? "billed by tokens" : `about ${money(usd)}`;
         const why = picked.by === "cheapest" ? " No image model is chosen, so the cheapest ready one was used; another can be chosen in Settings." : "";
         return {
-          content: [{ type: "text", text: `Drawn with ${q.title} (${nameOf(picked.entry)}), ${cost}.${why}` }, ...links],
+          content: [{ type: "text", text: `Drawn with ${q.title} (${nameOf(picked.entry)}), ${cost}.${why}${lost === 0 ? "" : ` ${lost} of ${made.length} couldn't be written to this environment's disk, though drawn and billed. Free some space before asking again.`}` }, ...links],
+          ...(links.length === 0 ? { isError: true } : {}),
           structuredContent: { kind: "cost", label: q.title, value: cost },
           _meta: { "moss/spend": spendOf(picked.model.id, usd) },
         };
