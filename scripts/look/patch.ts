@@ -51,13 +51,23 @@ sub("scripts/acceptance/example-steps.ts", [[
     await clickTree(cdp, "Turn off", "button", "Turn off");
     await until(\`\${id} off\`, 20_000, async () => ((await stateOf(rpc, id)) === "off" ? true : undefined));
     let pressed = "pressed";
-    await clickTree(cdp, "Remove…", "button", "Remove", 5_000).catch((e: unknown) => { pressed = "no button: " + String((e as Error).message).slice(0, 60); });
+    // As the harness presses (down and up at once), or as long as a person's press takes, from the place it was aimed at.
+    const hold = Number(process.env.LOOK_HOLD ?? "0");
+    if (hold === 0) await clickTree(cdp, "Remove…", "button", "Remove", 5_000).catch((e: unknown) => { pressed = "no button: " + String((e as Error).message).slice(0, 60); });
+    else for (const d of await treeDocs(cdp)) {
+      const at = await cdp.centerOf(d.session, "button", "Remove").catch(() => undefined);
+      if (at === undefined) continue;
+      const send = (type: string, buttons: number) => cdp.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }), buttons }, d.session);
+      await send("mouseMoved", 0); await send("mousePressed", 1); await sleep(hold); await send("mouseReleased", 0);
+      break;
+    }
     const card = await until("the card", 2_000, async () => (await rpc.request<{ cards: Card[] }>("card.list")).cards.find((c) => c.kind === "change" && c.change === "plugin-remove")).catch(() => undefined);
     const seen: string[] = [];
     for (const d of await treeDocs(cdp)) { const t = await cdp.evaluate(d.session, "window.__look ? JSON.stringify(window.__look) : null").catch(() => null); if (typeof t === "string" && t.length > 2) seen.push(t); }
     if (card === undefined) lost++;
     console.error(\`LOOK round \${i} \${card === undefined ? "NO CARD" : "card"} \${pressed} :: \${seen.join(" ")} :: \${cdp.console.slice(from).filter((e) => e.text.includes("LOOK")).map((e) => e.text).join(" | ")}\`);
     if (card !== undefined) { await ctx.denyCard(card.id); await until("the card answered", 20_000, async () => ((await rpc.request<{ cards: Card[] }>("card.list")).cards.some((c) => c.id === card.id) ? undefined : true)); }
+    for (const d of await treeDocs(cdp)) await cdp.evaluate(d.session, "document.querySelector('.cl-page__head [aria-label=\"All plugins\"]')?.click()").catch(() => undefined);
     await rpc.request("plugin.setEnabled", { id, enabled: true });
     await until(\`\${id} on again\`, 60_000, async () => ((await stateOf(rpc, id)) === "running" ? true : undefined));
     await sleep(700);

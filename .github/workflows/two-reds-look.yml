@@ -8,40 +8,8 @@ permissions:
   contents: read
   packages: read
 jobs:
-  lease:
-    name: lease · ${{ matrix.head }} · ${{ matrix.busy }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        head: [e05271ec47, 04ee091c98]
-        busy: [quiet, busy]
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with: { fetch-depth: 0 }
-      - run: cp -r scripts/look "$RUNNER_TEMP/look" && git checkout --detach ${{ matrix.head }}
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: bun "$RUNNER_TEMP/look/patch.ts" "$GITHUB_WORKSPACE"
-      - name: The row, six hundred times
-        run: |
-          if [ "${{ matrix.busy }}" = busy ]; then
-            for i in 1 2 3 4 5 6; do (while :; do :; done) & done
-            for i in 1 2; do (while :; do dd if=/dev/zero of="$RUNNER_TEMP/fill$i" bs=1M count=48 conv=fsync 2>/dev/null; done) & done
-          fi
-          cd packages/core
-          for i in 1 2 3 4 5 6; do timeout 240 bun test src/sync/tests/earlier-shown.test.ts -t "the lease moves after they meet" --rerun-each 100 >> "$RUNNER_TEMP/out.txt" 2>&1 || true; done
-          echo "LOOK ${{ matrix.head }} ${{ matrix.busy }}: whole $(grep -c 'LOOK whole' "$RUNNER_TEMP/out.txt"), short $(grep -c 'LOOK short' "$RUNNER_TEMP/out.txt")"
-          grep 'LOOK short' "$RUNNER_TEMP/out.txt" | sort | uniq -c | sort -rn | head -12
-          tail -12 "$RUNNER_TEMP/out.txt"
-          kill $(jobs -p) 2>/dev/null || true
   remove:
-    name: remove · ${{ matrix.head }} · ${{ matrix.n }}
+    name: remove · ${{ matrix.head }} · held ${{ matrix.hold }} ms · ${{ matrix.n }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -49,11 +17,13 @@ jobs:
       matrix:
         head: [e05271ec47, 04ee091c98]
         n: [1, 2]
+        hold: [0, 90]
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
       MOSS_ACCEPT_MEASURE: "mac-only"
-      LOOK_ROUNDS: "40"
+      LOOK_ROUNDS: "90"
+      LOOK_HOLD: ${{ matrix.hold }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { fetch-depth: 0 }
