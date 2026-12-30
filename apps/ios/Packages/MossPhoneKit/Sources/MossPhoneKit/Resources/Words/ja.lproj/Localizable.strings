@@ -1297,6 +1297,7 @@
 "Hide sessions in %@" = "%1$@のセッションを隠す";
 "Hide sessions in %lld" = "%1$lldのセッションを隠す";
 "Hide steps" = "ステップを隠す";
+"Hide the panel" = "パネルを隠す";
 "Hide the reasoning" = "推論を隠す";
 "Hides the reasoning" = "推論を非表示にします";
 "High" = "高";

@@ -125,10 +125,14 @@ final class CodePadPictures: XCTestCase {
             // The chat beside it is there to be used, and leaves the panel where it is.
             XCTAssertTrue(app.buttons["session-more"].firstMatch.isHittable)
             app.buttons["Files"].firstMatch.tap()
-            XCTAssertTrue(app.navigationBars["Files"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == 'Sources'")).firstMatch.waitForExistence(timeout: 10))
+            // One row: no title a tab says already, and nothing to finish.
+            XCTAssertFalse(app.buttons["Done"].exists)
+            XCTAssertFalse(app.navigationBars["Files"].exists)
+            XCTAssertEqual(app.buttons["hide-panel"].firstMatch.frame.midY, app.buttons["session-more"].firstMatch.frame.midY, accuracy: 4)
             Thread.sleep(forTimeInterval: 1)
             try shot("panels-files", look)
-            app.buttons["Done"].firstMatch.tap()
+            app.buttons["hide-panel"].firstMatch.tap()
             XCTAssertTrue(tab.waitForNonExistence(timeout: 10))
         }
     }
