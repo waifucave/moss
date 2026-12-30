@@ -49,7 +49,7 @@ describe.if(process.platform === "darwin")("the host lock (macOS)", () => {
 
 test("the dev helper that runs a checkout's build is no packaged app; one inside a packaged dev app, and the release's, are", () => {
   const dev = "/t/dist/dev/app/MOSS Code Dev.app/Contents/Frameworks/MOSS Host Dev.app/Contents", dist = "/Applications/MOSS.app/Contents/Frameworks/MOSS Host.app/Contents";
-  const at = (c: string, has: string) => hostFromCheckout(`${c}/MacOS/x`, `${c}/Resources`, (p) => p === `${c}/Resources/${has}`);
+  const at = (c: string, has: string) => hostFromCheckout(`${c}/MacOS/x`, `${c}/Resources`, (p) => p.replaceAll("\\", "/") === `${c}/Resources/${has}`);
   expect([at(dev, "app/boot.js"), at(dev, "app.asar"), at(dist, "app.asar"), at(dist, "app/boot.js")]).toEqual([true, false, false, false]);
 });
 
