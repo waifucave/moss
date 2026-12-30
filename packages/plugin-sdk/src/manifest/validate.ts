@@ -291,7 +291,7 @@ function checkSetting(f: Findings, key: string, s: Record<string, unknown>, hasH
   if (s.about === "portrait" && !(type === "string" && s.scope === "bot" && s.hidden === true && s.dependsOn !== undefined)) f.warn("setting_portrait", at, "`about: \"portrait\"` applies only to a `hidden` `string` of scope `bot` that names in `dependsOn` what it is a picture of");
   if (s.dependsOn !== undefined && !(perBot(s) && perBot(all[s.dependsOn as string]))) f.warn("setting_depends_on", at, "`dependsOn` names another setting of this plugin, and both are of scope `bot` or `bot-device`");
   if (s.userOnly === true && !(type === "boolean" && (s.scope === "device" || s.scope === "bot-device") && s.default !== true)) f.error("plugin", "setting_user_only", at, "`userOnly` is for a `boolean` setting of scope `device` or `bot-device` that isn't on by default: one that syncs would be switched on from another device");
-  if (s.page !== undefined && !bundled) f.error("plugin", "setting_page_bundled_only", [...at, "page"], "only a setting of the plugins MOSS ships can say on which page of Settings it stands; yours is on your plugin's own page");
+  if (s.page !== undefined && !bundled) f.warn("setting_page_bundled_only", [...at, "page"], "only a setting of the plugins MOSS ships can say on which page of Settings it stands; yours is on your plugin's own page");
   if (s.page !== undefined && perBot(s)) f.warn("setting_page", at, "`page` applies only to a setting of scope `account` or `device`");
   if (s.default === undefined) return;
   if (type === "secret") {

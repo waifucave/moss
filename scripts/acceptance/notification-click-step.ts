@@ -55,7 +55,7 @@ export async function notificationClickStep(x: NotificationClickCtx): Promise<st
     await x.until(`the press on ${id}`, 20_000, () => (log().includes(`test: notification ${id} pressed`) ? true : undefined), 100);
   };
   /** What a click that did nothing says of itself. */
-  const why = (log: string): string => log.split("\n").filter((l) => /notify|host: open|test: /.test(l)).slice(-6).join(" | ").slice(0, 900);
+  const why = (log: string): string => log.split("\n").filter((l) => /notify|host: open|test: |touches: |surface: pill|router: /.test(l)).slice(-8).join(" | ").slice(0, 900);
   const { bot: { id: bramble } } = await c.request<{ bot: { id: string } }>("bot.create", { name: "Bramble", model: x.model });
   const talks = async () => (await c.request<{ bots: { id: string; mainSession: string }[] }>("bot.list", {})).bots;
   const main = await x.until("the bot's conversation", 30_000, async () => (await talks()).find((b) => b.id === bramble)?.mainSession, 300);

@@ -85,6 +85,7 @@ export class FakeSettings {
       app("com.example.notebook", "Notebook", "always"), app("com.example.reminders", "Reminders", "ask"), app("com.example.shell", "Shell", "refuse"),
       { id: "coding.toolType", section: "devices", title: "Tool type", apps: CODE, kind: "choice", choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }], value: "normal", belongs: "person", change: "yes" },
       toggle("push.session.s_1", "notifications", "Phone alerts for Changelog", true, { apps: CODE }),
+      toggle("plugin:moss/pill.keepOnScreen", "appearance", "Keep the message pill on the screen", false, { belongs: "person", help: "Off, it comes when you call it: with a four-finger tap on a Mac's trackpad, or with Dispatch Pill in the menu bar or tray." }),
       toggle("plugin:moss/voice.speakReplies", "plugin:moss/voice", "Speak replies", true, { apps: CODE, belongs: "person", help: "Your bots say their replies aloud with their voices." }),
       { id: "plugin:moss/voice.listener", section: "plugin:moss/voice", title: "Writes down what you say", apps: BOTH, kind: "choice", choicesFrom: "plugin:moss/voice.listener", value: "moss/fish-audio#fish-audio", belongs: "person", change: "yes" },
       { id: "plugin:moss/voice.language", section: "plugin:moss/voice", title: "The language you speak", help: "What is written down when you dictate or talk.", apps: BOTH, kind: "choice", choicesFrom: "plugin:moss/voice.language", value: "", belongs: "person", change: "yes" },

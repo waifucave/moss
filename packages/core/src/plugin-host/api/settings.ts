@@ -387,7 +387,7 @@ export class PluginSettings {
         ...(scope === "bot" && f.about === "look" ? { about: f.about } : {}),
         ...(scope === "bot" && bot !== undefined && !this.#useful(values.bot[bot], byKey, key) ? { idle: true as const } : {}),
         ...(scope === "bot" && bot === undefined && f.type === "boolean" && this.#someBot(values, byKey, key) ? { someBot: true as const } : {}),
-        ...(scope !== "bot" && f.page !== undefined ? { page: f.page } : {}),
+        ...(scope !== "bot" && f.page !== undefined && this.#o.registry.get(pluginId)?.source === "bundled" ? { page: f.page } : {}),
         ...(f.type === "number" && f.min !== undefined ? { min: f.min } : {}),
         ...(f.type === "number" && f.max !== undefined ? { max: f.max } : {}),
         ...(f.type !== "secret" && asks(key) ? { asks: true as const } : {}),

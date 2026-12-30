@@ -103,10 +103,11 @@ describe("the envelope", () => {
     expect([codes("figure"), codes("all"), codes("nothing")]).toEqual([[], ["mcp_preload_with"], ["mcp_preload_with"]]);
   });
 
-  test("a setting of a plugin MOSS ships says on which page of Settings it stands, from a closed list; another plugin's can't", () => {
+  test("a setting of a plugin MOSS ships says on which page of Settings it stands, from a closed list; another plugin's stays on its own page and is told so", () => {
     const at = (page: string, bundled: boolean, scope = "account") => validateManifest({ ...min(), settings: { a: { type: "boolean", title: "A", scope, page } } }, { bundled });
-    expect([at("appearance", true).ok, at("appearance", false).ok, at("elsewhere", true).ok]).toEqual([true, false, false]);
-    expect(has(at("appearance", false), "setting_page_bundled_only", "plugin")).toBe(true);
+    expect([at("appearance", true).ok, at("appearance", false).ok, at("elsewhere", true).ok]).toEqual([true, true, false]);
+    expect(at("appearance", false).issues.map((f) => [f.severity, f.code])).toContainEqual(["warning", "setting_page_bundled_only"]);
+    expect(at("appearance", true).issues.map((f) => f.code)).not.toContain("setting_page_bundled_only");
     expect(at("appearance", true, "bot").issues.map((f) => f.code)).toContain("setting_page");
   });
 
