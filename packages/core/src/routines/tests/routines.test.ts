@@ -218,33 +218,33 @@ describe("the routine engine", () => {
     engine.stop();
   });
 
-  test("an old file runs as before: its zone and its lower level hold, `chat` says where, and what a routine no longer has is passed over", async () => {
+  test("an old file keeps its zone and uses Ask if risky, `chat` says where, and what a routine no longer has is passed over", async () => {
     const home = tempHome(), clock = new FakeClock({ start: iso("2026-12-27T06:00:00Z") });
     const old = (more: string) => `${more}level: ask\ntimezone: Europe/Berlin\nmissed: run-once\noffline: local\nmodel: openai/gpt-6.2-sol\neffort: high\ntriggers:\n  - schedule: "0 8 * * *"`;
     const first = write(home, "one", old("id: r_oneone01\nname: One\nchat: true\n"));
     write(home, "two", old("id: r_twotwo01\nname: Two\n"));
     const text = readFileSync(first, "utf8"), { engine, bots } = engineOn(home, clock, { tz: "America/New_York" });
     await engine.start();
-    expect(engine.list("alpha").map((r) => [r.name, r.thread, r.chat, r.level, r.nextRunAt])).toEqual([["One", "fork", true, "ask", iso("2026-12-27T07:00:00Z")], ["Two", "new", undefined, "ask", iso("2026-12-27T07:00:00Z")]]);
+    expect(engine.list("alpha").map((r) => [r.name, r.thread, r.chat, r.level, r.nextRunAt])).toEqual([["One", "fork", true, "ask-risky", iso("2026-12-27T07:00:00Z")], ["Two", "new", undefined, "ask-risky", iso("2026-12-27T07:00:00Z")]]);
     expect(engine.list("alpha").map((r) => r.zone)).toEqual(["Europe/Berlin", "Europe/Berlin"]);
     clock.advance(3_600_000);
     await flush();
-    expect(bots.runs.map((r) => [r.name, r.chat, r.level, "model" in r])).toEqual([["One", true, "ask", false], ["Two", undefined, "ask", false]]);
+    expect(bots.runs.map((r) => [r.name, r.chat, r.level, "model" in r])).toEqual([["One", true, "ask-risky", false], ["Two", undefined, "ask-risky", false]]);
     expect(readFileSync(first, "utf8")).toBe(text);
     engine.stop();
   });
 
-  test("a file's level only lowers: one below the environment's holds, one above it runs at the environment's", async () => {
+  test("a bot routine cannot raise its environment’s level", async () => {
     const home = tempHome(), clock = new FakeClock();
     write(home, "deploy", "id: r_deploy01\nlevel: automatic\ntriggers: []");
     write(home, "lower", "id: r_lower001\nlevel: ask\ntriggers: []");
     const { engine, bots } = engineOn(home, clock);
     await engine.start();
     expect(engine.get("r_deploy01")).toMatchObject({ state: "active", level: "ask-risky" });
-    expect(engine.get("r_lower001")).toMatchObject({ state: "active", level: "ask" });
+    expect(engine.get("r_lower001")).toMatchObject({ state: "active", level: "ask-risky" });
     for (const id of ["r_deploy01", "r_lower001"]) await engine.runNow(id);
     await flush();
-    expect(bots.runs.map((r) => r.level)).toEqual(["ask-risky", "ask"]);
+    expect(bots.runs.map((r) => r.level)).toEqual(["ask-risky", "ask-risky"]);
     engine.stop();
   });
 

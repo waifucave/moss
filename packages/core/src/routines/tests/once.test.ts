@@ -119,7 +119,7 @@ describe("a routine that runs once", () => {
     await w.engine.start();
     expect(w.engine.get(ID)?.zone).toBe("America/New_York");
     const changed = await w.engine.edit(ID, "alpha", { schedule: "at 2026-12-27 09:00" });
-    expect(changed.zone).toBeUndefined();
+    expect(changed.zone).toBe("Europe/Berlin");
     expect(changed.nextRunAt).toBe(START + HOUR);
     clock.advance(HOUR);
     await settle();

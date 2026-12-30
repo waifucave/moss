@@ -28,6 +28,8 @@ const full: SettingsSources = {
   appearance: () => [{ pluginId: "moss/base-theme", name: "Plain", themes: [{ id: "base" }], locales: [{ lang: "de" }] }],
   coding: { instructions: async () => "Be brief.", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {}, statusLabels: () => false, setStatusLabels: async () => {}, transcript: () => "standard", setTranscript: async () => {}, notices: () => "all", setNotices: async () => {} },
   defaultModel: () => "anthropic/claude-x",
+  zone: { read: () => ({ pin: "auto", device: "UTC" }), pin: () => {}, report: () => {} },
+  jobs: { get: () => ({ model: null, explicit: false, effort: null, efforts: ["low"], permitted: [] }), set: () => {} },
   localModel: () => ({ state: "ready", name: "Small" }), setLocalModel: async () => {}, localFiles: () => ({ at: "here", total: 1_252_647_520 }), setLocalFiles: async () => {}, offline: () => ({ when: "ask", routines: "skip" }), setOffline: async () => {},
   toolRows: () => [{ pluginId: "moss/web", name: "Web", server: "web", tools: [{ permission: "ask" }] }],
   apps: () => [{ row: "opensky:foreground", name: "Your mouse and keyboard", answer: "ask", at: 0 }, { row: "opensky:com.apple.TextEdit", name: "TextEdit", answer: "always", at: 1 }], setApp: () => {},
@@ -45,12 +47,12 @@ const full: SettingsSources = {
       case "ui.settings": return { picks: [], lists: [] };
       case "plugin.settings.get": {
         const { id } = params as { id: string };
-        return { settings: Object.entries(manifests.find((m) => m.id === id)!.manifest.settings!).map(([key, f]) => ({ key, title: key, scope: "account", required: false, set: false, ...f })) };
+        return { settings: Object.entries(manifests.find((m) => m.id === id)!.manifest.settings!).map(([key, f]) => ({ key, title: key, scope: "account", required: false, set: false, ...f, ...(f.scope === "bot-device" ? { scope: "bot" } : {}) })) };
       }
       default: return {};
     }
   },
-  setLevel: async () => {}, attach: () => undefined, setAttach: async () => {},
+  setLevel: async () => {}, setCodingStart: async () => {}, attach: () => undefined, setAttach: async () => {},
   pluginsWithSettings: () => manifests.map((m) => m.id),
   storedKeys: async () => [{ pluginId: "moss/model-anthropic", index: 0, name: "Anthropic" }],
   botsHere: async () => [{ id: "pip", name: "Pip", mainSession: "s_pip", instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 } as BotRecordView],

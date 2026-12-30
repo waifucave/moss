@@ -255,6 +255,13 @@ export async function runPluginMarketplaceListRoute(deps: PluginRouteDeps): Prom
 export type PluginMarketplaceUpdateOutcome = { ok: true } | { ok: false; message: string };
 
 export async function runPluginMarketplaceUpdateRoute(deps: PluginRouteDeps, name?: string): Promise<PluginMarketplaceUpdateOutcome> {
+  // Since SDK 0.0.166 an update of an empty list succeeds without doing
+  // anything. Say how to add the first marketplace on either route.
+  if (name === undefined) {
+    const known = await runPluginMarketplaceListRoute(deps);
+    if (!known.ok) return known;
+    if (!known.marketplaces.length) return { ok: false, message: t("cli.claude.marketNoneYet") };
+  }
   try {
     if (deps.door) {
       await deps.door.pluginMarketplaceUpdate(name);

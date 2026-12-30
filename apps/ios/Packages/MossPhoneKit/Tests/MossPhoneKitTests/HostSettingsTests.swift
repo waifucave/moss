@@ -161,7 +161,7 @@ final class HostSettingsTests: XCTestCase {
         await client.setHostPagesOffered(false)
         let refused = await host.saveSecret(name: "mail", purpose: "Send", value: value)
         XCTAssertFalse(refused)
-        XCTAssertEqual(host.notes["secret"], "The secret wasn't saved. Try again.")
+        XCTAssertEqual(host.notes["secret"], "The secret may not have been saved. Look before you try again.")
         let (_, code) = await make(.code)
         await code.host.loadSecrets()
         XCTAssertNil(code.host.secrets, "the bots' secrets are MOSS's")

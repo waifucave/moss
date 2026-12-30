@@ -57,6 +57,12 @@ async function once(url: string, o: StreamOptions, l: Required<FetchLimits>, pla
     phase = setTimeout(() => ctl.abort(new BrieflyUnwell(why)), ms);
   };
   const reason = (err: unknown): Error => (ctl.signal.aborted && ctl.signal.reason instanceof Error ? ctl.signal.reason : err instanceof Error ? err : new Error(String(err)));
+  const afresh = async (): Promise<void> => {
+    await file.truncate(0);
+    so.got = 0;
+    so.hash = createHash("sha256");
+    o.progress?.(0);
+  };
   try {
     let at = httpsUrl(url);
     let res: Response | undefined;
@@ -80,14 +86,16 @@ async function once(url: string, o: StreamOptions, l: Required<FetchLimits>, pla
     }
     if (!res.ok) {
       await res.body?.cancel().catch(() => undefined);
+      // The part asked for isn't there (the server's file is another one now): the next try takes the file from its beginning.
+      if (so.got > 0 && res.status === 416) {
+        await afresh();
+        throw new BrieflyUnwell("it doesn't have the part that is missing");
+      }
       throw unwellStatus(res.status) ? new BrieflyUnwell(`it answered ${res.status}`, res.headers.get("retry-after")) : new Error(`it answered ${res.status}`);
     }
     // Only the very part that is missing goes on; any other answer is the file from its beginning.
     if (so.got > 0 && !(res.status === 206 && res.headers.get("content-range") === `bytes ${so.got}-${o.size - 1}/${o.size}`)) {
-      await file.truncate(0);
-      so.got = 0;
-      so.hash = createHash("sha256");
-      o.progress?.(0);
+      await afresh();
       if (res.status === 206) { await res.body?.cancel().catch(() => undefined); throw new BrieflyUnwell("it sent another part than the one asked for"); }
     }
     const from = so.got, length = Number(res.headers.get("content-length") ?? "NaN"), declared = Number.isFinite(length) ? from + length : length;

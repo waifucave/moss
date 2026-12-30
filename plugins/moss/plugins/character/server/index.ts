@@ -6,13 +6,16 @@
 //
 // Exports (the SDK's `HostModule`):
 //   start(api) / stop(reason)   the host half's lifecycle
+//   body                        a bot that has a character is told of it (its `hooks` entry)
 //   mcp.figure                  serves the `figure` server on one in-process transport
 //   ui.answered                 a figure's answer to one call
+//   ui.figureChoices            the figures a bot may have on the screen, for its setting
 //   ui.importModel, removeModel the person's own models, from a pick in its Settings section (import.ts)
-import type { HandlerContext, HostPluginApi } from "@waifucave/moss-plugin-sdk";
+import type { HandlerContext, HookInput, HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import { ImportRefused, importModel, removeModelFiles, type ImportFormat, type OwnModel } from "./import";
 import { serveMcp, type McpServerTransport } from "./mcp";
-import { FIGURE_TOOLS, runFigureTool } from "./tools";
+import { bodyNote, FIGURE_TOOLS, runFigureTool } from "./tools";
+import { abilitiesOf, failedNow, given, NO_FIGURE } from "../shared/none";
 
 /** The event the figures listen for (client/figure.tsx `TOOL_EVENT`). */
 export const TOOL_EVENT = "figure-tool";
@@ -23,7 +26,7 @@ type Api = Pick<HostPluginApi, "ui">;
 const waiting = new Map<string, (answer: unknown) => void>();
 let n = 0;
 
-export async function start(_a: Api): Promise<void> {}
+export async function start(): Promise<void> {}
 
 export async function stop(): Promise<void> {
   for (const done of waiting.values()) done(undefined);
@@ -63,7 +66,43 @@ const ownList = (raw: unknown): OwnModel[] => {
   }
 };
 
+const PACKS_POINT = "moss.character.packs";
+
+/** What each conversation was told of its bot's character. */
+const told = new Map<string, string>();
+/** A bot that has a character knows it for its own body (`hooks` entry `body`): once in a conversation, and again when the character changes or the
+ *  conversation is shortened. */
+export async function body(input: HookInput, ctx: HandlerContext): Promise<{ note: { label: string; text: string } } | undefined> {
+  const { session, bot } = input;
+  if (input.event === "compact.after") { told.delete(session.id); return undefined; }
+  if (bot === undefined || (session.kind !== "bot" && session.kind !== "side-thread")) return undefined;
+  const figure = given(await ctx.api.settings.get<string>("botFigure", { bot }));
+  if (figure === "") { told.delete(session.id); return undefined; }
+  const text = bodyNote(abilitiesOf(await ctx.api.settings.get<string>("botFigureHas", { bot }), figure));
+  if (told.get(session.id) === text) return undefined;
+  if (told.size > 500) told.clear();
+  told.set(session.id, text);
+  return { note: { label: "Your character", text } };
+}
+
 export const ui = {
+  /** The choices of a bot's `botFigure`: none, each pack's figure, each model of the person's own, each with the licence it names. */
+  figureChoices: async (args: unknown, ctx: HandlerContext): Promise<{ value: string; title: string; help?: string }[]> => {
+    const packs = await ctx.api.points.entries<{ name?: unknown; file?: unknown; license?: unknown }>(PACKS_POINT);
+    const nameOf = (n: unknown): string | undefined => (typeof n === "string" ? n : typeof (n as { en?: unknown } | null)?.en === "string" ? (n as { en: string }).en : undefined);
+    const licence = (l: unknown) => (typeof l === "string" && l !== "" ? { help: l.slice(0, 300) } : {});
+    const own = ownList(await ctx.api.settings.get("ownModels"));
+    // Where the bot's own can't be shown, its line says why.
+    const bot = (args as { bot?: unknown } | null)?.bot, of = typeof bot === "string" ? { bot } : undefined;
+    const picked = of === undefined ? undefined : await ctx.api.settings.get<string>("botFigure", of);
+    const why = of === undefined || picked === undefined ? "" : failedNow(await ctx.api.settings.get<string>("botFigureFailed", of), picked) || failedNow(await ctx.api.settings.get<string>("botScreenFailed", of), picked);
+    const said = <T extends { value: string; help?: string }>(c: T): T => (why !== "" && c.value === picked ? { ...c, help: [why, c.help].filter(Boolean).join(" ").slice(0, 500) } : c);
+    return [
+      { value: NO_FIGURE, title: "None" },
+      ...packs.flatMap((e) => (typeof e.value?.file === "string" ? [{ value: `pack:${e.pluginId}#${e.entryId}`, title: nameOf(e.value.name) ?? e.entryId, ...licence(e.value.license) }] : [])),
+      ...own.map((m) => ({ value: `own:${m.format}:${m.file}`, title: m.name, ...licence(m.credit) })),
+    ].map(said).slice(0, 200);
+  },
   /** The person's pick (a token of the app's picker) copied in as one of their own models: its line, or why not. */
   importModel: async (args: unknown, ctx: HandlerContext): Promise<{ model: OwnModel } | { refused: string }> => {
     const { token, name } = (args ?? {}) as { token?: unknown; name?: unknown };

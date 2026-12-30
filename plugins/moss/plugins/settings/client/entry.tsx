@@ -1,4 +1,4 @@
-import { listedEnvironment } from "./listed-words";
+import { botLevelView, listedEnvironment } from "./listed-words";
 import { windowText } from "./window-text";
 // Settings on the runtime: the `main` entry keyed `settings`, which the shell shows as a dialog over the tab under it.
 // Only MOSS's own settings: the account, the devices, appearance (the theme plugin, the language), notifications,
@@ -44,11 +44,15 @@ export interface SettingsEntryProps {
    *  in it to bring into view and mark (lane E's `useOpen`: a device's id on Devices, a plugin's id on Plugins, a
    *  computer's name on Levels, a bot's id on Bots). `key` is one plugin's key (`item`: its id, and the time of the press, so that
    *  a second press is another place): its row on the keys' page, where a press of its own opens the app's key dialog. */
-  params?: { section?: string; item?: string };
+  params?: { section?: string; item?: string; /** A card whose row behind the bell was pressed. */ card?: string };
   navigate?: (route: { route: string; params: Record<string, string> }) => void;
   close?: () => void;
   /** The shell asks for the settings as rows (SettingsRows.tsx) instead of their page. */
   onActions?: (actions: WindowAction[]) => void;
+  /** With no Settings open the shell asks for these cards alone (their ids), over its window: they look and answer as they do over Settings. */
+  ownCards?: readonly string[];
+  /** The person's cards placed in this window (the shell says them): the only ones asked here. */
+  cardsHere?: readonly string[];
   /** How long a sign-in is waited for and how often the account is read meanwhile (the engine's 10 minutes and 2 seconds; a test's shorter ones). */
   accountTimers?: { waitMs?: number; pollMs?: number };
 }
@@ -135,8 +139,9 @@ async function load(core: CoreClient): Promise<Loaded> {
   };
 }
 
-/** Settings' page; or, for the window's search, only its rows. */
+/** Settings' page; or, for the window's search, only its rows; or, with neither open, only the cards about what the person started. */
 export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
+  if (props.ownCards !== undefined) return <div className="cl-settings__alone" data-code-settings=""><SettingsCards only={props.ownCards} /></div>;
   return props.onActions !== undefined ? <SettingsRows navigate={props.navigate} onActions={props.onActions} /> : <SettingsPage props={props} />;
 }
 
@@ -421,7 +426,15 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   const pairCall = (m: string, p: unknown): Promise<any> => (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p);
   const pairingFailed = (err: unknown): void => {
     pairingRef.current = undefined;
-    setPairing({ ended: S.pairFailed(item !== "setup-join" && err instanceof Error ? errorWords(err) : "") });
+    const reason = err instanceof Error ? errorWords(err) : "";
+    // Setup normally keeps unknown errors off the page. Only the known
+    // pairing outcomes and the engine's named recovery advice belong here.
+    const message = err instanceof Error ? err.message : "";
+    const recovery = ["the other device refused the pairing", "already paired", "the pairing is taken"].some((line) => message.endsWith(line)) ||
+      message.includes("This change couldn't be saved on this environment. Check its disk:") ||
+      message.includes("is already paired there. In Settings → Devices there, remove") ||
+      message.includes("is already paired here. In Settings → Devices here, remove");
+    setPairing({ ended: S.pairFailed(item !== "setup-join" || recovery ? reason : "") });
   };
   // The core's choice, read again, is what the control shows from then on.
   useEffect(() => setThemePick(undefined), [loaded]);
@@ -503,13 +516,10 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     // A level is the settings list's own entry: read, changed and offered as the list says (off or older: said, not offered).
     levels: computers.map((c) => {
       const entry = environments?.find((e) => e.computer === c.name)?.entries.find((e) => e.id === "computer.level");
-      return { computer: c.name, ...(c.link === "self" ? { here: true } : {}), level: typeof entry?.value === "string" ? entry.value : c.level, ...(entry?.change === "yes" || entry?.change === "confirm" ? {} : { fixed: true as const }) };
+      return { computer: c.name, ...(c.link === "self" ? { here: true } : {}), ...botLevelView(c.level, entry), ...(entry?.change === "yes" || entry?.change === "confirm" ? {} : { fixed: true as const }) };
     }),
     levelOptions: [
-      { id: "read-only", label: windowText("moss.settings.ui.readOnly") },
-      { id: "ask", label: windowText("moss.settings.ui.askBeforeEveryAction") },
       { id: "ask-risky", label: windowText("moss.settings.ui.askBeforeRiskyActions") },
-      { id: "accept-edits", label: windowText("moss.settings.ui.askBeforeRiskyActionsEditsAllowed") },
       { id: "automatic", label: windowText("moss.settings.ui.fullyAutomatic") },
     ],
     ...(botsRun ? { botsRun } : {}),
@@ -585,7 +595,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
 
   return (
     <SettingsModal
-      cards={<SettingsCards />}
+      cards={<SettingsCards {...(props.params?.card === undefined ? {} : { asked: props.params.card })} {...(props.cardsHere === undefined ? {} : { here: props.cardsHere })} />}
       {...(failure !== undefined ? { failure } : {})}
       onOpenLink={(url) => void openLink(url)}
       saves={{ busy, failed }}

@@ -84,13 +84,25 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
   let rows: NoticeRow[] = [];
   let waiting: WaitingRow[] = [];
   const reviews = new Map<string, "waiting" | "failed">();
+  /** What the open list was already said to have shown, so a "seen" that fails isn't asked over and over. */
+  const shown = new Set<string>();
+  /** The list is open: what is in it is seen, also what arrives while it is. */
+  const look = (): void => {
+    const fresh = open ? rows.filter((r) => !r.seen && !shown.has(`${r.id} ${r.at}`)) : [];
+    if (fresh.length === 0) return;
+    for (const r of fresh) shown.add(`${r.id} ${r.at}`);
+    void call("notices.seen", {}).then(refresh, refresh);
+  };
   // Keep the actual pointer target attached while the seen event refreshes the list.
   // Removing it between pointerdown and pointerup loses the person's close click.
   const pill = el("button", { type: "button", class: "moss-notices__pill", "data-notices-row": "" });
   // The sidebar's button beside it has this size.
   pill.append(iconElement("bell", 20));
   const draw = (restore = host.contains(document.activeElement)): void => {
-    host.querySelector("[data-notices-list]")?.remove();
+    // The list is drawn anew on every change: where the person had scrolled it to is kept.
+    const scrolled = host.querySelector<HTMLElement>("[data-notices-list]");
+    const at = scrolled?.scrollTop ?? 0;
+    scrolled?.remove();
     const unseen = rows.filter((r) => !r.seen).length;
     host.hidden = rows.length + waiting.length === 0;
     if (host.hidden) { open = false; pill.remove(); return; }
@@ -137,6 +149,7 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
       all.addEventListener("click", () => void call("notices.dismiss", {}).then(refresh, refresh));
       if (rows.length > 0) panel.append(el("header", { class: "moss-notices__head" }, el("h2", {}, t("notices.title"), " ", el("span", { class: "moss-notices__many", "data-notices-many": "" }, String(rows.length))), all), list);
       host.prepend(panel);
+      panel.scrollTop = at;
     }
     const label = t("notices.row");
     const said = [waiting.length > 0 ? t("notices.waiting-row", { count: waiting.length }) : "", rows.length === 0 ? "" : unseen ? label + " (" + unseen + ")" : label].filter((x) => x !== "").join(", ");
@@ -151,7 +164,8 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
   pill.addEventListener("click", () => {
     open = !open;
     draw();
-    if (open && rows.some(r => !r.seen)) void call("notices.seen", {}).then(refresh, refresh);
+    shown.clear();
+    look();
   });
   host.addEventListener("keydown", event => {
     if (event.key !== "Escape" || !open) return;
@@ -172,6 +186,7 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
     rows = noticeRows(answer);
     waiting = waitingRows(answer);
     draw();
+    look();
     return ok;
   }
   async function retry(): Promise<void> {

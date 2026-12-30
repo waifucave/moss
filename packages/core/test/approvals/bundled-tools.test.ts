@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { botApprovalCheck } from "../../src/approvals/bot-check";
 import { builtCopy, type OfferedServer } from "../../src/approvals/bundled-tools";
-import { pluginToolReadOnly, pluginWebTool } from "../../src/registry/read-only-tools";
+import { pluginToolContained, pluginToolReadOnly, pluginWebTool } from "../../src/registry/read-only-tools";
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
 import type { BotSessionContext } from "../../src/bots/service";
 import { FakeApprovalBroker } from "../../src/contracts/fakes/approval-broker";
@@ -59,6 +59,12 @@ afterAll(() => {
 
 describe("the build's copy's declared tools on the staged tree", () => {
   const built = () => builtCopy({ record: (id: string) => opened.registry.get(id), staged });
+  test("the avatar's movements change only its own display, from its manifest; another tool, or a copy that isn't the build's, still asks", () => {
+    const reg = opened.registry, at = (tool: string, o?: object) => pluginToolContained(reg, "moss/character", "figure", tool, o);
+    expect(["set_expression", "play_motion", "toggle_outfit"].map((t) => at(t, { built: built() }))).toEqual([true, true, true]);
+    expect([at("figure_status", { built: built() }), at("nope", { built: built() }), at("set_expression")]).toEqual([false, false, false]);
+    expect(pluginToolReadOnly(reg, "moss/character", "figure", "figure_status", { built: built() })).toBe(true);
+  });
   test("the builder's PluginNew is a read and the web plugin's tools are a search and a fetch, from their manifests", () => {
     const reg = opened.registry;
     expect(offered().find((s) => s.plugin === "moss/plugin-builder")).toEqual({ server: "builder", plugin: "moss/plugin-builder", tools: [{ name: "PluginNew" }] });

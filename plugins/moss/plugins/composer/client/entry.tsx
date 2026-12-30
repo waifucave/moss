@@ -1,4 +1,4 @@
-import { errorWords, saidWords, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { copyText, notCopied, errorWords, saidWords, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The composer on the runtime: the `composer` entry, for a session's live tab (MOSS Code's window has no bot's tab, spec
 // §9.4: the session is a code session, read with `sessions.read`). It sends the user's
 // message through `useUserSend` (the app counts it as the user's only from a real key press or click, §5.5),
@@ -43,7 +43,7 @@ import { useHint, type HintId } from "./hints";
 import { S } from "./strings";
 import { useOwn } from "./own";
 import { useTalkHere } from "./talk-now";
-import { bringBack, bringFiles, carryUnsent, keepUnsent, nextFileId, takeUnsent, unsentOf, type CarriedUnsent, type HeldFile } from "./unsent";
+import { bringBack, bringFiles, carryUnsent, keepUnsent, nextFileId, takeUnsent, tellTaken, unsentOf, whenTaken, wroteBox, type CarriedUnsent, type HeldFile } from "./unsent";
 import type { ComposerActionId, ComposerBranches, ComposerFolders, ComposerGoBack, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting, ContextFill } from "./types";
 
 /** An environment's folders as one-use tokens and names (`agent.folders`): inside one, or its home with the ones used last. */
@@ -354,11 +354,11 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   useState(() => { if (came !== undefined) takeUnsent(came); });
   // A window that opens later has them too: from what the app kept on this computer, there before the box is first drawn.
   const stands = useKeptHere();
-  const broughtTo = useRef<{ id: string; files: number } | undefined>(undefined);
+  const broughtTo = useRef<{ id: string; files: number; fileIds?: readonly string[] } | undefined>(undefined);
   if (broughtTo.current?.id !== id) {
-    const box = stands.read().boxes[id];
-    broughtTo.current = { id, files: unsentOf(id).files.length > 0 ? 0 : box?.files ?? 0 };
-    bringBack(id, box?.words);
+    const here = stands.read(), box = here.boxes[id];
+    bringBack(id, box, here.kept === true);
+    broughtTo.current = { id, ...(box?.fileIds ? { fileIds: box.fileIds } : {}), files: unsentOf(id).files.some((f) => f.at !== undefined) ? 0 : box?.files ?? 0 };
   }
   const [draft, keepDraft] = useKept<string>(`composer.draft:${id}`, () => unsentOf(id).draft);
   const drawnFor = useRef<string | undefined>(undefined);
@@ -388,6 +388,16 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     set current(files: readonly HeldFile[]) { keepUnsent(id, { files }); drawFiles(); },
   }), [id]);
   const heldFiles = held.current;
+  // A box that has gone (another page is shown) can still hear that its message was taken; the one drawn since then shows what is held now.
+  const gone = useRef(false);
+  useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
+  // Main clears only the saved draft that was sent. An unconditional blank save here could
+  // erase a newer draft already written by the other window.
+  const cleared = useRef<string | undefined>(undefined);
+  useEffect(() => whenTaken((session) => { if (session === id) {
+    if (unsentOf(id).draft === "" && !held.current.length) cleared.current = id;
+    setDraft((d) => d); drawFiles();
+  } }), [id, setDraft, held]);
   useEffect(() => { for (const f of heldFiles) if (f.data === undefined) void f.bytes.then((b) => { f.data = b; }, () => undefined); }, [heldFiles]);
   const takesFiles = kind === "coding";
   // The files that stood there come a moment after the words; until they are here nothing is said of the box, or they would be forgotten.
@@ -398,7 +408,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     if (!coming) return;
     let on = true;
     void stands.files(id).then((came) => {
-      if (!on) return;
+      if (!on || bringing.files === 0) return;
       // One too large to go as a picture stood as a file (`take`), and stands as one again.
       bringFiles(id, came, (name, data) => (data.length > MAX_PICTURE_BYTES || !beginsAsPicture(data) ? undefined : pictureMediaType(name)));
       bringing.files = 0;
@@ -408,10 +418,30 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   }, [id, stands, bringing, coming]);
   // What stands in the box, for the next window: gone once it is sent or emptied, and never a private chat's.
   const leavesNothing = session === undefined || (session as { private?: boolean }).private === true;
+  useLayerMessage((m) => {
+    if (m.type !== "draft-sent" || m.session !== id || leavesNothing) return;
+    const here = unsentOf(id);
+    const ids = coming && !here.files.length ? bringing.fileIds : here.files.map((f) => f.at);
+    if (here.draft !== m.words || !ids || ids.length !== m.files.length || !ids.every((at, i) => at === m.files[i])) return;
+    bringing.files = 0;
+    stands.cancelBox(id);
+    cleared.current = id;
+    wroteBox(id, "", []);
+    setDraft("");
+    held.current = [];
+  });
   useEffect(() => {
     if (leavesNothing || coming) return;
+    const retired = cleared.current === id;
+    cleared.current = undefined;
+    if (retired && draft === "" && !heldFiles.length) return;
     let on = true;
-    const say = () => { if (on) stands.box(id, draft, heldFiles.flatMap((f) => f.at ?? [])); };
+    const say = () => {
+      if (!on) return;
+      const at = heldFiles.flatMap((f) => f.at ?? []);
+      stands.box(id, draft, at);
+      wroteBox(id, draft, at);
+    };
     say();
     const later = heldFiles.filter((f) => f.lies !== undefined && f.at === undefined);
     if (later.length > 0) void Promise.all(later.map((f) => f.lies!.then((at) => { if (at !== undefined) f.at = at; }))).then(say);
@@ -730,7 +760,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   };
   const whyNoBack = points === undefined ? undefined : !points.git ? S.goBackNoGit : points.points.length === 0 ? S.goBackEmpty : running ? S.goBackWorking : undefined;
   const entries: SlashEntry[] = kind !== "coding" || core === undefined ? [] : [
-    ...(offers?.compacts || itsCompact ? [{ id: "compact", name: "compact", title: COMMAND_TITLES.compact, about: COMMAND_WORDS.compact, setting: true, words: ["summarize"], run: (rest: string) => {
+    ...(offers?.compacts || itsCompact ? [{ id: "compact", name: "compact", title: COMMAND_TITLES.compact, about: COMMAND_WORDS.compact, setting: true, words: ["summarize"], ...(offers?.compacts ? {} : { reads: true as const }), run: (rest: string) => {
       if (!offers?.compacts) return say(rest === "" ? "/compact" : `/compact ${rest}`, true);
       said("compact", S.compacting);
       core.call("session.compact", { id: props.session }).then(() => said("compact", S.compacted), (err: unknown) => said("compact", refusalText(err), true));
@@ -760,10 +790,15 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       const page = await api.sessions?.history?.(props.session, { limit: 200 });
       const text = lastAnswer(page?.events ?? []);
       if (text === undefined) throw new Error(S.nothingToCopy);
-      await globalThis.navigator.clipboard.writeText(text);
+      if (!(await copyText(text))) throw new Error(notCopied());
     }, S.copied) },
     { id: "export", name: "export", about: COMMAND_WORDS.export, words: ["save"], run: () => does("export", () => core.call("session.export", { id: props.session })) },
-    { id: "rename", name: "rename", about: COMMAND_WORDS.rename, words: ["title"], takes: TAKES.rename, run: (rest) => { if (rest !== "") does("rename", () => core.call("session.organize", { id: props.session, edit: { title: rest.slice(0, 200) } })); } },
+    { id: "rename", name: "rename", about: COMMAND_WORDS.rename, words: ["title"], takes: TAKES.rename, run: (rest) => {
+      // With no name yet the line stays, waiting for one.
+      if (rest === "") { setDraft("/rename "); said("rename", S.renameNeeds, true); return; }
+      // Cut between characters, never through one.
+      does("rename", () => core.call("session.organize", { id: props.session, edit: { title: rest.slice(0, 200).replace(/[\uD800-\uDBFF]$/, "") } }));
+    } },
     // The window's own, but for those the box has itself.
     ...windowDoes.flatMap((a): SlashEntry[] => (a.name === undefined || a.name === "plugins" ? [] : [{
       id: `window:${a.id}`, name: a.name, about: a.about, words: a.words ?? [], ...(a.takes !== undefined ? { takes: a.takes } : {}), ...(a.unavailable !== undefined ? { unavailable: a.unavailable } : {}), run: a.run,
@@ -896,7 +931,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const branches: ComposerBranches | undefined = core && kind === "coding" && (session?.branch !== undefined || session?.repository !== undefined) ? {
     read: () => core.call("session.branches", { id: props.session }).then((b) => b.branches),
     onSwitch: (branch, create) => { setNotice(undefined); core.call("session.switchBranch", { id: props.session, branch, ...(create ? { create } : {}) }).catch((err: unknown) => setNotice(refusalText(err))); },
-    onCopy: (branch) => void globalThis.navigator?.clipboard?.writeText(branch).catch(() => undefined),
+    onCopy: (branch) => void copyText(branch).then((ok) => { if (!ok) said("copy", notCopied(), true); }),
   } : undefined;
 
   // Read again as its menu opens: a plugin may have come, gone or been turned off elsewhere.
@@ -922,7 +957,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const folder: ComposerProps["folder"] = core && kind === "coding" && root !== undefined ? {
     ...(here ? { onShow: () => { setNotice(undefined); core.call("session.folderOpen", { id: props.session }).catch((err: unknown) => setNotice(refusalText(err))); } } : {}),
     ...(repository !== undefined && /^[\w.-]+\/[\w.-]+$/.test(repository) ? { repository: { name: repository, onOpen: () => void openLink(`https://github.com/${repository}`).catch(() => false) } } : {}),
-    onCopyPath: () => void globalThis.navigator?.clipboard?.writeText(writtenPath(root)).catch(() => undefined),
+    onCopyPath: () => void copyText(writtenPath(root)).then((ok) => { if (!ok) said("copy", notCopied(), true); }),
     ...(props.onOpenPanel !== undefined ? { onTerminal: () => props.onOpenPanel!("terminal") } : {}),
   } : undefined;
 
@@ -1032,6 +1067,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       onSend={(message, o) => {
         // The user's own words, from inside this key press or click: the app's one door for them (`pill.send`).
         if (!send || sending || coming) return;
+        // Settle the typing batch before the send. Its receipt must not leave the previous
+        // prefix on disk if the engine answers faster than the next save.
+        if (!leavesNothing) stands.flushBox(id);
         setNotice(undefined);
         // The bytes were read when they were attached: this await is already settled by send time, so the send still rides
         // this press. A refused send keeps the words and what is attached here.
@@ -1056,16 +1094,28 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         };
         void along.then((with_) => send({ session: props.session }, { text: message.text, ...(o?.wait ? { wait: true as const } : {}), ...with_ }, recorded)).finally(() => setSending(false)).then(() => {
           if (running) joining.current++;
-          setDraft((d) => (d === message.text ? "" : d));
+          const sent = going.flatMap((f) => f.at ?? []);
+          const retired = !leavesNothing && stands.sent(id, message.text, sent);
+          if (retired && unsentOf(id).draft === message.text && held.current.length === going.length && going.every((f) => held.current.includes(f))) {
+            stands.cancelBox(id);
+            cleared.current = id;
+            wroteBox(id, "", []);
+          }
+          // Returning to this session can already have loaded another window's replacement.
+          // Identical words alone do not make that replacement part of the acknowledged send.
+          if (going.every((f) => held.current.includes(f))) setDraft((d) => (d === message.text ? "" : d));
           drop((f) => going.includes(f));
-          // A different session's box is drawn now, so its saving effect cannot retire this one.
-          if (!leavesNothing && shown.current !== id) {
+          // A different session's box is drawn now, or none, so its saving effect cannot retire this one.
+          if (!leavesNothing && !retired && (shown.current !== id || gone.current)) {
             const left = unsentOf(id);
             const saved = stands.read().boxes[id];
-            if (saved?.words === message.text && saved.files === going.filter((f) => f.at !== undefined).length) {
-              stands.box(id, left.draft, left.files.flatMap((f) => f.at ?? []));
+            if (saved?.words === message.text && saved.files === sent.length && sent.every((token, i) => saved.fileIds?.[i] === token)) {
+              const at = left.files.flatMap((f) => f.at ?? []);
+              stands.box(id, left.draft, at);
+              wroteBox(id, left.draft, at);
             }
           }
+          if (gone.current) tellTaken(id);
         }, (err: unknown) => {
           // The draft stays, and the person is told why in a few words (the reason is in the app's log).
           setNotice(sendRefusal(err));

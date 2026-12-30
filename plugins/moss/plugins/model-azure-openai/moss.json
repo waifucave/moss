@@ -6,6 +6,24 @@
     "moss": "^1.0.0"
   },
   "settings": {
+    "resource": {
+      "type": "string",
+      "title": "Azure resource name",
+      "description": "Enter the resource name, without the rest of the address.",
+      "required": true
+    },
+    "deployments": {
+      "type": "string",
+      "title": "Deployment names",
+      "description": "If the deployment differs from the model ID, enter model=deployment. Separate pairs with commas.",
+      "required": false
+    },
+    "apiVersion": {
+      "type": "string",
+      "title": "API version",
+      "description": "Leave blank for OpenAI v1. For a classic deployment, enter its API version.",
+      "required": false
+    },
     "websocket": {
       "type": "boolean",
       "title": "Keep a connection open",
@@ -19,6 +37,7 @@
     "runtime": "bun"
   },
   "capabilities": [
+    "network:${setting:resource}.openai.azure.com",
     "network:*.openai.azure.com",
     "network:*.cognitiveservices.azure.com"
   ],

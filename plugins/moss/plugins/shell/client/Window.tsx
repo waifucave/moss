@@ -19,6 +19,7 @@
 // While the session column shows, the frame also tells the bot tab how far right to move its reading
 // column and composer (`--cl-axis-shift`): toward the main column's middle, as far as the column leaves
 // room.
+import { CARD_SEEN_MS } from "@waifucave/moss-plugin-sdk/card-starter";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { markKeyMoves } from "./key-moves";
 import { conversationChrome, ConversationEdge, UltraThinMaterial, useConversationDock, useDims, useOverWaits } from "@waifucave/moss-plugin-sdk/ui";
@@ -178,6 +179,10 @@ export interface WindowProps {
   dialog?: ReactNode;
   /** The dialog stands aside while the person looks at what waited under it. */
   dialogAside?: boolean;
+  /** The cards about what the person started, over the window while no dialog asks them. */
+  ownCards?: ReactNode;
+  /** The person lets them wait: Escape, or a press beside them. */
+  onOwnAside?: () => void;
   /** Closes the dialog: on Escape. */
   onCloseDialog?: () => void;
   /** The `status` bar at the bottom of the main column, when anything fills it (the inherited tiles, §12). */
@@ -205,8 +210,9 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 
 /** The dialog layer: it takes the focus in, keeps Tab inside, closes on Escape, and gives the focus back
  *  to whatever had it when the dialog opened. `aside`: it is not drawn and takes no key, and all it holds stays. */
-function DialogLayer({ children, aside, onClose }: { children: ReactNode; aside: boolean; onClose?: () => void }) {
+function DialogLayer({ children, aside, onClose, beside }: { children: ReactNode; aside: boolean; onClose?: () => void; /** A press outside what this names closes it too. */ beside?: string }) {
   const layer = useRef<HTMLDivElement>(null);
+  const [since] = useState(() => performance.now());
   const { line } = useOverWaits(layer);
   useDims(!aside);
   useLayoutEffect(() => {
@@ -264,7 +270,7 @@ function DialogLayer({ children, aside, onClose }: { children: ReactNode; aside:
     }
   };
   return (
-    <div className="cl-window__dialog" ref={layer} hidden={aside} tabIndex={-1} onKeyDown={onKeyDown}>
+    <div className="cl-window__dialog" ref={layer} hidden={aside} tabIndex={-1} onKeyDown={onKeyDown} {...(beside === undefined ? {} : { onPointerDown: (e) => { if (performance.now() - since >= CARD_SEEN_MS && (e.target as Element).closest(beside) === null) onClose?.(); } })}>
       {children}
       {line}
     </div>
@@ -273,7 +279,7 @@ function DialogLayer({ children, aside, onClose }: { children: ReactNode; aside:
 
 const STANDARD_SHAPE: ChromeShape = { bar: "standard", panel: "column", vars: {} };
 
-export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, small = false, onShowSidebar, places, search, sidebarNotice = false, notices = false, bell, person, title, onTitleMenu, afterTabs, barTools, wideConversation = false, tabs, toggles, children, side, panel, hiddenPanel, panelFull = false, dialog, dialogAside = false, onCloseDialog, opaque, textFactor, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, plainBar = false, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
+export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, small = false, onShowSidebar, places, search, sidebarNotice = false, notices = false, bell, person, title, onTitleMenu, afterTabs, barTools, wideConversation = false, tabs, toggles, children, side, panel, hiddenPanel, panelFull = false, dialog, dialogAside = false, ownCards, onOwnAside, onCloseDialog, opaque, textFactor, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, plainBar = false, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
   // The colours stay as the last skin left them while the paint fades out, so text never jumps ahead of its ground.
   const [shown, setShown] = useState(skin);
   useEffect(() => { if (skin) setShown(skin); }, [skin]);
@@ -434,6 +440,8 @@ export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, small 
       </section>
       {(panel || hiddenPanel) && !panelsPlaced && <aside hidden={!panel} className={panel ? "cl-window__panel" : undefined} ref={panelBox}>{full || !panel ? null : resize.handle}{panel || hiddenPanel}</aside>}
       {showDialog && <DialogLayer aside={dialogAside} onClose={onCloseDialog}>{dialog}</DialogLayer>}
+      {/* What the person started and has to confirm stands over the window until it is answered, or put behind the bell. */}
+      {ownCards && <DialogLayer aside={false} onClose={onOwnAside} beside="[data-moss-card], .cl-over-waits">{ownCards}</DialogLayer>}
       {search && <SearchLayer cards={search.cards} onClose={search.onClose}>{search.content}</SearchLayer>}
     </div>
     </ChromeContext.Provider>

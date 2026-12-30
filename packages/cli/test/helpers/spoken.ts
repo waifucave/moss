@@ -16,6 +16,7 @@ import { formatAgentsSnapshot, emptyAgentsState, applySessionList, runAgentVerb 
 import { runCodeCommand } from "../../src/code-cli";
 import { failureText, NO_ANSWER, NOT_RUNNING, TOKEN_UNREADABLE } from "../../src/command-failure";
 import { runDelete } from "../../src/delete-cli";
+import { UNSAVED } from "../../../core/src/devices/json-file";
 import { runDevice, type DeviceConn } from "../../src/device-cli";
 import { elicitationAnswerNote, elicitationDeclinedLine } from "../../src/elicitation";
 import { HELP } from "../../src/chat/app";
@@ -49,6 +50,17 @@ await tell("device", async (say) => {
   const io = { print: say, ask: async (q: string) => { say(q); return "yes"; } };
   const answers = { "device.list": devices, "device.revoke": { applied: true }, "main.get": { lease: { main: "d1", holder: "d1" } }, "main.set": { applied: true } };
   for (const args of [["list"], ["revoke", "Laptop"], ["revoke", "Nobody"], ["main"], ["main", "set", "Laptop"], ["leave"]]) say((await runDevice(args, device(answers), io)).output);
+});
+await tell("pairing", async (say) => {
+  const io = { print() {}, ask: async () => "code" };
+  for (const reason of ["the other device isn't showing this pairing", "the other device refused the pairing", UNSAVED,
+    "The other environment is already paired here. In Settings → Devices here, remove “Studio”, then get a new code and pair again."]) {
+    const lost = { ...device({}), request: async () => { throw new Error(reason); } };
+    say((await runDevice(["pair"], lost, io)).output);
+  }
+  const peer = device({ "device.pair.join": { pairingId: "p", peerName: "Studio" } });
+  peer.onEvent = (report) => report({ type: "pairing_changed", pairingId: "p", step: "failed", reason: "the other device cancelled" });
+  say((await runDevice(["pair", "--join"], peer, io)).output);
 });
 await tell("code", async (say) => {
   const deps = { call: answering({ "agent.start": { session: "s1" } }), log: say, error: say, cwd: "/home/x/a", home: "/home/x", env: {} };

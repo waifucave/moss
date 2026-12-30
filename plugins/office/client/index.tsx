@@ -1,4 +1,4 @@
-import { kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
+import { EditorLanguageNote, kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
 // The Office plugin's components: the three panels (Documents, Sheets, Slides), each one editor parameterised by its
 // app, and the Files panel's preview of an office file, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -84,6 +84,7 @@ export function OfficePanel({ tab, privateChat, closing, aside, save, app, docum
       ) : null}
       {view.editor === "loading" ? <p className="office__line">{editorText("moss.kit.editor.starting", { app: app.title })}</p> : null}
       {view.editor === "failed" ? <p className="office__line office__line--error" role="alert">{editorText("moss.kit.editor.launchFailed", { app: app.title, why: view.editorError ?? editorText("moss.kit.editor.noReason") })}</p> : null}
+      <EditorLanguageNote started={ed.canvas?.lang} className="office__held" quiet="office__quiet" />
       <div className="office__work" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
         {started ? <QuietStrip app={app} view={view} ctl={ctl} editor={ed} appearance={appearance} /> : null}
         <div ref={stage} className="office__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />

@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { copyOutOfAppImage, locateDaemonBinary, screenDesktopEntry } from "../src/engine-launch";
+import { copyOutOfAppImage, engineResetCommand, locateDaemonBinary, screenDesktopEntry } from "../src/engine-launch";
 
 const root = mkdtempSync(join(tmpdir(), "moss-appimage-entry-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -17,6 +17,19 @@ function mount(name: string, files: string[]): string {
 }
 
 describe.skipIf(process.platform === "win32")("the AppImage's copy-out and the screen helper's desktop entry", () => {
+  test("the reset card names an engine that remains after the AppImage quits", () => {
+    const core = mount("reset", ["moss-core", "moss-link", "moss-plugin-bun"]);
+    const data = join(root, "reset-data");
+    const env = { APPIMAGE: join(root, "MOSS.AppImage"), XDG_DATA_HOME: data };
+    expect(engineResetCommand(core, {}, "linux")).toBe(`"${core}" engine reset`);
+    expect(engineResetCommand(core, { ...env, XDG_DATA_HOME: core }, "linux")).toBeUndefined();
+    const command = engineResetCommand(core, env, "linux");
+    rmSync(join(root, "reset"), { recursive: true });
+    const copy = join(data, "moss/bin/moss-core");
+    expect(command).toBe(`"${copy}" engine reset`);
+    expect(readFileSync(copy, "utf8").trim()).toBe("moss-core v1");
+  });
+
   test("engine prepare runs beside the mounted plugins and local model, even on a clean home", () => {
     const binary = mount("placement", ["moss-core", "moss-link", "moss-plugin-bun"]);
     const resourcesPath = join(root, "placement", "resources");

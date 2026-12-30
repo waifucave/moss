@@ -10,6 +10,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LOCAL_PROVIDER_ID } from "../../local-model/address";
+import { tenantSettings } from "./tenant";
 import { bedrockSettings } from "./bedrock";
 import { takesWebSocket, websocketSettings } from "./websocket-switch";
 import { CLAUDE_ON_GOOGLE, claudeOnGoogleManifest } from "./google-cloud";
@@ -101,7 +102,7 @@ export function modelPluginFiles(catalog: WinterCatalog, providerId: string): Ge
       description: own.description ?? `${name}'s models, on its ${entry.endpoint.protocol} endpoint. Generated from the SDK's catalog.`,
       ...(own.engines !== undefined ? { engines: own.engines } : {}),
       ...(own.host !== undefined ? { host: own.host } : {}),
-      ...(keys.length > 0 || takesWebSocket(provider)
+      ...(providerId === "azure-anthropic" || providerId === "alibaba-us" ? { settings: tenantSettings[providerId] } : keys.length > 0 || takesWebSocket(provider)
         ? { settings: { ...Object.fromEntries(keys.map((k) => [k, { type: "string", title: k, description: `Your ${name} ${k}, as its endpoint names it (${provider.endpointTemplate}).`, required: true }])), ...(takesWebSocket(provider) ? websocketSettings : {}) } }
         : {}),
       ...(capabilities.length > 0 ? { capabilities } : {}),
@@ -114,8 +115,8 @@ export function modelPluginFiles(catalog: WinterCatalog, providerId: string): Ge
       name,
       description: own.description ?? `${name}'s models, through its own adapter. Generated from the SDK's catalog; its host module is hand-written.`,
       engines: { moss: "^1.0.0" },
+      ...(providerId === "azure-openai" ? { settings: { ...tenantSettings["azure-openai"], ...websocketSettings } } : takesWebSocket(provider) ? { settings: websocketSettings } : {}),
       ...(providerId === "bedrock" ? { settings: bedrockSettings } : {}),
-      ...(takesWebSocket(provider) ? { settings: websocketSettings } : {}),
       ...(providerId === CLAUDE_ON_GOOGLE ? claudeOnGoogleManifest : {}),
       host: { entry: "host/index.ts", runtime: "bun", ...(code.process !== undefined ? { process: code.process } : {}) },
       capabilities: [...new Set([...code.capabilities, ...(own.capabilities ?? [])])],

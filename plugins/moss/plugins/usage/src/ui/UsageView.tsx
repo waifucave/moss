@@ -11,6 +11,7 @@ import {
   costWords,
   dayBars,
   formatCost,
+  groupTitle,
   planRows,
   quietRows,
   rangeOf,
@@ -29,7 +30,7 @@ import { isEnglish, language, t } from "../strings";
 import { useUsageRead } from "./data";
 import { useUsageStyles } from "./styles";
 
-const GROUPINGS: readonly GroupBy[] = ["source", "model", "bot", "computer"];
+const GROUPINGS: readonly GroupBy[] = ["source", "model", "bot", "session", "computer"];
 const METRICS: readonly Metric[] = ["cost", "tokens"];
 
 export interface UsageViewProps {
@@ -77,11 +78,26 @@ function shortDate(at: number): string {
 }
 
 const OWN = " own";
-/** The part of a bot's row it did by itself, right under it. */
-const ownRow = (row: BreakdownRow, own: UsageGroup, metric: Metric): BreakdownRow => {
+/** A bot's own work and service charges are part of the parent total. */
+const partRow = (row: BreakdownRow, own: UsageGroup, metric: Metric): BreakdownRow => {
   const value = (g: { inputTokens: number; outputTokens: number; costUsd?: number }): number => (metric === "cost" ? g.costUsd ?? 0 : g.inputTokens + g.outputTokens);
-  return { key: `${row.key}${OWN}`, title: t("moss.usage.own"), inputTokens: own.inputTokens, outputTokens: own.outputTokens, costUsd: own.costUsd, share: value(row) > 0 ? row.share * value(own) / value(row) : 0 };
+  return { key: `${row.key} ${own.key}${OWN}`, title: own.key === "own" ? t("moss.usage.own") : groupTitle(own.key, "kind"), inputTokens: own.inputTokens, outputTokens: own.outputTokens, costUsd: own.costUsd, share: value(row) > 0 ? row.share * value(own) / value(row) : 0 };
 };
+
+/** A single service may have both a receipt and uses with no price. */
+function parts(row: BreakdownRow, details: UsageGroup[], metric: Metric): BreakdownRow[] {
+  const result = new Map<string, BreakdownRow>();
+  for (const part of details) {
+    const key = part.key.replace(/^unpriced:/, "service:");
+    const before = result.get(key);
+    if (!before) result.set(key, partRow(row, part, metric));
+    else {
+      const sum = totals([before, part]);
+      result.set(key, { ...partRow(row, { key, ...sum }, metric), partlyPriced: sum.partlyPriced });
+    }
+  }
+  return [...result.values()];
+}
 
 export function UsageView(props: UsageViewProps): ReactElement {
   useUsageStyles();
@@ -98,12 +114,15 @@ export function UsageView(props: UsageViewProps): ReactElement {
       const timeZone = props.timeZone ?? ownTimeZone();
       const period = rangeOf(range, at);
       const [days, groups, models, plans] = await Promise.all([a.summary({ ...period, groupBy: "day", timeZone }), a.summary({ ...period, groupBy: by }), by === "model" ? undefined : a.summary({ ...period, groupBy: "model" }), a.plans()]);
-      // How much of each bot's was its own doing (its looks and what came of them), for the bots shown.
-      const own = new Map<string, UsageGroup>();
-      if (by === "bot") await Promise.all(groups.filter((g) => g.key !== "-").slice(0, 20).map(async (g) => {
-        const mine = (await a.summary({ ...period, groupBy: "kind", bot: g.key }).catch(() => [])).find((k) => k.key === "own");
-        if (mine !== undefined) own.set(g.key, mine);
-      }));
+      const own = new Map<string, UsageGroup[]>();
+      if (by === "bot" || by === "session") {
+        // Either metric can be selected without a new read. Fetch details only for the rows that can appear.
+        const shown = new Set(METRICS.flatMap((m) => breakdown(groups, by, m).map((g) => g.key)));
+        await Promise.all(groups.filter((g) => g.key !== "-" && shown.has(g.key)).map(async (g) => {
+          const kinds = await a.summary({ ...period, groupBy: "kind", [by]: g.key }).catch(() => []);
+          own.set(g.key, kinds.filter((k) => (by === "bot" && k.key === "own") || /^(service|unpriced):/.test(k.key)));
+        }));
+      }
       return { days, groups, models: models ?? groups, plans, period, at, timeZone, own };
     },
     `${range}:${by}`,
@@ -136,7 +155,7 @@ export function UsageView(props: UsageViewProps): ReactElement {
   const rows = breakdown(groups, by, drawn);
   const plansShown = planRows(plans.readings, at);
   const quiet = quietRows(plans, at, timeZone);
-  const amount = (b: (typeof bars)[number]) => (drawn === "tokens" ? t("moss.usage.tokens", { count: compactCount(b.value) }) : tokensOf(b) === 0 ? formatCost(0) : costWords(b));
+  const amount = (b: (typeof bars)[number]) => (drawn === "tokens" ? t("moss.usage.tokens", { count: compactCount(b.value) }) : days.some((d) => d.key === b.key) ? costWords(b) : formatCost(0));
   const hero = metric === "cost" ? costWords(sum) : t("moss.usage.tokens", { count: compactCount(sum.inputTokens + sum.outputTokens) });
 
   return (
@@ -191,18 +210,18 @@ export function UsageView(props: UsageViewProps): ReactElement {
                 </tr>
               </thead>
               <tbody>
-                {rows.flatMap((row) => { const mine = own.get(row.key); return mine === undefined ? [row] : [row, ownRow(row, mine, drawn)]; }).map((row) => (
+                {rows.flatMap((row) => [row, ...parts(row, own.get(row.key) ?? [], drawn)]).map((row) => (
                   <tr key={row.key} data-own={row.key.endsWith(OWN) || undefined}>
                     <td title={row.title}>{row.title}</td>
-                    <td>{compactCount(row.inputTokens)}</td>
-                    <td>{compactCount(row.outputTokens)}</td>
-                    <td>{costWords(row)}</td>
-                    <td>
+                    <td>{tokensOf(row) === 0 ? "—" : compactCount(row.inputTokens)}</td>
+                    <td>{tokensOf(row) === 0 ? "—" : compactCount(row.outputTokens)}</td>
+                    <td>{costWords(row)}{row.partlyPriced ? " + ?" : ""}</td>
+                    {(drawn === "cost" && row.costUsd === undefined || drawn === "tokens" && !tokensOf(row)) ? <td>—</td> : <td>
                       <span className="cl-usage__share" aria-hidden="true">
                         <span style={{ width: `${row.share * 100}%` }} />
                       </span>
                       {Math.round(row.share * 100)}%
-                    </td>
+                    </td>}
                   </tr>
                 ))}
               </tbody>

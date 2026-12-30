@@ -15,6 +15,19 @@ for (const key of Object.keys(en.strings) as Key[]) {
   if (typeof value === "string" && !value.includes("{")) labels.set(value, key);
 }
 
+/** An older engine still enforces the saved level. Never infer an upgrade from a display label. */
+export function botLevelView(saved: string, entry?: Pick<ListedSetting, "value" | "choices" | "help">) {
+  const value = typeof entry?.value === "string" ? entry.value : saved;
+  const previous = value === "read-only" || value === "ask" || value === "accept-edits";
+  if (previous) {
+    const title = value === "read-only" ? windowText("moss.settings.ui.readOnly")
+      : value === "ask" ? windowText("moss.settings.ui.askBeforeEveryAction") : windowText("moss.settings.ui.askBeforeRiskyActionsEditsAllowed");
+    return { level: value, oldTitle: title, fixed: true as const };
+  }
+  return { level: value, legacy: entry?.help === S.previousLevel || entry?.help === en.strings["moss.settings.previousLevel"]
+    || (entry?.choices?.length === 2 && saved !== "automatic" && saved !== "ask-risky") };
+}
+
 /** A whole label the engine or a bundled plugin says in English, in the window's language. */
 export function label(text: string): string {
   const key = labels.get(text);
@@ -34,11 +47,14 @@ const NAMED = /^(?:key|tools):|^opensky:(?!(?:connect|connect\.state|locked|unlo
 const NAMED_CHOICES = new Set(["ui.language", "model.default"]);
 
 /** The engine's own sentences on a value it didn't take, said where the value was typed. Any other failure keeps the row's own words. */
-const REFUSALS = ["moss.settings.list.proxySignIn", "moss.settings.list.proxyAddressWrong"] as const;
+const REFUSALS = ["moss.settings.list.proxySignIn", "moss.settings.list.proxyAddressWrong", "moss.settings.list.downloadNoRoomForBoth"] as const;
 export function refusal(err: unknown): string | undefined {
   const said = err instanceof Error ? err.message : "";
   const key = REFUSALS.find((k) => said.includes(en.strings[k]));
-  return key === undefined ? undefined : windowText(key);
+  if (key !== undefined) return windowText(key);
+  // The shared sentence table translates the size and folder without changing their values.
+  return /^(?:It needs 3 GB of free space, and there is .+|It can't be saved in .+\. See whether that disk works and MOSS may write there)\.$/.test(said)
+    ? saidWords(said) : undefined;
 }
 
 export function listedWords(entry: ListedSetting, computer?: string): ListedSetting {
@@ -57,7 +73,7 @@ export function listedWords(entry: ListedSetting, computer?: string): ListedSett
     ...(help ? { help: noticeWords && noticeWords !== en.strings["moss.settings.list.noticesHelp"] ? noticeWords : sentence(help) } : {}),
     ...(entry.hereLine ? { hereLine: sentence(entry.hereLine) } : {}),
     // How something stands is said too; the main environment's is its name.
-    ...(entry.kind === "state" && typeof entry.value === "string" && id !== "devices.main" ? { value: sentence(entry.value) } : {}),
+    ...(entry.kind === "state" && typeof entry.value === "string" && id !== "devices.main" ? { value: id === "ui.deviceTimeZone" ? windowText("moss.settings.jobChoice.deviceClock", { zone: entry.value }) : sentence(entry.value) } : {}),
     ...(!NAMED_CHOICES.has(id) && entry.choices ? { choices: entry.choices.map(c => ({ ...c, title: id === "ui.theme" && !String(c.value).startsWith("moss/base-theme#") ? c.title : sentence(c.title) })) } : {}),
   };
 }

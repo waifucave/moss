@@ -231,6 +231,16 @@ describe("the app's own key dialog (the Plugins page's ui.secret)", () => {
     await expect(pageCall("key.save", { value: "  ", session: "s1" }, d)).rejects.toThrow("type or paste");
   });
 
+  test("in a Japanese window the dialog's refusals are Japanese", async () => {
+    const { c } = keyed();
+    const at = { target: { id: "tarot", key: "token" } as never, session: "s" };
+    const d = deps(c, { lang: () => "ja", page: () => "key", keyTarget: () => at });
+    await expect(pageCall("key.save", { value: "  ", session: "s" }, d)).rejects.toThrow("先にキーを入力するか貼り付けてください");
+    await expect(pageCall("key.save", { value: "x".repeat(8193), session: "s" }, d)).rejects.toThrow("このキーは長すぎます");
+    await expect(pageCall("key.remove", { session: "old" }, d)).rejects.toThrow("このキー入力画面は古くなっています。閉じてもう一度開いてください");
+    await expect(pageCall("key.save", { value: "x", session: "s" }, deps(c, { lang: () => "ja", page: () => "key" }))).rejects.toThrow("入力中のキーはありません");
+  });
+
   test("an api-key sign-in the same way; a browser sign-in, a plain setting, no target or another page: refused", async () => {
     const { c, stored } = keyed();
     const at = (target: unknown) => ({ target: target as never, session: "s" });
@@ -262,17 +272,17 @@ describe("the app's own key dialog (the Plugins page's ui.secret)", () => {
   });
 });
 
-test("the guide reads the local level and leaves higher levels in Settings", async () => {
+test("the guide maps an older choice and sends a raise to the local approval card", async () => {
   const c = client({
-    "computer.list": () => ({ computers: [{ name: "Away", link: "relay", level: "ask" }, { name: "Here", link: "self", level: "ask-risky" }] }),
-    "computer.setLevel": () => ({ applied: false }),
+    "computer.list": () => ({ computers: [{ name: "Away", link: "relay", level: "ask" }, { name: "Here", link: "self", level: "ask" }] }),
+    "computer.setLevel": () => ({ applied: false, card: "card_wait" }),
   });
   const d = deps(c);
   expect(await pageCall("welcome.level", {}, d)).toEqual({ level: "ask-risky" });
-  await expect(pageCall("welcome.level", { level: "automatic" }, d)).rejects.toThrow("Settings");
+  await expect(pageCall("welcome.level", { level: "read-only" }, d)).rejects.toThrow("Settings");
   await pageCall("welcome.level", { level: "ask-risky" }, d);
-  await pageCall("welcome.level", { level: "read-only", name: "Away" }, d);
-  expect(c.calls.filter(x => x.method === "computer.setLevel").map(x => x.params)).toEqual([{ name: "Here", level: "read-only" }]);
+  expect(await pageCall("welcome.level", { level: "automatic", name: "Away" }, d)).toMatchObject({ ok: false, waiting: true, card: "card_wait" });
+  expect(c.calls.filter(x => x.method === "computer.setLevel").map(x => x.params)).toEqual([{ name: "Here", level: "automatic" }]);
   expect(c.calls.some(x => x.method.startsWith("card."))).toBe(false);
 });
 

@@ -114,6 +114,13 @@ export class PressRecord {
     return d === undefined || this.now() - d.at > maxMs ? undefined : d.point;
   }
 
+  /** Whether main saw a mouse down or a key down in this window within `ms`: what a clipboard write may follow. It spends
+   *  nothing, so the press is still there for the write it was made for. */
+  pressedWithin(windowId: number, ms: number): boolean {
+    const at = Math.max(this.downs.get(windowId)?.at ?? -Infinity, this.keys.get(windowId)?.at ?? -Infinity);
+    return this.now() - at <= ms;
+  }
+
   /** A frame's document reported a trusted pointerdown (the preload's `moss:press-seen`, bound to the sender frame): it
    *  names where main's latest mouse down landed, if it is recent and not yet claimed. First report wins. */
   frameSaw(windowId: number, frame: string): void {
@@ -383,4 +390,15 @@ export class CardFrameHeights {
  *  test the wrong point; without a screen point, they are what there is. */
 export function windowPointOf(mouse: { x: number; y: number; globalX?: number; globalY?: number }, content: { x: number; y: number }): { x: number; y: number } {
   return typeof mouse.globalX === "number" && typeof mouse.globalY === "number" ? { x: mouse.globalX - content.x, y: mouse.globalY - content.y } : { x: mouse.x, y: mouse.y };
+}
+
+/** Chromium's name for a page writing the clipboard. Reading it is another permission, refused with every other. */
+export const CLIPBOARD_WRITE = "clipboard-sanitized-write";
+/** How long after a person's press a Copy may still write. */
+export const COPY_PRESS_MS = 5_000;
+
+/** The one permission MOSS's window has: its own page writes the clipboard (its Copy items) at a person's press. No frame
+ *  in it does: not a card, an app's page, an editor or a file. */
+export function copyAllowed(q: { permission: string; isMainFrame: boolean; requestingUrl: string | undefined; pressed: boolean }, appScheme: string): boolean {
+  return q.permission === CLIPBOARD_WRITE && q.isMainFrame && q.requestingUrl?.startsWith(`${appScheme}://app/`) === true && q.pressed;
 }

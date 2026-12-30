@@ -5,12 +5,16 @@ export interface AskStreams { input: NodeJS.ReadableStream; output: NodeJS.Writa
 
 /** The line typed. Undefined when the person ends the input (Ctrl+D) or stops the question (Ctrl+C): the promise of
  *  `readline/promises` never settles on the first, and the command stood there for good. */
-export function askLine(question: string, io: AskStreams = { input: process.stdin, output: process.stdout }): Promise<string | undefined> {
+export function askLine(question: string, io: AskStreams = { input: process.stdin, output: process.stdout }, signal?: AbortSignal): Promise<string | undefined> {
+  if (signal?.aborted) return Promise.resolve(undefined);
   const rl = createInterface({ input: io.input, output: io.output });
   return new Promise((done) => {
     let answered = false;
     rl.on("SIGINT", () => rl.close());
+    const leave = () => rl.close();
+    signal?.addEventListener("abort", leave, { once: true });
     rl.once("close", () => {
+      signal?.removeEventListener("abort", leave);
       if (answered) return;
       io.output.write("\n");
       done(undefined);

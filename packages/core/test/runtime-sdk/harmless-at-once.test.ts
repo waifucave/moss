@@ -73,14 +73,17 @@ test("a bot keeps the share and drive names in its own memory through a restart"
   expect((await app!.request("card.list", {})).cards).toEqual([]);
 });
 
-test.skipIf(!windows)("an absent drive needs reconnecting, not a folder grant", async () => {
+test("bot commands need no folder grants at either level or after reading a previous choice", async () => {
   const w = await engine();
-  await daemon!.mossParts.node()!.registry.setLevel("Studio", "ask-risky", { via: "terminal" });
-  const drive = ["Z:", "Y:", "X:", "W:", "V:"].find((d) => !existsSync(d + "\\"));
-  if (!drive) throw new Error("No free drive letter for the test.");
-  await w.turn(w.bot, "absent-drive", { call: "Glossary", input: { load: "RequestAccess" } }, { call: "RequestAccess", input: { folder: drive + "\\reports", why: "Check the reports" } });
-  expect(w.results("absent-drive").at(-1)).toContain("File Explorer");
-  expect((await app!.request("card.list", {})).cards).toEqual([]);
+  const registry = daemon!.mossParts.node()!.registry;
+  for (const level of ["read-only", "ask", "accept-edits", "ask-risky", "automatic"] as const) {
+    await registry.setLevel("Studio", level, { via: "terminal" });
+    const mark = `folder-tools-${level}`;
+    await w.turn(w.bot, mark, { call: "Glossary", input: { load: "RequestAccess" } });
+    expect(w.results(mark).at(-1)).toContain("no folder request tool");
+    expect(registry.self().level).toBe(level);
+    expect((await app!.request("card.list", {})).cards).toEqual([]);
+  }
 });
 
 test.skipIf(!windows)("a Windows where the sandbox was never set up: a coding session lowered to ask is told which button to press and that raising the level goes on too; raised again it works", async () => {

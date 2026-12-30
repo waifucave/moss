@@ -1,7 +1,7 @@
 import { attachFirst, withoutTarget } from "../tree/attach-first";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
 import { PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
-import { changePolicy, isBotLan, isProxy, PERSONS_TURN_ONLY } from "./change-policy";
+import { isReviewSetting, changePolicy, isBotLan, isProxy, PERSONS_TURN_ONLY } from "./change-policy";
 import { proxyAddressRefused } from "./entries";
 import { underWish, wantedBy } from "../approvals/wanted-by";
 import { ACTION_ASKS, changeWords, engineAsks, said, TOOLS_ASK } from "./change-words";
@@ -288,7 +288,8 @@ const CARDED: ReadonlySet<Action> = new Set(["plugin.auth.signOut", "plugin.remo
 /** What Settings draws beside the list and no event of the change's own tells it of. */
 const NEIGHBOURS: ReadonlySet<Action> = new Set(["cli.path.set", "device.relay.set", "point.active.set", "plugin.index.add", "plugin.index.remove", "plugin.pin", "plugin.grant.remove", "plugin.dev.renew", "plugin.dev.remove", "signins.renewHere"]);
 const ok = (text: string) => ({ text, isError: false });
-const show = (v: unknown) => ok(JSON.stringify(v));
+/** An answer the model reads. A bot's picture is for the eye alone: up to 16 KB of letters for each. */
+const show = (v: unknown) => ok(JSON.stringify(v, (k, x: unknown) => (k === "portrait" && typeof x === "string" ? undefined : x)));
 /** The plugin a setting is of, the person's or one bot's own of it: a card names it, so its value isn't taken for one of MOSS's words. (A plugin's id has no
  *  dot; the name of its setting can have one.) */
 const pluginOf = (id: string): { Plugin?: string } => { const m = /(?:^|\.)plugin:([^.]+)\./.exec(id); return m === null ? {} : { Plugin: m[1]! }; };
@@ -311,7 +312,7 @@ async function runAction(d: SettingsTools, a: Action, p: Params, signal?: AbortS
   // The person told it to: the plugin's record says who added it for them.
   if (who === undefined && a === "plugin.install" && d.bot !== undefined) return underWish({ by: `The bot ${d.nameOf?.("bot", d.bot) ?? d.bot}`, asked: true }, () => act(d, a, p, signal));
   if (who === undefined || reads) return act(d, a, p, signal);
-  if (await engineAsks(d, a, p)) return underWish(who, () => act(d, a, p, signal));
+  if (await engineAsks(d, a, p)) return underWish({ by: who, wantedByOther: true }, () => act(d, a, p, signal));
   // One card: a change that has one of ours in any turn (`act`) gets this one instead of it.
   return act(d, a, p, signal, async () => {
     const { title, rows } = await changeWords(d, a, p);
@@ -547,13 +548,17 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       if (e.change === "here") return { text: "No change made. " + (e.hereLine ?? `The person changes this on ${c.computer}, in Settings.`), isError: true };
       if (e.change === "no") return { text: "No change made. " + (d.bot === undefined && (e.id === "devices.main" || (e.id.startsWith("plugin:") && e.kind !== "state")) ? "The person changes this in Settings." : e.id.startsWith("plugin:") && e.kind !== "state" ? "This field has its own card: use plugin.field." : e.id === "devices.main" ? "Use main.set." : "It only shows a state: " + JSON.stringify(e.value) + "."), isError: true };
       if (PERSONS_TURN_ONLY.has(e.id) && d.origin() !== "user") return { text: `No change made. ${e.title} changes only when the person asks for it in a message of their own.`, isError: true };
-      const policy = e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : e.id.startsWith("opensky:") ? changePolicy["opensky:"] : isBotLan(e.id) ? changePolicy["bot.lan"] : isProxy(e.id) ? changePolicy["browser.proxy"] : undefined;
+      if (e.id === "computer.level" && p.value !== "ask-risky" && p.value !== "automatic") return unchanged("Choose Ask if risky or Fully automatic.");
+      const isLevel = e.id === "computer.level" || e.id === "coding.startLevel";
+      if (isLevel && !e.choices?.some(c => c.value === p.value)) return unchanged("Choose one of its listed levels.");
+      const policy = isReviewSetting(e.id) ? changePolicy["model.reviewer"] : e.kind === "secret" ? changePolicy.secret : isLevel ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : e.id.startsWith("opensky:") ? changePolicy["opensky:"] : isBotLan(e.id) ? changePolicy["bot.lan"] : isProxy(e.id) ? changePolicy["browser.proxy"] : undefined;
       // Said before a card: there is nothing to say yes to, and no card shows a password.
       const refused = e.id === "browser.proxyAddress" && typeof p.value === "string" ? proxyAddressRefused(p.value) : undefined;
       if (refused !== undefined) return unchanged(refused);
-      const ask = policy?.(e, p.value) ?? false;
-      if (ask && d.bot === undefined && e.id === "computer.level") return { text: `No change made. Only the person raises a level: in Settings, Approval level, on ${c.computer}.`, isError: true };
-      if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id === "opensky:connect" ? "Connect this browser?" : e.id === "opensky:locked" ? "Let apps be seen while this Mac is locked?" : e.id.startsWith("opensky:") ? "Always allow this app?" : isBotLan(e.id) ? "Let this bot reach your local network?" : isProxy(e.id) ? "Change the proxy of the built-in browser?" : TOOLS_ASK[p.value as ToolPermission] ?? "Change these tools?",
+      // The owner marks a raise against the saved level, even when the displayed choice is already Ask if risky.
+      const ask = (isLevel && e.choices?.some(c => c.value === p.value && c.confirm) === true) || (policy?.(e, p.value) ?? false);
+      if (ask && d.bot === undefined && isLevel) return { text: `No change made. Only the person raises a level: in Settings, Approval level, on ${c.computer}.`, isError: true };
+      if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask || isReviewSetting(e.id) ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : isLevel ? "Raise the approval level?" : e.id === "opensky:connect" ? "Connect this browser?" : e.id === "opensky:locked" ? "Let apps be seen while this Mac is locked?" : e.id.startsWith("opensky:") ? "Always allow this app?" : isBotLan(e.id) ? "Let this bot reach your local network?" : isProxy(e.id) ? "Change the proxy of the built-in browser?" : TOOLS_ASK[p.value as ToolPermission] ?? "Change these tools?",
         { Environment: c.computer, ...pluginOf(e.id), Setting: e.title, ...(ask && (isProxy(e.id) || isBotLan(e.id)) ? { ...fromTo(e, p.value), ...(p.value === "explicit" ? { Address: said(c.entries.find((x) => x.id === "browser.proxyAddress")?.value ?? null) } : {}) } : ask && !e.id.startsWith("tools:") ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return NOT_ALLOWED;
       if (!d.granted() || signal?.aborted) return NOT_GRANTED;
       const { entry } = await d.list.set(app, { computer: c.computer, id: e.id, value: p.value, confirmed: ask, byBot: true });

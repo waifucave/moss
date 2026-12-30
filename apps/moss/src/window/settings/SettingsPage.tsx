@@ -1,6 +1,6 @@
 import { fieldText } from "../../../../../plugins/moss/plugins/settings/client/local";
 import { voiceSettings } from "../../shared/voice-settings";
-import { listedEnvironment } from "../../../../../plugins/moss/plugins/settings/client/listed-words";
+import { botLevelView, listedEnvironment } from "../../../../../plugins/moss/plugins/settings/client/listed-words";
 import { LanguageChooser, languageOf } from "../../../../../plugins/moss/plugins/settings/client/LanguageChooser";
 import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "../window-text";
@@ -12,7 +12,7 @@ import { windowText } from "../window-text";
 //
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
 import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
-import { addedLine, renewedNote, renewsLine, todayLine } from "../../shared/key-origin-text";
+import { addedLine, lineGap, renewedNote, renewsLine, todayLine } from "../../shared/key-origin-text";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { MenuSettings } from "../MenuPanel";
 import type { MenuPreferences } from "../../shared/view";
@@ -37,10 +37,7 @@ import { Pending, Waiting } from "./card";
 import { BotPanel } from "../bots/BotPanel";
 
 export const LEVELS: readonly { value: Level; label: string }[] = [
-  { value: "read-only", get label() { return windowText("moss.bots.readOnly"); } },
-  { value: "ask", get label() { return windowText("moss.bots.askBeforeEveryAction"); } },
   { value: "ask-risky", get label() { return windowText("moss.bots.askBeforeRiskyActions"); } },
-  { value: "accept-edits", get label() { return windowText("moss.bots.askBeforeRiskyActionsEditsAllowed"); } },
   { value: "automatic", get label() { return windowText("moss.bots.fullyAutomatic"); } },
 ];
 
@@ -76,6 +73,8 @@ export interface SettingsPageProps {
   aside?: boolean;
   /** The line that says a bot waits for the person under it. */
   waits?: ReactNode;
+  /** What the person started and has to confirm, over the page, which stays as it is. */
+  asks?: ReactNode;
   onSetupGuide?: () => void;
   onWatchScreen?: (computer: string) => void;
   pairing?: PairingRow | undefined;
@@ -91,12 +90,13 @@ export function SettingsPage(props: SettingsPageProps) {
   const close = props.onClose ?? (() => undefined);
   if (props.bot !== undefined) {
     const b = props.bots.find((x) => x.id === props.bot);
-    return b === undefined ? null : <BotPanel bot={b} onClose={close} rev={props.settingsRev ?? 0} {...(props.aside !== undefined ? { aside: props.aside } : {})} waits={props.waits} />;
+    return b === undefined ? null : <BotPanel bot={b} onClose={close} rev={props.settingsRev ?? 0} {...(props.aside !== undefined ? { aside: props.aside } : {})} waits={props.waits} asks={props.asks} />;
   }
   return (
     <div className="settings-layer" hidden={props.aside === true} data-page="settings" data-settings-layer onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       {props.strip}
       <Settings {...props} onClose={close} />
+      {props.asks}
       {props.waits}
     </div>
   );
@@ -243,7 +243,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const values: SettingsValues = {
     ...EMPTY_VALUES,
     language: { id: active.id, name: active.native },
-    levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), level: c.level, ...(c.screenUnavailable ? { screenUnavailable: c.screenUnavailable } : {}) })),
+    levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), ...botLevelView(c.level, door?.environments.find(e => e.computer === c.name)?.entries.find(e => e.id === "computer.level")), ...(c.screenUnavailable ? { screenUnavailable: c.screenUnavailable } : {}) })),
     devices: s === undefined || s.devices === "waiting" ? [] : [...s.devices.map((d) => ({
       ...filesOf(space, d.name), id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : d.kind === "browser" ? "web" as const : "computer" as const, ...(d.apps ? { apps: d.apps } : {}), ...(d.here ? { here: true } : {}), ...(d.main ? { main: true } : {}),
       ...(d.online ? { online: true } : {}), ...(d.lastSeen !== undefined ? { lastSeen: d.lastSeen } : {}), ...(d.since !== undefined ? { since: d.since } : {}),
@@ -751,8 +751,8 @@ function LibrarySpacePage({ call }: { call: SettingsCall | undefined }) {
   const waiting = space.waiting.reduce((n, w) => n + w.files, 0);
   return <>
     <Row label={windowText("moss.bots.named.librarySpace", { size: sizeOf(space.bytes), on: space.on })}>{null}</Row>
-    {space.away === true ? <p className="cl-settings__note">{space.on} {windowText("moss.bots.canTBeReachedNowOnlyWhat")}</p> : null}
-    {waiting > 0 ? <p className="cl-settings__note">{waiting === 1 ? windowText("moss.bots.1FileIs") : windowText("moss.bots.named.pendingFiles", { waiting })} {windowText("moss.bots.stillBeingCopiedThere")}</p> : null}
+    {space.away === true ? <p className="cl-settings__note">{space.on}{lineGap()}{windowText("moss.bots.canTBeReachedNowOnlyWhat")}</p> : null}
+    {waiting > 0 ? <p className="cl-settings__note">{waiting === 1 ? windowText("moss.bots.1FileIs") : windowText("moss.bots.named.pendingFiles", { waiting })}{lineGap()}{windowText("moss.bots.stillBeingCopiedThere")}</p> : null}
   </>;
 }
 

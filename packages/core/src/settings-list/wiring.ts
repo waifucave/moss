@@ -65,6 +65,9 @@ const REGISTRY_EVENTS = new Set(["computer_changed", "computer_removed", "lease_
 export interface SettingsComputersNode {
   registry: {
     self(): ComputerView;
+    codingStart?(): Level;
+    effectiveBotLevel?(): Level;
+    setCodingStart?(level: Level, proof?: "terminal" | "confirmed"): void;
     list(): ComputerView[];
     setLevel(name: string, level: Level, proof?: { via: "terminal" } | { via: "confirmed" }): Promise<void>;
   };
@@ -81,7 +84,7 @@ export interface SettingsLinks {
   clock: { now(): number };
 }
 
-export interface SettingsListWiringOptions extends Pick<SettingsSources, "telemetry" | "browserProxy" | "setBrowserProxy" | "botLan" | "keyTaken" | "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "ownBrowser" | "setOwnBrowser" | "unlockKept" | "forgetUnlock" | "whileLocked" | "setWhileLocked" | "localModel" | "setLocalModel" | "localFiles" | "setLocalFiles" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot" | "helperLimit" | "setHelperLimit" | "talks" | "setTalks" | "smallWindow" | "setSmallWindow" | "attachedPointer" | "setAttachedPointer" | "pluginChoices"> {
+export interface SettingsListWiringOptions extends Pick<SettingsSources, "zone" | "jobs" | "telemetry" | "browserProxy" | "setBrowserProxy" | "botLan" | "keyTaken" | "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "ownBrowser" | "setOwnBrowser" | "unlockKept" | "forgetUnlock" | "whileLocked" | "setWhileLocked" | "localModel" | "setLocalModel" | "localFiles" | "setLocalFiles" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot" | "helperLimit" | "setHelperLimit" | "talks" | "setTalks" | "smallWindow" | "setSmallWindow" | "attachedPointer" | "setAttachedPointer" | "pluginChoices"> {
   home: string;
   /** This environment's node (the environments' registry), once the parts are up. */
   node(): SettingsComputersNode | undefined;
@@ -190,13 +193,15 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     toolType: o.toolType, setToolType: o.setToolType, agentsPerBot: o.agentsPerBot, setAgentsPerBot: o.setAgentsPerBot, helperLimit: o.helperLimit, setHelperLimit: o.setHelperLimit, talks: o.talks, setTalks: o.setTalks, smallWindow: o.smallWindow, setSmallWindow: o.setSmallWindow,
     ...(o.browserProxy && o.setBrowserProxy ? { browserProxy: o.browserProxy, setBrowserProxy: o.setBrowserProxy } : {}), ...(o.botLan ? { botLan: o.botLan } : {}),
     attachedPointer: o.attachedPointer, setAttachedPointer: o.setAttachedPointer, ...(o.keyTaken === undefined ? {} : { keyTaken: o.keyTaken }),
+    ...(o.zone ? { zone: o.zone } : {}),
+    ...(o.jobs ? { jobs: o.jobs } : {}),
     ...(o.defaultModel ? { defaultModel: o.defaultModel } : {}),
     ...(o.offline && o.setOffline ? { offline: o.offline, setOffline: o.setOffline } : {}),
     ...(o.localModel && o.setLocalModel ? { localModel: o.localModel, setLocalModel: o.setLocalModel } : {}),
     ...(o.localFiles && o.setLocalFiles ? { localFiles: o.localFiles, setLocalFiles: o.setLocalFiles } : {}),
     self() {
       const s = node().registry.self();
-      return { name: s.name, device: s.device, os: s.os, level: s.level };
+      return { name: s.name, device: s.device, os: s.os, level: s.level, codingStart: node().registry.codingStart?.() ?? s.level, heldBot: node().registry.effectiveBotLevel?.() === "read-only" };
     },
     mainName: () => o.node()?.registry.list().find((c) => c.isMain)?.name,
     call: (method, params) => {
@@ -230,7 +235,12 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
       }
       return o.dispatch(method, params);
     },
-    setLevel: (level, proof) => node().registry.setLevel(node().registry.self().name, level, { via: proof }),
+    setCodingStart: async (level, proof) => {
+      const registry = node().registry;
+      if (!registry.setCodingStart) throw new Error("This environment cannot change the starting level.");
+      registry.setCodingStart(level, proof);
+    },
+    setLevel: (level, proof) => node().registry.setLevel(node().registry.self().name, level, proof ? { via: proof } : undefined),
     attach: () => o.attach(),
     setAttach: (mode) => o.setAttach(mode),
     pluginsWithSettings: () => pluginFacts().settings,

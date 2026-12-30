@@ -89,6 +89,22 @@ describe("what a bot can't say itself, behind the bell", () => {
     r.warnings.close();
   });
 
+  test("until when it waits is said as it is now: \"tomorrow\" is no more after midnight; dismissed, it stays away", () => {
+    const evening = new Date(2026, 0, 1, 22).getTime(), until = new Date(2026, 0, 2, 9).getTime();
+    const r = rig(undefined, { now: evening, none: true });
+    const words = () => usedUpNotice({ name: "MOSS Cloud", now: r.at.now, until, local: false });
+    r.warnings.say({ warning: "waiting_for_allowance", ...words(), of: "moss", until, words });
+    expect(r.notices.list().notices[0]!.said).toStartWith("Your messages wait until tomorrow at 09:00,");
+    r.notices.seen();
+    r.at.now = new Date(2026, 0, 2, 7).getTime();
+    r.warnings.look();
+    expect(r.notices.list()).toMatchObject({ unseen: 0, notices: [{ count: 1, seen: true, said: expect.stringContaining("wait until 09:00,") }] });
+    r.notices.dismiss();
+    r.warnings.look();
+    expect(r.shown()).toEqual([]);
+    r.warnings.close();
+  });
+
   test("a model that has ended stays until it is dismissed, one for each model", () => {
     const r = rig();
     for (const w of [ended("Old"), ended("Older"), ended("Old")]) r.warnings.say(w);

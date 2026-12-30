@@ -3,6 +3,7 @@
   "lang": "en",
   "strings": {
     "moss.character.noFigure": "No figure to show yet. Add an avatar pack in Plugins.",
+    "moss.character.tookTooLong": "It took too long to load.",
     "moss.character.noRenderer": "Nothing here draws {format} figures. Add a plugin that does, or turn it on.",
     "moss.character.settingsDetail": "One figure at a time, beside your sessions and, if you like, on your screen. Figures come from avatar packs.",
     "moss.character.pick": "Figure",
@@ -11,7 +12,7 @@
     "moss.character.own": "Your own model",
     "moss.character.notDrawn": "Nothing draws {format} figures now",
     "moss.character.onScreen": "Show it on the screen",
-    "moss.character.onScreenDetail": "The figure stands over your other windows while MOSS runs.",
+    "moss.character.onScreenDetail": "The figure stands on your screen while MOSS runs. Drag it anywhere. Right-click it for its size, or to hide it. A bot can have its own: turn it on in that bot's settings in MOSS. Not on Linux with Wayland, where no window may stand anywhere.",
     "moss.character.followBots": "Follow my bots too",
     "moss.character.yours": "Your own models",
     "moss.character.yoursDetail": "A model of yours, from a folder or a file: a copy is kept with this plugin, only for you.",
@@ -23,6 +24,22 @@
     "moss.character.license": "Licence",
     "moss.character.entry.figure.title": "Avatar",
     "moss.character.entry.on-screen.title": "Avatar on screen",
-    "moss.character.entry.settings.title": "Avatar"
+    "moss.character.entry.settings.title": "Avatar",
+    "moss.character.overFullScreen": "Over full-screen apps",
+    "moss.character.overFullScreenDetail": "Off, it leaves while an app fills the screen. Only macOS says when one does: on Windows and Linux it can stay in sight.",
+    "moss.character.inPictures": "In screen pictures and recordings",
+    "moss.character.inPicturesDetail": "Off, MOSS's own pictures of the screen leave it out on a Mac and on Windows. On a Mac other programs may still show it; on Linux it always shows.",
+    "moss.character.menu.chat": "Open {name}'s chat",
+    "moss.character.menu.size": "Size",
+    "moss.character.menu.size.small": "Small",
+    "moss.character.menu.size.medium": "Medium",
+    "moss.character.menu.size.large": "Large",
+    "moss.character.menu.size.largest": "Very large",
+    "moss.character.menu.parts": "Parts",
+    "moss.character.menu.hide": "Hide until I call it back",
+    "moss.character.menu.off": "Take it off the screen",
+    "moss.character.menu.where": "Call it back from MOSS's menu bar or tray icon",
+    "moss.character.onScreenLabel": "{name} on your screen. Drag to move, right-click for more.",
+    "moss.character.entry.put-away.title": "Character on the Screen"
   }
 }

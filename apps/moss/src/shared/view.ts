@@ -19,11 +19,16 @@ export type PieceState = "ready" | "waiting" | "failed";
 
 export type ConnectionKind = "connecting" | "starting-engine" | "connected" | "reconnecting" | "behind" | "refused" | "unavailable" | "stopped";
 
+/** How large a bot's character stands at the top of its chat. */
+export type FigureSize = "small" | "medium" | "large";
+
 export interface BotRow {
   id: string;
   name: string;
   /** The traits the person pinned (shape, colour); the rest comes from the name. */
   face?: BotFace;
+  /** Its picture, where it has a character: square, for a circle (a `data:` URL). */
+  portrait?: string;
   /** From the activity feed; `idle` until the feed says otherwise. */
   mood: ActivityState;
   /** The tool's wire name while `working`, never its arguments. */
@@ -47,6 +52,8 @@ export interface CardRow {
   kind: string;
   /** A change the person made themselves (a device added, a level changed): confirmed where they made it, so the strip draws it without "needs you". */
   own?: true;
+  /** The person started what it asks about (a plugin, a setting, a device): Settings shows it while it is open, and the bell has it too. */
+  mine?: true;
   /** A title and one sentence (the no-internet card): its frame starts small and grows to what the page says it needs. */
   short?: true;
   /** It asks whether an app may be used: its page is a small card, so its frame starts low. */
@@ -289,6 +296,8 @@ export interface QuestionState {
 export const MESSAGE_MAX = 100_000;
 
 export interface Message {
+  /** A core receipt in the conversation. The name alone. */
+  savedSecret?: string;
   id: string;
   from: "user" | "bot" | "note" | "question" | "report";
   /** A report or a message from someone else (a coding agent, another bot, a session, a plugin), when `from` is `report`: a small card
@@ -526,6 +535,10 @@ export interface BotSetting {
   max?: number;
   value?: unknown;
   set: boolean;
+  /** `look`: about how the bot looks, so it stands on its look page. */
+  about?: "look";
+  /** What it needs isn't there now: not shown. */
+  idle?: true;
 }
 
 /** A bot's own record for its Edit view (the person's: name, model, effort, face pins). The instructions' text is read on
@@ -588,7 +601,9 @@ export function modelRowText(m: Pick<ModelRow, "title" | "provider" | "ready" | 
 export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string; /** A small picture of it (a data URL), where there is one. */ preview?: string }
 
 /** What the main process asks the window to show: a bot's conversation, the settings page (the app menu's Settings item), or the panel a new bot is made in. */
-export type ShowWhat = { bot: string } | { page: "settings"; section?: string; item?: string } | { page: "new-bot" };
+export type ShowWhat = { bot: string } | { page: "settings"; section?: string; item?: string } | { page: "new-bot" }
+  /** What the person started and has to confirm, from its notification: it stands over the window, or over Settings while those are open. */
+  | { card: string };
 
 /** The notifier's switches, by its own field names. */
 export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "sounds"] as const;
@@ -672,6 +687,9 @@ export interface MossBridge {
   editorCatalogue?(): Promise<import("./editors").EditorCatalogue>;
   editorOpen?(file: ShownFile, mode: "draft" | "open" | "preview"): Promise<string | undefined>;
   editorClose?(src: string): void;
+  /** The document of a bot's character, or undefined where it has none; `have`: the one shown now, answered again while it still holds. */
+  figureOpen?(bot: string, have?: string, still?: boolean, small?: boolean): Promise<{ src: string; size: FigureSize } | undefined>;
+  figureClose?(src: string): void;
   fileLook?(file: ShownFile): Promise<FileLook>;
   libraryPage?(id: string): Promise<string | undefined>;
   /** A small preview of one of the library's files: a picture (a data URL) or a text's beginning. */
@@ -888,7 +906,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   dragOut: "none",
   fileInFront: "none",
   openShown: "none",
-  editorCatalogue: "none", editorOpen: "none", editorClose: "none",
+  editorCatalogue: "none", editorOpen: "none", editorClose: "none", figureOpen: "none", figureClose: "none",
   fileLook: "none",
   libraryPage: "none",
   libraryPreview: "none",

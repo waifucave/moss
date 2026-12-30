@@ -316,7 +316,7 @@ final class CodeLayoutPictures: XCTestCase {
         stands(["New session", "Back", "Forward", "Pin", "Rename", "Organize", "Archive", "Delete", "Changes", "Files", "Folders", "Options", "More"])
         item("Organize").tap()
         try capture("full-menu-organize", when: item("Nest under"))
-        stands(["Organize", "Move", "Move to project", "Branch off", "Nest under", "Copy session ID", "Export session"])
+        stands(["Organize", "Move", "Move to project", "Branch off", "Nest under", "Copy session ID", "Copy branch", "Export session"])
         identified("session-menu-back").tap()
         try ready(identified("session-menu").buttons["More"].firstMatch)
         identified("session-menu").buttons["More"].firstMatch.tap()

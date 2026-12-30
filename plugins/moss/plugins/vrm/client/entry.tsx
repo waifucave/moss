@@ -11,8 +11,11 @@ import { useFigureControl, useVoiceSpeech } from "./figure-link";
 
 export function VrmAvatarEntry({ props }: EntryProps<VrmAvatarProps & { mount?: string }>): ReactElement | null {
   setTranslator(useT());
-  const { feed } = useVoiceSpeech();
-  const p = props as VrmAvatarProps & { mount?: string };
+  const p = props as VrmAvatarProps & { mount?: string; bot?: string };
+  const { feed } = useVoiceSpeech(p.bot);
   const control = useFigureControl(p.mount);
-  return <VrmAvatar {...p} speech={p.speech ?? feed} control={control as never} />;
+  // The avatar plugin hands the framing as data (`{ mode, crop, headroom }`); the crop is read from the same style it came from.
+  const { framing, ...rest } = p as Omit<typeof p, "framing"> & { framing?: VrmAvatarProps["framing"] | { mode?: VrmAvatarProps["framing"] } };
+  const mode = typeof framing === "object" ? framing.mode : framing;
+  return <VrmAvatar {...rest} {...(mode !== undefined ? { framing: mode } : {})} speech={p.speech ?? feed} control={control as never} />;
 }

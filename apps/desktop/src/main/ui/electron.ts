@@ -1,6 +1,7 @@
 // The Electron half of the plugin runtime: the app's schemes, the UI session's hardening, the protocol handlers that
 // serve the core root and the layers, the IPC the preload's bridge speaks, and the crash census. Spike S9's measured
 // design, with decision 94 (stock Electron) and the E-M0 review: the WebRTC UDP policy on every window, no PAC.
+import { layerCallParams } from "./layer-call";
 import { unlockGivenOf } from "@waifucave/moss-protocol";
 import { nativeText } from "../native-words";
 import { Answers } from "@waifucave/moss-app-release/leaving";
@@ -13,7 +14,7 @@ import { app, ipcMain, protocol, webFrameMain, BrowserWindow, type IpcMainEvent,
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import { type LayerMessage, type OpenTarget, type SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { APP_SCHEME, CORE_CSP, CORE_SCHEME, LAYER_SCHEME, SEALED_SCHEME, WEB_SCHEME, commonHeaders, layerDocument, layerHeaders, layerMicrophone, withMicrophone } from "./documents";
-import { checkMenu, frameGesture, openRefusal, mayPlaceView, menuPoint, openTarget, viewRect, type MenuItem, type Rect } from "./brokers";
+import { checkMenu, frameGesture, mayOpen, menuOpens, openRefusal, mayPlaceView, menuPoint, openTarget, viewRect, type MenuItem, type Rect } from "./brokers";
 import { openLinkFor } from "./open-link";
 import { beforeItsCommitWasHeard, isServerPageUrl, serverOptInHeaders, serverPageAllowed, serverRequestHolder, type FrameLink } from "./server-frames";
 import { builtClientFile, dataFile, DOWNLOAD_FILE_MAX_BYTES, downloadFile, rangeResponse, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
@@ -25,7 +26,7 @@ import { LayerError, isInstanceId, type FrameRef, type PartEnd, type Starting, t
 import { HANG_PING_MS } from "../hang";
 import { liveFrames } from "../live-frames";
 import { FileGrants, PICK_METHODS, grantResponse, readHanded, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
-import { PickTokens, routeCall, type KeyTarget, type PickUse, type TreeRoute } from "./tree-calls";
+import { PickTokens, routeCall, type KeyTarget, type PickUse, type TreeRoute, settingField } from "./tree-calls";
 import { iconRequest } from "./plugin-icon";
 import { routeComposer, type FullyAutomaticQuestion } from "./composer-calls";
 import { cleanReport, hearsShell, providedNow, routeShell } from "./shell-calls";
@@ -479,6 +480,7 @@ export interface IpcHooks {
     here(windowId: number, offer?: (root: string) => string): unknown;
     window(windowId: number, state: unknown): void;
     box(box: string, words: string, files: readonly string[], folder?: string | null): void;
+    sent?(windowId: number, session: string, words: string, files: readonly string[]): void;
     /** The word for a file the person attached: its place, or its grant's token with the plugin that holds it. */
     file(at: { path: string } | { token: string; pluginId: string }): string | undefined;
     files(box: string): unknown;
@@ -782,15 +784,23 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const mount = str(a.mount, 32);
     // The part asking must be in the asking document.
     if (mount === undefined) throw new LayerError("bad request");
-    runtime.partOf(s.frame, mount);
+    const asker = runtime.partOf(s.frame, mount);
     const checked = checkMenu(a);
     if ("error" in checked) throw new LayerError(checked.error);
+    const mayGo = mayOpen(runtime.capabilitiesOf(s.frame, mount));
     const place = runtime.placeOf(s.frame);
     const chain = await Promise.all(place.steps.map((step) => askRect(step.parent, step.child)));
     if (chain.some((r) => r === undefined)) throw new LayerError("the frame's place in the window isn't known");
     const point = menuPoint({ x: typeof a.x === "number" ? a.x : 0, y: typeof a.y === "number" ? a.y : 0 }, chain as Rect[]);
     if (point === undefined) throw new LayerError("no place for the menu");
-    return hooks.menu(place.windowId, checked.items, pointInWindow(point, factorOf(place.windowId)));
+    const picked = await hooks.menu(place.windowId, checked.items, pointInWindow(point, factorOf(place.windowId)));
+    // The person's own pick in the core's own menu opens its place: the part gets no press for it.
+    const opens = menuOpens(checked.items, picked);
+    if (opens !== undefined) {
+      if (!mayGo) throw new LayerError("opening a place in MOSS's window takes the shell.control capability");
+      await hooks.open(asker, opens);
+    }
+    return picked;
   });
   // A view stands in the window's points and its place comes in its page's own pixels: the text size's factor lies between. A part says its place
   // when it changes, and with another factor the same place is somewhere else: each is kept as said, to be put there again.
@@ -993,7 +1003,8 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       openSession: (windowId: number, session: string) => runtime.rootPartMessage(windowId, { type: "shell-act", act: { kind: "go", target: { session } } }),
       entries: (spot) => runtime.entries(s.frame, mount, spot),
       layer: () => {
-        const got = hooks.api(pluginId, method, a.params);
+        const got = method !== "plugin.layer.call" ? hooks.api(pluginId, method, a.params)
+          : layerCallParams(a.params, { field: (key) => settingField({ request: hooks.treeRequest }, pluginId, key), press: () => press(s.windowId) }).then((params) => hooks.api(pluginId, method, params));
         // The `browser` area, by the visible part that asked for it (a background part's ask was refused above).
         const areas = (a.params as { areas?: unknown } | undefined)?.areas;
         if ((method === "events.subscribe" || method === "events.unsubscribe") && Array.isArray(areas) && areas.includes("browser")) {
@@ -1133,7 +1144,11 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const by = keeper(event);
     const what = typeof a.what === "object" && a.what !== null ? (a.what as Record<string, unknown>) : {};
     if (by === undefined) return;
-    if (typeof what.box === "string") {
+    if (typeof what.sent === "string") {
+      if (typeof what.words === "string" && Array.isArray(what.files) && what.files.every((id) => typeof id === "string")) {
+        hooks.kept!.sent?.(by.windowId, what.sent, what.words, what.files);
+      }
+    } else if (typeof what.box === "string") {
       if (typeof what.words !== "string" || !Array.isArray(what.files)) return;
       const part = what.box === "new" && what.folder !== undefined ? startingPart(event, a.mount) : undefined;
       const folder = what.folder === null ? null : part === undefined ? undefined : pickTokens.draftRoot(what.folder, part) ?? null;
@@ -1261,7 +1276,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const s = sender(event);
     const mount = str(a.mount, 32);
     const cardId = str(a.cardId, 64);
-    const element = typeof a.element === "string" && (a.element.startsWith("field:") || a.element.startsWith("button:")) && a.element.length <= 80 ? a.element : undefined;
+    const element = typeof a.element === "string" && (a.element.startsWith("field:") || a.element.startsWith("button:") || a.element === "own") && a.element.length <= 80 ? a.element : undefined;
     if (mount === undefined || cardId === undefined || element === undefined) throw new LayerError("bad sealed frame");
     const look = typeof a.look === "string" && a.look.length <= 8 ? a.look : undefined;
     // The part's own `card.*` style values: names of the card's own family, plain values, a handful (the page keeps only
@@ -1378,23 +1393,25 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     if (runtime.boundOf(token) !== `m:${f.processId}:${f.routingId}`) return;
     hooks.sealedSize(token, height);
   });
-  // The person ticked or unticked a box on the app's own card page: like the size, only its own window's main frame, on its own token.
+  // The key the mint bound a page to: the document that placed it, or its own window's main frame.
+  const keyOf = (f: Electron.WebFrameMain): string => (f.parent !== null && !f.parent.detached ? `p:${f.parent.processId}:${f.parent.routingId}` : `m:${f.processId}:${f.routingId}`);
+  // The person ticked or unticked a box on a card's whole page (in its own window, or placed in MOSS Code's): only that page, on its own token.
   on("moss:sealed-ticks", (event, a) => {
     const f = event.senderFrame;
-    if (f === null || f.detached || f.parent !== null || !f.url.startsWith("moss-sealed://") || inRender(event)) return;
+    if (f === null || f.detached || !f.url.startsWith("moss-sealed://") || inRender(event)) return;
     const token = str(a.token, 128);
     if (token === undefined || !Array.isArray(a.children) || !a.children.every((c: unknown) => typeof c === "string")) return;
-    if (new URL(f.url).searchParams.get("token") !== token || runtime.boundOf(token) !== `m:${f.processId}:${f.routingId}`) return;
+    if (new URL(f.url).searchParams.get("token") !== token || runtime.boundOf(token) !== keyOf(f)) return;
     runtime.keepTicks(token, a.children as readonly string[]);
   });
-  // The Review on the app's own card page: like the size, only its own window's main frame, on its own token, bound to
-  // that frame (a plugin's sealed frame, a part's, can't ask for a review's report).
+  // The Review on a card's whole page: only that page, on its own token, bound to where it stands (a field's or a button's frame, which any
+  // part may place, can't ask for a review's report: `sealedReview` asks for the whole page's element).
   handle("moss:sealed-review", (event, a) => {
     const f = event.senderFrame;
-    if (f === null || f.detached || f.parent !== null || !f.url.startsWith("moss-sealed://")) throw new LayerError("not the app's own card page");
+    if (f === null || f.detached || !f.url.startsWith("moss-sealed://") || inRender(event)) throw new LayerError("not the app's own card page");
     const token = str(a.token, 128);
     const urlToken = new URL(f.url).searchParams.get("token");
-    if (token === undefined || urlToken === null || urlToken !== token || runtime.boundOf(token) !== `m:${f.processId}:${f.routingId}`) throw new LayerError("not the app's own card page");
+    if (token === undefined || urlToken === null || urlToken !== token || runtime.boundOf(token) !== keyOf(f)) throw new LayerError("not the app's own card page");
     return hooks.sealedReview(token, a.peek === true);
   });
   // The root's own calls: only from a window's main frame on the core's origin.

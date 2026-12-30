@@ -14,7 +14,9 @@
 //      the bundled `moss` tree's), never as the plugin said. The plugin's `session` isn't taken: no plugin names
 //      where a click goes.
 // * **The notifiers** are called one update at a time each; while one's `notify` runs, a newer update replaces the
-//   one waiting (`NotifierUpdate.seq`), so a notifier may see gaps and always ends on the latest.
+//   waiting one about the same thing (the same bot or session and kind, the same plugin; `NotifierUpdate.seq`), so a
+//   notifier may see gaps and always ends on the latest of each, and one bot's card is never lost to another's message.
+//   A `clear` takes its turn with them, and says whom the user caught up with.
 // * **The desktop door** (`PluginApi.desktop`, the bundled `moss` tree's process only: the router refuses it to any
 //   other plugin) sends `app.notify` and `app.notify.close` to this computer's app. Its banners have no buttons: a
 //   click only brings the app forward. A banner shown for a plugin's notification is closed when a card arrives, and
@@ -70,6 +72,8 @@ export interface NotifyServiceOptions {
    *  `NotifierUpdate.phones` only when this holds `devices.read` for it; without this option none is. */
   grants?: (pluginId: string) => readonly string[] | undefined;
   desktop?: DesktopPort;
+  /** Whether the window in front shows this bot's conversation, or this session: a banner about it isn't shown. */
+  inSight?: (about: { bot?: string; session?: string }) => boolean;
   log?: (line: string) => void;
 }
 
@@ -165,12 +169,21 @@ export function notifyLine(text: string, max: number): string {
   return clean.length <= max ? clean : `${clean.slice(0, max - 1).trimEnd()}…`;
 }
 
+/** Whom the user caught up with (`NotifierHandler.clear`). */
+type CaughtUp = { bot: string } | { session: string };
+
+/** What an update is about: a newer one about the same takes a waiting one's place. */
+const aboutOf = (u: NotifierUpdate): string => JSON.stringify(u.kind === "notification" ? [u.kind, u.sender.pluginId] : [u.kind, u.bot ?? "", u.bot === undefined ? u.session ?? "" : ""]);
+
 interface Lane {
   running: boolean;
-  clear?: boolean;
-  waiting?: NotifierUpdate;
-  /** A desktop update already attempted must not replace another handoff. */
+  /** The newest update of each thing (`aboutOf`), oldest first. */
+  waiting: Map<string, NotifierUpdate>;
+  /** The `clear` calls to make before them, by whom they are about. */
+  clears: Map<string, CaughtUp>;
+  /** Updates another desktop notifier failed to show: each is tried here once, after the ones waiting. */
   handoffs?: NotifierUpdate[];
+  /** The user caught up with what the running call is about. */
   answered?: boolean;
   desktop?: boolean;
   /** The update its current `notify` call is for. */
@@ -185,7 +198,7 @@ export class NotifyService {
   /** Each notifier plugin's queue. */
   readonly #lanes = new Map<string, Lane>();
   /** Each bot's core updates since the user last answered in it. */
-  readonly #unseen = new Map<string, number>();
+  readonly #unseen = new Map<string, { count: number; who: CaughtUp }>();
   /** Door ids shown for a plugin's notification, closed when a card arrives. */
   readonly #pluginBanners = new Set<string>();
   /** Every door id shown, by the notifier plugin that showed it. */
@@ -253,8 +266,8 @@ export class NotifyService {
   core(u: { kind: Exclude<NotifierUpdate["kind"], "notification">; bot?: string; session?: string; sessionKind?: SessionKind; failed?: boolean }): void {
     // The count is a bot's, or (a coding session, an agent) the session's own.
     const key = u.bot ?? u.session ?? "";
-    const unseen = (this.#unseen.get(key) ?? 0) + 1;
-    this.#unseen.set(key, unseen);
+    const unseen = (this.#unseen.get(key)?.count ?? 0) + 1;
+    this.#unseen.set(key, { count: unseen, who: u.bot === undefined ? { session: key } : { bot: u.bot } });
     // Which phones this is for (push-routing.ts, the one place the rule is written): a bot's update to the phones paired as
     // MOSS, a coding or agent session's to those paired as MOSS Code, and to every phone when none is of that app.
     const phones = this.#o.phones === undefined ? undefined : phonesToWake({ ...(u.sessionKind === undefined ? {} : { sessionKind: u.sessionKind }), ...(u.bot === undefined ? {} : { bot: u.bot }) }, this.#o.phones());
@@ -268,45 +281,49 @@ export class NotifyService {
     });
   }
 
-  /** The user answered in a conversation (a message, a card, a question): `key` is the bot's id, or a coding session's or an
-   *  agent's own id. Its count starts again, and every notifier is told to take its banners away (`clear`). */
+  /** The user caught up with a conversation (a message, a card, a question answered, what it said read), or it is gone: `key` is
+   *  the bot's id, or a coding session's or an agent's own id. Its count starts again, and every notifier is told to take its
+   *  banners away (`clear`), one the person has since changed for another too: this one's alone, what the others wait for stays. */
   answered(key: string): void {
-    if (!this.#unseen.delete(key)) return;
-    // A notifier can disappear while its last delivery is still running.
+    const known = this.#unseen.get(key);
+    if (known === undefined) return;
+    this.#unseen.delete(key);
+    // A notifier can disappear while its last delivery is still running: what waits is dropped in every queue, not only in those of the notifiers there now.
     for (const lane of this.#lanes.values()) {
-      if (lane.waiting && (lane.waiting.bot ?? lane.waiting.session) === key) lane.waiting = undefined;
-      if (lane.current && (lane.current.bot ?? lane.current.session) === key) lane.answered = true;
-      if (lane.handoffs) lane.handoffs = lane.handoffs.filter(u => (u.bot ?? u.session) !== key);
+      for (const [about, u] of lane.waiting) if (u.kind !== "notification" && (u.bot ?? u.session) === key) lane.waiting.delete(about);
+      if (lane.handoffs !== undefined) lane.handoffs = lane.handoffs.filter((u) => (u.bot ?? u.session) !== key);
+      if (lane.current !== undefined && (lane.current.bot ?? lane.current.session) === key) lane.answered = true;
     }
-    for (const e of this.#o.registry.entries("notifiers")) {
-      if (e.state !== "active") continue;
-      const handler = (e.value as { handler?: unknown } | null)?.handler;
-      if (typeof handler !== "string") continue;
-      const id = `${e.pluginId}\u0000${handler}`;
-      const lane: Lane = this.#lanes.get(id) ?? { running: false };
-      this.#lanes.set(id, lane);
-      // A slow notifier can still be putting up the card. Clear after that call,
-      // before any newer update, and never redisplay an answer already taken.
-      lane.clear = true;
-      if (!lane.running) void this.#drain(lane, e.pluginId, handler);
-    }
+    this.#eachLane((lane, pluginId, handler) => {
+      lane.clears.set(key, known.who);
+      if (!lane.running) void this.#drain(lane, pluginId, handler);
+    });
   }
 
-  /** Deliver to the selected desktop notifier and all other channels. */
+  /** Hands an update to the desktop notifier the person chose and to every other channel, one call at a time each, the latest about each thing while one runs. */
   #dispatch(update: NotifierUpdate): void {
     const desktop = serviceChoice(this.#o.registry, "desktop.notifier")?.active?.pluginId;
+    this.#eachLane((lane, pluginId, handler, id) => {
+      if (id === "desktop" && desktop !== undefined && pluginId !== desktop) return;
+      const about = aboutOf(update), older = lane.waiting.get(about);
+      // A newer update replaces the one waiting, but never takes its phones away: the two's phones are woken together.
+      // (Taken out first: the waiting ones go in the order they happened.)
+      lane.waiting.delete(about);
+      lane.waiting.set(about, older === undefined ? update : mergePhones(update, older));
+      if (!lane.running) void this.#drain(lane, pluginId, handler);
+    });
+  }
+
+  #eachLane(fn: (lane: Lane, pluginId: string, handler: string, id: unknown) => void): void {
     for (const e of this.#o.registry.entries("notifiers")) {
       if (e.state !== "active") continue;
       const handler = (e.value as { handler?: unknown } | null)?.handler;
       if (typeof handler !== "string") continue;
-      if (e.value.id === "desktop" && desktop !== undefined && e.pluginId !== desktop) continue;
       const key = `${e.pluginId}\u0000${handler}`;
-      const lane: Lane = this.#lanes.get(key) ?? { running: false };
+      const lane: Lane = this.#lanes.get(key) ?? { running: false, waiting: new Map(), clears: new Map() };
       lane.desktop = e.value.id === "desktop";
       this.#lanes.set(key, lane);
-      // A newer update replaces the one waiting, but never takes its phones away: the two's phones are woken together.
-      lane.waiting = lane.waiting === undefined ? update : mergePhones(update, lane.waiting);
-      if (!lane.running) void this.#drain(lane, e.pluginId, handler);
+      fn(lane, e.pluginId, handler, (e.value as { id?: unknown }).id);
     }
   }
 
@@ -319,7 +336,7 @@ export class NotifyService {
     const handler = (target?.value as { handler?: unknown } | undefined)?.handler;
     if (!target || typeof handler !== "string") return;
     const key = target.pluginId + "\u0000" + handler;
-    const lane: Lane = this.#lanes.get(key) ?? { running: false };
+    const lane: Lane = this.#lanes.get(key) ?? { running: false, waiting: new Map(), clears: new Map() };
     this.#lanes.set(key, lane);
     (lane.handoffs ??= []).push(update);
     if (!lane.running) void this.#drain(lane, target.pluginId, handler);
@@ -327,36 +344,48 @@ export class NotifyService {
 
   async #drain(lane: Lane, pluginId: string, handler: string): Promise<void> {
     lane.running = true;
+    const call = async (method: "notify" | "clear", args: unknown): Promise<void> => {
+      const host = this.#o.host();
+      if (host === undefined) throw new Error("the plugin host isn't up");
+      await host.invoke({ pluginId, handler, method, args, caller: { kind: "plugin", pluginId } });
+    };
     try {
-      while (lane.clear || lane.waiting !== undefined || lane.handoffs?.length) {
-        if (lane.clear) {
-          lane.clear = false;
-          lane.current = undefined;
-          try {
-            await this.#o.host()?.invoke({ pluginId, handler, method: "clear", args: null, caller: { kind: "plugin", pluginId } });
-          } catch { /* the notifier went away */ }
+      for (;;) {
+        const [clear] = lane.clears;
+        if (clear !== undefined) {
+          lane.clears.delete(clear[0]);
+          await call("clear", clear[1]).catch(() => {});
           continue;
         }
-        const handoff = lane.handoffs?.shift();
-        const update = handoff ?? lane.waiting!;
-        if (!handoff) lane.waiting = undefined;
+        const [next] = lane.waiting, handoff = next === undefined ? lane.handoffs?.shift() : undefined;
+        const update = next?.[1] ?? handoff;
+        if (update === undefined) return;
+        if (next !== undefined) lane.waiting.delete(next[0]);
         lane.answered = false;
         lane.current = update;
         try {
-          const host = this.#o.host();
-          if (host === undefined) throw new Error("the plugin host isn't up");
           // Checked here, when the call is made: a grant taken away while an update waited is not used.
-          await host.invoke({ pluginId, handler, method: "notify", args: forNotifier(update, this.#o.grants?.(pluginId)), caller: { kind: "plugin", pluginId } });
+          await call("notify", forNotifier(update, this.#o.grants?.(pluginId)));
         } catch (err) {
           if (!handoff && !lane.answered && lane.desktop) this.#handoff(update, pluginId);
           // A notifier that fails is worth a line, never the notification's words.
           this.#o.log?.(`[notify] ${pluginId}'s notifier didn't take update ${update.seq}: ${err instanceof Error ? err.name : "error"}`);
+        } finally {
+          lane.current = undefined;
         }
       }
     } finally {
-      lane.current = undefined;
       lane.running = false;
     }
+  }
+
+  /** Whether what the notifier `pluginId` is now handling is in front of the person already. */
+  #seenNow(pluginId: string): boolean {
+    for (const [key, lane] of this.#lanes) {
+      const u = lane.current;
+      if (key.startsWith(`${pluginId}\u0000`) && u !== undefined && u.kind !== "notification" && this.#o.inSight?.({ ...(u.bot === undefined ? {} : { bot: u.bot }), ...(u.session === undefined ? {} : { session: u.session }) }) === true) return true;
+    }
+    return false;
   }
 
   /** Whether the notifier `pluginId` is now handling a plugin's notification (its desktop calls are for one). */
@@ -392,6 +421,8 @@ export class NotifyService {
         if (typeof b.id !== "string" || b.id === "" || typeof b.title !== "string") throw new ContractError("invalid", "desktop.show needs an id and a title");
         const forPlugin = this.#forPluginNotification(ctx.pluginId);
         if (forPlugin && this.#cardWaiting()) return { shown: false };
+        // The program that shows it (the background host) knows only its own windows; the engine knows what each app's window shows.
+        if (!forPlugin && this.#seenNow(ctx.pluginId)) return { shown: false };
         const id = NotifyService.doorId(ctx.pluginId, b.id);
         const shown = this.#o.desktop?.notify({
           id, title: notifyLine(b.title, 256),

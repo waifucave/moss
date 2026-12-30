@@ -46,6 +46,8 @@ const SPENDS: Readonly<Record<string, string>> = { "codex-oauth": "codex" };
 export const spendsPlan = (model: string, source: string): boolean => { const provider = model.slice(0, Math.max(0, model.indexOf("/"))); return (SPENDS[provider] ?? provider) === source; };
 
 export interface OwnWorkDeps {
+  /** The time zone the person is in: a time they are told is said in it. */
+  timeZone?(): string;
   home: string;
   clock: Clock;
   /** The routine engine's times. */
@@ -244,7 +246,7 @@ export class OwnWork {
     this.#state.told[key] = full.resetsAt ?? now + DAY;
     this.#save();
     const main = this.#main(id), title = `${Math.floor(full.usedPercent)} % of your ${full.plan} plan is used`;
-    const rest = `the routines your bots made by themselves wait until it is new${full.resetsAt === undefined ? "" : ` (${timeOf(full.resetsAt)})`}. Everything else goes on.`;
+    const rest = `the routines your bots made by themselves wait until it is new${full.resetsAt === undefined ? "" : ` (${timeOf(full.resetsAt, this.#d.timeZone?.())})`}. Everything else goes on.`;
     this.#d.tell?.({ warning: "plan", title, said: `${rest[0]!.toUpperCase()}${rest.slice(1)}`, of: key, until: this.#state.told[key]! });
     if (main !== undefined) await this.#d.host.deliver(main, { from: "note", label: PLAN_NOTE_LABEL, by: { kind: "core" },
       text: `${title}, so ${rest}` } as DeliveredInput)

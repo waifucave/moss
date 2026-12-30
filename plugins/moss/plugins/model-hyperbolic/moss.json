@@ -17,7 +17,7 @@
         ],
         "endpoint": {
           "protocol": "openai-chat",
-          "baseUrl": "https://api.hyperbolic.xyz/v1"
+          "baseUrl": "https://api.hyperbolic.ai/inference/v1"
         }
       }
     ]

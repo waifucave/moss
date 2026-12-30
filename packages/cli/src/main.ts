@@ -4217,8 +4217,13 @@ if (import.meta.main) {
     const conn = await dcli.openDeviceConn(socketPath(), token!);
     // The person's own typing, in this terminal only (its input and its output a terminal): with none there is nothing to
     // ask, and a pairing is refused.
-    const ask = process.stdin.isTTY && process.stdout.isTTY ? (question: string) => askLine(question) : undefined;
-    emit(await dcli.runDevice(args, conn, { print: (line) => console.log(line), ...(ask === undefined ? {} : { ask }) }));
+    const ask = process.stdin.isTTY && process.stdout.isTTY ? (question: string, signal?: AbortSignal) => askLine(question, undefined, signal) : undefined;
+    const onStop = (stop: () => void): (() => void) => {
+      const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+      for (const s of signals) process.on(s, stop);
+      return () => { for (const s of signals) process.off(s, stop); };
+    };
+    emit(await dcli.runDevice(args, conn, { print: (line) => console.log(line), onStop, ...(ask === undefined ? {} : { ask }) }));
   }
   case "plugin": {
     // `moss plugin` is MOSS's plugin registry (spec §5.6, moss-plugin-cli.ts): list, info, install, wrap, enable,

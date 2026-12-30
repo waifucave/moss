@@ -51,6 +51,14 @@ describe("the settings stylesheet", () => {
     expect(layer("[data-code-settings] > .cl-settings__cards")).toBeGreaterThan(layer("[data-code-settings] .cl-settings__pick"));
   });
 
+  test("a card that says much stays in the window: its words scroll, its question and its answers stay in sight", () => {
+    const of = (part: string, property: string) => parseCss(css).filter((r) => r.prelude.split(",").map((x) => x.trim()).includes(`[data-code-settings] > .cl-settings__cards ${part}`))
+      .flatMap((r) => r.declarations).filter((d) => d.property === property).pop()?.value;
+    expect([of("[data-moss-card]", "max-height"), of("[data-moss-card]", "grid-template-rows")]).toEqual(["100%", "minmax(0, 1fr)"]);
+    expect([of(".cl-settings__card-body", "flex"), of(".cl-settings__card-body", "min-height"), of(".cl-settings__card-body", "overflow-y")]).toEqual(["0 1 auto", "0", "auto"]);
+    expect([of(".cl-settings__card-head", "flex"), of(".cl-settings__card-body > *", "flex"), of(".cl-settings__card-buttons", "flex")]).toEqual(["none", "none", "none"]);
+  });
+
   test("MOSS Code's window is his picture's: 1024 by 800 with a head of 44, a list of 220, rows of 53, round chips of 18", () => {
     const of = (selector: string, property: string) => parseCss(css).filter((r) => r.prelude.split(",").map((x) => x.trim()).includes(selector)).flatMap((r) => r.declarations).filter((d) => d.property === property).pop()?.value;
     expect([of(".cl-settings", "width"), of(".cl-settings", "height"), of(".cl-settings__head", "height")]).toEqual(["min(100%, 1024px)", "min(100%, 800px)", "44px"]);

@@ -6,6 +6,7 @@
 export type FigureCue =
   | { readonly type: "expression"; readonly name: string }
   | { readonly type: "motion"; readonly name: string }
+  | { readonly type: "rest" }
   | { readonly type: "outfit"; readonly part: string; readonly on: boolean }
   | { readonly type: "pace"; readonly calm: boolean }
   | { readonly type: "lookAt"; readonly point: { readonly x: number; readonly y: number } | null };
@@ -27,6 +28,9 @@ export interface FigureControl {
   onCue(listener: (cue: FigureCue) => void): () => void;
   setCatalogue(names: FigureNames | undefined): void;
   setBox(box: FigureBox | undefined): void;
+  setShape?(shape: { readonly columns: number; readonly rows: number; readonly cells: string }): void;
+  setPicture?(picture: string): void;
+  setFailed?(why: string): void;
 }
 
 /** A figure's box from its bounding rectangle: the anchors at a portrait's proportions, an estimate of where the face is. */
@@ -44,6 +48,7 @@ import { catalogOf, switchNamed, switchesOf, SwitchDriver, type Switch } from ".
 /** What the figure can be asked to do, as Mochi2D offers it. */
 export interface CueModel {
   setParameter(id: string, value: number): boolean;
+  getParameterBase?(id: string): number;
   setExpression?(name: string, fades?: { fadeIn?: number }): unknown;
   clearExpression?(fades?: { fadeOut?: number }): unknown;
   startMotion?(group: string, index?: number): unknown;
@@ -64,7 +69,9 @@ export class FigureCues {
     this.#control = o.control;
     this.#switches = o.switches;
     this.#model = o.model;
-    this.#driver = new SwitchDriver((id, v) => o.model.setParameter(id, v));
+    // An expression's switch rests off whatever it stands at; an outfit part rests as the model has it, on or off.
+    const parts = new Map(o.switches.flatMap((s) => (s.kind === "outfit" && s.how.type === "param" ? [[s.how.id, o.model.getParameterBase?.(s.how.id) ?? 0] as const] : [])));
+    this.#driver = new SwitchDriver((id, v) => o.model.setParameter(id, v), undefined, (id) => parts.get(id) ?? 0);
   }
 
   get driver(): SwitchDriver { return this.#driver; }
@@ -98,7 +105,12 @@ export class FigureCues {
           this.#driver.only(ids, s.how.id);
           // A look held for a while, then back to her own face, so one reaction never sticks for the rest of the day.
           this.#driver.turn(s.how.id, true, 12);
-        } else if (s.how.type === "expression") void this.#model.setExpression?.(s.how.name, { fadeIn: 0.25 });
+        } else if (s.how.type === "expression") void this.#model.setExpression?.(s.how.name, { fadeIn: 0.4 });
+        return;
+      }
+      case "rest": {
+        this.#driver.only(ids, undefined);
+        void this.#model.clearExpression?.({ fadeOut: 0.6 });
         return;
       }
       case "motion": {

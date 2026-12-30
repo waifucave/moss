@@ -10,6 +10,8 @@ export interface NetEntry<W> {
   win?: W;
   token?: string;
   strip?: boolean;
+  /** The app window it stands over, once it is shown (the person's own card). */
+  over?: number;
   /** The timer ran out (or the card was shown at once): a card with no window after that has nothing running. */
   fired?: boolean;
 }

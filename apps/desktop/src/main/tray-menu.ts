@@ -28,6 +28,9 @@ export interface TrayLine {
   hidden?: boolean;
 }
 
+/** The plugins' lines that have something to do: one that puts a window away or calls it back is there only while that window is open. */
+export const linesHere = <T extends { surface?: string }>(entries: readonly T[], open: { has(ref: string): boolean }): T[] => entries.filter((t) => t.surface === undefined || open.has(t.surface));
+
 export interface TrayState {
   safeMode: boolean;
   /** The lines plugins add (`app.tray` entries): `hidden` says whether the surface a toggle names is put away (its line then says

@@ -97,6 +97,29 @@ describe("the envelope", () => {
     expect(has(s({ type: "secret", hidden: true }), "setting_hidden_secret", "plugin")).toBe(true);
     expect(has(s({ type: "boolean", default: "yes" }), "setting_default", "plugin")).toBe(true);
   });
+
+  test("a server's `preloadWith` names one of the plugin's bot settings", () => {
+    const codes = (preloadWith: string) => validateManifest({ ...min(), host: { entry: "host.js" }, settings: { figure: { type: "string", title: "Figure", scope: "bot", default: "" }, all: { type: "string", title: "All" } }, contributes: { mcpServers: { figure: { type: "host", preloadWith } } } }).issues.map((f) => f.code).filter((c) => c === "mcp_preload_with");
+    expect([codes("figure"), codes("all"), codes("nothing")]).toEqual([[], ["mcp_preload_with"], ["mcp_preload_with"]]);
+  });
+
+  test("a bot's settings: what depends on another names one of the bot's, a switch only the person turns on is a switch, a portrait names what it is of", () => {
+    const codes = (settings: Record<string, unknown>, ui: unknown[] = []) => { const r = validateManifest({ ...min(), settings, contributes: { ui } }); return r.issues.map((f) => f.code).filter((c) => /^(setting_|ui_any)/.test(c)); };
+    const figure = { type: "string", title: "Figure", scope: "bot", default: "" };
+    const picture = { type: "string", title: "Picture", scope: "bot", hidden: true, about: "portrait", dependsOn: "figure" };
+    expect(codes({ figure, picture, shows: { type: "boolean", title: "On", scope: "bot-device", userOnly: true, dependsOn: "figure" } })).toEqual([]);
+    expect(codes({ figure, a: { type: "boolean", title: "A", dependsOn: "figure" } })).toEqual(["setting_depends_on"]);
+    expect(codes({ figure, a: { type: "boolean", title: "A", scope: "bot", dependsOn: "nothing" } })).toEqual(["setting_depends_on"]);
+    // One that syncs, or is on by itself, would open without the person's hand: refused.
+    for (const a of [{ type: "string", scope: "device" }, { type: "boolean" }, { type: "boolean", scope: "bot" }, { type: "boolean", scope: "account" }, { type: "boolean", scope: "device", default: true }]) {
+      expect(codes({ a: { ...a, title: "A", userOnly: true } })).toEqual(["setting_user_only"]);
+      expect(validateManifest({ ...min(), settings: { a: { ...a, title: "A", userOnly: true } } }).ok).toBe(false);
+    }
+    expect(codes({ figure, picture: { ...picture, hidden: false } })).toEqual(["setting_portrait"]);
+    expect(codes({ a: { type: "string", title: "A", about: "look" } })).toEqual(["setting_about"]);
+    const on = { type: "boolean", title: "On", scope: "device" };
+    expect(codes({ on }, [{ spot: "panel", key: "p", title: "P", web: { url: "https://luna.example.com/", partition: "main" }, when: { anySetting: ["on"] } }])).toEqual(["ui_any_setting"]);
+  });
 });
 
 describe("code, engines and platforms", () => {

@@ -646,6 +646,7 @@ pub enum ItemKind {
     AgentFinished { agent: Option<String>, backend: Option<String>, end: AgentEnd, text: String },
     /// A note (`note`). `approval` is the structured outcome of a bot's command that waited for the person (the core's
     /// "Command approval" note): the apps draw it in their own words and ignore `label` and `text` then.
+    SavedSecret { name: String },
     Note { label: Option<String>, text: String, approval: Option<CommandApproval> },
     /// `continuity_warning` of a kind the person should know, or the engine's note about their plan: a card in a bot's conversation, a line in a coding session.
     Warning { warning: WarningKind, text: String },
@@ -1550,11 +1551,20 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             end: agent_end(raw_str(v, "stopReason")),
             text: msg("text").unwrap_or_default(),
         },
+        "note" if raw_str(v, "label") == Some("Saved secret")
+            && get(v, "from").and_then(|f| raw_str(f, "kind")) == Some("core")
+            && raw_str(v, "text").is_some_and(secret_name) => ItemKind::SavedSecret { name: raw_str(v, "text")?.to_owned() },
         "note" if is_plan_note(v) => ItemKind::Warning { warning: WarningKind::Plan, text: msg("text")? },
         "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v) },
         "continuity_warning" if warning_kind(v).is_some() => ItemKind::Warning { warning: warning_kind(v)?, text: msg("text")? },
         "continuity_warning" if raw_str(v, "warning") == Some("connection_problem") => ItemKind::ConnectionProblem,
         "continuity_warning" if raw_str(v, "warning") == Some("compacted") => ItemKind::Compacted { tokens: int(v, "preTokens").filter(|n| *n > 0).map(|n| n as u64) },
+        // Older phones can show the engine's exact words without knowing its warning code.
+        // This includes project_rules_unfinished and the path of the project settings file.
+        "continuity_warning" => match msg("text").filter(|s| !s.trim().is_empty()) {
+            Some(text) => ItemKind::Note { label: None, text, approval: None },
+            None => return other_item(v, kind_name, session, seq),
+        },
         "bg_task_exited" => match task_ended(v) {
             Some(k) => k,
             None => return other_item(v, kind_name, session, seq),
@@ -3467,6 +3477,7 @@ impl SessionItem {
             ItemKind::AgentFinished { agent, backend, end, text } =>
                 opt(agent) + opt(backend) + text.len() + if let AgentEnd::Other { value } = end { value.len() } else { 0 },
             ItemKind::FromBot { bot, text } => opt(bot) + text.len(),
+            ItemKind::SavedSecret { name } => name.len(),
             ItemKind::Note { label, text, approval } => opt(label) + text.len() + approval.as_ref().map_or(0, CommandApproval::size),
             ItemKind::TurnEnded { reason } => reason.len(),
             ItemKind::QuestionAsked { question } => question.size(),
@@ -3534,6 +3545,18 @@ pub fn secret_pending_of(r: &Value) -> Result<Vec<SecretPrompt>, CoreError> {
 
 pub async fn secret_pending(c: &impl Caller) -> Result<Vec<SecretPrompt>, CoreError> {
     secret_pending_of(&c.call_json("secret.pending", json!({})).await?)
+}
+
+/// Null ends the request on every device. A normal reply confirms that no save was made,
+/// including when another device already answered. No retry on another connection.
+pub async fn secret_refuse(c: &impl Caller, request: &str) -> Result<bool, CoreError> {
+    if !request_uuid(request) { return Err(CoreError::invalid("invalid private entry")); }
+    let r = c.call_json("secret.submit", json!({"request": request, "value": null})).await
+        .map_err(|_| CoreError::refused("private entry not confirmed"))?;
+    match boolean(&r, "saved") {
+        Some(false) => Ok(true),
+        _ => Err(CoreError::protocol("invalid secret.submit response")),
+    }
 }
 
 pub async fn secret_submit(c: &impl Caller, request: &str, value: String) -> Result<bool, CoreError> {

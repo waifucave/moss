@@ -26,6 +26,7 @@ export interface UiWhen {
   os?: readonly string[];
   session?: string | readonly string[];
   setting?: Readonly<Record<string, unknown>>;
+  anySetting?: readonly string[];
 }
 
 /** One `ui` entry of one plugin, as the runtime mounts it. */
@@ -46,7 +47,7 @@ export interface UiEntry {
   /** A theme-format file, relative to the plugin's folder. */
   style?: string;
   web?: Readonly<Record<string, unknown>>;
-  window?: { type: "overlay" | "window"; alwaysOnTop?: boolean; transparent?: boolean; placement?: Readonly<Record<string, string>>; front?: "stays" | "steps-aside"; cards?: boolean; summon?: readonly "tap"[] };
+  window?: { type: "overlay" | "window"; alwaysOnTop?: boolean; transparent?: boolean; placement?: Readonly<Record<string, string>>; front?: "stays" | "steps-aside"; cards?: boolean; summon?: readonly "tap"[]; focus?: "never"; moves?: boolean; with?: "apps" };
   declares: Readonly<Record<string, PointDeclaration>>;
   /** The spot's own fields (title, icon, opens…). */
   fields: Readonly<Record<string, unknown>>;
@@ -162,6 +163,7 @@ function readWhen(raw: unknown): UiWhen | undefined {
     ...(asStringList(w.os) ? { os: asStringList(w.os)! } : {}),
     ...(asStringList(w.session) ? { session: asStringList(w.session)! } : {}),
     ...(w.setting !== null && typeof w.setting === "object" ? { setting: w.setting as Record<string, unknown> } : {}),
+    ...(asStringList(w.anySetting) ? { anySetting: asStringList(w.anySetting)! } : {}),
   };
 }
 

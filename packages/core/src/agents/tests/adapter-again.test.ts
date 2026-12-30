@@ -143,6 +143,24 @@ describe("the same rule elsewhere", () => {
     }
   });
 
+  test("the part asked for isn't there any more: the file is taken from the beginning, not given up", async () => {
+    const bytes = new Uint8Array(90_000).map((_, i) => i % 251), cut = 60_000;
+    const ranges: (string | undefined)[] = [];
+    const shorter = async (_url: string, init: RequestInit): Promise<Response> => {
+      const range = new Headers(init.headers).get("range") ?? undefined;
+      ranges.push(range);
+      if (range !== undefined) return new Response(null, { status: 416 });
+      const end = ranges.length > 1 ? bytes.byteLength : cut;
+      return new Response(new ReadableStream({ start(c) { c.enqueue(bytes.slice(0, end)); c.close(); } }), { headers: { "content-length": String(bytes.byteLength) } });
+    };
+    const dir = mkdtempSync(join(tmpdir(), "moss-again-"));
+    temps.push(dir);
+    const dest = join(dir, "a.part");
+    const came = await streamDownload("https://dl.test/a.zip", { size: bytes.byteLength, dest, platform: shorter, again: { sleep: async () => undefined } }).then((r) => r.sha256, (e: Error) => e.message);
+    expect(ranges).toEqual([undefined, `bytes=${cut}-`, undefined]);
+    expect([came, readFileSync(dest).equals(Buffer.from(bytes))]).toEqual([new Bun.CryptoHasher("sha256").update(bytes).digest("hex"), true]);
+  });
+
   test("all tries and waits stay within the download's own time; a cancelled one ends in its wait; a place it may not reach is asked once", async () => {
     says.clear();
     says.set("/i.json", [502]);

@@ -388,6 +388,7 @@ private fun Picker(label: String, value: String, fields: TextFieldColors, choice
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Schedule(model: RoutineEditModel, fields: TextFieldColors) {
+    val zone = model.routine.zone?.let { java.util.TimeZone.getTimeZone(it) } ?: java.util.TimeZone.getDefault()
     val c = MossTheme.colors
     var clock by remember { mutableStateOf(false) }
     var day by remember { mutableStateOf(false) }
@@ -424,20 +425,20 @@ private fun Schedule(model: RoutineEditModel, fields: TextFieldColors) {
                 Box(Modifier.weight(1f)) { Picker(phoneText("Unit"), phoneText(model.unit.name.replaceFirstChar { it.uppercase() }), fields, RoutineSchedule.Unit.entries.map { u -> phoneText(u.name.replaceFirstChar { it.uppercase() }) to { model.unit = u } }) }
             }
             RoutineEditModel.Form.once -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = { day = true }, modifier = Modifier.testTag("routine-day")) { Text(DateFormat.getDateInstance(DateFormat.MEDIUM, PhoneWords.locale).format(Date(model.moment)), color = c.text) }
-                OutlinedButton(onClick = { clock = true }, modifier = Modifier.testTag("routine-time")) { Text(DateFormat.getTimeInstance(DateFormat.SHORT, PhoneWords.locale).format(Date(model.moment)), color = c.text) }
+                OutlinedButton(onClick = { day = true }, modifier = Modifier.testTag("routine-day")) { Text(DateFormat.getDateInstance(DateFormat.MEDIUM, PhoneWords.locale).apply { timeZone = zone }.format(Date(model.moment)), color = c.text) }
+                OutlinedButton(onClick = { clock = true }, modifier = Modifier.testTag("routine-time")) { Text(DateFormat.getTimeInstance(DateFormat.SHORT, PhoneWords.locale).apply { timeZone = zone }.format(Date(model.moment)), color = c.text) }
             }
             RoutineEditModel.Form.written -> OutlinedTextField(model.line, { model.line = it.take(200) }, placeholder = { Text("every 6h, or 0 8 * * 1-5") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("routine-line"), colors = fields)
         }
-        val said = listOfNotNull(if (model.form != RoutineEditModel.Form.written && model.schedule.complete) model.schedule.words() else null, model.zoneWords)
+        val said = listOfNotNull(if (model.form != RoutineEditModel.Form.written && model.schedule.complete) model.schedule.words(zone = zone.id) else null, model.zoneWords)
         if (said.isNotEmpty()) Text(said.joinToString(" · "), style = MossType.footnote, color = c.secondary, modifier = Modifier.testTag("routine-said"))
     }
     val once = model.form == RoutineEditModel.Form.once
-    fun moment(change: Calendar.() -> Unit) { model.moment = Calendar.getInstance().apply { timeInMillis = model.moment; change(); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis }
+    fun moment(change: Calendar.() -> Unit) { model.moment = Calendar.getInstance(zone).apply { timeInMillis = model.moment; change(); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis }
     if (day) {
         // (The picker's days are at midnight UTC.)
-        val here = Calendar.getInstance().apply { timeInMillis = model.moment }
+        val here = Calendar.getInstance(zone).apply { timeInMillis = model.moment }
         val utc = java.util.TimeZone.getTimeZone("UTC")
         val picked = rememberDatePickerState(initialSelectedDateMillis = Calendar.getInstance(utc).apply { clear(); set(here.get(Calendar.YEAR), here.get(Calendar.MONTH), here.get(Calendar.DAY_OF_MONTH)) }.timeInMillis)
         DatePickerDialog(onDismissRequest = { day = false }, confirmButton = { TextButton(onClick = {
@@ -446,7 +447,7 @@ private fun Schedule(model: RoutineEditModel, fields: TextFieldColors) {
         }) { Text(phoneText("Done"), color = c.text) } }, dismissButton = { TextButton(onClick = { day = false }) { Text(phoneText("Cancel"), color = c.text) } }) { DatePicker(picked) }
     }
     if (clock) {
-        val shown = Calendar.getInstance().apply { timeInMillis = model.moment }
+        val shown = Calendar.getInstance(zone).apply { timeInMillis = model.moment }
         val time = rememberTimePickerState(if (once) shown.get(Calendar.HOUR_OF_DAY) else model.hour, if (once) shown.get(Calendar.MINUTE) else model.minute)
         AlertDialog(onDismissRequest = { clock = false }, containerColor = c.card, text = { TimePicker(time) },
             confirmButton = { TextButton(onClick = { if (once) moment { set(Calendar.HOUR_OF_DAY, time.hour); set(Calendar.MINUTE, time.minute) } else { model.hour = time.hour; model.minute = time.minute }; clock = false }) { Text(phoneText("Done"), color = c.text) } },

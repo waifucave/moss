@@ -8,6 +8,7 @@
 // A headless run (`--moss-headless`, the smoke run, the tests) never shows a window, a Dock icon or a tray icon and
 // never takes the focus: on macOS the app is an accessory from its first line, and everything it writes stays in its
 // temporary home.
+import { SurfaceSwitches, type SwitchView } from "./surface-switches";
 import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
 import { engineGone } from "@waifucave/moss-app-release/engine-gone";
 import { existsSync, mkdirSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
@@ -26,7 +27,7 @@ import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, t
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { pluginIconFile } from "./ui/plugin-icon";
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
-import { APP_METHODS, AtWorkChangedEvent, COMPUTERS_METHODS, ScreenUseChangedEvent, type ScreenUse, type AtWork, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
+import { deviceZoneReporter, APP_METHODS, AtWorkChangedEvent, COMPUTERS_METHODS, ScreenUseChangedEvent, type ScreenUse, type AtWork, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
 import { systemAccentFromOs } from "@waifucave/moss-plugin-sdk";
 import { testBrowserNames } from "./browser/test-names";
 import { BROWSER_ASSETS, createBrowserHost, isBrowserContents, type BrowserHost } from "./browser/index";
@@ -34,10 +35,11 @@ import { refusedLaunchSwitches, TEST_BUILD_MARKER } from "./debug-guard";
 import { testBuildAppRefusal } from "./test-build";
 import { housingFor, loadScreens } from "./housing";
 import { buttonAt, inWindow, MISS_BOUND_MS, MissWatch, type Box } from "./sealed-miss";
+import { x11FullScreen } from "./x11-full-screen";
 import { coverAdvice, coverName, drawnAt, isOurProgram, loadWindowList, pressCoverRead, windowIdOfMediaSource, type WindowList } from "./overlap";
 import { HANG_COMPOSITOR_MS, HANG_PING_MS, HangWatch, hangVerdict, type PingResult } from "./hang";
 import { appIdentity, daemonHome, parseLaunchArgs, resolveAppProfile, SMOKE_PREFIX, UI_PARTITION } from "./identity";
-import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, engineAnswered, prepareHomeEngine, preparedNoLoginUnit, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
+import { adoptHomeEngine, afterAdopt, cliLauncher, engineResetCommand, installEngineCopy, locateDaemonBinary, engineAnswered, prepareHomeEngine, preparedNoLoginUnit, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
 import { appRelease, BRING_ANSWER_MS, bundlePathOf, createRelease, writeOwnRecord } from "./release";
 import { EngineAway } from "./engine-away";
 import { Pair, type PairState } from "./pair/pair";
@@ -58,12 +60,13 @@ import { fileLine } from "./file-log";
 import { REPLY_FAILURE } from "../../../../packages/app-release/src/reply-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { answerAside, SmallWindow, useShown } from "@waifucave/moss-app-release/small-window";
+import { reviewAnswer } from "../../../../packages/app-release/src/card-review";
 import { installGpuGuard, nodeGpuFiles, watchDrawing } from "@waifucave/moss-app-release/gpu-guard";
 import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { Answers, Leaving } from "@waifucave/moss-app-release/leaving";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
-import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
+import { devCopyOf, devCopyTitle, followInstalledHost } from "@waifucave/moss-app-release/dev-copy";
 import { watchAway, WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WINDOW_RESTING_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
 import { LAYER_CALL_MAX, LayerLinks } from "./layer-links";
 import { placeWindow, TitleDrag } from "./ui/window-drag";
@@ -77,7 +80,7 @@ import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { LostWork } from "./lost-work";
 import { automaticQuestion, joinWords, nativeText, pageQuestionWords, pageSaveWords } from "./native-words";
 import { AtDesk } from "./at-desk";
-import { clickPlace, KeptNotices, Notifications, type AboutSession } from "./notify";
+import { CardNotices, clickPlace, Notifications, type AboutSession } from "./notify";
 import { gateAnswer, RegistryReadOrder } from "./registry-gate";
 import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
@@ -95,7 +98,7 @@ import { visibleOnXvfb, visibleSurface, xServerNow } from "@waifucave/moss-app-r
 import { markEmits, startHangStack, traceMark, type Emitting } from "./hang-stack";
 import { liveFrames } from "./live-frames";
 import { Worker } from "node:worker_threads";
-import { desktopProgram, headlessUserData, hostHello, hostIdentity, hostProfileAndHome, hostStartInfo, hostTrayMenu, midWorkWarning, takeHostLock, type HostLock, type HostTrayActions } from "./host-program";
+import { desktopProgram, headlessUserData, hostHello, hostIdentity, hostProfileAndHome, hostStartInfo, hostTrayMenu, midWorkWarning, takeHostLock, type HostLock, type HostTrayActions, hostFromCheckout } from "./host-program";
 import { EngineWatch, HOST_ENGINE_GONE_MS, hostBundlePath, installHostHandlers, leaveFor, sayHostReady, sayLeaving, stopEverything, type HostRuntimeDeps } from "./host-runtime";
 import { fallbackHere as fallbackHereOf, fallbackMayDraw, hostOwnsScreen, mountPlan, syncCodeTray, type MountPlan } from "./mount-plan";
 import { drawerExempt, overlayStandsDown, surfacesReport } from "./host-stacking";
@@ -109,23 +112,25 @@ import { electronFloatWindow } from "./float/window";
 import { streamCommandOf } from "./browser/stream-command";
 import { electronRemoteViewport } from "./browser/remote-viewport";
 import { TabFrameSender, tabStreamData } from "./browser/frame-sender";
-import { NDJSON_MAX_LINE_BYTES, PRIVATE_CHATS_FEATURE, SURFACE_MOUNTS, type HostState, type MountList, type SessionView } from "@waifucave/moss-protocol";
-import { WaitingSessions } from "./waiting";
+import { NDJSON_MAX_LINE_BYTES, pluginIdToSegment, PRIVATE_CHATS_FEATURE, SURFACE_MOUNTS, type HostState, type MountList, type SessionView } from "@waifucave/moss-protocol";
+import { WaitingSessions, type WaitingRow } from "./waiting";
 import { CODE_ICON_FLAGS, IconMenu, type IconAsk } from "@waifucave/moss-app-release/icon-menu";
 import { OpenedPaths, pathsIn, sorted } from "@waifucave/moss-app-release/opened-paths";
 import { IconSessions } from "./icon-sessions";
 // lane HS: end
+import { appFills, checkMask, displayFor, displayKey, inMask, maskRects, notePlace, placeOn, slideTo, standLine, zoomOf, type Mask } from "./surface-places";
 import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs } from "./prefs";
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
-import { pairStatusLine, type TrayLine, type TrayState } from "./tray-menu";
+import { pairStatusLine, type TrayLine, type TrayState, linesHere } from "./tray-menu";
 import { readUiPlugins, type UiPluginExtras } from "./ui/model";
-import { CLICK_THROUGH_POLL_MS, ClickThrough, fitsOneCall, MenuGate, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
+import { CLICK_THROUGH_NEAR_MS, CLICK_THROUGH_POLL_MS, cursorNear, ClickThrough, fitsOneCall, MenuGate, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
 import type { OpenTarget, SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { IpcStats, cpuMeter, ipcStatsOn, startIpcStats } from "./ui/ipc-stats";
 import { guardContents, hardenSession, installIpc, installUiSession, pageAnswers, registerSchemes, startCensus } from "./ui/electron";
 import { madePageOf, readMadePage } from "./ui/app-page";
 import { FrameWatches } from "./ui/frame-watches";
 import { LAYER_SCHEME } from "./ui/documents";
+import { CLIPBOARD_WRITE, clipboardWriteAllowed, CopyPresses } from "./ui/clipboard";
 import { micHandlers } from "./ui/microphone";
 import { LayerError, STAYED_UP_MS, surfaceSettingHolds, UiRuntime, type PartEnd, type SealedAskOutcome } from "./ui/runtime";
 import { HeldBy } from "./held-by";
@@ -139,7 +144,8 @@ import { KeptWindows, MAIN } from "./kept-windows";
 import { PrivateChatsHere } from "./private-chats";
 import { cleanAsk, dropDecision, listedSessions, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
-import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
+import { notifierTells } from "@waifucave/moss-protocol/card-starter";
+import { appThere, behindDialog, bringWindowForward, leftToTheWindow, isOwnChangeCard, isPairingCard, needsYouSwitch, dimsUnderOwnCard, ownCardPlace, ownCardsIn, ownCardsOf, tellsOwnChange, ownChangeMayDock, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
 import { hasRoom, hideScript, LOOK_AGAIN_MS, lookAgainScript, redraw } from "./sealed-redraw";
@@ -182,9 +188,15 @@ let mountSaid = false;
 let hostStateNow: HostState | undefined;
 /** lane HS: the engine stopped trying to start the host (`host_changed`'s `gaveUp`), and whether the notice was shown. */
 let hostGaveUp = false;
-/** Nothing draws the island: the engine gave up on the host, or this is the dev copy (two engines would each draw one at the
- *  same notch); the window then shows the cards (its fallback card), as the engine's router places them. */
-const islandGone = (): boolean => hostGaveUp || devCopy !== undefined;
+/** The dev copy: whether the installed MOSS's host runs beside it (`followInstalled`); until the first look answers it counts as running. */
+let installedUp = true;
+/** Nothing draws the island: the engine gave up on the host, or this is the dev copy with no host of its own or beside the installed MOSS's (two
+ *  engines would each draw one at the same notch); the window then shows the cards (its fallback card), as the engine's router places them. */
+const islandGone = (): boolean => hostGaveUp || (devCopy !== undefined && (!hostOwnsScreen(hostStateNow) || installedUp));
+/** The dev copy's host beside the installed MOSS's: the island and the pill, which each stand in one place, are the other's. */
+const besideInstalled = (): boolean => program === "host" && devCopy !== undefined && installedUp;
+/** What this process draws of the island's cards (mount-plan.ts), `besideInstalled` too. */
+const cardsHere = (): { drawsIsland: boolean; hasWindow: boolean } => fallbackHereOf({ ...mountNow, surfaces: mountNow.surfaces && !besideInstalled() }, islandGone());
 let hostDownNoticed = false;
 // lane HS: end
 const args = parseLaunchArgs(process.argv, process.env);
@@ -259,8 +271,10 @@ if (typeof __MOSS_PREVIEW_BUILD__ === "string") {
 const here = dirname(fileURLToPath(import.meta.url));
 const dirs = { core: join(here, "..", "renderer", "core"), layer: join(here, "..", "renderer", "layer") };
 const devIcon = devAppIcon({ profile: identity.profile, packaged: app.isPackaged, platform: process.platform });
-/** The dev copy (`bun run dev:copy`; unpackaged and dev only, never a packaged build): its mark in the title, and no island. */
-const devCopy = devCopyOf(process.env, { packaged: app.isPackaged, profile: identity.profile });
+/** The dev host's helper that runs a checkout's build (scripts/dev-app.ts): Electron takes it for a packaged app by its name, and it is none. */
+const packaged = app.isPackaged && !hostFromCheckout(process.execPath, process.resourcesPath);
+/** The dev copy (`bun run dev:copy`; unpackaged and dev only, never a packaged build): its mark in the title, and no island in its windows. */
+const devCopy = devCopyOf(process.env, { packaged, profile: identity.profile });
 const os: Os = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
 
 // Before anything else: no Dock icon until a window is shown, and none at all in a headless run.
@@ -323,7 +337,7 @@ if (app.isPackaged && typeof __MOSS_TEST_BUILD__ !== "string" && typeof __MOSS_A
 }
 
 // The dev overrides (the daemon binary, the app token) count only in a dev or unpackaged run.
-const env = pairEnv(process.env, devOverridesAllowed({ packaged: app.isPackaged, profile: identity.profile }));
+const env = pairEnv(process.env, devOverridesAllowed({ packaged, profile: identity.profile }));
 // lane HS: the host reads the engine's start file for it (host-program.ts), the window the pair's.
 const start = program === "host" ? hostStartInfo(home) : readStartInfo(home, process.argv);
 const safeMode = start.safeMode || args.safeMode;
@@ -384,12 +398,12 @@ const { catchUp, event: releaseEvent, bringWatch, notice: releaseNotice } = crea
   // An install that did not start: the panels are held again for the engine.
   installFailed: () => { updateConsent.reset(); unsavedReport.resume(); },
   // The way out for an app that can never connect: the engine of its own bundle takes the home's engine out (`engine reset`), and the next start installs its own.
-  resetCommand: () => { const b = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath }); return b === undefined ? undefined : `"${b}" engine reset`; },
+  resetCommand: () => engineResetCommand(locateDaemonBinary({ env, packaged, resourcesPath: process.resourcesPath, placement: true }), env),
   bring: async (p) => await pair.client!.request<{ state: "waiting" | "switching" }>("release.bring", p, BRING_ANSWER_MS),
   // A switch whose new engine hasn't answered: start it through the OS (the login item runs it under `supervise`; with none registered, register it first).
   // A test-marked build never registers a login item or starts the daemon through the OS.
   startEngine: async () => {
-    const binary = installedEngine ?? locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
+    const binary = installedEngine ?? locateDaemonBinary({ env, packaged, resourcesPath: process.resourcesPath });
     if (binary === undefined || typeof __MOSS_TEST_BUILD__ === "string") return false;
     return await startEngineThroughOs(identity.profile, cliLauncher({ binary, home, profile: identity.profile }), log);
   },
@@ -629,11 +643,14 @@ async function ready(): Promise<void> {
   endTalksWithSleep(powerMonitor, () => endTalks({ sleep: true }));
   // (A run without a screen of a person's has nobody to be away.)
   if (!headless) watchAway({ idle: () => powerMonitor.getSystemIdleTime(), away: (on) => windowPause.setAway(on) });
-  powerMonitor.on("lock-screen", () => { screenIsLocked = true; windowPause.setScreenLocked(true); });
-  powerMonitor.on("unlock-screen", () => { screenIsLocked = false; windowPause.setScreenLocked(false); });
+  // (A surface looks for a full screen only while somebody can see it.)
+  const looks = (): void => { for (const s of surfaces.values()) if (s.moves) lookForFullScreen(s); };
+  powerMonitor.on("lock-screen", () => { screenIsLocked = true; windowPause.setScreenLocked(true); looks(); });
+  powerMonitor.on("unlock-screen", () => { screenIsLocked = false; windowPause.setScreenLocked(false); looks(); });
   if (process.platform === "darwin") {
     powerMonitor.on("user-did-resign-active", () => windowPause.setUserInactive(true));
     powerMonitor.on("user-did-become-active", () => windowPause.setUserInactive(false));
+    if (program === "host" && !headless) systemPreferences.subscribeWorkspaceNotification("NSWorkspaceActiveSpaceDidChangeNotification", () => { for (const s of surfaces.values()) if (s.look !== undefined) lookNow(s); });
   }
   await hardenSession(session.defaultSession, log);
   const ui = session.fromPartition(UI_PARTITION);
@@ -642,7 +659,7 @@ async function ready(): Promise<void> {
   // The microphone (ui/microphone.ts): a frame whose own layer holds `microphone` may open it, for audio alone, by one rule
   // for every layer. `hardenSession` refused every permission to
   // every frame; these two handlers (the request and the check, Chromium asks both) are the only exception, for this session
-  // alone. On a real build the system's own question comes first (the first time, on a Mac); a test or acceptance build
+  // alone. They also answer one other thing, a Copy in the app's own parts (ui/clipboard.ts). On a real build the system's own question comes first (the first time, on a Mac); a test or acceptance build
   // answers the check and the request but never asks the system (nothing in a test calls getUserMedia).
   const testBuild = typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string";
   const mic = micHandlers({
@@ -650,8 +667,14 @@ async function ready(): Promise<void> {
     windowOf: (wc) => (wc === null ? undefined : BrowserWindow.fromWebContents(wc as Electron.WebContents)?.id),
     systemProblem: microphoneProblem,
   });
-  ui.setPermissionRequestHandler((wc, permission, callback, details) => mic.request(wc, permission, callback, { mediaTypes: "mediaTypes" in details ? details.mediaTypes : undefined, requestingUrl: details.requestingUrl }));
-  ui.setPermissionCheckHandler((wc, permission, origin, details) => mic.check(wc, permission, origin, details));
+  const mayCopy = (wc: Electron.WebContents | null, permission: string, requestingUrl: string | undefined): boolean =>
+    clipboardWriteAllowed({ permission, requestingUrl, windowId: wc === null ? undefined : BrowserWindow.fromWebContents(wc)?.id }, LAYER_SCHEME, copies);
+  ui.setPermissionRequestHandler((wc, permission, callback, details) => permission === CLIPBOARD_WRITE
+    ? callback(mayCopy(wc, permission, details.requestingUrl))
+    : mic.request(wc, permission, callback, { mediaTypes: "mediaTypes" in details ? details.mediaTypes : undefined, requestingUrl: details.requestingUrl }));
+  ui.setPermissionCheckHandler((wc, permission, origin, details) => permission === CLIPBOARD_WRITE
+    ? mayCopy(wc, permission, details.requestingUrl ?? origin)
+    : mic.check(wc, permission, origin, details));
 
   runtime = new UiRuntime({
     onThemeChange: () => webViews.themeChanged(),
@@ -692,8 +715,9 @@ async function ready(): Promise<void> {
   // (one the router then puts in MOSS Code's window would be drawn twice).
   runtime.cardSurfaceMayDraw = (cardId) => !isOwnChange(cardId) && (program === "host" ? enginePlaces.get(cardId) !== undefined && islandMayDraw(enginePlaces.get(cardId), false) : islandMayDraw(enginePlaces.get(cardId), mainWindowFront(mainState())));
   // A part's Review on a plugin's card: the app's own page for that card, shown now (a fallback already up stays).
+  runtime.personsOwn = isOwnChange;
   runtime.onCardPage = async (cardId) => {
-    if (isOwnChange(cardId) || sealed.get(cardId) === undefined || !sealed.isPending(cardId)) return false;
+    if (isPairingCard(sealed.get(cardId)) || sealed.get(cardId) === undefined || !sealed.isPending(cardId)) return false;
     const own = fallbacks.get(cardId);
     if (own?.win !== undefined && showable(own.win)) {
       own.win.showInactive();
@@ -701,6 +725,7 @@ async function ready(): Promise<void> {
     }
     if (own !== undefined) clearTimeout(own.timer);
     fallbacks.set(cardId, { timer: setTimeout(() => undefined, 0), fired: true });
+    pagesAsked.add(cardId);
     await showFallbackCard(cardId);
     return true;
   };
@@ -742,6 +767,8 @@ async function ready(): Promise<void> {
       // The shell's bell first, then the app's own away (or back): the window is never without one.
       tellNotices(id);
       placeBell(id);
+      // A card that waited behind it is in view again, or gets its own if it isn't.
+      if (!on) for (const card of sealed.pendingIds()) if (!isOwnChange(card) && cardArrived.has(card) && !fallbacks.isLive(card) && !buttonsInPlace(card) && fallbackHere(card)) void armFallback(card);
     },
     shellState: (id, state) => {
       const dialogBefore = shellStates.get(id)?.dialog;
@@ -771,6 +798,12 @@ async function ready(): Promise<void> {
       here: (id, offer) => { keptReads.get(id)?.(); return keptWindows().here(keptNameOf(id), offer); },
       window: (id, state) => keptWindows().keepWindow(keptNameOf(id), state),
       box: (box, words, files, folder) => keptWindows().keepBox(box, words, files, folder),
+      sent: (from, session, words, files) => {
+        keptWindows().sentBox(session, words, files);
+        for (const win of [mainWindow, sessionWindows.windowOf(session)]) {
+          if (liveWin(win) && win.id !== from) runtime.shellMessage(win.id, { type: "draft-sent", session, words, files });
+        }
+      },
       file: (at) => { const path = "path" in at ? at.path : fileGrants.get(at.pluginId, at.token)?.path; return path === undefined ? undefined : keptWindows().placed(path); },
       files: (box) => keptWindows().files(box),
     },
@@ -783,7 +816,7 @@ async function ready(): Promise<void> {
     },
     rootCall: (id, name, params) => {
       // A root that loads begins with a window nothing dims; its shell says so again where something does.
-      if (name === "page.current") dimmedWindows.delete(id);
+      if (name === "page.current") { dimmedWindows.delete(id); if (cardDims.delete(id)) queueMicrotask(dimUnderCards); }
       return pageCall(name, params, pageDeps);
     },
     surface: (id, request) => steerSurface(id, request),
@@ -974,10 +1007,10 @@ async function ready(): Promise<void> {
       }
       await presenceIfStale();
       const source: PressSource = [...surfaces.values()].some((s) => !s.win.isDestroyed() && s.win.id === from && s.cards) ? "island"
-        : sealed.elementOf(token) === OWN_ELEMENT ? "fallback" : "window";
+        : sealed.elementOf(token) === OWN_ELEMENT && sealed.windowOf(token) === undefined ? "fallback" : "window";
       const placed = cardOfPress === undefined ? undefined : enginePlaces.get(cardOfPress);
       // lane HS (B1): the app's own card takes a press only in the program the placement names.
-      if (!pressMayBeTaken({ from: source, placed, front: mainWindowFront(mainState()), window: windowNameOf(from) ?? MAIN_WINDOW }) || (source === "fallback" && !fallbackMayDraw(placed, fallbackHereOf(mountNow, islandGone())))) {
+      if (!pressMayBeTaken({ from: source, placed, front: mainWindowFront(mainState()), window: windowNameOf(from) ?? MAIN_WINDOW }) || (source === "fallback" && !fallbackMayDraw(placed, cardsHere()))) {
         const refusal = pressRefusal(source, placed);
         log(refusal.log);
         return { accepted: false, reason: refusal.reason };
@@ -993,7 +1026,7 @@ async function ready(): Promise<void> {
       if (cardOfPress !== undefined && sealed.needsReview(token, option)) {
         log(`sealed: review opened for ${cardOfPress}`);
         if (!headless) void openMainWindow();
-        void armFallback(cardOfPress, true);
+        if (isOwnChange(cardOfPress)) void runtime.onCardPage?.(cardOfPress); else void armFallback(cardOfPress, true);
         return { accepted: false, opened: true, reason: "opened in MOSS's window" };
       }
       const key = answerKeyValue;
@@ -1186,11 +1219,9 @@ async function ready(): Promise<void> {
     // read back to that page alone, as text.
     sealedReview: async (token: string, peek: boolean) => {
       const cardId = sealed.cardOf(token);
-      if (cardId === undefined || sealed.elementOf(token) !== "own") return { state: "failed", why: "This card can't be reviewed here." };
-      const client = pair.client;
-      if (client === undefined) return { state: "failed", why: "MOSS Code isn't running." };
-      return client.request<{ state: string; report?: string; why?: string; model?: string }>("plugin.review", { card: cardId, ...(peek ? { peek: true } : {}) }, 15_000)
-        .catch((err: unknown) => ({ state: "failed", why: err instanceof Error ? err.message.slice(0, 300) : "The review couldn't start." }));
+      const client = pair.client, here = cardId !== undefined && sealed.elementOf(token) === "own";
+      const ask = !here || client === undefined ? undefined : () => client.request<{ state: string; report?: string; why?: string; model?: string }>("plugin.review", { card: cardId, ...(peek ? { peek: true } : {}) }, 15_000);
+      return reviewAnswer(peek, ask, { none: here ? "MOSS Code isn't running." : "This card can't be reviewed here.", failed: (err) => (err instanceof Error ? err.message.slice(0, 300) : "The review couldn't start.") });
     },
     sealedSize: (token: string, height: number) => {
       for (const [cardId, own] of fallbacks.entries()) {
@@ -1426,6 +1457,12 @@ async function ready(): Promise<void> {
           log(`test: notification ${m[3]} ${press === undefined ? "isn't there" : "pressed"}`);
           press?.();
         }
+        // Who has the keyboard, by the windows themselves: what a page says of its own focus is true after a press sent over DevTools.
+        else if (command === "surface-focus") {
+          const s = surfaces.get(m[3] ?? ""), yes = (v: boolean): string => (v ? "yes" : "no");
+          if (s === undefined || s.win.isDestroyed()) log("surface: the test seam reads a window: none");
+          else log(`surface: the test seam reads a window: shown ${yes(s.win.isVisible())}, held back ${yes(frontRule(s).waits)}, can take the keyboard ${yes(s.win.isFocusable())}, has it ${yes(s.win.isFocused())}, a window of this program has it ${yes(BrowserWindow.getFocusedWindow() !== null)}`);
+        }
         else continue;
         log(`test: screen seam ${command}`);
       }
@@ -1487,14 +1524,18 @@ async function ready(): Promise<void> {
   });
   if (process.platform === "win32") systemPreferences.on("accent-color-changed", syncAppearance);
 
-  for (const e of ["display-metrics-changed", "display-added", "display-removed"] as const) screen.on(e as "display-added", () => tellSurfaces());
+  for (const e of ["display-metrics-changed", "display-added", "display-removed"] as const) screen.on(e as "display-added", () => {
+    // One the person moves goes to where it stands on the displays there are now.
+    for (const s of surfaces.values()) if (s.moves && !s.win.isDestroyed() && !windowDrags.isGoing(s.win.id)) { place(s, [s.size.width, s.size.height]); applyVisibility(s); }
+    tellSurfaces();
+  });
   // lane HS: the browser's pages only where the mount puts them (applyMount starts or stops them as it changes).
   if (mountNow.browser) startBrowser();
   // One release for everything (spec §3.1): this app's record under the home (before any engine runs), then its engine put under
   // the home under the install lock, so the login item and every start use the NEWEST installed copy, not this app's own.
   // lane HS: the host is no app of its own: it records nothing and puts no engine under the home.
   if (program === "code" && (app.isPackaged || typeof __MOSS_TEST_BUILD__ === "string")) writeOwnRecord(home, { program: "code", bundlePath: ownBundle, release: ownRelease }, log);
-  const bundledEngine = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath, placement: true });
+  const bundledEngine = locateDaemonBinary({ env, packaged, resourcesPath: process.resourcesPath, placement: true });
   // It runs beside the first dial (below): an engine that already answers is connected at once, and the pair's login commands wait for it.
   if (program === "code" && bundledEngine !== undefined && app.isPackaged && typeof __MOSS_TEST_BUILD__ !== "string") {
     // One run of the engine for all of it (`engine prepare`: placement, login item, start); the older steps only if it gave no answer.
@@ -1521,7 +1562,8 @@ async function ready(): Promise<void> {
   pair = makePair();
   setMenu();
   // The install marker: this home's daemon is the app's (or a package's), so it never updates itself (updater.ts).
-  if (app.isPackaged) writeInstallMarker(home, installKindOf(process.platform, process.env), log);
+  if (packaged) writeInstallMarker(home, installKindOf(process.platform, process.env), log);
+  if (devCopy !== undefined) followInstalled();
   // A test-marked build never updates itself: a real release in its place would reach the login keychain.
   // lane HS: start. The host's own menu-bar icon (item 112); it never updates itself (its app does, and stops it first).
   if (program === "host" && !headless && typeof __MOSS_TEST_BUILD__ !== "string") {
@@ -1642,7 +1684,7 @@ function rememberSession(row: { id?: string; title?: string; backend?: string })
   if (row.id && name) sessionNames.set(row.id, name.slice(0, 100));
 }
 /** Main's own question before Fully automatic: a native dialog over the window that no page can draw or answer. A headless run has no one to ask: no. */
-async function askFullyAutomatic(windowId: number, q: { environment: string; self: boolean; choice: string; session?: boolean }): Promise<boolean> {
+async function askFullyAutomatic(windowId: number, q: { environment: string; self: boolean; choice: string; session?: boolean; codingStart?: string }): Promise<boolean> {
   // A headless test-marked or acceptance build answers as the harness wrote (MOSS_TEST_QUESTION_FILE: `yes`, else Cancel) and logs what was asked;
   // a release compiles that out and always asks the person.
   if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && headless && process.env.MOSS_TEST_QUESTION_FILE) {
@@ -1855,7 +1897,7 @@ const enginePlaces = new PlacementBook();
 let engineFront = false;
 const windowHoldsCard = (): boolean => [...enginePlaces.entries()].some(([id, p]) => (p.kind === "strip" || p.kind === "conversation") && sealed.isPending(id));
 /** Whether the router has placed any pending card on the island (it then never steps aside, §3.5). */
-const islandHoldsCard = (): boolean => [...enginePlaces.entries()].some(([id, p]) => (p.kind === "island" || p.kind === "elsewhere") && sealed.isPending(id));
+const islandHoldsCard = (): boolean => [...enginePlaces.entries()].some(([id, p]) => (p.kind === "island" || p.kind === "elsewhere") && sealed.isPending(id) && !isOwnChange(id));
 /** The engine's word on a card's place (a `card_placed` event, or a snapshot's entry the book took): kept, and the card placed
  *  again; the surfaces hear it (the island takes or lets go). */
 function enginePlaced(cardId: string, place: CardPlacement, from: "event" | "snapshot" = "event"): void {
@@ -1870,7 +1912,12 @@ function enginePlaced(cardId: string, place: CardPlacement, from: "event" | "sna
   if (!fallbackHere(cardId)) { if (fallbacks.has(cardId)) { disarmFallback(cardId); heldOffFallbacks.add(cardId); } }
   else if (heldOffFallbacks.delete(cardId) && sealed.isPending(cardId)) void armFallback(cardId);
   if (cardPlaces.has(cardId)) placeCardNow(cardId);
-  if (program === "host" && place.kind === "elsewhere") notifyOwnChange(cardId);
+  if (isOwnChange(cardId)) tellNotices();
+  if (isOwnChange(cardId)) {
+    // One notification for each card: this program's goes when another one tells it.
+    if (!tellsHere(cardId)) { ownChangeNotifier.forget(cardId); ownChangeNotices.withdraw(cardId); }
+    else if (place.kind === "elsewhere") notifyOwnChange(cardId);
+  }
   // A card's place changed: the buttons that showed it in the old place don't count in the new one.
   if (from === "event" && sealed.isPending(cardId) && !fallbacks.isLive(cardId) && !buttonsInPlace(cardId) && fallbackHere(cardId)) void armFallback(cardId);
   tellGuideAside();
@@ -1919,14 +1966,14 @@ function drawnInWindow(cardId: string): void {
   // The conversation came to draw a card the app's own card was showing: one place at a time.
   if (cardPlaces.get(cardId) === "window") placeCardNow(cardId);
 }
-/** Whether a card is a change the person made themselves (a device added from another computer). */
+/** Whether a card is about what the person started themselves (`isOwnChangeCard`). */
 function isOwnChange(cardId: string): boolean {
   return isOwnChangeCard(sealed.get(cardId));
 }
-/** A change the person made themselves (a device added from another computer, say) never raises, restores, shows,
+/** What the person started themselves (a plugin added in a terminal, a device from another computer) never raises, restores, shows,
  *  focuses or opens a window by itself: when no window of ours is in front, one silent system notification is shown
  *  instead, whose click brings MOSS Code's window forward (the card keeps waiting for the window's strip). */
-const ownChangeNotices = new KeptNotices<Notification>();
+const ownChangeNotices = new CardNotices<Notification>();
 const ownChangeNotifier = new OwnChangeNotifier({
   headless,
   notificationsSupported: () => Notification.isSupported(),
@@ -1935,30 +1982,61 @@ const ownChangeNotifier = new OwnChangeNotifier({
     if (c === undefined) return undefined;
     const id = await notifierOf(c);
     if (!id) return undefined;
-    return await c.request<{ settings?: { key: string; value?: unknown }[] }>("plugin.settings.get", { id }, 3_000);
+    return await c.request<{ settings?: { key: string; scope?: string; someBot?: true; value?: unknown }[] }>("plugin.settings.get", { id }, 3_000);
   }),
   isFront: () => (program === "host" ? engineFront || windowHoldsCard() : mainWindowFront(mainState())),
-  bringForward: () => {
+  tells: (id) => tellsHere(id),
+  bringForward: (_id, app) => {
     if (program === "host") {
-      void pair?.client?.request("host.menu", { action: "open-code" }, 10_000).catch((err: unknown) => log(`host: open-code failed: ${why(err)}`));
+      const action = app === "MOSS Code" ? "open-code" : "open-moss";
+      void pair?.client?.request("host.menu", { action }, 10_000).catch((err: unknown) => log(`host: ${action} failed: ${why(err)}`));
       return;
     }
     bringWindowForward(() => mainWindow, showMainWindow, openMainWindow);
   },
-  showNotification: (payload, onClick) => {
-    const n = ownChangeNotices.keep(new Notification(payload));
+  showNotification: (payload, onClick, card) => {
+    if (!sealed.isPending(card)) return;
+    const n = new Notification(payload);
+    ownChangeNotices.show(card, n);
     n.on("click", onClick);
     n.show();
   },
   log,
-  appName: "MOSS Code", strings: () => runtime.coreStrings(),
+  appName: program === "host" ? "MOSS" : "MOSS Code", strings: () => runtime.coreStrings(),
 });
+/** What the person started and hasn't answered, in the bell's list while it is placed in this app's window: its question, a press away. */
+const OWN_CARD_ROW = "card:"; // (the shell's bell reads it: `waitingPlace`)
+function ownCardRows(): WaitingRow[] {
+  const listed = waiting.rows();
+  return sealed.pendingIds().flatMap((id) => {
+    const card = sealed.get(id);
+    // (A session that waits has a row of its own.)
+    if (card === undefined || !isOwnChangeCard(card) || !ownChangeMayDraw(enginePlaces.get(id)) || listed.some((r) => r.open === card.session)) return [];
+    const title = card.fields.title as { type?: unknown; text?: unknown } | undefined;
+    return [{ id: OWN_CARD_ROW + id, open: OWN_CARD_ROW + id, title: card.say?.title ?? (title?.type === "text" && typeof title.text === "string" ? title.text : ""), since: card.issuedAt }];
+  });
+}
+/** A press on its row: the card is where it is drawn already (Settings, its conversation), or comes up in the window. */
+function openOwnCard(cardId: string): void {
+  if (!sealed.isPending(cardId) || !fallbackHere(cardId) || windowDraws.has(cardId)) return;
+  fallbacks.showNow(cardId, true);
+}
+/** Which of the two apps are on this environment, as the engine says now. */
+const appsHere = async (): Promise<("moss" | "code")[] | undefined> =>
+  (await pair?.client?.request<{ apps?: ("moss" | "code")[] }>("host.status", {}, 3_000).catch(() => undefined))?.apps;
+const tellsHere = (cardId: string): boolean => tellsOwnChange(program, enginePlaces.get(cardId), hostOwnsScreen(hostStateNow));
 function notifyOwnChange(cardId: string): void {
   const card = sealed.get(cardId);
   if (!isOwnChangeCard(card) || !sealed.isPending(cardId)) return;
   const notice = pairJoinNotice(card!.fields, (name) => joinWords(runtime.coreStrings(), name));
+  // One in a bot's conversation has the bot's own notification.
+  if (notice === undefined && notifierTells(card!)) return;
   const botName = card!.bot !== undefined ? botNames.get(card!.bot) : undefined;
-  void ownChangeNotifier.notify({ id: cardId, ...(notice !== undefined ? { notice } : {}), ...(botName !== undefined ? { botName } : {}) });
+  void (async () => {
+    // The host opens one of the apps: a coding session's card is MOSS Code's, any other MOSS's, and each the other's where that one isn't installed.
+    const app = program !== "host" ? undefined : appThere(card!.session !== undefined && card!.bot === undefined ? "code" : "moss", await appsHere()) === "code" ? "MOSS Code" : "MOSS";
+    await ownChangeNotifier.notify({ id: cardId, ...(notice !== undefined ? { notice } : {}), ...(botName !== undefined ? { botName } : {}), ...(app !== undefined ? { app } : {}) });
+  })();
 }
 function placeCardNow(cardId: string): void {
   if (!sealed.isPending(cardId)) { cardPlaces.delete(cardId); return; }
@@ -1968,9 +2046,11 @@ function placeCardNow(cardId: string): void {
   cardPlaces.set(cardId, now);
   if (cardPlaces.size > 256) cardPlaces.delete(cardPlaces.keys().next().value!);
   log(placeLine(cardId, now, before));
+  dimUnderCards();
   if (isOwnChange(cardId)) {
     if (program === "code" && ownChangeMayDraw(enginePlaces.get(cardId))) notifyOwnChange(cardId);
-    return;
+    tellBell();
+    if (!ownChangeMayDock(program, sealed.get(cardId), enginePlaces.get(cardId))) { disarmFallback(cardId); return; }
   }
   const own = fallbacks.get(cardId);
   const act = netMove(before, now, fallbacks.isOpen(cardId));
@@ -2017,8 +2097,9 @@ function cardArrivedNow(card: { id: string; kind: string; change?: string }, wai
   restack(); // lane HS (R12): every third-party on-screen part hides at once, before any of the card's buttons can show
   cardArrived.set(card.id, { at: Date.now(), seen: new Set() });
   armFallback(card.id);
+  if (isOwnChange(card.id)) tellNotices();
   placeArrivedCard(card.id);
-  if (program === "code" && !hostOwnsScreen(hostStateNow) && enginePlaces.get(card.id)?.kind === "elsewhere") notifyOwnChange(card.id);
+  if (enginePlaces.get(card.id)?.kind === "elsewhere" && tellsHere(card.id)) notifyOwnChange(card.id);
   log(`card: a ${card.kind} card ${card.id} arrived${waiting ? " (waiting when the app connected)" : ""}`);
 }
 function cardWaitingAtConnect(c: unknown): void {
@@ -2041,6 +2122,19 @@ function disarmFallback(cardId: string): void {
 // lane HS: start. R12's host half (host-stacking.ts).
 /** The surfaces standing down for a pending card, by ref (said once each way). */
 const stoodDown = new Set<string>();
+/** The windows that are dimmed under the person's own card. */
+const cardDims = new Set<number>();
+function dimUnderCards(): void {
+  if (program !== "code") return;
+  // The person's own that Settings draws inside the window counts as another's: it must not be covered either.
+  const others = sealed.pendingIds().filter((id) => !(isOwnChange(id) && cardPlaces.get(id) === "window")).map((id) => cardPlaces.get(id));
+  for (const w of appWindows()) {
+    const on = dimsUnderOwnCard([...fallbacks.values()].some((f) => f.over === w.id && f.win !== undefined && !f.win.isDestroyed()), others);
+    if (on === cardDims.has(w.id)) continue;
+    if (on) cardDims.add(w.id); else cardDims.delete(w.id);
+    runtime.rootMessage(w.id, { type: "core-dim", on });
+  }
+}
 /** Every surface follows the stacking rule again (a card came, was answered, or its own card showed or went). */
 let noticesFloating: boolean | undefined;
 function restack(): void {
@@ -2051,6 +2145,7 @@ function restack(): void {
       for (const w of appWindows()) placeBell(w.id);
       tellNotices();
     }
+    dimUnderCards();
   }
   for (const s of surfaces.values()) applyVisibility(s);
   tellGuideAside();
@@ -2080,13 +2175,16 @@ function scheduleSurfacesReport(): void {
   if (program !== "host" || surfacesTimer !== undefined) return;
   surfacesTimer = setTimeout(() => {
     surfacesTimer = undefined;
-    const wins = [...[...surfaces.values()].map((s) => ({ id: s.ref, win: s.win })), ...[...fallbacks].filter(([, f]) => f.win !== undefined).map(([id, f]) => ({ id: `card:${id}`, win: f.win! }))]
+    // (One that is out of every picture is none of what an agent sees: it neither blanks nor avoids it.)
+    const wins = [...[...surfaces.values()].filter((s) => !(s.moves && !s.inPictures && process.platform !== "linux")).map((s) => ({ id: s.ref, win: s.win })), ...[...fallbacks].filter(([, f]) => f.win !== undefined).map(([id, f]) => ({ id: `card:${id}`, win: f.win! }))]
       .filter((w) => !w.win.isDestroyed()).map((w) => ({ id: w.id, visible: w.win.isVisible(), bounds: w.win.getBounds() }));
     const windows = surfacesReport(wins);
-    const said = JSON.stringify(windows);
+    // Named beside them, so that the engine's log has every window that stands there.
+    const apart = [...surfaces.values()].filter((s) => s.moves && !s.inPictures && process.platform !== "linux" && !s.win.isDestroyed() && s.win.isVisible()).map((s) => s.ref.slice(0, 128)).slice(0, 64);
+    const said = JSON.stringify([windows, apart]);
     if (said === lastSurfaces || pair?.client === undefined) return;
     lastSurfaces = said;
-    pair.client.request("host.surfaces", { windows }, 5_000).catch(() => { lastSurfaces = ""; });
+    pair.client.request("host.surfaces", { windows, ...(apart.length > 0 ? { outOfPictures: apart } : {}) }, 5_000).catch(() => { lastSurfaces = ""; });
   }, 200);
   surfacesTimer.unref?.();
 }
@@ -2094,10 +2192,24 @@ function scheduleSurfacesReport(): void {
 
 /** The app's own card page: the whole card, its fields and buttons, from the app's own scheme (its own single-use
  *  channel), shown without taking the focus (the user's own app in front stays). */
-async function showFallbackCard(cardId: string, strip = false): Promise<void> {
+/** The windows in which MOSS's own shell has something open over them, by their presence names. */
+const shellDimmedWindows = (): (string | undefined)[] => appWindows().filter((w) => dimmedWindows.has(w.id) && runtime.shellFrames(w.id).length > 0).map((w) => windowNameOf(w.id));
+/** The cards whose whole page the person pressed for ("Review", or the answer of a card with boxes). */
+const pagesAsked = new Set<string>();
+/** Whether the window a docked card would stand in is drawn by MOSS's own shell. */
+function shellDrawsOwn(): boolean {
+  const w = frontAppWindow();
+  return w !== undefined && runtime.shellFrames(w.id).length > 0;
+}
+async function showFallbackCard(cardId: string, asStrip = false): Promise<void> {
   const card = sealed.get(cardId);
   if (card === undefined) return;
+  // What the person started is only ever docked in the window, while that is in front: never a card by itself over other apps.
+  const own = isOwnChange(cardId), strip = asStrip || own;
   // The person's answer is on its way to the core: no card window for a card they just answered (a refusal arms it again).
+  // MOSS's own shell draws it over its window (`ownCardsOf`), so it gets no window of its own, on this computer's screen or in the app's.
+  if (leftToTheWindow({ own, shellDraws: shellDrawsOwn(), pressedFor: pagesAsked.has(cardId) })) { fallbacks.delete(cardId); log(`card: ${cardId} is the window's own to draw`); return; }
+  if (!own && !headless && behindDialog(enginePlaces.get(cardId), shellDimmedWindows())) { fallbacks.delete(cardId); log(`card: ${cardId} waits behind what is open over its window`); return; }
   if (sealed.isAnswering(cardId)) { log(`card: the fallback card for ${cardId} was not drawn (its answer is on its way to the core)`); return; }
   // lane HS (B1): and only it draws one (the host never docks a strip: it has no window; a window never draws the island's).
   if (!fallbackHere(cardId)) { log(`card: ${strip ? "the window's strip" : "the fallback card"} for ${cardId} is another program's to draw (${enginePlaces.get(cardId)?.kind ?? "no place"})`); return; }
@@ -2120,6 +2232,7 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   if (held === undefined || (held.win !== undefined && !held.win.isDestroyed())) return;
   // A "not visible" report that armed the timer again while the names were asked for made a new entry: the strip's mark rides across.
   if (strip && held.strip !== true) held.strip = true;
+  if (own && !headless && !mainWindowFront(mainState())) { fallbacks.delete(cardId); log(`card: the window's strip for ${cardId} waits until the window is in front`); return; }
   const mint = sealed.mint(cardId, "own");
   if (mint === undefined) return;
   const url = `moss-sealed://card/${encodeURIComponent(cardId)}/own?token=${encodeURIComponent(mint.token)}`;
@@ -2132,14 +2245,14 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   // (no strip) stands at the screen's top corner away from the cursor, as before.
   // A headless or test run's card is never docked (nothing there is on a screen, and the press runs offscreen).
   // The window in front among the app's own (the main window or a session window): the strip is that window's.
-  const dock = strip && !headless && !offscreenPress ? frontAppWindow() : undefined;
+  const front = strip ? frontAppWindow() : undefined, dock = headless || offscreenPress ? undefined : front;
   // The card is drawn at MOSS Code's text size, in a window as much larger or smaller.
   const points = (page: number): number => Math.round(page * textFactor());
   const win = new BrowserWindow({
     ...(dock !== undefined ? { parent: dock } : {}),
     width: points(FALLBACK_WIDTH), height: points(sealed.isSmall(cardId) ? FALLBACK_SMALL_HEIGHT : 280), useContentSize: true,
     minWidth: points(FALLBACK_WIDTH), maxWidth: points(FALLBACK_WIDTH), minHeight: points(fallbackFloor(cardId)), maxHeight: points(FALLBACK_MAX_HEIGHT),
-    title: identity.productName, show: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+    title: identity.productName, show: false, resizable: false, ...(own ? { movable: false } : {}), minimizable: false, maximizable: false, fullscreenable: false,
     // The card alone: no title bar, no chrome, a transparent window with the page's own rounded card in it (the island's look).
     frame: false, transparent: true, hasShadow: true,
     skipTaskbar: true, backgroundColor: "#00000000",
@@ -2148,8 +2261,9 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   followTextSize(win);
   watchWindow(win);
   win.on("closed", () => {
-    const own = fallbacks.get(cardId);
-    if (own?.win === win) fallbacks.delete(cardId);
+    const held = fallbacks.get(cardId);
+    if (held?.win === win) fallbacks.delete(cardId);
+    dimUnderCards();
     followFront();
   });
   // The card window counts as MOSS's own: clicking from the main window onto it, or back, is not leaving MOSS.
@@ -2159,7 +2273,15 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   // where the page grows from as it fits), before showing it, never after, so it never appears first in its default place.
   try {
     const bounds = win.getBounds();
-    if (dock !== undefined) {
+    if (dock !== undefined && own) {
+      // The person's own: in the middle of the window, and it stays there when the window or the card changes its size.
+      const before = [...fallbacks.values()].filter((f) => f.over === dock.id && f.win !== undefined && !f.win.isDestroyed() && f.win !== win).length;
+      const middle = () => { if (!win.isDestroyed() && !dock.isDestroyed()) win.setBounds({ ...win.getBounds(), ...ownCardPlace(dock.getContentBounds(), win.getBounds(), before) }); };
+      middle();
+      win.on("resize", middle);
+      for (const ev of ["resize", "move"] as const) dock.on(ev as "resize", middle);
+      win.once("closed", () => { if (!dock.isDestroyed()) for (const ev of ["resize", "move"] as const) dock.removeListener(ev as "resize", middle); });
+    } else if (dock !== undefined) {
       // The strip: at the top of the window's content, centred, each further strip card below the one before.
       const content = dock.getContentBounds();
       const below = [...fallbacks.values()].filter((f) => f.strip === true && f.win !== undefined && !f.win.isDestroyed() && f.win !== win).length;
@@ -2175,6 +2297,7 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   } catch { /* best effort */ }
   // Bind the fallback's channel to its window's main frame once the page loads (B3): a plugin can't guess the
   // window's frame ids, and a frame from another window can't answer with this token.
+  const overWindow = () => { const e = fallbacks.get(cardId); if (own && front !== undefined && e?.win === win) { e.over = front.id; dimUnderCards(); } };
   win.loadURL(url).then(async () => {
     const ours = () => fallbacks.get(cardId)?.win === win;
     const putAway = () => log(`card: ${strip ? "the window's strip" : "the fallback card"} for ${cardId} was put away before it was shown`);
@@ -2186,6 +2309,7 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
     const shown = await readThenShow(win, { ours, fit: (height) => fitFallback(cardId, win, height), show: () => {
       if (offscreenPress) {
         log(`card: ${strip ? "the window's strip" : "the fallback card"} for ${cardId} (${card.kind}) is drawn offscreen for the test's press (not shown)`);
+        overWindow();
         return;
       }
       if (!headless && strip && !mainWindowFront(mainState())) {
@@ -2198,6 +2322,7 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
         showInvisible(win);
         log(`window: shown invisible while headless (the sealed smoke's fallback card ${cardId}: opacity 0, ignores the mouse)`);
       } else win.showInactive();
+      overWindow();
       restack();
     } });
     if (!shown) putAway();
@@ -2237,7 +2362,7 @@ const adoptedNoUnit = new TakeOnce<boolean>();
 
 function makePair(): Pair {
   let lastBotHolder = "";
-  const bundled = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
+  const bundled = locateDaemonBinary({ env, packaged, resourcesPath: process.resourcesPath });
   const p = new Pair({
     endpoint: daemonEndpoint(home),
     hello: () => {
@@ -2301,7 +2426,8 @@ function makePair(): Pair {
         if (listed === undefined) return;
         const gone = sealed.dropUnlisted(knownBefore, listed);
         if (gone.length === 0) return;
-        for (const id of gone) { enginePlaces.delete(id); replacer.forget(id); disarmFallback(id); heldOffFallbacks.delete(id); cardArrived.delete(id); cardPlaces.delete(id); windowDraws.delete(id); }
+        for (const id of gone) { enginePlaces.delete(id); pagesAsked.delete(id); replacer.forget(id); disarmFallback(id); heldOffFallbacks.delete(id); cardArrived.delete(id); cardPlaces.delete(id); windowDraws.delete(id); }
+        ownChangeNotices.settle((id) => sealed.isPending(id));
         log(`card: ${gone.length} card(s) resolved while the connection was down, dropped`);
         if (program === "host") tellSurfaces();
         restack();
@@ -2505,9 +2631,8 @@ function makePair(): Pair {
       if (id === "moss/shell" && pair.client) void refreshMenuShard(pair.client);
       // The window's colour may be another one now: the bell's dot wears it.
       if (id === "moss/shell" && program === "code") for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
-      if (typeof id === "string" && runtime.surfaceEntries().some((w) => w.pluginId === id && w.setting !== undefined)) {
-        surfaceSettings.delete(id);
-        readSurfaceSettings(id);
+      if (typeof id === "string" && runtime.surfaceEntries().some((w) => w.pluginId === id && (w.setting !== undefined || w.anySetting !== undefined))) {
+        surfaceSwitches.read(id);
       }
     }
     if (type === "session_changed") {
@@ -2574,9 +2699,12 @@ function makePair(): Pair {
         cardPlaces.delete(parsed.data.id);
         // What was written to go with an answer given in another place stays with the page that shows it, which says so.
         if (cardNotes.get(parsed.data.id) !== undefined) { log(`card: ${parsed.data.id} is over and its note didn't go`); cardNotes.drop(parsed.data.id); }
+        tellBell();
         ownChangeNotifier.forget(parsed.data.id);
+        ownChangeNotices.settle((id) => sealed.isPending(id));
         replacer.forget(parsed.data.id);
         windowDraws.delete(parsed.data.id);
+        pagesAsked.delete(parsed.data.id);
         tellGuideAside();
         // A replacement of this desktop's answer key waits on its card: on the yes, the app keeps the new key.
         const client = pair.client;
@@ -2599,10 +2727,11 @@ const tabFrames = new TabFrameSender((params) => pair?.client?.request("host.tab
 const heldOffFallbacks = new Set<string>();
 /** Whether this program keeps its own fallback card for a card (B1), from the router's placement and what it draws. */
 function fallbackHere(cardId: string): boolean {
-  // Both "strip" and timed fallback would create a separate BrowserWindow.
-  // Pairing uses only the embedded confirmation in MOSS or Code's Devices page.
-  if (isOwnChange(cardId)) return false;
-  return fallbackMayDraw(enginePlaces.get(cardId), fallbackHereOf(mountNow, islandGone()));
+  // Pairing uses only the embedded confirmation in MOSS or Code's Devices page. Anything else the person started stands in this app's window when it is
+  // placed there.
+  if (isPairingCard(sealed.get(cardId))) return false;
+  if (isOwnChange(cardId)) return ownChangeMayDock(program, sealed.get(cardId), enginePlaces.get(cardId));
+  return fallbackMayDraw(enginePlaces.get(cardId), cardsHere());
 }
 
 /** lane HV: the host leaves by itself once its engine is gone for good (host-runtime.ts `EngineWatch`): armed from the host's
@@ -2627,6 +2756,7 @@ function hostDeps(): HostRuntimeDeps {
       for (const s of surfaces.values()) if (s.stepsAside) applyVisibility(s);
       tellSurfaces();
     },
+    apps: (running) => appsNow(running),
     log,
   };
 }
@@ -2728,7 +2858,7 @@ const newSessionKey = new SystemKey({
 let wantedKey: string | undefined;
 function takeNewSessionKey(settings: { newSessionKey?: UiSettings["newSessionKey"] }): void {
   wantedKey = systemKey(settings.newSessionKey, process.platform);
-  if (tray !== undefined && !quiet) newSessionKey.set(wantedKey);
+  if (tray !== undefined && !quiet && devCopy === undefined) newSessionKey.set(wantedKey);
 }
 
 let codePanel: CodePanel | undefined;
@@ -2749,7 +2879,8 @@ function takeCodeTray(): void {
   trayState = { safeMode: runtime.safeMode, strings: runtime.coreStrings(), soundMuted: prefs.soundMuted };
   syncFourFingerTap();
   refreshTray();
-  newSessionKey.set(wantedKey);
+  // (The dev copy takes no key of the whole system: it is the installed MOSS's.)
+  if (devCopy === undefined) newSessionKey.set(wantedKey);
   const client = pair?.client;
   if (client !== undefined) { void refreshMenuShard(client); void readAtWork(client); }
 }
@@ -2949,6 +3080,17 @@ function hostStatusHeard(params: unknown): void {
   try { new Notification({ title, body, silent: true }).show(); } catch { /* the desktop has no notifications */ }
 }
 
+/** The dev copy, as the installed MOSS's host comes and goes: whose island and pill it is, and which of its programs shows the cards. */
+function followInstalled(): void {
+  followInstalledHost((up) => {
+    if (program === "host") log(up ? "host: the installed MOSS runs: this one keeps its island and pill away" : "host: the installed MOSS doesn't run: this one shows its island and pill");
+    if (installedUp === (installedUp = up)) return;
+    applyMount();
+    if (tray !== undefined) syncFourFingerTap();
+    for (const id of [...heldOffFallbacks]) if (sealed.isPending(id) && fallbackHere(id) && heldOffFallbacks.delete(id)) void armFallback(id);
+  });
+}
+
 /** Applies the mount plan now: the screen's surfaces, the background parts, the pages, and whose menu-bar icon. */
 function applyMount(): void {
   // The preview is one window whatever the engine's hello and a host's state say: no island, no pill, no background part, no pages, no menu-bar icon.
@@ -3049,8 +3191,6 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
   // first subscription); a registry reload on the same one keeps what its events said.
   enginePlaces.follow(client);
   void readAtWork(client);
-  // A surface's `when.setting` is read again on each connection (a setting changed while away sent no event here).
-  surfaceSettings.clear();
   await client.request("events.subscribe", { areas: [...APP_EVENT_AREAS] }).catch(() => undefined);
   void reportPresence().then(() => client.request<unknown>("card.placement", {})).then((raw) => {
     const r = SURFACES_METHODS.cardPlacement.result.safeParse(raw);
@@ -3099,6 +3239,8 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
     if (tray !== undefined && newSessionKey.isTaken !== undefined) sayKeyTaken(newSessionKey.isTaken);
     takeNewSessionKey(settings.data);
   }
+  // The switches of the plugins' windows are read again (one changed while away sent no event here); until then the last ones hold.
+  surfaceSwitches.again(runtime.surfaceEntries().filter((w) => w.setting !== undefined || w.anySetting !== undefined).map((w) => w.pluginId));
   void readTextSize(client);
   syncSurfaces();
   syncBackgrounds();
@@ -3157,12 +3299,12 @@ const pageDeps = {
   },
   page: () => corePage,
   noticesMayFloat: () => !sealed.anyPending(),
-  waiting: () => waiting.rows(),
+  waiting: () => [...ownCardRows(), ...waiting.rows()],
   ownNotices: {
     rows: () => lostWork.rows((which) => nativeText(runtime.coreStrings())("notices.work-lost", { which })),
     take: (what: "seen" | "dismiss", id?: string) => lostWork.take(what, id),
   },
-  openSession: (id: string) => void mainWindowAt(id),
+  openSession: (id: string) => { if (id.startsWith(OWN_CARD_ROW)) openOwnCard(id.slice(OWN_CARD_ROW.length)); else void mainWindowAt(id); },
   noticesRead: (any: boolean, unseen: boolean) => {
     if (any === noticesAny && unseen === noticesUnseen) return;
     noticesAny = any;
@@ -3281,6 +3423,13 @@ async function show(what: { kind: string; url?: string; section?: string; item?:
 
 /** A part asks to open a place in the main window (the island's Usage and Devices tabs open Settings there). */
 async function openFor(pluginId: string, target: OpenTarget): Promise<void> {
+  // A bot's conversation is MOSS's to show: the host has no window, and the engine starts MOSS when it isn't running.
+  if (program === "host" && target.kind === "bot") {
+    log(`open: a bot's conversation for ${pluginId}`);
+    // (A bot's one conversation has this id: the engine's `mainSessionIdFor`.)
+    await pair?.client?.request("host.menu", { action: "open-moss", session: `b_${pluginIdToSegment(target.bot)}` }, 30_000);
+    return;
+  }
   log(`open: ${target.kind}${target.kind === "settings" && target.section !== undefined ? ` ${target.section}` : ""} for ${pluginId}`);
   await show(target);
 }
@@ -3319,8 +3468,8 @@ async function requestQuit(source: string): Promise<void> {
   // lane HS: the host never quits the pair: the OS's quit (a logout) is a leave on purpose, the menu's is "stop everything".
   if (program === "host") { if (source === "tray") await hostStopEverything(); else await leaveFor(hostDeps(), "quit-everything"); return; }
   // lane HS: with a background host owning the screen, quitting MOSS Code quits this window's program alone: the engine,
-  // the host and the bots keep working (spec §3.1). Stand-in until the pair is retired (lanes RT, RL, then HS).
-  if (program === "code" && mountNow.tray === "none" && pair?.client !== undefined) { await privateChats.end(pair.client); log(`quit (${source}): MOSS Code only (the engine and the host keep working)`); exitApp(); return; }
+  // the host and the bots keep working (spec §3.1). It says that it goes: what stands on the screen only while MOSS runs goes with it. Stand-in until the pair is retired (lanes RT, RL, then HS).
+  if (program === "code" && mountNow.tray === "none" && pair?.client !== undefined) { await privateChats.end(pair.client); log(`quit (${source}): MOSS Code only (the engine and the host keep working)`); if (!ends) await pair.quit(false, 2_000); exitApp(); return; }
   if (ends) { log(`quit (${source}): the system ends the app (the engine is not told to quit)`); exitApp(); return; }
   const client = pair?.client;
   let status: unknown, answers = true;
@@ -3582,6 +3731,7 @@ async function openRenderWindow(size: { width: number; height: number }, deps: C
     shellStates.delete(id);
     shellTabCounts.delete(id);
     dimmedWindows.delete(id);
+    cardDims.delete(id);
     renderWindows.delete(win);
   });
   try {
@@ -3733,8 +3883,10 @@ let noticesUnseen = false;
 function tellNotices(only?: number): void {
   for (const w of appWindows()) if (only === undefined || w.id === only) {
     // While a card waits, or something dims the window, the app's own bell is away: MOSS's own shell draws it, at the same place.
+    const name = windowNameOf(w.id), placed = sealed.pendingIds().map((id) => ({ id, card: sealed.get(id), place: enginePlaces.get(id) }));
+    const ownIds = program !== "code" ? [] : ownCardsOf(name, placed);
     const own = (sealed.anyPending() || dimmedWindows.has(w.id)) && runtime.shellFrames(w.id).length > 0;
-    runtime.rootPartMessage(w.id, { type: "notices", any: noticesAny, ...(noticesUnseen ? { unseen: true as const } : {}), ...(own ? { waiting: waiting.rows() } : {}) });
+    runtime.rootPartMessage(w.id, { type: "notices", any: noticesAny, ...(noticesUnseen ? { unseen: true as const } : {}), ...(own ? { waiting: [...ownCardRows(), ...waiting.rows()] } : {}), ...(ownIds.length > 0 ? { own: ownIds } : {}), ...(program === "code" ? { placed: ownCardsIn(name, placed) } : {}) });
   }
 }
 
@@ -3796,6 +3948,7 @@ async function openSessionWindow(session: string, bounds: Rect | undefined, focu
     shellStates.delete(id);
     shellTabCounts.delete(id);
     dimmedWindows.delete(id);
+    cardDims.delete(id);
     if (lastFocusedWindow === name) lastFocusedWindow = undefined;
     // At quit every window closes: the list stays as it was, and these windows open again at the next start.
     if (sessionWindows.windowOf(session) === win) {
@@ -3948,6 +4101,21 @@ interface Surface {
   cards: boolean;
   stepsAside: boolean;
   tap: boolean;
+  /** `window.moves`: the person moves it (surface-places.ts). It stands where they left it on each display, at the
+   *  size they gave it there, and stays off another app's full screen and out of pictures of the screen unless its part asks. */
+  moves: boolean;
+  /** It stands on the display's lower edge, and the person slides it along that. */
+  stands: boolean;
+  withApps: boolean;
+  /** What its part asked for before `zoom`. */
+  size: { width: number; height: number };
+  mask?: Mask;
+  overFullScreen: boolean;
+  /** It asked to be in pictures of the screen. */
+  inPictures: boolean;
+  /** Another app fills its display now. */
+  filled: boolean;
+  look?: ReturnType<typeof setInterval>;
 }
 
 /** A test-marked headless build's stand-in for the window being in front (its windows are never the focused ones): the file named
@@ -4043,6 +4211,7 @@ function mainState(): MainWindowState {
  *  `PRESENCE_REFRESH_MS`; an engine that doesn't serve it yet is asked again on the next connection. */
 let lastSaid = "";
 let presenceClient: DaemonClient | undefined;
+const reportDeviceZone = deviceZoneReporter();
 const presence = new PresenceReporter({
   read: () => {
     const st = mainState();
@@ -4135,7 +4304,7 @@ function stopWork(id: string): void {
 /** The plugins' lines in the tray's menu, as the surfaces' states say. A surface that keeps stopping (`gaveUp`) and has no line gets one while it is away:
  *  its Show is the person's way to have it back. */
 function trayLines(): TrayLine[] {
-  const lines = runtime.trayEntries().map((t) => {
+  const lines = linesHere(runtime.trayEntries(), surfaces).map((t) => {
     // A command's line says whose it is (a plugin's own words are not the menu's); a toggle's verb is MOSS's.
     if (t.surface === undefined) return { ref: t.ref, title: `${t.title} (${t.pluginName})` };
     const s = [...surfaces.values()].find((x) => x.ref === t.surface);
@@ -4216,11 +4385,16 @@ function syncFourFingerTap(): void {
 }
 function syncFourFingerTapUnguarded(): void {
   if (headless || preview || typeof __MOSS_TEST_BUILD__ === "string" || process.platform !== "darwin") return;
+  // (The dev copy's tap is for its own pill: beside the installed MOSS's, the tap is that one's.)
+  if (devCopy !== undefined && installedUp) return void fourFingerTap?.stop();
   if (touches === null) touches = loadTouches(join(here, "native", "touches.node"), log);
   if (touches === undefined) return;
   if (fourFingerTap === undefined) {
     fourFingerTap = new FourFingerTap(touches, () => {
-      for (const s of [...surfaces.values()]) if (s.tap && askedFor(s) === undefined) setSurfaceMode(s, afterTap(modeOf(s), frontRule(s), surfaceWants(s), mainState()), "by the four-finger tap");
+      // What it did, for the log: which surface went or came is that surface's own line.
+      let done = 0;
+      for (const s of [...surfaces.values()]) if (s.tap) { done++; if (askedFor(s) === undefined) setSurfaceMode(s, afterTap(modeOf(s), frontRule(s), surfaceWants(s), mainState()), "by the four-finger tap"); }
+      return done > 0 ? `${done} surface(s) put away or shown` : "nothing here answers it";
     }, log);
     powerMonitor.on("resume", () => fourFingerTap?.reattach());
     powerMonitor.on("unlock-screen", () => fourFingerTap?.reattach());
@@ -4260,7 +4434,7 @@ function hideSurface(s: Surface): void {
 }
 
 function frontRule(s: Surface) {
-  return { stepsAside: s.stepsAside, holdsPlacedCard: s.cards && islandHoldsCard(), hostFront: program === "host" ? engineFront : undefined };
+  return { waits: (s.withApps && program === "host" && !appsRun) || (s.moves && s.filled && !s.overFullScreen), stepsAside: s.stepsAside, holdsPlacedCard: s.cards && islandHoldsCard(), hostFront: program === "host" ? engineFront : undefined };
 }
 
 function applyVisibility(s: Surface): void {
@@ -4275,11 +4449,65 @@ function applyVisibility(s: Surface): void {
   }
   if (down && s.win.isVisible()) hideSurface(s);
   if (s.wantsVisible === undefined) return;
+  // Before it shows, never after: nothing of it stands over an app that fills the display.
+  if (s.moves && !s.win.isVisible()) s.filled = filledNow(s);
   const show = !down && surfaceShown(frontRule(s), s.wantsVisible, mainState(), modeOf(s));
   if (show && invisible !== undefined && !s.win.isVisible()) showInvisible(s.win);
   else if (show && (!headless || visibleSurface(visibleXvfb.on, s.id)) && !s.win.isVisible()) s.win.showInactive();
   else if (!show && s.win.isVisible()) hideSurface(s);
+  if (s.moves) lookForFullScreen(s);
   clickThrough(s);
+}
+
+/** Whether MOSS or MOSS Code runs (`host.front`'s `apps`), for the surfaces that show only with them. A copy that starts again, as after an
+ *  update, is back within the moment waited. (On Windows and Linux, where closing the last window ends MOSS, the engine counts it as running
+ *  until the person's Quit: core `host/apps-run.ts`.) */
+let appsRun = false;
+let appsGoing: ReturnType<typeof setTimeout> | undefined;
+function appsNow(running: boolean): void {
+  clearTimeout(appsGoing);
+  if (running === appsRun) return;
+  const set = (): void => {
+    appsRun = running;
+    log(`host: ${running ? "MOSS or MOSS Code runs" : "neither MOSS nor MOSS Code runs"}`);
+    for (const s of surfaces.values()) if (s.withApps) applyVisibility(s);
+  };
+  if (running) set();
+  else { appsGoing = setTimeout(set, 3_000); appsGoing.unref?.(); }
+}
+
+/** Whether another app fills the display a surface stands on. macOS: read from the window list (places and sizes alone). Windows says it itself
+ *  (the engine asks, `host.screenFilled`), and on X11 the window in front does (x11-full-screen.ts, where the system has `xprop`): both are
+ *  known a moment later, so what was last heard counts here. */
+function filledNow(s: Surface): boolean {
+  if (process.platform !== "darwin" && !headless) return s.filled;
+  if (headless) return false;
+  if (windowList === null) windowList = loadWindowList(join(here, "native", "screen.node"), log);
+  if (screens === null) screens = loadScreens(join(here, "native", "screen.node"), log);
+  if (windowList === undefined) return false;
+  const display = screen.getDisplayMatching(s.win.getBounds());
+  try { return appFills(display, windowList.onScreen(), housingFor(display.id, screens)?.height ?? 0, (pid) => pid === process.pid); } catch { return false; }
+}
+/** Looks once a second while the surface wants to show, and at once when the person changes to another space. */
+function lookForFullScreen(s: Surface): void {
+  const wants = !headless && session_ !== "wayland" && s.wantsVisible === true && !s.overFullScreen && modeOf(s) !== "hidden" && !screenIsLocked;
+  if (!wants) { clearInterval(s.look); s.look = undefined; return; }
+  if (s.look !== undefined) return;
+  s.look = setInterval(() => lookNow(s), process.platform === "linux" ? 2_000 : 1_000);
+  if (process.platform !== "darwin") lookNow(s);
+}
+function lookNow(s: Surface): void {
+  if (s.win.isDestroyed()) { clearInterval(s.look); s.look = undefined; return; }
+  if (process.platform === "darwin") return fills(s, filledNow(s));
+  const client = pair.client;
+  const asked = process.platform === "linux" ? x11FullScreen()
+    : client === undefined ? Promise.resolve(false) : client.request<{ filled: boolean }>("host.screenFilled", {}, 3_000).then((r) => r.filled);
+  void asked.catch(() => false).then((filled) => { if (!s.win.isDestroyed()) fills(s, filled); });
+}
+function fills(s: Surface, filled: boolean): void {
+  if (filled === s.filled) return;
+  s.filled = filled;
+  applyVisibility(s);
 }
 
 /** The main window's front state changed: the surfaces that step aside follow it at once; the placement of the waiting cards, and
@@ -4319,7 +4547,7 @@ function openAnew(ref: string): void {
   clearTimeout(gaveUp.get(ref));
   if (!gaveUp.delete(ref)) return;
   const s = surfaces.get(ref), b = backgrounds.get(ref);
-  if (s !== undefined) clearInterval(s.poll);
+  if (s !== undefined) { clearInterval(s.poll); clearInterval(s.look); }
   surfaces.delete(ref);
   backgrounds.delete(ref);
   for (const w of [s?.win, b?.win]) if (w !== undefined && !w.isDestroyed()) w.destroy();
@@ -4402,34 +4630,29 @@ function syncBackgrounds(): void {
 }
 app.on?.("before-quit", () => { for (const b of backgrounds.values()) if (!b.win.isDestroyed()) b.win.destroy(); });
 
-/** The settings of the plugins with a surface entry that says `when.setting`, as the core last said them (by plugin, then
- *  key). A surface whose plugin's settings aren't known yet stays closed until they are; a change of one of that
- *  plugin's settings (`plugin_settings_changed`, its key only) reads them again. Nothing is opened for a person who never
- *  turned the setting on. */
-const surfaceSettings = new Map<string, ReadonlyMap<string, unknown>>();
-const surfaceSettingsAsked = new Set<string>();
-function readSurfaceSettings(pluginId: string): void {
-  const client = pair.client;
-  if (client === undefined || surfaceSettingsAsked.has(pluginId)) return;
-  surfaceSettingsAsked.add(pluginId);
-  void client.request<{ settings?: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: pluginId }, 10_000).then((r) => {
-    surfaceSettings.set(pluginId, new Map((r.settings ?? []).map((x) => [x.key, x.value])));
-  }, (err: unknown) => log(`surface: ${pluginId}'s settings couldn't be read (${why(err)}); its surfaces that need one stay closed`)).finally(() => {
-    surfaceSettingsAsked.delete(pluginId);
-    syncSurfaces();
-  });
-}
+/** The switches of the plugins whose window says `when.setting` or `when.anySetting`. A surface whose plugin's settings aren't known yet
+ *  stays closed until they are; a change of one of that plugin's settings (`plugin_settings_changed`, its key only) reads them again.
+ *  Nothing is opened for a person who never turned the setting on. */
+const surfaceSwitches = new SurfaceSwitches({
+  ask: (id) => pair.client?.request<{ settings?: SwitchView[] }>("plugin.settings.get", { id }, 10_000).then((r) => r.settings ?? []),
+  changed: () => syncSurfaces(),
+  failed: (id, err) => log(`surface: ${id}'s settings couldn't be read (${why(err)}); its surfaces stay as they are`),
+});
 function syncSurfaces(): void {
   // lane HS: only where the mount puts the screen's surfaces (one island: the host's once it runs).
   const wanted = (mountNow.surfaces ? runtime.surfaceEntries() : []).filter((w) => {
-    const holds = surfaceSettingHolds(w.setting, surfaceSettings.get(w.pluginId));
-    if (holds === undefined) readSurfaceSettings(w.pluginId);
+    // On Wayland a surface is a framed window the person places: one that is meant to stand anywhere, see-through, isn't opened there.
+    if (w.moves && session_ === "wayland") return false;
+    if (!w.moves && besideInstalled()) return false;
+    const holds = surfaceSettingHolds(w.setting, surfaceSwitches.of(w.pluginId), w.anySetting);
+    if (holds === undefined) surfaceSwitches.first(w.pluginId);
     return holds === true;
   });
   // By ref: a plugin's copy of an entry id another plugin has (a folder-installed copy of the island) is its own surface.
   for (const [ref, s] of [...surfaces]) {
     if (wanted.some((w) => w.ref === ref)) continue;
     clearInterval(s.poll);
+    clearInterval(s.look);
     surfaces.delete(ref);
     surfaceModes.delete(ref);
     const gone = s.win.isDestroyed() ? undefined : s.win.id;
@@ -4460,14 +4683,16 @@ function syncSurfaces(): void {
     // `skipTransformProcessType`: without it Electron hides the Dock icon while the window shows, which fights
     // `syncActivation`.
     if (process.platform === "darwin" && floats) {
-      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: !w.moves, skipTransformProcessType: true });
       // It belongs to the screen, not to the windows: Mission Control would lay it out among them, away from the camera.
       win.setHiddenInMissionControl(true);
     }
-    if (floats && !wayland && w.window.alwaysOnTop === true) win.setAlwaysOnTop(true, process.platform === "darwin" ? "status" : "floating");
+    if (floats && !wayland && w.window.alwaysOnTop === true) win.setAlwaysOnTop(true, process.platform === "darwin" && !w.moves ? "status" : "floating");
+    // Out of pictures and recordings of the screen until its part asks (macOS and Windows; Linux has no such word).
+    if (w.moves) win.setContentProtection(true);
     const placement = w.window.placement?.[os];
     const s: Surface = {
-      win, id: w.id, ref: w.ref, pluginId: w.pluginId, floats, cards: w.cards, stepsAside: w.stepsAside, tap: w.tap, regions: [], ...(placement !== undefined ? { placement } : {}),
+      win, id: w.id, ref: w.ref, pluginId: w.pluginId, floats, cards: w.cards, stepsAside: w.stepsAside, tap: w.tap, moves: w.moves, stands: false, withApps: w.withApps, size: { width: 480, height: 320 }, overFullScreen: false, inPictures: false, filled: false, regions: [], ...(placement !== undefined ? { placement } : {}),
       // macOS and Windows forward the cursor's moves to a window that ignores the mouse (`forward`).
       clicks: new ClickThrough((ignore) => {
         if (!win.isDestroyed()) win.setIgnoreMouseEvents(ignore, ignore ? { forward: true } : undefined);
@@ -4485,10 +4710,11 @@ function syncSurfaces(): void {
     runtime.openWindow(id, { material: "none", surface: { id: w.id, ref: w.ref } });
     win.on("closed", () => {
       clearInterval(s.poll);
+      clearInterval(s.look);
       runtime.closeWindow(id);
       if (surfaces.get(w.ref) === s) surfaces.delete(w.ref);
     });
-    place(s, win.getSize());
+    place(s, w.moves ? [s.size.width, s.size.height] : win.getSize());
     applyLegacyHidden(s);
     refreshTray();
     void win.loadURL(`moss-core://app/?surface=${encodeURIComponent(w.id)}`);
@@ -4503,16 +4729,39 @@ function surfaceDisplay(): { id: number; bounds: Electron.Rectangle; workArea: E
   return testDisplay === undefined ? d : { id: d.id, ...testDisplay };
 }
 
+/** The display a surface the person moves stands on, and what is kept of it there. */
+function movedOn(s: Surface): { display: Electron.Display; kept: ReturnType<typeof placesOf> } {
+  const kept = placesOf(s);
+  return { display: displayFor(kept, screen.getAllDisplays(), screen.getPrimaryDisplay()), kept };
+}
+const placesOf = (s: Surface) => prefs.places?.[s.ref];
+/** Notes where it stands now, and its size there. */
+function keepPlace(s: Surface, zoom?: number): void {
+  const bounds = s.win.getBounds(), display = screen.getDisplayMatching(bounds), kept = placesOf(s);
+  const before = movedOn(s);
+  const now = zoom ?? before.kept?.at[displayKey(before.display)]?.zoom ?? 1;
+  prefs = { ...prefs, places: { ...prefs.places, [s.ref]: notePlace(kept, display, bounds, now) } };
+  writePrefs(prefsFile(), prefs, log);
+}
+
 function place(s: Surface, [width, height]: number[]): void {
+  if (s.moves) {
+    s.size = { width: width!, height: height! };
+    const { display, kept } = movedOn(s);
+    s.win.setBounds(placeOn(display, kept?.at[displayKey(display)], s.size, s.placement, s.stands ? standLine(display, process.platform) : undefined));
+    return;
+  }
   const display = surfaceDisplay();
   s.win.setBounds(surfacePlacement({ ...(s.placement !== undefined ? { placement: s.placement } : {}), size: { width: width!, height: height! }, display: display.bounds, workArea: display.workArea }));
 }
 
 function steerSurface(windowId: number, request: Record<string, unknown>): void {
-  log(`surface: a request ${Object.keys(request).filter((k) => k !== "ref").join(",")}${typeof request.visible === "boolean" ? ` visible=${request.visible}` : ""}${headless ? " (headless)" : ""}`);
+  // (Its shape alone is no line: it comes with every move the figure makes.)
+  if (Object.keys(request).some((k) => k !== "ref" && k !== "mask")) log(`surface: a request ${Object.keys(request).filter((k) => k !== "ref").join(",")}${typeof request.visible === "boolean" ? ` visible=${request.visible}` : ""}${headless ? " (headless)" : ""}`);
   const entry = [...surfaces].find(([, s]) => !s.win.isDestroyed() && s.win.id === windowId);
   if (entry === undefined) return;
   const [, s] = entry;
+  if (s.moves) return steerMovable(s, request);
   const id = s.id;
   const trusted = s.floats;
   const wayland = session_ === "wayland";
@@ -4538,6 +4787,48 @@ function steerSurface(windowId: number, request: Record<string, unknown>): void 
   if (typeof request.visible === "boolean") applyVisibility(s);
   else clickThrough(s);
   handKeyBackAfterShrink(s, sizeBefore);
+}
+
+/** A surface the person moves: its size, its shape, the person's drag, and what it asks of full screens and pictures. */
+function steerMovable(s: Surface, request: Record<string, unknown>): void {
+  if (typeof request.stands === "boolean" && request.stands !== s.stands) { s.stands = request.stands; place(s, [s.size.width, s.size.height]); }
+  if (request.width !== undefined || request.height !== undefined) place(s, Object.values(surfaceSize(request, s.size, { trusted: s.floats, workArea: movedOn(s).display.workArea })));
+  if (request.zoom !== undefined) {
+    const { display, kept } = movedOn(s);
+    const was = kept?.at[displayKey(display)] ?? notePlace(undefined, display, s.win.getBounds(), 1).at[displayKey(display)]!;
+    s.win.setBounds(placeOn(display, { ...was, zoom: zoomOf(request.zoom) }, s.size, s.placement, s.stands ? standLine(display, process.platform) : undefined));
+    keepPlace(s, zoomOf(request.zoom));
+    tellSurfaces();
+  }
+  if (request.mask !== undefined) { const mask = checkMask(request.mask); if (mask === undefined) delete s.mask; else s.mask = mask; }
+  if (typeof request.overFullScreen === "boolean" && request.overFullScreen !== s.overFullScreen) {
+    s.overFullScreen = request.overFullScreen;
+    if (process.platform === "darwin" && s.floats) s.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: s.overFullScreen, skipTransformProcessType: true });
+  }
+  if (typeof request.inPictures === "boolean" && request.inPictures !== s.inPictures) { s.inPictures = request.inPictures; s.win.setContentProtection(!s.inPictures); scheduleSurfacesReport(); }
+  if (typeof request.visible === "boolean") s.wantsVisible = request.visible;
+  if (request.move === true) startMove(s);
+  if (typeof request.away === "boolean" && (request.away || s.floats)) setSurfaceMode(s, request.away ? "hidden" : "auto", request.away ? "by the person, on it" : "by the person, in its settings");
+  applyVisibility(s);
+}
+
+/** The person's press on it moves it, by the presses and the cursor this process reads itself (window-drag.ts). */
+function startMove(s: Surface): void {
+  const [x, y] = s.win.getPosition();
+  const r = windowDrags.startSurface(s.win.id, { cardPending: sealed.anyPending(), window: { x: x ?? 0, y: y ?? 0 } });
+  if (!r.ok) { log(`surface: ${s.ref} wasn't moved (${r.why})`); return; }
+  s.clicks.hold(true, undefined);
+  const cursor = cursorPoint(s.win.id);
+  if (cursor !== undefined) dragMove(s.win.id, cursor);
+}
+/** The person let go of it: it stands here from now on. */
+function movedSurface(windowId: number): void {
+  const s = [...surfaces.values()].find((x) => x.moves && !x.win.isDestroyed() && x.win.id === windowId);
+  if (s === undefined) return;
+  s.clicks.hold(false, undefined);
+  keepPlace(s);
+  tellSurfaces();
+  clickThrough(s);
 }
 
 /** Last key event per surface window (island-key.ts). */
@@ -4578,7 +4869,7 @@ function osCoverOf(windowId: number | undefined, press: { x: number; y: number }
     if (s.win.isDestroyed()) continue;
     const sid = windowIdOfMediaSource(s.win.getMediaSourceId());
     const b = s.win.getContentBounds();
-    if (sid !== undefined) own.set(sid, { origin: { x: b.x, y: b.y }, regions: s.regions });
+    if (sid !== undefined) own.set(sid, { origin: { x: b.x, y: b.y }, regions: s.mask !== undefined ? maskRects(s.mask, b) : s.regions });
   }
   const ours = (pid: number): boolean => pid === process.pid || (!headless && isOurProgram(list.bundleOf(pid)));
   // A read that throws fails open (the press goes on to the page's own fresh reading), said once.
@@ -4694,9 +4985,11 @@ let screens: ReturnType<typeof loadScreens> | null = null;
  *  the camera housing, which the screen add-on reads (null where there is none). */
 function surfaceEnvironment(windowId: number): SurfaceEnvironment | undefined {
   if (![...surfaces.values()].some((s) => !s.win.isDestroyed() && s.win.id === windowId)) return undefined;
-  const d = surfaceDisplay();
+  const own = [...surfaces.values()].find((s) => s.moves && !s.win.isDestroyed() && s.win.id === windowId);
+  const moved = own === undefined ? undefined : movedOn(own);
+  const d: ReturnType<typeof surfaceDisplay> = moved?.display ?? surfaceDisplay();
   if (screens === null) screens = loadScreens(join(here, "native", "screen.node"), log);
-  return { os, ...(session_ !== undefined ? { session: session_ } : {}), display: { bounds: d.bounds, workArea: d.workArea, notch: d.notch !== undefined ? d.notch : housingFor(d.id, screens) }, mainFront: (program === "host" ? windowHoldsCard() || engineFront : mainWindowFront(mainState())) && !islandHoldsCard() } as SurfaceEnvironment; // `mainFront` rides along: the SDK's declaration doesn't name it (the island reads it)
+  return { ...(moved !== undefined ? { zoom: moved.kept?.at[displayKey(moved.display)]?.zoom ?? 1 } : {}), os, ...(session_ !== undefined ? { session: session_ } : {}), display: { bounds: d.bounds, workArea: d.workArea, notch: d.notch !== undefined ? d.notch : housingFor(d.id, screens) }, mainFront: (program === "host" ? windowHoldsCard() || engineFront : mainWindowFront(mainState())) && !islandHoldsCard() } as SurfaceEnvironment; // `mainFront` rides along: the SDK's declaration doesn't name it (the island reads it)
 }
 
 /** The displays changed: each surface's part hears its environment as it is now. */
@@ -4721,10 +5014,28 @@ function clickThrough(s: Surface): void {
     const at = { x: c.x - b.x, y: c.y - b.y };
     return at.x >= 0 && at.y >= 0 && at.x < b.width && at.y < b.height ? at : undefined;
   };
-  s.clicks.set(s.regions, s.win.isVisible(), cursor());
+  const shape = s.mask;
+  if (shape !== undefined) s.clicks.follow((at) => { const [width, height] = s.win.getSize(); return inMask(at, shape, { width: width!, height: height! }); }, s.win.isVisible(), cursor());
+  else s.clicks.set(s.regions, s.win.isVisible(), cursor());
   if (s.cards) sayScreenCard();
+  // Nobody can point at it now (the screen is locked, the computer sleeps, it is hidden): the cursor is looked up again once somebody can (`watchWindow`).
+  if (windowPause.isPaused(s.win.id)) return;
   const macCard = process.platform === "darwin" && s.cards && (s.regions.length > 1 || islandHoldsCard());
-  if ((process.platform === "linux" || macCard) && s.clicks.active) {
+  // One that moves is looked at on every system: a panel of an app that isn't active misses moves, and its shape moves by itself.
+  // The nearer the cursor, the oftener, so that a quick click meets the window as its shape says.
+  if (s.moves && s.clicks.active) {
+    let fast = false;
+    const look = (): void => {
+      if (s.win.isDestroyed()) return;
+      const near = cursorNear(screen.getCursorScreenPoint(), s.win.getBounds());
+      s.clicks.move(cursor());
+      if (near === fast) return;
+      fast = near;
+      clearInterval(s.poll);
+      s.poll = setInterval(look, fast ? CLICK_THROUGH_NEAR_MS : CLICK_THROUGH_POLL_MS);
+    };
+    s.poll = setInterval(look, CLICK_THROUGH_POLL_MS);
+  } else if ((process.platform === "linux" || macCard) && s.clicks.active) {
     s.poll = setInterval(() => {
       if (!s.win.isDestroyed()) s.clicks.move(cursor());
     }, macCard ? 16 : CLICK_THROUGH_POLL_MS);
@@ -4733,6 +5044,8 @@ function clickThrough(s: Surface): void {
 
 /** The menu broker's gate: menus open only right after the user's click or key press in that window, one at a time. */
 const menus = new MenuGate();
+/** The presses a clipboard write may follow (ui/clipboard.ts). */
+const copies = new CopyPresses();
 
 /** Each plugin layer's own connection to the core (its plugin API). */
 /** The watches each frame opened on its plugin's connection: a frame's going ends them (ui/frame-watches.ts). */
@@ -4868,14 +5181,18 @@ function dragMove(windowId: number, cursor: { x: number; y: number }): void {
   const b = win.getBounds();
   const slack = 60;
   if (!Number.isFinite(cursor.x) || !Number.isFinite(cursor.y)) return;
-  if (cursor.x < b.x - slack || cursor.x > b.x + b.width + slack || cursor.y < b.y - slack || cursor.y > b.y + b.height + slack) return dragEnd(windowId);
+  // (One that stands on the display's edge only slides along it: the cursor may be anywhere over it.)
+  const stands = [...surfaces.values()].some((x) => x.stands && x.win === win);
+  if (!stands && (cursor.x < b.x - slack || cursor.x > b.x + b.width + slack || cursor.y < b.y - slack || cursor.y > b.y + b.height + slack)) return dragEnd(windowId);
   const to = windowDrags.move(windowId, cursor, sealed.anyPending());
-  placeWindow(win, to);
+  placeWindow(win, to !== undefined && stands ? slideTo(to, b, screen.getDisplayNearestPoint({ x: Math.round(cursor.x), y: Math.round(cursor.y) }), process.platform) : to);
 }
 function dragEnd(windowId: number): void {
   const from = windowDrags.end(windowId);
   const win = BrowserWindow.fromId(windowId);
   if (from === undefined || win === null || win.isDestroyed()) return;
+  if (process.platform === "linux") setTimeout(() => movedSurface(windowId), 300).unref?.();
+  else movedSurface(windowId);
   // X11 moves a window by asking the window manager, which answers a moment later: getPosition at the release still
   // holds the place before the last moves, so on Linux the place is read once the manager has answered.
   const report = () => {
@@ -5033,7 +5350,7 @@ async function notificationPressed(session: string | undefined, then: Promise<Ab
   }
   const client = pair?.client;
   if (client === undefined) throw new Error("not connected");
-  if (program === "host") return void (await client.request("host.menu", { action: at.program === "moss" ? "open-moss" : "open-code", ...(at.session !== undefined ? { session: at.session } : {}) }, 60_000));
+  if (program === "host") return void (await client.request("host.menu", { action: (at.session !== undefined ? at.program : appThere(at.program, await appsHere())) === "moss" ? "open-moss" : "open-code", ...(at.session !== undefined ? { session: at.session } : {}) }, 60_000));
   const ask = (what: Record<string, unknown>) => client.request<{ opened: boolean }>("app.openIn", { program: "moss", what }, 60_000);
   if (at.bot === undefined || !(await ask({ kind: "bot", bot: at.bot })).opened) await ask({ kind: "window" });
 }
@@ -5140,7 +5457,7 @@ function endTalks(p: { window: string } | { sleep: true }): void {
  *  placed in it. (The guards come from `web-contents-created`.) */
 function watchWindow(win: BrowserWindow): void {
   const id = win.id;
-  windowPause.register(id, { shown: headless || win.isVisible(), minimized: win.isMinimized(), push: (paused) => pushToFrames(win, WINDOW_PAUSED_CHANNEL, paused), front: win.isFocused(), rest: (resting) => pushToFrames(win, WINDOW_RESTING_CHANNEL, resting) });
+  windowPause.register(id, { shown: headless || win.isVisible(), minimized: win.isMinimized(), push: (paused) => { pushToFrames(win, WINDOW_PAUSED_CHANNEL, paused); for (const s of surfaces.values()) if (s.win === win) clickThrough(s); }, front: win.isFocused(), rest: (resting) => pushToFrames(win, WINDOW_RESTING_CHANNEL, resting) });
   win.on("focus", () => windowPause.setFront(id, true));
   win.on("blur", () => windowPause.setFront(id, false));
   win.on("show", () => windowPause.setShown(id, true));
@@ -5170,7 +5487,9 @@ function watchWindow(win: BrowserWindow): void {
       sends.release(id, { kind: "key", key: input.key, ...(f !== null && !f.detached ? { frame: `${f.processId}:${f.routingId}` } : {}) });
     }
     if (input.type === "keyDown" || input.type === "rawKeyDown") {
+      if (!input.isAutoRepeat && !isBackgroundWindow(id)) void reportDeviceZone(pair?.client, "input");
       menus.input(id);
+      copies.input(id);
       // The frames the key went down in (the focused frame and the frames it sits in): a key held down repeats, which is no new press.
       if (isBackgroundWindow(id)) sends.input(id);
       else if (!input.isAutoRepeat) sends.press(id, { kind: "key", key: input.key, frames: frameChainOf(win.webContents.focusedFrame) });
@@ -5187,11 +5506,13 @@ function watchWindow(win: BrowserWindow): void {
     }
   });
   win.webContents.on("before-mouse-event", (_event, mouse) => {
+    if (mouse.type === "mouseDown" && !isBackgroundWindow(id)) void reportDeviceZone(pair?.client, "input");
     const at = { x: mouse.globalX ?? 0, y: mouse.globalY ?? 0 };
     if (mouse.type === "mouseUp") {
       // A click sends on its release: the release the main process saw counts as the input too, so a person who holds the
       // button on Send for a while still sends (the press alone covers only the second after it).
       if (mouse.button === undefined || mouse.button === "left") sends.input(id);
+      copies.input(id);
       // The release of the press seen (the same button): the press's own frames hold its allowance, whichever frame is focused now.
       if (!isBackgroundWindow(id)) sends.release(id, { kind: "mouse", key: mouse.button ?? "left" });
       return dragEnd(id);
@@ -5205,6 +5526,7 @@ function watchWindow(win: BrowserWindow): void {
     cursors.set(id, at);
     windowDrags.down(id, { button: mouse.button, x: mouse.x, y: mouse.y, screen: at });
     menus.input(id);
+    copies.input(id);
     // A test build's one line per mouse down the main process saw (kind, window id, point only).
     if (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") log(`press: a mouse down was recorded in window ${id} at ${Math.round(mouse.x)},${Math.round(mouse.y)}`);
     if (isBackgroundWindow(id)) sends.input(id);
@@ -5280,7 +5602,10 @@ async function popupMenu(windowId: number, items: MenuItem[], point: { x: number
       log(`menu: ${items.length} item(s) at ${point.x},${point.y} (not shown: headless)`);
       return process.env.MOSS_TEST_MENU_PICK ?? null;
     }
-    return await nativeMenu(win, items, point);
+    const picked = await nativeMenu(win, items, point);
+    // A pick in the app's own menu is the person's press: "Copy address" is picked long after the click that opened it.
+    if (picked !== null) copies.input(windowId);
+    return picked;
   } finally {
     menus.done();
   }

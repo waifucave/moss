@@ -9,8 +9,10 @@
 export interface CardMeta {
   id: string;
   kind: string;
-  /** Who raised it (`user`: the person's own change); absent in a meta that doesn't say. */
+  /** What started the turn it came from; absent in a meta that doesn't say. */
   origin?: string;
+  /** Somebody else than the person wanted it. */
+  wantedByOther?: true;
   subject?: string;
   /** The session it belongs to; absent when that session isn't one of this environment's. */
   session?: string;
@@ -35,15 +37,21 @@ export type IslandStripCard =
   | { id: string; kind: "approval"; tool?: boolean; titled?: true; session?: string; access?: "app" | "foreground"; source?: StripBotInfo; computer?: string; away?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always"; more?: true }[] }
   | { id: string; kind: "link"; source?: StripBotInfo; computer?: string; away?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always" }[] };
 
-/** Pairing words belong in a local window. */
-export function isOwnChange(c: { kind: string; origin?: string; subject?: string }): boolean {
-  return c.kind === "change" && c.origin === "user" && c.subject === "device-add";
+const THEIR_TURN = ["bot", "routine", "task-notification", "agent"], OF_WORK = ["tool", "agent-permission", "person-browser"], OF_EITHER = ["confirm", "elicitation"], OF_MOSS = ["change", "plugin-ok"];
+
+/** Whether the person started what a card asks about: a plugin, a setting, a device. Those show in the app, never here. (The protocol's own rule, `personsCard`,
+ *  copied: this file has no imports. test/starter-agreement.test.ts holds the two together.) */
+export function personsCard(c: { kind: string; origin?: string; session?: string; bot?: string; wantedByOther?: true }): boolean {
+  if (OF_WORK.includes(c.kind)) return false;
+  const theirs = c.origin !== undefined && THEIR_TURN.includes(c.origin), inSession = c.session !== undefined || c.bot !== undefined;
+  if (OF_EITHER.includes(c.kind)) return !theirs && !inSession;
+  if (OF_MOSS.includes(c.kind)) return !theirs && c.wantedByOther !== true && !(inSession && (c.origin === "plugin" || c.origin === "peer"));
+  return true;
 }
 
 /** The island's strip from the pending cards' metas. */
 export function islandCards(cards: readonly CardMeta[], bots: readonly StripBotInfo[] = []): IslandStripCard[] {
-  // Other approvals keep their usual placement.
-  return cards.filter((c) => !isOwnChange(c)).map((c) => {
+  return cards.filter((c) => !personsCard(c)).map((c) => {
     const options = c.options.length > 0
       ? { options: c.options.map((o) => ({ id: o.id, kind: o.kind, ...(o.remember !== undefined ? { remember: o.remember } : {}), ...(o.more !== undefined ? { more: o.more } : {}) })) }
       : {};

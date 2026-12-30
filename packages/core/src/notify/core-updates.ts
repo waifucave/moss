@@ -151,6 +151,20 @@ export class CoreNotices {
     return standing === "none" ? "No phone of theirs is set up to show it, so say it in your reply too." : "Sent to the user's phone.";
   }
 
+  /** The person read a bot's conversation, on any device: what it said is seen. A card or a question that waits there still does. */
+  read(bot: string): void {
+    for (const f of this.#followed.values()) if (f.as === "bot" && f.bot === bot && f.cards + f.questions === 0) this.o.sink.answered(f.key);
+  }
+
+  /** A session or a bot's conversation the person deleted: nothing of it waits any more. */
+  gone(id: string): void {
+    const f = this.#followed.get(id);
+    if (f === undefined) return;
+    f.off();
+    this.#followed.delete(id);
+    this.o.sink.answered(f.key);
+  }
+
   #view(view: SessionView): void {
     const as = followedAs(view);
     let f = this.#followed.get(view.id);

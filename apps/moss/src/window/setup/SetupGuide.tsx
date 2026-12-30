@@ -198,6 +198,7 @@ function Providers(props: { onBack(): void; setup: SetupRow | undefined; rev?: n
           renderRow={(p, alone) => <Provider key={p.id} row={p} setup={setup} onCheck={load}
             open={open === p.id || alone} onToggle={() => setOpen(o => o === p.id ? undefined : p.id)} onChanged={load} />} />}
       {rows === undefined || rows === "waiting" ? null : <p className="muted small" role="status" data-setup-ready={count}>{count > 0 ? WORDS.ready(count) : setup?.localModel !== undefined ? WORDS.withoutOne(setup.localModel.name) : WORDS.needOne}</p>}
+      {setup?.default && count > 1 && <p className="muted small">{windowText("moss.bots.guide.defaultModel", { model: setup.default.model })}</p>}
       <Actions onBack={props.onBack} onSkip={props.onSkip} {...(count === 0 && setup?.localModel !== undefined ? { skip: WORDS.start } : {})} next={{ label: WORDS.next, disabled: count === 0, run: props.onNext, data: "next" }} />
     </>
   );
@@ -277,8 +278,9 @@ function Model(props: { previous?: { row: ModelRow; picked?: string }; setup: Se
       const st = "waiting" in s ? props.setup : s;
       setModels(ready);
       setSetup(st);
-      const only = st?.providers.length === 1 ? st.providers[0] : undefined;
-      const first = st?.default?.model ?? (only ? st?.recommended?.[only]?.model : undefined) ?? "";
+      // This suggestion stays in the picker until Next. Skip doesn't write a model.
+      const suggested = st?.providers.map(id => st.recommended?.[id]?.model).find(tag => ready.some(m => m.id === tag));
+      const first = st?.default?.model ?? suggested ?? "";
       setValue(ready.some(m => m.id === first) ? first : "");
       if (props.previous?.row.id === first) pick(props.previous.picked);
     }).catch(again);
@@ -298,7 +300,7 @@ function Model(props: { previous?: { row: ModelRow; picked?: string }; setup: Se
   return (
     <>
       <h1 id="setup-title">{WORDS.modelTitle}</h1>
-      <p>{windowText("moss.bots.newConversationsUseThisModel")}</p>
+      <p>{current && (setup?.providers.length ?? 0) > 1 ? windowText("moss.bots.guide.defaultModel", { model: current }) : windowText("moss.bots.newConversationsUseThisModel")}</p>
       {models === undefined ? <p className="muted">{WORDS.loading}</p> : !models.length ? <p className="muted">{WORDS.noModels}</p> :
         <ModelChoice models={models} initial={value} scope="Bot" initialEffort={picked ?? (value === current ? setup?.default?.effort : undefined)}
           onPick={(id, effort) => { setValue(id); pick(effort); setWhy(undefined); }} />}

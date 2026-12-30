@@ -1,3 +1,4 @@
+import { botLevel } from "../bots/level";
 // The computer registry (spec §9.1, §9.2, §5.4 `computers.read` and `computers.control`, §5.5; plan §4 J, M1): every
 // computer the user connected, its name, OS, display, agents, level and state, and, for computer use, its holds, the
 // user-working mark, whether an action is running and where MOSS's own windows are. Holds, the mark and
@@ -42,12 +43,14 @@ export type ComputerInput = Partial<ComputerView> & Pick<ComputerView, "name" | 
 export interface SelfState {
   name?: string;
   level?: Level;
+  codingStart?: Level;
   aliases?: string[];
 }
 
 export interface SelfStateStore {
+  readonly unknownLevel?: boolean;
   load(): SelfState;
-  save(state: SelfState, pickedLevel?: boolean): void;
+  save(state: SelfState, pickedLevel?: boolean, pickedCodingStart?: boolean): void;
 }
 
 /** A store that keeps nothing (tests, and a computer before its home is set up). */
@@ -90,6 +93,7 @@ export interface CoreComputerRegistryOptions {
 export class CoreComputerRegistry implements ComputerRegistry {
   readonly #clock: Pick<Clock, "now">;
   #self: string;
+  #codingStart: Level | undefined;
   readonly #computers = new Map<string, ComputerView>();
   readonly #holds = new Map<string, HoldView>();
   readonly #working = new Map<string, Set<string>>();
@@ -118,6 +122,7 @@ export class CoreComputerRegistry implements ComputerRegistry {
     this.#cardLedger = opts.cardLedger ?? new Ledger();
     this.#since = opts.clock.now();
     const saved = this.#store.load();
+    this.#codingStart = saved.codingStart;
     const self: ComputerInput = {
       ...opts.self,
       ...(saved.name !== undefined && COMPUTER_NAME_RE.test(saved.name) ? { name: saved.name } : {}),
@@ -214,6 +219,23 @@ export class CoreComputerRegistry implements ComputerRegistry {
     return c ? structuredClone(c) : undefined;
   }
 
+  /** An unrecognized stored value is a hold, not a legacy choice. */
+  effectiveBotLevel(): Level { return botLevel(this.#store.unknownLevel ? undefined : this.#computers.get(this.#self)!.level); }
+
+  /** A home written before the split keeps its original starting level, even after a bot level change. */
+  codingStart(): Level { return this.#codingStart ?? this.#computers.get(this.#self)!.level; }
+
+  setCodingStart(level: Level, proof?: "terminal" | "confirmed"): void {
+    if (levelAbove(level, this.codingStart()) && proof !== "terminal" && proof !== "confirmed") {
+      throw new ContractError("refused", "Raising the starting level needs your confirmation.");
+    }
+    if (level === this.codingStart()) return;
+    const c = this.#computers.get(this.#self)!;
+    this.#store.save({ name: c.name, aliases: [...c.aliases], level: c.level, codingStart: level }, false, true);
+    this.#codingStart = level;
+    this.#listeners.emit({ type: "computer", computer: structuredClone(c) });
+  }
+
   async setLevel(name: string, level: Level, proof?: LevelRaiseProof): Promise<void> {
     const c = this.#must(name);
     if (c.name !== this.#self) {
@@ -229,8 +251,10 @@ export class CoreComputerRegistry implements ComputerRegistry {
       if (why !== null) throw new ContractError("refused", `raising an environment's level takes the user's answer: ${why}`);
     }
     if (c.level === level) return;
+    const codingStart = this.codingStart();
+    this.#store.save({ name: c.name, aliases: [...c.aliases], level, codingStart }, true);
+    this.#codingStart = codingStart;
     c.level = level;
-    this.#saveSelf(true);
     this.#listeners.emit({ type: "computer", computer: structuredClone(c) });
   }
 
@@ -383,7 +407,7 @@ export class CoreComputerRegistry implements ComputerRegistry {
 
   #saveSelf(pickedLevel = false): void {
     const c = this.#computers.get(this.#self)!;
-    this.#store.save({ name: c.name, level: c.level, aliases: [...c.aliases] }, pickedLevel);
+    this.#store.save({ name: c.name, level: c.level, aliases: [...c.aliases], ...(this.#codingStart === undefined ? {} : { codingStart: this.#codingStart }) }, pickedLevel);
   }
 
   async #checkRaise(name: string, level: Level, proof: LevelRaiseProof | undefined): Promise<string | null> {

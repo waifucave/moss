@@ -39,7 +39,7 @@ internal data class UsageDay(val key: String, val date: String, val value: Doubl
 }
 
 /** One line of it. [share]: its part of all of it, in percent. [own]: what a bot did by itself, under the bot's own line. */
-internal data class UsageLine(val title: String, val words: String, val share: Int, val own: Boolean = false)
+internal data class UsageLine(val title: String, val words: String, val share: Int, val own: Boolean = false, val service: Boolean = false)
 
 private val TokenAmount.tokens get() = input + output
 /** "1.2M in · 34k out". */
@@ -48,7 +48,7 @@ internal val TokenAmount.tokenWords get() = phoneText("{0} in · {1} out", Usage
 internal val TokenAmount.costWords get() = if (usd == 0.0 && tokens > 0) phoneText("Free of charge") else usd?.let { UsageWords.money(it) } ?: phoneText("Not priced")
 internal val TokenAmount.words get() = "$tokenWords · $costWords"
 private fun TokenAmount.value(by: UsageMeasure) = if (by == UsageMeasure.Cost) usd ?: 0.0 else tokens.toDouble()
-private fun TokenAmount.amount(by: UsageMeasure) = if (by == UsageMeasure.Tokens) phoneText("{0} tokens", UsageWords.compact(tokens)) else if (tokens == 0L) UsageWords.money(usd ?: 0.0) else costWords
+private fun TokenAmount.amount(by: UsageMeasure) = if (by == UsageMeasure.Tokens) phoneText("{0} tokens", UsageWords.compact(tokens)) else costWords
 
 /** All together, and whether some of it has no known price: then the cost is at least this. */
 internal fun List<TokenAmount>.sum(): Pair<TokenAmount, Boolean> {
@@ -59,14 +59,18 @@ internal fun List<TokenAmount>.sum(): Pair<TokenAmount, Boolean> {
     return TokenAmount("", sumOf { it.input }, sumOf { it.output }, cost) to (cost != null && unpriced)
 }
 
-/** Where all of it was free the cost draws no bars and shares of 0: how much was used says something. */
-internal fun List<TokenAmount>.drawn(by: UsageMeasure) = if (by == UsageMeasure.Cost && sum().first.usd == 0.0) UsageMeasure.Tokens else by
+/** Where all of it was free the cost draws no bars and shares of 0: how much was used says something. [models]: the same use by model. */
+internal fun List<TokenAmount>.drawn(by: UsageMeasure, models: List<TokenAmount> = this) = if (by == UsageMeasure.Cost && models.sum().first.usd == 0.0) UsageMeasure.Tokens else by
 
-/** All together in the words of what is asked for: large, beside it, and what the cost leaves out. */
-internal fun List<TokenAmount>.headline(by: UsageMeasure): Triple<String, String, String?> {
-    val (all, partly) = sum()
-    if (by == UsageMeasure.Tokens) return Triple(all.amount(by), if (all.usd == null) all.tokenWords else all.words, null)
-    return Triple(all.costWords, all.tokenWords, phoneText("Some of it is not priced: the cost is at least this").takeIf { partly })
+/** All together in the words of what is asked for: large, beside it, and what the cost leaves out. Told from [models], the same use by model, whatever
+ *  the lines are by: a model has a price or none, so only these say whether the sum is all of it. */
+internal fun List<TokenAmount>.headline(by: UsageMeasure, models: List<TokenAmount>? = this): Triple<String, String, String?> {
+    val missing = models.isNullOrEmpty() && isNotEmpty()
+    val (sum, partly) = (if (missing) this else models.orEmpty()).sum()
+    val all = if (missing && sum.usd == 0.0) sum.copy(usd = null) else sum
+    val note = if (missing) phoneText("Cost is incomplete. Usage by model couldn’t be loaded.") else phoneText("Some of it is not priced: the cost is at least this").takeIf { partly }
+    if (by == UsageMeasure.Tokens) return Triple(all.amount(by), if (all.usd == null) all.tokenWords else all.words, note)
+    return Triple(all.costWords, all.tokenWords, note)
 }
 
 /** Of totals by day: every day of the person's own ([zone], the one they were asked for) from [from] to [to], one without use at 0, oldest first; the
@@ -77,18 +81,21 @@ internal fun List<TokenAmount>.days(from: Long, to: Long, by: UsageMeasure, zone
     fun day(at: Long) = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
     val first = day(from)
     return generateSequence(day(to)) { it.minusDays(1) }.takeWhile { it >= first }.take(most).map { d ->
-        val total = used[d.toString()] ?: TokenAmount(d.toString(), 0, 0, null)
+        val total = used[d.toString()] ?: TokenAmount(d.toString(), 0, 0, 0.0)
         UsageDay(d.toString(), d.format(words), total.value(by), total.amount(by))
     }.toList().asReversed()
 }
 
 /** The largest first by [drawn], a day's latest first; the rest past the limit as one line. [names]: the bots' or the
  *  sessions' names by their ids. [own]: what each bot did by itself. */
-internal fun List<TokenAmount>.lines(split: UsageSplit, drawn: UsageMeasure = UsageMeasure.Cost, names: Map<String, String> = emptyMap(), own: Map<String, TokenAmount> = emptyMap()): List<UsageLine> {
+internal fun List<TokenAmount>.lines(split: UsageSplit, drawn: UsageMeasure = UsageMeasure.Cost, names: Map<String, String> = emptyMap(), own: Map<String, TokenAmount> = emptyMap(), services: Map<String, List<TokenAmount>> = emptyMap()): List<UsageLine> {
     val limit = if (split == UsageSplit.Day) 60 else 8
     val sorted = if (split == UsageSplit.Day) sortedByDescending { it.title }
         else sortedWith(compareByDescending<TokenAmount> { it.value(drawn) }.thenByDescending { it.input + it.output }.thenBy { it.title })
+    fun service(key: String) = key.startsWith("service:") || key.startsWith("unpriced:")
+    fun label(key: String) = key.substringAfter(':').let { if (it == "Voice") phoneText("Voice") else it }
     fun title(key: String) = when (split) {
+        UsageSplit.Model -> if (service(key)) label(key) else if (key == "-" || key == "unknown") phoneText("Unknown") else key
         UsageSplit.Source -> planSource(key)
         UsageSplit.Bot -> if (key == "-") phoneText("No bot") else names[key] ?: key
         UsageSplit.Session -> if (key == "-") phoneText("No session") else if (key == "private-chats") phoneText("Private chats") else names[key] ?: key
@@ -98,7 +105,12 @@ internal fun List<TokenAmount>.lines(split: UsageSplit, drawn: UsageMeasure = Us
     fun share(value: Double) = if (all > 0) (value / all * 100).roundToInt() else 0
     val shown = if (sorted.size > limit) sorted.take(limit - 1) else sorted
     val lines = shown.flatMap { a ->
-        listOfNotNull(UsageLine(title(a.title), a.words, share(a.value(drawn))), own[a.title]?.takeIf { split == UsageSplit.Bot }?.let { UsageLine(phoneText("On its own"), it.words, share(it.value(drawn)), true) })
+        val parts = if (split == UsageSplit.Bot || split == UsageSplit.Session) services[a.title].orEmpty() else emptyList()
+        listOfNotNull(UsageLine(title(a.title), a.words, share(a.value(drawn))), own[a.title]?.takeIf { split == UsageSplit.Bot }?.let { UsageLine(phoneText("On its own"), it.words, share(it.value(drawn)), true) }) +
+            parts.filter { service(it.title) }.groupBy { it.title.substringAfter(':') }.toSortedMap().map { (key, uses) ->
+                val (part, partial) = uses.sum()
+                UsageLine(label(key), part.costWords + if (partial) " + ?" else "", share(part.value(drawn)), service = true)
+            }
     }
     val rest = sorted.drop(shown.size)
     return if (rest.isEmpty()) lines else lines + UsageLine(phoneText("{0} others", rest.size), rest.sum().first.words, share(rest.sumOf { it.value(drawn) }))

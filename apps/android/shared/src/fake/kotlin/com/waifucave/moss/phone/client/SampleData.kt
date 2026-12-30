@@ -277,9 +277,9 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
         EngineNotice("nw5", "Claude Opus 5 has ended", at = ago(590), warning = Warning.modelEnded, said = "Claude Opus 5.6 answers from now on."),
     )
 
-    /** Engine notices as the desktop would list them: one with where names, one said 3 times, one with "and 2 more", newest first. */
+    /** Engine notices as the desktop would list them: one from a plugin, one said 3 times, one with "and 2 more", newest first. */
     val notices: List<EngineNotice> = listOf(
-        EngineNotice("n3", "A folder on another environment was not checked before it was shared.", names = "\"Laptop\" · \"/Users/sam/Code/site\"", first = ago(600), at = ago(120)),
+        EngineNotice("n3", "This reply couldn't be spoken. The voice service needs a working key or sign-in. Check Voice in Settings.", first = ago(600), at = ago(120)),
         EngineNotice("n2", "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", first = ago(7200), at = ago(1800), count = 3),
         EngineNotice("n1", "A file was moved aside because another environment changed it too.", names = "\"Laptop\" · \"notes.md\"", more = 2, first = ago(86400), at = ago(5400), seen = true),
     )
@@ -827,20 +827,32 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             asOf = ago(10),
             entries = listOf(
                 SettingsEntry(
-                    id = "levels.default",
+                    id = "computer.level",
                     section = "levels",
                     title = "Approval level",
                     help = "Controls when MOSS asks for your approval before running commands or editing files.",
                     apps = listOf("moss", "moss-code"),
                     kind = "choice",
                     choices = listOf(
-                        SettingChoice(SettingValue.Text("ask"), "Ask before risky actions"),
-                        SettingChoice(SettingValue.Text("accept-edits"), "Accept edits"),
+                        SettingChoice(SettingValue.Text("ask-risky"), "Ask if risky"),
                         SettingChoice(SettingValue.Text("automatic"), "Fully automatic", confirm = true),
                     ),
-                    value = SettingValue.Text("ask"),
+                    value = SettingValue.Text("automatic"),
                     change = SettingChange.confirm,
                     asOf = ago(10),
+                ),
+                SettingsEntry(
+                    id = "coding.startLevel", section = "levels", title = "New coding sessions start at",
+                    help = "Applies to new coding sessions on this environment. Existing sessions keep their own level.",
+                    apps = listOf("moss-code"), kind = "choice",
+                    choices = listOf(
+                        SettingChoice(SettingValue.Text("read-only"), "Read only"),
+                        SettingChoice(SettingValue.Text("ask"), "Ask before every action"),
+                        SettingChoice(SettingValue.Text("ask-risky"), "Ask before risky actions"),
+                        SettingChoice(SettingValue.Text("accept-edits"), "Ask before risky actions, edits allowed", confirm = true),
+                        SettingChoice(SettingValue.Text("automatic"), "Fully automatic", confirm = true),
+                    ),
+                    value = SettingValue.Text("ask-risky"), change = SettingChange.confirm, asOf = ago(10),
                 ),
                 SettingsEntry(
                     id = "keys.defaultModel",
@@ -978,15 +990,16 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             asOf = ago(7200),
             entries = listOf(
                 SettingsEntry(
-                    id = "levels.default",
+                    id = "computer.level",
                     section = "levels",
                     title = "Approval level",
                     apps = listOf("moss", "moss-code"),
                     kind = "choice",
                     choices = listOf(
-                        SettingChoice(SettingValue.Text("ask"), "Ask before risky actions"),
+                        SettingChoice(SettingValue.Text("ask-risky"), "Ask if risky"),
+                        SettingChoice(SettingValue.Text("automatic"), "Fully automatic", confirm = true),
                     ),
-                    value = SettingValue.Text("ask"),
+                    value = SettingValue.Text("ask-risky"),
                     change = SettingChange.confirm,
                     asOf = ago(7200),
                 ),
@@ -1022,16 +1035,16 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             asOf = ago(5),
             entries = listOf(
                 SettingsEntry(
-                    id = "levels.default",
+                    id = "computer.level",
                     section = "levels",
                     title = "Approval level",
                     apps = listOf("moss", "moss-code"),
                     kind = "choice",
                     choices = listOf(
-                        SettingChoice(SettingValue.Text("ask"), "Ask before risky actions"),
-                        SettingChoice(SettingValue.Text("accept-edits"), "Accept edits"),
+                        SettingChoice(SettingValue.Text("ask-risky"), "Ask if risky"),
+                        SettingChoice(SettingValue.Text("automatic"), "Fully automatic", confirm = true),
                     ),
-                    value = SettingValue.Text("accept-edits"),
+                    value = SettingValue.Text("ask-risky"),
                     change = SettingChange.confirm,
                     asOf = ago(5),
                 ),

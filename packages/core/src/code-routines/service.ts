@@ -92,7 +92,7 @@ export class CodeRoutines {
       else this.#other.set(id, raw);
     }
     this.#engine = new RoutineEngine({
-      home: o.home, computer: o.self(), clock: o.clock, computerLevel: () => o.level(), places: { files: this.#folder, state: this.#kept }, refuse,
+      home: o.home, computer: o.self(), clock: o.clock, computerLevel: () => o.level(), coding: true, places: { files: this.#folder, state: this.#kept }, refuse,
       bots: { has: (id) => id === OWNER, runSideThread: (_owner, run) => this.#run(run.routine, run.name, run.onSession) },
       webhooksAvailable: () => false, passed: () => this.#changed(),
       ...(o.userTimeZone === undefined ? {} : { userTimeZone: () => o.userTimeZone!() }),
@@ -115,6 +115,8 @@ export class CodeRoutines {
     );
     await this.#engine.start();
   }
+
+  async zoneChanged(): Promise<void> { await this.#engine.rescan(); }
 
   close(): void {
     this.#closed = true;

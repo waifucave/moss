@@ -7,13 +7,13 @@ export function nativeText(strings = english) {
   return (key: string, vars?: Record<string, string | number>) => translate(strings, `moss.core.${key}`, vars);
 }
 
-export function automaticQuestion(strings: StringTable, q: { environment: string; self: boolean; session?: boolean }) {
+export function automaticQuestion(strings: StringTable, q: { environment: string; self: boolean; session?: boolean; codingStart?: string }) {
   const t = nativeText(strings);
-  const choice = translate(strings, "moss.kit.level_words.automatic.label");
+  const choice = translate(strings, `moss.kit.level_words.${q.codingStart ?? "automatic"}.label`);
   const where = q.self || q.environment === "this environment" ? t("automatic.here") : q.environment;
   return {
-    message: q.session ? t("automatic.session", { choice }) : t("automatic.environment", { where, choice }),
-    detail: q.session ? t("automatic.session-detail") : t("automatic.environment-detail", { where }),
+    message: q.codingStart ? t("automatic.start", { where, choice }) : q.session ? t("automatic.session", { choice }) : t("automatic.environment", { where, choice }),
+    detail: q.codingStart ? t("automatic.start-detail") : q.session ? t("automatic.session-detail") : t("automatic.environment-detail", { where }),
     buttons: [t("dialog.cancel"), choice],
   };
 }

@@ -2,10 +2,10 @@
 // one other environment, with the lists beside it (the read rules, the saved secrets, the muted plugins). A change is kept.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { noRoomText } from "../../../../packages/core/src/local-model/files";
+import { cantSaveText, noRoomText, NOT_BY_PROXY_TEXT } from "../../../../packages/core/src/local-model/files";
 import { LOCAL_MODEL_LIMIT, MOSS_LOCAL_MODEL } from "../../../../packages/core/src/local-model/model";
 import { BATTERY_TEXT } from "../../../../packages/core/src/local-model/moment";
-import { localFilesChoices } from "../../../../packages/core/src/settings-list/entries";
+import { JOB_MODELS, localFilesChoices } from "../../../../packages/core/src/settings-list/entries";
 import type { LocalFiles } from "../../src/main/render-marker";
 type Value = string | number | boolean | null;
 export interface FakeEntry {
@@ -17,7 +17,7 @@ const BOTH = ["moss", "moss-code"];
 const CODE = ["moss-code"];
 const MOSS = ["moss"];
 const toggle = (id: string, section: string, title: string, value: boolean, more: Partial<FakeEntry> = {}): FakeEntry => ({ id, section, title, apps: BOTH, kind: "toggle", value, belongs: "computer", change: "yes", ...more });
-const LEVELS = [["read-only", "Read only"], ["ask", "Ask before every action"], ["ask-risky", "Ask before risky actions"], ["accept-edits", "Ask before risky actions, edits allowed"], ["automatic", "Fully automatic"]] as const;
+const LEVELS = [["ask-risky", "Ask if risky"], ["automatic", "Fully automatic"]] as const;
 
 const APP = [["always", "Always allow"], ["ask", "Ask"], ["refuse", "Refuse"]];
 const app = (id: string, title: string, value: string): FakeEntry => ({ id: `opensky:${id}`, section: "opensky", title, apps: BOTH, kind: "choice", choices: APP.map(([v, t]) => ({ value: v!, title: t! })), value, belongs: "computer", change: "yes" });
@@ -43,13 +43,16 @@ function own(name: string, level: string): FakeEntry[] {
 function localFilesRow(at: LocalFiles): FakeEntry {
   const total = MOSS_LOCAL_MODEL.weights.bytes + MOSS_LOCAL_MODEL.vision.bytes, bytes = Math.ceil(total * 0.42);
   const { value, choices } = localFilesChoices(at === "waiting" ? { at, bytes: 0, total } : at === "battery" ? { at: "waiting", bytes, total, why: BATTERY_TEXT }
-    : at === "no-room" ? { at: "stopped", bytes: 0, total, why: noRoomText(1.2 * 1024 ** 3) } : at === "coming" || at === "paused" ? { at, bytes, total } : { at, total });
+    : at === "off" ? { at: "waiting", bytes, total } : at === "folder" ? { at: "stopped", bytes, total, why: cantSaveText("/Users/sam/.moss/run/local-model/lfm3") } : at === "proxy" ? { at: "waiting", bytes: 0, total, why: NOT_BY_PROXY_TEXT }
+    : at === "tight" ? { at: "here", total, tight: true } : at === "beside" ? { at: "coming", bytes, total, beside: true }
+    : at === "no-room" ? { at: "stopped", bytes: 0, total, why: noRoomText(1.2 * 1024 ** 3) } : at === "coming" || at === "paused" ? { at, bytes, total } : { at, total }, at === "off");
   return { id: "model.localFiles", section: "models", title: "Local model download", help: "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.", apps: BOTH, kind: "choice", choices, value, belongs: "computer", change: "yes" };
 }
 
 export class FakeSettings {
   readonly here: FakeEntry[];
-  readonly laptop: FakeEntry[] = own("Laptop", "ask");
+  readonly laptop: FakeEntry[] = own("Laptop", "ask-risky").map(e => e.id === "computer.level"
+    ? { ...e, help: "The previous level is no longer available for bots. They now use Ask if risky." } : e);
   rules = ["Read(~/Private/**)", "Read(~/Documents/taxes.pdf)"];
   secrets = [{ name: "calendar", purpose: "Read the calendar", lastUsedHere: 1_780_000_000_000 as number | null }];
   muted: string[] = [];
@@ -58,6 +61,12 @@ export class FakeSettings {
   constructor(private readonly o: { bots(): { id: string; name: string }[]; mode(): string; model: string; tools(): { pluginId: string; name: string; server: string; tools: { permission: string }[] }[] }) {
     this.here = [
       { id: "model.default", section: "models", title: "Default model", help: "What a bot or a session with no model of its own runs on.", apps: BOTH, kind: "choice", choicesFrom: "models", value: o.model, belongs: "person", change: "yes" },
+      ...JOB_MODELS.flatMap(([id, role, title, effort]): FakeEntry[] => [
+        { id, section: "models", title, apps: BOTH, kind: "choice", choicesFrom: id, value: role === "reviewer.model" ? o.model : "auto", belongs: "person", change: "yes" },
+        { id: id + ".effort", section: "models", title: effort, apps: BOTH, kind: "choice", choices: [{ value: "default", title: "Default effort" }, { value: "low", title: "low" }, { value: "high", title: "high" }], value: "default", belongs: "person", change: "yes" },
+      ]),
+      { id: "ui.timeZone", section: "appearance", title: "Routine time zone", apps: BOTH, kind: "choice", choicesFrom: "timeZones", value: "auto", belongs: "person", change: "yes" },
+      { id: "ui.deviceTimeZone", section: "appearance", title: "Last device time zone", apps: BOTH, kind: "state", value: Intl.DateTimeFormat().resolvedOptions().timeZone, belongs: "person", change: "no" },
       toggle("model.local", "models", "Local model", true, { help: `${MOSS_LOCAL_MODEL.displayName} runs on this environment. It answers when no provider is set up, and with no internet as you choose below. It is small: good for questions, notes and files, not for big jobs. What you write to it stays here. ${LOCAL_MODEL_LIMIT}` }),
       localFilesRow("coming"),
       { id: "model.offline", section: "models", title: "When there is no internet", help: "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back.", apps: BOTH, kind: "choice", choices: [{ value: "ask", title: "Ask" }, { value: "always", title: "Always use the local model" }, { value: "never", title: "Never" }], value: "ask", belongs: "computer", change: "yes" },
@@ -98,6 +107,7 @@ export class FakeSettings {
   /** Where the local model's files stand from now on. */
   localFiles(at: LocalFiles): void {
     this.here[this.here.findIndex((e) => e.id === "model.localFiles")] = localFilesRow(at);
+    this.here.find((e) => e.id === "model.local")!.value = at !== "off";
   }
 
   /** Keeps a change, or undefined when no entry has that id. */

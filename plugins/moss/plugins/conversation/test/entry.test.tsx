@@ -34,6 +34,18 @@ describe("project", () => {
     const saved = [ev("turn_started"), ev("agent_error", { code: "malformed_request", message: "why", detail: "tool_result" }), ev("turn_completed", { stopReason: "error" })];
     expect(project([...saved, ...round("server")]).items).toMatchObject([{ kind: "note", failureDetail: "tool_result" }, { kind: "note", retry: true }]);
   });
+  test("in MOSS Code a failed turn keeps Try again whatever its code, except where the same message can only fail again; a bot's keeps its own few", () => {
+    const round = (code: string | undefined) => [ev("turn_started"), ev("agent_error", { ...(code === undefined ? {} : { code }), message: "why" }), ev("turn_completed", { stopReason: "error" })];
+    const offers = (code: string | undefined, coding: boolean) => {
+      const note = project(round(code), { coding }).items.at(-1) as { retry?: true; shorten?: true };
+      return note.shorten ? "shorten" : note.retry ? "again" : "none";
+    };
+    const helpless = { context_overflow: "shorten", malformed_request: "shorten", image_limit: "none", history_still_invalid: "none", retry_still_failed: "none" } as Record<string, string>;
+    // The codes that have a sentence of their own (`failure-codes.json` of the plugin SDK).
+    const codes = "network rate_limit server auth billing model_not_found access_denied context_overflow malformed_request image_limit request_conflict bad_request max_output_tokens max_turns max_budget structured_output_exhausted tool_failure unknown_error refusal pause_turn_limit data_retention aborted process_death protocol_decode connection_closed store_error store_lease history_still_invalid retry_still_failed".split(" ");
+    for (const code of [undefined, "a_later_code", ...codes]) expect([code, offers(code, true)]).toEqual([code, helpless[code ?? ""] ?? "again"]);
+    for (const code of ["rate_limit", "auth", "bad_request", "unknown_error"]) expect([code, offers(code, false)]).toEqual([code, "none"]);
+  });
   test("a failed turn shows one line: the engine's reason when it gave one (before or after the turn's end), the plain line when not", () => {
     const lines = (events: CoreEvent[]) => project(events).items.filter((i) => i.kind === "note").map((i) => (i as { text: string }).text);
     expect(lines([ev("user_message", { text: "go" }), ev("turn_started"), ev("hook_notice", { text: "The provider said: credit balance too low", level: "notice" }), ev("turn_completed", { stopReason: "error" })])).toEqual(["The provider said: credit balance too low"]);
@@ -48,6 +60,7 @@ describe("project", () => {
     const notes = (warning: string) => project([ev("user_message", { text: "go" }), ev("turn_started"), ev("continuity_warning", { warning, text: "No connection: answered by Small." })]).items.filter((i) => i.kind === "note");
     expect(notes("local_model")).toMatchObject([{ text: "No connection: answered by Small.", tone: "info" }]);
     expect(notes("waiting_for_internet")).toMatchObject([{ tone: "info" }]);
+    expect(notes("project_rules_unfinished")).toMatchObject([{ tone: "info", notice: "project_rules_unfinished" }]);
     expect(notes("compacted")).toEqual([]);
   });
 

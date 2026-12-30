@@ -42,6 +42,8 @@ export interface TaskStep { id: string; title: string; state: "running" | "done"
 export interface TaskInside { steps: TaskStep[]; /** Earlier steps than these. */ more: number; tasks: SessionTaskRow[]; output?: { text: string; cut: boolean; /** What it runs. */ command?: string } }
 
 export interface TasksPanelProps {
+  /** Why the last stop or clearing didn't go. */
+  problem?: string;
   /** The environment that last supplied these rows is no longer reachable. */
   away?: string;
   tasks: SessionTaskRow[];
@@ -100,10 +102,12 @@ export interface SessionViewProps {
   /** Of those, how many failed. */
   failedTasks?: number;
   onStopTask?: (task: SessionTaskRow) => void;
+  /** Why the last stop didn't go. */
+  stopProblem?: string;
   onOpenTasks?: () => void;
   /** Opens the page one of them serves, in the panel's browser. */
   /** The answers the person pinned, the oldest pin first; none, no section. */
-  pins?: { items: readonly { seq: number; text: string }[]; onShow?: (seq: number) => void; onUnpin: (seq: number) => void };
+  pins?: { items: readonly { seq: number; text: string }[]; onShow?: (seq: number) => void; onUnpin: (seq: number) => void; problem?: string };
   onOpenAddress?: (url: string) => void;
   /** Opens one in the panel: its transcript, with a composer of its own. */
   onOpenAgent?: (id: string) => void;
@@ -115,7 +119,7 @@ export interface SessionViewProps {
     /** It is this computer. */
     here: boolean;
     /** Whether that computer stays awake for this session. */
-    awake?: { on: boolean; onSwitch: (on: boolean) => void };
+    awake?: { on: boolean; onSwitch: (on: boolean) => void; problem?: string };
     /** The folders it works in, as paths on that computer. */
     folders: { name: string; path: string; /** Where it sits, shortened. */ at?: string }[];
     /** Its folder's repository, then the others its pull requests are in. */
@@ -128,7 +132,7 @@ export interface SessionViewProps {
     branches?: BranchMenuProps;
   };
   /** Their plugins by name where the engine gives them; else the counts alone. */
-  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true; icon?: true; pages?: { id: string; name: string }[]; /** Turned off for this session. */ off?: boolean }[]; onPage?: (id: string) => void; onOpen?: (plugin?: string) => void; /** Turns one off for this session alone, or on again. */ onSwitch?: (plugin: string, on: boolean) => void; onSignIn?: (plugin: string) => void; note?: string };
+  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true; icon?: true; pages?: { id: string; name: string }[]; /** Turned off for this session. */ off?: boolean }[]; onPage?: (id: string) => void; onOpen?: (plugin?: string) => void; /** Turns one off for this session alone, or on again. */ onSwitch?: (plugin: string, on: boolean) => void; onSignIn?: (plugin: string) => void; note?: string; problem?: string };
   outputs?: {
     /** A page (HTML or Markdown the bot made to be read), a file, or an image. */
     items: { id: string; name: string; kind: "page" | "file" | "image" }[];
@@ -167,5 +171,5 @@ export interface BranchMenuProps {
   read: () => Promise<{ name: string; remote?: boolean; elsewhere?: boolean }[]>;
   /** Switches to a branch, or makes it from here; a refusal's words are shown. */
   onSwitch: (branch: string, create: boolean) => Promise<unknown>;
-  onCopy: () => void;
+  onCopy: () => void | Promise<boolean>;
 }

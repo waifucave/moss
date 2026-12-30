@@ -11,6 +11,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { bridge, shortTime } from "../bridge";
 import { MaterialPicker } from "../faces/MaterialPicker";
 import { Face } from "../faces/Face";
+import { BotIcon } from "../faces/BotIcon";
 import { EYES, faceCss, makeBot, NEUTRAL, PALETTE, SHAPES, TEMPERS, type Eyes, type Shape, type Temper } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
 import { SettingsFrame, type SettingsTab } from "../../../../../plugins/moss/plugins/settings/client/SettingsFrame";
@@ -29,10 +30,11 @@ export const pluginTab = (pluginId: string): string => `plugin:${pluginId}`;
 
 /** The panel: a dialog over the window, its own close and Escape; it steps aside (hidden, kept) while a card waits in the window.
  *  `tab`: the tab to open at (a link that means one subject); without it, the first. */
-export function BotPanel(props: { bot: BotRow; onClose: () => void; aside?: boolean; /** The line that says a bot waits for the person under it. */ waits?: ReactNode; tab?: string; /** Moves when a setting changed anywhere: the panel reads the bot's again. */ rev?: number }) {
+export function BotPanel(props: { bot: BotRow; onClose: () => void; aside?: boolean; /** The line that says a bot waits for the person under it. */ waits?: ReactNode; /** What the person started and has to confirm, over the panel. */ asks?: ReactNode; tab?: string; /** Moves when a setting changed anywhere: the panel reads the bot's again. */ rev?: number }) {
   return (
     <div className="settings-layer" hidden={props.aside === true} data-bot-panel-layer onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
       <BotSettings key={props.bot.id} bot={props.bot} onClose={props.onClose} rev={props.rev ?? 0} {...(props.tab !== undefined ? { tab: props.tab } : {})} />
+      {props.asks}
       {props.waits}
     </div>
   );
@@ -91,7 +93,8 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
     setNote(ok ? undefined : windowText("moss.bots.theEngineDidnTTakeTheChange"));
     if (ok) loadRows();
   };
-  const groups = rows === undefined || rows === "waiting" ? [] : pluginGroups(rows);
+  // (What is about its look stands on its look page, BotLook.)
+  const groups = rows === undefined || rows === "waiting" ? [] : pluginGroups(rows.filter((r) => r.about !== "look"));
   // The local network's tab stands only where it can be changed.
   const own = BOT_TABS.filter((t) => t !== "local-network" || (typeof rec === "object" && rec.lan !== undefined));
   const tabs: SettingsTab[] = [
@@ -124,7 +127,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
       title={windowText("moss.bots.named.botSettings", { name: props.bot.name })}
       closeLabel={windowText("moss.bots.pages.backApp")}
       backLabel={windowText("moss.bots.pages.backApp")}
-      navTop={<p className="ma2-bot-panel__who"><Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={26} surface="page" /><span>{props.bot.name}</span></p>}
+      navTop={<p className="ma2-bot-panel__who"><BotIcon bot={props.bot} mood={props.bot.mood} size={26} surface="page" /><span>{props.bot.name}</span></p>}
       close={{ "data-bot-panel-close": true }}
       onClose={props.onClose}
       navLabel={windowText("moss.bots.dynamic.sections")}
@@ -469,7 +472,7 @@ export function FacePicker(props: { name: string; face?: BotFace; onPick: (face:
 
 /** One plugin's settings for this bot. Each field is drawn from its schema alone (its type, title, description, options,
  *  min and max), so any plugin's settings show the same way. */
-function PluginTab(props: { pluginId: string; rows: BotSetting[]; onSet: (row: BotSetting, value: unknown) => void }) {
+export function PluginTab(props: { pluginId: string; rows: BotSetting[]; onSet: (row: BotSetting, value: unknown) => void }) {
   return (
     <section className="settings-section" data-plugin-settings={props.pluginId}>
       <ul className="kv ma2-plugin-settings">
@@ -514,13 +517,14 @@ function Pick(props: { value: string; label: string; options: readonly { value: 
 function Control(props: { row: BotSetting; onSet: (value: unknown) => void }) {
   const r = props.row;
   if (r.type === "enum") {
+    // (A plugin's host half, which names its choices, doesn't know the language: its plain "None" is said in ours.)
     const opts = r.options ?? [];
     const value = typeof r.value === "string" ? r.value : "";
     if (r.more === true || r.reset === true) return <PickOrType row={r} value={value} onSet={props.onSet} />;
     return (
       <Pick
         value={value} label={r.title} onSave={(v) => props.onSet(v)}
-        options={[...(value === "" || !opts.some((o) => o.value === value) ? [{ value, label: windowText("moss.bots.choose"), disabled: true }] : []), ...opts.map((o) => ({ value: o.value, label: o.detail !== undefined ? `${o.title} · ${o.detail}` : o.title, ...(o.help !== undefined ? { help: o.help } : {}) }))]}
+        options={[...(!opts.some((o) => o.value === value) ? [{ value, label: windowText("moss.bots.choose"), disabled: true }] : []), ...opts.map((o) => ({ value: o.value, label: o.detail !== undefined ? `${o.title} · ${o.detail}` : o.value === "none" && o.title === "None" ? windowText("moss.bots.noneChosen") : o.title, ...(o.help !== undefined ? { help: o.help } : {}) }))]}
       />
     );
   }

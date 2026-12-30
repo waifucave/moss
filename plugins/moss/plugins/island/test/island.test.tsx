@@ -190,6 +190,18 @@ describe("Island", () => {
     expect(onTop(view.container) ?? view.container.querySelector(".clv-card-shell")).not.toBeNull();
   });
 
+  test("the next card starts as itself: what was opened in the one before it is closed", () => {
+    const tool = (id: string): IslandCard => ({ id, kind: "approval", tool: true, options: [{ id: "yes", kind: "approve" }, { id: "no", kind: "deny" }] });
+    const { view, update, clock } = mount([tool("a1")]);
+    clock.advance(2000);
+    fireEvent.click(screen.getByRole("button", { name: "Show everything" }));
+    expect(screen.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
+    update([tool("a1"), tool("a2")]);
+    clock.advance(2000);
+    expect(onTopId(view.container)).toBe("a2");
+    expect(screen.getByRole("button", { name: "Show everything" }).getAttribute("aria-expanded")).toBe("false");
+  });
+
   test("an answer anywhere takes the card away", () => {
     const { view, update } = mount([APPROVAL]);
     update([]);

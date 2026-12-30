@@ -206,6 +206,7 @@ class BotPlacesTest {
         assertEquals(listOf("Harbour.jpg"), foundPieces(said, SearchTab.Images, "").map { it.name })
         assertEquals(listOf("Plan.pdf"), foundPieces(said, SearchTab.Files, "plan").map { it.name })
         assertTrue(foundPieces(said, SearchTab.Files, "harbour").isEmpty())
+        assertEquals("by its bot's name too, in any order", listOf("Plan.pdf"), foundPieces(said, SearchTab.Files, "alpha plan").map { it.name })
         assertEquals("Read the notes and https://example.org/b.", said.single().words)
         val part = Found(alpha, ChatMessage("2", MessageRole.bot, "```moss-bot\n{\"type\":\"session\",\"id\":\"c2\"}\n```", 2))
         assertEquals("what a reply draws is no words", "", part.words)

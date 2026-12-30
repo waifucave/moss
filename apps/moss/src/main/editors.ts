@@ -226,7 +226,7 @@ export class Editors {
         });
       }
       if (!["plugin.layer.call", "plugin.layer.watch", "plugin.layer.unwatch", "events.subscribe", "events.unsubscribe"].includes(method)) throw new Error("Unknown editor request");
-      return doc.links.call(id, method, params, 180_000);
+      return doc.links.call(id, method, method === "plugin.layer.call" ? { ...(params as object), byHand: undefined } : params, 180_000);
     });
   }
 }

@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { runProgramOpenerConformance } from "../../contracts/conformance/program-opener";
 import type { ProgramOpenerWorld } from "../../contracts/program-opener";
-import { EngineProgramOpener, opensPlaces } from "../program-opener";
+import { EngineProgramOpener, opensPlaces, showSetupStep } from "../program-opener";
 
 runProgramOpenerConformance((world) => new EngineProgramOpener(world));
 
@@ -11,6 +11,25 @@ test("a program runs, to be sent to a place, once a connection of it opens place
   const c = (program: string, ...features: string[]) => ({ role: "app", program, features });
   expect(opensPlaces([c("code"), c("moss", "app.show")], "code")).toBe(false);
   expect(opensPlaces([c("code", "app.show"), c("code")], "code")).toBe(true);
+});
+
+test("pairing and sign-in open the bot's window before handing the step to the app", async () => {
+  for (const step of [{ bot: "nova" }, { bot: "nova", provider: "example", index: 0 }]) {
+    const seen: unknown[] = [];
+    let up = false;
+    const opener = new EngineProgramOpener({
+      connected: () => up, start: async () => (up = true),
+      show: async (program, what) => { seen.push([program, what]); },
+    });
+    const window = { role: "app", program: "moss", features: ["app.show"] };
+    const result = await showSetupStep({
+      openPlace: (p, what) => opener.open(p, what),
+      connections: () => up ? [window] : [],
+      ask: async (app, method, params) => { seen.push([app, method, params]); return { ok: true }; },
+    }, step);
+    expect(result).toEqual({ ok: true });
+    expect(seen).toEqual([["moss", { kind: "bot", bot: "nova" }], [window, "app.setupStep", step]]);
+  }
 });
 
 describe("EngineProgramOpener", () => {

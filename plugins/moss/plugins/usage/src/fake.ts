@@ -12,6 +12,7 @@ export interface MemoryUsage extends UsageApi {
 }
 
 function keyOf(row: UsageRow, by: GroupBy, timeZone?: string): string {
+  if ((by === "model" || by === "kind") && row.provider?.startsWith("plugin:")) return (row.costUsd === undefined ? "unpriced:" : "service:") + row.model;
   switch (by) {
     case "source": return row.source;
     case "model": return row.model ?? "-";

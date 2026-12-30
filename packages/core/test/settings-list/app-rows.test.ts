@@ -284,6 +284,23 @@ describe("the built-in browser's proxy", () => {
   });
 });
 
+test("the two bot levels have the same names in desktop settings and on Android", async () => {
+  const w = world([]);
+  const entry = (await w.list.list(w.app, "Studio"))[0]!.entries.find((e) => e.id === "computer.level")!;
+  const labels = entry.choices!.map((choice) => choice.title);
+  expect(labels).toEqual(["Ask if risky", "Fully automatic"]);
+  const words = (path: string) => JSON.parse(readFileSync(join(import.meta.dir, "../../../..", path), "utf8")) as Record<string, string> & { strings: Record<string, string> };
+  const japanese = words("apps/android/shared/src/main/assets/locales/ja.json");
+  for (const locale of ["en", "ja"]) {
+    const moss = words(`apps/moss/src/window/locales/${locale}.json`).strings;
+    const code = words(`plugins/moss/plugins/settings/locales/${locale}.json`).strings;
+    const expected = locale === "en" ? labels : labels.map((title) => japanese[title]);
+    expect(expected.every(Boolean)).toBe(true);
+    expect(["askBeforeRiskyActions", "fullyAutomatic"].map((id) => moss[`moss.bots.${id}`])).toEqual(expected);
+    expect(["askBeforeRiskyActions", "fullyAutomatic"].map((id) => code[`moss.settings.ui.${id}`])).toEqual(expected);
+  }
+});
+
 test("what a bot's local network switch says is what it does: the network, this environment at its own address there too, and never localhost; in both languages, on the desktop and the phones", async () => {
   // This environment's own address on the network is one of its private addresses, as a router's is.
   expect(["192.168.1.20", "127.0.0.1"].map((ip) => addressAllowed(ip, policyFor({ kind: "bot", bot: "pip" }, ["pip"])))).toEqual([true, false]);

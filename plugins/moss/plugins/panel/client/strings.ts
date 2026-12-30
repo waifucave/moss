@@ -96,6 +96,9 @@ export const S = {
   // Tasks.
   stopTask: (title: string) => t("moss.panel.stopTask", { title }),
   get stopTasks() { return t("moss.panel.stopTasks"); },
+  get refused() {
+    return { stop: t("moss.panel.notStopped"), clear: t("moss.panel.notCleared"), awake: t("moss.panel.awakeNotChanged"), connectors: t("moss.panel.connectorNotSwitched"), pins: t("moss.panel.notUnpinned") };
+  },
   get pinned() { return t("moss.panel.pinned"); },
   unpin: (text: string) => t("moss.panel.unpin", { text }),
   get unpinShort() { return t("moss.panel.unpinShort"); },

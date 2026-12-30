@@ -33,7 +33,6 @@ public struct PairingScreen: View {
                     }
                 case .checking:
                     DaybreakPage(app: model.app, phase: .reaching, title: phoneText("Checking the code"), detail: phoneText("Waiting for your environment.")) { EmptyView() }
-                case .askingLink: linkStep
                 case .confirming(let p): wordsStep(p)
                 case .paired(let c): pairedStep(c)
                 case .failed(let e): failedStep(e)
@@ -91,31 +90,6 @@ public struct PairingScreen: View {
         .scrollable()
     }
 
-    /// The app was opened by a link (the phone's own Camera): nothing is dialled until the person goes on.
-    private var linkStep: some View {
-        VStack(spacing: 16) {
-            Spacer(minLength: 40)
-            MossGlyph(.scan, size: 56, relativeTo: .title).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(.secondary)
-            Text("Pair this phone with an environment?").font(.title2.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 32)
-            Text("Continue only if you opened the code in your own environment.").foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 32)
-        }
-        .scrollable()
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 10) {
-                Button { Task { await model.goOn() } } label: { Text("Go on").frame(maxWidth: .infinity).foregroundStyle(Color(uiColor: .systemBackground)) }
-                    .buttonStyle(.borderedProminent).tint(Theme.accent).controlSize(.large)
-                Button { model.declineLink() } label: {
-                    Text("Cancel").font(.body).foregroundStyle(.primary)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Theme.quietButtonFill, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(UndimmedButtonStyle())
-            }
-            .padding(.horizontal, 24).padding(.vertical, 12).background(.bar)
-        }
-    }
-
     private func wordsStep(_ p: PairingProposal) -> some View {
         VStack(spacing: 16) {
             DaybreakScene(app: model.app, phase: .waiting, compact: true)
@@ -140,6 +114,18 @@ public struct PairingScreen: View {
         .multilineTextAlignment(.center)
         .padding(24)
         .scrollable()
+        .safeAreaInset(edge: .bottom) {
+            Button { Task { await model.cancel() } } label: {
+                Text("Cancel").font(.body).foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(Theme.quietButtonFill, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(UndimmedButtonStyle())
+            .disabled(model.cancelling)
+            .accessibilityIdentifier("pair-cancel")
+            .padding(.horizontal, 24).padding(.vertical, 12).background(.bar)
+        }
         .task(id: p.pairingId) {
             await model.confirm()
         }

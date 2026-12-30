@@ -3,6 +3,7 @@
 // a write that fails is only logged: a choice that isn't kept is a nuisance, never a crash.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { readKept, type KeptSessionWindow } from "./session-windows";
+import { readPlaces, type KeptPlaces } from "./surface-places";
 import { textSizeOf, type TextSize } from "./text-size";
 
 export interface AppPrefs {
@@ -20,6 +21,8 @@ export interface AppPrefs {
   sessionWindows?: KeptSessionWindow[];
   /** The text size as the engine last said it (text-size.ts): a window opens in it before the engine answers. None: Default. */
   textSize?: TextSize;
+  /** Where the person left each surface they can move, by entry ref and display, and its size there (surface-places.ts). */
+  places?: Record<string, KeptPlaces>;
 }
 
 export const DEFAULT_PREFS: AppPrefs = { pillHidden: false, hiddenSurfaces: [], fourFingerTap: true, soundMuted: false };
@@ -34,6 +37,7 @@ export function readPrefs(file: string): AppPrefs {
       soundMuted: typeof raw.soundMuted === "boolean" ? raw.soundMuted : DEFAULT_PREFS.soundMuted,
       ...(raw.sessionWindows !== undefined ? { sessionWindows: readKept(raw.sessionWindows) } : {}),
       ...(textSizeOf(raw.textSize) !== "default" ? { textSize: textSizeOf(raw.textSize) } : {}),
+      ...(raw.places !== undefined ? { places: readPlaces(raw.places) } : {}),
     };
   } catch {
     return { ...DEFAULT_PREFS };
