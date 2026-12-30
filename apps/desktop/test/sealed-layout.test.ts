@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import * as codePages from "../src/main/sealed-pages";
 import { redrawRun } from "./sealed-redraw";
 import { settlingRun } from "./card-settling";
+import { CASES, SIZES, sightRun } from "./card-in-sight";
 import { closingRun } from "./card-closing";
 import * as mossPages from "../../moss/src/main/sealed-pages";
 
@@ -213,4 +214,17 @@ describe.if(ci)("a card's button while the island's card settles (real Electron,
     expect([got.signal, got.status, got.cards.length], seen).toEqual([null, 0, 41]);
     expect(got.cards.filter((c) => !c.came || c.went || !c.ends), seen).toEqual([]);
   }, 200_000);
+});
+
+// A card that asks has its question and its answers in the window, whatever else waits: the newest one, in Settings and over the window, in both apps.
+describe.if(enabled)("a card's answers are in sight (real Electron, offscreen)", () => {
+  test("alone or with others that wait, in a large and the smallest window, also once its height changes: from its question to its answers it is in the window, and a press there reaches it", async () => {
+    const got = await sightRun(electron());
+    expect([got.signal, got.status, got.seen.length], got.printed).toEqual([null, 0, CASES.length * SIZES.length]);
+    const faults = got.seen.filter((p) => p.error !== undefined || !p.asked.includes(p.cards.at(-1)!.id) || p.top < 0 || p.bottom - p.top < 60 || p.bottom > p.window || !p.reached)
+      .map((p) => `${p.app}, ${p.layer}, ${p.size.join("x")}, ${p.cards.map((c) => `${c.id} ${c.high.join(" then ")}`).join(" + ")}: ${p.error ?? `asked ${p.asked.join()}, from ${Math.round(p.top)} to ${Math.round(p.bottom)} of ${p.window}, ${p.reached ? "reached" : "not reached"}`}`);
+    expect(faults, faults.join("\n")).toEqual([]);
+    // MOSS Code asks one at a time.
+    expect(got.seen.filter((p) => p.app === "code" && p.asked.length !== 1)).toEqual([]);
+  }, 300_000);
 });

@@ -11,8 +11,9 @@ import { SettingsList } from "../../src/settings-list/service";
 
 function world(o: { attachment?: SettingsTools["attachment"]; yes?: boolean; started?: TurnInput; readOnly?: boolean } = {}) {
   const box = { level: "ask-risky", app: "ask", proxy: { mode: "off", address: "" } as BrowserProxyRow }, asked: ApprovalRequest[] = [];
+  let start: string | undefined;
   const sources: SettingsSources = {
-    self: () => ({ name: "Studio", device: "a".repeat(32), os: "macos", level: box.level as never }), mainName: () => "Studio",
+    self: () => ({ name: "Studio", device: "a".repeat(32), os: "macos", level: box.level as never, codingStart: (start ?? box.level) as never }), setCodingStart: async (level) => { start = level; }, mainName: () => "Studio",
     call: async () => ({}), setLevel: async (level: string) => { box.level = level; }, attach: () => undefined, setAttach: async () => {}, pluginsWithSettings: () => [], storedKeys: async () => [], botsHere: async () => [],
     apps: () => [{ row: "opensky:com.apple.TextEdit", name: "TextEdit", answer: box.app as never, at: 1 }], setApp: (_row, answer) => { box.app = answer; }, appIcon: () => null,
     browserProxy: () => box.proxy, setBrowserProxy: async (row) => { box.proxy = row; },
@@ -39,8 +40,20 @@ test("it finds, reads and changes one, and says how to undo it; what narrows nee
   expect(JSON.parse((await w.call({ do: "get", id: APP })).text)).toMatchObject({ value: "ask" });
   const set = await w.call({ do: "set", id: APP, value: "refuse" });
   expect([set.isError, set.text, w.box.app]).toEqual([false, expect.stringContaining("Undo by setting"), "refuse"]);
-  expect((await w.call({ do: "set", id: "computer.level", value: "read-only" })).isError).toBe(false);
-  expect([w.box.level, w.asked.length]).toEqual(["read-only", 0]);
+  expect((await w.call({ do: "set", id: "computer.level", value: "read-only" })).isError).toBe(true);
+  expect([w.box.level, w.asked.length]).toEqual(["ask-risky", 0]);
+});
+
+for (const saved of ["read-only", "ask", "accept-edits"]) test(`an agent can only lower either saved level from ${saved}`, async () => {
+  for (const id of ["computer.level", "coding.startLevel"]) {
+    const w = world({ yes: true });
+    w.box.level = saved;
+    const change = await w.call({ do: "set", id, value: "ask-risky" });
+    expect(change.isError).toBe(saved !== "accept-edits");
+    if (change.isError) expect(change.text).toContain("Only the person raises");
+    expect(w.asked).toHaveLength(0);
+    expect(w.box.level).toBe(id === "computer.level" && saved === "accept-edits" ? "ask-risky" : saved);
+  }
 });
 
 test("what lets agents do more waits for the person's yes; a level never goes up from here, yes or not", async () => {

@@ -70,9 +70,15 @@ extension UsageTotals {
 
     /// All together in the words of what is asked for: large, beside it, and what the cost leaves out. Told from `models`, the same use by model,
     /// whatever the lines are by: a model has a price or none, so only these say whether the sum is all of it.
-    func headline(_ by: UsageMeasure, models: UsageTotals? = nil) -> (large: String, beside: String, note: String?) {
-        let (total, partly) = (models ?? self).sum
-        let note = partly ? phoneText("Some of it is not priced: the cost is at least this") : nil
+    func headline(_ by: UsageMeasure) -> (large: String, beside: String, note: String?) {
+        headline(by, models: self)
+    }
+
+    func headline(_ by: UsageMeasure, models: UsageTotals?) -> (large: String, beside: String, note: String?) {
+        let missing = !groups.isEmpty && models?.groups.isEmpty != false
+        let (amount, partly) = (missing ? self : (models ?? self)).sum
+        let total = missing && amount.costUsd == 0 ? Total(key: amount.key, inputTokens: amount.inputTokens, outputTokens: amount.outputTokens, costUsd: nil) : amount
+        let note = missing ? phoneText("Cost is incomplete. Usage by model couldn’t be loaded.") : partly ? phoneText("Some of it is not priced: the cost is at least this") : nil
         guard by == .tokens else { return (total.costWords, total.tokenWords, note) }
         return (total.amount(.tokens), total.costUsd == nil ? total.tokenWords : total.words, note)
     }

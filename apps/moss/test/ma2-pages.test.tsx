@@ -453,7 +453,10 @@ describe("Settings", () => {
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=levels]")!); });
     await until(() => r.container.querySelector("[role=radiogroup][aria-label=\"Laptop's level\"]") !== null);
     const laptop = r.container.querySelector("[role=radiogroup][aria-label=\"Laptop's level\"]")!;
-    expect(laptop.querySelector("[aria-checked=true]")?.textContent).toBe("Ask before every action");
+    expect(laptop.querySelector("[aria-checked=true]")?.textContent).toBe("Ask if risky");
+    expect([...laptop.querySelectorAll("[role=radio]")].map((r) => r.textContent)).toEqual(["Ask if risky", "Fully automatic"]);
+    expect(r.container.textContent).toContain("The previous level");
+    expect(callsOf(e, "computer.setLevel")).toHaveLength(0);
     // A pick is a press: it asks the engine at once, and the engine's card decides.
     await act(async () => { fireEvent.click([...laptop.querySelectorAll("button")].find((b) => b.textContent === "Fully automatic")!); });
     await until(() => callsOf(e, "computer.setLevel").length === 1);

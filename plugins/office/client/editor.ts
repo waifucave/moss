@@ -4,6 +4,7 @@
 // document, so the canvas and the editor are kept here for the document's life and moved into whichever element shows
 // them. What the editor hands over (`<app>:save`) is ours only while we asked for it; anything else is held for the
 // person's Save as… and never written over the open file.
+import { editorLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { routeSaveEvent, type SaveEvent } from "../shared/save";
 import { extOf, nameKey, withExt, type OfficeApp } from "../shared/apps";
@@ -253,6 +254,7 @@ export class Editor implements EditorLike {
 
   start(base: string, load?: GlueLoader, files?: EditorFiles): Promise<void> {
     if (this.#starting !== undefined) return this.#starting;
+    this.canvas.lang = editorLanguage();
     this.#set("loading");
     this.#starting = (async () => {
       try {

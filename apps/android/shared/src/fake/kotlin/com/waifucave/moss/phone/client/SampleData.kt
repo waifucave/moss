@@ -827,20 +827,32 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             asOf = ago(10),
             entries = listOf(
                 SettingsEntry(
-                    id = "levels.default",
+                    id = "computer.level",
                     section = "levels",
                     title = "Approval level",
                     help = "Controls when MOSS asks for your approval before running commands or editing files.",
                     apps = listOf("moss", "moss-code"),
                     kind = "choice",
                     choices = listOf(
-                        SettingChoice(SettingValue.Text("ask"), "Ask before risky actions"),
-                        SettingChoice(SettingValue.Text("accept-edits"), "Accept edits"),
+                        SettingChoice(SettingValue.Text("ask-risky"), "Ask if risky"),
                         SettingChoice(SettingValue.Text("automatic"), "Fully automatic", confirm = true),
                     ),
-                    value = SettingValue.Text("ask"),
+                    value = SettingValue.Text("automatic"),
                     change = SettingChange.confirm,
                     asOf = ago(10),
+                ),
+                SettingsEntry(
+                    id = "coding.startLevel", section = "levels", title = "New coding sessions start at",
+                    help = "Applies to new coding sessions on this environment. Existing sessions keep their own level.",
+                    apps = listOf("moss-code"), kind = "choice",
+                    choices = listOf(
+                        SettingChoice(SettingValue.Text("read-only"), "Read only"),
+                        SettingChoice(SettingValue.Text("ask"), "Ask before every action"),
+                        SettingChoice(SettingValue.Text("ask-risky"), "Ask before risky actions"),
+                        SettingChoice(SettingValue.Text("accept-edits"), "Ask before risky actions, edits allowed", confirm = true),
+                        SettingChoice(SettingValue.Text("automatic"), "Fully automatic", confirm = true),
+                    ),
+                    value = SettingValue.Text("ask-risky"), change = SettingChange.confirm, asOf = ago(10),
                 ),
                 SettingsEntry(
                     id = "keys.defaultModel",
@@ -978,15 +990,16 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             asOf = ago(7200),
             entries = listOf(
                 SettingsEntry(
-                    id = "levels.default",
+                    id = "computer.level",
                     section = "levels",
                     title = "Approval level",
                     apps = listOf("moss", "moss-code"),
                     kind = "choice",
                     choices = listOf(
-                        SettingChoice(SettingValue.Text("ask"), "Ask before risky actions"),
+                        SettingChoice(SettingValue.Text("ask-risky"), "Ask if risky"),
+                        SettingChoice(SettingValue.Text("automatic"), "Fully automatic", confirm = true),
                     ),
-                    value = SettingValue.Text("ask"),
+                    value = SettingValue.Text("ask-risky"),
                     change = SettingChange.confirm,
                     asOf = ago(7200),
                 ),
@@ -1022,16 +1035,16 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             asOf = ago(5),
             entries = listOf(
                 SettingsEntry(
-                    id = "levels.default",
+                    id = "computer.level",
                     section = "levels",
                     title = "Approval level",
                     apps = listOf("moss", "moss-code"),
                     kind = "choice",
                     choices = listOf(
-                        SettingChoice(SettingValue.Text("ask"), "Ask before risky actions"),
-                        SettingChoice(SettingValue.Text("accept-edits"), "Accept edits"),
+                        SettingChoice(SettingValue.Text("ask-risky"), "Ask if risky"),
+                        SettingChoice(SettingValue.Text("automatic"), "Fully automatic", confirm = true),
                     ),
-                    value = SettingValue.Text("accept-edits"),
+                    value = SettingValue.Text("ask-risky"),
                     change = SettingChange.confirm,
                     asOf = ago(5),
                 ),

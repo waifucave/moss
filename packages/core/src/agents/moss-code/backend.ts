@@ -27,6 +27,9 @@ import { openEnv } from "../../fence/open-env";
 import { judgesAt, opensAt, openSandbox } from "../../fence/open-level";
 import { noDefaultModelReason } from "../../default-model";
 import { fillOf } from "../../sessions/context-kept";
+import { cutSaveNotes, finishCutRulesFirst } from "../../sessions/atomic-file";
+import { pendingProjectRules } from "../../sessions/recovery-rules";
+import { anchorRule } from "../../runtime-sdk/host/run-home/settings";
 import { WAITING_NOTE, WAITING_TEXT } from "../../local-model/offline";
 import { isLocalModel, localAddress, localModelGone, LOCAL_PROVIDER_ID, localModel, type LocalModelPresence } from "../../local-model/address";
 import { ALLOWANCE_NOTE, ledBy, type AllowanceWait } from "../../allowance-wait";
@@ -421,7 +424,12 @@ export class MossCodeBackend implements AgentBackend {
     let openThen = spec.chat === undefined && opensAt(level);
     /** The spec with the level as it is now: whether there is a sandbox goes by it (`fence/open-level.ts`). */
     const nowSpec = (): AcpStartSpec => ({ ...spec, ...(level === undefined ? {} : { level }), levelNow: () => level } as AcpStartSpec);
-    const currentSignature = async () => JSON.stringify([opensAt(level), readRules?.()?.signature, this.#deps.execTool?.(spec.bot) === true, moved()?.model, await this.#instructionFiles(spec)]);
+    const home = this.#deps.home;
+    if (home && !spec.bot && !spec.chat) await finishCutRulesFirst(cutSaveNotes(home), spec.root);
+    const currentSignature = async () => {
+      const prior = home && !spec.bot && !spec.chat ? pendingProjectRules(home, spec.root) : undefined;
+      return JSON.stringify([opensAt(level), readRules?.()?.signature, this.#deps.execTool?.(spec.bot) === true, moved()?.model, prior?.restrictions, await this.#instructionFiles(spec)]);
+    };
     let signature = await currentSignature();
     const isLocal = () => own !== undefined && isLocalModel(model ?? this.#deps.defaultModel());
     let on: "own" | "local" = isLocal() ? "local" : "own";
@@ -614,7 +622,7 @@ export class MossCodeBackend implements AgentBackend {
    *  bot's own work folder, which is no project. */
   async #instructionFiles(spec: Pick<AcpStartSpec, "root" | "fence" | "chat"> & { bot?: string }): Promise<string | undefined> {
     const home = this.#deps.home;
-    if (home === undefined || spec.fence.ownScratch !== undefined) return undefined;
+    if (home === undefined || spec.fence.ownScratch !== undefined || pendingProjectRules(home, spec.root)?.slow) return undefined;
     await projectRootsOffLoop(spec.root);
     const rules = this.#deps.readRules?.() as PersonReadRules | undefined;
     return instructionFilesText({ ...(spec.bot === undefined ? { home } : {}), root: spec.root, refused: (path) => {
@@ -1001,7 +1009,10 @@ export class MossCodeBackend implements AgentBackend {
     // tools obey it too, `withMemoryOpen`) and by the fence's check above.
     const memory = small ? undefined : spec.memory;
     const ruled = (list: readonly string[]) => runtimeDenyForms(deniesAround(list, fence.ownScratch).filter((d) => memory === undefined || !holdsMemory(d, memory)), { os: denyOs });
-    const denials = [...(base.permissions?.deny ?? []), ...(open ? [] : fileToolDenials(ruled(fence.denyRead), ruled(fence.denyWrite)))];
+    const prior = deps.home && !spec.bot && !spec.chat ? pendingProjectRules(deps.home, spec.root) : undefined;
+    const known = (list: "ask" | "deny") => prior ? [...(prior.committed?.[list] ?? []), ...prior.restrictions[list]].map((rule) => anchorRule(rule, prior.root)) : [];
+    const asks = known("ask");
+    const denials = [...(base.permissions?.deny ?? []), ...known("deny"), ...(open ? [] : fileToolDenials(ruled(fence.denyRead), ruled(fence.denyWrite)))];
     // Windows (lane WS8): the core's fenced Bash and PowerShell in place of the runtime's (`windowsShell`), on the
     // session's sandbox as drawn below; served by an in-process server under their plain names.
     let sessionSandbox: NonNullable<Options["sandbox"]> | undefined;
@@ -1055,7 +1066,9 @@ export class MossCodeBackend implements AgentBackend {
       ...(open ? { sandboxFromHost: true } : {}),
       sandbox: open ? openSandbox() : spec.bot !== undefined ? botSandbox(botChildSandboxOf(spec as unknown as AcpStartSpec, deps.botChild, [])) : codeSessionSandbox(fence, spec.root),
       // The sandbox holds Bash; the file tools get the same denials as deny rules (the fenced set and bots' memory).
-      ...(denials.length === 0 && base.permissions === undefined ? {} : { permissions: { ...(base.permissions ?? {}), deny: denials } }),
+      ...(denials.length === 0 && !asks.length && base.permissions === undefined ? {} : { permissions: {
+        ...base.permissions, deny: denials, ...(asks.length ? { ask: [...(base.permissions?.ask ?? []), ...asks] } : {}),
+      } }),
     };
     // MOSS's own shells on Windows keep the whole home closed: notes go through the file tools there.
     sessionSandbox = options.sandbox;

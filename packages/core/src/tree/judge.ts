@@ -1,3 +1,4 @@
+import { holderLevel, type SessionActor } from "./session-level";
 // How a holder judges another computer's call (review N2; controller ruling R1, "approvals that follow the files"):
 // at the stricter of its own level and the call's.
 //
@@ -11,7 +12,7 @@
 //   card and sends the signed answer back with the call.
 import { createHash } from "node:crypto";
 import type { Caller, CardContent, Level, SignedCardAnswer, TreeTransferParams, TurnOrigin } from "@waifucave/moss-protocol";
-import { DEFAULT_LEVEL, TREE_TRANSFER } from "@waifucave/moss-protocol";
+import { TREE_TRANSFER } from "@waifucave/moss-protocol";
 import {
   levelDecision, strictestLevel, verifySignedAnswer,
   type ActionEffect, type AnswerDevices, type AnswerLedger, type CallCardRenderer,
@@ -78,6 +79,7 @@ export function answerNeeded(err: unknown): NeedsAnswer | null {
 export async function judgePeer(o: {
   computer: string;
   ownLevel: Level | undefined;
+  actor?: SessionActor | undefined;
   callLevel: Level;
   effect: ActionEffect;
   method: string;
@@ -95,7 +97,7 @@ export async function judgePeer(o: {
   // The computer the card names: this one, or for a move or copy between two (R15) the destination its params name,
   // whichever end asks; the answer is checked as this computer either way (`bindsComputer`).
   const cardComputer = o.method === TREE_TRANSFER ? (o.params as TreeTransferParams).destination : o.computer;
-  const level = strictestLevel([o.ownLevel ?? DEFAULT_LEVEL, o.callLevel])!;
+  const level = strictestLevel([holderLevel(o.as, o.ownLevel, o.actor), o.callLevel])!;
   const d = levelDecision(level, o.effect);
   if (d === "allow") return { by: "level", level };
   // A read-only command runs with no reviewer and no card at every level, as a bot's does here (the bot check allows

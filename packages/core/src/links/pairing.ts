@@ -245,6 +245,9 @@ export class PairingService {
   readonly #off: Unsubscribe;
   readonly #say: (line: string) => void;
   #doorAttempts = 0;
+  // The service was unreachable even for a membership read after a move.
+  // Keep the live group until the service tells us which one it retained.
+  #unsettled: { old: GroupRecord; pending: GroupRecord; complete: (accepted: boolean) => Promise<void> } | undefined;
 
   constructor(opts: PairingServiceOptions) {
     this.#o = opts;
@@ -369,7 +372,12 @@ export class PairingService {
       // A peer can put anything in free text, including the code. Only show known reasons.
       const known = [UPDATE_PAIRING, "no such pairing", "the pairing is taken", "the pairing has expired", "already paired"];
       const reason = known.find((line) => line === said?.reason) ?? "the other device refused the pairing";
-      this.#fail(p, isRefusal(said?.code) ? JOINER_REFUSED[said.code] : reason);
+      // The local record may never have made it to disk, while the other
+      // environment still lists us. Keep the refusal and use our own name.
+      const help = reason === "already paired" && !this.#o.registry.get(hostId)
+        ? `This environment is already paired there. In Settings → Devices there, remove “${own.record.name}”, then show a new code and pair again.`
+        : reason;
+      this.#fail(p, isRefusal(said?.code) ? JOINER_REFUSED[said.code] : help);
       throw new ContractError("refused", p.error ?? "the other device refused");
     }
     if (reply[0] !== "welcome") return this.#protocol(p);
@@ -401,6 +409,14 @@ export class PairingService {
       this.#fail(p, UPDATE_PAIRING);
       conn.close(CLOSE_NORMAL, UPDATE_PAIRING);
       throw new ContractError("refused", UPDATE_PAIRING);
+    }
+    // In the opposite direction the host accepted the request but this
+    // environment still has its record. Give the same recovery advice here.
+    const existing = this.#o.registry.get(hostId);
+    if (p.appJoin && existing && existing.revokedAt === undefined) {
+      this.#fail(p, `The other environment is already paired here. In Settings → Devices here, remove “${existing.name}”, then get a new code and pair again.`);
+      conn.close(CLOSE_NORMAL, "already paired");
+      throw new ContractError("refused", p.error!);
     }
     p.peer = host;
     p.t = w.t;
@@ -880,6 +896,8 @@ export class PairingService {
     // phone must leave its previous credentials alone if the new save fails.
     let inserted = false, registered = false, joinedGroup = false;
     let newPair: string | undefined, newGroup: string | undefined;
+    let movedFrom: GroupRecord | undefined;
+    let checkpointKey: SecretRef | undefined;
     const items: SecretRef[] = [];
     p.done = (async () => {
       // Both sides confirmed in time: from here the pairing is being written down, and its expiry no longer ends it halfway.
@@ -960,42 +978,52 @@ export class PairingService {
             key: mine, t: p.t!, sig: toBase64Url(p.groupKey.sign(joinStatement(p.group!, mine, p.t!, old?.id))), by: peerGroupKey, bysig: toBase64Url(p.peerConfirm!.admit!),
             ...(old ? { from: old.id } : {}),
           };
-          let joined = false;
-          if (this.#o.handshake) {
+          const destination: GroupRecord = { id: p.group!, joinedAt: this.#o.clock.now(), ownKey: mine, members: {} };
+          const pending = { ...destination, pendingJoin: { ...join, via: peer.record.id } };
+          const service = this.#o.handshake;
+          // If saving the previous record again fails, the drive may still
+          // point at the pending move. Its key must outlive either snapshot.
+          if (old && service) checkpointKey = joinWritten[0];
+          const complete = old && service ? await this.#o.registry.prepareGroupMove(pending) : undefined;
+          if (this.#revokedNow(p)) {
+            await complete?.(false);
+            await this.#endAsRevoked(p, joinWritten);
+          }
+          let joined = false, uncertain = false;
+          if (service) {
             try {
-              await this.#o.handshake.joinGroup(p.group!, join);
+              await service.joinGroup(destination.id, join);
               joined = true;
-              joinedGroup = true;
             } catch {
-              // Kept below with its signatures: `retryRegistrations` sends it again.
+              // An answer may be lost after the service has already moved us.
+              if (old && complete && !this.#revokedNow(p)) {
+                const state = await this.#membership(old.id, destination.id, p.groupKey);
+                joined = state === "new";
+                uncertain = state === undefined && !this.#revokedNow(p);
+                if (uncertain) this.#unsettled = { old, pending, complete };
+              }
             }
           }
-          // Removed while the service was asked: nothing of the join is kept. A join the service took is undone there (this
-          // device takes itself out, as a moved key does below), the group's key written for it goes, no group is set
-          // here, and the old group's record stays as it was (its next read finds the service moved it out).
+          joinedGroup = joined;
+          if (old && joined) movedFrom = old;
+          if (!uncertain) await complete?.(joined);
+          checkpointKey = undefined;
           if (this.#revokedNow(p)) await this.#undoJoin(p, joined, mine, joinWritten);
-          if (old && !joined) {
-            // A merge the service didn't take: this device stays in its own group (it never leaves on a join that
-            // isn't in), and the user can pair again.
-            if (old.id !== p.group) await this.#o.store.delete(groupKeyRef(p.group!));
-          } else {
-            if (old) {
-              // The service moved the key already; a service that didn't takes its own removal.
-              await this.#o.handshake!.removeGroupMember(old.id, p.groupKey, mine).catch(() => undefined);
-              if (old.id !== p.group) await this.#o.store.delete(groupKeyRef(old.id));
-              this.#o.registry.leaveGroup("moved");
+          if (old) {
+            if (joined) {
+              // Older services may still need the explicit leave. The old
+              // credential stays until the new membership is durable here.
+              await service!.removeGroupMember(old.id, p.groupKey, mine).catch(() => undefined);
+            } else if (!uncertain && old.id !== p.group) {
+              await this.#o.store.delete(groupKeyRef(p.group!));
             }
-            this.#o.registry.setGroup({
-              id: p.group!, joinedAt: this.#o.clock.now(), ownKey: mine, members: {},
-              ...(joined ? {} : { pendingJoin: { ...join, via: peer.record.id } }),
-            });
+          } else {
+            this.#o.registry.setGroup(joined ? destination : pending);
           }
           // The host's key is bound here only once the service took the join it admitted (I's review): otherwise the
           // possession-proved `link.group.info` binds it later. Never for a device removed meanwhile: the join is undone the
           // same way (the old group was left already, and stays left).
           if (this.#revokedNow(p)) await this.#undoJoin(p, joined, mine, joinWritten);
-          // The old group's computers are asked to follow only into a merge that stands (a moved group was joined).
-          if (old && joined) this.#o.onMerged?.(old, peer.record.id);
           if (joined) this.#o.registry.addGroupMember(peer.record.id, peerGroupKey);
         } else {
           if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
@@ -1009,6 +1037,11 @@ export class PairingService {
       // Said to be paired, here and to the other device, once the drive holds all of it.
       await this.#o.registry.kept();
       if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
+      if (movedFrom) {
+        if (movedFrom.id !== p.group) await this.#discardOldKey(movedFrom.id);
+        if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
+        this.#o.onMerged?.(movedFrom, peer.record.id);
+      }
       if (p.again && newPair) {
         for (const old of this.#o.registry.endPairs(peer.record.id, newPair)) {
           this.#o.registry.addPendingRevoke({ device: old.pairId, steps: ["handshake-pair"], pair: old.pairId });
@@ -1025,6 +1058,9 @@ export class PairingService {
       const why = isContractError(err, "failed") ? err.message : "the pairing could not be completed";
       this.#fail(p, why);
       p.conn?.close(CLOSE_NORMAL, "pairing failed");
+      // After an accepted move the saved pending join (or its completed
+      // replacement) and both keys must survive a later write error.
+      if (movedFrom) throw new ContractError("failed", why);
       const registry = this.#o.registry, id = p.peer!.record.id;
       if (newPair) registry.dropPair(newPair);
       if (inserted && !this.#revokedNow(p)) {
@@ -1033,8 +1069,11 @@ export class PairingService {
         registry.clearRemoved(id);
       }
       if (newGroup && registry.group()?.id === newGroup) registry.leaveGroup("left");
-      for (const ref of items) await this.#o.store.delete(ref).catch(() => false);
-      await registry.kept().catch(() => undefined);
+      const durable = await registry.kept().then(() => true, () => false);
+      for (const ref of items) {
+        if (!durable && ref.name === checkpointKey?.name) continue;
+        await this.#o.store.delete(ref).catch(() => false);
+      }
       if (registered && newPair) await this.#o.handshake?.endPair(newPair, p.pairKey).catch(() => undefined);
       if (joinedGroup && newGroup) await this.#o.handshake?.removeGroupMember(newGroup, p.groupKey, toBase64Url(p.groupKey.publicKey)).catch(() => undefined);
       throw new ContractError("failed", why);
@@ -1089,12 +1128,49 @@ export class PairingService {
     }
   }
 
+  async #membership(from: string, to: string, key: Ed25519Key): Promise<"old" | "new" | undefined> {
+    const mine = toBase64Url(key.publicKey);
+    for (const id of [to, from]) {
+      const row = await this.#o.handshake!.readGroup(id, key).catch(() => undefined);
+      if (row?.members.some((m) => m.key === mine)) return id === to ? "new" : "old";
+    }
+    return undefined;
+  }
+
+  async #settleMove(): Promise<void> {
+    const job = this.#unsettled;
+    if (!job) return;
+    const { old, pending, complete } = job, { via, by } = pending.pendingJoin!;
+    const registry = this.#o.registry;
+    const saved = await this.#o.store.get(groupKeyRef(pending.id));
+    if (!saved) return;
+    const key = ed25519FromSecret(saved.value);
+    if (toBase64Url(key.publicKey) !== pending.ownKey) return;
+    const state = await this.#membership(old.id, pending.id, key);
+    if (this.#unsettled !== job || !state) return;
+    this.#unsettled = undefined;
+    const peer = via === undefined ? undefined : registry.get(via);
+    const move = state === "new" && peer !== undefined && peer.revokedAt === undefined && !this.#removed(peer.id);
+    await complete(move);
+    if (move && via) registry.addGroupMember(via, by);
+    await registry.kept();
+    await this.#discardOldKey(move ? old.id : pending.id);
+    if (move && via && !this.#removed(via)) this.#o.onMerged?.(old, via);
+  }
+
+  async #discardOldKey(from: string): Promise<void> {
+    if (this.#o.registry.group()?.id === from) return;
+    try { await this.#o.store.delete(groupKeyRef(from)); }
+    catch { this.#o.log?.("[pairing] the key for the previous group could not be deleted"); }
+  }
+
   /** Sends the registrations and group requests the service didn't take at pairing time (it was unreachable). A
    *  statement's `t` must be within 10 minutes of the service's clock; an older one needs fresh signatures over the
    *  link (H-M2). */
   async retryRegistrations(): Promise<void> {
     const hs = this.#o.handshake;
     if (!hs) return;
+    await this.#settleMove();
     for (const pr of this.#o.registry.pairs()) {
       if (pr.registeredAt !== undefined || pr.endedAt !== undefined || !pr.registration) continue;
       try {
@@ -1117,10 +1193,32 @@ export class PairingService {
     const g2 = this.#o.registry.group();
     if (g2?.pendingJoin) {
       try {
-        const { via: _via, ...join } = g2.pendingJoin;
-        await hs.joinGroup(g2.id, join);
-        const { pendingJoin: _j, ...rest } = this.#o.registry.group()!;
-        this.#o.registry.setGroup(rest);
+        const { via, ...join } = g2.pendingJoin;
+        const registry = this.#o.registry;
+        if (via) {
+          const peer = registry.get(via);
+          if (!peer || peer.revokedAt !== undefined || this.#removed(via)) return;
+        }
+        // A restart may find the saved move after the service accepted it,
+        // even after the original request's timestamp has expired.
+        let alreadyIn = false;
+        if (join.from) {
+          const key = await this.#o.store.get(groupKeyRef(g2.id));
+          if (!key) return;
+          const signer = ed25519FromSecret(key.value);
+          if (toBase64Url(signer.publicKey) !== g2.ownKey) return;
+          alreadyIn = await hs.readGroup(g2.id, signer)
+            .then((r) => r.members.some((m) => m.key === g2.ownKey), () => false);
+        }
+        if (!alreadyIn) await hs.joinGroup(g2.id, join);
+        const current = registry.group();
+        if (current?.id !== g2.id || current.pendingJoin?.sig !== join.sig) return;
+        const { pendingJoin: _j, ...rest } = current;
+        registry.setGroup(rest);
+        if (join.from) {
+          await registry.kept();
+          await this.#discardOldKey(join.from);
+        }
       } catch {
         // next time
       }

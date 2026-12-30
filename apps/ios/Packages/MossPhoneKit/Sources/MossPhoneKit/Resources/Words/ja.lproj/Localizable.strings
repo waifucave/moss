@@ -257,6 +257,7 @@
 "App icon %@" = "アプリアイコン%1$@";
 "App icon %lld" = "アプリアイコン%1$lld";
 "Appearance" = "外観";
+"Applies to new coding sessions on this environment. Existing sessions keep their own level." = "この環境で新しく始めるコーディングセッションに適用されます。既存のセッションのレベルは変わりません。";
 "Applies when this turn ends." = "このターンの終了時に適用します。";
 "Apply" = "適用";
 "Approval" = "承認";
@@ -290,6 +291,7 @@
 "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated." = "「確認」は環境の承認レベルに従います。「常にブロック」は毎回拒否し、ボットに伝えます。読み取り専用ツールは「確認」でもカードなしで実行される場合があります。コネクタのツールは「全自動」を除き毎回カードを表示します。「常に許可」のツールはルーチンでもプラグインの更新後も実行できます。";
 "Ask for it again" = "もう一度頼む";
 "Ask for update" = "最新情報を依頼";
+"Ask if risky" = "リスクがある場合に確認";
 "Ask once" = "一度だけ聞く";
 "Ask or tell me anything" = "何でも聞いてください";
 "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back." = "「確認」では全チャット共通のカードを1枚表示します。「使わない」ではメッセージを保留し、再接続後に送信します。";
@@ -683,6 +685,7 @@
 "Copying to %lld" = "%1$lldにコピー中";
 "Correct" = "正解";
 "Cost" = "費用";
+"Cost is incomplete. Usage by model couldn’t be loaded." = "モデル別の使用量を読み込めなかったため、費用は一部のみです。";
 "Cost per day" = "日別の費用";
 "Couldn't change the mode." = "モードを変更できませんでした。";
 "Couldn't change the page's size." = "ページのサイズを変更できませんでした。";
@@ -730,6 +733,7 @@
 "Couldn’t load the options" = "選択肢を読み込めませんでした";
 "Couldn’t load the recorded changes." = "記録された変更を読み込めませんでした。";
 "Couldn’t load the request. Try again." = "リクエストを読み込めませんでした。もう一度お試しください。";
+"Couldn’t load the rest of the files." = "残りのファイルを読み込めませんでした。";
 "Couldn’t load the simulators on {0}." = "{0}のシミュレータを読み込めませんでした。";
 "Couldn’t load the simulators on %@." = "%1$@のシミュレータを読み込めませんでした。";
 "Couldn’t load the simulators on %lld." = "%1$lldのシミュレータを読み込めませんでした。";
@@ -1707,6 +1711,7 @@
 "New branches start with" = "新しいブランチの接頭辞";
 "New chat" = "新しいチャット";
 "New coding session" = "新しいコーディングセッション";
+"New coding sessions start at" = "新しいコーディングセッションの開始レベル";
 "New file" = "新しいファイル";
 "New for {0}" = "{0}に新規作成";
 "New for %@" = "%1$@に新規作成";
@@ -3058,6 +3063,7 @@
 "The pictures exceed the model's limit. Send fewer or smaller pictures." = "画像がモデルの上限を超えています。枚数を減らすか、サイズを小さくしてください。";
 "The plugin couldn’t be updated." = "プラグインを更新できませんでした。";
 "The preview ended. Check that Device Preview is available on the linked Mac." = "プレビューが終了しました。接続先のMacでデバイスプレビューを利用できるか確認してください。";
+"The previous level is no longer available for bots. They now use Ask if risky." = "以前の承認レベルはボットでは使えなくなりました。現在は「リスクがある場合に確認」が適用されています。";
 "The project environment is offline." = "プロジェクトの実行環境はオフラインです。";
 "The provider" = "プロバイダー";
 "The provider didn’t respond. MOSS tried the request again." = "プロバイダーから応答がなかったため、MOSSがリクエストを再試行しました。";

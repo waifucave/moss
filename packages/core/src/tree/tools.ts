@@ -1,3 +1,4 @@
+import { actorField, targetLevel } from "./session-level";
 // The core's tool layer for the folder tree (spec §9.1 [D]: `Read`, `Write`, `Edit`, `Glob` and `Grep` work on any
 // path in the tree, each run on the computer that holds the files; `Bash` runs on the computer that holds its working
 // folder; the owner's item 89: builds and git run where the files are). The runtime (lane A) hands a tool call whose
@@ -677,7 +678,8 @@ export class TreeTools {
     const device = this.#o.deviceOf(loc.computer);
     if (!device) throw new ContractError("computer_offline", `${loc.computer} can't be reached`, { computer: loc.computer });
     // A level the caller passes only ever tightens it (lane XC).
-    const level = strictestLevel([...(c === undefined ? [] : [c.level]), ...(ctx.level === undefined ? [] : [ctx.level])])!;
+    const actor = actorField(as);
+    const level = strictestLevel([...(c === undefined ? [] : [targetLevel(c, actor.actor)]), ...(ctx.level === undefined ? [] : [ctx.level])])!;
     const key = runKey(device, ctx.session, ctx.callId);
     this.#outputs.set(key, output);
     let link: Awaited<ReturnType<LinkTransport["connect"]>>;
@@ -693,7 +695,7 @@ export class TreeTools {
     try {
       const askCtx = { as, ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }), ...(ctx.cardNotice === undefined ? {} : { cardNotice: ctx.cardNotice }) };
       const r = await withAnswer(ctx.answer === undefined ? this.#o.ask : undefined, askCtx, (answer) => link.request<{ output: unknown; isError: boolean }>("tool.run", {
-        session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: "Bash", input, level, ...askedParam(this.#o.asked, as), ...fenceParam(this.#o.fence),
+        session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: "Bash", input, level, ...actor, ...askedParam(this.#o.asked, as), ...fenceParam(this.#o.fence),
         ...((answer ?? ctx.answer) === undefined ? {} : { answer: answer ?? ctx.answer }),
       }, { priority: "control" }));
       const older = ctx.background === true && timeoutMs === undefined && (r.output as { timedOut?: unknown } | null)?.timedOut === true;

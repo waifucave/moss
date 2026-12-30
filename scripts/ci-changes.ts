@@ -991,6 +991,7 @@ if (import.meta.main) {
     : onlyNone ? (Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>)
     : own !== undefined ? own.areas
     : areaMap(changed, parked);
+  if (onlyArea === "link" && flag("--areas") === "typecheck") areas.typecheck = true;
   const units = onlyAcceptance ? ON_GITHUB.filter((u) => pick.length === 0 || pick.includes(u)) : own !== undefined ? own.units : areas.acceptance ? acceptanceUnits(changed) : [];
   let why = flag("--why") ?? (changed === undefined ? "no diff to go on" : "the diff decides");
   if (emptyDiff) why = `the base ${base!.slice(0, 12)} counts NO changed file: a scoped run over nothing would check nothing, so every job runs. ${why}`;

@@ -4,7 +4,7 @@ import { PAIRING_REMOVED_THERE } from "@waifucave/moss-protocol";
 import { fsWriteIo } from "../../file-writes";
 import { afterEach, describe, expect, test } from "bun:test";
 import { hkdfSync } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isContractError } from "../../contracts/common";
@@ -62,7 +62,8 @@ function gatedHandshake(c: HandshakeClient, gate: Gate): HandshakeClient {
 async function device(net: MemoryNetwork, name: string, opts: { store?: MemorySecretStore; hs?: FakeHandshake; rendezvous?: MemoryRendezvous; account?: string; kind?: "phone"; os?: "ios" | "android"; app?: "moss" | "code"; rewriteHello?: (device: Record<string, unknown>, hello: Record<string, unknown>) => void; heard?: (message: unknown) => void; clockOffsetMs?: number; slowSet?: (ref: SecretRef) => Promise<void> | undefined; gate?: Gate; log?: (line: string) => void; onMerged?: (old: { id: string }, via: string) => void } = {}) {
   const store = opts.store ?? (opts.slowSet ? new SlowSecretStore(opts.slowSet) : new MemorySecretStore());
   const key = await DeviceKey.loadOrCreate(store);
-  const registry = await FileDeviceRegistry.open({ home: mkdtempSync(join(tmpdir(), "moss-h-pair-")), key, clock, self: { name, os: opts.os ?? "macos", ...(opts.kind ? { kind: opts.kind } : {}), ...(opts.app ? { app: opts.app } : {}) } });
+  const home = mkdtempSync(join(tmpdir(), "moss-h-pair-"));
+  const registry = await FileDeviceRegistry.open({ home, key, clock, self: { name, os: opts.os ?? "macos", ...(opts.kind ? { kind: opts.kind } : {}), ...(opts.app ? { app: opts.app } : {}) } });
   const wire = opts.rewriteHello ? rewritingHello(net.endpoint(key.publicKey), opts.rewriteHello, opts.heard) : net.endpoint(key.publicKey);
   const client = opts.hs ? new HandshakeClient({ baseUrl: opts.hs.url, clock }) : undefined;
   const handshake = client && opts.gate ? gatedHandshake(client, opts.gate) : client;
@@ -72,7 +73,7 @@ async function device(net: MemoryNetwork, name: string, opts: { store?: MemorySe
     ...(handshake ? { handshake } : {}), ...(opts.rendezvous ? { rendezvous: opts.rendezvous } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onMerged ? { onMerged: opts.onMerged } : {}),
   });
   cleanup.push(() => pairing.close());
-  return { name, store, key, registry, wire, pairing, client };
+  return { name, home, store, key, registry, wire, pairing, client };
 }
 type Dev = Awaited<ReturnType<typeof device>>;
 
@@ -158,6 +159,24 @@ describe("pairing", () => {
     expect(joining.registry.get(host.key.id)).toBeUndefined();
     expect(joining.registry.pairs()).toEqual([]);
     expect((await joining.store.list({ kind: "device" })).filter((m) => m.ref.name.startsWith("pair:"))).toEqual([]);
+    await waitFor(() => host.registry.get(joining.key.id) !== undefined);
+    const retry = await host.pairing.begin();
+    await expect(joining.pairing.join(retry.qr!, { appJoin: true })).rejects.toThrow("remove “Laptop”");
+    expect(host.registry.get(joining.key.id)?.revokedAt).toBeUndefined();
+    expect(joining.registry.get(host.key.id)).toBeUndefined();
+  });
+
+  test("when only the joiner still lists the host the retry names the local entry to remove", async () => {
+    const net = new MemoryNetwork();
+    const host = await device(net, "Studio"), laptop = await device(net, "Laptop");
+    await pairBoth(host, laptop);
+    // Reopen with the same device identity and a missing local registry.
+    await host.pairing.close();
+    const reopened = await device(net, "Studio", { store: host.store });
+    const retry = await reopened.pairing.begin();
+    await expect(laptop.pairing.join(retry.qr!, { appJoin: true })).rejects.toThrow("here, remove “Studio”");
+    expect(laptop.registry.get(host.key.id)?.revokedAt).toBeUndefined();
+    expect(reopened.registry.get(laptop.key.id)).toBeUndefined();
   });
 
   test("a device removed in the same step its pair is recorded: the record is refused, the pairing ends refused, and the pair's items are gone", async () => {
@@ -227,6 +246,104 @@ describe("pairing", () => {
     expect(hs.groups.get(group)?.members.size).toBe(2);
     expect(logged).toEqual(["[pairing] leaving the group joined for a removed device didn't go through at the service; its key here is deleted"]);
   });
+
+  // Read only what reached the disk. Reopening the original path here
+  // would also read the current process's pending write queue.
+  async function restartFromDisk(d: Dev) {
+    const home = mkdtempSync(join(tmpdir(), "moss-h-restart-"));
+    mkdirSync(join(home, "devices"));
+    copyFileSync(join(d.home, "devices", "registry.json"), join(home, "devices", "registry.json"));
+    return FileDeviceRegistry.open({ home, key: d.key, clock, self: { name: d.name } });
+  }
+
+  for (const fault of ["new key", "pending save", "old key deletion", "last save", "lost reply", "offline after move"] as const) {
+    test("moving between two groups keeps one usable membership through a restart: " + fault, async () => {
+      const hs = startFakeHandshake({ registrationsPerMinute: 100 });
+      cleanup.push(() => hs.stop());
+      const net = new MemoryNetwork();
+      const host = await device(net, "Studio", { hs }), laptop = await device(net, "Laptop", { hs });
+      await pairBoth(host, await device(net, "Mini", { hs }));
+      await pairBoth(laptop, await device(net, "Server", { hs }));
+      const old = laptop.registry.group()!, next = host.registry.group()!.id;
+      const flush = fsWriteIo.flush!, write = laptop.store.set.bind(laptop.store);
+      const erase = laptop.store.delete.bind(laptop.store), service = laptop.client!;
+      const submit = service.joinGroup.bind(service), read = service.readGroup.bind(service);
+      let hit = false, offline = false;
+      service.readGroup = async (id, signer) => {
+        if (offline) throw new Error("offline");
+        return read(id, signer);
+      };
+      const before = fault === "new key" || fault === "pending save";
+      laptop.store.set = async (ref, value, options) => {
+        if (fault === "new key" && ref.name === groupKeyRef(next).name) { hit = true; throw new Error("no room"); }
+        return write(ref, value, options);
+      };
+      laptop.store.delete = async (ref) => {
+        if (fault === "old key deletion" && ref.name === groupKeyRef(old.id).name) { hit = true; throw new Error("busy"); }
+        return erase(ref);
+      };
+      fsWriteIo.flush = async (path, kind) => {
+        if (kind === "file" && path.startsWith(laptop.home) && (fault === "pending save" || fault === "last save")) {
+          const state = JSON.parse(readFileSync(path, "utf8")) as { group?: { id: string; pendingJoin?: unknown } };
+          if (state.group?.id === next && (fault === "pending save") === !!state.group.pendingJoin) {
+            hit = true;
+            throw new Error("no room");
+          }
+        }
+        return flush(path, kind);
+      };
+      let staged: FileDeviceRegistry | undefined;
+      service.joinGroup = async (id, body) => {
+        const accepted = await submit(id, body);
+        staged = await restartFromDisk(laptop);
+        if (fault === "lost reply" || fault === "offline after move") {
+          hit = true;
+          offline = fault === "offline after move";
+          throw new Error("answer lost");
+        }
+        return accepted;
+      };
+      try {
+        const w = await toWords(host, laptop);
+        await host.pairing.confirm(w.id, w.hostWords, { terminal: true });
+        await laptop.pairing.confirm(w.id, w.joinerWords, { terminal: true }).catch(() => undefined);
+        await waitFor(() => ["paired", "failed"].includes(laptop.pairing.get(w.id)?.status ?? ""));
+        expect(hit).toBe(true);
+        expect(laptop.pairing.get(w.id)?.status).toBe(before || fault === "last save" ? "failed" : "paired");
+        const expected = before ? old.id : next;
+        if (offline) {
+          expect(laptop.registry.group()?.id).toBe(old.id);
+          const interrupted = await restartFromDisk(laptop);
+          expect(interrupted.group()).toMatchObject({ id: next, pendingJoin: { from: old.id } });
+          expect(await laptop.store.get(groupKeyRef(next))).not.toBeNull();
+          offline = false;
+          await laptop.pairing.retryRegistrations();
+        }
+        expect(laptop.registry.group()?.id).toBe(expected);
+        expect(hs.groups.get(expected)?.members.has(old.ownKey)).toBe(true);
+        expect(hs.groups.get(before ? next : old.id)?.members.has(old.ownKey)).toBe(false);
+        expect(await laptop.store.get(groupKeyRef(expected))).not.toBeNull();
+        const reopened = await restartFromDisk(laptop);
+        expect(reopened.group()).toMatchObject({ id: expected, ownKey: old.ownKey });
+        if (before) expect(staged).toBeUndefined();
+        else {
+          expect(staged?.group()).toMatchObject({ id: next, ownKey: old.ownKey, pendingJoin: { from: old.id } });
+          expect(reopened.groupLeft(old.id)?.how).toBe("moved");
+        }
+        if (fault === "last save") {
+          const resumed = new PairingService({ self: laptop.key, registry: reopened, store: laptop.store, clock,
+            wire: new MemoryNetwork().endpoint(laptop.key.publicKey), selfTarget: () => ({}), account: () => null, handshake: service });
+          cleanup.push(() => resumed.close());
+          await resumed.retryRegistrations();
+          expect(reopened.group()?.pendingJoin).toBeUndefined();
+          expect(reopened.group()?.id).toBe(next);
+          expect(await laptop.store.get(groupKeyRef(next))).not.toBeNull();
+        }
+      } finally {
+        fsWriteIo.flush = flush;
+      }
+    }, 20_000);
+  }
 
   test("a merge whose host is removed while this environment leaves its old group: the join is undone after its group was set, that group is let go, no member key is bound, and the pairing is refused", async () => {
     // Four devices pairing register more than the service's default ten a minute.

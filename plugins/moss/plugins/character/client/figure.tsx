@@ -59,13 +59,14 @@ function useFraming(el: HTMLElement | null): FigureFraming | undefined {
   return framing;
 }
 
-/** The activity feed this figure follows: the kinds it reads, kept current. */
-export function useActivity(bots: boolean): ActivityView[] {
+/** The activity feed this figure follows: the kinds it reads, kept current. (A bot's own figure reads the bots' alone: every kind is two of the calls a second
+ *  all of this plugin's pages share.) */
+export function useActivity(bots: boolean, sessions = true): ActivityView[] {
   const api = usePluginApi();
   const [all, setAll] = useState<ActivityView[]>([]);
   useEffect(() => {
     let live = true;
-    const kinds = bots ? (["sessions", "bots"] as const) : (["sessions"] as const);
+    const kinds = [...(sessions ? ["sessions" as const] : []), ...(bots ? ["bots" as const] : [])];
     const stops: (() => void)[] = [];
     for (const kind of kinds) {
       // Subscribe first, then list: a change between the list's answer and the subscription taking effect would be lost.
@@ -74,7 +75,7 @@ export function useActivity(bots: boolean): ActivityView[] {
       void api.activity?.list(kind).then((list) => live && setAll((was) => (list as unknown as ActivityView[]).reduce(merge, was)), () => undefined);
     }
     return () => { live = false; for (const s of stops) s(); };
-  }, [api, bots]);
+  }, [api, bots, sessions]);
   return all;
 }
 
@@ -241,7 +242,7 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
 
   // The activity feed: the session beside it, or on the screen the latest change (bots too, when the person allows).
   const followBots = (followBotsSetting || bot !== undefined) && place !== "panel";
-  const activity = useActivity(followBots);
+  const activity = useActivity(followBots, bot === undefined);
   const now = bot !== undefined ? activity.find((a) => a.subject.kind === "bots" && a.subject.id === bot) : followed(activity, place === "panel" ? session : undefined);
   const state = now?.state;
   // Another turn's end is played too, though the state drawn before it was an end already.

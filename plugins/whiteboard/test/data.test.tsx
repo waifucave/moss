@@ -226,3 +226,15 @@ test("a kept Japanese Excel CSV shows Shift_JIS headings and rows", async () => 
   expect(view.container.textContent).toContain("品名");
   expect(view.container.textContent).toContain("りんご");
 });
+
+test("a kept CSV from a Japanese Excel shows its words", async () => {
+  // 月,金額 / 1月,1200 in Shift_JIS.
+  const excel = new Uint8Array([0x8c, 0x8e, 0x2c, 0x8b, 0xe0, 0x8a, 0x7a, 0x0d, 0x0a, 0x31, 0x8c, 0x8e, 0x2c, 0x31, 0x32, 0x30, 0x30, 0x0d, 0x0a]);
+  let ask = 0;
+  const props = { id: "kept", name: "売上.csv", extension: "csv", onNeed: (_: string, n: number) => { ask = n; } };
+  const view = render(<DataView props={props} />);
+  view.rerender(<DataView props={{ ...props, piece: { id: "kept", ask, at: 0, dataBase64: btoa(String.fromCharCode(...excel)) } }} />);
+  await act(() => settle());
+  for (const word of ["月", "金額", "1月"]) expect(view.container.textContent).toContain(word);
+  expect(view.container.textContent).not.toContain("\ufffd");
+});

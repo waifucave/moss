@@ -3,7 +3,7 @@
 // a sentence that says what to change. `ToolDeps` is what the tools need of the host half; a test hands fakes.
 import { z } from "zod";
 import { MAX_NAME, MaterialSchema, SHAPES, SHAPE_PARAMS, type SceneDoc, type SceneNode } from "../shared/doc";
-import type { ApplyResult, Scope } from "../shared/contract";
+import type { ApplyResult, Elsewhere, SceneCopy, Scope } from "../shared/contract";
 import type { ToolDef, ToolResult } from "./mcp";
 import type { ModelInfo } from "./types";
 import type { Picture } from "./requests";
@@ -21,6 +21,8 @@ export interface ToolDeps extends Partial<Pick<MeshDeps, "meshOp">> {
   /** The scope (session or bot) whose scene this call is about, from the core's own record of the call; throws a sentence when it can't be told. */
   scopeOfCall(): Promise<Scope>;
   read(scope: Scope): Promise<SceneDoc>;
+  /** What is known of the scene beside itself: copies kept of it, and a newer one that is on another environment. */
+  beside?(scope: Scope): Promise<{ copies: readonly SceneCopy[]; elsewhere?: Elsewhere }>;
   apply(scope: Scope, op: unknown): Promise<ApplyResult>;
   modelInfo(scope: Scope, path: string): ModelInfo | undefined;
   snapshot(scope: Scope, o: { width: number; height: number; focus?: string }): Promise<Picture | undefined>;
@@ -180,7 +182,12 @@ export async function runSceneTool(name: string, args: unknown, d: ToolDeps): Pr
     case "scene_read": {
       const p = parse(NoArgs, args);
       if ("refusal" in p) return p.refusal;
-      return say(renderScene(await d.read(scope), (path) => d.modelInfo(scope, path)));
+      const scene = renderScene(await d.read(scope), (path) => d.modelInfo(scope, path)), { copies = [], elsewhere } = (await d.beside?.(scope)) ?? {};
+      const from = (v: { by: string; at: number }) => `${v.by === "" ? "another environment" : v.by}${v.at > 0 ? `, ${new Date(v.at).toISOString()}` : ""}`;
+      return say([scene,
+        ...(elsewhere === undefined ? [] : [`A newer version of this scene is on another environment (${from(elsewhere)}) and hasn't reached this one. Tell the person: opening it there and changing something brings it here.`]),
+        ...(copies.length === 0 ? [] : [`It was changed on two environments at the same time: this is the later one, and ${copies.length === 1 ? "the other is" : `${copies.length} others are`} kept (${copies.map(from).join("; ")}). The person can switch to it in the 3D panel.`]),
+      ].join("\n"));
     }
     case "scene_add": {
       const p = parse(AddArgs, args);
