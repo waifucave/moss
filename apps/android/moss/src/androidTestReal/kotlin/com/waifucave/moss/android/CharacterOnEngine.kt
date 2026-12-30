@@ -38,16 +38,19 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
 
     private fun node(of: AccessibilityNodeInfo?, fits: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? =
         if (of == null || fits(of)) of else (0 until of.childCount).firstNotNullOfOrNull { node(of.getChild(it), fits) }
+    /** The app's time goes on under the rule only as it is told to. */
+    private fun waits(ms: Long) { val until = SystemClock.uptimeMillis() + ms; while (SystemClock.uptimeMillis() < until) { compose.mainClock.advanceTimeBy(48); SystemClock.sleep(48) } }
     /** Her row in the side panel shows the same drawing, and it moves. (Read as a person's screen reader does: while she moves the screen is never idle, which is
      *  what the rule waits for.) */
     private fun inThePanel(dir: File, figure: String, says: String, name: String) {
         fun find(fits: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
             val until = SystemClock.uptimeMillis() + 30_000
-            while (SystemClock.uptimeMillis() < until) { node(ui.rootInActiveWindow, fits)?.let { return it }; SystemClock.sleep(300) }
+            while (SystemClock.uptimeMillis() < until) { node(ui.rootInActiveWindow, fits)?.let { return it }; waits(300) }
             throw AssertionError("not on the screen ($says)")
         }
+        compose.mainClock.autoAdvance = false
         find { it.contentDescription?.toString() == "Open the side panel" }.let { door -> generateSequence(door) { it.parent }.first { it.isClickable }.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
-        SystemClock.sleep(4_000)
+        waits(4_000)
         val place = android.graphics.Rect().also { find { n -> n.contentDescription?.startsWith("$name, ") == true }.getBoundsInScreen(it) }
         // (Her circle has 40 points of the row's 56.)
         val inset = place.width() / 7f; val at = Rect(place.left + inset, place.top + inset, place.right - inset, place.bottom - inset); val first = ui.takeScreenshot()
@@ -56,7 +59,7 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         assertTrue("her circle in the panel is empty ($says): $colours colours", colours >= 4)
         fun circle(b: Bitmap) = Bitmap.createBitmap(b.copy(Bitmap.Config.ARGB_8888, false), at.left.toInt(), at.top.toInt(), at.width.toInt(), at.height.toInt())
         val until = SystemClock.uptimeMillis() + 15_000; var moved = false
-        while (!moved && SystemClock.uptimeMillis() < until) { SystemClock.sleep(500); moved = !circle(ui.takeScreenshot()).sameAs(circle(first)) }
+        while (!moved && SystemClock.uptimeMillis() < until) { waits(500); moved = !circle(ui.takeScreenshot()).sameAs(circle(first)) }
         assertTrue("she doesn't move in the panel ($says)", moved)
         Log.i("MossE2E", "a bot's character moves in the side panel: $says")
     }
@@ -82,7 +85,7 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
                     val colours = colours(picture, compose.onNode(hasTestTag("bot-character"), useUnmergedTree = true).fetchSemanticsNode().boundsInWindow)
                     assertTrue("the circle is empty ($says, dark $dark): $colours colours", colours >= 4)
                     Log.i("MossE2E", "a bot's character stands at the top of its chat: $says")
-                    if (!dark) inThePanel(dir, if (figure == "alpha") "2d" else "3d", says, name)
+                    if (!dark) try { inThePanel(dir, if (figure == "alpha") "2d" else "3d", says, name) } finally { compose.mainClock.autoAdvance = true }
                 }
             }
         } finally {
