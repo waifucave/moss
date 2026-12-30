@@ -671,6 +671,10 @@ Photo's is built without its graphics card renderer (`--no-default-features`), w
 - `wordcraft/patches/0010-program-names-out.patch`, `deckcraft/patches/0010-program-names-out.patch` and
   `photocraft/patches/0020-program-names-out.patch`: the maker's name, site and chat server are out of the programs' help and
   messages (`apps/<editor>-cli/src`, and `crates/automation/src/server.rs` in Photo). Photo's Windows program has no icon and no company of the makers' (`apps/photocraft-cli/build.rs`).
+- `wordcraft/patches/0012-options-font-row.patch` (`crates/ui-egui/src/quiet.rs`): the font in the options is a field as the others there, as wide as
+  the card, and opens the fonts (the last used first, Add Font… at the end). Upstream's font box has a width of its own, wider than the card:
+  it pushed every row out at the right. A font this computer lacks keeps its mark. The font box itself is in the Home tab's card as before.
+  Here and in `pdfcraft/patches/0014-page-count-under-a-card.patch` the page's count isn't drawn under a narrow panel's card, whose edge let its shadow out.
 
 An asset with a notice (Carlito's licence) ships it under the name `pins.json` gives it, and `MOSS-NOTICE.txt` names it.
 `scripts/craft/names.ts` fails the build if an output names the upstream's brand, its chat server, its site or its

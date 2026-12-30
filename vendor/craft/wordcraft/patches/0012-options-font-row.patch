@@ -1,0 +1,167 @@
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+index d8b6c41..42f0e17 100644
+--- a/crates/ui-egui/src/quiet.rs
++++ b/crates/ui-egui/src/quiet.rs
+@@ -11,6 +11,7 @@ use craft::ui::contract::overlay::Anchor;
+ use craft::ui::contract::{Bind, BodyCx, Props as _, Show as _, ShowContainer as _, Trigger};
+ use craft::ui::display::Divider;
+ use craft::ui::menu::{Menu, MenuItem};
++use craft::ui::runtime::env::Env;
+ use craft::ui::style::GlyphRole;
+ use egui::{Align2, Color32, FontId, Rect, Response, Sense, Ui, pos2, vec2};
+ use serde_json::{Value, json};
+@@ -190,7 +191,10 @@ pub(crate) fn body(app: &mut WordApp, ui: &mut Ui, cx: &mut BodyCx<'_>, stale: &
+     }
+     let look = p.look();
+     OVER.with_borrow_mut(Vec::clear);
+-    foot(app, ui, &places, &p, &look);
++    // A narrow panel's card lies over the whole row, and would let the shadow of its ground out below.
++    if !(places.narrow() && (open.left || open.right || SHARE.get())) {
++        foot(app, ui, &places, &p, &look);
++    }
+     bar(app, ui, &places, &p, &look);
+     bubble(app, ui, &places, &p, &look);
+     if TAB.get() {
+@@ -200,7 +204,9 @@ pub(crate) fn body(app: &mut WordApp, ui: &mut Ui, cx: &mut BodyCx<'_>, stale: &
+         over(parts::card(ui, &places, Side::Left, 250.0, "outline", &look, |ui| panes::quiet_body(app, ui, Pane::Navigation)));
+     }
+     if open.right {
+-        over(parts::card(ui, &places, Side::Right, 264.0, "options", &look, |ui| options(app, ui, &p, &look)));
++        let card = parts::card(ui, &places, Side::Right, 264.0, "options", &look, |ui| options(app, ui, &p, &look));
++        seen("options", card);
++        over(card);
+     } else if SHARE.get() {
+         over(parts::card(ui, &places, Side::Right, parts::RIGHT_W, "share", &look, |ui| share(app, ui, &p)));
+     }
+@@ -515,6 +521,42 @@ fn styles_menu(app: &mut WordApp, ui: &mut Ui, st: &Value) {
+     item(ui, tl!("More Styles…"), "view.stylesPane", json!({"value": true}));
+ }
+ 
++/// The fonts used last, then the others there are, and the ways to more.
++fn fonts_menu(app: &mut WordApp, ui: &mut Ui, now: &str) {
++    let recent = app.font_picker_settings().recent;
++    let fonts = app.font_catalog().listed_families();
++    let mut picked = None;
++    let mut one = |ui: &mut Ui, name: &String| {
++        let made = MenuItem::command(CommandRef::with_params("format.font", json!({"name": name}))).label(name.clone()).radio_mark(name == now).show(ui);
++        if made.ran {
++            picked = Some(name.clone());
++        }
++    };
++    for name in &recent {
++        one(ui, name);
++    }
++    if !recent.is_empty() {
++        line(ui);
++    }
++    for name in fonts.iter().filter(|name| !recent.contains(name)) {
++        one(ui, name);
++    }
++    line(ui);
++    item(ui, tl!("Add Font…"), "font.add", json!({}));
++    if cfg!(target_arch = "wasm32") {
++        item(ui, tl!("Load System Installed Fonts…"), "font.loadSystem", json!({}));
++    }
++    if let Some(name) = picked {
++        app.ui.font_picker.note_recent(&name);
++    }
++}
++
++/// The theme's colour for what needs a look, dark or light enough to be seen on `ground`.
++fn caution(ui: &Ui, ground: Color32) -> Color32 {
++    let c = craft::theme::ensure_contrast(Env::of(ui).tokens.color.status.warn.solid, ground.into(), 3.0);
++    Color32::from_rgb(c.0[0], c.0[1], c.0[2])
++}
++
+ /// The bar or a card lies at `r` in this frame.
+ fn over(r: Rect) {
+     OVER.with_borrow_mut(|o| o.push(r));
+@@ -897,6 +939,7 @@ fn options(app: &mut WordApp, ui: &mut Ui, p: &Palette, look: &Look) {
+     ui.push_id("paragraph", |ui| paragraph_options(app, ui, p));
+     parts::rule(ui, look);
+     ui.push_id("page", |ui| page_options(app, ui, p));
++    seen("options_rows", ui.min_rect());
+ }
+ 
+ fn heading(ui: &mut Ui, word: &str, p: &Palette) {
+@@ -921,12 +964,20 @@ fn text_options(app: &mut WordApp, ui: &mut Ui, st: &Value, p: &Palette) {
+         .map_or_else(|| style.to_string(), |(_, n)| n.clone());
+     pick(ui, tl!("Style"), &style, p, |ui, _| styles_menu(app, ui, st));
+     let family = st.get("font").and_then(Value::as_str).unwrap_or("").to_string();
+-    let mut text = family.clone();
+-    let picked = crate::widgets::font_box::font_box(ui, app, tl!("Font").to_string(), &mut text);
+-    if let Some(name) = &picked.picked {
+-        run(app, "format.font", json!({"name": name}));
++    let missing = app.font_box_warning(&family).is_some();
++    let (resp, end) = parts::field(ui, ui.available_width(), "", &family, &font(), p);
++    resp.widget_info(|| egui::WidgetInfo { current_text_value: Some(family.clone()), ..egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tl!("Font")) });
++    seen("font", resp.rect);
++    if missing {
++        // The mark stands before the arrow, and a long name ends before the mark.
++        let at = Rect::from_center_size(pos2(end.min.x - 12.0, end.center().y), vec2(16.0, 16.0));
++        let ground = if resp.hovered() || resp.has_focus() { p.selected } else { p.field };
++        ui.painter().rect_filled(Rect::from_min_max(pos2(at.min.x - 4.0, resp.rect.min.y), pos2(end.min.x, resp.rect.max.y)), 0.0, ground);
++        crate::icons::mark(ui.painter(), at, "warning", caution(ui, ground));
+     }
+-    if app.font_box_warning(&family).is_some() {
++    chevron(ui, end.center(), p);
++    menu(ui, tl!("Font"), &resp, |ui, _| fonts_menu(app, ui, &family));
++    if missing {
+         ui.add(
+             egui::Label::new(egui::RichText::new("Not on this computer, shown in a similar font").font(FontId::proportional(12.0)).color(p.muted))
+                 .wrap(),
+diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
+index b25d0b3..7b48896 100644
+--- a/crates/ui-egui/src/quiet_tests.rs
++++ b/crates/ui-egui/src/quiet_tests.rs
+@@ -33,6 +33,10 @@ impl Panel {
+ 
+     fn press(&mut self, id: &str) {
+         let pos = self.at(id).unwrap_or_else(|| panic!("{id} isn't shown")).center();
++        self.press_at(pos);
++    }
++
++    fn press_at(&mut self, pos: egui::Pos2) {
+         self.h.event(egui::Event::PointerMoved(pos));
+         self.frames(1);
+         for pressed in [true, false] {
+@@ -238,3 +242,39 @@ fn the_person_puts_a_command_of_their_own_in_the_bar() {
+     p.frames(5);
+     assert!(p.at("view.marks").is_none(), "it stays in the bar");
+ }
++
++#[test]
++fn a_font_this_computer_lacks_leaves_the_options_as_wide_as_the_card() {
++    for width in [1286.0, 470.0] {
++        std::thread::spawn(move || {
++            let mut p = Panel::new(width);
++            p.select("quick");
++            p.app().run("format.font", json!({"name": "A Typeface Nobody Has With A Name Far Longer Than Any Card Is Wide"})).unwrap();
++            parts::set_right(true);
++            p.frames(8);
++            assert!(p.h.query_by_label("Not on this computer, shown in a similar font").is_some(), "the card says that the font is missing");
++            let (card, rows, font) = (p.at("options").unwrap(), p.at("options_rows").unwrap(), p.at("font").unwrap());
++            let inside = card.shrink(parts::CARD_PAD);
++            assert!(rows.min.x >= inside.min.x - 0.5 && rows.max.x <= inside.max.x + 0.5, "the rows {rows:?} reach beyond {inside:?} at {width}");
++            assert!((font.width() - inside.width()).abs() < 0.5 && (font.height() - parts::FIELD).abs() < 0.5, "the font's row {font:?} isn't as the others in {inside:?}");
++        })
++        .join()
++        .unwrap();
++    }
++}
++
++#[test]
++fn the_fonts_row_lists_the_fonts_and_gives_the_words_the_one_that_is_picked() {
++    let mut p = Panel::new(1286.0);
++    p.select("quick");
++    parts::set_right(true);
++    p.frames(8);
++    let name = p.app().font_catalog().listed_families()[0].clone();
++    p.press("font");
++    assert!(p.h.query_by_label("Add Font…").is_some(), "the way to more fonts");
++    let at = p.h.get_by_label(&name).rect().center();
++    p.press_at(at);
++    let st = wordcraft_engine::cmd::format::cached_state(&p.app().session);
++    assert_eq!(st.get("font"), Some(&json!(name)));
++    assert_eq!(p.app().font_picker_settings().recent, [name]);
++}

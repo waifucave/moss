@@ -211,7 +211,8 @@
         "0010-theme-received-test.patch": "708dd97ac0a6e29ef9bb85491f46feb51424162b9a463c51ef8ccb3b14747158",
         "0011-moss-symbols.patch": "960a70124ea42b35b7343f04814aa2ba0933a45d85fe134128a415306d50f59a",
         "0012-quiet.patch": "9af69433903b1e7b835a9fff47861bff24d654ff4b296a348a7f47b877bb10a9",
-        "0013-save-a-copy.patch": "f57e0ae9320f905810d5979a8f3a94a4027cbc232134b8abed4db1a80f55d247"
+        "0013-save-a-copy.patch": "f57e0ae9320f905810d5979a8f3a94a4027cbc232134b8abed4db1a80f55d247",
+        "0014-page-count-under-a-card.patch": "35bf46229d70f85c34a4f2057d06989948a81b1442e34ebe20828b9a35238bc9"
       },
       "craftFonts": true
     },
@@ -271,7 +272,8 @@
         "0006-japanese-document-face.patch": "602c72cdb0f4f246a7f8437fcfff9c9cb43ca2fe1024082bde124be42bac5203",
         "0007-japanese-page-count.patch": "d367321b84d4807e85d2ed27e6cec68b016ebba5f506bd275ca4b14e392669d7",
         "0010-program-names-out.patch": "f741edcd9b8942d9f7dd3ff71d9bc1c7e2ac590501ed5e38beee16c5a9230a52",
-        "0011-program-emoji-face.patch": "0680c99b8b96f1708a1805d2ec8c9f8db68ad312bac066e80646723df3d7e268"
+        "0011-program-emoji-face.patch": "0680c99b8b96f1708a1805d2ec8c9f8db68ad312bac066e80646723df3d7e268",
+        "0012-options-font-row.patch": "76f5b6a8aafd647c37213323748609aa32acd4b5759a33f0691e645595b17aa2"
       },
       "craftFonts": {
         "repo": "storytold/craft-fonts",

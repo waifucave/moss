@@ -267,6 +267,7 @@
       "vertical-text": ["textDirection"],
       "video": ["video"],
       "volume": ["readAloud"],
+      "warning": ["warning"],
       "watermark": ["watermark"],
       "web-panel": ["webLayout"],
       "window": ["newWindow"],
