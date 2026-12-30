@@ -80,13 +80,13 @@ test("the host's hello names the host surface and the browser, and retries a sec
 describe("the host's menu", () => {
   test("open MOSS, open MOSS Code, the plugins' lines and stop everything, whose words can't be read as quitting the bots' app", () => {
     const clicks: string[] = [];
-    const menu = hostTrayMenu({ safeMode: false, lines: [{ ref: "x#island", title: "Island", hidden: false }] }, {
+    const menu = hostTrayMenu({ safeMode: false, lines: [{ ref: "x#pill", title: "Pill", hidden: false }] }, {
       openMoss: () => clicks.push("moss"), openCode: () => clicks.push("code"), stopEverything: () => clicks.push("stop"), safeMode: () => clicks.push("safe"), line: (r) => clicks.push(r),
     });
     const labels = menu.map((m) => m.label).filter(Boolean);
-    expect(labels).toEqual(["Open MOSS", "Open MOSS Code", "Hide Island", "Restart On-Screen Parts in Safe Mode", "Stop Everything (All Bots, Agents and Both Apps)…"]);
+    expect(labels).toEqual(["Open MOSS", "Open MOSS Code", "Hide Pill", "Restart On-Screen Parts in Safe Mode", "Stop Everything (All Bots, Agents and Both Apps)…"]);
     for (const m of menu) (m.click as (() => void) | undefined)?.();
-    expect(clicks).toEqual(["moss", "code", "x#island", "safe", "stop"]);
+    expect(clicks).toEqual(["moss", "code", "x#pill", "safe", "stop"]);
     expect(labels.some((l) => /^Quit MOSS$/.test(l!))).toBe(false);
   });
 

@@ -713,13 +713,17 @@ async function main(): Promise<void> {
       const connected = held.get(mine!)!;
       await proxied.configure({ proxy: explicit, lanBots: ["delta"] });
       await sleep(200);
-      const at = { ...connected }, page = await got(gamma.id, mine!), others = await got(delta.id, other!);
+      const page = await got(gamma.id, mine!), others = await got(delta.id, other!);
+      // The page is told at once. The server is another end, which a busy computer lets know a moment later: its own word is waited for, and nothing comes after it.
+      await until(() => !connected.open || undefined);
+      const at = { ...connected };
       await sleep(1_000);
       const later = { ...connected }, pageLater = await got(gamma.id, mine!), othersLater = await got(delta.id, other!);
       const again = held.get(mine!) !== connected;
       await proxied.command(delta.id, { kind: "close" });
       await proxied.configure({ proxy: explicit, lanBots: ["gamma"] });
-      const ended = !at.open && later.said === at.said && later.heard === at.heard && page.over && pageLater.got === page.got && !again;
+      // Nothing goes either way from the first look on, and the page is told by then; the device may learn of the end a moment after.
+      const ended = !later.open && later.said === at.said && later.heard === at.heard && page.over && pageLater.got === page.got && !again;
       return { ok: there.every(Boolean) && heard === true && ended && othersLater.got > others.got && !othersLater.over, detail: { there, heard, at, later, page, pageLater, again, others, othersLater } };
     });
   }
@@ -771,6 +775,7 @@ async function main(): Promise<void> {
       const name = `ws_other_${over}`;
       await evalIn(proxied, other.id, HOLDS["a WebSocket"](`other.test:${port}`, name));
       await until(async () => (await got(other.id, name)).got > 2 || undefined);
+      const connected = held.get(name)!;
       const evaluate = (code: string) => evalIn(proxied, gamma!.id, code);
       await evaluate(`fetch("/page?warm", { cache: "no-store" }).then((r) => r.text()).then(() => 0)`);
       posts.length = 0;
@@ -779,9 +784,13 @@ async function main(): Promise<void> {
       await until(() => posts.length > 0 || undefined);
       const t0 = Date.now(), [before, askedBefore] = [direct.length, asked.length];
       await proxied.configure({ proxy: { mode: "off" }, lanBots: ["gamma"] });
+      const serverTold = until(() => !connected.open || undefined);
       await sleep(300);
-      const others = { page: (await got(other.id, name)).over, server: !held.get(name)!.open }, otherEnded = others.page && others.server, stillOnItsWay = (await evaluate("window.__hung")) === undefined;
+      const others = { page: (await got(other.id, name)).over, server: false }, stillOnItsWay = (await evaluate("window.__hung")) === undefined;
       const said = await until(() => evaluate("window.__hung"), 12_000), took = Date.now() - t0;
+      // The server's own word of the end, which a busy computer brings a moment after the page's.
+      others.server = (await serverTold) === true;
+      const otherEnded = others.page && others.server && held.get(name) === connected;
       await sleep(1_500);
       const next = String(await evaluate(`fetch("/page?next", { cache: "no-store" }).then((r) => "answered " + r.status, () => "failed")`));
       // Nothing has been asked of the proxy since the change, and what came after it went directly.
@@ -821,12 +830,25 @@ async function main(): Promise<void> {
     const failures: string[] = [];
     const contents = webContents.getAllWebContents().find((c) => c.session === s)!;
     contents.once("did-fail-load", (_e, _code, words) => { failures.push(words); late.listen(latePort, "127.0.0.1"); });
-    const [seen, logged] = [reports.length, netLogs.length];
-    const loaded = await go(gamma.id, `http://nas.test:${port}/page?again`, 20_000);
+    const [seen, logged] = [reports.length, netLogs.length], id = gamma.id;
+    let asks = 0, pages = 0;
+    const counts = (req: IncomingMessage): void => { if (req.url === "/page?again") asks++; }, arrived = (): void => { pages++; };
+    server.on("request", counts);
+    contents.on("did-navigate", arrived);
+    await proxied.command(id, { kind: "navigate", url: `http://nas.test:${port}/page?again` }).catch(() => undefined);
+    // A look that is under way as the page is loaded again ends with that word: it is made anew, and the page must be there in the end.
+    const look = (code: string) => evalIn(proxied, id, code).catch((e: unknown) => { if (!String(e).includes("Inspected target navigated")) throw e; });
+    const loaded = (await until(() => look("window.__t && location.search === '?again' ? 'page' : undefined"), 20_000)) === "page";
+    // Once, and no more: what is typed in it stays, in the same page.
+    const typed = loaded ? await evalIn(proxied, id, "document.getElementById('field').value = 'two lamps'; window.__t.token") : undefined;
+    await sleep(1_500);
+    const kept = loaded && (await evalIn(proxied, id, "document.getElementById('field').value + ' ' + window.__t.token")) === `two lamps ${typed}`;
+    server.off("request", counts);
+    contents.off("did-navigate", arrived);
     const said = reports.slice(seen).flatMap((e) => ("tab" in e && e.tab.id === gamma!.id && e.tab.failed !== undefined ? [e.tab.failed] : []));
     const once = netLogs.slice(logged).filter((l) => l.includes("is loaded once more")).length;
     late.close();
-    return { ok: loaded && failures[0] === "ERR_PROXY_CONNECTION_FAILED" && joined > 0 && said.length === 0 && once === 1, detail: { loaded, failures, joined, said, once } };
+    return { ok: loaded && failures[0] === "ERR_PROXY_CONNECTION_FAILED" && joined > 0 && said.length === 0 && once === 1 && asks === 1 && pages === 1 && kept, detail: { loaded, failures, joined, said, once, asks, pages, kept } };
   });
 
   await step("the proxy setting off: the next connection goes direct (the public address is never reached here), and the proxy is asked nothing more", async () => {

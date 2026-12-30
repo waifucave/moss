@@ -3,7 +3,7 @@
 import type { z } from "zod";
 import type {
   AgentBackendSchema, AgentDefSchema, AuthSchema, DownloadSchema, BotSchema, CommandSchema, ComputerProviderSchema, ComputerSchema,
-  ContributionsSchema, DeclaresSchema, HookSchema, LocaleEntrySchema, ManifestSchema, McpServerSchema, ModelSchema,
+  ContributionsSchema, DeclaresSchema, FigureSchema, HookSchema, LocaleEntrySchema, ManifestSchema, McpServerSchema, ModelSchema,
   PointDeclSchema, RelaySchema, ServiceSchema, SettingSchema, ThemeEntrySchema, TriggerSchema, UiSchema, TurnEntrySchema,
 } from "./schema";
 
@@ -27,6 +27,7 @@ export type Computer = z.infer<typeof ComputerSchema>;
 export type Service = z.infer<typeof ServiceSchema>;
 export type Relay = z.infer<typeof RelaySchema>;
 export type ThemeEntry = z.infer<typeof ThemeEntrySchema>;
+export type FigureEntry = z.infer<typeof FigureSchema>;
 export type LocaleEntry = z.infer<typeof LocaleEntrySchema>;
 export type Ui = z.infer<typeof UiSchema>;
 export type Download = z.infer<typeof DownloadSchema>;
@@ -48,6 +49,7 @@ export interface CoreEntries {
   relays: Relay;
   notifiers: Service;
   companions: Service;
+  figures: FigureEntry;
   themes: ThemeEntry;
   locales: LocaleEntry;
   ui: Ui;

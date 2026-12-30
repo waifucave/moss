@@ -41,9 +41,8 @@ test("the server is the process listening on the display's socket", () => {
   expect(xServerOf(ss, "localhost:10")).toBeUndefined();
 });
 
-test("of the host's surfaces only the island and the pill are made visible; any other stays under the check", () => {
-  expect(visibleSurface(true, "island")).toBe(true);
+test("of the host's surfaces only the pill is made visible; any other stays under the check", () => {
   expect(visibleSurface(true, "pill")).toBe(true);
-  for (const id of ["cover", "hold", "mirror-island", undefined, ""]) expect(visibleSurface(true, id as string | undefined)).toBe(false);
-  expect(visibleSurface(false, "island")).toBe(false);
+  for (const id of ["cover", "hold", "mirror-pill", undefined, ""]) expect(visibleSurface(true, id as string | undefined)).toBe(false);
+  expect(visibleSurface(false, "pill")).toBe(false);
 });

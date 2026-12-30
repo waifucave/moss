@@ -166,6 +166,10 @@
                           "minLength": 1,
                           "maxLength": 64,
                           "pattern": "^[A-Za-z0-9._:-]+$"
+                        },
+                        "tells": {
+                          "type": "string",
+                          "const": "moss"
                         }
                       },
                       "required": [
@@ -194,25 +198,16 @@
                           "minLength": 1,
                           "maxLength": 64,
                           "pattern": "^[A-Za-z0-9._:-]+$"
+                        },
+                        "tells": {
+                          "type": "string",
+                          "const": "moss"
                         }
                       },
                       "required": [
                         "kind",
                         "program",
                         "window"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "kind": {
-                          "type": "string",
-                          "const": "island"
-                        }
-                      },
-                      "required": [
-                        "kind"
                       ],
                       "additionalProperties": false
                     },
@@ -462,6 +457,10 @@
                     "minLength": 1,
                     "maxLength": 64,
                     "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "tells": {
+                    "type": "string",
+                    "const": "moss"
                   }
                 },
                 "required": [
@@ -489,24 +488,16 @@
                     "minLength": 1,
                     "maxLength": 64,
                     "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "tells": {
+                    "type": "string",
+                    "const": "moss"
                   }
                 },
                 "required": [
                   "kind",
                   "program",
                   "window"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "const": "island"
-                  }
-                },
-                "required": [
-                  "kind"
                 ]
               },
               {
@@ -552,6 +543,10 @@
                     "minLength": 1,
                     "maxLength": 64,
                     "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "tells": {
+                    "type": "string",
+                    "const": "moss"
                   }
                 },
                 "required": [
@@ -579,24 +574,16 @@
                     "minLength": 1,
                     "maxLength": 64,
                     "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "tells": {
+                    "type": "string",
+                    "const": "moss"
                   }
                 },
                 "required": [
                   "kind",
                   "program",
                   "window"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "const": "island"
-                  }
-                },
-                "required": [
-                  "kind"
                 ]
               },
               {

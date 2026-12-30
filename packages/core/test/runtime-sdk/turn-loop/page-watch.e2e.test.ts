@@ -7,13 +7,14 @@ import { dirname, join } from "node:path";
 import { PublicPages } from "../../../src/browser/public-page";
 import { buildDevBundledPlugins } from "../../../src/registry/bundled-stage";
 import { routineFilePath } from "../../../src/routines/engine";
+import { writeParentPlugin } from "../../helpers/parent-plugin";
 import { daemon, engine, stopEngine } from "../../helpers/stand-in-engine";
 
 afterEach(stopEngine);
 /** MOSS's own tree with this one plugin in it, as a build from source stages it into a home. */
 const REPO = join(import.meta.dir, "../../../../.."), sources = realpathSync(mkdtempSync(join(tmpdir(), "moss-page-watch-")));
 afterAll(() => rmSync(sources, { recursive: true, force: true }));
-cpSync(join(REPO, "plugins/moss/moss.json"), join(sources, "moss", "moss.json"), { recursive: true });
+writeParentPlugin(join(sources, "moss"));
 for (const id of ["trigger-page", "slack"]) cpSync(join(REPO, "plugins/moss/plugins", id), join(sources, "moss", "plugins", id), { recursive: true, filter: (from) => !/node_modules|\/test$/.test(from) });
 symlinkSync(realpathSync(join(REPO, "plugins/moss/plugins/trigger-page/node_modules")), join(sources, "node_modules"), "junction");
 const withPlugin = async (home: string): Promise<void> => { await buildDevBundledPlugins({ sources, ids: ["moss"], mossHome: home }); };

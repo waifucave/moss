@@ -24,7 +24,7 @@ description: MOSS runs on macOS, Windows and Linux. This page says what each one
 | **The [sandbox around commands](/docs/sandbox/)**, at the levels that have one | the Mac's own sandbox | a separate, restricted account | bubblewrap; the `.deb` and `.rpm` also install the security profile it needs on Ubuntu, which an AppImage can't |
 | **Your keys** | the Keychain, readable only by MOSS's engine | an encrypted file whose key Credential Manager keeps | an encrypted file whose key the Secret Service keeps, or `systemd-creds`, or, with neither, a key file only you can read |
 | **A plugin's code** | fenced from MOSS's keys and from the engine's door | runs as you; its card says it could read MOSS's logins and approve its own cards | runs as you; its card says it could read MOSS's logins and approve its own cards |
-| **The island** | at the top of the screen | at the top of the screen | at the top of the screen; on Wayland, an ordinary window, since Wayland doesn't let a window stay on top |
+| **The message pill** | at the bottom of the screen, when you call it | at the bottom of the screen, when you call it | at the bottom of the screen, when you call it; on Wayland, an ordinary window, since Wayland doesn't let a window stay on top |
 
 Both apps support pairing on all three systems. The OpenSky computer use plugin works on all three:
 

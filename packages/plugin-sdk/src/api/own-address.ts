@@ -32,7 +32,7 @@ async function run<C extends Ctx, T, N>(ctx: C, call: (ctx: C) => Promise<T>, ow
       throw err;
     }
   };
-  const answer = await call({ signal: ctx.signal, api: { net: { fetch } } } as unknown as C);
+  const answer = await call({ signal: ctx.signal, api: { net: { fetch }, settings: (ctx.api as { settings?: unknown }).settings } } as unknown as C);
   return refused ? { answer: own } : { answer, ...(needs !== undefined ? { needs } : {}) };
 }
 
@@ -85,4 +85,59 @@ export function imagesHeedingOwnAddress<A, B, R extends { ready: boolean }, C ex
       }
     },
   };
+}
+
+type Told = { on: boolean };
+/** What the runtime package's `speechConversationHandlers` answers, as far as it is passed on here. */
+interface Talks {
+  talk: { open(args: any, ctx: any): Promise<ReadableStream<Uint8Array>>; hear(args: any): Promise<Told>; answer(args: any): Promise<Told>; tell(args: any): Promise<Told> };
+  ready(args: any, ctx: any): Promise<{ ready: boolean; why?: string }>;
+}
+interface Settings { get<T>(key: string): Promise<T | undefined> }
+type WithSettings = { readonly api: { readonly settings: Settings } };
+const TALKS_KEPT = 50;
+
+/**
+ * Live conversations at an address the person's settings make (a workspace, a resource). `at` reads them: what the handlers are made for, or, where something is
+ * still to be entered, `why` in the words of `ready`. A talk stays with the address it began at; the next one takes what the settings say then.
+ */
+export function talksAtSettings<S extends object, H extends Talks>(
+  at: (settings: Settings) => Promise<S | { why: string }>, make: (at: S) => H,
+): { talk: H["talk"]; ready(args: unknown, ctx: Parameters<H["ready"]>[1] & WithSettings): Promise<{ ready: boolean; why?: string }> } {
+  let last: { of: string; h: H } | undefined;
+  const talks = new Map<string, H>();
+  const now = async (ctx: WithSettings): Promise<H | { why: string }> => {
+    const to = await at(ctx.api.settings);
+    if ("why" in to) return to;
+    const of = JSON.stringify(to);
+    if (last?.of !== of) last = { of, h: make(to) };
+    return last.h;
+  };
+  const off = async (): Promise<Told> => ({ on: false });
+  type Named = { talk?: unknown; again?: unknown };
+  const its = (args: Named): H["talk"] | undefined => talks.get(String(args.talk))?.talk;
+  return {
+    talk: {
+      open: async (args: Named, ctx: WithSettings) => {
+        const begun = args.again === true ? talks.get(String(args.talk)) : undefined, h = begun ?? await now(ctx);
+        if ("why" in h) throw new Error(`It can't talk yet: ${h.why}.`);
+        talks.set(String(args.talk), h);
+        if (talks.size > TALKS_KEPT) talks.delete(talks.keys().next().value!);
+        return h.talk.open(args, ctx);
+      },
+      hear: (args: Named) => its(args)?.hear(args) ?? off(),
+      answer: (args: Named) => its(args)?.answer(args) ?? off(),
+      tell: (args: Named) => its(args)?.tell(args) ?? off(),
+    } as H["talk"],
+    ready: async (args, ctx) => {
+      const h = await now(ctx);
+      return "why" in h ? { ready: false, why: h.why } : h.ready(args, ctx);
+    },
+  };
+}
+
+/** What the person typed, where it can be one label of a host's name. */
+export function hostLabelOf(typed: unknown): string | undefined {
+  const label = typeof typed === "string" ? typed.trim().toLowerCase() : "";
+  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label) ? label : undefined;
 }

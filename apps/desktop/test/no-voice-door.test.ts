@@ -92,7 +92,10 @@ describe("nothing of the platform names voice", () => {
       for (const f of files) {
         const at = slashed(relative(ROOT, f));
         if (EXEMPT[at] !== undefined) continue;
-        const { code, strings } = split(readFileSync(f, "utf8"));
+        const text = readFileSync(f, "utf8");
+        // A file without the word has it in no name either: only the others are taken apart.
+        if (!VOICE.test(text)) continue;
+        const { code, strings } = split(text);
         for (const id of code.match(/[A-Za-z_$][\w$]*/g) ?? []) if (VOICE.test(id)) hits.push(`${at}: identifier ${id}`);
         // A string with no space is a name (a method, a key, a path, an id); prose has spaces and may say it.
         for (const s of strings) if (!/\s/.test(s) && VOICE.test(s)) hits.push(`${at}: "${s.slice(0, 80)}"`);

@@ -1,5 +1,5 @@
 // MOSS protocol area: usage (spec §12 "Usage tracking", §5.8). Owner: lane D (`packages/core/src/usage/`); the
-// island's Usage tab and the usage views are lane G's. Pinned by lane B at M0.
+// usage views are lane G's. Pinned by lane B at M0.
 //
 // The core counts MOSS's own turns. Each computer reads its own apps' usage (Codex, Claude Code, OpenCode,
 // Antigravity) and syncs append-only rows to the main. The readers take only numbers, never content. Plugins with
@@ -107,7 +107,7 @@ export const USAGE_METHODS = {
         }).optional(),
       })),
     }),
-    doc: "Totals over a period, grouped, for the island's Usage tab and the usage views.",
+    doc: "Totals over a period, grouped, for the usage views.",
   }),
 } as const;
 

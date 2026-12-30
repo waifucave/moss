@@ -2198,11 +2198,6 @@ export class PluginMcp {
   /** Ends what a session runs now on the servers that work with the screen; each such call answers `why`. */
   endOnScreen(session: string, why: string): void { for (const c of this.#running.get(session) ?? []) c.abort(new EndedOnScreen(why)); }
 
-  /** Tells every server that works with the screen something it doesn't answer. */
-  tellScreens(method: string, params: Record<string, unknown>): void {
-    for (const server of new Set([...this.#onScreen.values()].flatMap((s) => [...s]))) this.#clients.get(server)?.client.tell(method, params);
-  }
-
   /** Runs one tool call on this computer (lane J's `McpCaller`), as the session's caller. */
   readonly call: McpCaller = async ({ server: named, tool, input, as, signal, session, sessionLevel, descriptionShown, pages, callId: toolUse }) => {
     const server = this.#resolve(named, tool);

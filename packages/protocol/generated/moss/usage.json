@@ -334,7 +334,7 @@
       }
     },
     "usage.summary": {
-      "doc": "Totals over a period, grouped, for the island's Usage tab and the usage views.",
+      "doc": "Totals over a period, grouped, for the usage views.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [

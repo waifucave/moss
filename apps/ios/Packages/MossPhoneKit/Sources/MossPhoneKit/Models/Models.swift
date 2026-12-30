@@ -28,8 +28,11 @@ public struct Bot: Identifiable, Codable, Hashable, Sendable {
     public var state: BotState?
     public var computer: String?
     public var mainSession: String
+    /// The still picture of its character (`data:image/…;base64,…`), where it has one.
+    public var portrait: String?
     public init(id: String, name: String, model: String? = nil, effort: String? = nil, face: BotFaceSpec? = nil,
-                state: BotState? = nil, computer: String? = nil, mainSession: String) {
+                state: BotState? = nil, computer: String? = nil, mainSession: String, portrait: String? = nil) {
+        self.portrait = portrait
         self.id = id; self.name = name; self.model = model; self.effort = effort; self.face = face
         self.state = state; self.computer = computer; self.mainSession = mainSession
     }
@@ -659,6 +662,8 @@ public enum EngineEvent: Hashable, Sendable {
     case activity(PhoneActivity)
     case answerFinished
     case botChanged(Bot)
+    /// A bot's record was told again: what stands for it may be another, a character that was removed too.
+    case botRecordChanged(bot: String)
     case botSummaryChanged(BotSummary)
     /// The person moved, pinned or unpinned a bot, here or elsewhere.
     case botOrderChanged(BotOrder)

@@ -79,7 +79,7 @@ private struct FilePlaces: View {
             List(places) { place in
                 Button { pick(place.id) } label: {
                     HStack(spacing: 12) {
-                        if let bot = place.bot { BotFaceView(name: bot.name, face: bot.face, mood: (bot.state ?? .idle).faceMood, size: 32) }
+                        if let bot = place.bot { BotPicture(bot: bot, mood: (bot.state ?? .idle).faceMood, size: 32) }
                         Text(place.name).fadesWhenLong(wrapLines: 1)
                         Spacer(minLength: 0)
                         if place.id == current { MossGlyph(.check, size: 18).accessibilityHidden(true) }

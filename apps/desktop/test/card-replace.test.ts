@@ -2,18 +2,19 @@
 // stood in for is the window's maker (index.ts `showFallbackCard`), which like the real one does nothing without an entry for
 // the card and nothing for a card already open.
 import { describe, expect, test } from "bun:test";
-import { netMove, pressWindowIsOpen, placeFromEngine, windowShowsCard, type CardPlace } from "../src/main/card-place";
+import { netMove, pressWindowIsOpen, placeFromEngine, type CardPlace } from "../src/main/card-place";
 import { CardReplacer, MAX_REPLACEMENTS } from "../src/main/card-replace";
 import { FallbackNet } from "../src/main/fallback-net";
 import { SealedFrames, type SealedCard } from "../src/main/sealed";
 import { fallbackOnVisibility } from "../src/main/shortcuts";
 
 const card = (id: string): SealedCard => ({ id, kind: "tool", computer: "Studio", origin: "user", issuedAt: 0, expiresAt: null, hash: "a".repeat(64), fields: {}, options: [{ id: "a", kind: "approve", label: "A" }, { id: "d", kind: "deny", label: "D" }] });
-const ISLAND = new Set([10, 11, 12]);
+/** The windows a card can show in: the main one, a session's, the pill. */
+const WINDOWS = new Set([10, 11, 12]);
 type Win = { closed: boolean };
 const MAIN = 1;
 
-function world(placed: { kind: "island" } | { kind: "strip"; program: "code"; window: string } = { kind: "island" }) {
+function world(placed: { kind: "elsewhere" } | { kind: "strip"; program: "code"; window: string } = { kind: "elsewhere" }) {
   const sealed = new SealedFrames();
   const opened: Win[] = [];
   // A fake clock: timers fire only when it is advanced.
@@ -30,7 +31,7 @@ function world(placed: { kind: "island" } | { kind: "strip"; program: "code"; wi
   const cardPlaces = new Map<string, CardPlace>();
   const placeCalls = new Map<string, number>();
   const log: string[] = [];
-  const buttonsShown = (id: string) => sealed.buttonsVisible(id, (w) => windowShowsCard(placed, w !== undefined && ISLAND.has(w)));
+  const buttonsShown = (id: string) => sealed.buttonsVisible(id);
   const r = new CardReplacer({
     cardsIn: (w, closed, doc) => sealed.windowGone(w, closed, doc),
     isPending: (id) => sealed.isPending(id),
@@ -61,7 +62,7 @@ function world(placed: { kind: "island" } | { kind: "strip"; program: "code"; wi
   const tokens: string[] = [];
   let reportRef: (token: string, visible: boolean) => void = () => undefined;
   const frames = (id: string, win: number, visible = true, doc = win) => {
-    if (sealed.get(id) === undefined) { sealed.fromCore(card(id)); cardPlaces.set(id, "island"); net.arm(id); }
+    if (sealed.get(id) === undefined) { sealed.fromCore(card(id)); cardPlaces.set(id, "waits"); net.arm(id); }
     const f = { parent: { processId: 100, routingId: doc } };
     for (const e of ["button:a", "button:d"]) { const t = sealed.mint(id, e, f, win)!.token; tokens.push(t); sealed.markVisible(t, visible); if (visible && buttonsShown(id)) net.disarm(id); else if (!visible) reportRef(t, false); }  // a new page says at once what it reads
   };
@@ -85,7 +86,7 @@ function world(placed: { kind: "island" } | { kind: "strip"; program: "code"; wi
 const openWindows = (w: ReturnType<typeof world>) => w.opened.filter((x) => !x.closed).length;
 
 describe("a place going away", () => {
-  for (const [name, win] of [["the bundled island", 10], ["a copy of the island", 11], ["the pill", 12]] as const) {
+  for (const [name, win] of [["the main window", 10], ["a session's window", 11], ["the pill", 12]] as const) {
     test(`${name} closing: the card's frames go, it is placed again, and the net's timer runs`, () => {
       const w = world();
       w.frames("c1", win);
@@ -224,9 +225,9 @@ describe("a place going away", () => {
           default: w.advance(rnd(700)); // time passes: timers fire on their own
         }
         const shown = w.buttonsShown("c");
-        // Independent of the ops and of the code under test: both buttons visible in an island window, read off the raw channels.
+        // Independent of the ops and of the code under test: both buttons visible in a window, read off the raw channels.
         const seen = new Set<string>();
-        for (const [t, c] of store(w)) if (c.cardId === "c" && c.element.startsWith("button:") && w.sealed.isTokenVisible(t) && c.windowId !== undefined && ISLAND.has(c.windowId)) seen.add(c.element);
+        for (const [t, c] of store(w)) if (c.cardId === "c" && c.element.startsWith("button:") && w.sealed.isTokenVisible(t) && c.windowId !== undefined && WINDOWS.has(c.windowId)) seen.add(c.element);
         expect(shown).toBe(seen.size === 2);
         if (shown) hiddenSince = undefined;
         else {

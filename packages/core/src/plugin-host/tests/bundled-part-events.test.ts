@@ -99,8 +99,8 @@ describe("the bundled parts' events", () => {
   test("the walk finds the parts, and what they listen for", () => {
     expect(all.length).toBeGreaterThan(15);
     expect(all.some((p) => p.id === "alpha")).toBe(true);
-    // The island listens for cards; the plugin index for its card notes.
-    expect([...listened(all.find((p) => p.id === "moss/island")!.dir).keys()]).toContain("card_pending");
+    // The conversation listens for cards; the plugin index for its card notes.
+    expect([...listened(all.find((p) => p.id === "moss/conversation")!.dir).keys()]).toContain("card_pending");
     expect([...listened(all.find((p) => p.id === "moss/plugin-index")!.dir).keys()]).toContain("plugin_card_note");
   });
 

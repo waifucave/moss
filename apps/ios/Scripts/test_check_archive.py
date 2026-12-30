@@ -45,6 +45,10 @@ class Archive(unittest.TestCase):
     def test_reports_need_their_kind_of_data(self):
         self.assertIn("OtherUserContent", c.privacy_problems(MANIFEST, ALL, "https://reports.example/")[0])
 
+    def test_notifications_need_the_push_address(self):
+        self.assertIn("DeviceID", c.privacy_problems(MANIFEST, ALL, "", notifies=True)[0])
+        self.assertEqual(c.privacy_problems({**MANIFEST, "NSPrivacyCollectedDataTypes": [{"NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeDeviceID"}]}, ALL, "", True), [])
+
     def test_uses_are_read_from_symbols_and_selectors(self):
         self.assertEqual(c.uses({"_fstat", "_malloc"}, {"systemUptime"}), {"FileTimestamp", "SystemBootTime"})
 

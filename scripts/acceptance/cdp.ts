@@ -166,8 +166,8 @@ export class Cdp {
     } else if (m.method === "Target.detachedFromTarget") {
       this.gone(m.params.sessionId as string);
     } else if (m.method === "Target.targetInfoChanged") {
-      // A target attached before its page loaded (a surface window: the island, the pill) was named by its first
-      // address, about:blank: its own address once it has one (the island press found no island target without it).
+      // A target attached before its page loaded (a surface window: the pill) was named by its first
+      // address, about:blank: its own address once it has one (a step found no such target without it).
       const info = m.params.targetInfo as { url: string; type: string; targetId: string };
       for (const f of this.frames.values()) if (f.targetId === info.targetId) { f.url = info.url; f.type = info.type; }
     } else if (m.method === "Runtime.consoleAPICalled") {

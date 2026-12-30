@@ -193,8 +193,8 @@ describe("every templated setting cards, not only a host's", () => {
   // A command hook gets every plain setting in its environment (`CLAUDE_PLUGIN_OPTION_<KEY>`), so with one, every plain
   // setting feeds what runs; the same tree with its hook's arg moved to a server's arg has an untemplated setting.
   const noHook = { ...manifest, contributes: { ...manifest.contributes, hooks: [], mcpServers: { ...manifest.contributes.mcpServers, more: { type: "stdio", command: "bin/more", args: ["${setting:hookArg}"] } } } };
-  const make = (openCard?: ReturnType<typeof cards>["open"], m: object = manifest) => new PluginSettings({
-    registry: { get: (id: string) => (id === "runner" ? ({ id, name: "Runner", manifest: m } as never) : undefined) },
+  const make = (openCard?: ReturnType<typeof cards>["open"], m: object = manifest, source = "installed") => new PluginSettings({
+    registry: { get: (id: string) => (id === "runner" ? ({ id, name: "Runner", manifest: m, source } as never) : undefined) },
     backend: memoryPluginSettings(), ...(openCard ? { openCard: openCard as never } : {}),
   });
 
@@ -244,6 +244,10 @@ describe("every templated setting cards, not only a host's", () => {
     expect(by("size")).not.toHaveProperty("asks");
     for (const k of ["region", "profile", "hookArg", "server"]) expect([k, by(k)?.asks]).toEqual([k, true]);
     expect(by("theme")).not.toHaveProperty("asks");
+    // A page of Settings is named for a plugin MOSS ships only: a copy of one keeps its own page.
+    const paged = { ...m, settings: { ...m.settings, size: { ...m.settings.size, page: "appearance" } } };
+    const pageOf = async (source: string) => (await make(undefined, paged, source).views("runner")).find((v) => v.key === "size")?.page;
+    expect([await pageOf("bundled"), await pageOf("installed")]).toEqual(["appearance", undefined]);
     // With the command hook, every plain setting feeds it.
     expect((await make().views("runner")).every((v) => v.asks === true)).toBe(true);
   });

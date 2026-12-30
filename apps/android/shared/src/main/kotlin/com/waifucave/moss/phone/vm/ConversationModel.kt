@@ -86,6 +86,9 @@ class ConversationModel(
     val turnBegan: Long? by derivedStateOf { kept.lastOrNull { it.quiet == QuietLine.Began }?.at }
     /** The turn's own line ("Alpha is thinking"), as the computer says it. */
     // Only live insertions count. Loading history or reconnecting must not announce an old answer.
+    /** The bot's record was told again: its character may be another, or gone. */
+    var characterRevision by mutableStateOf(0L)
+        private set
     var answerRevision by mutableStateOf(0L)
         private set
     var sentRevision by mutableStateOf(0L)
@@ -605,13 +608,15 @@ class ConversationModel(
             }
             is EngineEvent.ScreenWorkChanged -> computer.changed(event.worker, event.computer, event.now)
             is EngineEvent.Retrying -> if (event.subject == sessionID && ownSession) retry = event.retry?.takeIf { isRunning }
+            is EngineEvent.BotRecordChanged -> if ((source as? Source.OfBot)?.bot?.id == event.bot) characterRevision++
             is EngineEvent.EventsMissed -> {
                 runningActions = emptySet()
                 retry = null
+                characterRevision++
                 recover(missed = true)
             }
             // Back after a failed read: read now what was missed. (Away, whether a request is still tried again isn't known: the next one says.)
-            is EngineEvent.Connection -> if (event.state != ConnectionState.Connected) retry = null else recover(missed = false)
+            is EngineEvent.Connection -> if (event.state != ConnectionState.Connected) retry = null else { characterRevision++; recover(missed = false) }
             is EngineEvent.Delivered -> if (event.subject == sessionID) {
                 // Taken back in a bot's conversation, its place stays, and the files sent with it go.
                 kept = if (event.mark == Delivery.TakenBack) kept.mapNotNull { if (it.id != event.id) it else if (it.message == null || it.withMessage) null else it.tookBack() } else kept.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }

@@ -54,6 +54,8 @@ struct ReadsBack: ViewModifier {
     private struct Shape: Equatable { var y: CGFloat, content: CGFloat, height: CGFloat }
     @MainActor private final class Place { var shape = Shape(y: 0, content: 0, height: 0) }
     private static let speed = UserDefaults.standard.double(forKey: "readBack")
+    /// Seconds before it begins (`-readBackAfter`): longer where something is to stand first.
+    private static let after = UserDefaults.standard.double(forKey: "readBackAfter")
     func body(content: Content) -> some View {
         if Self.speed > 0 {
             content
@@ -64,7 +66,7 @@ struct ReadsBack: ViewModifier {
         } else { content }
     }
     private func read() async {
-        try? await Task.sleep(for: .seconds(8))
+        try? await Task.sleep(for: .seconds(max(8, Self.after)))
         let from = place.shape.y, start = ProcessInfo.processInfo.systemUptime
         var before = start, took: [Double] = [], empties = 0, most: CGFloat = 0
         while before - start < 4, place.shape.y > 1 {

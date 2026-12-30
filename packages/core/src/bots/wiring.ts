@@ -56,6 +56,7 @@ import { OLD_PLUGIN_MANIFEST } from "../old-names";
 import { pendingPluginBots } from "./move";
 import type { PluginBotSettings } from "./plugin-bot-settings";
 import { BotRecordStore, type BotPluginSettingsPort } from "./records";
+import { BotFigures } from "./figures";
 import { botRecordMethods } from "./records-rpc";
 import { botLevel } from "./level";
 import { recordToolDefs, type RecordToolsDeps } from "./records-tools";
@@ -512,6 +513,9 @@ export function createBotSide(o: BotSideOptions): BotSide {
   // hasn't moved yet.
   const source = o.botSource ?? botSource();
   let records: BotRecordStore | undefined;
+  // The bots' characters, for the person's phones.
+  const figures = o.pillTargets === undefined ? undefined
+    : new BotFigures({ registry: o.registry, host: o.pillTargets, home: o.home, changed: (id) => records?.looksAnew(id), ...(o.warn ? { log: o.warn } : {}) });
   if (source === "records") {
     const store: BotRecordStore = new BotRecordStore({
       home: o.home, clock: o.clock,
@@ -520,6 +524,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       reserved: () => [...pendingPluginBots(o.registry, o.home, (id) => store.has(id), store.journal()), ...o.registry.list().map((r) => topPluginIdOf(r.id))],
       ...(o.pluginSettings === undefined ? {} : { pluginSettings: o.pluginSettings }),
       ...(o.warn === undefined ? {} : { warn: o.warn }),
+      looksMayHaveChanged: () => figures?.mayHaveChanged(),
     });
     records = store;
     // A bots' folder the drive couldn't list is looked at again until it can be.
@@ -742,7 +747,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       ...userSendMethods({ bots, sessions, sentAs: (id, clientMessageId) => host.sentAs(id, clientMessageId), files: { home: o.home, userHome: o.userHome ?? homedir(), computer: o.computer }, ...(o.pillTargets === undefined ? {} : { targets: { registry: o.registry, host: o.pillTargets } }) }),
       ...(routines === undefined ? {} : routineMethods({ routines, ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }) })),
       // Bots as engine data (lane BT): `bot.move.status` always; the record methods with records as the source.
-      ...botRecordMethods({ bots, host, capHome: { home: o.home, now: () => o.clock.now() }, ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }), ...(o.pluginSettings?.views === undefined ? {} : { pluginSettingViews: o.pluginSettings.views.bind(o.pluginSettings) }) }),
+      ...botRecordMethods({ bots, host, ...(figures === undefined ? {} : { figures }), capHome: { home: o.home, now: () => o.clock.now() }, ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }), ...(o.pluginSettings?.views === undefined ? {} : { pluginSettingViews: o.pluginSettings.views.bind(o.pluginSettings) }) }),
       // The deletion lane: the person deletes a session or a bot's conversation (`session.delete`).
       ...sessionDeletionMethods(deletion = { home: o.home, host, bots, computer: () => o.computer, now: () => o.clock.now(), openCard: deletionCards(o.approvals), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}), ...(deps.phoneMay ? { phoneMay: deps.phoneMay } : {}), ...(deps.deletion ?? {}) }),
       ...privateChats.methods(),

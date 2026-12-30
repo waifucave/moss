@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -279,7 +280,9 @@ internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineCli
         return
     }
     if (inFront()) LaunchedEffect(screen) { screen.follow() }
-    var taken by remember(screen) { mutableStateOf<ScreenDisplaysModel?>(null) }
+    val kept = LocalOpenScreens.current
+    // In the person's hands as Android started the window again: it still is.
+    var taken by remember(screen) { mutableStateOf(kept?.held?.takeIf { it.of == bot.id }?.let { screen.takeOver(it.on) }) }
     // Looked at again while the page is open: the bot may begin or end with a tab.
     var cards by remember(model, card) { mutableStateOf<TabWatchModel?>(null) }
     if (inFront()) LaunchedEffect(model, card) {
@@ -311,7 +314,10 @@ internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineCli
     // The bot goes on however the page is left; the environment gives it back by itself if this phone is gone.
     taken?.let { displays ->
         Dialog(onDismissRequest = { taken = null }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-            DisposableEffect(displays) { onDispose { CoroutineScope(Dispatchers.Main).launch { displays.giveBack(); screen.look() } } }
+            val context = LocalContext.current
+            Stands(kept, displays, put = { held = OpenScreens.Held(bot.id, displays.on) }, gone = { held = null })
+            // (Not while the window starts again: the environment waits a few seconds for the page that comes then, which takes it once more, and nobody is told to go on.)
+            DisposableEffect(displays) { onDispose { if (!context.startsAgain()) CoroutineScope(Dispatchers.Main).launch { displays.giveBack(); screen.look() } } }
             ScreenFlow(displays, bot.name, leave = phoneText("Give back")) { taken = null }
         }
     }
@@ -431,7 +437,7 @@ internal fun AgentsPage(client: EngineClient, cards: CardsModel, hostID: String,
                             val shown = shownAgents(group.agents, group.bot.id in whole, if (beside == 2) 4 else AGENTS_FIRST)
                             Column(Modifier.testTag("agents-" + group.bot.id), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
-                                    BotFace(group.bot.name, group.bot.face, (group.bot.state ?: BotState.idle).faceMood, 28.dp)
+                                    BotPicture(group.bot, (group.bot.state ?: BotState.idle).faceMood, 28.dp)
                                     Spacer(Modifier.width(10.dp))
                                     NameText(group.bot.name, MossType.chat.copy(fontWeight = FontWeight.SemiBold), c.text)
                                 }

@@ -335,7 +335,7 @@ function partsKeysOf(m: Manifest | undefined): { inside: string[]; beside: strin
 
 /** Whether a part beside the bot now wasn't beside it at the OK: `moved`, one that was inside the bot (an `own-bot` scope
  *  dropped, an `"app": true` added), what it reaches grown from one bot's tab and sessions to every tab and every bot;
- *  `added`, a new one (a second island tab, a new server with no `own-bot`), even when the OK card's words for the parts
+ *  `added`, a new one (a second sidebar button, a new server with no `own-bot`), even when the OK card's words for the parts
  *  beside it read the same. A snapshot kept before `parts` isn't compared. */
 function besideGrew(before: PluginFingerprint, after: PluginFingerprint): "moved" | "added" | undefined {
   if (before.parts === undefined || after.parts === undefined) return undefined;

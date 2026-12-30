@@ -37,7 +37,7 @@ macOS asks once whether MOSS Code may use the microphone. The first time you dic
 
 ## Talking with a session
 
-In MOSS Code you can also talk back and forth with a session. This is off until you turn on **Talk with your agents** in **Settings**, **Voice**, and pick who you talk through: Fish Audio, Google, OpenAI or xAI, with your own key there. Each says what it costs. Some speak your agent's own words; others talk by themselves and hand the work to your agent.
+In MOSS Code you can also talk back and forth with a session. This is off until you turn on **Talk with your agents** in **Settings**, **Voice**, and pick who you talk through: {{talk-makers}}, with your own key there. Each says what it costs. Some speak your agent's own words; others talk by themselves and hand the work to your agent.
 
 Then press the wave beside the microphone and speak. The answer is said aloud, and another press ends the talk. While it runs, what you say goes to the one you picked.
 

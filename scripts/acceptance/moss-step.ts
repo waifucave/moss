@@ -31,7 +31,7 @@ export const MOSS_LIST_STEP = "MOSS (the bots app) on a fresh home where only MO
 export const MOSS_MESSAGE_STEP = "MOSS: a message typed and sent in MOSS's conversation reaches her one conversation (the record's main session), and her reply is drawn there as text; markup in a message stays text";
 export const MOSS_UNDER_SETTINGS_STEP = "MOSS: a bot's question that comes while Settings is open with words in its search is said by one line over it; a press leads to the bot's conversation, the question is answered there, and Settings is back with the words";
 export const MOSS_CARD_STEP = "MOSS: an approval card from MOSS's turn is drawn in her conversation in MOSS's window by the router; an answer with no press of the person's is refused by MOSS, one signed as MOSS Code with MOSS's key is refused by the engine, and a real press on its sealed Approve is taken, signed with MOSS's own registered key (program moss) on a computer with no other answer key";
-export const MOSS_AWAY_STEP = "MOSS not in front: the router places MOSS's next card off MOSS's window (the engine's card.placement) and MOSS draws none; in front again, the card comes back into her conversation and a press there answers it";
+export const MOSS_AWAY_STEP = "MOSS not in front: MOSS's next card stays in her conversation in the window behind (the engine's card.placement) and is drawn there; in front again, a press there answers it";
 export const MOSS_PANEL_STEP = "MOSS's side panel: MOSS's live picture from her tool, watch only (a click on it reaches nothing), with the publisher's name, and her routines; the plugin that publishes it added behind its OK card, pressed in MOSS's strip";
 export const MOSS_TOOLS_STEP = "MOSS's Plugins page: a plugin's tool set off there is off in the engine's tool.permissions, and MOSS's next turn isn't offered it (it was before)";
 export const MOSS_INSTRUCTIONS_STEP = "MOSS's Settings: MOSS's instructions shown as they are now, edited in place and saved by the person with no card (instructionsEditRule: the person's own edit is free); her next turn is given them";
@@ -63,7 +63,7 @@ export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP,
 export const MOSS_ENV: Readonly<Record<string, string>> = { MOSS_BOT_SOURCE: "records" };
 
 interface CardSeen { id: string; hash: string; kind: string; bot?: string; session?: string; options: { id: string; kind: string; remember?: string }[]; fields?: unknown }
-type Placement = { kind: "conversation" | "strip"; program: string; window: string } | { kind: "island" } | { kind: "elsewhere" };
+type Placement = { kind: "conversation" | "strip"; program: string; window: string } | { kind: "elsewhere" };
 interface RecordView { id: string; name: string | { en: string }; mainSession: string; model?: string; face?: { shape?: string; color?: string; eyes?: string; temper?: string }; madeBy: { kind: string; id?: string } }
 
 /** What run.ts gives the unit. */
@@ -840,21 +840,18 @@ async function awayRowBehind(s: UnitState, a: RecordView, from: number): Promise
     const seen = (s.x.fake.requests.slice(asked) as { lastUserText: string }[]).filter((r) => r.lastUserText.includes("moss away")).length;
     s.x.fail(`${err instanceof Error ? err.message : String(err)} (her session: ${v?.session.status ?? "unread"}; requests to the model carrying the message: ${seen} of ${s.x.fake.requests.length - asked})`);
   });
-  const away = await s.x.until("the card placed off MOSS's window", 20_000, async () => {
-    const p = await placementOf(s.c, card.id);
-    return p !== undefined && !((p.kind === "conversation" || p.kind === "strip") && p.program === "moss") ? p : undefined;
-  }, 300).catch(async () => s.x.fail(`with MOSS behind, the card is placed ${placeWords(await placementOf(s.c, card.id))}`));
-  await sleep(1_000);
-  const drawn = await s.w.eval<boolean>(`!!document.querySelector('[data-card=${JSON.stringify(card.id)}]')`);
-  if (drawn) s.x.fail(`MOSS drew the card while it was placed ${placeWords(away)}`);
-  writeFileSync(s.front, "front");
-  const back = await s.x.until("the card placed in her conversation again", 20_000, async () => {
+  const inHer = async () => {
     const p = await placementOf(s.c, card.id);
     return p?.kind === "conversation" && p.program === "moss" ? p : undefined;
-  }, 300).catch(async () => s.x.fail(`MOSS in front again, the card is placed ${placeWords(await placementOf(s.c, card.id))}`));
+  };
+  const away = await s.x.until("the card placed in her conversation, with MOSS behind", 20_000, inHer, 300).catch(async () => s.x.fail(`with MOSS behind, the card is placed ${placeWords(await placementOf(s.c, card.id))}`));
+  await s.x.until("the card drawn in MOSS's window, behind the other app's", 15_000, async () => ((await s.w.eval<boolean>(`!!document.querySelector('[data-card=${JSON.stringify(card.id)}]')`)) ? true : undefined), 300);
+  writeFileSync(s.front, "front");
+  await sleep(1_000);
+  const back = await s.x.until("the card still placed in her conversation", 20_000, inHer, 300).catch(async () => s.x.fail(`MOSS in front again, the card is placed ${placeWords(await placementOf(s.c, card.id))}`));
   await s.w.pressApprove(card.id);
   await s.x.until("the card answered", 15_000, async () => ((await cardIds(s.c)).has(card.id) ? undefined : true), 300);
-  return `MOSS behind: the card placed ${placeWords(away)} and not drawn in MOSS; MOSS in front: placed ${placeWords(back)}, drawn and pressed there, accepted`;
+  return `MOSS behind: the card placed ${placeWords(away)} and drawn there; MOSS in front: placed ${placeWords(back)}, pressed there, accepted`;
 }
 
 async function panelRow(s: UnitState): Promise<string> {
@@ -956,7 +953,7 @@ async function ticksRow(s: UnitState): Promise<string> {
   const page = (await s.w.cdp.evaluate((await s.w.cardFrame(ok.id)).session, "({ from: Math.round(performance.timeOrigin), drawn: Math.round(performance.timeOrigin + (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN)) })").catch(() => undefined)) as { from: number; drawn: number } | undefined;
   if (page !== undefined) console.error(`acceptance: MOSS card with boxes: its page first drawn ${page.drawn - page.from} ms after it began; its frame's heights ${times.filter(([, h]) => h !== "").map(([at, h]) => `${h} at ${at - page.from} ms`).join(", ")}`);
   if (stillTicked) s.x.fail("a click on the second box reached it and left it ticked");
-  // The person looks at another app and comes back: a plugin they added stays in MOSS's window meanwhile (never on the island), its boxes as they left them.
+  // The person looks at another app and comes back: a plugin they added stays in MOSS's window meanwhile, its boxes as they left them.
   const left = Object.fromEntries(ids.map((id) => [id, id !== `${installed.id}/beta`]));
   writeFileSync(s.front, "back");
   try {

@@ -404,6 +404,7 @@ async function main(): Promise<number> {
   const cards = async (cl: MossClient) => (await cl.request<{ cards: Card[] }>("card.list")).cards;
   const approve = async (cl: MossClient, card: Card) => {
     const option = card.options.find((x) => x.kind === "approve") ?? fail(`card ${card.kind} has no approve option`);
+    await cl.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] }).catch(() => undefined);
     const frame = await cl.request<{ channel: string }>("card.frame", { id: card.id });
     const r = await cl.request<{ accepted: boolean; reason?: string }>("card.answer", { id: card.id, hash: card.hash, option: option.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
     if (!r.accepted) fail(`card.answer refused: ${r.reason ?? "no reason"}`);
@@ -619,7 +620,7 @@ async function main(): Promise<number> {
     type Out = { tool: string; input: Record<string, unknown>; text: string; isError: boolean; length: number; tail: string; callTs: number; resTs: number; images: { mediaType: string; bytes: number; sha256: string }[]; after: string };
     /** One model round of these calls (`ACCEPTANCE-CALLS`), each result on its own call, with its times from the session. */
     const roundOn = async (calls: { tool: string; input: Record<string, unknown> }[], bound = 240_000, answer = yes, session = bot, showing = "alpha") => {
-      // MOSS's window in front, said again before each round: a card goes to the island when MOSS's presence is stale,
+      // MOSS's window in front, said again before each round: a card waits with no window when MOSS's presence is stale,
       // and only a card in MOSS's window takes MOSS's signed press. The window shows the bot whose turn this is.
       await mossApp.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: showing } }] });
       const asked = fake!.requests.length;

@@ -95,6 +95,9 @@ export const AuthSchema = z.discriminatedUnion("method", [
   z.strictObject({ method: z.literal("core"), flow: z.enum(CORE_SIGN_IN_FLOWS), help: utf16(2000).optional(), placement: KeyPlacementSchema.optional() }),
 ]);
 
+/** The pages of Settings a bundled plugin's setting may stand on (`page`). */
+export const SETTING_PAGES = ["appearance", "models", "notifications"] as const;
+
 export const SettingSchema = z.strictObject({
   type: z.enum(["string", "number", "boolean", "enum", "color", "secret"]),
   title: Text,
@@ -126,6 +129,9 @@ export const SettingSchema = z.strictObject({
    *  after their press in it. Its scope is `device` or `bot-device`, and its default isn't true. One that `dependsOn` another setting goes on by itself
    *  when the person picks that one there for the first time, and off when that one goes back to its default. */
   userOnly: z.boolean().optional(),
+  /** The page of Settings it stands on, in both apps and on the phones, in place of its plugin's own. For the plugins MOSS ships only, and not for a
+   *  bot's value. */
+  page: z.enum(SETTING_PAGES).optional(),
 });
 
 // -------------------------------------------------------------------------------------------------
@@ -366,6 +372,19 @@ export const ServiceSchema = z.strictObject({
   ...declares,
 });
 
+/** A `figures` entry: a bot's character on the person's phones. `page` is one module of the plugin's that draws it (built as a page of its own, with
+ *  everything it needs inside); `handler` answers `{ bot }` with which character that bot has: `{ point, plugin, entry, field, name, about? }`, an entry of
+ *  a point this plugin's own tree declares and the field of it that names the character's file, or null for none. The files are the ones that point lets
+ *  an entry bring (its `files`). `about` (at most 16 KB) reaches the page as it is. */
+export const FigureSchema = z.strictObject({
+  id: EntryId,
+  page: Path,
+  /** The part of this plugin (its folder under `plugins/`) whose host has the handler; without it, this plugin's own. */
+  plugin: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).optional(),
+  handler: HandlerName,
+  ...declares,
+});
+
 /** A `relays` entry (§8.3): a service, and whether its handler keeps sync mail (`putMail`, `takeMail`, `ackMail`): only
  *  a relay that says so is the memory mailbox, and only those count when MOSS asks how many mail relays are on. */
 export const RelaySchema = z.strictObject({
@@ -427,8 +446,7 @@ export const UiSchema = z.object({
     /** How the surface stands when the main window is in front: `stays` (the default) or `steps-aside` (it leaves the
      *  screen and comes back when another app is in front). */
     front: z.enum(["stays", "steps-aside"]).optional(),
-    /** The surface draws the pending cards (with `approvals` and `approvals.all`): the platform's rule is one place at a
-     *  time, so it shows them only while the main window is not in front, and the window draws them otherwise. */
+    /** Accepted, and does nothing any more: a card that waits shows in the windows of MOSS and MOSS Code, never in a surface of its own. */
     cards: z.boolean().optional(),
     /** How the user summons it: `tap` (a four-finger tap on the trackpad, when the add-on is there). */
     summon: z.array(z.enum(["tap"])).max(1).optional(),
@@ -475,6 +493,7 @@ export const CORE_CONTRIBUTION_SCHEMAS = {
   relays: z.array(RelaySchema).max(16),
   notifiers: z.array(ServiceSchema).max(16),
   companions: z.array(ServiceSchema).max(16),
+  figures: z.array(FigureSchema).max(4),
   themes: z.array(ThemeEntrySchema).max(256),
   locales: z.array(LocaleEntrySchema).max(512),
   ui: z.array(UiSchema).max(1000),
@@ -502,6 +521,7 @@ export const ContributionsSchema = z.object({
   relays: CORE_CONTRIBUTION_SCHEMAS.relays.optional(),
   notifiers: CORE_CONTRIBUTION_SCHEMAS.notifiers.optional(),
   companions: CORE_CONTRIBUTION_SCHEMAS.companions.optional(),
+  figures: CORE_CONTRIBUTION_SCHEMAS.figures.optional(),
   themes: CORE_CONTRIBUTION_SCHEMAS.themes.optional(),
   locales: CORE_CONTRIBUTION_SCHEMAS.locales.optional(),
   ui: CORE_CONTRIBUTION_SCHEMAS.ui.optional(),

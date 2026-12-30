@@ -7,13 +7,12 @@
 // What the contract promises, for each pending card:
 // * A focused and visible window of the product draws it: in its conversation when that window shows the card's session
 //   or bot, otherwise in its own strip (a card with no session included).
-// * With no window focused, the island draws it while a background host is live; with none, it is `elsewhere` (the phone
-//   or the CLI answers; every device still shows it, item 91).
+// * With no window focused, one that is open has it: the one it is in, else the one that shows its session or bot, else the last in
+//   front. With none open it is `elsewhere`: it waits for one (the phone or the CLI may answer; every device still shows it, item 91).
 // * A report holds `PRESENCE_TTL_MS` (from the clock) or until its connection drops; a program's new report replaces its
 //   last. Any change places every pending card again, and `watch` hears each card that moved, with where it was.
-// * After an engine restart there are no reports, so cards go to the island until one arrives.
-// * `mayPress` follows the placement (`pressMatchesPlacement`): the island takes a press only for a card placed there, a
-//   window only for one placed in it.
+// * After an engine restart there are no reports, so cards wait until one arrives.
+// * `mayPress` follows the placement (`pressMatchesPlacement`): a window takes a press only for a card placed in it.
 import type { CardPlacement, PresenceReport, PressPlace, RoutedCard, WindowProgram } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "./common";
 
@@ -28,7 +27,7 @@ export interface CardRouter {
   report(from: { connId: number; program: WindowProgram }, report: PresenceReport): { ttlMs: number };
   /** The connection closed: its report goes at once. */
   dropped(connId: number): void;
-  /** Whether a background host is live on this computer (the island's surface). */
+  /** Whether a background host is live on this computer: it says with a notification that a card waits (`tells`). */
   hostLive(live: boolean): void;
   /** A card is pending: where it goes now. */
   pending(card: RoutedCard): CardPlacement;

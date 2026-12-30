@@ -25,8 +25,8 @@
  *   6. The engine started detached (`daemon run`, its output in `~/.moss-dev/logs/dev-copy-engine.log`), then both apps once its
  *      socket is there, each with the window mark ("MOSS Code Dev · lane/x · abc1234").
  *      The engine starts the dev copy's own background host (`MOSS Host Dev.app`, inside MOSS Code Dev.app: a character on the screen,
- *      the island, the pill, the menu-bar icon) as a packaged engine does; it goes when both dev apps are quit, and step 3 ends one that is left.
- *   7. The commit, each step's time, the total, the build worktree's size with its caches, and what the dev copy leaves out: no island or
+ *      the message pill, the menu-bar icon) as a packaged engine does; it goes when both dev apps are quit, and step 3 ends one that is left.
+ *   7. The commit, each step's time, the total, the build worktree's size with its caches, and what the dev copy leaves out: no message
  *      pill while the installed MOSS runs, no login item, no global shortcut, no update check, no browser native host.
  */
 import { spawn, spawnSync } from "node:child_process";

@@ -24,7 +24,7 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
   { name: "routines.read", lets: "Read the list of routines and their runs", ok: "sees your routines and their runs", warns: false },
   { name: "computers.read", lets: "Read the environment registry: each environment's folders, level and state", ok: "sees your environments, their folders and levels", warns: false },
   { name: "computers.control", lets: "Take and release holds and the user-working mark, learn where MOSS's windows are, and say when an action is running", ok: "controls the screen and input of your environments", warns: true },
-  /** Not in §5.4's table: added at M0 for the island's Devices tab (review S16). */
+  /** Not in §5.4's table: added at M0 (review S16). */
   { name: "devices.read", lets: "Read the user's devices: their names, kinds, links, which one is the main, and which are online", ok: "sees your devices", warns: false },
   /** Pairing and removing the user's own devices from a plugin's frame (Settings' Devices page). It changes who may reach the engine, so
    *  every change stays the user's own press in the frame, and adding or removing a device is still the engine's sealed card (spec §5.5,
@@ -38,14 +38,14 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
   /** The owner's ruling of 2026-11-17 (no plugin has a bot): a plugin's own cards are the ones its own tools' calls raised, in any
    *  session or bot's turn, and its moved bot's; the core names them on the card (`ownedBy`). */
   { name: "approvals", lets: "Hear which of the cards its own tools' calls raised are pending (in any session or bot's turn), never their text, and place their sealed frames", ok: "shows approval cards for its own tools", warns: true },
-  /** Lane G's F4 (the owner's ruling of 2026-11-15: nothing that only one plugin uses). What the island does for every card, any
+  /** Lane G's F4 (the owner's ruling of 2026-11-15: nothing that only one plugin uses). What MOSS's own parts do for every card, any
    *  plugin may do behind its OK card: with `approvals`, hear every pending card's meta (not only its own bot's, and the cards that
    *  have no bot: a plugin's OK, a change from Settings) and place their sealed frames, with the `card.*` look of its own. The
    *  sealed rules (the checks on a press, the page's own visibility and open-delay) do not move, and the card's words never reach it. */
   { name: "approvals.all", lets: "Needs `approvals` too: hear the meta of every pending card, not only its own tools' (a plugin's OK card, a change from Settings), place their sealed frames in a surface of its own, and give each the look of its own `card.*` tokens; the card's words never reach it and the press stays the sealed frame's own", ok: "shows all your approval cards, whichever bot or plugin asks, and takes your yes or no on them", warns: true },
   /** The user's own words as the user: what the Dispatch pill does, behind a call any plugin's part may make. */
   { name: "user.send", lets: "Send text the part chooses to any bot, any session (coding sessions too) or any `pill.target` entry, as the user, on any real click or key press inside its own frames (`useUserSend`); one send for one press, or one send after a press the app saw held and released, within 30 s of the release (hold-to-talk), the release of its own held key binding (`commands[].hold`) included, wherever the window's focus was; or, on one press, open a talk to one session (`useTalk`): until it ends its host half sends that session what it hears the user say (`talks`), as the user", ok: "sends messages to your bots and sessions as you, with text it chooses, when you click or press a key in its window, or press its own key anywhere in MOSS Code's window, or up to 30 seconds after you let go; and, while a talk you opened with a press is on, sends that one session what it hears you say", warns: true },
-  /** A window that floats: the island's and the pill's level. */
+  /** A window that floats: the pill's level. */
   { name: "overlay", lets: "Open surfaces (`app.surface` entries) that float above every other window on every desktop, over the menu bar and full-screen apps, as large as the screen (`alwaysOnTop`); without it a surface is an ordinary window level, at most 800 by 600", ok: "shows windows on top of everything else on your screen", warns: true },
   /** A line in the menu-bar (tray) menu. */
   { name: "tray", lets: "Add items to MOSS's menu-bar (tray) menu (`app.tray` entries): one that hides and shows a surface of its own, or runs a command of its own", ok: "adds items to the menu in your menu bar", warns: false },

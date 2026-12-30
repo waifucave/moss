@@ -69,7 +69,7 @@ export interface CanvasAppUnitCtx extends Pick<SetupUnitCtx, "root" | "logs" | "
   removeFixture(c: MossClient, cdp: Cdp, appLog: string, id?: string): Promise<void>;
   /** The model a session may be started on (signed in by the run's dummy key), and the one the engine defaults to. */
   keyedModel: string;
-  /** run.ts's `pressInHerTab`: a card pressed with her tab open (her conversation's buttons, else the island's or the fallback
+  /** run.ts's `pressInHerTab`: a card pressed with her tab open (her conversation's buttons, else the window's own or the app's
    *  card's); says where. */
   pressInHerTab(c: MossClient, cdp: Cdp, cardId: string, appLog: string): Promise<string>;
   /** MOSS Code's window in front or not (its test seam, MOSS_TEST_MAIN_FRONT_FILE); MOSS's window goes the other way. */

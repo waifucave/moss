@@ -224,7 +224,7 @@ describe("points and spots", () => {
   test("the core's points are §5.3's, and every daemon point is a manifest key", () => {
     expect(CORE_POINTS.map((p) => p.name)).toEqual([
       "bot", "models", "mcpServers", "skills", "agents", "agentBackends", "hooks", "commands", "triggers",
-      "turns", "computerProviders", "computer", "relays", "notifiers", "companions", "themes", "app.root", "app.surface", "app.background", "locales",
+      "turns", "computerProviders", "computer", "relays", "notifiers", "companions", "figures", "themes", "app.root", "app.surface", "app.background", "locales",
     ]);
     for (const p of CORE_POINTS) if (p.side === "daemon" || p.name === "themes" || p.name === "locales") expect(CORE_CONTRIBUTION_KEYS).toContain(p.name as never);
     expect(CORE_POINTS.filter((p) => p.uniqueBy).map((p) => `${p.name}.${p.uniqueBy}`)).toEqual([
@@ -289,7 +289,8 @@ describe("points and spots", () => {
     for (const name of WELL_KNOWN_POINT_NAMES) {
       const decl = catalogPointDecl(name);
       // A platform point's declaration also says `platform: true` (no plugin declares it); that mark is the catalog's, not a manifest field.
-      const { platform: _platform, ...declared } = decl as typeof decl & { platform?: boolean };
+      // So is `unshown` (a point nothing shows any more).
+      const { platform: _platform, unshown: _unshown, ...declared } = decl as typeof decl & { platform?: boolean; unshown?: boolean };
       expect(PointDeclSchema.safeParse(declared).success).toBe(true);
       expect(decl!.props !== undefined).toBe(SPOTS.some((s) => s.name === name));
     }
@@ -354,23 +355,15 @@ describe("points and spots", () => {
     expect(trigger("webhook", { id: "moss", namespace: "moss" })).toEqual([]);
   });
 
-  test("lane G's asks: reserved island tabs, always-on-top surfaces and pill targets' handlers are the moss tree's rules", () => {
+  test("lane G's asks: the words MOSS keeps for itself, always-on-top surfaces and pill targets' handlers are the moss tree's rules", () => {
     const entry = (ui: Record<string, unknown>, parent?: { id: string; namespace: string }, capabilities: string[] = []) => validateManifest(
       { manifest: 1, ...(parent ? {} : { id: "home" }), name: "Home", capabilities, engines: { moss: "^1.0.0" }, client: { entry: "ui/index.js" }, host: { entry: "host/index.ts" }, contributes: { ui: [ui] } },
       parent ? { parent, folderName: "home", bundled: true } : { folderName: "home" },
-    ).issues.map((i) => `${i.code}:${i.path}`);
+    ).issues.filter((i) => i.code !== "point_unshown").map((i) => `${i.code}:${i.path}`);
     const MOSS = { id: "moss", namespace: "moss" };
-    // A third-party island tab can't pose as Needs you, by id or by title in any case or width.
-    expect(entry({ spot: "island.tab", id: "needs-you", component: "Tab", title: "Lights" })).toEqual(["ui_reserved:/contributes/ui/0/id"]);
-    expect(entry({ spot: "island.tab", id: "lights", component: "Tab", title: "ＮＥＥＤＳ  you" })).toEqual(["ui_reserved:/contributes/ui/0/title"]);
-    expect(entry({ spot: "island.tab", id: "lights", component: "Tab", title: "Lights" })).toEqual([]);
-    expect(entry({ spot: "island.tab", id: "needs-you", component: "Tab", title: "Needs you" }, MOSS)).toEqual([]);
-    // Invisible characters, lookalike letters, accents and punctuation don't make it another title (#179's review).
-    for (const title of ["Needs\u200B you", "Needs y\u043Eu", "N\u0435eds you", "Ne\u0301eds you!", "needs_you", "NEEDS\u2060 YOU"]) {
-      expect([title, entry({ spot: "island.tab", id: "lights", component: "Tab", title })]).toEqual([title, ["ui_reserved:/contributes/ui/0/title"]]);
-    }
-    expect(entry({ spot: "island.tab", id: "needs_you", component: "Tab", title: "Lights" })).toEqual(["ui_reserved:/contributes/ui/0/id"]);
-    // Nor may a plugin be named so: the island labels a tab with its plugin's name.
+    // The island is gone: an entry made for it loads whatever it is called (`point_unshown` says that nothing shows it).
+    expect(entry({ spot: "island.tab", id: "needs-you", component: "Tab", title: "Needs you" })).toEqual([]);
+    // No plugin may be named with MOSS's own words: a place that labels a part with its plugin's name would say it.
     const named = (name: string, bundled = false) => validateManifest({ manifest: 1, ...(bundled ? {} : { id: "home" }), name }, bundled ? { parent: MOSS, folderName: "home", bundled: true } : { folderName: "home" })
       .issues.map((i) => `${i.code}:${i.path}`);
     expect(named("Needs\u200B y\u043Eu")).toEqual(["name_reserved:/name"]);
@@ -378,7 +371,7 @@ describe("points and spots", () => {
     expect(named("Lights")).toEqual([]);
     for (const name of ["MOSS", "M\u041ESS", "moss!"]) expect([name, named(name)]).toEqual([name, ["name_reserved:/name"]]);
     expect(named("MOSS", true)).toEqual([]);
-    // Always-on-top surfaces are for a plugin with the `overlay` capability, whoever it is (F4), and cards and the tray likewise.
+    // Always-on-top surfaces are for a plugin with the `overlay` capability, whoever it is (F4), and the tray likewise.
     const float = { spot: "app.surface", component: "Float", window: { type: "overlay", alwaysOnTop: true } };
     expect(entry(float)).toEqual(["ui_window_capability:/contributes/ui/0/window/alwaysOnTop"]);
     expect(entry(float, MOSS)).toEqual(["ui_window_capability:/contributes/ui/0/window/alwaysOnTop"]);
@@ -387,9 +380,9 @@ describe("points and spots", () => {
     // approvals.all alone is refused: it is a widening of `approvals`.
     expect(validateManifest({ manifest: 1, id: "home", name: "Home", capabilities: ["approvals.all"] }, { folderName: "home" }).issues.map((i) => `${i.code}:${i.path}`)).toEqual(["capability_needs:/capabilities/0"]);
     const cards = { spot: "app.surface", component: "Float", window: { type: "overlay", cards: true } };
-    expect(entry(cards, undefined, ["approvals"])).toEqual(["ui_window_capability:/contributes/ui/0/window/cards"]);
-    expect(entry(cards, undefined, ["approvals.all"])).toEqual(["capability_needs:/capabilities/0", "ui_window_capability:/contributes/ui/0/window/cards"]);
-    expect(entry(cards, undefined, ["approvals", "approvals.all"])).toEqual([]);
+    // One made to draw the waiting cards loads, and is told that nothing gives it any.
+    expect(entry(cards)).toEqual(["surface_cards_unused:/contributes/ui/0/window/cards"]);
+    expect(entry(cards, undefined, ["approvals", "approvals.all"])).toEqual(["surface_cards_unused:/contributes/ui/0/window/cards"]);
     expect(entry({ spot: "app.surface", component: "Float", window: { type: "overlay", front: "steps-aside", summon: ["tap"] } })).toEqual([]);
     expect(entry({ spot: "app.tray", id: "put-away", title: "Hide Home", toggles: "float" })).toEqual(["ui_window_capability:/contributes/ui/0"]);
     expect(entry({ spot: "app.tray", id: "put-away", title: "Hide Home", toggles: "float" }, undefined, ["tray"])).toEqual([]);
@@ -400,13 +393,13 @@ describe("points and spots", () => {
     expect(entry({ spot: "pill.target", component: "Target", title: "Lights" }).some((i) => i.endsWith("/handler"))).toBe(true);
     expect(entry({ spot: "pill.target", component: "Target", title: "Lights", handler: "lights" })).toEqual([]);
     expect(foldTitle(" Needs\u3000YOU ")).toBe("needsyou");
-    // As lane G's island compares: small capitals, Cherokee letters, I/1/l as one, "rn" as "m", and missing or
-    // invisible spaces fold too, so the manifest check and the island agree.
+    // As lane G's comparison has it: small capitals, Cherokee letters, I/1/l as one, "rn" as "m", and missing or
+    // invisible spaces fold too, so the manifest check and the pill agree.
     for (const t of ["Needsyou", "Needs\u200Byou", "\u0274\u1D07\u1D07\u1D05\uA731 \u028F\u1D0F\u1D1C"]) expect([t, foldTitle(t)]).toEqual([t, foldTitle("Needs you")]);
     for (const t of ["M0SS", "M\u041ESS", "\u041C\u041E\u0405\u0405", "\u039COSS", "M\u03BFSS"]) expect([t, foldTitle(t)]).toEqual([t, foldTitle("MOSS")]);
     expect(foldTitle("Rnoon")).toBe(foldTitle("moon"));
     // Lane G's cases: I and i are one letter, with 1, l, | and the Greek and Cyrillic lookalikes, so a bot named
-    // "Iris" refuses a pill target "iris"; "vv" reads as "w" and "cl" as "d", as the island folds them.
+    // "Iris" refuses a pill target "iris"; "vv" reads as "w" and "cl" as "d", as the fold has them.
     for (const [a, b] of [["Iris", "iris"], ["Ivy", "ivy"], ["ILSE", "ilse"], ["Iris", "lris"], ["Iris", "1ris"], ["Iris", "|ris"],
       ["Iris", "\u0399ris"], ["Iris", "\u0406ris"], ["iris", "\u0456ris"], ["iris", "\u03B9ris"], ["iris", "\u0131ris"], ["Iris", "\u0130ris"],
       ["Wanda", "Vvanda"], ["wanda", "\u03BD\u03BDanda"], ["Dot", "Clot"], ["dot", "cIot"], ["mimi", "rnirni"]] as const) {
@@ -418,8 +411,8 @@ describe("points and spots", () => {
     for (const t of ["MØSS", "M\u0585SS", "M\u0555SS", "\uA4DFOSS", "Ꮇ0SS", "MOSS™", "MOSS®", "M○SS", "M\u00F2SS", "MO\u0405S", "MOS\u0405"]) expect([t, foldTitle(t)]).toEqual([t, foldTitle("MOSS")]);
     expect(foldTitle("ħŧđ")).toBe("htd");
     expect(foldTitle("Iris")).not.toBe(foldTitle("Irma"));
-    // #264's review: lookalikes the island's own fold refused, which needed the order (NFKD and marks first, the map
-    // before and after case) and the island's tables: Cherokee, Armenian capitals, Greek sigmas, Cyrillic yi.
+    // #264's review: lookalikes the first fold refused, which needed the order (NFKD and marks first, the map
+    // before and after case) and more tables: Cherokee, Armenian capitals, Greek sigmas, Cyrillic yi.
     for (const t of ["Needs y\u0585u", "Needs y\u03C3u", "N\u0451eds you", "NEEDS Y\u13EBU", "NEEDS Y\u0555U", "NEEDS YO\u054D", "NEED\u054F YOU"]) expect([t, foldTitle(t)]).toEqual([t, foldTitle("Needs you")]);
     for (const t of ["M\u13EBSS", "M\u0555SS", "MO\u054FS", "MO\u0405S", "\u13B7OSS"]) expect([t, isReservedPluginName(t)]).toEqual([t, true]);
     // Too loose to keep: Greek eta reads as "n" only in some faces.
@@ -483,7 +476,7 @@ describe("tokens", () => {
 
   test("the accent tokens, the working bolt and the plume default to the base theme's neutrals: nothing blue with no theme either", () => {
     const base = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "..", "plugins", "moss", "plugins", "base-theme", "theme.json"), "utf8")) as { tokens: Record<string, string>; dark: { tokens: Record<string, string> } };
-    for (const name of [...SYSTEM_ACCENT_TOKENS, "color.accent.text", "color.accent.soft", "island.working", "pill.plume.tail", "pill.plume.body", "pill.plume.hot"]) {
+    for (const name of [...SYSTEM_ACCENT_TOKENS, "color.accent.text", "color.accent.soft", "pill.plume.tail", "pill.plume.body", "pill.plume.hot"]) {
       const t = TOKENS.find((x) => x.name === name)!;
       expect(t.default, `${name} light`).toBe(base.tokens[name]!);
       expect(t.dark ?? t.default, `${name} dark`).toBe(base.dark.tokens[name] ?? base.tokens[name]!);

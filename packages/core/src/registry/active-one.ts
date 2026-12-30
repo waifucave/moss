@@ -139,8 +139,13 @@ export class ActiveNotices {
     registry: ActiveRegistry & Pick<PluginRegistry, "watch">;
     language?(): string | Promise<string>;
     tell(point: RegisteredPoint, title: string, text: string, unavailable?: boolean): void;
+    /** A point that had none has one again, or has one as this starts: what was said of its lack is over. */
+    filled?(point: RegisteredPoint): void;
   }) {
-    for (const one of oneAtATimePoints(o.registry)) this.#last.set(one.point.name, this.#seen(one));
+    for (const one of oneAtATimePoints(o.registry)) {
+      this.#last.set(one.point.name, this.#seen(one));
+      if (one.active !== undefined) o.filled?.(one.point);
+    }
     this.#off = o.registry.watch(() => this.#check());
   }
 
@@ -175,6 +180,7 @@ export class ActiveNotices {
       const was = this.#last.get(one.point.name);
       const seen = this.#seen(one);
       this.#last.set(one.point.name, seen);
+      if (was?.ref === undefined && seen.ref !== undefined) this.o.filled?.(one.point);
       if (was?.ref === undefined || (seen.ref !== undefined && seen.ref.pluginId === was.ref.pluginId && seen.ref.entryId === was.ref.entryId)) continue;
       // The one that was active is still a filler: the user chose another, or a choice came back. Nothing to say.
       if (one.fillers.some((c) => same(c, was.ref))) continue;

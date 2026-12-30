@@ -14,7 +14,7 @@ const osascript = (script: string): Ran => {
 const LISTED = `tell application "System Events" to count windows of (every process whose name is "Electron")`;
 
 /** Puts the window at a place and a size, once macOS lists it. Returns what the system says of it after. `largest`: the app's small windows (the message
- *  pill, the island) may be listed before it. */
+ *  pill) may be listed before it. */
 export async function placeWindow(to: Place, o: { largest?: boolean; ms?: number; run?: (script: string) => Ran; wait?: (ms: number) => Promise<unknown>; now?: () => number } = {}): Promise<string> {
   const run = o.run ?? osascript, now = o.now ?? Date.now, wait = o.wait ?? ((ms: number) => new Promise((r) => setTimeout(r, ms))), ms = o.ms ?? 60_000;
   for (const end = now() + ms; ;) {

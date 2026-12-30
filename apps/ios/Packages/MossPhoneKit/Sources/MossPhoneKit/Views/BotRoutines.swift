@@ -136,7 +136,7 @@ struct BotRoutines: View {
         let shape = RoundedRectangle(cornerRadius: 24, style: .continuous), bot = model.bot
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                BotFaceView(name: bot.name, face: bot.face, mood: (bot.state ?? .idle).faceMood, size: 28).frame(width: 32)
+                BotPicture(bot: bot, mood: (bot.state ?? .idle).faceMood, size: 28).frame(width: 32)
                 Text(bot.name).font(.body.weight(.semibold)).fadesWhenLong(wrapLines: nil).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 Button { editing = RoutineEditModel(newIn: model) } label: { MossGlyph(.plus, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).contentShape(.rect) }

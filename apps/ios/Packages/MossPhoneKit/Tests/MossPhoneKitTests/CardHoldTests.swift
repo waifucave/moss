@@ -8,6 +8,13 @@ import XCTest
         return Card(id: id, kind: c.kind, session: "c1", issuedAt: 0, expiresAt: .max, hash: c.hash, fields: c.fields, options: c.options)
     }
 
+    func testACardInTheMessageBoxKeepsACardsCornersAndTheEmptyBoxStaysAPill() {
+        XCTAssertEqual(ComposerMetrics.radius(tall: false, card: true, spoken: false, grows: false), 23, "MOSS Code")
+        XCTAssertEqual(ComposerMetrics.radius(tall: false, card: true, spoken: false, grows: true), 23, "MOSS")
+        XCTAssertEqual(ComposerMetrics.radius(tall: true, card: true, spoken: false, grows: false), 28, "with the keys up")
+        XCTAssertEqual(ComposerMetrics.radius(tall: false, card: false, spoken: false, grows: false), ComposerMetrics.restingRadius)
+    }
+
     // The card stands in the message box now, one at a time: what is held is that card, not the conversation above it.
     func testAFingerOnACardKeepsItUntilAMomentAfterItLifts() async throws {
         let hold = CardHold()

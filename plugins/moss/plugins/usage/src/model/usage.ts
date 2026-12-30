@@ -1,5 +1,5 @@
-// The usage views' model (spec §12 "Usage tracking"): plan readings and usage totals as the island's Usage tab and the
-// Usage section of Settings show them. The data is `usage.read`'s, mirrored here from lane B's protocol
+// The usage views' model (spec §12 "Usage tracking"): plan readings and usage totals as the Usage section of
+// Settings shows them. The data is `usage.read`'s, mirrored here from lane B's protocol
 // (`packages/protocol/src/usage.ts` on `lane/b-m0`) until #157 merges and the parts import it. Pure: every function
 // takes `now`, and nothing here reads a clock, a file or the network.
 
@@ -191,7 +191,7 @@ export function windowTitle(window: string): string {
   return window;
 }
 
-/** "in 2 h 14 min", "in 3 days", "tomorrow at 09:00" would need a locale clock; the island keeps to the relative. */
+/** "in 2 h 14 min", "in 3 days", "tomorrow at 09:00" would need a locale clock; this keeps to the relative. */
 export function inWords(at: number, now: number): string {
   const ms = Math.max(0, at - now);
   const minutes = Math.ceil(ms / MINUTE);
@@ -322,13 +322,6 @@ export function rangeOf(range: UsageRange, now: number): { from: number; to: num
   return { from: Math.max(0, now - span), to: now };
 }
 
-/** Local midnight today, for the island's "Today". */
-export function startOfDay(now: number): number {
-  const d = new Date(now);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
-}
-
 export type Metric = "cost" | "tokens";
 
 export function tokensOf(g: { inputTokens: number; outputTokens: number }): number {
@@ -418,10 +411,4 @@ export function breakdown(groups: readonly UsageGroup[], by: GroupBy, metric: Me
     rows.push({ key: "\u0000other", title: t("moss.usage.other", { count: tail.length }), inputTokens: rest.inputTokens, outputTokens: rest.outputTokens, costUsd: rest.costUsd, share: sum > 0 ? v / sum : 0 });
   }
   return rows;
-}
-
-/** "1.2M tokens · $3.40", the island's line for a source today. */
-export function amountWords(g: { inputTokens: number; outputTokens: number; costUsd?: number }): string {
-  const tokens = t("moss.usage.tokens", { count: compactCount(tokensOf(g)) });
-  return g.costUsd === undefined ? tokens : `${tokens} · ${costWords(g)}`;
 }

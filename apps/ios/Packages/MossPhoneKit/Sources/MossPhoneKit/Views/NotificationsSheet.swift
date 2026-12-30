@@ -23,7 +23,7 @@ struct NotificationsSheet: View {
                         let whose = bot(card), id = "card-" + card.id
                         NotificationRow(title: Sealed.visible(card.about?.question ?? cardWords(card.heading)), whose: whose?.name ?? phoneText("A bot"), isOpen: open == id, onPress: { press(id) },
                                         titled: { cards.sighted(card, on: $0) }, seenKey: card.hash) {
-                            if let whose { BotFaceView(name: whose.name, face: whose.face, mood: .idle, size: 30) } else { NotificationSign(.hand) }
+                            if let whose { BotPicture(bot: whose, size: 30) } else { NotificationSign(.hand) }
                         } more: {
                             CardView(card: card, in: cards, accent: whose.flatMap { CardPalette.customPin($0.face?.color) ?? CardPalette.botAccent(name: $0.name, face: $0.face) }).underItsTitle()
                         }

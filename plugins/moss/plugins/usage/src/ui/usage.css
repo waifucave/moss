@@ -1,44 +1,5 @@
-/* The usage plugin's styles: the island's Usage tab (on the island's tokens, `--moss-island-*`) and the Usage section
-   of Settings (on the app's, `--moss-color-*`). Every colour is a token with the base theme's value as its fallback;
+/* The usage plugin's styles: the Usage section of Settings (on the app's tokens, `--moss-color-*`). Every colour is a token with the base theme's value as its fallback;
    status colours always come with words. */
-
-/* ---- The island's Usage tab ---------------------------------------------------------------------------------- */
-
-.clv-usage-bar {
-  position: relative;
-  height: 4px;
-  margin: 3px 0 1px;
-  border-radius: 2px;
-  background: var(--moss-island-option, #FFFFFF1F);
-  overflow: hidden;
-}
-
-.clv-usage-bar > span {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 2px;
-  background: var(--moss-island-working, #F2F2F2);
-}
-
-.clv-usage-bar[data-level="near"] > span {
-  background: var(--moss-island-attention, #FFC747);
-}
-
-.clv-usage-bar[data-level="high"] > span,
-.clv-usage-bar[data-level="out"] > span {
-  background: var(--moss-island-danger, #FF6B70);
-}
-
-/* A stale reading's bar is muted, whatever its level: its words say how old it is. */
-.clv-row[data-quiet="true"] .clv-usage-bar > span {
-  background: var(--moss-island-muted, #8B8B8B);
-}
-
-.clv-usage-plan {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
 
 /* ---- The Usage section of Settings --------------------------------------------------------------------------- */
 

@@ -73,6 +73,7 @@ import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.CardNote
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.ConversationModel
+import com.waifucave.moss.phone.vm.BotFigureModel
 import com.waifucave.moss.phone.vm.LocalKeptFiles
 import com.waifucave.moss.phone.ui.openui.LocalReplyInterface
 import com.waifucave.moss.phone.ui.openui.ReplyInterface
@@ -257,7 +258,8 @@ fun ConversationScreen(
     }
     val busy = model.turnLine != null || (bot != null && (mood == FaceMood.thinking || mood == FaceMood.working))
     val usesComputer = model.computer.uses
-    var showsScreen by remember(model) { mutableStateOf(false) }
+    val openScreens = LocalOpenScreens.current
+    var showsScreen by remember(model) { mutableStateOf(openScreens?.page?.of == model.computer.worker.id) }
     if (showsScreen) ComputerScreen(model, bot) { showsScreen = false }
     // A bot's answer, a card or a question stands instead of its line.
     val writes = busy && (bot == null || (model.stepLine != null && model.question == null && privatePrompts.isEmpty() && waitingCards.none { cards.note(it) == null }))
@@ -948,7 +950,7 @@ fun ConversationScreen(
             },
         )
     }
-    if (bot != null && !threadOpen) BotTop(bot, mood, { onBotLook(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount,
+    if (bot != null && !threadOpen) BotTop(bot, mood, rememberCharacter(bot, model), { onBotLook(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount,
         browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) }, modifier = measureTitle) {
         if (!model.gone && !model.reconnecting) key(model.engine, bot.mainSession) {
             TalkButton(model.engine, bot.mainSession, bot) { voicePanel = it }
@@ -1016,7 +1018,7 @@ private val BOT_CAPSULE_OVERLAP = 10.dp
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> Unit, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit, modifier: Modifier, voice: @Composable () -> Unit) {
+private fun BotTop(bot: Bot, mood: FaceMood, figure: BotFigureModel, look: () -> Unit, settings: () -> Unit, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit, modifier: Modifier, voice: @Composable () -> Unit) {
     val c = MossTheme.colors
     val large = largeText()
     Box(modifier.fillMaxWidth().testTag("bot-top")) {
@@ -1041,13 +1043,15 @@ private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> U
             )
             Column(
                 Modifier.align(Alignment.TopCenter).padding(top = 4.dp).testTag("bot-top-title")
-                    .semantics(mergeDescendants = true) { heading(); contentDescription = bot.name }
+                    .semantics(mergeDescendants = true) { heading(); contentDescription = bot.name; figure.standing?.let { stateDescription = it } }
                     .combinedClickable(remember { MutableInteractionSource() }, null, onClickLabel = phoneText("Customize"), onLongClickLabel = phoneText("Bot settings"), onLongClick = settings, onClick = look),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // The whole shape is there; the name lies over its foot, which shines through it softly.
                 val face = rememberGraphicsLayer(); val shine = rememberGraphicsLayer()
-                BotFace(bot.name, bot.face, mood, BOT_FACE, Modifier.testTag("bot-top-face").drawWithContent { face.record { this@drawWithContent.drawContent() }; drawLayer(face) })
+                // (Hers doesn't: a web view is drawn once.)
+                val ownFace = !showsPortrait(bot, figure)
+                BotHead(bot, mood, BOT_FACE, figure, Modifier.testTag("bot-top-face").drawWithContent { face.record { this@drawWithContent.drawContent() }; drawLayer(face) })
                 // The pill overlaps the face's foot: its layout height is shorter than it draws, so the title's bottom is the pill's.
                 val overlap = with(LocalDensity.current) { BOT_CAPSULE_OVERLAP.roundToPx() }
                 val density = LocalDensity.current
@@ -1070,7 +1074,7 @@ private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> U
                                 // (Worked out before the block: in it the density asks itself, without an end.)
                                 val x = (size.width - BOT_FACE.toPx()) / 2; val y = (BOT_CAPSULE_OVERLAP - BOT_FACE).toPx()
                                 shine.record { translate(x, y) { drawLayer(face) } }
-                                drawLayer(shine)
+                                if (ownFace) drawLayer(shine)
                             }
                             .padding(start = 16.dp, end = 9.dp, top = 5.dp, bottom = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,

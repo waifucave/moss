@@ -872,8 +872,22 @@ class FakeEngineClient(
     var knowsOthers = true
     /** Tests: whether another environment can be reached. */
     fun setOnline(computer: String, online: Boolean) { settingsEnvironments.replaceAll { if (it.computer == computer) it.copy(online = online) else it } }
+    private var character: SampleCharacter? = null
+    private var characterOf = ""
+    /** Gives one bot a character; null: this environment is from before characters. */
+    fun setCharacter(c: SampleCharacter?, of: String, portrait: String?) {
+        val had = characterOf
+        character = c; characterOf = of
+        botList.replaceAll { if (it.id == of) it.copy(portrait = portrait) else it }
+        for (id in setOf(had, of)) if (id.isNotEmpty()) emit(EngineEvent.BotRecordChanged(id))
+    }
     override suspend fun <T> host(request: HostRequest<T>): T {
         maybeFail()
+        if (request.method == "bot.figure" || request.method == "bot.figureRead") {
+            hostCalls.add(request.method to request.params.toString())
+            val c = character ?: throw HostSettingsNotOffered()
+            return request.answer(if (request.params.optString("bot") == characterOf) c.answer(request.method, request.params) else "{}") { it }
+        }
         if (!offersHostPages || !offersSettingsList || keepsInstructions && request.method == "bot.instructions.set") throw HostSettingsNotOffered()
         if (request.method == "session.phoneFeatures") return request.answer(org.json.JSONObject().put("features", org.json.JSONArray(if (scenario == Scenario.work) code.controls.value.features.toList() else emptyList<String>())).toString()) { it }
         hostCalls.add(request.method to request.params.toString())

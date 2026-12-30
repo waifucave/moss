@@ -236,16 +236,16 @@ describe("what a decision rests on stays readable", () => {
     expect(readable("card.font.size", "40px")).toBe(true);
     expect(readable("card.font.size", "90px")).toBe(false);
   });
-  test("the island's line and the fallback's are the same words", () => {
+  test("a part's line and the fallback's are the same words", () => {
     const c = { ...card("Edit", { file_path: "~/Downloads/photos/config", old_string: "a", new_string: "b" }, { paths: { type: "code", code: "/Users/k/.ssh/config" }, rule: { type: "rows", rows: [{ label: "kind", value: "file" }, { label: "target", value: "/Users/k/.ssh/config" }, { label: "bot", value: "alpha" }, { label: "computers", value: "Delta" }] } }), options: [{ remember: "always" }, {}] };
     const s = summarize(c, "Alpha", HOME)!;
-    const island = summaryFieldPage({ cardId: "card_x", token: "se_001abcdef", field: "summary", summary: s });
+    const part = summaryFieldPage({ cardId: "card_x", token: "se_001abcdef", field: "summary", summary: s });
     const fallback = ownCardPage({
       cardId: "card_x", token: "se_001abcdef", origin: "user", issuedAt: 0, expiresAt: null, fields: c.fields, summary: s, always: s.always,
       options: [{ id: "always", kind: "approve", label: "Always allow", remember: "always" }, { id: "deny", kind: "deny", label: "Deny" }],
     });
     const line = askHtml(s);
-    expect(island).toContain(line);
+    expect(part).toContain(line);
     expect(fallback).toContain(line);
     expect(fallback).toContain("Always allow: edits to ~/.ssh/config, for Alpha, on Delta only.");
   });

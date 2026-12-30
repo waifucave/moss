@@ -262,6 +262,64 @@ class ScreenOnEngineTest {
         there(hasTestTag("bot-top-title") and hasContentDescription("Echo"))
     }
 
+    private val inControl = hasContentDescription("Keyboard") and hasClickAction()
+    private fun shell(command: String): String = android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
+    /** Android starts the app's window again, and `back` is there again; how long that took is said. */
+    private fun startedAgain(scenario: ActivityScenario<Activity>, back: () -> Unit) {
+        val began = SystemClock.uptimeMillis()
+        scenario.recreate()
+        back()
+        Log.i("MossE2E", "screen on $app: back ${SystemClock.uptimeMillis() - began} ms after the window was started again")
+    }
+
+    /** The app's next window comes up as on a slow phone: `ms` go by as it is made, after the one before it is gone. */
+    private fun slowly(ms: Long, run: () -> Unit) {
+        val application = context.applicationContext as android.app.Application
+        val slow = object : android.app.Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(a: Activity, kept: android.os.Bundle?) { SystemClock.sleep(ms) }
+            override fun onActivityStarted(a: Activity) {}
+            override fun onActivityResumed(a: Activity) {}
+            override fun onActivityPaused(a: Activity) {}
+            override fun onActivityStopped(a: Activity) {}
+            override fun onActivitySaveInstanceState(a: Activity, out: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: Activity) {}
+        }
+        application.registerActivityLifecycleCallbacks(slow)
+        try { run() } finally { application.unregisterActivityLifecycleCallbacks(slow) }
+    }
+
+    /** What a phone does by itself while a screen is watched: a change of the system's look (an overlay, as a new wallpaper brings one) leaves the page as it is, and a
+     *  window that Android starts again comes back to the same computer's screen. */
+    @Test fun theScreenPageStaysWhenAndroidStartsTheWindowAgain(): Unit = runBlocking {
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, "android.permission.POST_NOTIFICATIONS")
+        card = runner("/screen/show")
+        pair()
+        val intent = Intent().setClassName(context, context.packageName + ".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ActivityScenario.launch<Activity>(intent).use { scenario ->
+            openScreen()
+            there(inControl, 90_000)
+            var first: Activity? = null
+            scenario.onActivity { first = it }
+            val overlay = "com.android.theme.font.notoserifsource"
+            Log.i("MossE2E", "screen on $app: overlay ${shell("cmd overlay list").lines().firstOrNull { overlay in it }}")
+            try {
+                shell("cmd overlay enable --user 0 $overlay")
+                val since = SystemClock.uptimeMillis()
+                compose.waitUntil(30_000) { SystemClock.uptimeMillis() - since > 6_000 }
+                var now: Activity? = null
+                scenario.onActivity { now = it }
+                Log.i("MossE2E", "screen on $app: after a change of the system's look the window is ${if (now === first) "the same" else "another"}, the page ${if (isThere(inControl)) "there" else "gone"}")
+                if (!isThere(inControl)) keep("screen-on-engine-look-changed")
+                assertTrue("the page after a change of the system's look", isThere(inControl))
+            } finally { shell("cmd overlay disable --user 0 $overlay") }
+            startedAgain(scenario) { there(inControl) }
+            eventually("the card's bars on the phone again") { shown().toSet().size > 1 }
+            keepDrawn("screen-on-engine-started-again")
+            press(hasContentDescription("Done") and hasClickAction())
+            compose.waitUntil(20_000) { !isThere(hasTestTag("screen-picture")) }
+        }
+    }
+
     /** A bot, in MOSS Code a coding session, works on the runner's screen by the engine's own calls: its card comes into the chat with the picture it took,
      *  a press opens the page where the person takes over, and the card goes when it is done. */
     @Test fun theComputerInUseIsInTheChatUntilTheTurnEnds(): Unit = runBlocking {
@@ -291,6 +349,29 @@ class ScreenOnEngineTest {
                 keepDrawn("screen-on-engine-card-page")
                 press(hasContentDescription("Close") and hasClickAction())
                 there(card)
+                press(card)
+                // Taken over: the screen is in the person's hands, and the one that worked there has stopped.
+                val refused = runner("/screen/acts").getInt("refused")
+                press(hasTestTag("screen-take-over") and hasClickAction())
+                there(inControl, 90_000)
+                eventually("it stopped") { runner("/screen/acts").getInt("refused") == refused + 1 }
+                keepDrawn("screen-on-engine-card-taken")
+                // Android starts the app's window again: still in control, and it isn't told to go on in between.
+                val acted = runner("/screen/acts").getInt("acted")
+                startedAgain(it) { there(inControl and hasClickAction()) }
+                assertEquals("it went on meanwhile", acted, runner("/screen/acts").getInt("acted"))
+                assertTrue("in the person's hands", runner("/screen/acts").getBoolean("held"))
+                keepDrawn("screen-on-engine-card-taken-again")
+                // A slow phone, whose window needs longer than the environment waits: the bot has its screen back by then and goes on, and the page takes it over once more.
+                slowly(4_500) { startedAgain(it) { there(inControl and hasClickAction()) } }
+                assertTrue("in the person's hands after a slow start", runner("/screen/acts").getBoolean("held"))
+                assertTrue("it had its screen back in between", runner("/screen/acts").getInt("acted") > acted)
+                keepDrawn("screen-on-engine-card-taken-slowly")
+                val before = runner("/screen/acts").getInt("acted")
+                press(hasTestTag("screen-done") and hasClickAction())
+                eventually("it goes on") { runner("/screen/acts").getInt("acted") > before }
+                assertFalse("given back", runner("/screen/acts").getBoolean("held"))
+                press(hasContentDescription("Close") and hasClickAction())
             } finally { runner("/screen/done") }
             compose.waitUntil(60_000) { !isThere(card) }
             keepDrawn("screen-on-engine-card-gone")

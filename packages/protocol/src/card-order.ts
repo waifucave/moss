@@ -1,5 +1,5 @@
 // The order a card's answers are drawn in when it has MORE THAN ONE plain approve (a "Just this change" and a "Let its file tools change
-// files in …"): one rule, stated once, that every surface draws (the island, the pill, both apps' card pages) or reads from here
+// files in …"): one rule, stated once, that every surface draws (the pill, both apps' card pages) or reads from here
 // (`orderCardOptions`); the phones list the options in the engine's own order, which puts the primary first (a stack's top).
 //
 // The card's PRIMARY answer is its first plain approve (an "always" one is not plain). It is the narrow answer, and it takes the primary
