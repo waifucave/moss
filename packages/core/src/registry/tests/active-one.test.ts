@@ -155,3 +155,22 @@ describe("the active one", () => {
     expect(activeRef(reg)).toBe("two/two");
   });
 });
+
+for (const language of ["en", "ja"]) test("a change and the last desktop notifier leaving are each announced once in " + language, async () => {
+  const reg = new RegistryCore({ catalog: catalogPointDecl, store: memoryRegistryStore() });
+  reg.putAll(["banner", "desk"].map(id => ({
+    id, approved: true, treeHash: "sha256:" + id,
+    manifest: m({ name: id, host: { entry: "host.js" }, contributes: { notifiers: [{ id: "desktop", name: id, handler: "show" }] } as Manifest["contributes"] }),
+  })));
+  const told: string[] = [];
+  const notices = new ActiveNotices({ registry: reg, language: () => language, tell: (_p, title, text) => told.push(title + " " + text) });
+  reg.choose("desktop.notifier", { pluginId: "banner", entryId: "desktop" });
+  await reg.setEnabled("banner", false);
+  expect(told).toHaveLength(1);
+  expect(told[0]).toContain("desk");
+  reg.remove("desk");
+  expect(told).toHaveLength(2);
+  expect(told[1]).toContain(language === "ja" ? "デスクトップ通知" : "Desktop notifications");
+  expect(told[1]).toContain(language === "ja" ? "使えません" : "unavailable");
+  notices.close();
+});

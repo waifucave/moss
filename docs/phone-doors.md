@@ -1,7 +1,7 @@
 # What a paired phone can do, and what a lost one can
 
 The facts here come from the remote role's list
-(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 246 calls, among them `library.list`, `library.read`, `library.files`, `library.space` and `library.remove` (the library: its list and its files' bytes, and of the files it keeps whether they can be opened now, the space they take and what is still being copied, and deleting them, from a paired phone only), `device.samePhone` (the phone says that two of its paired keys are one phone), `device.replacesPhone` (a phone paired anew says which key it had before: that entry goes), `device.leave` (the phone leaves the person's devices) and `device.environments` (each environment it may link with: its key and where it is reached),  `routine.get`, `routine.create`, `routine.edit`, `routine.remove` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
+(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 251 calls, among them `library.list`, `library.read`, `library.files`, `library.space` and `library.remove` (the library: its list and its files' bytes, and of the files it keeps whether they can be opened now, the space they take and what is still being copied, and deleting them, from a paired phone only), `device.samePhone` (the phone says that two of its paired keys are one phone), `device.replacesPhone` (a phone paired anew says which key it had before: that entry goes), `device.leave` (the phone leaves the person's devices) and `device.environments` (each environment it may link with: its key and where it is reached),  `routine.get`, `routine.create`, `routine.edit`, `routine.remove` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
@@ -29,9 +29,7 @@ These are open to a paired phone today and were not changed by the later doors:
 - Watch the person's browser: `browser.stream` is on the phone's list, so a phone can have the computer send a browser tab to it live, as
   video, by the tab's id. The call does not ask whose tab it is (the protocol's definition, `packages/protocol/src/browser.ts`; what the
   desktop app does with the request is the app's side, which this page does not vouch for).
-- Switch the model of a session or a bot (`session.setModel`), to any model the computer offers, with any effort. A phone cannot start a bot or
-  session that was never there, but it can make every message after that run on the dearest model the person has signed in to, so it can
-  run up the person's provider bill.
+- Switch the model of a session or a bot (`session.setModel`) to any model the environment offers. Choosing an expensive model can increase the person’s provider bill.
 - Have a bot read a file and relay it. A phone can message any bot (`session.send`) and read the bot's conversation (`bot.conversation`); a
   bot's file reads have no path limits by design, so it can open every file in the person's home but MOSS's secrets
   and the files the engine guards. "Read ~/Documents/taxes.pdf and tell me what is in it" therefore moves a file's contents to the phone by messaging alone, with no
@@ -50,6 +48,8 @@ These are open to a paired phone today and were not changed by the later doors:
   dropped), so the app learns. At most 5 bots per device in any 24 hours (`PHONE_BOT_CREATES_PER_DAY`): a person makes a few bots a day at
   most, and five leaves room for a bad afternoon of trying names while bounding what a lost phone can fill the list with. The count is kept
   in `transcripts/.phone-bot-creates.json`, so a restart does not forget it. The desktop's own create has no cap.
+- Choose a bot’s effort and speed in its conversation settings (`settings.set`). The choices come from its model. A speed selects a model variant.
+- Archive a bot after confirming its name (`bot.remove`), list archived bots (`bot.archived`) and bring one back (`bot.restore`). These calls require a paired phone with an answer key. Permanent deletion stays on the desktop.
 - Change what a bot should do afterwards (`bot.instructions.set`): the bot's instructions, whole, and nothing else of the bot.
 - Send a file (`session.stageFile`) or a picture (`session.stagePicture`) to a bot's conversation or a coding session on this computer, in
   chunks of 512 KiB (the phone link ends a stream at 1 MiB a frame). One file is at most 50 MiB and 10 go in a message; one picture at most
@@ -194,6 +194,9 @@ does too, always on the environment it is linked to (none of these names another
 - A bot at work on an environment's screen: `screen.bot` (what it does there, in which app, and the newest picture it took itself, made smaller; nothing is
   captured for it), `screen.take` (through the phone's own `screen.watch`: the bot's acts on that screen and its apps are refused and it is told) and
   `screen.giveBack`. The phone gone, or its watch ended, gives the screen back too. `screen_bot_changed` says what changed, without the picture.
+- A computer in use, by a bot or by a coding session (the card in the chat): `screen.works` (all of them, on every environment, without pictures), `screen.work` (one, with
+  `computer`, and its newest picture) and `screen_work_changed`, which tells of the other environments too. `screen.take` and `screen.giveBack` take a `session` in place of
+  a `bot`. The phone gets no text of the session with it, and a bot, an agent or a plugin is refused the picture.
 - Saved secrets: `secret.saved` (names, purposes and last use), `secret.save`, `secret.remove`. No answer holds a value.
 - A provider's first key and browser sign-in use separate typed calls to `plugin.auth.signIn`. The browser request carries
   `browser: true` and no key. The environment still finishes the callback. A service whose callback needs its local browser must finish there.

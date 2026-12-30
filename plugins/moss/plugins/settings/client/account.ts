@@ -3,6 +3,7 @@
 // opened); the card says "Finish signing in in your browser." until the account reads as signed in, the person presses a
 // button again (the engine ends the earlier sign-in), the settings close, or the engine's own 10 minutes are over. A plugin's
 // page is not told the engine's `account_changed`, so while a sign-in is pending the account is read again every 2 seconds.
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 import { S } from "./strings";
 
@@ -32,7 +33,7 @@ export function sayOf(err: unknown, fallback: string): string {
   const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").replace(/^[a-z]+\.[a-zA-Z.]+: /, "").replace(/\s+/g, " ").trim();
   if (text === "") return fallback;
-  return text.length > 300 ? `${text.slice(0, 299)}…` : text;
+  return saidWords(text.length > 300 ? `${text.slice(0, 299)}…` : text);
 }
 
 export interface AccountOptions {

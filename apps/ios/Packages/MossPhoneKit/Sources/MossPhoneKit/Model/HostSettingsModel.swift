@@ -21,6 +21,7 @@ public final class HostSettingsModel {
     public private(set) var signIns: [String: [ServiceSignIn]] = [:]
     public private(set) var providers: [KeylessProvider]?
     public private(set) var bots: [String: String] = [:]
+    private(set) var archivedBots: [ArchivedBot] = []
     public private(set) var busy: Set<String> = []
     public private(set) var notes: [String: String] = [:]
     /// The engine's card for the last change, until it is answered or put away.
@@ -48,7 +49,7 @@ public final class HostSettingsModel {
     func reset() {
         turn += 1
         checked = false; offered = false
-        plugins = []; devices = []; rules = []; bots = [:]
+        plugins = []; devices = []; rules = []; bots = [:]; archivedBots = []
         muted = nil; tools = nil; waitingTools = []; secrets = nil; providers = nil; signIns = [:]
         busy = []; notes = [:]; cardRows = []; raisedCard = nil
     }
@@ -81,6 +82,7 @@ public final class HostSettingsModel {
         guard mine == turn else { return }
         checked = true
         guard offered else { return }
+        if app == .moss { await read(.archivedBots) { archivedBots = $0 } }
         if muted != nil { await loadMuted() }
         if tools != nil { await loadTools() }
         if secrets != nil { await loadSecrets() }
@@ -173,6 +175,18 @@ public final class HostSettingsModel {
         }
     }
     /// The engine asks on its own card; nothing goes before the person's answer there.
+    func archive(_ bot: Bot) async -> Bool {
+        let row = "archive:" + bot.id
+        let sent = await change(row, bot.name) { try await client.host(.archiveBot(bot.id)) }
+        return sent && notes[row] == nil
+    }
+    func restore(_ bot: ArchivedBot) async {
+        let row = "restore:" + bot.id
+        if await change(row, bot.name, { try await client.host(.restoreBot(bot.id)) }), notes[row] == nil {
+            archivedBots.removeAll { $0.id == bot.id }
+        }
+    }
+
     public func remove(_ plugin: HostPlugin) async {
         if await change("remove:" + plugin.id, plugin.name, { try await client.host(.removePlugin(plugin.id)) }), notes["remove:" + plugin.id] == nil { await refresh() }
     }

@@ -18,7 +18,7 @@ export function meanwhilePath(home: string, sessionId: string): string {
 export function caughtUp(list: readonly Exchange[], text: string): string {
   if (list.length === 0) return text;
   const said = list.map((m) => `User: ${m.asked}\nAnswer: ${m.answered}`).join("\n");
-  return `[Before this message a small model on this computer answered for you in this conversation:\n${said}\nYou answer again from here.]\n\n${text}`;
+  return `[Before this message a small model on this environment answered for you in this conversation:\n${said}\nYou answer again from here.]\n\n${text}`;
 }
 
 export interface Meanwhile {

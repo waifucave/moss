@@ -82,7 +82,7 @@ export function outOfDevices(registry: Pick<FileDeviceRegistry, "list" | "all">,
 
 /** The link's own legs of a delivery and a stop, for the outbox (links/outbox.ts): one try each, the codes as the link
  *  or the receiver gave them, a computer that isn't paired refused. `self`: this computer's tree name. */
-export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect">; registry: Pick<FileDeviceRegistry, "list">; self: () => string; timeoutMs?: number }): DeliverySender {
+export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"> & Partial<Pick<LinkTransport, "links">>; registry: Pick<FileDeviceRegistry, "list">; self: () => string; timeoutMs?: number }): DeliverySender {
   const device = (computer: string): string => {
     const id = deviceOfComputer(o.registry, computer);
     // Removed from the person's computers (revoked, or gone from the registry): final, never held for it.
@@ -91,8 +91,13 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
   };
   const timeoutMs = o.timeoutMs ?? DELIVERY_TIMEOUT_MS;
   return {
+    downSince(computer) {
+      const id = deviceOfComputer(o.registry, computer);
+      const view = o.transport.links?.().find((v) => v.peer === id);
+      return view?.up === false ? view.since : undefined;
+    },
     async deliver(computer, session, input, x) {
-      const link = await o.transport.connect(device(computer));
+      const link = await o.transport.connect(device(computer), { fresh: true });
       return link.request<{ disposition: Disposition; seq: number }>(SESSION_DELIVER, { id: session, computer: o.self(), deliveryId: x.deliveryId, input: inputForPeer(wireInput(input), link.view().features), ...(x.fence ? { fence: x.fence } : {}) }, { timeoutMs });
     },
     async sendUser(computer, session, p, x) {
@@ -100,7 +105,7 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
       if (!id) throw new ContractError("refused", `Not delivered: ${computer} was removed from your environments`);
       // The time the try may take counts from here, the dial included: what the dial used is not given to the request again.
       const began = performance.now();
-      const link = await o.transport.connect(id).catch((err: unknown) => {
+      const link = await o.transport.connect(id, { fresh: true }).catch((err: unknown) => {
         if (err instanceof ContractError && err.detail?.["revoked"] === true) throw new ContractError("refused", `Not delivered: ${computer} has removed this environment from your environments`);
         throw err;
       });
@@ -127,7 +132,7 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
       }
     },
     async stop(computer, session, reason, x) {
-      const link = await o.transport.connect(device(computer));
+      const link = await o.transport.connect(device(computer), { fresh: true });
       try {
         return await link.request<{ stopped: boolean }>(SESSION_STOP, {
           id: session, computer: o.self(), deliveryId: x.deliveryId, ...(reason === undefined ? {} : { reason: reason.slice(0, 200) }),

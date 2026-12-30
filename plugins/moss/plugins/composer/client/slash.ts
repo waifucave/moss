@@ -1,3 +1,4 @@
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "./window-text";
 // The slash menu's rules, apart from the DOM: when a line is a command line, which commands it matches, the name each
 // shows under, and how the rest of the line becomes the command's args.
@@ -187,5 +188,6 @@ export function refusalText(err: unknown): string {
   const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(Error|LayerError|ContractError):\s*/, "").replace(/\s+/g, " ").trim();
   if (text === "") return windowText("moss.composer.dynamic.notRun");
-  return text.length > RESULT_MAX ? `${text.slice(0, RESULT_MAX - 1)}…` : text;
+  const said = saidWords(text);
+  return said.length > RESULT_MAX ? `${said.slice(0, RESULT_MAX - 1)}…` : said;
 }

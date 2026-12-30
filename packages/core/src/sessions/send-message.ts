@@ -46,6 +46,12 @@ export function summaryLine(v: unknown): string | undefined {
 export const tooLong = (length: number): string => `The message is ${length} characters; ${NAME} takes at most ${SESSION_MESSAGE_MAX_CHARS}.`;
 
 // The refusals both tools say, in one wording.
+export function archivedMessage(locale = (globalThis.navigator?.language ?? "en")): string {
+  return locale.startsWith("ja")
+    ? "このセッションはアーカイブ済みです。本人が「アーカイブ済み」で「元に戻す」を選ぶと、またメッセージを送れます。"
+    : "This session is archived. The person can restore it by choosing Put back in Archived.";
+}
+
 export const hasEnded = (who: string, why?: string): string => `${who} has ended${why === undefined ? "" : ` (${why})`}; it takes no messages.`;
 export const drivenElsewhere = (client: string): string => `This session is driven from ${client}: message it there.`;
 /** `off`: that computer's own words ("Laptop is off"). */

@@ -1549,7 +1549,7 @@ public actor CoreEngineClient: EngineClient {
         if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
         return try await settingsMapped { try await c.settingsList(computer: computer) }
     }
-    public func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] {
+    public func settingsChoices(computer: String, list: String) async throws -> SettingChoices {
         let c = try await link()
         if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
         return try await settingsMapped { try await c.settingsChoices(computer: computer, list: list) }
@@ -1733,8 +1733,12 @@ public actor CoreEngineClient: EngineClient {
         if text.isEmpty { body = body.trimmingCharacters(in: .whitespaces) }
         // Never retried here: a timeout may have reached the computer. The person's Retry sends it again under the same
         // client id, which the engine takes as the same message.
-        if let replyTo { _ = try await c.sendReply(session: session, text: body, clientMessageId: clientMessageId, images: images, files: files, to: replyTo, on: on); return }
-        _ = try await c.sendMessage(session: session, text: body, clientMessageId: clientMessageId, images: images, files: files, wait: wait)
+        do {
+            if let replyTo { _ = try await c.sendReply(session: session, text: body, clientMessageId: clientMessageId, images: images, files: files, to: replyTo, on: on); return }
+            _ = try await c.sendMessage(session: session, text: body, clientMessageId: clientMessageId, images: images, files: files, wait: wait)
+        } catch LinkError.rpc(_, let words, _) where words == EnvironmentRefused.archivedSession.words {
+            throw EnvironmentRefused.archivedSession
+        }
     }
 
     // MARK: The message box

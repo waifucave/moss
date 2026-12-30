@@ -425,6 +425,8 @@ class SettingsModel(
         private set
     var remoteChoices by mutableStateOf<Map<String, List<SettingChoice>>>(emptyMap())
         private set
+    /** The lists that aren't all there is. */
+    private var openLists by mutableStateOf<Set<String>>(emptySet())
     var loadingChoices by mutableStateOf<Set<String>>(emptySet())
         private set
     var choicesErrors by mutableStateOf<Map<String, String>>(emptyMap())
@@ -739,6 +741,15 @@ class SettingsModel(
         return remoteChoices[choicesKey(env, list)] ?: emptyList()
     }
 
+    /** What the person typed, where it may be set as it stands: the list isn't all there is, and nothing on it is called that. */
+    fun typedChoice(text: String, entry: SettingsEntry): String? {
+        val list = entry.choicesFrom ?: return null
+        val env = selectedList?.computer ?: return null
+        val own = text.trim()
+        if (own.isEmpty() || choicesKey(env, list) !in openLists || choices(entry).any { it.value == SettingValue.Text(own) || it.title == own }) return null
+        return own
+    }
+
     fun isLoadingChoices(entry: SettingsEntry): Boolean {
         val list = entry.choicesFrom ?: return false
         val env = selectedList?.computer ?: return false
@@ -766,7 +777,8 @@ class SettingsModel(
         choicesErrors = choicesErrors - key
         try {
             val loaded = client.settingsChoices(env, list)
-            remoteChoices = remoteChoices + (key to loaded)
+            remoteChoices = remoteChoices + (key to loaded.choices)
+            openLists = if (loaded.more) openLists + key else openLists - key
         } catch (e: SettingsRefused) {
             choicesErrors = choicesErrors + (key to e.words)
         } catch (e: CancellationException) {

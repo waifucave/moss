@@ -1,6 +1,6 @@
 // A plugin's `platforms` over the real registry and a real plugin host (checklist row 1.21): one whose list leaves this
 // computer out still installs behind its ordinary OK card (which gains no line), and after the OK it is off here, saying
-// why ("Not for this computer: it supports …"): its host half doesn't start (not even with `host.start`), its tools
+// why ("Not for this environment: it supports …"): its host half doesn't start (not even with `host.start`), its tools
 // aren't offered, and its switch can't turn it on here. One whose list names this computer runs as any plugin. Temp
 // homes, the fake approval broker and an in-memory secret store; nothing opens a window.
 import { afterAll, describe, expect, test } from "bun:test";
@@ -49,12 +49,12 @@ describe("a plugin's platforms", () => {
         expect(state).toBe("found");
         const shown = broker.cards().find((c) => c.id === card)!;
         // The card is the ordinary one: nothing about platforms.
-        expect(JSON.stringify(shown.fields)).not.toMatch(/platform|Not for this computer/i);
+        expect(JSON.stringify(shown.fields)).not.toMatch(/platform|Not for this (?:computer|environment)/i);
         await broker.answer(card!, { optionId: "approve", hash: shown.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card!)!, input: "click", at: Date.now() }, ...((shown.children ?? []).some((c) => c.checked) ? { children: shown.children!.filter((c) => c.checked).map((c) => c.id) } : {}) }, { role: "app" });
         for (let i = 0; i < 250 && opened.registry.get(id)?.state === "found"; i++) await Bun.sleep(20);
       }
       const off = opened.registry.get("elsewhere")!;
-      expect([off.state, off.reason]).toEqual(["off", `Not for this computer: it supports ${ELSEWHERE}`]);
+      expect([off.state, off.reason]).toEqual(["off", `Not for this environment: it supports ${ELSEWHERE}`]);
       expect(hostedRecordOf(opened.registry, home, "elsewhere")).toBeUndefined();
       // Its tools aren't offered here; the other plugin's are.
       expect(opened.registry.entries("mcpServers").map((e) => e.pluginId)).toEqual(["here"]);

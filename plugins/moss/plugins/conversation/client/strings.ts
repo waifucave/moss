@@ -68,6 +68,7 @@ export const S = {
   codeRetry: (attempt: number, max: number) => t("moss.conversation.codeRetry", { attempt, max }),
   get connectionProblem() { return t("moss.conversation.connectionProblem"); },
   get connectionDetail() { return t("moss.conversation.connectionDetail"); },
+  coreNote: (text: string) => text === en.strings["moss.conversation.effortCleared"] ? t("moss.conversation.effortCleared") : text,
   get compacted() { return t("moss.conversation.compacted"); },
   compactedFrom: (count: string) => t("moss.conversation.compactedFrom", { count }),
   tasksCompleted: (count: number) => t("moss.conversation.tasksCompleted", { count }),

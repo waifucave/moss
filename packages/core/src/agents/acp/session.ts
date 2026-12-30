@@ -1163,12 +1163,13 @@ export class AcpAgentSession implements AgentSession {
   }
 
   /** Waits on `ask` as on a permission's card: the turn's end ends it, and the watchdog doesn't count it. */
-  async #asked<T>(ask: (signal: AbortSignal | undefined) => Promise<T>, over: T): Promise<T> {
-    const signal = this.#turn?.abort.signal ?? this.#gone.signal;
-    if (this.#replaying || signal.aborted) return over;
+  async #asked<T>(ask: (signal: AbortSignal | undefined) => Promise<T>, over: T): Promise<T | undefined> {
+    const signal = this.#turn?.abort.signal ?? AbortSignal.any([this.#gone.signal, this.#apart.signal]);
+    if (signal.aborted) return undefined;
+    if (this.#replaying) return over;
     this.#asking++;
     try {
-      const gone = new Promise<T>((resolve) => signal.addEventListener("abort", () => resolve(over), { once: true }));
+      const gone = new Promise<undefined>((resolve) => signal.addEventListener("abort", () => resolve(undefined), { once: true }));
       return await Promise.race([ask(signal).catch(() => over), gone]);
     } finally {
       this.#asking--;
@@ -1179,10 +1180,13 @@ export class AcpAgentSession implements AgentSession {
 
   async #onElicitation(params: unknown): Promise<Obj> {
     const page = readPage(params);
-    if (page !== undefined) return { action: await this.#asked(async (signal) => (await this.#page?.(page, signal)) === true, false) ? "accept" : "decline" };
+    if (page !== undefined) {
+      const open = await this.#asked(async (signal) => (await this.#page?.(page, signal)) === true, false);
+      return { action: open === undefined ? "cancel" : open ? "accept" : "decline" };
+    }
     const form = readForm(params);
     const answer = form === undefined || this.#question === undefined ? { action: "decline" as const } : await this.#asked<FormAnswer>((signal) => this.#question!(form, signal), { action: "decline" });
-    return { ...answer };
+    return answer === undefined ? { action: "cancel" } : { ...answer };
   }
 
   async #onPermission(params: Obj | undefined): Promise<AgentPermissionAnswer> {
@@ -1212,6 +1216,7 @@ export class AcpAgentSession implements AgentSession {
     const form = questionInAsk(this.#quirks.permissions.questions, ask, { meta: toolCall?.["_meta"], content: toolCall?.["content"] });
     if (form !== undefined) {
       const said = this.#question === undefined ? undefined : await this.#asked<FormAnswer>((signal) => this.#question!(form, signal), { action: "decline" });
+      if (said === undefined && this.#question !== undefined) return { outcome: "cancelled" };
       const picked = said?.action === "accept" ? options.find((o) => o.optionId === said.content["answer"]) : undefined;
       const no = options.find((o) => o.kind === "reject_once");
       return picked !== undefined ? { outcome: "selected", optionId: picked.optionId } : no !== undefined ? { outcome: "selected", optionId: no.optionId } : { outcome: "cancelled" };

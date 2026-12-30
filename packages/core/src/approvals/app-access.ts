@@ -81,7 +81,7 @@ export type AccessAnswer = "accept" | "decline" | "cancel";
 /** What a session attached to a phone reads when it asks for an app, the screen or the person's own browser. The place refuses it,
  *  not the person: no card shows, nothing is kept, and the answers it has count again once it is attached to a computer. */
 export function phoneAccessLine(phone: string): string {
-  return `Nothing was done: you are attached to ${phone}, a phone, whose apps and screen you can't use: to use apps, the screen or the person's own browser, call attach_environment with a computer first.`;
+  return `Nothing was done: you are attached to ${phone}, a phone, whose apps and screen you can't use: to use apps, the screen or the person's own browser, call attach_environment with an environment that can run apps first.`;
 }
 
 /** The conversation whose call asks, as the engine knows it. */
@@ -92,6 +92,8 @@ export interface AccessAsker {
   agent?: string;
   /** Whether its call may wait for the person (a coding agent's), or is told at once (a bot's). */
   waits: boolean;
+  /** A private chat of another environment: nobody here is told what it does. */
+  private?: true;
   /** Asks the asking server for the app's icon, a PNG in base64. */
   icon?: () => Promise<string | null>;
   /** Its conversation is on another environment: the card shows there. */

@@ -1007,7 +1007,7 @@
       }
     },
     "settings.choices": {
-      "doc": "A long choice list an entry names (`choicesFrom`), from the environment that owns the entry: refused at once when it is off.",
+      "doc": "A long choice list an entry names (`choicesFrom`), from the environment that owns the entry: refused at once when it is off. `more` says that it isn't all there is: a value of one's own may be set too.",
       "owner": "J",
       "direction": "to-daemon",
       "roles": [
@@ -1102,6 +1102,10 @@
               ],
               "additionalProperties": false
             }
+          },
+          "more": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -8470,6 +8474,718 @@
         },
         "required": [
           "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "tree.patch": {
+      "doc": "Changes several files of this computer together (tree 1.5), all of them or none: each is fenced as its own write or removal is, one kept out refuses the whole and is named, each must still be what the caller read (`was`), and all are judged once, on one card that names every file and what happens to it. A write that fails, and a stop in the middle, put back what was there (after a stop, when this computer's engine starts again). `already`: every file stood there as asked and nothing was done, which is how a caller whose link was lost finds out.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "peer"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "read-only",
+              "ask",
+              "ask-risky",
+              "accept-edits",
+              "automatic"
+            ]
+          },
+          "answer": {
+            "type": "object",
+            "properties": {
+              "card": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^card_[A-Za-z0-9_-]{6,64}$"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "tool",
+                      "agent-permission",
+                      "plugin-ok",
+                      "change",
+                      "confirm",
+                      "elicitation",
+                      "person-browser"
+                    ]
+                  },
+                  "computer": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63,
+                        "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
+                  "session": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "bot": {
+                    "type": "string",
+                    "maxLength": 81,
+                    "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                  },
+                  "pluginId": {
+                    "type": "string",
+                    "maxLength": 81,
+                    "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                  },
+                  "ownedBy": {
+                    "maxItems": 2,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 81,
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                    }
+                  },
+                  "origin": {
+                    "type": "string",
+                    "enum": [
+                      "user",
+                      "bot",
+                      "routine",
+                      "task-notification",
+                      "agent",
+                      "plugin",
+                      "peer"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase",
+                      "local-model",
+                      "default-model",
+                      "connector-sign-in"
+                    ]
+                  },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
+                  "issuedAt": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "expiresAt": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "options": {
+                    "minItems": 1,
+                    "maxItems": 8,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64,
+                          "pattern": "^[a-z0-9_-]{1,64}$"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "approve",
+                            "deny"
+                          ]
+                        },
+                        "label": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "en": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "en"
+                              ],
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            }
+                          ]
+                        },
+                        "remember": {
+                          "type": "string",
+                          "enum": [
+                            "always"
+                          ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "kind",
+                        "label"
+                      ]
+                    }
+                  },
+                  "hash": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "change": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase",
+                      "local-model",
+                      "default-model",
+                      "connector-sign-in"
+                    ]
+                  },
+                  "binds": {
+                    "type": "object",
+                    "properties": {
+                      "computer": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63,
+                        "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                      },
+                      "source": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63,
+                        "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                      },
+                      "method": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "params": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      }
+                    },
+                    "required": [
+                      "computer",
+                      "method",
+                      "params"
+                    ]
+                  },
+                  "fields": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "title",
+                        "what",
+                        "command",
+                        "computer",
+                        "risk",
+                        "reason",
+                        "source",
+                        "host",
+                        "paths",
+                        "detail",
+                        "expires",
+                        "rule"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "text"
+                            },
+                            "text": {
+                              "type": "string",
+                              "maxLength": 4000
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "text"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "code"
+                            },
+                            "code": {
+                              "type": "string",
+                              "maxLength": 64000
+                            },
+                            "language": {
+                              "type": "string",
+                              "maxLength": 32
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "code"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "list"
+                            },
+                            "items": {
+                              "maxItems": 200,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "maxLength": 4000
+                              }
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "items"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "rows"
+                            },
+                            "rows": {
+                              "maxItems": 100,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "label": {
+                                    "type": "string",
+                                    "maxLength": 200
+                                  },
+                                  "value": {
+                                    "type": "string",
+                                    "maxLength": 4000
+                                  },
+                                  "name": {
+                                    "type": "boolean",
+                                    "const": true
+                                  }
+                                },
+                                "required": [
+                                  "label",
+                                  "value"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "rows"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "children": {
+                    "maxItems": 1025,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 81,
+                              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                            },
+                            {
+                              "type": "string",
+                              "maxLength": 85
+                            }
+                          ]
+                        },
+                        "label": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "en": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "en"
+                              ],
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            }
+                          ]
+                        },
+                        "checked": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "label",
+                        "checked"
+                      ]
+                    }
+                  },
+                  "say": {
+                    "type": "object",
+                    "properties": {
+                      "ask": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "labels": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "maxLength": 80
+                        }
+                      },
+                      "always": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "said": {
+                        "maxItems": 32,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "line": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "acts": {
+                        "maxItems": 32,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      },
+                      "words": {
+                        "type": "string",
+                        "maxLength": 300
+                      }
+                    },
+                    "required": [
+                      "ask",
+                      "labels",
+                      "said"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "computer",
+                  "origin",
+                  "issuedAt",
+                  "expiresAt",
+                  "options",
+                  "hash",
+                  "fields"
+                ]
+              },
+              "option": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[a-z0-9_-]{1,64}$"
+              },
+              "children": {
+                "maxItems": 1025,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 81,
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                    },
+                    {
+                      "type": "string",
+                      "maxLength": 85
+                    }
+                  ]
+                }
+              },
+              "device": {
+                "type": "string",
+                "pattern": "^[a-z0-9]{16,64}$"
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "signature": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "program": {
+                "type": "string",
+                "enum": [
+                  "moss",
+                  "code",
+                  "host"
+                ]
+              }
+            },
+            "required": [
+              "card",
+              "option",
+              "device",
+              "at",
+              "signature"
+            ]
+          },
+          "fence": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "epoch": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "holder": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "scope",
+              "epoch",
+              "holder"
+            ]
+          },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "grant": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "changes": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096,
+                  "pattern": "^(home|bots|disk)(\\/|$)"
+                },
+                "was": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "now": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "from": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "pattern": "^(home|bots|disk)(\\/|$)"
+                    },
+                    "was": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "was"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "path",
+                "was",
+                "now"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "changes"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "already": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "already"
         ],
         "additionalProperties": false
       }

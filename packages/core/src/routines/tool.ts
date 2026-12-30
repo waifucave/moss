@@ -136,7 +136,7 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
       deps.mayOwn?.(caller.bot) === false
         ? "In every turn, also while you talk with the person, make one only when they ask for it: they turned off that you set routines on your own."
         : `Make them unasked too, for what is worth watching or doing again. At most ${OWN_MOST} of these at a time, every ${OWN_EVERY_MS / 60_000} minutes at the closest. None for a command or an agent that is running: its end wakes you anyway.`,
-      "It runs on the main environment, and attaches others by itself when it needs them. A run that can't happen (the computer was off, no internet) is skipped, and you are told.",
+      "It runs on the main environment, and attaches others by itself when it needs them. A run that can't happen (the environment was off, no internet) is skipped, and you are told.",
     ].join("\n"), given, ["name", "instructions", "thread"], async (i, words) => {
       const name = words("name"), instructions = words("instructions"), schedule = words("schedule"), thread = threadOf(i), unasked = caller.unasked?.() === true;
       if (name === "" || name.length > 200) return no("Give it a name of at most 200 characters.");

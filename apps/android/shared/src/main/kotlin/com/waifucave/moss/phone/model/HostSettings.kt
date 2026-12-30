@@ -127,7 +127,18 @@ class NotSaved : Exception("not saved")
 /** The environment's MOSS is too old to take a key for a setting. Nothing was sent. */
 class KeyNeedsUpdate : Exception("update MOSS on this environment first")
 
+data class ArchivedBot(val id: String, val name: String)
+
 object HostCalls {
+    val archivedBots get() = HostRequest("bot.archived") { o, visible ->
+        o.rows("bots").mapNotNull { r -> ArchivedBot(r.text("id") ?: return@mapNotNull null, visible(r.text("name") ?: return@mapNotNull null)) }
+    }
+    fun archiveBot(id: String) = change("bot.remove", of("id" to id))
+    fun restoreBot(id: String) = HostRequest<HostOutcome>("bot.restore", of("id" to id)) { o, _ ->
+        if (o.getJSONObject("bot").getString("id") != id) throw NotSaved()
+        HostOutcome.Applied
+    }
+
     private fun of(vararg pairs: Pair<String, Any?>) = JSONObject().apply { pairs.forEach { (k, v) -> if (v != null) put(k, v) } }
     private fun JSONObject.rows(key: String): List<JSONObject> = getJSONArray(key).let { a -> (0 until a.length()).mapNotNull(a::optJSONObject) }
     private fun JSONArray?.words(): List<String> = this?.let { a -> (0 until a.length()).mapNotNull { a.opt(it) as? String } }.orEmpty()

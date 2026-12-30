@@ -267,7 +267,11 @@
 "Apps" = "Apps";
 "Apricot" = "Apricot";
 "Archive" = "Archive";
+"Archive {0}?" = "Archive {0}?";
+"Archive %@?" = "Archive %1$@?";
+"Archive %lld?" = "Archive %1$lld?";
 "Archived" = "Archived";
+"Archived bots" = "Archived bots";
 "Armed" = "Armed";
 "Arrow" = "Arrow";
 "Ask" = "Ask";
@@ -393,6 +397,7 @@
 "Breathing" = "Breathing";
 "Bright" = "Bright";
 "Bring back" = "Bring back";
+"Bring it back with its conversation, memory and routines in Settings." = "Bring it back with its conversation, memory and routines in Settings.";
 "Brown" = "Brown";
 "Browse" = "Browse";
 "Browse folders" = "Browse folders";
@@ -2884,6 +2889,8 @@
 "That was too much for the local model at once. Send less, or choose another model." = "That was too much for the local model at once. Send less, or choose another model.";
 "That’s too much to paste at once." = "That’s too much to paste at once.";
 "The Markdown file includes messages, step titles and attachment names. It leaves out reasoning, command output and the files themselves." = "The Markdown file includes messages, step titles and attachment names. It leaves out reasoning, command output and the files themselves.";
+"The agent couldn't start because it didn't respond in time. MOSS kept your message and will send it with the next try." = "The agent couldn't start because it didn't respond in time. MOSS kept your message and will send it with the next try.";
+"The agent couldn't start because its process exited. MOSS kept your message and will send it with the next try." = "The agent couldn't start because its process exited. MOSS kept your message and will send it with the next try.";
 "The agent couldn't start; your next message tries once more." = "The agent couldn't start; your next message tries once more.";
 "The agent hasn’t reported context usage." = "The agent hasn’t reported context usage.";
 "The agent stopped again. Reopen this chat and check what finished before continuing." = "The agent stopped again. Reopen this chat and check what finished before continuing.";
@@ -3024,6 +3031,7 @@
 "Thinking" = "Thinking";
 "Thinking, go to the end" = "Thinking, go to the end";
 "Thinking…" = "Thinking…";
+"This agent doesn't offer an effort setting for this model. MOSS cleared your choice." = "This agent doesn't offer an effort setting for this model. MOSS cleared your choice.";
 "This agent keeps its own tools and delegates by instruction." = "This agent keeps its own tools and delegates by instruction.";
 "This agent shows its models once the session starts." = "This agent shows its models once the session starts.";
 "This also deletes the project." = "This also deletes the project.";
@@ -3114,6 +3122,7 @@
 "This replaces the listed files and removes new ones. The conversation and commits stay." = "This replaces the listed files and removes new ones. The conversation and commits stay.";
 "This save waits for your answer." = "This save waits for your answer.";
 "This screen can't be watched right now." = "This screen can't be watched right now.";
+"This session is archived. Restore it first." = "This session is archived. Restore it first.";
 "This session is too large to export on the phone." = "This session is too large to export on the phone.";
 "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to." = "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to.";
 "This session’s agent takes no pictures or files." = "This session’s agent takes no pictures or files.";
@@ -3299,6 +3308,9 @@
 "Use this folder" = "Use this folder";
 "Use this model" = "Use this model";
 "Use up to 120 characters." = "Use up to 120 characters.";
+"Use “{0}”" = "Use “{0}”";
+"Use “%@”" = "Use “%1$@”";
+"Use “%lld”" = "Use “%1$lld”";
 "Used before" = "Used before";
 "Uses less reasoning for quick, straightforward tasks." = "Uses less reasoning for quick, straightforward tasks.";
 "Uses the most reasoning for difficult tasks. This can take longer and cost more." = "Uses the most reasoning for difficult tasks. This can take longer and cost more.";

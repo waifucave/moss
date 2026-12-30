@@ -76,7 +76,7 @@ export function secretPlacesUnder(root: string, o: SecretReadOptions, places: Pl
 
 /** What a bot is told when it asks for a secret place: the class only, never the file's content or another path. */
 export function secretReadRefusal(tool: string, asked: string, cls: SecretClass): string {
-  return `${tool} was not run: ${asked} is in a place that holds ${cls}, which bots never read or change on this computer. `
+  return `${tool} was not run: ${asked} is in a place that holds ${cls}, which bots never read or change on this environment. `
     + "If the user wants it used, they can paste the value they choose into the conversation, or open the file themselves.";
 }
 

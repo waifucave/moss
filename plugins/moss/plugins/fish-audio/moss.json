@@ -25,6 +25,7 @@
         "id": "fish-audio",
         "name": "Fish Audio",
         "speak": "speak",
+        "voices": "voices",
         "ready": "ready",
         "listen": "listen",
         "price": "$0.06 an hour, $0.16 from 2027",

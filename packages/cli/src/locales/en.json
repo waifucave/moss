@@ -235,7 +235,7 @@
     "cli.status.unhandled": "Unhandled errors since start: {count}",
     "cli.status.closed": "MOSS isn't running, or this terminal can't sign in to it. Open MOSS and try again.",
     "cli.status.unavailable": "MOSS status unavailable",
-    "cli.chat.notRunning": "MOSS isn't running on this computer. Open MOSS, then run moss again.",
+    "cli.chat.notRunning": "MOSS isn't running on this environment. Open MOSS, then run moss again.",
     "cli.chat.failed": "The chat couldn't be opened: {reason}",
     "cli.failure.notResponding": "MOSS isn't responding. Open MOSS, or run: moss daemon run",
     "cli.sessions.events": "{count} events",

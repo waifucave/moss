@@ -594,3 +594,24 @@ describe("devices", () => {
     expect(screen.queryByRole("button", { name: "Laptop's settings" })).toBeNull();
   });
 });
+
+test("beside a list that isn't complete what he typed can be taken; one that is complete offers only what is on it; a value that isn't on it is shown as it is", async () => {
+  const voice = (value: string) => entry("model.default", { title: "Voice", kind: "choice", choicesFrom: "plugin:moss/voice.voice", value, belongs: "person" });
+  const choices = [{ value: "clara", title: "Clara" }, { value: "bo", title: "Bo" }];
+  for (const more of [true, undefined]) {
+    const { of } = mount("models", { entries: [voice("7f/own-voice")], answers: { "settings.choices": () => ({ choices, ...(more ? { more } : {}) }) } });
+    await settle();
+    expect(document.body.textContent).toContain("7f/own-voice");
+    fireEvent.click(document.querySelector<HTMLButtonElement>("[data-pick-open]")!);
+    const type = (value: string) => fireEvent.change(screen.getByRole("searchbox", { name: "Find: Voice" }), { target: { value } });
+    type("Clara");
+    expect(screen.queryByRole("button", { name: "Use “Clara”" })).toBeNull();
+    type(" 声の id ");
+    const own = screen.queryByRole("button", { name: "Use “声の id”" });
+    expect(own !== null).toBe(more === true);
+    expect(screen.queryByText("Nothing matches.") !== null).toBe(more !== true);
+    if (own !== null) { fireEvent.click(own); await settle(); }
+    expect(of("settings.set")).toEqual(more ? [{ computer: "Studio", id: "model.default", value: "声の id" }] : []);
+    cleanup();
+  }
+});

@@ -26,6 +26,9 @@
 // staging after a failure never replaces that failure's own error: what can't be cleared stays as `.new`, which the next
 // install clears first.
 //
+// A COPY THAT IS STOPPED PART-WAY (the app waits only so long, and a slow disk takes longer): what it staged stays, and the next try of the
+// very same copy goes on from there, each file compared by its hash (`staging.ts`). Another copy, or one that was refused, starts afresh.
+//
 // WHAT DECIDES WHICH BINARY RUNS (the reviewer's list):
 //   * `engineBinaryPath`: the login item and the apps start the engine from here, never from an app's own resources.
 //   * `isNewerCopy`: a copy replaces the installed one only with a newer release, or the same release and a newer build
@@ -50,6 +53,7 @@ import type { MossProfile } from "../profile";
 import type { EngineCopy } from "../contracts/release-home";
 import { programAnswer } from "../platform/program-answer";
 import { heldSteps, isHeldError, runHeld, runHeldAsync, type Waits } from "../platform/rename-retry";
+import { Staging, type StagingFs } from "./staging";
 
 export const ENGINE_MARKER = join("bin", "engine.json");
 const MAX_MARKER_BYTES = 4096;
@@ -203,7 +207,7 @@ const copyFolder = (from: string, to: string): void => cpSync(from, to, { recurs
 
 /** How a copy's files are renamed and removed, and how a wait for a held one passes (`sleep` in `placeEngine`, `pause` in `placeEngineAsync`). The
  *  defaults are the real ones; tests give their own. */
-export interface EngineFs {
+export interface EngineFs extends StagingFs {
   rename(from: string, to: string): void;
   remove(path: string): void;
   sleep?(ms: number): void;
@@ -230,7 +234,7 @@ function patient(fs: EngineFs, platform: NodeJS.Platform): Steps {
  *  failure, leaving the old set as it was (a failed rename is undone) or restorable from `.old`. */
 export function placeEngine(home: string, src: EngineSource, copy: EngineCopy, platform: NodeJS.Platform = process.platform, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void, fs: EngineFs = realEngineFs): void {
   const { sleep } = fs;
-  runHeld(swapSet(home, runHeld(stageSet(home, src, platform, fs, verifyStaged, verifySidecar), sleep), copy), sleep);
+  runHeld(swapSet(home, runHeld(stageSet(home, src, copy, platform, fs, verifyStaged, verifySidecar), sleep), copy), sleep);
 }
 
 /** `placeEngine` with one step between the staging (every file copied and checked) and the first rename: `beforeSwap`, which
@@ -241,7 +245,7 @@ export function placeEngine(home: string, src: EngineSource, copy: EngineCopy, p
  *  its own next copy through this: a file held on Windows is waited for with the main thread free. */
 export async function placeEngineAsync(home: string, src: EngineSource, copy: EngineCopy, platform: NodeJS.Platform = process.platform, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void, beforeSwap?: () => Promise<void | (() => void)>, fs: EngineFs = realEngineFs): Promise<void> {
   const run = <T>(work: Waits<T>): Promise<T> => runHeldAsync(work, fs.pause);
-  const set = await run(stageSet(home, src, platform, fs, verifyStaged, verifySidecar));
+  const set = await run(stageSet(home, src, copy, platform, fs, verifyStaged, verifySidecar));
   let undo: void | (() => void);
   try {
     undo = await beforeSwap?.();
@@ -264,11 +268,13 @@ interface StagedSet {
   stale: { dest: string; folder: boolean }[];
   /** The files' steps, waiting for a held file: a new budget at each call. */
   steps(): Steps;
+  /** The set is in: the notes of its staging go. */
+  end(): void;
   /** Clears the staging after a failure: never throws, so the failure's own error is the one that is said. */
   drop(): Waits<void>;
 }
 
-function* stageSet(home: string, src: EngineSource, platform: NodeJS.Platform, fs: EngineFs, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void): Waits<StagedSet> {
+function* stageSet(home: string, src: EngineSource, copy: EngineCopy, platform: NodeJS.Platform, fs: EngineFs, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void): Waits<StagedSet> {
   const from = resolveSource(src, platform);
   const specs = src.specs ?? engineSidecars(platform);
   const bin = engineBinaryPath(home, platform);
@@ -284,41 +290,44 @@ function* stageSet(home: string, src: EngineSource, platform: NodeJS.Platform, f
   const binDirPlain = ((): boolean => { try { return lstatSync(dirname(bin)).isDirectory(); } catch { return false; } })();
   const stale = !binDirPlain ? [] : specs.filter((x) => x.optional === true && !carried.has(x.file)).map((x) => ({ dest: join(dirname(bin), x.file), folder: x.folder === true }));
   const steps = (): Steps => patient(fs, platform);
+  const { remove, check } = steps();
+  const staging = new Staging(home, copy, remove, fs);
   const drop = function* (): Waits<void> {
     const { remove } = steps();
+    // First its notes: what stays because it is held is never taken over.
+    try { staging.end(); } catch { /* the files below go all the same */ }
     for (const d of staged) { try { yield* remove(`${d}.new`); } catch { /* still held: the next install clears it first */ } }
   };
-  const { remove, check } = steps();
-  for (const suffix of [".new", ".old"]) for (const d of staged) yield* remove(`${d}${suffix}`);
+  for (const d of staged) yield* remove(`${d}.old`);
+  if (!staging.goesOn) for (const d of staged) yield* remove(`${d}.new`);
   for (const d of stale) {
     yield* remove(`${d.dest}.old`);
     if (d.folder) yield* remove(`${d.dest}.new`);
   }
   try {
-    cpSync(from.binary, `${bin}.new`);
-    chmodSync(`${bin}.new`, 0o755);
+    yield* staging.file(basename(bin), from.binary, `${bin}.new`, 0o755);
     // The bytes that will run are the ones checked: the staged copy, not the path it came from. (The check starts it: held, it is waited for.)
     if (verifyStaged !== undefined) yield* check(`${bin}.new`, () => verifyStaged(`${bin}.new`));
     for (const s of sidecars) {
       if (s.folder) {
+        yield* remove(`${s.dest}.new`);
         copyFolder(s.from, `${s.dest}.new`);
       } else {
-        cpSync(s.from, `${s.dest}.new`);
-        chmodSync(`${s.dest}.new`, 0o755);
+        yield* staging.file(s.file, s.from, `${s.dest}.new`, 0o755);
       }
       verifySidecar?.(`${s.dest}.new`, s.file);
     }
-    if (from.tree !== undefined) cpSync(from.tree, `${plugins}.new`, { recursive: true, verbatimSymlinks: true });
+    if (from.tree !== undefined) yield* staging.folder("plugins", from.tree, `${plugins}.new`);
   } catch (err) {
     yield* drop();
     throw err;
   }
   const swaps = [...sidecars.map((s) => ({ dest: s.dest, folder: s.folder })), ...(from.tree !== undefined ? [{ dest: plugins, folder: false }] : []), { dest: bin, folder: false }];
-  return { swaps, stale, steps, drop };
+  return { swaps, stale, steps, drop, end: () => staging.end() };
 }
 
 /** Moves a staged set in (sidecars, tree, engine), the old ones aside as `.old`, and writes the marker; a failure is undone. */
-function* swapSet(home: string, { swaps, stale, steps, drop }: StagedSet, copy: EngineCopy): Waits<void> {
+function* swapSet(home: string, { swaps, stale, steps, drop, end }: StagedSet, copy: EngineCopy): Waits<void> {
   const { rename } = steps();
   const done: { dest: string; hadOld: boolean }[] = [];
   try {
@@ -348,6 +357,7 @@ function* swapSet(home: string, { swaps, stale, steps, drop }: StagedSet, copy: 
     yield* drop();
     throw err;
   }
+  try { end(); } catch { /* the set is in; the next copy starts its own notes */ }
 }
 
 // ---- which copies are taken ----

@@ -503,6 +503,7 @@ export const CALL_CARD_METHODS: readonly { method: string; params: unknown }[] =
   { method: "tree.write", params: { path: "home/Studio/notes.md", data: { encoding: "utf8", text: "x" } } },
   { method: "tree.remove", params: { path: "home/Studio/old.log" } },
   { method: "tree.move", params: { from: "home/Studio/a", to: "home/Studio/b" } },
+  { method: "tree.patch", params: { changes: [{ path: "home/Studio/notes.md", was: "x", now: "y" }] } },
   { method: "tree.mkdir", params: { path: "home/Studio/new" } },
   { method: "tree.symlink", params: { path: "home/Studio/link", target: "a" } },
   { method: "tree.transfer", params: { operation: "move", from: "home/Laptop1/p", to: "home/Studio/p", source: "Laptop1", destination: "Studio" } },

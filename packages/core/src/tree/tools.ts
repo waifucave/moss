@@ -19,7 +19,7 @@ import type { HereJudge } from "./here-judge";
 import { secretReadPlaces } from "../contracts/fence";
 import { pathWithin } from "../fence/fold";
 import { backgroundTimeoutMs } from "../fence/command-timeout";
-import { TOOL_INPUT_MAX_BYTES, type Caller, type Level, type SessionKind, type SignedCardAnswer, type TreeWas } from "@waifucave/moss-protocol";
+import { TOOL_INPUT_MAX_BYTES, type Caller, type Level, type SessionKind, type SignedCardAnswer, type TreePatchChange, type TreeWas } from "@waifucave/moss-protocol";
 import { TOOL_INPUT_CLOSED } from "./tool-input";
 import { strictestLevel } from "../contracts/approval-broker";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
@@ -139,6 +139,8 @@ export interface TreeFiles {
   /** The whole file replaced (made, with its folders, when missing). */
   writeText(path: string, text: string): Promise<void>;
   remove(path: string): Promise<void>;
+  /** All of a patch's files together, or none (`CoreTree.patch`); a set without it takes them one by one. */
+  patch?(changes: readonly TreePatchChange[]): Promise<{ already: boolean }>;
 }
 
 /** A call running on another computer, for `TreeTools.input`. */
@@ -428,6 +430,7 @@ export class TreeTools {
         await tree.write(path, { encoding: "utf8", text: body }, opts);
       },
       remove: (path) => tree.remove(path, opts),
+      patch: (changes) => tree.patch(changes, opts),
     };
   }
 
@@ -471,7 +474,7 @@ export class TreeTools {
           // Not text (a NUL byte): said with the way that does copy it.
           const notTextHere = (e: unknown): never => {
             if (isContractError(e) && /is not a text file \(\d+ bytes\)$/.test(e.message)) {
-              throw new ContractError("invalid", `${e.message}. To copy it to another computer use Bash: cp ${path} home/<Environment>/…`, e.detail);
+              throw new ContractError("invalid", `${e.message}. To copy it to another environment, use Bash: cp ${path} home/<Environment>/…`, e.detail);
             }
             throw e;
           };

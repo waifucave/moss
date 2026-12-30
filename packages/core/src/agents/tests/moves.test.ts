@@ -583,7 +583,7 @@ describe("a session moved", () => {
         await idle(w, id, 2, w.there.host);
         await following(w, id);
         const press = (method: string, params: unknown) => (from === "where it runs" ? w.there.press(method, params) : w.press(method, params, from));
-        for (const [method, params, answer] of ACTS(id)) expect([method, await press(method, params)]).toEqual([method, takes(from, method) ? answer : "This is done on a computer."]);
+        for (const [method, params, answer] of ACTS(id)) expect([method, await press(method, params)]).toEqual([method, takes(from, method) ? answer : "This is done on an environment."]);
         await waitFor(() => w.p.b.report("config").some((r) => r["option"] === "work-mode" && r["value"] === "plan"), "its agent has the mode where it runs");
         expect(w.there.host.handedMeta(id).pluginsOff).toEqual(["acme/tools"]);
         const shown = (h: DurableSessionHost) => { const v = h.get(id)!; return [v.computer, v.title, v.pinned, v.model, v.level, v.awake]; };
@@ -2157,7 +2157,7 @@ describe("every coding session on every environment", () => {
       await link(w);
       const id = await laptops(w);
       await waitFor(() => w.host.get(id)?.listed === true && w.host.get(id)?.status === "idle", "listed");
-      for (const [method, params, answer] of ACTS(id)) expect([method, await w.press(method, params, from)]).toEqual([method, takes(from, method) ? answer : "This is done on a computer."]);
+      for (const [method, params, answer] of ACTS(id)) expect([method, await w.press(method, params, from)]).toEqual([method, takes(from, method) ? answer : "This is done on an environment."]);
       const shown = (h: DurableSessionHost) => { const v = h.get(id)!; return [v.computer, v.title, v.pinned, v.model, v.level, v.awake]; };
       const now = ["Laptop", "The chair", true, "fake-model-b", "read-only", true];
       await waitFor(() => Bun.deepEquals([shown(w.host), shown(w.there.host)], [now, now]), "both show it").catch(() => { throw new Error(JSON.stringify([shown(w.host), shown(w.there.host)])); });
@@ -2306,7 +2306,7 @@ describe("a project goes to another environment", () => {
     expect((await ready(w, lead)).project!.stays).toMatchObject([{ session: codex, why: "program", agent: "fake. fake's record of this session isn't on Studio any more." }]);
     w.moves.stop(lead);
     put(w.p.a.userHome, { [rel]: `${JSON.stringify({ payload: { history_base: { thread_id: "0f0e0d0c-1111-4222-8333-444455556666" } } })}\n` });
-    expect((await ready(w, lead)).project!.stays[0]!.agent).toBe("fake. This session began from another one of Codex, whose record isn't on this computer any more.");
+    expect((await ready(w, lead)).project!.stays[0]!.agent).toBe("fake. This session began from another one of Codex, whose record isn't on this environment any more.");
     w.moves.stop(lead);
     put(w.p.a.userHome, { [rel]: "{}\n" });
     expect((await ready(w, lead)).project).toMatchObject({ sessions: 1, stays: [] });

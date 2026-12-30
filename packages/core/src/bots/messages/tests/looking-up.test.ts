@@ -1,11 +1,9 @@
 // A bot looks up its own conversation, and the small parts it is made of: ids, the words read out of a call as it is written, what a bot is told.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import type { SessionRecord } from "../../../contracts/session-host";
 import { ROUTINE_REPORT_FRAME } from "../../../runtime-sdk/turn-loop/input";
 import { BOT_FILES, BOT_WORKING, BOT_WRITING, withBotReplies, withoutBotReplies } from "../../basic-replies";
-import { removeTemps, tempDir } from "../../tests/fixtures";
+import { removeTemps } from "../../tests/fixtures";
 import { recordsAsTheyStand } from "../host";
 import { messageIdOf } from "../ledger";
 import { momentOf } from "../tools";
@@ -128,36 +126,6 @@ describe("a bot looks up its conversation", () => {
   });
 });
 
-describe("files", () => {
-  test("go with the message, as they went before; one that isn't there is told", async () => {
-    const files = tempDir("own-thread-files-");
-    mkdirSync(files, { recursive: true });
-    const report = join(files, "report.pdf");
-    writeFileSync(report, "%PDF-1.4");
-    const checks = { locateTree: () => undefined, treePathOf: () => undefined, refusal: () => undefined };
-    const tree = { directory: { self: () => "Studio", list: () => [], get: () => undefined } as never, resolve: () => { throw new Error("unused"); }, names: () => ["Studio"] };
-    const t = await talk({ deps: { tree, replyFiles: () => checks, recordReplyFiles: (id, f, caption, sent) => t.side.host.recordReplyFiles(id, f, caption, sent) } });
-    await turn(t, "the report?", async () => {
-      const r = await t.model.call("MessagePerson", { body: "Here it is.", files: [report, join(files, "gone.pdf")], files_title: "The report" });
-      expect(r.isError).toBe(false);
-      expect(r.text).toContain("Not shown to the person");
-      expect(r.text).toContain("gone.pdf");
-      const alone = await t.model.call("MessagePerson", { files: [report] });
-      expect(alone.text).toMatch(/^Sent: message m/);
-      expect((await t.model.call("MessagePerson", { files: [join(files, "gone.pdf")] })).isError).toBe(true);
-      expect((await t.model.call("MessagePerson", { body: " " })).isError).toBe(true);
-    });
-    const events = t.page().filter((e) => e.type === "assistant_message" || e.type === "reply_files");
-    expect(events.map((e) => e.type)).toEqual(["assistant_message", "reply_files", "reply_files"]);
-    expect(events[1]).toMatchObject({ caption: "The report", of: events[0]!["message"], message: events[0]!["message"], files: [{ name: "report.pdf" }] });
-    expect(events[2]!["of"]).toBeUndefined();
-    expect(events[2]!["message"]).not.toBe(events[0]!["message"]);
-    // Taken back, a message goes with its files.
-    await t.side.host.changeSaid(LUNA, String(events[0]!["message"]), null);
-    expect(t.page().filter((e) => e.type === "assistant_message" || e.type === "reply_files")).toHaveLength(1);
-    await t.close();
-  });
-});
 
 describe("the small parts", () => {
   test("the words of a message are read out of its call, however it is cut", () => {

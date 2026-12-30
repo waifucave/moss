@@ -469,6 +469,11 @@ describe("Save pressed outside the editor of a file of the person's own (the lib
         await wait(() => names.length === 1);
         expect([names, [...fs.store.keys()], editor.dirty, editor.drawn]).toEqual([[other], [other], true, "three"]);
         expect([await save(5), textOf(fs.store.get(other))?.includes("three"), fs.store.size]).toEqual([{ dirty: false, saved: 5 }, true, 1]);
+        // Drawn while that save was being written: the page is told that something is unsaved, so leaving after the save waits.
+        await act(async () => editor.draw("four"));
+        const saved = editor.saved.bind(editor);
+        editor.saved = async () => { editor.saved = saved; await saved(); editor.draw("five"); };
+        expect([await save(6), textOf(fs.store.get(other))?.includes("four"), editor.dirty]).toEqual([{ dirty: true, saved: 6 }, true, true]);
         // A name that is taken is said, and nothing moves.
         fs.store.set(path, new Uint8Array([1]));
         await rename("Logo");

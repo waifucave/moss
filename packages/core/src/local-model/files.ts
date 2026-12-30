@@ -318,10 +318,10 @@ export class ModelFiles {
         } catch (err) {
           if ((err as { code?: unknown }).code === "ENOSPC") throw new OnDisk(err);
           // It can't be read there: it is fetched like any other.
-          this.#o.log?.(`${f.name} can't be taken over from an app of this computer: ${err instanceof Error ? err.message : String(err)}`);
+          this.#o.log?.(`${f.name} can't be taken over from an app of this environment: ${err instanceof Error ? err.message : String(err)}`);
           break;
         }
-        this.#o.log?.(`${f.name} is taken over from an app of this computer`);
+        this.#o.log?.(`${f.name} is taken over from an app of this environment`);
         break;
       }
     }

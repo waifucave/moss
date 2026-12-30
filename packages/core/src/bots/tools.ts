@@ -24,7 +24,7 @@ import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { deliveredAs } from "../agents/bridge/messenger";
 import { isNotDeliveredOff } from "../links/outbox";
-import { AGENT_PROGRAM_MISSING, deliveryOutcome, drivenElsewhere, hasEnded, noticeAlone, noticeRefusal, notDelivered, notSent, programMissingRefusal, readSendMessage, sendMessageTool, sendWithNotice, sentWords, tooLong } from "../sessions/send-message";
+import { AGENT_PROGRAM_MISSING, deliveryOutcome, drivenElsewhere, archivedMessage, hasEnded, noticeAlone, noticeRefusal, notDelivered, notSent, programMissingRefusal, readSendMessage, sendMessageTool, sendWithNotice, sentWords, tooLong } from "../sessions/send-message";
 import type { IdleNotices } from "../sessions/session-watches";
 import { plainText, type BotService } from "./service";
 import { PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
@@ -206,6 +206,7 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
           if (view === undefined) return fail(`No bot or session "${to}". ListAgents shows who is running.`);
           const refused = sendMessageRefusal(from, view, wrote);
           if (refused !== undefined) return fail(refused);
+          if (view.archived) return fail(archivedMessage());
           if (isEnded(view) && deps.agents?.resumable?.(target) !== true && !(view.status === "stopped" && host.runsElsewhere?.(target) === true)) return fail(hasEnded(`The session ${target}`, host.endedWhy?.(target) ?? view.status));
           // A session an outside client drives answers MOSS's messages with a refusal: refused here, before "Sent".
           const client = message === undefined ? undefined : host.drivenFrom?.(target);

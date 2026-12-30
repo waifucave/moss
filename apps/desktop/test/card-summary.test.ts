@@ -374,6 +374,15 @@ describe("a paired environment's sealed tool card", () => {
     expect(summaryFieldPage({ cardId: "card_1", token: "t", field: "preview", summary: s })).not.toMatch(/[\u21b5\u23ce]|\\21B5/i);
     expect(previewHtml(s)).not.toContain("…");
   });
+  test("a patch says how many files it changes and what happens to each, and where they are too many for the card that there are more", () => {
+    const patch = (items: string[]) => ({ kind: "tool", bot: "alpha", fields: { ...fields, what: text(`Change files from another environment. Make these ${items.length} changes? All of them are made, or none.`), paths: { type: "list", items }, command: { type: "code", code: "1.\n@@ -1,1 +1,1 @@" } } });
+    const s = summarize(patch(["1. Change home/Beta/a.txt", "2. Remove home/Beta/b.txt"]), "Alpha")!;
+    expect(s).toMatchObject({ who: "Alpha", verb: "change 2 files on Beta, all of them or none", preview: { kind: "lines", lines: ["1. Change home/Beta/a.txt", "2. Remove home/Beta/b.txt"], hidden: 0 }, rest: true });
+    expect(s.target).toBeUndefined();
+    expect(summarize(patch(Array.from({ length: 9 }, (_, i) => `${i + 1}. Add home/Beta/${i}`)), "Alpha")!.preview).toMatchObject({ hidden: 3 });
+    expect(previewHtml(summarize(patch(Array.from({ length: 9 }, (_, i) => `${i + 1}. Add home/Beta/${i}`)), "Alpha")!)).toMatch(/3 more/);
+    expect(summarize(patch(["Move home/Beta/a to home/Beta/b"]), "Alpha")).toMatchObject({ verb: "move a file on Beta", target: "home/Beta/a to home/Beta/b", rest: true });
+  });
   test("a bot and a remote read name the file without showing input JSON", () => {
     const s = summarize({ kind: "tool", bot: "alpha", fields: { ...fields, what: text("Use a tool from another environment. Use the tool named below?"), source: text("Read"), command: detail({ file_path: "home/Beta/file" }) } }, "Alpha")!;
     expect(s).toMatchObject({ who: "Alpha", verb: "read a file on Beta", target: "home/Beta/file" });

@@ -1,4 +1,7 @@
 import type { SessionRecord } from "../contracts/session-host";
+import { NOT_OPENED_AGAIN, NOT_STARTED, START_EXITED, START_TIMEOUT } from "../projector/errors";
+
+const beforeStart = new Set<unknown>([NOT_STARTED, NOT_OPENED_AGAIN, START_EXITED, START_TIMEOUT]);
 
 type Event = { type: string; [key: string]: unknown };
 
@@ -24,6 +27,8 @@ export function afterFailedTurn(event: Event, previous: readonly SessionRecord[]
         ? "MOSS still can't reach the provider. Check the connection before sending another message."
         : "The provider still isn't ready. Wait a few minutes before sending another message." };
     }
+    // A failed start and a crash share a retry button, but only two crashes warrant checking what finished.
+    if (event.code === "process_death" && (beforeStart.has(event.message) || beforeStart.has(r.event.message))) break;
     if (event.code === "process_death" || event.code === "protocol_decode" || event.code === "connection_closed") {
       return { ...event, code: "retry_still_failed", message: "The agent stopped again. Reopen this chat and check what finished before continuing." };
     }

@@ -23,7 +23,6 @@
 .ma2-none { display: grid; gap: 6px; max-width: 240px; line-height: 1.45; }
 .ma2-none strong { color: var(--text); font-weight: 600; font-size: 13px; }
 .ma2-none span { font-size: 12px; }
-.screen__from { display: flex; flex-wrap: wrap; gap: 0 2px; }
 .ma2-publisher { color: var(--text); font-weight: 600; }
 
 /* ---- The Plugins page ---- */

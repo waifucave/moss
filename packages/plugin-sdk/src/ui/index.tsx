@@ -39,6 +39,7 @@ import { kitText } from "./kit-text";
 import { usePixelRatio, wholePixels } from "./whole-pixels";
 export { kitText };
 export { turnFailureText } from "./turn-failure";
+export { errorWords, saidBy, saidWords } from "./said-words";
 export { ProjectMark, PROJECT_COLOUR_WORDS, SESSION_ICONS, needsYouOf, projectStateWords, useProjects, type ProjectView, type ProjectState, type ProjectOpened, type ProjectSuggestion, type ProjectColour, type ProjectMissed, type ProjectToldAll } from "./projects";
 export { MossIcon, iconComponent, type MossIconName, type MossIconProps } from "./icons";
 export { iconArt } from "./icons/art";
@@ -2313,16 +2314,22 @@ export function useRestartFrame(): () => void {
  *  the frame holds (`bridge.holdAwake`) from the first to the last, as one that asks while any part asks. */
 let holding = 0;
 let holdingAsks = 0;
-/** What the frame last told: none, a hold that asks, or only holds that survive a quit. */
-let holdTold: "none" | "asks" | "survives" = "none";
+/** Of those that are to be asked about, how many have a copy of their work (`kept`). */
+let holdingKept = 0;
+/** And how many have one that is behind them (`kept: "older"`). */
+let holdingOlder = 0;
+/** What the frame last told: none, a hold that asks, one that asks and has its copy (or one that is behind it), or only holds that survive a quit. */
+let holdTold: "none" | "asks" | "older" | "kept" | "survives" = "none";
 
 function tellHold(): void {
-  const now = holding === 0 ? "none" : holdingAsks > 0 ? "asks" : "survives";
+  const now = holding === 0 ? "none" : holdingAsks > holdingKept ? (holdingKept + holdingOlder > 0 ? "older" : "asks") : holdingAsks > 0 ? "kept" : "survives";
   if (now === holdTold) return;
   holdTold = now;
   const bridge = rt().bridge;
   if (now === "none") bridge.holdAwake?.(false);
   else if (now === "asks") bridge.holdAwake?.(true);
+  else if (now === "kept") bridge.holdAwake?.(true, { kept: true });
+  else if (now === "older") bridge.holdAwake?.(true, { kept: "older" });
   else bridge.holdAwake?.(true, { survivesQuit: true });
 }
 
@@ -2330,6 +2337,10 @@ export interface HoldAwakeOptions {
   /** True when the work is on disk and comes back by itself the next time the panel opens, without the person doing anything. The frame is still kept awake, but MOSS asks nothing before a quit, a restart or closing the panel.
    *  Leave it out (false) for work held only in the page's memory. */
   survivesQuit?: true;
+  /** True while a copy of the work is on this environment and is offered or comes back when the document opens again. MOSS still asks before a close or a quit; when the part's page stops,
+   *  the person isn't told that the work is lost. `"older"`: there is a copy, but the work has gone on without it for a while: MOSS says that the changes are lost when the page stops. Either
+   *  way a panel that the person closes with its changes is told first (`closing`), so that it can let its copy go. */
+  kept?: boolean | "older";
 }
 
 /** This part holds unsaved work while `held` is true: the frame its document is (and the frames above it) isn't put to
@@ -2341,7 +2352,7 @@ export interface HoldAwakeOptions {
  *  While it holds, MOSS asks before the panel closes, the tab is left or the app quits or restarts, unless
  *  `survivesQuit` says the work is on disk and comes back by itself the next time the panel opens, without the person doing anything. */
 export function useHoldAwake(held: boolean, opts?: HoldAwakeOptions): void {
-  const survives = opts?.survivesQuit === true;
+  const survives = opts?.survivesQuit === true, kept = !survives && opts?.kept === true, older = !survives && opts?.kept === "older";
   useEffect(() => {
     if (!held) return;
     holding++;
@@ -2353,6 +2364,21 @@ export function useHoldAwake(held: boolean, opts?: HoldAwakeOptions): void {
       tellHold();
     };
   }, [held, survives]);
+  // Beside the hold itself: a copy that comes or goes never lets go of it.
+  const copied = held && kept;
+  useEffect(() => {
+    if (!copied) return;
+    holdingKept++;
+    tellHold();
+    return () => { holdingKept--; tellHold(); };
+  }, [copied]);
+  const behind = held && older;
+  useEffect(() => {
+    if (!behind) return;
+    holdingOlder++;
+    tellHold();
+    return () => { holdingOlder--; tellHold(); };
+  }, [behind]);
 }
 
 /** The shell's window moves by its title areas (`-webkit-app-region: drag` in its CSS): Chromium honors the CSS only in

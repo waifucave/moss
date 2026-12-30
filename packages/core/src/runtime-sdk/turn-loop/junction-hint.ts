@@ -30,5 +30,5 @@ export function junctionHint(command: string, output: string, o: { windows: bool
   if (!folder.toLowerCase().startsWith(`home/${at.computer.toLowerCase()}/`)) return undefined;
   let rest = command.split(`-C ${folder} `).join("").split(`${folder}/`).join("");
   rest = rest.split(folder).join(".");
-  return `On Windows, ${tool} can't yet work through ${at.computer}'s live folder from here (it can't follow the link to it). Run it on ${at.computer} instead, where it works as on any computer: \`cd ${folder} && ${rest}\``;
+  return `On Windows, ${tool} can't yet work through ${at.computer}'s live folder from here (it can't follow the link to it). Run it on ${at.computer} instead, where it works as on any environment: \`cd ${folder} && ${rest}\``;
 }

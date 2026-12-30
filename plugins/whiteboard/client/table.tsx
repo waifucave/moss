@@ -1,3 +1,4 @@
+import { shownText } from "../../../packages/protocol/src/shown-text";
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { windowLanguage, MossIcon, openChannel, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import type { EditProps } from "../../../vendor/craft/edit";
@@ -23,7 +24,7 @@ export function DataEdit({ props }: { props: EditProps }) { return <Editor key={
 export function DataOpen({ props }: { props: { path: string } }) { return <Open path={props.path} kind="datapage" title={L.data} />; }
 export function DataView({ props }: { props: ViewProps }) {
   if (["csv", "json"].includes(extension(props.name))) {
-    return <Preview key={props.id} props={props} parse={bytes => new TextDecoder().decode(bytes)}>{text => {
+    return <Preview key={props.id} props={props} parse={shownText}>{text => {
       try { return <Report d={fromText({ name: props.name }, String(text))} />; }
       catch { return <pre>{String(text)}</pre>; }
     }}</Preview>;
@@ -87,7 +88,7 @@ function Editor(props: Props) {
     else return;
     e.preventDefault(); e.stopPropagation();
   };
-  return <div className="work-page dp" data-datapage="" onKeyDown={key}>
+  return <div className="work-page dp" data-datapage="" data-kept={page.held} onKeyDown={key}>
     {page.top([{ id: "change", label: L.change, run: () => read() }, { id: "paste", label: L.enter, run: () => paste(true) }])}
     {input ? <div className="dp-empty">
       <textarea ref={field} autoFocus aria-label={L.paste} placeholder={L.paste} onKeyDown={e => { if (e.key === "Escape") paste(false); }} />
@@ -98,6 +99,7 @@ function Editor(props: Props) {
       <span>{L.sourceTypes}</span>
       <button onClick={() => paste(true)}>{L.enter}</button>
     </div> : <Report d={d} commit={page.commit} busy={!!page.busy} read={t => void read(true, t)} />}
+    {page.offer}
   </div>;
 }
 

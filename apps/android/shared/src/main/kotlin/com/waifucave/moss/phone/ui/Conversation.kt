@@ -1435,7 +1435,7 @@ internal fun MessageRow(
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
                 }
-            } else Text(message.text, style = MossType.footnote, color = c.secondary,
+            } else Text(if (message.text == "This agent doesn't offer an effort setting for this model. MOSS cleared your choice.") phoneText(message.text) else message.text, style = MossType.footnote, color = c.secondary,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))
         }
         MessageRole.question -> message.question?.let { if (it.given != null) AnsweredQuestionRow(it, speaker, modifier) else AskedQuestionRow(it, speaker, modifier) }
@@ -1661,15 +1661,18 @@ private fun FilesInAColumn(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
                 val key = com.waifucave.moss.phone.vm.KeptFiles.key(f, message)
                 val coming = library.coming[key]
                 val said = (if (coming != null) phoneText("Stop getting ") else if (film) phoneText("Film: ") else phoneText("Picture: ")) + f.name
+                val download = coming == null && !library.shut(f) && onOpen != null && key !in library.here
                 val press = Modifier.zoomPlace(ZoomedFile.place(f.n, message.rowId), BUBBLE_RADIUS).clip(BUBBLE_SHAPE).bubbleRim().clickable(enabled = (!library.shut(f) || coming != null) && onOpen != null) { if (coming != null) library.stop(key) else onOpen?.invoke(f) }
                 if (place != null) {
                     val (width, height) = pictureFits(place)
                     Box(Modifier.widthIn(max = width.dp).aspectRatio(width / height).then(press).background(c.softButton).semantics { contentDescription = said }) {
                         if (bitmap != null || gif) ReplyPicture(bitmap?.asImageBitmap(), null, Modifier.fillMaxSize(), f, message, androidx.compose.ui.layout.ContentScale.Crop, small)
+                        if (download) DownloadSign()
                     }
                 } else if (bitmap != null || gif) Box(contentAlignment = Alignment.Center) {
                     ReplyPicture(bitmap?.asImageBitmap(), said, Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).then(press), f, message, small = small)
                     if (film && coming == null) PlaySign()
+                    if (download) DownloadSign()
                 }
                 f.title?.let { Text(it, style = MossType.chat, color = c.text) }
                 f.caption?.let { Text(it, style = MossType.footnote, color = c.quiet) }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { moveNotificationSettings } from "../src/main/notification-settings";
+import { moveNotificationSettings, notifierOf } from "../src/main/notification-settings";
 import { desktopNotifier } from "@waifucave/moss-plugin-sdk";
 
 test("the desktop notifier owns the switches, never an unrelated or disabled plugin", async () => {
@@ -42,4 +42,17 @@ test("saved notification choices move once, defaults stay unset and a failed tra
   await moveNotificationSettings(client);
   expect(Object.fromEntries(current)).toEqual({ needsYou: true, agentDone: false, sounds: false });
   expect(Object.fromEntries(old)).toEqual({ "appearance.textSize": "large" });
+});
+
+test("a delayed active notifier is resolved before any legacy lookup", async () => {
+  const calls: string[] = [];
+  const answer = Promise.withResolvers<unknown>();
+  const pending = notifierOf({ async request<T>(method: string) {
+    calls.push(method);
+    return await answer.promise as T;
+  } });
+  expect(calls).toEqual(["point.active.list"]);
+  answer.resolve({ points: [{ point: "desktop.notifier", active: { pluginId: "banner" } }] });
+  expect(await pending).toBe("banner");
+  expect(calls).toEqual(["point.active.list"]);
 });

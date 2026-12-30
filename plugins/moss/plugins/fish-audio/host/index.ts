@@ -17,7 +17,7 @@ export const FISH_SECRET = "fish-api-key";
 const of = { auth: FISH_SECRET, name: "Fish Audio" };
 
 /** The first is spoken with where none is picked: free, and with more languages than the newer one. */
-export const { speak } = speechSpeakerHandlers({ ...of, models: ["fish-audio/s2.1-pro-free", "fish-audio/s3-pro-free", "fish-audio/s3-pro", "fish-audio/s2.1-pro", "fish-audio/s2-pro", "fish-audio/drama-3", "fish-audio/s1"] });
+export const { speak, voices } = speechSpeakerHandlers({ ...of, models: ["fish-audio/s2.1-pro-free", "fish-audio/s3-pro-free", "fish-audio/s3-pro", "fish-audio/s2.1-pro", "fish-audio/s2-pro", "fish-audio/drama-3", "fish-audio/s1"] });
 
 export const { listen, ready } = heedingOwnAddress("Fish Audio", speechListenerHandlers({ ...of, model: "fish-audio/transcribe-2-pro" }));
 
