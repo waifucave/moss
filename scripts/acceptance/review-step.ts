@@ -62,6 +62,15 @@ async function boxesTurnedOn(ctx: ExampleCtx): Promise<string> {
   try {
     const card = await until(`${id}'s OK card`, 30_000, async () => (await rpc.request<{ cards: { id: string; kind: string; pluginId?: string }[] }>("card.list", {})).cards.find((c) => c.kind === "plugin-ok" && c.pluginId === id));
     const { session: s } = await wholePage(ctx, card.id);
+    // The plugin reviewed before still waits: this one, the newest, stands whole in the window, its answers at its foot in sight.
+    let stands = "";
+    await until("the newest card whole in the window, holding still", 20_000, async () => {
+      const was = stands;
+      stands = "";
+      for (const d of await cdp.documents()) stands ||= String(await cdp.evaluate(d.session, `(() => { const f = [...document.querySelectorAll('.cl-settings__cards iframe')].find((x) => x.src.startsWith(${JSON.stringify(`moss-sealed://card/${encodeURIComponent(card.id)}/own`)})); if (!f) return ""; const r = f.getBoundingClientRect(); return r.height === 0 ? "" : [r.top, r.bottom, innerHeight].map(Math.round).join(); })()`).catch(() => ""));
+      const [top, bottom, high] = stands.split(",").map(Number);
+      return stands !== "" && stands === was && top! >= 0 && bottom! <= high! ? true : undefined;
+    }, async () => `it stands from its top to its foot at (and in a window of) ${stands || "nowhere"}`);
     const box = `input[data-id="${id}/beta"]`;
     const ticked = async () => JSON.parse(String(await cdp.evaluate(s, "JSON.stringify([...document.querySelectorAll('.kid input')].map((i) => i.checked))"))) as boolean[];
     await until("its three boxes, ticked", 20_000, async () => ((await ticked()).join() === "true,true,true" ? true : undefined));

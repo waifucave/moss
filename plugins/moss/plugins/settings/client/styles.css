@@ -837,6 +837,8 @@
 
 /* The cards this page's own changes raised: over the body, full width, under the head. Nothing here filters, fades or covers a sealed frame. */
 .cl-settings__cards { padding: var(--moss-space-m) var(--moss-space-l); border-bottom: var(--moss-line-width) solid var(--moss-color-hairline); display: flex; flex-direction: column; gap: var(--moss-space-m); flex: none; max-height: 60%; overflow-y: auto }
+.cl-settings__turn { display: contents }
+.cl-settings__turn[hidden] { display: none }
 .cl-settings__card { display: flex; flex-direction: column; gap: var(--moss-space-s); max-width: 520px }
 .cl-settings__card-body { display: flex; flex-direction: column; gap: var(--moss-space-m) }
 .cl-settings__card-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; justify-content: flex-end }
@@ -1366,15 +1368,17 @@ li:first-child > .cl-settings__group {
 }
 
 /* A card that says much (a plugin with a long list of what it may do) is never taller than the window: its question and its answers stay in sight and
-   only the words between them scroll. A whole page holds itself to the window (`CardPage`). */
+   only the words between them scroll. */
 [data-code-settings] > .cl-settings__cards [data-moss-card] {
   flex: none;
   grid-template-rows: minmax(0, 1fr);
   max-height: 100%;
 }
 
-[data-code-settings] > .cl-settings__cards [data-moss-card]:has(> .cl-settings__card--whole) {
-  max-height: none;
+/* So with a card's whole page, which has its answers at its own foot: in Settings there is less room than the window's height, which is all the page knows of. */
+[data-code-settings] > .cl-settings__cards .cl-settings__card--whole > iframe {
+  flex: 0 1 auto;
+  min-height: 0;
 }
 
 [data-code-settings] > .cl-settings__cards .cl-settings__card-head,
