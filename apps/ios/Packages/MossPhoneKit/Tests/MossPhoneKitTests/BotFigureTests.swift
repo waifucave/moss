@@ -129,8 +129,8 @@ final class BotFigureTests {
     @Test func oneThatSaysNothingLeavesTheFaceAfterAWhile() async throws {
         BotFigureModel.patience = .seconds(1)
         defer { BotFigureModel.patience = .seconds(65) }
-        let (model, _) = await made(SampleCharacter(page: Data("throw new Error('broken')".utf8))), window = shown(model)
-        defer { window.isHidden = true; window.rootViewController = nil }
+        // (In no window: these tests have no app in front, so a view would say that nobody sees her, and that time isn't counted.)
+        let (model, _) = await made(SampleCharacter(page: Data("throw new Error('broken')".utf8)))
         model.open()
         try await until(model.state == .failed)
         #expect(model.state == .failed && model.web == nil)

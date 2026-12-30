@@ -18,17 +18,26 @@ final class CharacterOnEngineUITests: XCTestCase {
         return seen.values.filter { $0 > 20 }.count
     }
 
+    /// Whether the chat's ground is dark: the left edge, halfway down the picture's upper half.
+    static func isDark(_ image: UIImage) throws -> Bool {
+        let picture = try XCTUnwrap(image.cgImage), part = try XCTUnwrap(picture.cropping(to: CGRect(x: 4, y: picture.height / 4, width: 4, height: 4)))
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let drawn = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        try XCTUnwrap(drawn).draw(part, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2]) < 200
+    }
+
     func testABotsCharacterStandsAtTheTopOfItsChat() async throws {
         guard ProcessInfo.processInfo.environment["MOSS_IW_ENGINE"] == "1" else { throw XCTSkip("no engine on this machine (MOSS_IW_ENGINE=1)") }
         let harness = Harness()
         try await harness.open()
-        defer { harness.close(); XCUIDevice.shared.appearance = .light }
+        defer { harness.close() }
         let bot = try await harness.run("makeBot", ["name": "Alpha"]) as? [String: Any], id = try XCTUnwrap(bot?["id"] as? String)
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios"), top = app.descendants(matching: .any).matching(identifier: "bot-top-name").firstMatch
         func open(_ figure: String?, says: String, picture: String, dark: Bool = false, largest: Bool = false) async throws {
             _ = try await harness.run("giveCharacter", figure.map { ["bot": id, "figure": $0] } ?? ["bot": id])
-            XCUIDevice.shared.appearance = dark ? .dark : .light
             app.terminate()
+            _ = try await harness.run("appearance", ["dark": dark])
             app.launchArguments = largest ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : []
             app.launch()
             XCTAssertTrue(top.waitForExistence(timeout: 90), app.debugDescription)
@@ -38,6 +47,7 @@ final class CharacterOnEngineUITests: XCTestCase {
             try await Task.sleep(for: .seconds(1))
             let screen = XCUIScreen.main.screenshot()
             // What a person sees, not what the page says of itself: her picture in the circle, never the empty ground of it.
+            XCTAssertEqual(try Self.isDark(screen.image), dark, "\(picture) isn't in its colours")
             if figure != nil { XCTAssertGreaterThanOrEqual(try Self.colours(in: screen.image, circle: top.frame), 4, "the circle of \(picture) is empty") }
             try screen.pngRepresentation.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("moss-engine-character-\(picture).png"), options: .atomic)
             print("IW character: \(picture)")

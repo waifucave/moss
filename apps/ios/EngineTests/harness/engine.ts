@@ -343,6 +343,12 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
     case "screenActs":
       // How often it acted there, and how often it was refused.
       return botScreen.acts();
+    // The simulator's own light or dark, from this Mac: what the test sets from inside it doesn't reach the app.
+    case "appearance": {
+      const set = Bun.spawn(["xcrun", "simctl", "ui", process.env.SIM || "booted", "appearance", cmd.dark === true ? "dark" : "light"], { stdout: "ignore", stderr: "ignore" });
+      if (await set.exited !== 0) throw new Error("the simulator didn't change its appearance");
+      return true;
+    }
     case "giveCharacter":
       return character.give(String(cmd.bot), cmd.figure as string | undefined);
     case "pageTold":
