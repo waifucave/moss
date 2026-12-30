@@ -257,6 +257,8 @@ export type LayerMessage =
   | { type: "shell-act"; act: ShellAct }
   /** The window's shell only: the sessions that are in windows of their own now (each shows there, and not as a tab of this window). */
   | { type: "session-windows"; sessions: readonly string[] }
+  /** An acknowledged saved draft, for the other built-in shell displaying this session. */
+  | { type: "draft-sent"; session: string; words: string; files: readonly string[] }
   /** The window's shell only: what of a session's side panel floats in a small window now, why this system can't float anything
    *  (`cannot`), and why the last press came to nothing (`problem`). */
   | { type: "floating"; cannot?: string; now?: { session: string; of: PanelFloat }; problem?: string }
@@ -478,6 +480,7 @@ export interface LayerBridge {
    *  again (`useKeptHere`). `kept` answers at once, so a window's first frame has it; `keepFile` gives a word for a file the person attached, whose
    *  place only main knows; `keptFiles` reads the files that stood in a box, without those that are gone. */
   kept?(mount: string): KeptHere | undefined;
+  sentBox?(mount: string, session: string, words: string, files: readonly string[]): true;
   keep?(mount: string, what: { window: unknown } | { box: string; words: string; files: readonly string[]; folder?: string | null }): void;
   keepFile?(mount: string, file: File | string): Promise<string | undefined>;
   keptFiles?(mount: string, box: string): Promise<{ id: string; file: { name: string; data: Uint8Array } }[]>;

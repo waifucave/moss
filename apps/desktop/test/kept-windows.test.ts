@@ -83,6 +83,18 @@ describe("what the windows had open", () => {
     expect(readFileSync(file, "utf8")).not.toMatch(/one|two/);
   });
 
+  test("a receipt clears the shared draft only with matching words and file identities", () => {
+    const file = at(), a = open(file);
+    const first = a.placed(join(dir, "first.csv"))!, second = a.placed(join(dir, "second.csv"))!;
+    a.keepBox("s1", "draft", [second]);
+    a.sentBox("s1", "draft", [first]);
+    a.sentBox("s1", "other", [second]);
+    expect(a.here(MAIN).boxes.s1?.fileIds).toEqual([second]);
+    a.sentBox("s1", "draft", [second]);
+    expect(a.here(MAIN).boxes.s1).toBeUndefined();
+    expect(open(file).here(MAIN).boxes.s1).toBeUndefined();
+  });
+
   test("an emptied box is gone from the file at once, not with the next late write", () => {
     const file = at(), a = open(file);
     a.keepBox(NEW_BOX, "A present for Sam", []);

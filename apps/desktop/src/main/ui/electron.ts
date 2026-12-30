@@ -479,6 +479,7 @@ export interface IpcHooks {
     here(windowId: number, offer?: (root: string) => string): unknown;
     window(windowId: number, state: unknown): void;
     box(box: string, words: string, files: readonly string[], folder?: string | null): void;
+    sent?(windowId: number, session: string, words: string, files: readonly string[]): void;
     /** The word for a file the person attached: its place, or its grant's token with the plugin that holds it. */
     file(at: { path: string } | { token: string; pluginId: string }): string | undefined;
     files(box: string): unknown;
@@ -1133,7 +1134,11 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const by = keeper(event);
     const what = typeof a.what === "object" && a.what !== null ? (a.what as Record<string, unknown>) : {};
     if (by === undefined) return;
-    if (typeof what.box === "string") {
+    if (typeof what.sent === "string") {
+      if (typeof what.words === "string" && Array.isArray(what.files) && what.files.every((id) => typeof id === "string")) {
+        hooks.kept!.sent?.(by.windowId, what.sent, what.words, what.files);
+      }
+    } else if (typeof what.box === "string") {
       if (typeof what.words !== "string" || !Array.isArray(what.files)) return;
       const part = what.box === "new" && what.folder !== undefined ? startingPart(event, a.mount) : undefined;
       const folder = what.folder === null ? null : part === undefined ? undefined : pickTokens.draftRoot(what.folder, part) ?? null;
