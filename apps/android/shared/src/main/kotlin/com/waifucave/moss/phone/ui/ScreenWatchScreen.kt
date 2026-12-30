@@ -199,8 +199,9 @@ internal fun ScreenHeader(title: String, onDone: () -> Unit, leave: String? = nu
         else TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp).testTag("screen-done")) { FadingText(leave, style = MossType.body, color = c.text, maxLines = 1) }
         Box(Modifier.semantics { heading() }) { NameText(title, MossType.title, c.text) }
     }, Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp)) { (way, name), room ->
-        val loose = room.copy(minWidth = 0, minHeight = 0), beside = 8.dp.roundToPx()
-        val done = way.measure(loose), free = (room.maxWidth - done.width - beside).coerceAtLeast(0)
+        val loose = room.copy(minWidth = 0, minHeight = 0)
+        val done = way.measure(loose)
+        val free = (room.maxWidth - done.width - 8.dp.roundToPx()).coerceAtLeast(0)
         val words = name.measure(loose.copy(maxWidth = free))
         layout(room.maxWidth, room.maxHeight) {
             done.place(room.maxWidth - done.width, (room.maxHeight - done.height) / 2)
