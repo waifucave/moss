@@ -155,6 +155,9 @@ test("a private chat stays with its phone across a reconnect and goes when that 
   await read({}, first);
   await t.start();
   t.chats.started(device, "c_private");
+  // What its agent starts is that phone's as well; one a window started is no phone's.
+  t.host.open({ id: "agent_of_it", kind: "agent", computer: "Studio", parent: "c_private", root: "home/Studio/c_private" }, new FakeSessionDriver());
+  expect([t.chats.startedOn("c_private"), t.chats.startedOn("agent_of_it"), t.chats.startedOn("c_open")]).toEqual([device, device, undefined]);
   await t.chats.close();
   expect(await read({}, first)).toMatchObject({ privateChats: ["c_private"] });
   expect(await read({}, other)).toMatchObject({ privateChats: [] });

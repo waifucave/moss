@@ -116,6 +116,7 @@
     "moss.sidebar.agentStatus.stopped": "Stopped",
     "moss.sidebar.agentStatus.stalled": "Stalled",
     "moss.sidebar.relaunch": "Relaunch to update",
+    "moss.sidebar.relaunchBack": "You went back from this version",
     "moss.sidebar.relaunching": "Relaunching",
     "moss.sidebar.safeMode": "Safe mode: only MOSS's own plugins are running.",
     "moss.sidebar.pluginManager": "Open the plugin manager",

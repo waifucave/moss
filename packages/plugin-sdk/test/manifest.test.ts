@@ -658,7 +658,7 @@ describe("the OK's text", () => {
   });
 
   // #406's review: where there's no plugin fence, a plugin's programs run unconfined, and the OK says so.
-  test("without MOSS's sandbox on this computer, a code plugin's OK says its programs run without it", () => {
+  test("without MOSS's sandbox on this environment, a code plugin's OK says its programs run without it", () => {
     const r = validateManifest({ ...min(), engines: { moss: "^1.0.0" }, contributes: { mcpServers: { s: { type: "stdio", command: "luna-mcp" } } } });
     const line = "Its programs run without MOSS's sandbox on this environment.";
     expect(describeOk(r, { os: "linux", sandboxed: false })).toContain(line);
@@ -973,8 +973,8 @@ describe("the OK says what a plugin runs without being asked", () => {
     validateManifest({ manifest: 1, id: "svc", name: "Svc", engines: { moss: `^${PLUGIN_API_VERSION}` }, host: { entry: "host/index.ts", ...host }, contributes });
   test("host.start, by where; on demand says nothing", () => {
     expect(backgroundOkLines([m({ start: "each" })])).toEqual(["It runs in the background from the moment MOSS or MOSS Code starts, on every environment it's installed on."]);
-    expect(backgroundOkLines([m({ start: "main" })])).toEqual(["It runs in the background from the moment MOSS or MOSS Code starts, on your main computer."]);
-    expect(backgroundOkLines([m({ start: "chosen" })])).toEqual(["It runs in the background from the moment MOSS or MOSS Code starts, on the computer you add it on."]);
+    expect(backgroundOkLines([m({ start: "main" })])).toEqual(["It runs in the background from the moment MOSS or MOSS Code starts, on your main environment."]);
+    expect(backgroundOkLines([m({ start: "chosen" })])).toEqual(["It runs in the background from the moment MOSS or MOSS Code starts, on the environment you add it on."]);
     expect(backgroundOkLines([m({})])).toEqual([]);
   });
   test("a pill target says it can be picked in the Dispatch pill and receives what is typed there; it comes from the tree, children's too", () => {
@@ -990,7 +990,7 @@ describe("the OK says what a plugin runs without being asked", () => {
     expect(backgroundOkLines([n, n])).toEqual([NOTIFIER_OK_LINE]);
     expect(backgroundOkLines([m({})])).toEqual([]);
   });
-  test("triggers start routines and run on every computer; a tree's children count, each line once", () => {
+  test("triggers start routines and run on every environment; a tree's children count, each line once", () => {
     const trig = m({}, { triggers: [{ type: "svc-ping", title: "Ping", handler: "ping" }] });
     expect(backgroundOkLines([trig])).toEqual(["It adds routine triggers (svc-ping): a routine that uses one runs whenever the plugin says so.", HOST_START_OK_LINES.each]);
     expect(backgroundOkLines([validateManifest({ manifest: 1, id: "tree", name: "Tree" }), trig, m({ start: "each" }), m({ start: "main" })])).toEqual([

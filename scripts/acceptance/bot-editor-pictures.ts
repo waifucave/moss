@@ -250,6 +250,10 @@ export async function editorPictures(x: MossUnitCtx, out: string) {
       await win.click(".top-tab[data-front] .top-tab__show");
       await win.waitFor("back to chat", "!document.querySelector('.editor-tab:not([hidden])')");
     }
+    if (process.platform === "linux" && process.env.GITHUB_ACTIONS === "true") {
+      const { installCardPictures } = await import("./install-card-pictures");
+      pictures.push(...await installCardPictures(out, x.root));
+    }
   } catch (error) {
     if (browser) {
       for (const doc of await browser.documents().catch(() => [])) console.log("Page", doc.url.split(":")[0], doc.text.slice(0, 240));

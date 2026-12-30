@@ -8,7 +8,7 @@ import type { SettingsList } from "../../src/settings-list/service";
 const DEV = "d".repeat(32);
 const fake = {
   list: async () => [],
-  choices: async () => [],
+  choiceList: async () => ({ choices: [] }),
   icon: async () => null,
   set: async () => ({ applied: true, entry: {} }),
   peerSet: async () => ({ applied: true, entry: {} }),

@@ -151,6 +151,7 @@ export const S = {
   get attachFileTooBig() { return t("moss.composer.attachFileTooBig"); },
   get attachNoFolders() { return t("moss.composer.attachNoFolders"); },
   attachUnread: (name: string) => t("moss.composer.attachUnread", { name }),
+  get sendRefusedArchived() { return t("moss.composer.sendRefusedArchived"); },
   get sendRefusedGesture() { return t("moss.composer.sendRefusedGesture"); },
   get sendRefusedStopped() { return t("moss.composer.sendRefusedStopped"); },
   get sendRefused() { return t("moss.composer.sendRefused"); },

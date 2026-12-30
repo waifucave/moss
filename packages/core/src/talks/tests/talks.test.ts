@@ -265,3 +265,25 @@ describe("what the agent is told", () => {
     expect([(await promptOf(typed)).text, formatTurnInput(typed, "bot")]).toEqual(["And then?", "And then?"]);
   });
 });
+
+test("only an opened phone talk announces a stand-in voice, once until the choice works again", async () => {
+  const w = world(), hub = new StreamHub(), said: string[] = [];
+  w.may.add("chosen");
+  const methods = phoneTalkMethods(w.talks, () => hub, () => ["chosen", VOICE], (from, to) => said.push(from + "/" + to));
+  const phone = { connId: 7, role: "remote", caller: { kind: "user", client: "ios", device: "phone7" }, follows: new Map() } as unknown as MossConn;
+  const listen = (pluginId: string) => hub.accept({ pluginId, side: "moss" }, "phone-mic", () => {});
+  const off = listen(VOICE);
+  const call = async () => {
+    const { id } = await methods["talk.phoneOpen"]!(phone, { session: "s1" }) as { id: string };
+    await methods["talk.phoneEnd"]!(phone, { id });
+  };
+  await methods["talk.phoneReady"]!(phone, {});
+  expect(said).toEqual([]);
+  await call(); await call();
+  expect(said).toEqual(["chosen/" + VOICE]);
+  const preferred = listen("chosen");
+  await call(); preferred();
+  await call();
+  expect(said).toHaveLength(2);
+  off();
+});

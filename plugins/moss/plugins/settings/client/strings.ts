@@ -163,6 +163,7 @@ export const S = {
   get notSet() { return t("moss.settings.notSet"); },
   pickFind: (what: string) => t("moss.settings.pickFind", { what }),
   get pickNone() { return t("moss.settings.pickNone"); },
+  pickTyped: (what: string) => t("moss.settings.pickTyped", { what }),
   pickMore: (n: number) => t("moss.settings.pickMore", { n }),
   get modelsFind() { return t("moss.settings.modelsFind"); },
   get modelsNone() { return t("moss.settings.modelsNone"); },

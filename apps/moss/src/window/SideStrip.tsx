@@ -63,7 +63,7 @@ export function SideStrip(now: {
           {/* The Library is a page of its own, with its own title: here only the way back to the chat. */}
           {shown.id === "files" && file === undefined ? <header className="side__head side__head--over"><button type="button" className="rail-button" aria-label={windowText("moss.bots.pages.closeLibrary")} title={windowText("moss.bots.pages.backChat")} onClick={() => props.onAt(undefined)}><MossIcon name="close" size={22} /></button></header> : <header className="side__head">
             {file !== undefined ? <button type="button" className="rail-button" aria-label={windowText("moss.bots.allFiles")} title={windowText("moss.bots.allFiles")} onClick={() => props.onFile(undefined)}><MossIcon name="chevron-left" size={22} /></button> : null}
-            <h2 title={file?.name}>{file?.name ?? shown.name}</h2>
+            <h2 title={file?.name}>{file?.name ?? (shown.id === "screen" ? windowText("moss.bots.named.screenOf", { name: bot.name }) : shown.name)}</h2>
             <button type="button" className="rail-button" aria-label={props.wide ? windowText("moss.bots.backBesideTheChat") : windowText("moss.bots.fillTheWindow")} title={props.wide ? windowText("moss.bots.backBesideTheChat") : windowText("moss.bots.fillTheWindow")} aria-pressed={props.wide} onClick={() => props.onWide(!props.wide)}>
               <MossIcon name={props.wide ? "collapse" : "expand"} size={22} />
             </button>

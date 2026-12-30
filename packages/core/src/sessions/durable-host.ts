@@ -62,6 +62,7 @@
 //   again.
 // * **Every session's caller names its bot** (`callerOf`): a side thread and a background agent carry their bot,
 //   from their own meta or their parent's.
+import { archivedMessage } from "./send-message";
 import { HEARD_MAX, isIdleNotice, type IdleNotice } from "./session-watches";
 import { isWatched, WATCHED_MAX, type WatchedPr } from "./work/watches";
 import { MOVES_KEPT, type Moved } from "./named-files";
@@ -1158,6 +1159,10 @@ function renamed(r: SessionRecord, id: string, as: string): SessionRecord {
 
 const withMoved = (meta: SessionMeta, moved: Moved | undefined): Pick<SessionMeta, "moved"> => (moved === undefined ? {} : { moved: [...(meta.moved ?? []), moved].slice(-MOVES_KEPT) });
 
+function refuseArchived(s: Hosted, person = false): void {
+  if (s.meta.archived) throw new ContractError("closed", person ? "This session is archived. Restore it first." : archivedMessage(), { archived: true });
+}
+
 /** Why a session being handed over takes nothing here, with what the person can do. */
 function handingRefusal(h: SessionHanding): ContractError {
   if (h.quiet === true) return awayError(h.to, { out: undefined, there: "this session is there" }); // (Out, it is here again: `SessionMoves.settle`.)
@@ -1602,12 +1607,14 @@ export class DurableSessionHost implements SessionHost {
     // A message after a stop starts the agent's next turn in its saved conversation, the person's as another session's.
     const stopped = this.#sessions.get(id);
     if (stopped?.meta.handing !== undefined) throw handingRefusal(stopped.meta.handing);
-    if (stopped !== undefined && this.#resumable(stopped)) {
+    if (stopped !== undefined && (stopped.meta.archived || this.#resumable(stopped))) {
       // A resend the log already holds is answered by it, never by a second start.
       this.#logOf(stopped);
       const seen = stopped.clientIds.get(input.clientMessageId);
       if (seen) return this.#answered(stopped, seen);
+      refuseArchived(stopped, true);
       await this.#resume(stopped);
+      refuseArchived(stopped, true);
     }
     // A synced copy of a session another computer runs takes no message from the person: it would sit in the copy and never reach
     // the session. Said where it runs, so it is sent there; nothing is written.
@@ -1830,9 +1837,25 @@ export class DurableSessionHost implements SessionHost {
       if (seen !== undefined) return this.#answered(known, seen);
     }
     if (known.meta.handing !== undefined) throw handingRefusal(known.meta.handing);
+    // A child keeps its own report owed. Completions coming directly from a driver or
+    // another environment have no such local sender, so keep them on the receiving log.
+    if (known.meta.archived && !known.copy && !this.#elsewhere(known) &&
+        (input.from === "task" || input.from === "notice" || input.from === "task-notification")) {
+      const key = input.deliveryId ?? `${ENGINE_DELIVERY_PREFIX}held:${this.#logOf(known).length}`;
+      if (!known.owed.has(key)) {
+        const held = { ...structuredClone(input), deliveryId: key };
+        this.#record(known, { type: "driver", event: { type: OWED_EVENT, to: id, input: held } }, true);
+        known.owed.set(key, { to: id, input: held });
+        if (isEnded(known.view.status)) this.#markEnded(known);
+      }
+      await this.#kept(known);
+      return { disposition: "queued", seq: 0 };
+    }
+    refuseArchived(known);
     // A message after a stop starts the agent's next turn in its saved conversation (the stop means "stop now", not "ended for good").
     if (this.#resumable(known)) {
       await this.#resume(known);
+      refuseArchived(known);
       // The resume may have taken a while: a delivery with this id that landed meanwhile is answered by its record, never recorded again.
       if (typeof deliveryId === "string") {
         const seen = seenDelivery(known.deliveryIds, deliveryId);
@@ -2357,7 +2380,7 @@ export class DurableSessionHost implements SessionHost {
 
   /** A session is open again, here or where it is kept: what waited for it goes to it. */
   #settleTo(id: string): void {
-    for (const s of this.#sessions.values()) if (s.meta.id !== id && [...s.owed.values()].some((o) => o.to === id)) this.#settleOwed(s);
+    for (const s of this.#sessions.values()) if ([...s.owed.values()].some((o) => o.to === id)) this.#settleOwed(s);
   }
 
   /** Whether a message to this stopped session would start it again (ListAgents says "resumable"). */
@@ -2388,7 +2411,7 @@ export class DurableSessionHost implements SessionHost {
 
   /** Whether a message may start a stopped agent again: stopped by a person's or a bot's stop (never deleted, archived, removed, failed to start), its bot still holding it. */
   #resumable(s: Hosted): boolean {
-    if (this.#resumer === undefined || s.view.status !== "stopped" || (s.meta.kind !== "agent" && s.meta.kind !== "coding")) return false;
+    if (s.meta.archived || this.#resumer === undefined || s.view.status !== "stopped" || (s.meta.kind !== "agent" && s.meta.kind !== "coding")) return false;
     if (s.meta.handing !== undefined || !RESUMABLE_STOP_REASONS.has(s.stopReason ?? s.meta.ended?.reason ?? "")) return false;
     if (s.meta.kind === "agent" && this.#botLetGo(this.#botOf(s))) return false;
     return !this.#elsewhere(s);
@@ -2833,6 +2856,7 @@ export class DurableSessionHost implements SessionHost {
     const said = "title" in edit ? { name: next.title! } : "pinned" in edit ? { pinned: edit.pinned } : undefined;
     if (next.project?.id === id && said !== undefined) this.#aboutProject(() => this.projects.edit(id, said, this.#clock.now()));
     this.#emitView(s);
+    if ("archived" in edit && !edit.archived) this.#settleTo(id);
     // Its side chats go into the archive and come back with it.
     if ("archived" in edit) for (const side of this.sideChats(id)) if ((side.archived ?? false) !== edit.archived) this.organize(side.id, edit);
   }
@@ -3519,8 +3543,10 @@ export class DurableSessionHost implements SessionHost {
     if (t.inputHint && newerHint(s, t.inputHint)) patch.inputHint = t.inputHint;
     if (keeper && t.settings !== undefined) Object.assign(patch, { model: t.settings.model, effort: t.settings.effort, level: t.settings.level, planning: t.settings.planning, awake: t.settings.awake, ...(t.settings.project === undefined ? {} : { project: t.settings.project ?? undefined }) });
     if (Object.entries(patch).every(([k, v]) => Bun.deepEquals(s.meta[k as keyof SessionMeta], v))) return;
+    const restored = s.meta.archived && "archived" in patch && !patch.archived;
     this.#writeMeta(s, patch);
     this.#emitView(s);
+    if (restored) this.#settleTo(t.id);
   }
 
   handing(id: string): SessionHanding | undefined { return this.#sessions.get(id)?.meta.handing; }
@@ -4527,6 +4553,9 @@ export class DurableSessionHost implements SessionHost {
         // A stopped lead waits for an explicit message, as does a session that started this one. Its members stay live and keep
         // their original delivery ids on disk, including across restart, until it resumes.
         const lead = this.#sessions.get(owed.to);
+        // Restoration, including one received from another environment, wakes these
+        // deliveries. A stopped session still waits for an explicit resume.
+        if (lead?.meta.archived || (lead === s && (s.stopping || isEnded(s.view.status)))) continue;
         if (lead !== undefined && (s.meta.project !== undefined ? s.meta.project.id === owed.to && lead.meta.project?.id === owed.to : s.meta.reports === true) &&
           (lead.stopping || this.#viewOf(lead).status === "stopped")) continue;
         if (owed.input.from === "notice" && id.startsWith(`${ENGINE_DELIVERY_PREFIX}approval:`) &&

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { act, render } from "@testing-library/react";
 import { Island, type IslandTimers } from "../src/ui/Island";
 import type { LineSource } from "../src/ui/Lines";
+import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
 import { LINE_POLL_MS, type LineEntry } from "../src/model/lines";
 import { mockSealedKit } from "../src/mock-kit";
 import { SealedKitContext } from "../src/ui/sealed";
@@ -29,6 +30,21 @@ function source(state: { entries: LineEntry[]; answers: Record<string, unknown> 
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 
 describe("the plugins' lines on the open island's Needs you tab", () => {
+  test("in a Japanese window MOSS's own lines are Japanese; another plugin's stand as it wrote them, though they read like one of MOSS's", async () => {
+    setWindowStrings({ lang: "ja", strings: {} });
+    try {
+      const s = source({ entries: [{ pluginId: "moss", entryId: "engine-notices" }, { pluginId: "maple/lamp", entryId: "job" }], answers: { "moss/engine-notices": { text: "No internet. Your messages wait for it." }, "maple/lamp/job": { text: "The build is off" } } });
+      const view = render(
+        <SealedKitContext.Provider value={kit}>
+          <Island shape={NOTCH} cards={[]} alwaysOpen lines={s.src} timers={timers} />
+        </SealedKitContext.Provider>,
+      );
+      await settle();
+      expect([...view.container.querySelectorAll(".clv-line-text")].map((e) => e.textContent)).toEqual(["オフラインです。接続が回復するまでメッセージは待機します。", "The build is off"]);
+    } finally { setWindowStrings({ lang: "en", strings: {} }); }
+  });
+
+
   test("drawn in the island's own rows: the sender's plugin and bot, its words, an icon and a progress bar; an update shows; a removal clears", async () => {
     const state = { entries: [{ pluginId: "alpha", entryId: "job" }], answers: { "alpha/job": { text: "Rendering frame 4 of 9", icon: "sync", progress: 0.44, bot: "alpha" } } as Record<string, unknown> };
     const s = source(state);

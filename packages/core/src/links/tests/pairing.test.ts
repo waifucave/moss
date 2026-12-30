@@ -402,8 +402,8 @@ describe("pairing", () => {
     const host = await device(net, "Studio");
     const older = await device(net, "Laptop", { rewriteHello: (_, hello) => { delete hello.hostCard; } });
     const view = await host.pairing.begin({ appHost: true });
-    await expect(older.pairing.join(view.qr!)).rejects.toThrow("Update MOSS on both computers");
-    expect(host.pairing.get(view.pairingId)?.error).toContain("Update MOSS on both computers");
+    await expect(older.pairing.join(view.qr!)).rejects.toThrow("Update MOSS on both environments");
+    expect(host.pairing.get(view.pairingId)?.error).toContain("Update MOSS on both environments");
     expect(host.registry.get(older.key.id)).toBeUndefined();
     expect(older.registry.get(host.key.id)).toBeUndefined();
   });

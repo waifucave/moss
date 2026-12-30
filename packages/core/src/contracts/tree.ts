@@ -43,7 +43,7 @@
 //   `moss-tree:` link, an editor tab) may decode them back into segments.
 import {
   TREE_TRANSFER, callBindingInput, type CallBinding, type Caller, type FileStat, type Level, type SignedCardAnswer, type TreePath, type TurnOrigin,
-  type TreeTransferParams, type TreeWas,
+  type TreePatchChange, type TreeTransferParams, type TreeWas,
 } from "@waifucave/moss-protocol";
 import { levelDecision, strictestLevel } from "./approval-broker";
 import { ContractError, type Unsubscribe } from "./common";
@@ -91,6 +91,7 @@ export type TreeChange =
   | { method: "tree.write"; params: { path: string; data: TreeData; createDirs?: boolean; executable?: boolean } }
   | { method: "tree.remove"; params: { path: string; recursive?: boolean; kind?: "file" | "dir" } }
   | { method: "tree.move"; params: { from: string; to: string; replace?: boolean } }
+  | { method: "tree.patch"; params: { changes: readonly TreePatchChange[] } }
   | { method: "tree.mkdir"; params: { path: string; exact?: boolean } }
   | { method: "tree.writeAt"; params: { path: string; offset: number; data: TreeData } }
   | { method: "tree.create"; params: { path: string; exclusive: boolean; executable?: boolean } }

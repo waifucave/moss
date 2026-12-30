@@ -99,6 +99,8 @@ const KEPT: string[] = [
   "updater: no engine runs, so nothing can be cut off",
   "updater: the try can't be noted; nothing installs by itself until it can",
   "release: the try can't be noted; nothing is installed until it can",
+  "updater: the person went back from 0.125.0; it waits for their press",
+  "release: the person went back from 0.126.0; 0.125.0 waits for their press",
   "updater: 0.126.0 takes the place of 0.125.0",
   "updater: 0.125.0 is installed",
   "updater: 0.125.0 can't be taken: this copy runs from a disk image",
@@ -315,6 +317,7 @@ const REDUCED: [string, string][] = [
   [`release: the login item was not re-registered from the home's engine: ${SECRET}`, "release: the login item was not re-registered from the home's engine"],
   [`updater: pair.exiting{update} refused or not answered: ${SECRET}`, "updater: pair.exiting{update} refused or not answered"],
   [`updater: the attempt wasn't noted: ${SECRET}`, "updater: the attempt wasn't noted"],
+  [`updater: this version wasn't noted: ${SECRET}`, "updater: this version wasn't noted"],
   [`updater: the install threw: ${SECRET}`, "updater: the install threw"],
   [`updater: install.json not written: ${SECRET}`, "updater: install.json not written"],
   [`updater: 0.125.0 waits for an idle moment (${SECRET}, ${BOT})`, "updater: (text not kept in the file)"],
@@ -560,7 +563,7 @@ describe("what MOSS Code writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(?<![A-Za-z0-9_])(?:[#\w.]*\.)?log\(\s*[`"]/g)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "engine-gone.ts": 1, "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "install-attempts.ts": 2, "leaving.ts": 1, "release.ts": 11, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 23 });
+    expect(counts).toEqual({ "engine-gone.ts": 1, "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "install-attempts.ts": 2, "leaving.ts": 1, "release.ts": 12, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 24, "went-back.ts": 1 });
   });
 
   test("the shell's panel lines are kept as they are, and one that carries free text is not", () => {

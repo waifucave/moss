@@ -6,7 +6,7 @@ import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { ReturnMark } from "@waifucave/moss-plugin-sdk/answers";
 import { useMoveSession } from "@waifucave/moss-plugin-sdk/move";
-import { MossIcon, needsYouWords, ProjectMark, runTitle, useCodeRoutines, useCore, useDims, usePluginApi, useProjects, type ProjectOpened, type ProjectToldAll, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, errorWords, MossIcon, needsYouWords, ProjectMark, runTitle, useCodeRoutines, useCore, useDims, usePluginApi, useProjects, type ProjectOpened, type ProjectToldAll, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { S } from "./strings";
@@ -43,9 +43,9 @@ export function ProjectLead({ session, open, onEdit, menu = false }: { session: 
   }, [shown, computers, of.id, session.id, session.computer]);
   const call = useCallback((method: string, params: unknown) => (core!.call as (m: string, p: unknown) => Promise<unknown>)(method, params), [core]);
   const move = useMoveSession({ call: core ? call : undefined, aside: (session.needsYou?.cards ?? 0) > 0, onOpen: (id) => { if (id !== session.id) open(id); } });
-  const failed = (e: unknown) => { setError(e instanceof Error ? e.message : S.projectNotDone); setBusy(false); };
+  const failed = (e: unknown) => { setError(e instanceof Error ? errorWords(e) : S.projectNotDone); setBusy(false); };
   if (of.id !== session.id) {
-    const out = () => { setError(""); void core?.call("projects.moveSession", { session: session.id, project: null }).then((r: { refused?: { why: string } } | undefined) => { if (r?.refused !== undefined) setError(r.refused.why); }, failed); };
+    const out = () => { setError(""); void core?.call("projects.moveSession", { session: session.id, project: null }).then((r: { refused?: { why: string } } | undefined) => { if (r?.refused !== undefined) setError(saidWords(r.refused.why)); }, failed); };
     return (
       <span className="cl-project-lead">
         <button type="button" className="cl-project-back" aria-label={S.backTo(name)} title={S.backTo(name)} onClick={() => open(of.id)}>
@@ -57,7 +57,7 @@ export function ProjectLead({ session, open, onEdit, menu = false }: { session: 
       </span>
     );
   }
-  const pin = () => { setError(""); void core?.call("projects.edit", { id: of.id, patch: { pinned: !about?.pinned } }).then((r: { refused?: { why: string } } | undefined) => { if (r?.refused !== undefined) setError(r.refused.why); }, failed); };
+  const pin = () => { setError(""); void core?.call("projects.edit", { id: of.id, patch: { pinned: !about?.pinned } }).then((r: { refused?: { why: string } } | undefined) => { if (r?.refused !== undefined) setError(saidWords(r.refused.why)); }, failed); };
   const finish = () => {
     if (!core || busy) return;
     setBusy(true);

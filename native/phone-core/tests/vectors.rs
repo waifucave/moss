@@ -169,6 +169,8 @@ fn the_phone_core_builds_the_engines_bytes() {
     }
     if t["settings.choices"].is_object() {
         let choices = engine::settings_choices_of(&t["settings.choices"]).unwrap();
+        assert!(choices.more);
+        let choices = choices.choices;
         assert_eq!(choices.len(), 4);
         assert_eq!((choices[0].title.as_str(), choices[0].confirm), ("M1 · Fireworks", false));
         assert_eq!((choices[1].title.as_str(), choices[1].confirm), ("M2 · Anthropic", true));

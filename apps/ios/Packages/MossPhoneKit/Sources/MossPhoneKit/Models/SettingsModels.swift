@@ -32,6 +32,13 @@ public enum SettingValue: Hashable, Sendable {
     }
 }
 
+/// A long choice list. `more`: it isn't all there is, and a value that isn't on it may be set too.
+public struct SettingChoices: Hashable, Sendable {
+    public var choices: [SettingChoice]
+    public var more: Bool
+    public init(_ choices: [SettingChoice], more: Bool = false) { self.choices = choices; self.more = more }
+}
+
 /// One of a choice setting's options (`SettingChoice`).
 public struct SettingChoice: Identifiable, Hashable, Sendable {
     public var value: SettingValue

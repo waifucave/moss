@@ -55,6 +55,7 @@
     "moss.conversation.codeRetry": "Request failed · Retrying ({attempt}/{max})",
     "moss.conversation.connectionProblem": "Connection problem",
     "moss.conversation.connectionDetail": "The provider didn’t respond. MOSS tried the request again.",
+    "moss.conversation.effortCleared": "This agent doesn't offer an effort setting for this model. MOSS cleared your choice.",
     "moss.conversation.compacted": "Compacted session",
     "moss.conversation.compactedFrom": "Compacted session · from {count} tokens",
     "moss.conversation.tasksCompleted": {

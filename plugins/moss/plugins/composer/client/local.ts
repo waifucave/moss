@@ -1,4 +1,5 @@
 // Small shapes and readers this part keeps for itself (they were the shell's, F2b: no part imports another's folder).
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import type { DeviceView, EntryProps, PluginApi, UiComponent, Unsubscribe } from "@waifucave/moss-plugin-sdk";
 import { displayText } from "@waifucave/moss-plugin-sdk/plain";
 
@@ -19,7 +20,7 @@ export type { Unsubscribe };
 export type Text = string | ({ en: string } & Record<string, string>);
 
 /** A `Text` in the user's language, else its base language, else English. */
-export function plain(text: Text | undefined, lang = "en"): string {
+export function plain(text: Text | undefined, lang = windowLanguage()): string {
   if (text === undefined) return "";
   if (typeof text === "string") return text;
   return text[lang] ?? text[lang.split("-")[0]!] ?? text.en;
@@ -29,7 +30,7 @@ export function plain(text: Text | undefined, lang = "en"): string {
 export const FIELD_TEXT_MAX = 80;
 
 /** A spot entry's text field (a string, or words by language) in `lang`, one clean line, or undefined. */
-export function fieldText(v: unknown, lang = "en"): string | undefined {
+export function fieldText(v: unknown, lang = windowLanguage()): string | undefined {
   if (typeof v === "string") return displayText(v, FIELD_TEXT_MAX);
   if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined;
   const t = v as Record<string, unknown>;

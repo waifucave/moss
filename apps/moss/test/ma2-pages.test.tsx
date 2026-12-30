@@ -97,7 +97,7 @@ async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; 
     settings: () => engine.settings(), settingsCall: (m, p) => engine.settingsCall(m, settingsParams(m, p)), botSettings: (b) => engine.botSettings(b), setBotSetting: (b, p, k, v) => engine.setBotSetting(b, p, k, v),
     botInstructions: (id) => engine.botInstructions(id),
     setLevel: (c, l) => engine.setLevel(c, l), setAttachMode: (m) => engine.setAttachMode(m),
-    retryEngine: async () => {}, appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t), appIcon: async () => "auto", setAppIcon: async () => true,
+    retryEngine: async () => {}, installUpdate: async () => true, appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t), appIcon: async () => "auto", setAppIcon: async () => true,
     setBotLan: (bot, on) => engine.setBotLan(bot, on),
     setBotToolType: (bot, value) => engine.setBotToolType(bot, value),
     notifications: () => engine.notifications(), setNotification: (k, on) => engine.setNotification(k, on),
@@ -136,19 +136,19 @@ describe("the side panel", () => {
     r.unmount();
   });
 
-  test("the bot's screen: live frames as inert pixels, the publisher beside them, the routines on their own tab", async () => {
+  test("the bot's screen: live frames as inert pixels, what the bot does under them, the routines on their own tab", async () => {
     const { engine } = await setup();
     const bot = engine.view().bots.find((b) => b.id === "juniper")!;
     const r = render(h(SidePanel, { bot, onClose: () => {}, onSettings: () => {} }));
-    await until(() => r.container.querySelector(".screen img") !== null);
-    const img = r.container.querySelector(".screen img") as HTMLImageElement;
+    await until(() => r.container.querySelector(".screen__view img") !== null);
+    const img = r.container.querySelector(".screen__view img") as HTMLImageElement;
     expect(img.getAttribute("src")?.startsWith("data:image/png;base64,")).toBe(true);
     expect(img.getAttribute("draggable")).toBe("false");
-    const from = r.container.querySelector("[data-publisher]");
-    expect(from?.getAttribute("data-publisher")?.length).toBeGreaterThan(0);
-    expect(from?.textContent?.replace(/\u00a0/g, " ")).toContain("From MOSS Browser · watch only");
-    expect(from?.textContent).not.toContain("moss/browser");
-    expect(from?.textContent).toContain("watch only");
+    // Whose picture it is, by the plugin's name; under it one line, and no "Live" over it.
+    const view = r.container.querySelector(".screen__view");
+    expect(view?.getAttribute("aria-label")).toBe("Juniper's screen, from MOSS Browser");
+    expect(view?.textContent).toBe("");
+    expect(r.container.querySelector("[data-screen-doing]")?.textContent).not.toContain("moss/browser");
     expect(r.container.querySelector(".screen")?.getAttribute("aria-label")).toContain("Juniper's screen");
     expect(r.container.querySelector("[data-view=routines]")?.hasAttribute("hidden")).toBe(true);
     await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
@@ -169,10 +169,10 @@ describe("the side panel", () => {
     const { e, engine, used } = await setup();
     const bot = engine.view().bots.find((b) => b.id === "juniper")!;
     const r = render(h(SidePanel, { bot, onClose: () => {} }));
-    await until(() => r.container.querySelector(".screen img") !== null);
+    await until(() => r.container.querySelector(".screen__view img") !== null);
     const screen = r.container.querySelector(".screen")!;
     expect(screen.querySelectorAll("button, input, textarea, select, a, iframe, webview, [tabindex], [contenteditable]").length).toBe(0);
-    expect(screen.querySelectorAll("img").length).toBe(1);
+    expect(screen.querySelectorAll(".screen__view img").length).toBe(1);
     const before = { used: used.length, calls: e.calls().length };
     const img = screen.querySelector("img")!;
     for (const target of [screen, img, screen.querySelector(".screen__view")!]) {
@@ -604,7 +604,7 @@ describe("Settings", () => {
     const { e, engine } = await setup();
     const draw = () => h(SettingsPage, { bots: [], section: "notifications", settingsRev: engine.view().settingsRev ?? 0, devicesRev: engine.view().devicesRev ?? 0 });
     const r = render(draw());
-    const sw = () => r.container.querySelector("[role=switch][aria-label='Bot replies on your phone']");
+    const sw = () => r.container.querySelector("[role=switch][aria-label='Messages from bots and agents on your phone']");
     await until(() => sw()?.getAttribute("aria-checked") === "true");
     // As MOSS's own tool changes it: the engine's call, with no press in this window.
     await engine.settingsCall("settings.set", { computer: "Studio", id: "push.message", value: false });
@@ -650,6 +650,30 @@ describe("Settings", () => {
     await until(() => callsOf(e, "cli.path.set").length === 1);
     expect(callsOf(e, "cli.path.set")[0]).toEqual({ on: true });
     await until(() => r.container.querySelector("[data-terminal-switch]")?.getAttribute("aria-checked") === "true");
+    r.unmount();
+  });
+
+  test("Notifications waits for saved values and a late refresh keeps a newer press", async () => {
+    const { bridge } = await setup();
+    const saved = { needsYou: false, agentDone: false, sounds: true };
+    const first = Promise.withResolvers<typeof saved>(), refresh = Promise.withResolvers<typeof saved>();
+    let reads = 0;
+    bridge.notifications = () => (++reads === 1 ? first : refresh).promise;
+    const writes: unknown[] = [];
+    bridge.setNotification = async (key, value) => { writes.push([key, value]); return { ok: true }; };
+    const props = { bots: [], section: "notifications", settingsRev: 1 };
+    const r = render(h(SettingsPage, props));
+    const sw = () => r.container.querySelector('[role=switch][aria-label="When a bot needs you"]');
+    expect(sw()).toBeNull();
+    await act(async () => { first.resolve(saved); await first.promise; });
+    await until(() => !!sw());
+    expect(sw()!.getAttribute("aria-checked")).toBe("false");
+    r.rerender(h(SettingsPage, { ...props, settingsRev: 2 }));
+    await until(() => reads === 2);
+    await click(sw()!);
+    expect(writes).toEqual([["needsYou", true]]);
+    await act(async () => { refresh.resolve(saved); await refresh.promise; });
+    expect(sw()!.getAttribute("aria-checked")).toBe("true");
     r.unmount();
   });
 
@@ -1381,6 +1405,27 @@ describe("Settings", () => {
     const r = render(h(BotPanel, { bot: engine.view().bots.find((b) => b.id === "juniper")!, onClose: () => {} }));
     await until(() => r.container.querySelector("[data-section='plugin:acme/tides']") !== null);
     expect(r.container.querySelector("[data-section='plugin:acme/pets']")).toBeNull();
+  });
+
+  test("a plugin's list that isn't complete: what the bot has stands there though it isn't on it, and another can be typed", async () => {
+    const row: BotSetting = { pluginId: "moss/voice", pluginName: "MOSS Voice", key: "voice", type: "enum", title: "Voice", options: [{ value: "clara", title: "Clara" }], more: true, value: "7f-own-voice", set: true };
+    const set: unknown[] = [];
+    const { engine, bridge } = await setup();
+    const over: Partial<MossBridge> = { botSettings: async () => [row, { ...row, key: "model", title: "Voice model", more: undefined } as BotSetting], setBotSetting: async (_b, _p, key, value) => { set.push([key, value]); return true; } };
+    (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
+    const r = render(h(BotPanel, { bot: engine.view().bots.find((b) => b.id === "kite")!, onClose: () => {} }));
+    await until(() => r.container.querySelector("[data-section='plugin:moss/voice']") !== null);
+    await botTab(r, "plugin:moss/voice");
+    const at = (key: string) => r.container.querySelector(`[data-bot-setting=${key}]`)!;
+    const press = async (key: string, name: string) => act(async () => { fireEvent.click([...at(key).querySelectorAll("button")].find((b) => b.textContent === name)!); });
+    const list = at("voice").querySelector("select")!;
+    expect([list.value, [...list.options].map((o) => o.textContent)]).toEqual(["7f-own-voice", ["7f-own-voice", "Clara"]]);
+    expect([...at("model").querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Type another");
+    await press("voice", "Type another");
+    fireEvent.change(at("voice").querySelector("input")!, { target: { value: " 声-9 " } });
+    await press("voice", "Set");
+    expect(set).toEqual([["voice", "声-9"]]);
+    r.unmount();
   });
 
   test("a bot's plugin settings are drawn from any plugin's declared schema", async () => {

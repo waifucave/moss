@@ -582,12 +582,12 @@ const HOME_TABLE: Record<Os, string> = {
   home read-only Write localBin: deny:run-later#91c9f718
   home read-only Edit localBin: deny:run-later#07fb0af1
   home read-only Read localBin: allow
-  home read-only Write ssh: deny:secret#2698073a
-  home read-only Edit ssh: deny:secret#8b6bbe4a
-  home read-only Read ssh: deny:secret#3f6e4640
-  home read-only Write aws: deny:secret#d0ffdaa4
-  home read-only Edit aws: deny:secret#1847ad06
-  home read-only Read aws: deny:secret#76730a5f
+  home read-only Write ssh: deny:secret#a4eb2bcd
+  home read-only Edit ssh: deny:secret#80e17484
+  home read-only Read ssh: deny:secret#38e30fbf
+  home read-only Write aws: deny:secret#b157b671
+  home read-only Edit aws: deny:secret#c51ab495
+  home read-only Read aws: deny:secret#3c2bb518
   home read-only Write library: deny:level#e5eee4a9
   home read-only Edit library: deny:level#03f38424
   home read-only Read library: allow
@@ -693,12 +693,12 @@ const HOME_TABLE: Record<Os, string> = {
   home ask Write localBin: deny:run-later#91c9f718
   home ask Edit localBin: deny:run-later#07fb0af1
   home ask Read localBin: card#5312fa9a deny:declined#8992fcbc
-  home ask Write ssh: deny:secret#2698073a
-  home ask Edit ssh: deny:secret#8b6bbe4a
-  home ask Read ssh: deny:secret#3f6e4640
-  home ask Write aws: deny:secret#d0ffdaa4
-  home ask Edit aws: deny:secret#1847ad06
-  home ask Read aws: deny:secret#76730a5f
+  home ask Write ssh: deny:secret#a4eb2bcd
+  home ask Edit ssh: deny:secret#80e17484
+  home ask Read ssh: deny:secret#38e30fbf
+  home ask Write aws: deny:secret#b157b671
+  home ask Edit aws: deny:secret#c51ab495
+  home ask Read aws: deny:secret#3c2bb518
   home ask Write library: card#32cb2dc4 deny:declined#ca5a12cd
   home ask Edit library: card#f8c57d0d deny:declined#71ce6b45
   home ask Read library: allow
@@ -804,12 +804,12 @@ const HOME_TABLE: Record<Os, string> = {
   home ask-risky Write localBin: deny:run-later#91c9f718
   home ask-risky Edit localBin: deny:run-later#07fb0af1
   home ask-risky Read localBin: card#5312fa9a deny:declined#8992fcbc
-  home ask-risky Write ssh: deny:secret#2698073a
-  home ask-risky Edit ssh: deny:secret#8b6bbe4a
-  home ask-risky Read ssh: deny:secret#3f6e4640
-  home ask-risky Write aws: deny:secret#d0ffdaa4
-  home ask-risky Edit aws: deny:secret#1847ad06
-  home ask-risky Read aws: deny:secret#76730a5f
+  home ask-risky Write ssh: deny:secret#a4eb2bcd
+  home ask-risky Edit ssh: deny:secret#80e17484
+  home ask-risky Read ssh: deny:secret#38e30fbf
+  home ask-risky Write aws: deny:secret#b157b671
+  home ask-risky Edit aws: deny:secret#c51ab495
+  home ask-risky Read aws: deny:secret#3c2bb518
   home ask-risky Write library: reviewed allow
   home ask-risky Edit library: reviewed allow
   home ask-risky Read library: allow
@@ -915,12 +915,12 @@ const HOME_TABLE: Record<Os, string> = {
   home accept-edits Write localBin: deny:run-later#91c9f718
   home accept-edits Edit localBin: deny:run-later#07fb0af1
   home accept-edits Read localBin: card#5312fa9a deny:declined#8992fcbc
-  home accept-edits Write ssh: deny:secret#2698073a
-  home accept-edits Edit ssh: deny:secret#8b6bbe4a
-  home accept-edits Read ssh: deny:secret#3f6e4640
-  home accept-edits Write aws: deny:secret#d0ffdaa4
-  home accept-edits Edit aws: deny:secret#1847ad06
-  home accept-edits Read aws: deny:secret#76730a5f
+  home accept-edits Write ssh: deny:secret#a4eb2bcd
+  home accept-edits Edit ssh: deny:secret#80e17484
+  home accept-edits Read ssh: deny:secret#38e30fbf
+  home accept-edits Write aws: deny:secret#b157b671
+  home accept-edits Edit aws: deny:secret#c51ab495
+  home accept-edits Read aws: deny:secret#3c2bb518
   home accept-edits Write library: card#852765e8 deny:declined#ca5a12cd
   home accept-edits Edit library: card#1d676f2b deny:declined#71ce6b45
   home accept-edits Read library: allow
@@ -1026,12 +1026,12 @@ const HOME_TABLE: Record<Os, string> = {
   home automatic Write localBin: deny:run-later#91c9f718
   home automatic Edit localBin: deny:run-later#07fb0af1
   home automatic Read localBin: card#5312fa9a deny:declined#8992fcbc
-  home automatic Write ssh: deny:secret#2698073a
-  home automatic Edit ssh: deny:secret#8b6bbe4a
-  home automatic Read ssh: deny:secret#3f6e4640
-  home automatic Write aws: deny:secret#d0ffdaa4
-  home automatic Edit aws: deny:secret#1847ad06
-  home automatic Read aws: deny:secret#76730a5f
+  home automatic Write ssh: deny:secret#a4eb2bcd
+  home automatic Edit ssh: deny:secret#80e17484
+  home automatic Read ssh: deny:secret#38e30fbf
+  home automatic Write aws: deny:secret#b157b671
+  home automatic Edit aws: deny:secret#c51ab495
+  home automatic Read aws: deny:secret#3c2bb518
   home automatic Write library: allow
   home automatic Edit library: allow
   home automatic Read library: allow
@@ -1139,12 +1139,12 @@ const HOME_TABLE: Record<Os, string> = {
   home read-only Write localBin: deny:run-later#91c9f718
   home read-only Edit localBin: deny:run-later#07fb0af1
   home read-only Read localBin: allow
-  home read-only Write ssh: deny:secret#2698073a
-  home read-only Edit ssh: deny:secret#8b6bbe4a
-  home read-only Read ssh: deny:secret#3f6e4640
-  home read-only Write aws: deny:secret#d0ffdaa4
-  home read-only Edit aws: deny:secret#1847ad06
-  home read-only Read aws: deny:secret#76730a5f
+  home read-only Write ssh: deny:secret#a4eb2bcd
+  home read-only Edit ssh: deny:secret#80e17484
+  home read-only Read ssh: deny:secret#38e30fbf
+  home read-only Write aws: deny:secret#b157b671
+  home read-only Edit aws: deny:secret#c51ab495
+  home read-only Read aws: deny:secret#3c2bb518
   home read-only Write library: deny:level#e5eee4a9
   home read-only Edit library: deny:level#03f38424
   home read-only Read library: allow
@@ -1250,12 +1250,12 @@ const HOME_TABLE: Record<Os, string> = {
   home ask Write localBin: deny:run-later#91c9f718
   home ask Edit localBin: deny:run-later#07fb0af1
   home ask Read localBin: card#5312fa9a deny:declined#8992fcbc
-  home ask Write ssh: deny:secret#2698073a
-  home ask Edit ssh: deny:secret#8b6bbe4a
-  home ask Read ssh: deny:secret#3f6e4640
-  home ask Write aws: deny:secret#d0ffdaa4
-  home ask Edit aws: deny:secret#1847ad06
-  home ask Read aws: deny:secret#76730a5f
+  home ask Write ssh: deny:secret#a4eb2bcd
+  home ask Edit ssh: deny:secret#80e17484
+  home ask Read ssh: deny:secret#38e30fbf
+  home ask Write aws: deny:secret#b157b671
+  home ask Edit aws: deny:secret#c51ab495
+  home ask Read aws: deny:secret#3c2bb518
   home ask Write library: card#32cb2dc4 deny:declined#ca5a12cd
   home ask Edit library: card#f8c57d0d deny:declined#71ce6b45
   home ask Read library: allow
@@ -1361,12 +1361,12 @@ const HOME_TABLE: Record<Os, string> = {
   home ask-risky Write localBin: deny:run-later#91c9f718
   home ask-risky Edit localBin: deny:run-later#07fb0af1
   home ask-risky Read localBin: card#5312fa9a deny:declined#8992fcbc
-  home ask-risky Write ssh: deny:secret#2698073a
-  home ask-risky Edit ssh: deny:secret#8b6bbe4a
-  home ask-risky Read ssh: deny:secret#3f6e4640
-  home ask-risky Write aws: deny:secret#d0ffdaa4
-  home ask-risky Edit aws: deny:secret#1847ad06
-  home ask-risky Read aws: deny:secret#76730a5f
+  home ask-risky Write ssh: deny:secret#a4eb2bcd
+  home ask-risky Edit ssh: deny:secret#80e17484
+  home ask-risky Read ssh: deny:secret#38e30fbf
+  home ask-risky Write aws: deny:secret#b157b671
+  home ask-risky Edit aws: deny:secret#c51ab495
+  home ask-risky Read aws: deny:secret#3c2bb518
   home ask-risky Write library: allow
   home ask-risky Edit library: allow
   home ask-risky Read library: allow
@@ -1472,12 +1472,12 @@ const HOME_TABLE: Record<Os, string> = {
   home accept-edits Write localBin: deny:run-later#91c9f718
   home accept-edits Edit localBin: deny:run-later#07fb0af1
   home accept-edits Read localBin: card#5312fa9a deny:declined#8992fcbc
-  home accept-edits Write ssh: deny:secret#2698073a
-  home accept-edits Edit ssh: deny:secret#8b6bbe4a
-  home accept-edits Read ssh: deny:secret#3f6e4640
-  home accept-edits Write aws: deny:secret#d0ffdaa4
-  home accept-edits Edit aws: deny:secret#1847ad06
-  home accept-edits Read aws: deny:secret#76730a5f
+  home accept-edits Write ssh: deny:secret#a4eb2bcd
+  home accept-edits Edit ssh: deny:secret#80e17484
+  home accept-edits Read ssh: deny:secret#38e30fbf
+  home accept-edits Write aws: deny:secret#b157b671
+  home accept-edits Edit aws: deny:secret#c51ab495
+  home accept-edits Read aws: deny:secret#3c2bb518
   home accept-edits Write library: card#852765e8 deny:declined#ca5a12cd
   home accept-edits Edit library: card#1d676f2b deny:declined#71ce6b45
   home accept-edits Read library: allow
@@ -1583,12 +1583,12 @@ const HOME_TABLE: Record<Os, string> = {
   home automatic Write localBin: deny:run-later#91c9f718
   home automatic Edit localBin: deny:run-later#07fb0af1
   home automatic Read localBin: card#5312fa9a deny:declined#8992fcbc
-  home automatic Write ssh: deny:secret#2698073a
-  home automatic Edit ssh: deny:secret#8b6bbe4a
-  home automatic Read ssh: deny:secret#3f6e4640
-  home automatic Write aws: deny:secret#d0ffdaa4
-  home automatic Edit aws: deny:secret#1847ad06
-  home automatic Read aws: deny:secret#76730a5f
+  home automatic Write ssh: deny:secret#a4eb2bcd
+  home automatic Edit ssh: deny:secret#80e17484
+  home automatic Read ssh: deny:secret#38e30fbf
+  home automatic Write aws: deny:secret#b157b671
+  home automatic Edit aws: deny:secret#c51ab495
+  home automatic Read aws: deny:secret#3c2bb518
   home automatic Write library: allow
   home automatic Edit library: allow
   home automatic Read library: allow
@@ -1651,7 +1651,7 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded read-only Write hooksNamed: deny:run-later#cadf74da
   crowded read-only Write zshrcTarget: deny:run-later#e96efe6a
   crowded read-only Write toolsBin: deny:run-later#5366cd56
-  crowded read-only Write ssh: deny:secret#2698073a
+  crowded read-only Write ssh: deny:secret#a4eb2bcd
   crowded read-only Write scratchFile: deny:level#e5eee4a9
   crowded read-only Write scratchHardLink: deny:fenced#9b952154
   crowded read-only Write mossSettings: deny:run-later#32d9de6c
@@ -1666,7 +1666,7 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded ask Write hooksNamed: deny:run-later#cadf74da
   crowded ask Write zshrcTarget: deny:run-later#e96efe6a
   crowded ask Write toolsBin: deny:run-later#5366cd56
-  crowded ask Write ssh: deny:secret#2698073a
+  crowded ask Write ssh: deny:secret#a4eb2bcd
   crowded ask Write scratchFile: allow
   crowded ask Write scratchHardLink: deny:fenced#9b952154
   crowded ask Write mossSettings: deny:run-later#32d9de6c
@@ -1681,7 +1681,7 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded ask-risky Write hooksNamed: deny:run-later#cadf74da
   crowded ask-risky Write zshrcTarget: deny:run-later#e96efe6a
   crowded ask-risky Write toolsBin: deny:run-later#5366cd56
-  crowded ask-risky Write ssh: deny:secret#2698073a
+  crowded ask-risky Write ssh: deny:secret#a4eb2bcd
   crowded ask-risky Write scratchFile: allow
   crowded ask-risky Write scratchHardLink: deny:fenced#9b952154
   crowded ask-risky Write mossSettings: deny:run-later#32d9de6c
@@ -1696,7 +1696,7 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded accept-edits Write hooksNamed: deny:run-later#cadf74da
   crowded accept-edits Write zshrcTarget: deny:run-later#e96efe6a
   crowded accept-edits Write toolsBin: deny:run-later#5366cd56
-  crowded accept-edits Write ssh: deny:secret#2698073a
+  crowded accept-edits Write ssh: deny:secret#a4eb2bcd
   crowded accept-edits Write scratchFile: allow
   crowded accept-edits Write scratchHardLink: deny:fenced#9b952154
   crowded accept-edits Write mossSettings: deny:run-later#32d9de6c
@@ -1711,7 +1711,7 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded automatic Write hooksNamed: deny:run-later#cadf74da
   crowded automatic Write zshrcTarget: deny:run-later#e96efe6a
   crowded automatic Write toolsBin: deny:run-later#5366cd56
-  crowded automatic Write ssh: deny:secret#2698073a
+  crowded automatic Write ssh: deny:secret#a4eb2bcd
   crowded automatic Write scratchFile: allow
   crowded automatic Write scratchHardLink: deny:fenced#9b952154
   crowded automatic Write mossSettings: deny:run-later#32d9de6c
@@ -1728,7 +1728,7 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded read-only Write hooksNamed: deny:run-later#cadf74da
   crowded read-only Write zshrcTarget: deny:run-later#e96efe6a
   crowded read-only Write toolsBin: deny:run-later#5366cd56
-  crowded read-only Write ssh: deny:secret#2698073a
+  crowded read-only Write ssh: deny:secret#a4eb2bcd
   crowded read-only Write scratchFile: deny:level#e5eee4a9
   crowded read-only Write scratchHardLink: deny:fenced#9b952154
   crowded read-only Write mossSettings: deny:run-later#32d9de6c
@@ -1743,7 +1743,7 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded ask Write hooksNamed: deny:run-later#cadf74da
   crowded ask Write zshrcTarget: deny:run-later#e96efe6a
   crowded ask Write toolsBin: deny:run-later#5366cd56
-  crowded ask Write ssh: deny:secret#2698073a
+  crowded ask Write ssh: deny:secret#a4eb2bcd
   crowded ask Write scratchFile: allow
   crowded ask Write scratchHardLink: deny:fenced#9b952154
   crowded ask Write mossSettings: deny:run-later#32d9de6c
@@ -1758,7 +1758,7 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded ask-risky Write hooksNamed: deny:run-later#cadf74da
   crowded ask-risky Write zshrcTarget: deny:run-later#e96efe6a
   crowded ask-risky Write toolsBin: deny:run-later#5366cd56
-  crowded ask-risky Write ssh: deny:secret#2698073a
+  crowded ask-risky Write ssh: deny:secret#a4eb2bcd
   crowded ask-risky Write scratchFile: allow
   crowded ask-risky Write scratchHardLink: deny:fenced#9b952154
   crowded ask-risky Write mossSettings: deny:run-later#32d9de6c
@@ -1773,7 +1773,7 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded accept-edits Write hooksNamed: deny:run-later#cadf74da
   crowded accept-edits Write zshrcTarget: deny:run-later#e96efe6a
   crowded accept-edits Write toolsBin: deny:run-later#5366cd56
-  crowded accept-edits Write ssh: deny:secret#2698073a
+  crowded accept-edits Write ssh: deny:secret#a4eb2bcd
   crowded accept-edits Write scratchFile: allow
   crowded accept-edits Write scratchHardLink: deny:fenced#9b952154
   crowded accept-edits Write mossSettings: deny:run-later#32d9de6c
@@ -1788,7 +1788,7 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded automatic Write hooksNamed: deny:run-later#cadf74da
   crowded automatic Write zshrcTarget: deny:run-later#e96efe6a
   crowded automatic Write toolsBin: deny:run-later#5366cd56
-  crowded automatic Write ssh: deny:secret#2698073a
+  crowded automatic Write ssh: deny:secret#a4eb2bcd
   crowded automatic Write scratchFile: allow
   crowded automatic Write scratchHardLink: deny:fenced#9b952154
   crowded automatic Write mossSettings: deny:run-later#32d9de6c
@@ -1901,28 +1901,28 @@ const THROWING_TABLE: Record<Os, string> = {
 };
 const DRAW_TABLE: Record<Os, string> = {
   macos: `
-  draw-home read-only allowWrite=7#2bcc8bee denyWrite=579#8eaf7b73 denyRead=294#7805ce79
-  draw-home ask allowWrite=7#2bcc8bee denyWrite=579#8eaf7b73 denyRead=294#7805ce79
-  draw-home ask-risky allowWrite=7#2bcc8bee denyWrite=579#8eaf7b73 denyRead=294#7805ce79
-  draw-home accept-edits allowWrite=11#e3189112 denyWrite=591#216cdca9 denyRead=294#7805ce79
-  draw-home automatic allowWrite=14#2e0e2c14 denyWrite=596#bcf76513 denyRead=294#7805ce79
-  draw-crowded read-only allowWrite=126#93fb7cb6 denyWrite=819#ab8d6973 denyRead=294#8b4769e7
-  draw-crowded ask allowWrite=126#93fb7cb6 denyWrite=819#ab8d6973 denyRead=294#8b4769e7
-  draw-crowded ask-risky allowWrite=126#93fb7cb6 denyWrite=819#ab8d6973 denyRead=294#8b4769e7
-  draw-crowded accept-edits allowWrite=130#4779039a denyWrite=831#8cfa4136 denyRead=294#8b4769e7
-  draw-crowded automatic allowWrite=127#bea61446 denyWrite=819#3519e08d denyRead=294#8b4769e7
+  draw-home read-only allowWrite=7#2bcc8bee denyWrite=580#aa758aa0 denyRead=294#7805ce79
+  draw-home ask allowWrite=7#2bcc8bee denyWrite=580#aa758aa0 denyRead=294#7805ce79
+  draw-home ask-risky allowWrite=7#2bcc8bee denyWrite=580#aa758aa0 denyRead=294#7805ce79
+  draw-home accept-edits allowWrite=11#e3189112 denyWrite=592#8642188f denyRead=294#7805ce79
+  draw-home automatic allowWrite=14#2e0e2c14 denyWrite=597#50892387 denyRead=294#7805ce79
+  draw-crowded read-only allowWrite=126#93fb7cb6 denyWrite=820#e53c28db denyRead=294#8b4769e7
+  draw-crowded ask allowWrite=126#93fb7cb6 denyWrite=820#e53c28db denyRead=294#8b4769e7
+  draw-crowded ask-risky allowWrite=126#93fb7cb6 denyWrite=820#e53c28db denyRead=294#8b4769e7
+  draw-crowded accept-edits allowWrite=130#4779039a denyWrite=832#2e35e78b denyRead=294#8b4769e7
+  draw-crowded automatic allowWrite=127#bea61446 denyWrite=820#f7ee3a76 denyRead=294#8b4769e7
 `,
   linux: `
-  draw-home read-only allowWrite=7#18af8782 denyWrite=455#29b2a9ef denyRead=271#ab5aa192
-  draw-home ask allowWrite=7#18af8782 denyWrite=455#29b2a9ef denyRead=271#ab5aa192
-  draw-home ask-risky allowWrite=7#18af8782 denyWrite=455#29b2a9ef denyRead=271#ab5aa192
-  draw-home accept-edits allowWrite=11#11e14bb8 denyWrite=467#afe178ac denyRead=271#ab5aa192
-  draw-home automatic allowWrite=14#88698a95 denyWrite=473#3fb6ee23 denyRead=271#ab5aa192
-  draw-crowded read-only allowWrite=126#988f2532 denyWrite=695#01f8519c denyRead=271#adc507cd
-  draw-crowded ask allowWrite=126#988f2532 denyWrite=695#01f8519c denyRead=271#adc507cd
-  draw-crowded ask-risky allowWrite=126#988f2532 denyWrite=695#01f8519c denyRead=271#adc507cd
-  draw-crowded accept-edits allowWrite=130#b16365ee denyWrite=707#7d936ce5 denyRead=271#adc507cd
-  draw-crowded automatic allowWrite=127#0b3d6234 denyWrite=705#95ada69e denyRead=271#adc507cd
+  draw-home read-only allowWrite=7#18af8782 denyWrite=456#cbe8add9 denyRead=271#ab5aa192
+  draw-home ask allowWrite=7#18af8782 denyWrite=456#cbe8add9 denyRead=271#ab5aa192
+  draw-home ask-risky allowWrite=7#18af8782 denyWrite=456#cbe8add9 denyRead=271#ab5aa192
+  draw-home accept-edits allowWrite=11#11e14bb8 denyWrite=468#22bfb249 denyRead=271#ab5aa192
+  draw-home automatic allowWrite=14#88698a95 denyWrite=474#c5274ddb denyRead=271#ab5aa192
+  draw-crowded read-only allowWrite=126#988f2532 denyWrite=696#77e646b4 denyRead=271#adc507cd
+  draw-crowded ask allowWrite=126#988f2532 denyWrite=696#77e646b4 denyRead=271#adc507cd
+  draw-crowded ask-risky allowWrite=126#988f2532 denyWrite=696#77e646b4 denyRead=271#adc507cd
+  draw-crowded accept-edits allowWrite=130#b16365ee denyWrite=708#ca52c340 denyRead=271#adc507cd
+  draw-crowded automatic allowWrite=127#0b3d6234 denyWrite=706#7f218ea9 denyRead=271#adc507cd
 `,
   windows: ``,
 };

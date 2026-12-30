@@ -30,6 +30,7 @@ import { CONNECTOR_PICTURES } from "../../../../packages/core/src/registry/conne
 import { CONNECTOR_ROW } from "../../../../packages/core/src/registry/ok-words";
 import type { LocalFiles } from "../../src/main/render-marker";
 import { PROXY_SIGN_IN } from "../../../../packages/core/src/settings-list/entries";
+import { pagePng } from "../picture";
 import { FAKE_APP_ICONS, FakeSettings, listenerChoices } from "./settings";
 
 const kept = new Map<string, string>();
@@ -157,6 +158,8 @@ export interface FakeEngineOptions {
   /** While this file exists `main.get` answers the lease its contents name (`running`: Laptop runs the bots;
    *  `paused`: Laptop runs them but can't be reached; the renders' lease scenes: the page's own process writes it). */
   leaseWhileFile?: string;
+  /** How Juniper uses a computer while this file is there (`ComputerScene`, render-marker.ts). */
+  computerWhileFile?: string;
   /** What `host.status` answers (the background host's state). */
   host?: { state: string; crashes: number; since: number; gaveUp?: boolean };
   /** What the engine has to tell the person (`notices.list`); without it the method is unknown, as an older engine's. */
@@ -1064,6 +1067,17 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { computers: [{ name: "Studio", link: "self", level: "ask-risky" }, { name: "Laptop", level: "ask" },
           // With a screen to show: one environment more with two displays, and one that is off.
           ...(o.screenPicture !== undefined ? [{ name: "Mini", level: "ask" }, { name: "Office", level: "ask", state: "offline" }] : [])] };
+      // Juniper at a computer, as the scene that is drawn wants it.
+      case "screen.works":
+      case "screen.work": {
+        const how = o.computerWhileFile !== undefined && existsSync(o.computerWhileFile) ? readFileSync(o.computerWhileFile, "utf8").trim() : "";
+        const now = how === "" ? undefined : {
+          bot: "juniper", computer: "Studio", on: how === "browser" ? "browser" : "app", ...(how === "browser" ? { tab: "tab_9" } : { app: "Notes" }), doing: "Writing the packing list",
+          ...(how === "here" ? { here: true } : {}), ...(how === "waiting" ? {} : { picture: 1 }), ...(how === "held" ? { taken: { mine: true, by: "Mac" } } : how === "other" ? { taken: { by: "iPad" } } : {}),
+        };
+        if (method === "screen.works") return { list: now === undefined ? [] : [now] };
+        return { now: now ?? null, ...(now?.picture === undefined || params.after === 1 ? {} : { image: { number: 1, width: 1280, height: 800, data: Buffer.from(await pagePng()).toString("base64") } }) };
+      }
       // Another environment's screen: one display, and a session whose downlink is a still picture (`screenPicture`), as a relayed one's is.
       case "screen.remote.displays":
         return { displays: [SCREEN] };

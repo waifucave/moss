@@ -4,6 +4,7 @@ import { windowText } from "./window-text";
 // takes a change only right after the person's press. Nothing is kept here: a change goes to the engine and the list is read again.
 import { guideSteps, type GuideStep } from "@waifucave/moss-plugin-sdk/guide-steps";
 import { label } from "./listed-words";
+import { plain } from "./local";
 import { S } from "./strings";
 import type { PluginState, SettingsPlugin, ToolPermission, ToolsView } from "./types";
 
@@ -80,6 +81,8 @@ export interface SettingsDoor {
   environments: readonly ListedEnvironment[];
   set(computer: string, id: string, value: SettingInput): Promise<string | undefined>;
   choices(computer: string, list: string): Promise<ListedChoice[]>;
+  /** The same, with whether it is complete: beside one that isn't, a value of one's own may be typed. */
+  choiceList(computer: string, list: string): Promise<{ choices: ListedChoice[]; more?: true }>;
   /** An app's icon for its row, a small PNG in base64; none where the environment has none, is off or older. */
   icon?(computer: string, id: string): Promise<string | undefined>;
   /** A plugin's field that decides what the plugin runs or reaches: the engine asks on its card. */
@@ -116,12 +119,17 @@ export function settingsDoor(call: SettingsCall, o: { environments: readonly Lis
     await o.changed();
     return r?.applied === false ? S.cardNote : undefined;
   };
+  const listed = async (computer: string, list: string): Promise<{ choices: ListedChoice[]; more?: unknown }> => {
+    const r = (await call("settings.choices", { computer, list })) as { choices: (Omit<ListedChoice, "value"> & { value: unknown })[]; more?: unknown };
+    return { ...r, choices: r.choices.map((c) => ({ ...c, value: String(c.value), title: c.value === "" ? label(c.title) : c.title })) };
+  };
   const rules = (r: unknown): string[] => (r as { rules: string[] }).rules;
   const secrets = (r: unknown): SavedSecretRow[] => (r as { secrets: SavedSecretRow[] }).secrets;
   return {
     environments: o.environments,
     set: (computer, id, value) => change("settings.set", { computer, id, value }),
-    choices: async (computer, list) => ((await call("settings.choices", { computer, list })) as { choices: (Omit<ListedChoice, "value"> & { value: unknown })[] }).choices.map((c) => ({ ...c, value: String(c.value) })),
+    choices: async (computer, list) => (await listed(computer, list)).choices,
+    choiceList: async (computer, list) => { const { choices, more } = await listed(computer, list); return { choices, ...(more === true ? { more } : {}) }; },
     icon: async (computer, id) => { const png = ((await call("settings.icon", { computer, id })) as { png?: unknown } | undefined)?.png; return typeof png === "string" ? png : undefined; },
     setField: (id, key, value) => change("plugin.settings.set", { id, key, value }),
     ...(o.openKey ? { openKey: o.openKey } : {}),
@@ -137,7 +145,7 @@ export function settingsDoor(call: SettingsCall, o: { environments: readonly Lis
       services: async () => (((await call("plugin.connector.list", {})) as { parts?: (SetUpService & { setUp?: true })[] }).parts ?? []).filter((p) => p.setUp === true),
       read: async (id) => {
         const { plugin } = (await call("plugin.get", { id })) as { plugin: { manifest?: { guide?: unknown; contributes?: { mcpServers?: Record<string, { oauth?: unknown }> } } } };
-        const guide = guideSteps(plugin.manifest?.guide, (t) => label(typeof t === "string" ? t : String((t as { en?: unknown } | null | undefined)?.en ?? "")));
+        const guide = guideSteps(plugin.manifest?.guide, (t) => label(plain(t as Parameters<typeof plain>[0])));
         if (guide.length === 0) return undefined;
         const signs = Object.values(plugin.manifest?.contributes?.mcpServers ?? {}).some((s) => s.oauth !== undefined);
         return { guide, signs, signIns: signs ? ((await call("plugin.auth.list", { id })) as { auth: SetUpSignIn[] }).auth : [] };

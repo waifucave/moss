@@ -654,7 +654,7 @@ export const DEVICES: ConversationItem[] = [
   user(at(0, 12, 0), "Remind me what the fix for the login loop was.", { device: IPHONE }),
   bot(at(0, 12, 0), "The refresh token was rotated twice when two devices refreshed together. Now only the refresher refreshes."),
   user(at(0, 12, 3), "And who's the refresher now?", { device: WEB }),
-  bot(at(0, 12, 3), "Studio, your main computer."),
+  bot(at(0, 12, 3), "Studio, your main environment."),
   user(at(0, 12, 2), "Also, check the lease logs", { device: LAPTOP, late: true }),
   bot(at(0, 12, 4), "The lease logs are clean: Studio renewed every 30 seconds all night."),
 ];

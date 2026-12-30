@@ -58,6 +58,17 @@ describe("which tab a picture is", () => {
 });
 
 describe("the person's input", () => {
+  test("Take over beside the picture: an empty text takes the tab with the person's press, and not without one", async () => {
+    const empty = { kind: "ime", text: "" };
+    for (const press of [true, false]) {
+      const w = world([tab("tab_1")], { presses: [press] });
+      await w.take.tab("pic1");
+      w.take.input("tab_1", [empty]);
+      await settle();
+      expect(w.of("browser.view.input")).toEqual(press ? [{ stream: "view-1", events: [empty] }] : []);
+    }
+  });
+
   test("a press the check takes opens the engine's view of the tab once and sends the input in order; the rest goes on without a press each", async () => {
     const w = world([tab("tab_1")], { presses: [true] });
     await w.take.tab("pic1");

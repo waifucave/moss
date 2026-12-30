@@ -186,10 +186,12 @@ export interface PageDeps {
   switchNow?(): void;
   /** "Try again" after the new engine of a release switch did not answer. */
   retryEngine?(): void;
+  /** "Install" for the version they went back from, while the app is behind its engine. */
+  installUpdate?(): void;
 }
 
 /** The calls the root's pages make, by name. Anything else is refused. */
-export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.step", "welcome.shard", "welcome.level", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss", "notices.open", "notices.reviewFolder"] as const;
+export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.step", "welcome.shard", "welcome.level", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "release.install", "notices.list", "notices.seen", "notices.dismiss", "notices.open", "notices.reviewFolder"] as const;
 export type PageCall = (typeof PAGE_CALLS)[number];
 
 const ID_RE = /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?$/;
@@ -227,6 +229,10 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   }
   if (name === "release.retry") {
     deps.retryEngine?.();
+    return { ok: true };
+  }
+  if (name === "release.install") {
+    deps.installUpdate?.();
     return { ok: true };
   }
   if (name === "page.close") {

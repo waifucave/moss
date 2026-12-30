@@ -132,6 +132,21 @@ describe("a project with no footage", () => {
     expect(dec(w.fs.store.get(path))).not.toContain("Third");
   });
 
+  test("what is changed while a save is being written is in no file, and stays unsaved; the next save has it", async () => {
+    const path = "home/S/work/Intro.ecproj";
+    const w = await motionWorld(files());
+    await w.tool("MediaOpen", { path });
+    const add = (name: string) => w.editor.execute("comp.new", { name });
+    await add("Keyed");
+    await w.editor.refresh();
+    const end = w.fs.writeEnd;
+    w.fs.writeEnd = async (...a: Parameters<typeof end>) => { w.fs.writeEnd = end; await add("Third"); return end(...a); };
+    expect((await w.ctl.save(true)).saved).toBe(true);
+    expect([dec(w.fs.store.get(path)).includes("Keyed"), dec(w.fs.store.get(path)).includes("Third"), w.ctl.view.dirty]).toEqual([true, false, true]);
+    expect((await w.ctl.save(true)).saved).toBe(true);
+    expect([dec(w.fs.store.get(path)).includes("Third"), w.ctl.view.dirty]).toEqual([true, false]);
+  });
+
   test("the project's file changed on disk since it was opened or last saved: neither the bot's save nor the person's writes over it; the same content again refuses nothing", async () => {
     const path = "home/S/work/Intro.ecproj";
     const w = await motionWorld(files());

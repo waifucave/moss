@@ -34,7 +34,7 @@ export function managesSettings(record: Pick<BotRecordView, "madeBy"> | undefine
 class NoEnvironment extends Error {}
 
 export interface SettingsTools {
-  list: Pick<SettingsList, "list" | "choices" | "set">;
+  list: Pick<SettingsList, "list" | "choiceList" | "set">;
   /** None: a coding session's agent (`agents/bridge/settings.ts`), which searches, reads and sets, and is given neither `SettingsAction` nor
    *  `Secrets`; a level goes up by the person's own hand only. */
   bot?: string;
@@ -290,6 +290,9 @@ const NEIGHBOURS: ReadonlySet<Action> = new Set(["cli.path.set", "device.relay.s
 const ok = (text: string) => ({ text, isError: false });
 /** An answer the model reads. A bot's picture is for the eye alone: up to 16 KB of letters for each. */
 const show = (v: unknown) => ok(JSON.stringify(v, (k, x: unknown) => (k === "portrait" && typeof x === "string" ? undefined : x)));
+/** The plugin a setting is of, the person's or one bot's own of it: a card names it, so its value isn't taken for one of MOSS's words. (A plugin's id has no
+ *  dot; the name of its setting can have one.) */
+const pluginOf = (id: string): { Plugin?: string } => { const m = /(?:^|\.)plugin:([^.]+)\./.exec(id); return m === null ? {} : { Plugin: m[1]! }; };
 /** What a setting is and would be, in the words its control shows. */
 const fromTo = (e: { value?: SettingValue; choices?: readonly { value: unknown; title: string }[] }, to: SettingValue) => {
   const words = (v: unknown) => e.choices?.find((c) => c.value === v)?.title ?? said(v);
@@ -514,7 +517,8 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       const w = e === undefined && p.id.startsWith("window.") ? (await inWindow(c)).find(x => x.id === p.id) : undefined;
       if (w) return show(windowRow(w));
       if (!e) return { text: "No matching setting. Use SettingsSearch.", isError: true };
-      return show({ ...e, ...(e.choicesFrom && e.section !== "telemetry" ? page((await d.list.choices({ computer: c.computer, list: e.choicesFrom })).filter(x => matches(x.title + " " + x.value, p.query)), p.offset) : {}) });
+      const list = e.choicesFrom && e.section !== "telemetry" ? await d.list.choiceList({ computer: c.computer, list: e.choicesFrom }) : undefined;
+      return show({ ...e, ...(list ? page(list.choices.filter(x => matches(x.title + " " + x.value, p.query)), p.offset) : {}), ...(list?.more ? { others: "It takes a value that isn't listed too." } : {}) });
     }, true),
     tool("SettingsSet", "Set an ID to a listed value. Use Secrets for secret values. Null removes a key. Tell the person what changed.", set, async (p, signal) => {
       const c = await here(p.environment_id);
@@ -551,7 +555,7 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       const ask = policy?.(e, p.value) ?? false;
       if (ask && d.bot === undefined && e.id === "computer.level") return { text: `No change made. Only the person raises a level: in Settings, Approval level, on ${c.computer}.`, isError: true };
       if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id === "opensky:connect" ? "Connect this browser?" : e.id === "opensky:locked" ? "Let apps be seen while this Mac is locked?" : e.id.startsWith("opensky:") ? "Always allow this app?" : isBotLan(e.id) ? "Let this bot reach your local network?" : isProxy(e.id) ? "Change the proxy of the built-in browser?" : TOOLS_ASK[p.value as ToolPermission] ?? "Change these tools?",
-        { Environment: c.computer, Setting: e.title, ...(ask && (isProxy(e.id) || isBotLan(e.id)) ? { ...fromTo(e, p.value), ...(p.value === "explicit" ? { Address: said(c.entries.find((x) => x.id === "browser.proxyAddress")?.value ?? null) } : {}) } : ask && !e.id.startsWith("tools:") ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return NOT_ALLOWED;
+        { Environment: c.computer, ...pluginOf(e.id), Setting: e.title, ...(ask && (isProxy(e.id) || isBotLan(e.id)) ? { ...fromTo(e, p.value), ...(p.value === "explicit" ? { Address: said(c.entries.find((x) => x.id === "browser.proxyAddress")?.value ?? null) } : {}) } : ask && !e.id.startsWith("tools:") ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return NOT_ALLOWED;
       if (!d.granted() || signal?.aborted) return NOT_GRANTED;
       const { entry } = await d.list.set(app, { computer: c.computer, id: e.id, value: p.value, confirmed: ask, byBot: true });
       return ok(e.kind === "secret" ? "Key removed. The person can enter it again in Settings." :

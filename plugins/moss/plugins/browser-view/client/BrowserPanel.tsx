@@ -21,7 +21,7 @@
 // The header. Lane F's panel host hands each panel its header row (`header`); the tab row is drawn there, inside
 // `.cl-panel__head-own`, and the host's title steps aside. Without a host row (the gallery, another host) the panel
 // draws the row itself, above the toolbar.
-import { useCore, useMenu, useOpenLink, usePluginApi, useViewFrame } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, useCore, useMenu, useOpenLink, usePluginApi, useViewFrame } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BrowserChrome } from "./BrowserChrome";
@@ -57,7 +57,7 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
 /** One sentence for a failure: what it was doing, then the browser's own reason when it gave one. */
 function describe(lead: string, error: unknown): string {
   const reason = error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
-  return reason === "" ? lead : `${lead} ${reason}`;
+  return reason === "" ? lead : `${lead} ${saidWords(reason)}`;
 }
 
 /** How the id of a tab begins that runs in another environment's browser (the protocol's `AWAY_TAB_PREFIX`). */

@@ -158,7 +158,7 @@ export function sourceLabel(card: IslandCard): string | null {
 /** A question card's header line: who asks. */
 export function questionHeader(card: QuestionCard): string {
   const who = sourceLabel(card);
-  return who ? `${who} asks` : "A question for you";
+  return who ? t("moss.island.asks", { name: who }) : t("moss.island.aQuestion");
 }
 
 /** "2 of 3" on a card with several questions. */
