@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { cancelOlder, coveredFor, dispatchCovered, halfFinished, isLaneRef, jobCounts, makeRoom, ORDINARY, staleBy, supersededRuns, type RunInfo, type TitledRun } from "./lane-runs";
+import { cancelOlder, COVERED, coveredFor, coveredList, coveredPaths, dispatchCovered, ENDS_WITHIN_MS, halfFinished, isLaneRef, jobCounts, makeRoom, ORDINARY, readCovered, staleBy, supersededRuns, type RunInfo, type TitledRun } from "./lane-runs";
 
 const run = (id: number, status: string, sha: string, created: string, name = "CI", branch = "lane/x"): RunInfo => ({ id, name, status, head_sha: sha, head_branch: branch, created_at: created });
 const NEW = "bbbbbbbbbbbb";
@@ -199,28 +199,110 @@ describe("what ends by GitHub's own groups, with no job", () => {
   });
 });
 
-describe("the workflows a lane's own run covers", () => {
-  test("the local model's: a lane that changed what it tests has it run, and one that only took in the tip (its own diff is without it) has not", () => {
-    for (const f of ["packages/core/src/local-model/pictures.ts", "scripts/ci/local-model-e2e.ts", ".github/workflows/local-model.yml"]) expect(coveredFor([f])).toEqual(["local-model.yml"]);
-    expect(coveredFor(["packages/core/src/sessions/reply-files.ts", "scripts/ci/plan.ts"])).toEqual([]);
+describe("the workflows that run beside a lane's own run and the round", () => {
+  const wf = (f: string) => Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", f), "utf8")) as { on: { workflow_dispatch?: { inputs?: Record<string, unknown> } | null }; permissions?: Record<string, string>; jobs: Record<string, { if?: string; needs?: string | string[]; permissions?: Record<string, string>; outputs?: Record<string, string>; "timeout-minutes"?: number; steps?: { name?: string; if?: string; run?: string; env?: Record<string, string> }[] }> };
+  const RUN = { id: 1, path: ".github/workflows/local-model.yml", display_title: "local-model", status: "completed", conclusion: "success" as string | null, created_at: "2026-12-30T10:00:00Z", html_url: "https://example.com/1" };
+  const lines = (runs: unknown[]) => runs.map((r) => JSON.stringify(r)).join("\n");
+  /** The clock a wait goes by, and what GitHub lists at each look. */
+  const looks = (at: (minute: number) => unknown[] | Error) => {
+    let now = 0, asked = 0;
+    const gh = (): string => { asked++; const r = at(now / 60_000); if (r instanceof Error) throw r; return lines(r); };
+    return { gh, w: { now: () => now, sleep: async (ms: number) => { now += ms; } }, asked: () => asked, minutes: () => now / 60_000 };
+  };
+  const read = async (at: (minute: number) => unknown[] | Error, files = ["local-model.yml"]) => {
+    const l = looks(at);
+    return { ...(await readCovered(l.gh, { ref: "lane/x", sha: NEW, files }, l.w, () => {})), minutes: l.minutes(), asked: l.asked() };
+  };
+
+  test("a change starts the ones whose paths it touches: the local model's also for the bots' turns and MOSS's own agent", () => {
+    for (const f of ["packages/core/src/local-model/pictures.ts", "scripts/ci/local-model-e2e.ts", ".github/workflows/local-model.yml", "packages/core/src/runtime-sdk/turn-loop/driver.ts", "packages/core/src/agents/moss-code/backend.ts"]) expect([f, coveredFor([f])]).toEqual([f, ["local-model.yml"]]);
+    expect(coveredFor(["packages/core/src/sessions/reply-files.ts", "scripts/ci/plan.ts", "docs/not-a-file-anywhere.md"])).toEqual([]);
+    expect(coveredFor(["packages/protocol/src/visible-text.ts"])).toEqual(["phone-core.yml"]);
+    expect(coveredFor(["native/screen/macos/Sources/ScreenCore/Injector.swift"])).toEqual(["spike-screen.yml"]);
+    expect(coveredFor(["apps/ios/MOSS/licences.json"])).toEqual(["phone-licences.yml"]);
+    expect(coveredFor(["packaging/moss.rb.tmpl"])).toEqual(["deb-mount.yml", "fedora-mount.yml", "package-manifests.yml"]);
+    expect(coveredFor(["bun.lock"])).toEqual(["local-ports-apparmor.yml", "deb-mount.yml"]);
+    // Three quarters of an hour of Windows machines: the round's alone.
+    expect(coveredFor(["native/mount/src/main.rs"])).not.toContain("wm-win-mount-rows.yml");
+    expect(coveredFor(["native/mount/src/main.rs"], { round: true })).toContain("wm-win-mount-rows.yml");
+    // Nobody can tell what changed: all of them.
+    expect([coveredFor(undefined).length, coveredFor(undefined, { round: true }).length]).toEqual([COVERED.length - 1, COVERED.length]);
   });
 
-  test("a diff that touches its merge-queue paths dispatches it once per head; one that does not, does not", () => {
-    expect(coveredFor(["packaging/linux/after-install.sh"])).toEqual(["local-ports-apparmor.yml"]);
-    expect(coveredFor(["bun.lock"])).toEqual(["local-ports-apparmor.yml"]);
-    expect(coveredFor([".github/workflows/local-ports-apparmor.yml"])).toEqual(["local-ports-apparmor.yml"]);
-    expect(coveredFor(["docs/not-a-file-anywhere.md", "packages/core/src/other.ts"])).toEqual([]);
-    const calls: string[] = [];
-    let have = "0";
-    const gh = (args: string[]): string => { calls.push(args.join(" ")); return args.includes("POST") ? "" : have; };
-    const said: string[] = [];
-    expect(dispatchCovered(gh, { ref: "lane/x", sha: NEW, changed: ["bun.lock"] }, (l) => said.push(l))).toEqual(["local-ports-apparmor.yml"]);
-    expect(calls.some((c) => c.includes("workflows/local-ports-apparmor.yml/dispatches") && c.includes("ref=lane/x"))).toBe(true);
-    have = "1";
+  test("each can be started by hand, takes what it is given with a lane's start, and names its paths", () => {
+    for (const c of COVERED) {
+      const doc = wf(c.file);
+      expect([c.file, "workflow_dispatch" in doc.on, coveredPaths(c.file).length > 0]).toEqual([c.file, true, true]);
+      for (const input of Object.keys(c.lane ?? {})) expect([c.file, input in (doc.on.workflow_dispatch?.inputs ?? {})]).toEqual([c.file, true]);
+    }
+    expect(wf("phone-core.yml").jobs.ios!.if).toBe("${{ !inputs.linux_only }}");
+  });
+
+  test("started once for a head, with a lane's inputs or whole for the round; a failure to start is a warning, and nothing starts on a branch that is not a lane's", () => {
+    const calls: string[] = [], said: string[] = [];
+    let have: unknown[] = [], refuses = false;
+    const gh = (args: string[]): string => { calls.push(args.join(" ")); if (!args.includes("POST")) return lines(have); if (refuses) throw new Error("no"); return ""; };
+    const start = (over: object = {}) => dispatchCovered(gh, { ref: "lane/x", sha: NEW, changed: ["packages/protocol/src/x.ts"], ...over }, (l) => said.push(l));
+    expect(start()).toEqual(["phone-core.yml"]);
+    expect(calls.at(-1)).toContain("workflows/phone-core.yml/dispatches -f ref=lane/x -f inputs[linux_only]=true");
+    expect(start({ round: true })).toEqual(["phone-core.yml"]);
+    expect(calls.at(-1)).not.toContain("inputs");
+    have = [{ ...RUN, path: ".github/workflows/phone-core.yml", status: "in_progress", conclusion: null }];
+    expect(start()).toEqual([]);
+    have = [{ ...RUN, path: ".github/workflows/phone-core.yml", conclusion: "cancelled" }];
+    expect(start()).toEqual(["phone-core.yml"]);
+    refuses = true;
+    expect(start()).toEqual([]);
+    expect(said.at(-1)).toContain("could not dispatch phone-core.yml");
     calls.length = 0;
-    expect(dispatchCovered(gh, { ref: "lane/x", sha: NEW, changed: ["bun.lock"] }, () => {})).toEqual([]);
-    expect(calls.some((c) => c.includes("dispatches"))).toBe(false);
-    // not on a branch that is not a lane's
-    expect(dispatchCovered(gh, { ref: "lane-int/moss", sha: NEW, changed: ["bun.lock"] }, () => {})).toEqual([]);
+    expect(start({ ref: "lane-int/moss" })).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  test("green only when each ended green: the newest run that wasn't ended from outside counts", async () => {
+    expect(await read(() => [RUN])).toMatchObject({ wrong: [], minutes: 0, asked: 1 });
+    expect((await read(() => [{ ...RUN, conclusion: "failure" }])).wrong).toEqual(["local-model.yml (the local model on every system, and no internet): failure (https://example.com/1)"]);
+    // Red, and then run again: the later one counts; one that was ended counts for nothing.
+    const again = { ...RUN, id: 2, created_at: "2026-12-30T11:00:00Z" };
+    expect((await read(() => [again, { ...RUN, conclusion: "failure" }])).wrong).toEqual([]);
+    expect((await read(() => [{ ...RUN, conclusion: "failure" }, { ...again, conclusion: "cancelled" }])).wrong).toHaveLength(1);
+    // Two of them: one green doesn't stand for the other.
+    expect((await read(() => [RUN], ["local-model.yml", "deb-mount.yml"])).wrong).toEqual(["deb-mount.yml (the Debian package's folders and keyring): no run of it on this head, so it has not run"]);
+    expect(await read(() => [], [])).toMatchObject({ wrong: [], asked: 0 });
+  });
+
+  test("one that runs is waited for; one that never started, was ended, tested nothing, never ends or can't be read is not green", async () => {
+    expect(await read((m) => [m < 12 ? { ...RUN, status: "in_progress", conclusion: null } : RUN])).toMatchObject({ wrong: [], minutes: 12 });
+    // Seen a little late.
+    expect(await read((m) => (m < 3 ? [] : [RUN]))).toMatchObject({ wrong: [], minutes: 3 });
+    for (const runs of [[], [{ ...RUN, conclusion: "cancelled" }], [{ ...RUN, display_title: "local-model · release" }]]) {
+      const r = await read(() => runs);
+      expect([r.wrong.length, r.wrong[0]?.includes("so it has not run"), r.minutes]).toEqual([1, true, 5]);
+    }
+    expect((await read(() => [{ ...RUN, conclusion: "skipped" }])).wrong).toHaveLength(1);
+    expect(await read(() => [{ ...RUN, status: "queued", conclusion: null }])).toMatchObject({ wrong: [expect.stringContaining("not ended yet")], minutes: 75 });
+    expect((await read(() => new Error("HTTP 502"))).wrong[0]).toContain("could not be read (HTTP 502)");
+    expect((await read((m) => (m < 2 ? new Error("HTTP 502") : [RUN]))).wrong).toEqual([]);
+  });
+
+  test("a list that was never said is not an empty one", () => {
+    expect([coveredList("[]"), coveredList('["local-model.yml"]')]).toEqual([[], ["local-model.yml"]]);
+    for (const none of [undefined, "", "no", "{}", '["not-a-workflow.yml"]']) expect(coveredList(none)).toBeUndefined();
+  });
+
+  test("both gates of a lane's run and the round ask, may read runs, and have the time to wait", () => {
+    const LANE = "${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'all' && startsWith(github.ref_name, 'lane/') }}";
+    const ci = wf("ci.yml"), round = wf("round.yml");
+    expect(ci.jobs.changes!.outputs!.covered).toBe("${{ steps.beside.outputs.covered }}");
+    for (const [job, list, when] of [[ci.jobs.gate!, "${{ needs.changes.outputs.covered }}", LANE], [ci.jobs["lane-gate"]!, "${{ needs.changes.outputs.covered }}", LANE], [round.jobs.round!, "${{ needs.beside.outputs.covered }}", "${{ !cancelled() }}"]] as const) {
+      const step = job.steps!.find((s) => s.run?.includes("lane-runs.ts read-covered"))!;
+      expect([step.env!.COVERED, step.if, job.permissions!.actions]).toEqual([list, when, "read"]);
+      expect(job["timeout-minutes"]! * 60_000).toBeGreaterThan(ENDS_WITHIN_MS);
+    }
+    for (const id of ["gate", "lane-gate"]) expect(ci.jobs[id]!.steps!.at(-1)).toMatchObject({ name: "Every job passed, or was not needed", if: "${{ !cancelled() }}" });
+    expect(round.jobs.round!.needs).toEqual(["plan", "beside", "leg"]);
+    expect(round.jobs.beside!.steps!.at(-1)!.run).toContain("dispatch-covered --round");
+    // Of the round's jobs that one alone may start anything.
+    expect(Object.entries(round.jobs).filter(([, j]) => j.permissions?.actions === "write").map(([id]) => id)).toEqual(["beside"]);
   });
 });

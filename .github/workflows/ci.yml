@@ -199,6 +199,9 @@ jobs:
       # the run that has when it is tested in full all the same (`repeats`, one proven landing in ten).
       left_to: ${{ steps.asked.outputs.left_to }}
       repeats: ${{ steps.asked.outputs.repeats }}
+      # The workflows that run beside a lane's run on the same head (scripts/ci/lane-runs.ts COVERED): both gates read how each ended. Empty: nobody said,
+      # which is not "none" (`[]`).
+      covered: ${{ steps.beside.outputs.covered }}
       # The acceptance units this run starts (a JSON list: the matrix of `acceptance` and `acceptance-linux`) and what the run says
       # about its own size (printed by `lane gate`, so a green gate is never mistaken for a full run).
       acceptance_units: ${{ steps.areas.outputs.acceptance_units }}
@@ -346,8 +349,9 @@ jobs:
 
       # A newer head cancels the lane's QUEUED runs on older heads (every workflow, every kind; never a run in progress or one with at least half
       # of its jobs finished, main, an integration branch, the merge queue or a schedule), and the workflow this run covers in place of its own push trigger is dispatched when the diff touches
-      # its paths. A failure of either is a warning: it never fails the run.
+      # its paths. A failure of either is a warning here; the gates ask for each of those workflows and are red without it.
       - name: Older heads' queued runs, and the workflows this run covers
+        id: beside
         if: ${{ startsWith(github.head_ref || github.ref_name, 'lane/') && github.event_name != 'merge_group' }}
         continue-on-error: true
         env:
@@ -362,7 +366,7 @@ jobs:
         run: |
           created="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .created_at 2>/dev/null || true)"
           bun scripts/ci/lane-runs.ts cancel-older --ref "$REF_NAME" --sha "$SHA" --created-at "$created" --event "$EVENT" --repo "$REPO" || true
-          if [ "$EVENT" = workflow_dispatch ] && [ "$ONLY" = all ] && [ -n "$BASE" ]; then
+          if [ "$EVENT" = workflow_dispatch ] && [ "$ONLY" = all ]; then
             bun scripts/ci/lane-runs.ts dispatch-covered --ref "$REF_NAME" --sha "$SHA" --base "$BASE" --repo "$REPO" || true
           fi
 
@@ -4162,7 +4166,8 @@ jobs:
     # (the last five count only in an own run: there a Linux job the queue adds can be the lane's own check; see "Every job passed")
     needs: [changes, names, machine, sealed-core, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, typecheck-own, workspaces-at-once, core-linux-at-once, scripts-own, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, acceptance, agent-adapters, windows-fence-guard, cli-linux, mount-tests, acceptance-packaged, acceptance-linux, acceptance-linux-packaged]
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # (It waits for what runs beside this run, at most an hour and a quarter.)
+    timeout-minutes: 90
     permissions:
       contents: read
       # The covered merges' step lists this workflow's earlier runs on the branch.
@@ -4244,9 +4249,32 @@ jobs:
             head -60 merges.txt | sed 's/^/- /'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The workflows that were started beside a lane's run, on the same head (scripts/ci/lane-runs.ts COVERED): red here when one is red, was ended or
+      # never started. This job comes last, when most have long ended.
+      - name: Where the list of them is
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'all' && startsWith(github.ref_name, 'lane/') }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Bun
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'all' && startsWith(github.ref_name, 'lane/') }}
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Every part passed that runs beside this run
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'all' && startsWith(github.ref_name, 'lane/') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          COVERED: ${{ needs.changes.outputs.covered }}
+        run: bun scripts/ci/lane-runs.ts read-covered --ref "$REF_NAME" --sha "$SHA" --repo "$REPO"
+
       # An own run (scope=own) counts the Linux jobs the merge queue adds too (the CLI's, the mount's, the Linux and packaged acceptance): there
       # they run only as the lane's own checks. Every other run counts what it always did. The Windows jobs stay out of the lane gate.
       - name: Every job passed, or was not needed
+        if: ${{ !cancelled() }}
         env:
           NEEDS: ${{ toJSON(needs) }}
           OWN: ${{ needs.changes.outputs.own }}
@@ -4400,9 +4428,36 @@ jobs:
     if: ${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}
     needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, typecheck-own, workspaces-at-once, core-linux-at-once, scripts-own, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard, parity, cli-linux, cli-windows, mount-tests, acceptance, acceptance-packaged, acceptance-linux, acceptance-linux-packaged, computers-windows, computers-windows-packaged, short-tests]
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # (It waits for what runs beside a lane's run, at most an hour and a quarter.)
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
     steps:
+      # The workflows that were started beside a lane's run, on the same head (scripts/ci/lane-runs.ts COVERED): red here when one is red, was ended or
+      # never started. This job comes last, when most have long ended.
+      - name: Where the list of them is
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'all' && startsWith(github.ref_name, 'lane/') }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Bun
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'all' && startsWith(github.ref_name, 'lane/') }}
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Every part passed that runs beside this run
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'all' && startsWith(github.ref_name, 'lane/') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          COVERED: ${{ needs.changes.outputs.covered }}
+        run: bun scripts/ci/lane-runs.ts read-covered --ref "$REF_NAME" --sha "$SHA" --repo "$REPO"
+
       - name: Every job passed, or was not needed
+        if: ${{ !cancelled() }}
         env:
           NEEDS: ${{ toJSON(needs) }}
           EXPECTED: ${{ needs.changes.outputs.expected_jobs }}
