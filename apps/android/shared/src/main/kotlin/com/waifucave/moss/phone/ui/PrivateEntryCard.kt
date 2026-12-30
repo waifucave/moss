@@ -223,7 +223,8 @@ internal fun PrivateEntryCard(prompt: SecretPrompt, accent: String?, client: Eng
 @Composable
 internal fun SavedSecretBlock(name: String, modifier: Modifier) {
     val c = MossTheme.colors
-    Row(modifier.widthIn(max = 420.dp).fillMaxWidth().bubbleRim().background(c.botBubble, BUBBLE_SHAPE)
+    // As wide as the other blocks beside it, and on their ground.
+    Row(modifier.widthIn(max = if (largeText()) 420.dp else 280.dp).fillMaxWidth().bubbleRim().background(c.cardGround, BUBBLE_SHAPE)
         .semantics(mergeDescendants = true) { contentDescription = phoneText("{0}, saved", name) }
         .padding(horizontal = 16.dp, vertical = 11.dp).testTag("private-entry-saved"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
