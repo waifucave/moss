@@ -8,11 +8,16 @@ enum BotPortraits {
     /// More than a small picture is none.
     static let most = 64 * 1024
     static func picture(_ portrait: String?) -> UIImage? {
-        guard let portrait, portrait.utf8.count <= most, portrait.hasPrefix("data:image/"), let comma = portrait.range(of: ";base64,") else { return nil }
+        guard let portrait, portrait.utf8.count <= most else { return nil }
         if let had = made.object(forKey: portrait as NSString) { return had }
-        guard let bytes = Data(base64Encoded: String(portrait[comma.upperBound...])), let image = UIImage(data: bytes),
-              max(image.size.width * image.scale, image.size.height * image.scale) <= 1024 else { return nil }
+        guard let image = read(portrait) else { return nil }
         made.setObject(image, forKey: portrait as NSString)
+        return image
+    }
+    static func read(_ text: String) -> UIImage? {
+        guard text.utf8.count <= most, text.hasPrefix("data:image/"), let comma = text.range(of: ";base64,"),
+              let bytes = Data(base64Encoded: String(text[comma.upperBound...])), let image = UIImage(data: bytes),
+              max(image.size.width * image.scale, image.size.height * image.scale) <= 1024 else { return nil }
         return image
     }
 }
@@ -34,12 +39,45 @@ struct BotPicture: View {
     }
 }
 
-/// Her face and a little more, in a circle on a plain ground.
+/// The characters that stand at the top of a chat now, by their bots.
+@MainActor @Observable
+final class CharactersShown {
+    static let shared = CharactersShown()
+    private(set) var figures: [String: BotFigureModel] = [:]
+    func shows(_ f: BotFigureModel) { figures[f.bot.id] = f }
+    func leaves(_ f: BotFigureModel) { if figures[f.bot.id] === f { figures[f.bot.id] = nil } }
+}
+
+/// A bot in the side panel. The one whose chat is open moves as at its top: its character is drawn once, there, and this shows the same drawing. Any other's
+/// still picture stands (one more drawing is one more web view with its textures), or the bot's own face.
+struct BotInPanel: View {
+    let bot: Bot
+    let mood: BotFaceView.Mood
+    let pose: FaceAnimator.Frame?
+    @Environment(\.drawerFacesPaused) private var hidden
+    private struct Key: Equatable { var figure: ObjectIdentifier?, hidden: Bool }
+
+    var body: some View {
+        let figure = CharactersShown.shared.figures[bot.id]
+        Group {
+            if let picture = figure?.small { InCircle(size: 40) { Image(uiImage: picture).resizable().scaledToFill() } }
+            else { BotPicture(bot: bot, mood: mood, size: 40, inPanel: true, pose: pose, posed: true) }
+        }
+        .task(id: Key(figure: figure.map { ObjectIdentifier($0) }, hidden: hidden)) {
+            guard let figure, !hidden else { return }
+            figure.row(shows: true)
+            defer { figure.row(shows: false) }
+            while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
+        }
+    }
+}
+
+/// Her face and a little more, cut to a circle. Nothing is drawn behind her, as nothing is behind a bot's own face.
 private struct InCircle<Content: View>: View {
     let size: CGFloat
     @ViewBuilder let content: () -> Content
     var body: some View {
-        content().frame(width: size, height: size).background(Theme.softButton).clipShape(.circle).accessibilityHidden(true)
+        content().frame(width: size, height: size).clipShape(.circle).accessibilityHidden(true)
     }
 }
 
@@ -107,10 +145,14 @@ struct BringsCharacter: ViewModifier {
         content
             .task(id: Key(bot: bot?.id, portrait: bot?.portrait, told: model.characterRevision)) {
                 guard let bot else { leave(); return }
-                if figure?.bot.id != bot.id { leave(); figure = model.character(of: bot) }
+                if figure?.bot.id != bot.id {
+                    leave()
+                    figure = model.character(of: bot)
+                    if let figure { CharactersShown.shared.shows(figure) }
+                }
                 figure?.open()
             }
             .onDisappear(perform: leave)
     }
-    private func leave() { figure?.close(); figure = nil }
+    private func leave() { if let figure { CharactersShown.shared.leaves(figure); figure.close() }; figure = nil }
 }

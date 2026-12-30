@@ -209,7 +209,7 @@ struct HostRail: View {
         return Button { if held == nil, menu == nil, CACurrentMediaTime() - letGo > 0.3 { onPick(row.bot) } } label: {
             // The list itself keeps only the rows near the screen. A face is not asked whether it is in view: the first rows are
             // told they are not while the list settles under its bar, and nothing tells them otherwise until it is scrolled.
-            BotPicture(bot: row.bot, mood: key.mood, size: 40, inPanel: true, pose: portraits[key], posed: true)
+            BotInPanel(bot: row.bot, mood: key.mood, pose: portraits[key])
                 .frame(width: 56, height: 56)
                 .modifier(GrowsUnderPointer())
                 .overlay {
@@ -344,7 +344,7 @@ struct HostRail: View {
     @ViewBuilder private var inHand: some View {
         if let held, let row = model.rows.first(where: { $0.id == held.id }) {
             let waiting = needsAttention(row), key = portrait(row, waiting: waiting)
-            BotPicture(bot: row.bot, mood: key.mood, size: 40, inPanel: true, pose: LivingFaces.shared.pose(.init(look: BotFaceView.look(name: row.bot.name, face: row.bot.face), dark: scheme == .dark), size: 40) ?? portraits[key], posed: true)
+            BotInPanel(bot: row.bot, mood: key.mood, pose: LivingFaces.shared.pose(.init(look: BotFaceView.look(name: row.bot.name, face: row.bot.face), dark: scheme == .dark), size: 40) ?? portraits[key])
                 .frame(width: 56, height: 56)
                 .scaleEffect(held.settles == nil ? 1.16 : 1)
                 .shadow(color: .black.opacity(held.settles == nil ? 0.18 : 0), radius: 10, y: 4)

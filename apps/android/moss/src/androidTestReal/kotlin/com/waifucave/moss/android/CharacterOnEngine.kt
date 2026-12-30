@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -35,9 +36,29 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         return seen.count { it.value > 20 }
     }
 
+    /** Her row in the side panel shows the same drawing, and it moves. */
+    private fun inThePanel(dir: File, figure: String, says: String) {
+        compose.onNode(hasContentDescription("Open the side panel")).performClick()
+        val row = hasTestTag("bot-character-small")
+        compose.waitUntil(30_000) { compose.onAllNodes(row, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        SystemClock.sleep(1_500)
+        val at = compose.onNode(row, useUnmergedTree = true).fetchSemanticsNode().boundsInWindow; val first = ui.takeScreenshot()
+        File(dir, "moss-engine-character-$figure-panel.png").outputStream().use { check(first.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        val colours = colours(first, at)
+        assertTrue("her circle in the panel is empty ($says): $colours colours", colours >= 4)
+        fun circle(b: Bitmap) = Bitmap.createBitmap(b.copy(Bitmap.Config.ARGB_8888, false), at.left.toInt(), at.top.toInt(), at.width.toInt(), at.height.toInt())
+        val until = SystemClock.uptimeMillis() + 15_000; var moved = false
+        while (!moved && SystemClock.uptimeMillis() < until) { SystemClock.sleep(500); moved = !circle(ui.takeScreenshot()).sameAs(circle(first)) }
+        assertTrue("she doesn't move in the panel ($says)", moved)
+        Log.i("MossE2E", "a bot's character moves in the side panel: $says")
+    }
+
     fun standsAtTheTop(context: Context, name: String, bot: String) {
         val dir = File(requireNotNull(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir"))).also { it.mkdirs() }
+        val scale = String(shell("settings get global animator_duration_scale")).trim()
         try {
+            // (Where the emulator has no animations she stands still, as for a person who turned them off.)
+            shell("settings put global animator_duration_scale 1")
             for ((figure, says, dark) in listOf(Triple("alpha", "MOSS", false), Triple("alpha", "MOSS", true), Triple("alpha-vrm", "MOSS (3D)", false), Triple("alpha-vrm", "MOSS (3D)", true))) {
                 Runner.json("/character?bot=$bot&figure=$figure")
                 shell("cmd uimode night ${if (dark) "yes" else "no"}")
@@ -53,10 +74,12 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
                     val colours = colours(picture, compose.onNode(hasTestTag("bot-character"), useUnmergedTree = true).fetchSemanticsNode().boundsInWindow)
                     assertTrue("the circle is empty ($says, dark $dark): $colours colours", colours >= 4)
                     Log.i("MossE2E", "a bot's character stands at the top of its chat: $says")
+                    if (!dark) inThePanel(dir, if (figure == "alpha") "2d" else "3d", says)
                 }
             }
         } finally {
             shell("cmd uimode night no")
+            shell(if (scale == "null") "settings delete global animator_duration_scale" else "settings put global animator_duration_scale $scale")
             Runner.json("/character?bot=$bot")
         }
     }

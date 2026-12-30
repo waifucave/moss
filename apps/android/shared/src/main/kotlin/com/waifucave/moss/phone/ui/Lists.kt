@@ -336,7 +336,7 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
                                 .map { (label, by) -> CustomAccessibilityAction(label) { model.step(row.id, by); true } }
                         }
                         .testTag("rail-" + row.id), contentAlignment = Alignment.Center) {
-                        BotPicture(row.bot, mood, 40.dp, onRail = true)
+                        BotInPanel(row.bot, mood)
                         if (waiting) WaitingDot(10.dp, Modifier.align(Alignment.TopEnd).padding(7.dp))
                         if (row.unread) UnreadDot(10.dp, Modifier.align(Alignment.BottomEnd).padding(7.dp))
                         DropdownMenu(menu == row.id, { menu = null }) {
@@ -365,7 +365,7 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
                     translationY = (if (now.settling) settle.value else now.finger + now.grip) - size.height / 2
                     val scale = if (now.settling) 1f else 1.16f
                     scaleX = scale; scaleY = scale
-                }.testTag("bot-in-hand"), contentAlignment = Alignment.Center) { BotPicture(row.bot, moodOf(row, false), 40.dp, onRail = true) }
+                }.testTag("bot-in-hand"), contentAlignment = Alignment.Center) { BotInPanel(row.bot, moodOf(row, false)) }
             }
         }
         IconButton(onClick = onNew, modifier = Modifier.align(Alignment.TopCenter).background(drawerColor(), CircleShape)) {

@@ -58,6 +58,11 @@ final class BotFigureModel: NSObject {
     /// Whether her page draws nothing now.
     private(set) var paused = false
 
+    /// What stands in her circle now, for the bot's row in the side panel: a copy of the one drawing, ten a second while a row asks for them.
+    private(set) var small: UIImage?
+    @ObservationIgnored private var rows = 0
+    @ObservationIgnored private var copied: [(took: Double, bytes: Int)] = []
+
     /// Whose place it is now, for who can't see her.
     var standing: String? { state == .stands ? figure?.name : nil }
 
@@ -208,7 +213,7 @@ final class BotFigureModel: NSObject {
         voice = nil; warned = nil
         web?.stopLoading()
         web?.configuration.userContentController.removeAllScriptMessageHandlers()
-        web = nil; server = nil; ready = false
+        web = nil; server = nil; ready = false; small = nil
     }
     /// The chat was left.
     func close() { turn += 1; job?.cancel(); job = nil; drop(); figure = nil; if state != .failed { state = .none } }
@@ -222,8 +227,17 @@ final class BotFigureModel: NSObject {
         self.rest = rest
         let paused = rest.hidden || rest.saves || rest.still
         if self.paused != paused { self.paused = paused; say(["type": "paused", "paused": paused]) }
+        // Where nothing is to move the still picture stands in the panel.
+        if rest.still { small = nil }
         if rest.saves, !was.saves { turn += 1; job?.cancel(); if web != nil || state != .none { end(.rests) } }
         if !rest.saves, was.saves { open() }
+    }
+
+    /// A row shows her too, or doesn't any more.
+    func row(shows: Bool) {
+        let was = rows > 0
+        rows = max(0, rows + (shows ? 1 : -1))
+        if was != (rows > 0) { say(["type": "small", "on": rows > 0]) }
     }
 
     private func say(_ message: [String: Any]) {
@@ -239,6 +253,7 @@ final class BotFigureModel: NSObject {
             ready = true
             say(["type": "start", "bot": bot.id, "name": figure.name, "src": server.address(of: figure.main), "about": PageRules.json(figure.about) ?? [:],
                  "language": Locale.current.language.languageCode?.identifier ?? "en", "dark": dark, "mood": mood, "paused": paused])
+            if rows > 0 { say(["type": "small", "on": true]) }
             voice = VoiceLevels.shared.hear { [weak self] session, levels, cut in
                 guard let self, session == self.bot.mainSession, self.state == .stands else { return }
                 self.say(["type": "speech", "frames": levels.map { ["t": $0.t, "rms": $0.rms, "centroid": $0.centroid] }, "cut": cut])
@@ -247,6 +262,14 @@ final class BotFigureModel: NSObject {
             guard ready else { return }
             late?.cancel()
             if m["stands"] as? Bool == true { state = .stands; steps.notice("she stands") } else { end(.failed) }
+        case "small":
+            guard state == .stands, rows > 0, !rest.still, let text = m["picture"] as? String, let picture = BotPortraits.read(text) else { return }
+            small = picture
+            // (What a copy costs, once for each character shown.)
+            if copied.count < 30, let took = m["took"] as? Double {
+                copied.append((took, text.utf8.count))
+                if copied.count == 30 { steps.notice("a copy for the panel: \(copied.map(\.took).reduce(0, +) / 30, format: .fixed(precision: 2)) ms, \(copied.map(\.bytes).reduce(0, +) / 30) bytes") }
+            }
         default: break
         }
     }
@@ -255,7 +278,7 @@ final class BotFigureModel: NSObject {
         weak var model: BotFigureModel?
         init(_ model: BotFigureModel) { self.model = model }
         func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
-            guard m.frameInfo.isMainFrame, m.webView === model?.web, let text = m.body as? String, text.utf8.count < 10_000 else { return }
+            guard m.frameInfo.isMainFrame, m.webView === model?.web, let text = m.body as? String, text.utf8.count < 2 * BotPortraits.most else { return }
             model?.heard(text)
         }
     }

@@ -74,6 +74,43 @@ describe("the phones' page", () => {
     await p.tell({ type: "paused", paused: false });
     expect(document.documentElement.hasAttribute("data-moss-paused")).toBe(false);
   });
+  test("copies what stands for a second place while one shows her, and not where she rests", async () => {
+    const p = page(), at = document.body.lastElementChild as HTMLElement;
+    const small = () => p.said.filter((m) => m.type === "small").length;
+    // (This page draws no pictures: a canvas that has some pixels, and one's bytes.)
+    const kept = [HTMLCanvasElement.prototype.getContext, HTMLCanvasElement.prototype.toDataURL, at.getBoundingClientRect] as const;
+    let alpha = 255;
+    HTMLCanvasElement.prototype.getContext = (() => ({ drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(120 * 120 * 4).fill(alpha) }) })) as never;
+    HTMLCanvasElement.prototype.toDataURL = () => "data:image/webp;base64,AAAA";
+    at.getBoundingClientRect = () => ({ left: 0, top: 0, width: 64, height: 64 }) as DOMRect;
+    const waits = () => act(async () => { await new Promise((r) => setTimeout(r, 350)); });
+    try {
+      await p.tell(START);
+      await waits();
+      expect(small()).toBe(0);
+      await p.tell({ type: "small", on: true });
+      await waits();
+      expect(p.said.find((m) => m.type === "small")).toMatchObject({ picture: "data:image/webp;base64,AAAA" });
+      await p.tell({ type: "paused", paused: true });
+      const rests = small();
+      await waits();
+      expect(small()).toBe(rests);
+      await p.tell({ type: "paused", paused: false });
+      await waits();
+      expect(small()).toBeGreaterThan(rests);
+      // Nothing drawn: no empty picture is told.
+      alpha = 0;
+      await settle();
+      const empty = small();
+      await waits();
+      expect(small()).toBe(empty);
+      alpha = 255;
+      await p.tell({ type: "small", on: false });
+      const off = small();
+      await waits();
+      expect(small()).toBe(off);
+    } finally { [HTMLCanvasElement.prototype.getContext, HTMLCanvasElement.prototype.toDataURL] = [kept[0], kept[1]]; at.getBoundingClientRect = kept[2]; }
+  });
   test("never says that one stands whose model can't be drawn, or whose format has no renderer here", async () => {
     const p = page({ fails: true });
     await p.tell(START);

@@ -20,9 +20,11 @@ struct SampleCharacter: Sendable {
     static let script = """
     const say = (m) => webkit.messageHandlers.figure.postMessage(JSON.stringify(m)), canvas = document.createElement("canvas"), at = document.getElementById("moss-root");
     canvas.width = canvas.height = 192; canvas.style.cssText = "display:block;width:100%;height:100%"; at.append(canvas); document.body.style.margin = "0"; at.style.cssText = "height:100vh";
-    const g = canvas.getContext("2d"), eye = { working: 5, asleep: 1, asking: 12 }; let color = "#888", mood = "idle";
+    const g = canvas.getContext("2d"), eye = { working: 5, asleep: 1, asking: 12 }; let color = "#888", mood = "idle", copies;
     const draw = () => { g.clearRect(0, 0, 192, 192); g.fillStyle = color; g.beginPath(); g.arc(96, 104, 66, 0, 7); g.fill(); g.fillStyle = "#222"; for (const x of [72, 120]) { g.beginPath(); g.ellipse(x, 96, 8, eye[mood] ?? 8, 0, 0, 7); g.fill(); } g.fillRect(82, 130, 28, 4); };
-    globalThis.mossFigure = async (text) => { const m = JSON.parse(text); if (m.type === "mood") { mood = m.mood; draw(); } if (m.type !== "start") return; mood = m.mood; color = (await (await fetch(m.src)).json()).color; draw(); say({ type: "stands", stands: true }); };
+    globalThis.mossFigure = async (text) => { const m = JSON.parse(text); if (m.type === "mood") { mood = m.mood; draw(); }
+      if (m.type === "small") { clearInterval(copies); if (m.on) copies = setInterval(() => say({ type: "small", picture: canvas.toDataURL(), took: 1 }), 100); }
+      if (m.type !== "start") return; mood = m.mood; color = (await (await fetch(m.src)).json()).color; draw(); say({ type: "stands", stands: true }); };
     say({ type: "ready" });
     """
 

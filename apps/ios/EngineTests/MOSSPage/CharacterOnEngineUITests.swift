@@ -18,6 +18,12 @@ final class CharacterOnEngineUITests: XCTestCase {
         return seen.values.filter { $0 > 20 }.count
     }
 
+    /// The pixels of a place on the screen.
+    static func part(_ image: UIImage, _ place: CGRect) throws -> Data {
+        let picture = try XCTUnwrap(image.cgImage), scale = CGFloat(picture.width) / UIScreen.main.bounds.width
+        let cut = try XCTUnwrap(picture.cropping(to: place.applying(.init(scaleX: scale, y: scale)).integral))
+        return try XCTUnwrap(UIImage(cgImage: cut).pngData())
+    }
     /// Whether the chat's ground is dark: the left edge, halfway down the picture's upper half.
     static func isDark(_ image: UIImage) throws -> Bool {
         let picture = try XCTUnwrap(image.cgImage), part = try XCTUnwrap(picture.cropping(to: CGRect(x: 4, y: picture.height / 4, width: 4, height: 4)))
@@ -52,10 +58,27 @@ final class CharacterOnEngineUITests: XCTestCase {
             try screen.pngRepresentation.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("moss-engine-character-\(picture).png"), options: .atomic)
             print("IW character: \(picture)")
         }
+        /// Her row in the side panel shows the same drawing, and it moves.
+        func inThePanel(_ picture: String) async throws {
+            app.buttons["drawer-open"].firstMatch.tap()
+            let row = app.descendants(matching: .any).matching(identifier: "rail-bot-" + id).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 20), app.debugDescription)
+            try await Task.sleep(for: .seconds(2))
+            let screen = XCUIScreen.main.screenshot(), circle = CGRect(x: row.frame.midX - 20, y: row.frame.midY - 20, width: 40, height: 40)
+            XCTAssertGreaterThanOrEqual(try Self.colours(in: screen.image, circle: row.frame), 4, "her circle in the panel is empty")
+            try screen.pngRepresentation.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("moss-engine-character-\(picture).png"), options: .atomic)
+            let first = try Self.part(screen.image, circle)
+            var moved = false
+            for _ in 0..<30 where !moved { try await Task.sleep(for: .milliseconds(500)); moved = try Self.part(XCUIScreen.main.screenshot().image, circle) != first }
+            XCTAssertTrue(moved, "she doesn't move in the panel")
+            print("IW character: \(picture), moves: \(moved)")
+        }
         try await open(nil, says: "MOSS", picture: "none-light")
         try await open("alpha", says: "MOSS", picture: "2d-light")
+        try await inThePanel("2d-panel-light")
         try await open("alpha", says: "MOSS", picture: "2d-dark", dark: true)
         try await open("alpha-vrm", says: "MOSS (3D)", picture: "3d-light")
+        try await inThePanel("3d-panel-light")
         try await open("alpha-vrm", says: "MOSS (3D)", picture: "3d-largest-dark", dark: true, largest: true)
     }
 }

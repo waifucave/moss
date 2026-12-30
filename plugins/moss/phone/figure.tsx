@@ -16,8 +16,12 @@ export type Told =
   | { type: "mood"; mood: string }
   | { type: "speech"; frames?: unknown; cut?: boolean }
   | { type: "paused"; paused: boolean }
+  /** Whether a second, smaller place shows her too (the bot's row in the side panel). */
+  | { type: "small"; on: boolean }
   | { type: "dark"; dark: boolean };
-export type Heard = { type: "ready" } | { type: "stands"; stands: boolean };
+export type Heard = { type: "ready" } | { type: "stands"; stands: boolean }
+  /** What stands in the circle at this moment, and how long its copy took (ms). */
+  | { type: "small"; picture: string; took: number };
 export type Modules = Record<string, Record<string, ComponentType>>;
 
 /** What her textures may take of a phone's graphics memory, in MiB: some 200 pixels are drawn, and the app and the page need the rest. */
@@ -28,6 +32,24 @@ const small = (parts: Record<string, ComponentType>) => Object.fromEntries(Objec
 }));
 
 const tokensOf = (dark: boolean) => { const appearance = dark ? "dark" : "light"; return { ...resolveTokens(appearance, []), appearance } as MountInfo["tokens"]; };
+
+/** The second place's picture: its side in pixels (40 points, three to a point) and how often it comes, ten a second: the least a moving figure may have. She is
+ *  drawn once, whatever shows her: this is a copy of what stands. */
+export const SMALL = 120, SMALL_MS = 100;
+/** What stands in `at` now, or undefined where nothing does. */
+export function smallPicture(at: HTMLElement): string | undefined {
+  const box = at.getBoundingClientRect(), by = SMALL / Math.min(box.width, box.height);
+  const to = document.createElement("canvas"), ctx = to.getContext("2d", { willReadFrequently: true });
+  if (ctx === null || !Number.isFinite(by)) return undefined;
+  to.width = to.height = SMALL;
+  for (const c of at.querySelectorAll("canvas")) {
+    const r = c.getBoundingClientRect();
+    if (c.width > 0 && c.height > 0) ctx.drawImage(c, (r.left - box.left) * by, (r.top - box.top) * by, r.width * by, r.height * by);
+  }
+  const { data } = ctx.getImageData(0, 0, SMALL, SMALL);
+  for (let i = 3; i < data.length; i += 4 * 7) if (data[i]! > 40) return to.toDataURL("image/webp", 0.8); // (A PNG where the browser writes no WebP.)
+  return undefined;
+}
 
 /** Nobody sees her: the renderers stop at the picture they stand in (`data-moss-paused`, as where MOSS's window isn't seen). */
 function pause(paused: boolean): void {
@@ -40,6 +62,8 @@ export class FigurePage {
   #root: Root | undefined;
   #receive: (m: LayerMessage) => void = () => {};
   #owners = new Map<string, string>([[MOUNT, AVATAR]]);
+  #small = false;
+  #copying = false;
   private readonly renderers: Modules;
   constructor(private readonly at: HTMLElement, modules: Modules, private readonly say: (m: Heard) => void) {
     this.renderers = Object.fromEntries(Object.entries(modules).map(([plugin, parts]) => [plugin, small(parts)]));
@@ -54,7 +78,24 @@ export class FigurePage {
       case "speech": this.#engine?.speech(m.frames, m.cut === true); return;
       case "paused": pause(m.paused === true); return;
       case "dark": this.#dark(m.dark === true); return;
+      case "small": this.#small = m.on === true; this.#copies(); return;
     }
+  }
+
+  /** Copies while a second place shows her and she moves: a page nobody sees gets no frames, and one that is paused has nothing new. */
+  #copies(): void {
+    if (!this.#small || this.#copying) return;
+    this.#copying = true;
+    let last = Number.NEGATIVE_INFINITY;
+    const step = (at: number) => {
+      if (!this.#small) { this.#copying = false; return; }
+      requestAnimationFrame(step);
+      if (at - last < SMALL_MS - 8 || document.documentElement.hasAttribute("data-moss-paused")) return;
+      last = at;
+      const from = performance.now(), picture = smallPicture(this.at);
+      if (picture !== undefined) this.say({ type: "small", picture, took: performance.now() - from });
+    };
+    requestAnimationFrame(step);
   }
 
   #dark(dark: boolean): void {

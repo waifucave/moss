@@ -13,6 +13,12 @@ const style = document.createElement("style");
 style.textContent = `:root { color-scheme: light dark; } html, body, #moss-root { margin: 0; height: 100%; background: transparent; } body { overflow: hidden; }\n${css}\n#moss-root > * { height: 100%; }`;
 document.head.append(style);
 
+// What a renderer drew can be copied after its frame too (`smallPicture`): it is a circle of some 200 pixels.
+const context = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, kind: string, options?: object) => RenderingContext | null;
+HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, options?: object) {
+  return context.call(this, kind, kind.startsWith("webgl") ? { ...options, preserveDrawingBuffer: true } : options);
+} as typeof HTMLCanvasElement.prototype.getContext;
+
 let port: MessagePort | undefined;
 const say = (m: Heard) => { const text = JSON.stringify(m); (w.webkit?.messageHandlers?.figure ?? port)?.postMessage(text); };
 const page = new FigurePage(document.getElementById("moss-root")!, {

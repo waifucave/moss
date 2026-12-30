@@ -168,6 +168,37 @@ final class BotFigureTests {
         #expect(model.state == .rests && model.web == nil)
     }
 
+    @Test func theRowInThePanelShowsTheSameDrawing() async throws {
+        let (model, _) = await made(), window = shown(model)
+        defer { window.isHidden = true; window.rootViewController = nil; model.close() }
+        CharactersShown.shared.shows(model)
+        #expect(CharactersShown.shared.figures["alpha"] === model)
+        model.open()
+        try await until(model.state == .stands)
+        #expect(model.small == nil)
+        model.row(shows: true)
+        try await until(model.small != nil)
+        let first = try #require(model.small)
+        try await until(model.small !== first)
+        #expect(model.small !== first)
+        // Nothing is to move: the still picture stands there.
+        model.rests(.init(still: true))
+        #expect(model.small == nil)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(model.small == nil)
+        model.rests(.init())
+        try await until(model.small != nil)
+        // The row went: no copy comes any more.
+        model.row(shows: false)
+        try await Task.sleep(for: .milliseconds(300))
+        let last = model.small
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(model.small === last)
+        CharactersShown.shared.leaves(model)
+        model.close()
+        #expect(CharactersShown.shared.figures["alpha"] == nil && model.small == nil)
+    }
+
     @Test func aFileWithOtherBytesIsNeverKept() async throws {
         let bytes = Data("hers".utf8), sha = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         let file = BotFigure.File(path: "a.json", sha256: sha, size: 4, media: "application/json")

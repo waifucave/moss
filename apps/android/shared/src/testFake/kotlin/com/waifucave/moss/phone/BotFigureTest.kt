@@ -175,6 +175,27 @@ class BotFigureTest {
         assertTrue(page.last("start").getBoolean("paused") && m.state == BotFigureModel.State.Stands)
     }
 
+    @Test fun theRowInThePanelShowsTheSameDrawing() = runTest {
+        val m = model(client()); m.open(); runCurrent(); val page = pages.single(); page.stands()
+        fun copy(what: String = "data:image/webp;base64,AAAA") = page.says.heard(JSONObject().put("type", "small").put("picture", what).put("took", 1.5).toString())
+        var cost: Pair<Double, Int>? = null; m.costs = { ms, size -> cost = ms to size }
+        // No row shows her: no copy is asked for, and none is taken.
+        assertTrue(page.told.none { it["type"] == "small" })
+        copy(); assertNull(m.small)
+        m.row(true); m.row(true)
+        assertEquals(1, page.told.count { it["type"] == "small" })
+        assertTrue(page.last("small").getBoolean("on"))
+        for (none in listOf("https://example.com/a.png", "data:image/png;base64," + "A".repeat(70_000))) { copy(none); assertNull(m.small) }
+        repeat(30) { copy() }
+        assertEquals("data:image/webp;base64,AAAA" to (1.5 to 27), m.small to cost)
+        // Nothing is to move: the still picture stands there.
+        m.rests(BotFigureModel.Rest(still = true)); assertNull(m.small); copy(); assertNull(m.small)
+        m.rests(BotFigureModel.Rest()); copy(); assertNotNull(m.small)
+        m.row(false); assertTrue(page.last("small").getBoolean("on"))
+        m.row(false); assertFalse(page.last("small").getBoolean("on"))
+        m.close(); assertNull(m.small)
+    }
+
     @Test fun herMouthFollowsWhatThePhonePlays() = runTest {
         val m = model(client()); m.open(); runCurrent(); val page = pages.single(); page.stands()
         val pcm = ByteArray(4800).also { b -> for (i in 0 until 2400) { val v = (12_000 * kotlin.math.sin(i / 5.0)).toInt(); b[i * 2] = v.toByte(); b[i * 2 + 1] = (v shr 8).toByte() } }

@@ -98,6 +98,12 @@ internal class BotFigureModel(
     var page by mutableStateOf<FigurePage?>(null); private set
     /** Whether her page draws nothing now. */
     var paused = false; private set
+    /** What stands in her circle now, for the bot's row in the side panel: a copy of the one drawing, ten a second while a row asks for them. */
+    var small by mutableStateOf<String?>(null); private set
+    private var rows = 0
+    private val copied = mutableListOf<Pair<Double, Int>>()
+    /** What a copy costs, told once for each character shown: its time in ms and its characters. */
+    var costs: ((Double, Int) -> Unit)? = null
     private var figure: BotFigure? = null
     private var server: FigureServer? = null
     private var rest = Rest()
@@ -174,7 +180,7 @@ internal class BotFigureModel(
     private fun drop() {
         late?.cancel(); late = null
         voice?.invoke(); voice = null
-        server = null; ready = false
+        server = null; ready = false; small = null
         page?.close(); page = null
     }
     /** The chat was left. */
@@ -191,27 +197,43 @@ internal class BotFigureModel(
         this.rest = rest
         val now = rest.hidden || rest.saves || rest.still
         if (paused != now) { paused = now; say(JSONObject().put("type", "paused").put("paused", now)) }
+        // Where nothing is to move the still picture stands in the panel.
+        if (rest.still) small = null
         // The page as a whole stops only where nobody sees it, and not before she stands: one that is stopped shows nothing new, not even her first picture.
         if (was.hidden != rest.hidden && state == State.Stands) page?.paused(rest.hidden)
         if (rest.saves && !was.saves) { job?.cancel(); if (page != null || state != State.None) end(State.Rests) }
         if (!rest.saves && was.saves) open()
     }
+    /** A row shows her too, or doesn't any more. */
+    fun row(shows: Boolean) {
+        val was = rows > 0
+        rows = (rows + if (shows) 1 else -1).coerceAtLeast(0)
+        if (was != rows > 0) say(JSONObject().put("type", "small").put("on", rows > 0))
+    }
     private fun say(m: JSONObject) { if (ready) page?.tell(m.toString()) }
 
     private fun heard(text: String) {
         val f = figure ?: return; val s = server ?: return
-        val m = if (text.length < 10_000) try { JSONObject(text) } catch (_: org.json.JSONException) { return } else return
+        val m = if (text.length < 2 * SMALL_MOST) try { JSONObject(text) } catch (_: org.json.JSONException) { return } else return
         when (m.opt("type")) {
             "ready" -> if (!ready) {
                 ready = true
                 say(JSONObject().put("type", "start").put("bot", bot.id).put("name", f.name).put("src", s.address(f.main)).put("about", JSONObject(f.about))
                     .put("language", Locale.getDefault().language).put("dark", dark).put("mood", mood).put("paused", paused))
+                if (rows > 0) say(JSONObject().put("type", "small").put("on", true))
                 voice = VoiceLevels.hear { session, levels, cut ->
                     if (session == bot.mainSession && state == State.Stands) say(JSONObject().put("type", "speech").put("cut", cut)
                         .put("frames", JSONArray(levels.map { JSONObject().put("t", it.t).put("rms", it.rms).put("centroid", it.centroid) })))
                 }
             }
             "stands" -> if (ready) { late?.cancel(); if (m.opt("stands") == true) { state = State.Stands; page?.paused(rest.hidden) } else end(State.Failed) }
+            "small" -> if (state == State.Stands && rows > 0 && !rest.still) (m.opt("picture") as? String)?.takeIf { it.length <= SMALL_MOST && it.startsWith("data:image/") }?.let {
+                small = it
+                if (copied.size < 30) {
+                    copied += m.optDouble("took", 0.0) to it.length
+                    if (copied.size == 30) costs?.invoke(copied.sumOf { c -> c.first } / 30, copied.sumOf { c -> c.second } / 30)
+                }
+            }
         }
     }
 
@@ -220,5 +242,7 @@ internal class BotFigureModel(
         const val ASKS_FROM = 3L * 1024 * 1024
         /** Under so much memory her textures and the page don't fit beside the app: the picture stands. (Her textures are held to 64 MB, see the page.) */
         const val LEAST_MEMORY = 3_000_000_000L
+        /** The most of a copy for the panel. */
+        const val SMALL_MOST = 64 * 1024
     }
 }
