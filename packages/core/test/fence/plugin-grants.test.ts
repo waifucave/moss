@@ -6,7 +6,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
+import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { filesApiRoutes } from "../../src/computers/api";
 import { MossFence } from "../../src/fence/fence";
@@ -124,8 +125,71 @@ describe("a plugin's host half on what it was given", () => {
     const call = async (name: string, args: unknown[], pluginId = "cutter") => {
       try { return { ok: await routes[name]!(args, { pluginId } as never) }; } catch (e) { return { err: (e as { code?: string; message?: string }).code ?? (e as Error).message }; }
     };
-    return { ...w, call };
+    return { ...w, call, files };
   }
+
+  test("a folder save locks only the writable pick and releases it on host shutdown", async () => {
+    const { call, home, grants, files } = given();
+    const folder = join(home, "Movies/export"), lock = join(folder, ".drawing-save.lock");
+    grants.add({ pluginId: "cutter", token: T4, path: join(home, "Movies/project"), kind: "folder", access: "read" });
+    const begin = { action: "begin", name: "drawing" };
+    for (const token of [T1, T2, T4, T3 + "/other"]) expect(await call("files.folderSave", [token, begin])).toHaveProperty("err");
+    expect(await call("files.folderSave", [T3, begin], "other")).toHaveProperty("err");
+    const { handle } = await files.saves.run("cutter", T3, begin);
+    expect(handle).toBeString();
+    expect(JSON.parse(readFileSync(lock, "utf8"))).toMatchObject({ pid: process.pid, hostname: hostname() });
+    expect(await call("files.folderSave", [T3, begin])).toEqual({ ok: { busy: true } });
+    expect(await call("files.folderSave", [T3, { action: "release", handle }], "other")).toHaveProperty("err");
+    expect(await call("files.folderSave", [T3, { action: "status", name: "drawing" }])).toEqual({ ok: { busy: true } });
+    await files.saves.stop("cutter");
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  test("only the recorded removal at the recorded revision goes, with no links out", async () => {
+    const { call, home, files } = given();
+    const folder = join(home, "Movies/export"), journal = join(folder, ".drawing-save.json");
+    const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+    const { handle } = await files.saves.run("cutter", T3, { action: "begin", name: "drawing" });
+    writeFileSync(join(folder, "old"), "old");
+    writeFileSync(join(folder, "note"), "old");
+    symlinkSync(join(home, "Movies/project"), join(folder, "outside"), process.platform === "win32" ? "junction" : "dir");
+    const record = JSON.stringify({ version: 1, files: ["old", "outside/clip.mp4"].map(path => ({
+      path, text: null, oldHash: hash(path === "old" ? "old" : "VIDEO"), newHash: null,
+    })) });
+    writeFileSync(journal, record);
+    const remove = (member: string, journalHash = hash(record)) => call("files.folderSave", [T3, { action: "remove", member, journalHash, handle }]);
+    for (const name of ["note", "outside/clip.mp4", "../other.mp4", ".drawing-save.lock", ".drawing-save.json"]) {
+      expect(await remove(name)).toHaveProperty("err");
+    }
+    expect(await remove("old", hash("other"))).toHaveProperty("err");
+    writeFileSync(join(folder, "old"), "new");
+    expect(await remove("old")).toEqual({ err: "conflict" });
+    expect(readFileSync(join(folder, "old"), "utf8")).toBe("new");
+    expect(readFileSync(join(folder, "note"), "utf8")).toBe("old");
+    expect(readFileSync(join(home, "Movies/project/clip.mp4"), "utf8")).toBe("VIDEO");
+    writeFileSync(join(folder, "old"), "old");
+    expect(await remove("old")).toEqual({ ok: {} });
+    expect(existsSync(join(folder, "old"))).toBe(false);
+    writeFileSync(journal, "{}");
+    expect(await call("files.folderSave", [T3, { action: "finish", handle, journalHash: hash(record) }])).toHaveProperty("err");
+    expect(readFileSync(journal, "utf8")).toBe("{}");
+    await files.saves.stop("cutter");
+  });
+
+  test("the last rename requires the same active folder save as the first piece", async () => {
+    const { home, call, files } = given();
+    const name = T3 + "/drawing", disk = join(home, "Movies/export/drawing");
+    writeFileSync(disk, "original");
+    const { handle } = await files.saves.run("cutter", T3, { action: "begin", name: "drawing" });
+    const opened = await call("files.writeBegin", [name, { saveHandle: handle }]);
+    if (!("ok" in opened)) throw new Error("could not begin");
+    const part = (opened.ok as { handle: string }).handle;
+    expect(await call("files.writePiece", [part, "new", 0])).toEqual({ ok: { written: 3 } });
+    expect(readFileSync(disk, "utf8")).toBe("original");
+    expect(await call("files.folderSave", [T3, { action: "release", handle }])).toEqual({ ok: {} });
+    expect(await call("files.writeEnd", [part, { commit: true }])).toHaveProperty("err");
+    expect(readFileSync(disk, "utf8")).toBe("original");
+  });
 
   test("reads the file it was given to open, writes the one it was given to save, and fills the export folder", async () => {
     const { home, call } = given();

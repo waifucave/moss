@@ -17,6 +17,8 @@ export interface WriteLargeOptions {
   executable?: boolean;
   /** Bytes per piece (default WRITE_LARGE_PIECE). */
   pieceSize?: number;
+  /** Keep a folder save active through the final replacement. */
+  saveHandle?: string;
 }
 
 /** Writes `data` to `path` (a tree path or a `grant:` save file) in pieces; the file's size when it is in place.
@@ -34,6 +36,7 @@ export async function writeLarge(
   if (!Number.isSafeInteger(size) || size < 1) throw new Error("pieceSize is a whole number of bytes, 1 or more");
   const { handle } = await begin.call(files, path, {
     ...(opts.createDirs === true ? { createDirs: true } : {}),
+    ...(opts.saveHandle === undefined ? {} : { saveHandle: opts.saveHandle }),
     ...(opts.executable === undefined ? {} : { executable: opts.executable }),
   });
   let offset = 0;

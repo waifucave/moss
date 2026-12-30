@@ -6046,7 +6046,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // A bot's own plugin that the crash rules stop tells that bot, once per stop (crash-notice.ts).
     const notices = crashNotices({ host: pluginHost.host, registry: opened.registry, bots: () => daemonParts?.bots?.bots, log: (line) => console.error(line) });
     // Which plugins' code runs, for whoever reads the log: a process is named by the plugin it began with alone.
-    const stopRunLines = pluginHost.host.watch((s) => { if (s.state === "running") console.error(`[plugin-host] ${s.pluginId} is running`); });
+    const stopRunLines = pluginHost.host.watch((s) => {
+      if (s.state === "running") console.error(`[plugin-host] ${s.pluginId} is running`);
+      if (s.state === "stopped" || s.state === "restarting" || s.state === "idle") void pickedFiles.saves.stop(s.pluginId);
+    });
     const grantsHost = pluginHost;
     // A pick added or taken back: a host that runs programs, and the plugin's stdio servers, start again with it in
     // their fence (an added one once their calls end).

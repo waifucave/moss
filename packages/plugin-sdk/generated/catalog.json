@@ -3835,6 +3835,10 @@
       "capability": "files",
       "where": "host"
     },
+    "files.folderSave": {
+      "capability": "files",
+      "where": "host"
+    },
     "files.pickOpen": {
       "capability": "files",
       "where": "ui"

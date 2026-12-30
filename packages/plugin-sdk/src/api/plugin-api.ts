@@ -926,11 +926,23 @@ export interface ApprovalsApi {
   watch(listener: (cards: CardMeta[]) => void): Unsubscribe;
 }
 
+export type FolderSaveOperation =
+  | { action: "status" | "begin"; name: string }
+  | { action: "release"; handle: string }
+  | { action: "remove"; handle: string; member: string; journalHash: string }
+  | { action: "finish"; handle: string; journalHash: string };
+
 /** `files`: the folder tree (§9.1), inside the fence. Paths are tree paths (`home/<Computer>/…`). `noFollow` (lane J's
  *  `tree/nofollow.ts`, tree protocol 1.1) follows no link anywhere on the way, refusing one, and reads only a plain file
  *  reached without one: for a viewer of files a runner may have left a link among. A computer on an older build can't
  *  honour it, so the call is refused (`unsupported`) rather than sent. */
 export interface FilesApi {
+  /** Host only. Hold a picked writable folder for a journaled save. The engine
+   * owns .<name>-save.lock. A removal must be named, with its old SHA-256,
+   * for removal in .<name>-save.json. Finish drops that exact journal.
+   * Older engines have no such call. Use writeBegin with the returned save
+   * handle for atomic replacements and release the lock in a finally. */
+  folderSave?(folder: string, operation: FolderSaveOperation): Promise<{ handle?: string; busy?: boolean }>;
   stat(path: string, opts?: { noFollow?: boolean }): Promise<FileStat | null>;
   /** The file as text: UTF-8 with no NUL byte, or the call fails `invalid` with reason `not_text` (never a string with
    *  bytes it couldn't decode turned into U+FFFD). The same rule for a tree path and a picked file (`grant:`). A part
@@ -945,7 +957,7 @@ export interface FilesApi {
    *  `writeEnd` with `commit: true` puts the temp in the file's place in one rename (a reader sees the old file or the
    *  whole new one); `commit: false` removes it. A handle with no piece for ten minutes is ended and its temp removed.
    *  The old file's executable bit is kept unless `executable` says. Optional in the type so a stand-in needn't carry them. */
-  writeBegin?(path: string, opts?: { createDirs?: boolean; executable?: boolean }): Promise<{ handle: string }>;
+  writeBegin?(path: string, opts?: { createDirs?: boolean; executable?: boolean; saveHandle?: string }): Promise<{ handle: string }>;
   writePiece?(handle: string, data: Uint8Array, offset: number): Promise<{ written: number }>;
   writeEnd?(handle: string, opts: { commit: boolean }): Promise<void>;
   list(path: string): Promise<FileStat[]>;

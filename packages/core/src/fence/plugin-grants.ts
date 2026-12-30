@@ -30,6 +30,7 @@ import { opaqueWindowsPath } from "../agents/memory";
 import { replaceUnchanged, revision, writing } from "../files-pieced/revision";
 import { piecedTempName, type PiecedBackend } from "../files-pieced/pieced";
 import { blocking } from "../loop-watch";
+import { FolderSaves } from "./folder-saves";
 
 /** A token as main mints it: `grant:` and a UUID. */
 export const GRANT_TOKEN = /^grant:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -276,6 +277,7 @@ function openChecked(real: string, flags: number, mode?: number): number {
 /** `files.*` for a `grant:` path, for one plugin's host half: the picked file's own, nothing else. */
 export function grantFiles(grants: PluginGrants) {
   return {
+    saves: new FolderSaves(grants),
     stat(pluginId: string, ref: string): FileStat | null {
       const { path } = grants.resolve(pluginId, ref, "read");
       try { return statOf(ref, lstatSync(path)); } catch { return null; }

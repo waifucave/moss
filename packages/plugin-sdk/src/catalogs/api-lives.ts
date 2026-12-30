@@ -22,7 +22,7 @@ export const API_LIVES = {
   "approvals.pending": "card.pending", "approvals.watch": "card.pending",
   "files.stat": "tree.stat", "files.readText": "tree.read", "files.readBytes": "tree.read", "files.write": "tree.write", "files.writeBegin": "tree.write", "files.writePiece": "tree.write",
   "files.writeEnd": "tree.write", "files.list": "tree.list", "files.remove": "tree.remove", "files.move": "tree.move", "files.glob": "tree.glob", "files.grep": "tree.grep", "files.watch": "tree.watch",
-  "files.path": HERE, "files.pickOpen": HERE, "files.pickFolder": HERE, "files.pickSave": HERE, "files.url": HERE, "files.onDrop": HERE,
+  "files.path": HERE, "files.folderSave": HERE, "files.pickOpen": HERE, "files.pickFolder": HERE, "files.pickSave": HERE, "files.url": HERE, "files.onDrop": HERE,
   "browser.toolCaller": HERE, "browser.tabs": "browser.tabs", "browser.open": "browser.open", "browser.close": "browser.close", "browser.navigate": "browser.navigate",
   "browser.show": "browser.show", "browser.hide": "browser.hide", "browser.screenshot": "browser.screenshot", "browser.cdp": "browser.cdp", "browser.point": "browser.point", "browser.watch": "browser.tabs",
   "browser.onCdpEvent": "browser.cdp", "browser.giveBack": "browser.giveBack",
