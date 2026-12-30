@@ -7760,7 +7760,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     await stagingDone;
     console.error(`[parts] the links part waited ${Math.round(performance.now() - stagingWaitFrom)} ms for the bundled trees' staging`);
     if (partsStopping) return;
-    const started = await startDaemonLinks({
+    // Named, so a gap in this stretch of the start says it is in it; the points inside say how far it had come.
+    const started = await during("links: start", () => startDaemonLinks({
       home: dirs.home, store: contractSecrets, clock: partsClock, handlers: mossLaneHandlers, carry: (...of) => daemonParts?.there?.carry(...of),
       memoryMailbox,
       // Only a local window program can answer a thisOnly device-add card.
@@ -7799,7 +7800,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // A test-marked build (a release compiles this out): two engines on one machine link on 127.0.0.1 with no relay and no
       // lookup when the run names a port (`ipc/test-build-links.ts`).
       ...(opts.links ?? (typeof __MOSS_TEST_BUILD__ === "string" ? testBuildLinks(process.env, true, process.platform === "darwin" ? "macos" : "linux") : undefined) ?? {}),
-    });
+    }));
     daemonLinks = started;
     if (started.links) elsewhere.join({ transport: started.links.transport, registry: started.links.registry });
     void phoneAlerts.sweep().catch(() => {});
