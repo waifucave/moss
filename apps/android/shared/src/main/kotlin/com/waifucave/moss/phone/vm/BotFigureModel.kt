@@ -109,6 +109,8 @@ internal class BotFigureModel(
     private var server: FigureServer? = null
     private var rest = Rest()
     private var holds = false
+    /** She stands in this picture of the pose she was in, in place of her page, while the chat is scrolled where the frames don't keep up. */
+    var held by mutableStateOf<String?>(null); private set
     private var mood = "idle"
     private var dark = false
     private var ready = false
@@ -182,7 +184,7 @@ internal class BotFigureModel(
     private fun drop() {
         late?.cancel(); late = null
         voice?.invoke(); voice = null
-        server = null; ready = false; small = null
+        server = null; ready = false; small = null; held = null
         page?.close(); page = null
     }
     /** The chat was left. */
@@ -197,7 +199,8 @@ internal class BotFigureModel(
         val was = this.rest
         if (was == rest) return
         this.rest = rest
-        stops()
+        val now = rest.hidden || rest.saves || rest.still
+        if (paused != now) { paused = now; say(JSONObject().put("type", "paused").put("paused", now)) }
         if (was.calm != rest.calm) say(JSONObject().put("type", "calm").put("calm", rest.calm))
         // Where nothing is to move, or little, the still picture stands in the panel.
         if (rest.still || rest.calm) small = null
@@ -206,11 +209,13 @@ internal class BotFigureModel(
         if (rest.saves && !was.saves) { job?.cancel(); if (page != null || state != State.None) end(State.Rests) }
         if (!rest.saves && was.saves) open()
     }
-    /** The chat is being scrolled and this phone's frames don't keep up with both: she holds her pose until it has come to rest. */
-    fun holds(on: Boolean) { if (holds != on) { holds = on; stops() } }
-    private fun stops() {
-        val now = rest.hidden || rest.saves || rest.still || holds
-        if (paused != now) { paused = now; say(JSONObject().put("type", "paused").put("paused", now)) }
+    /** The chat is being scrolled and this phone's frames don't keep up with both: she holds her pose until it has come to rest. (Not her drawing costs the frames:
+     *  a web view is put on the screen again with every one of them. So her page gives a picture of her pose, and that stands in its place.) */
+    fun holds(on: Boolean) {
+        if (holds == on) return
+        holds = on
+        if (!on) held = null
+        if (state == State.Stands) say(JSONObject().put("type", "hold").put("on", on))
     }
     /** A row shows her too, or doesn't any more. */
     fun row(shows: Boolean) {
@@ -235,6 +240,7 @@ internal class BotFigureModel(
                 }
             }
             "stands" -> if (ready) { late?.cancel(); if (m.opt("stands") == true) { state = State.Stands; page?.paused(rest.hidden) } else end(State.Failed) }
+            "held" -> if (state == State.Stands && holds) (m.opt("picture") as? String)?.takeIf { it.length <= SMALL_MOST && it.startsWith("data:image/") }?.let { held = it }
             "small" -> if (state == State.Stands && rows > 0 && !rest.still && !rest.calm) (m.opt("picture") as? String)?.takeIf { it.length <= SMALL_MOST && it.startsWith("data:image/") }?.let {
                 small = it
                 if (copied.size < 30) {

@@ -92,6 +92,17 @@ describe("the phones' page", () => {
     await p.tell({ type: "calm", calm: true });
     expect(still()).toBe(true);
   });
+  test("holds her pose while it is told to, and goes on after, unless nobody sees her", async () => {
+    const p = page(), stopped = () => document.documentElement.hasAttribute("data-moss-paused");
+    await p.tell(START);
+    await p.tell({ type: "hold", on: true });
+    expect(stopped()).toBe(true);
+    await p.tell({ type: "paused", paused: true });
+    await p.tell({ type: "hold", on: false });
+    expect(stopped()).toBe(true);
+    await p.tell({ type: "paused", paused: false });
+    expect(stopped()).toBe(false);
+  });
   test("copies what stands for a second place while one shows her, and not where she rests", async () => {
     const p = page(), at = document.body.lastElementChild as HTMLElement;
     const small = () => p.said.filter((m) => m.type === "small").length;

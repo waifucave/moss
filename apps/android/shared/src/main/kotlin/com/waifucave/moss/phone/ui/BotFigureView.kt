@@ -39,6 +39,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -195,7 +196,9 @@ internal fun BotHead(bot: Bot, mood: FaceMood, size: Dp, figure: BotFigureModel,
         if (!stands) { if (showsPortrait(bot, figure)) BotPicture(bot, size = size) else BotFace(bot.name, bot.face, mood, size, face) }
         (figure.page as? WebFigurePage)?.let { page ->
             // (Never quite clear before she stands: a web view that isn't drawn gets no frames, and what waits for one never begins.)
-            InCircle(size, Modifier.alpha(if (stands) 1f else 0.01f).testTag("bot-character")) {
+            val pose = figure.held; val held = remember(pose) { pose?.let(BotPortraits::read) }
+            if (held != null) InCircle(size, Modifier.testTag("bot-character-held")) { Image(held.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            InCircle(size, Modifier.alpha(if (stands) 1f else 0.01f).drawWithContent { if (held == null) drawContent() }.testTag("bot-character")) {
                 key(page) { AndroidView(factory = { FrameLayout(it).also { at -> (page.web.parent as? ViewGroup)?.removeView(page.web); at.addView(page.web) } }, onRelease = { it.removeAllViews() }, modifier = Modifier.fillMaxSize()) }
             }
         } ?: if (stands) Box(Modifier.size(size).testTag("bot-character")) else Unit

@@ -21,10 +21,14 @@ export type Told =
   | { type: "calm"; calm: boolean }
   /** Whether a second, smaller place shows her too (the bot's row in the side panel). */
   | { type: "small"; on: boolean }
+  /** The chat is scrolled where the phone's frames don't keep up: she stops as she stands and gives one picture of it (`held`), which the app shows in place of
+   *  this page, whose own drawing would be put on the screen again with every frame of the scroll. */
+  | { type: "hold"; on: boolean }
   | { type: "dark"; dark: boolean };
 export type Heard = { type: "ready" } | { type: "stands"; stands: boolean }
   /** What stands in the circle at this moment, and how long its copy took (ms). */
-  | { type: "small"; picture: string; took: number };
+  | { type: "small"; picture: string; took: number }
+  | { type: "held"; picture: string };
 export type Modules = Record<string, Record<string, ComponentType>>;
 
 /** What her textures may take of a phone's graphics memory, in MiB: some 200 pixels are drawn, and the app and the page need the rest. */
@@ -39,17 +43,19 @@ const tokensOf = (dark: boolean) => { const appearance = dark ? "dark" : "light"
 /** The second place's picture: its side in pixels (40 points, three to a point) and how often it comes, ten a second: the least a moving figure may have. She is
  *  drawn once, whatever shows her: this is a copy of what stands. */
 export const SMALL = 120, SMALL_MS = 100;
+/** The most of the picture she is held in: a circle of 64 points at four pixels to a point. */
+export const HELD = 256;
 /** What stands in `at` now, or undefined where nothing does. */
-export function smallPicture(at: HTMLElement): string | undefined {
-  const box = at.getBoundingClientRect(), by = SMALL / Math.min(box.width, box.height);
+export function smallPicture(at: HTMLElement, side = SMALL): string | undefined {
+  const box = at.getBoundingClientRect(), by = side / Math.min(box.width, box.height);
   const to = document.createElement("canvas"), ctx = to.getContext("2d", { willReadFrequently: true });
   if (ctx === null || !Number.isFinite(by)) return undefined;
-  to.width = to.height = SMALL;
+  to.width = to.height = side;
   for (const c of at.querySelectorAll("canvas")) {
     const r = c.getBoundingClientRect();
     if (c.width > 0 && c.height > 0) ctx.drawImage(c, (r.left - box.left) * by, (r.top - box.top) * by, r.width * by, r.height * by);
   }
-  const { data } = ctx.getImageData(0, 0, SMALL, SMALL);
+  const { data } = ctx.getImageData(0, 0, side, side);
   for (let i = 3; i < data.length; i += 4 * 7) if (data[i]! > 40) return to.toDataURL("image/webp", 0.8); // (A PNG where the browser writes no WebP.)
   return undefined;
 }
@@ -66,6 +72,8 @@ export class FigurePage {
   #receive: (m: LayerMessage) => void = () => {};
   #owners = new Map<string, string>([[MOUNT, AVATAR]]);
   #small = false;
+  #paused = false;
+  #held = false;
   #copying = false;
   readonly #calm = new Calm(window);
   private readonly renderers: Modules;
@@ -80,7 +88,8 @@ export class FigurePage {
       case "start": this.#start(m); return;
       case "mood": this.#engine?.mood(moodOf(m.mood)); return;
       case "speech": this.#engine?.speech(m.frames, m.cut === true); return;
-      case "paused": pause(m.paused === true); return;
+      case "paused": this.#paused = m.paused === true; pause(this.#paused || this.#held); return;
+      case "hold": this.#hold(m.on === true); return;
       case "calm": this.#calm.tell(m.calm === true); return;
       case "dark": this.#dark(m.dark === true); return;
       case "small": this.#small = m.on === true; this.#copies(); return;
@@ -103,6 +112,14 @@ export class FigurePage {
     requestAnimationFrame(step);
   }
 
+  #hold(on: boolean): void {
+    if (this.#held === on) return;
+    this.#held = on;
+    pause(this.#paused || on);
+    const picture = on ? smallPicture(this.at, Math.min(HELD, Math.round(this.at.getBoundingClientRect().width * devicePixelRatio))) : undefined;
+    if (picture !== undefined) this.say({ type: "held", picture });
+  }
+
   #dark(dark: boolean): void {
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
     this.#receive({ type: "tokens", tokens: Object.fromEntries([...this.#owners.keys()].map((m) => [m, tokensOf(dark)])) });
@@ -119,7 +136,9 @@ export class FigurePage {
     const engine = this.#engine = new PhoneEngine({ bot: m.bot, name: m.name, format, src: m.src, ...(typeof m.about?.face === "object" && m.about.face !== null ? { face: m.about.face as Record<string, unknown> } : {}),
       ...(typeof m.about?.states === "object" && m.about.states !== null ? { states: m.about.states as Record<string, unknown> } : {}) }, (pluginId, method, params) => queueMicrotask(() => this.#receive({ type: "api-event", pluginId, method, params })), (now) => { drawn = now === "drawn"; if (drawn) look(); else say(false); });
     engine.mood(moodOf(m.mood));
-    pause(m.paused === true);
+    this.#paused = m.paused === true;
+    this.#held = false;
+    pause(this.#paused);
     this.#calm.tell(m.calm === true);
     document.documentElement.style.colorScheme = m.dark === true ? "dark" : "light";
     const strings = { lang: m.language ?? "en", strings: {} };

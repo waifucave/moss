@@ -212,7 +212,8 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
             fun middle(k: Kind) = took.getValue(k).sorted()[1]
             fun pictures(k: Kind) = drawn.getValue(k).sorted()[1]
             for (k in kinds) Log.i("MossE2E", "long chat, ${called(k)}: pictures in the same swipes ${drawn.getValue(k).joinToString()}, judged by ${pictures(k)}")
-            for (k in kinds.filter { it.on }) assertTrue("${called(k)}: holding her pose brings no more pictures: $drawn", pictures(k.copy(on = false)) >= pictures(k))
+            // Held, the chat has nearly the pictures it has without her.
+            for (k in kinds.filter { it.says != null && !it.on }) assertTrue("${called(k)}: the chat has too few pictures though she is held: $drawn", pictures(k) * 4 >= pictures(kinds[0]) * 3)
             for (k in kinds) Log.i("MossE2E", "long chat, ${called(k)}: the middle frame of three reads back ${took.getValue(k).joinToString()} ms, judged by ${middle(k)} ms")
             for (k in kinds.drop(1)) assertTrue("${called(k)}: the chat's frames take longer while she draws: $took", middle(k) <= middle(kinds[0]) + 17)
             opened(null) {

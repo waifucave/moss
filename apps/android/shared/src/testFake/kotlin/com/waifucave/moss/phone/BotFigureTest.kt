@@ -173,9 +173,12 @@ class BotFigureTest {
         assertTrue(!m.paused && page.last("calm").getBoolean("calm") && m.state == BotFigureModel.State.Stands)
         m.rests(BotFigureModel.Rest()); assertFalse(page.last("calm").getBoolean("calm"))
         // The chat is scrolled where the frames don't keep up: she holds her pose, and goes on after, unless something else stops her.
-        m.holds(true); assertTrue(m.paused && !page.paused && page.last("paused").getBoolean("paused"))
-        m.rests(BotFigureModel.Rest(hidden = true)); m.holds(false); assertTrue(m.paused)
-        m.rests(BotFigureModel.Rest()); assertFalse(m.paused || page.last("paused").getBoolean("paused"))
+        fun held(picture: String) = page.says.heard(JSONObject().put("type", "held").put("picture", picture).toString())
+        held("data:image/webp;base64,AAAA"); assertNull("nobody asked for it", m.held)
+        m.holds(true); assertTrue(page.last("hold").getBoolean("on") && !m.paused)
+        for (none in listOf("https://example.com/a.png", "data:image/png;base64," + "A".repeat(70_000))) { held(none); assertNull(m.held) }
+        held("data:image/webp;base64,AAAA"); assertEquals("data:image/webp;base64,AAAA", m.held)
+        m.holds(false); assertTrue(!page.last("hold").getBoolean("on") && m.held == null)
         // And when it is saved again, her page goes: her picture stands.
         m.rests(BotFigureModel.Rest(saves = true))
         assertTrue(m.state == BotFigureModel.State.Rests && page.closed)
@@ -346,7 +349,8 @@ class BotFigureInTheAppTest {
         compose.runOnUiThread { m.open() }
         compose.waitUntil(20_000) { compose.onAllNodes(isRoot()).fetchSemanticsNodes().isNotEmpty() && pages.isNotEmpty() }
         compose.runOnUiThread { pages.last().stands() }
-        fun after(what: () -> Unit): Boolean { compose.runOnUiThread(what); compose.mainClock.advanceTimeBy(500); return m.paused }
+        // (What a change brings goes through the app's main loop, which a test lets run.)
+        fun after(what: () -> Unit): Boolean { compose.runOnUiThread(what); repeat(6) { compose.mainClock.advanceTimeBy(100); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }; return m.paused }
         val page = android.view.View(compose.activity)
         assertFalse("seen", after {})
         assertFalse("a sheet at the foot leaves her in sight", after { FaceCover.lies(page, Rect(0f, 900f, 5_000f, 9_000f)) })
