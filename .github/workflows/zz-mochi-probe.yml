@@ -39,6 +39,14 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+      - name: The plugin's tests and typecheck
+        working-directory: plugins/mochi-maker
+        run: |
+          bun test test/ask.test.ts test/channel-adapter.test.ts test/editor-files.test.ts test/editor-frame.test.ts test/entry-files.test.ts test/manifest.test.ts test/tools.test.ts
+          bun run typecheck
+      - name: The rename and layout rows
+        if: runner.os == 'Linux'
+        run: bun test packages/core/test/rename/ packages/core/test/layout.test.ts
       - name: Idle, then with other work beside
         working-directory: plugins/mochi-maker
         run: |
