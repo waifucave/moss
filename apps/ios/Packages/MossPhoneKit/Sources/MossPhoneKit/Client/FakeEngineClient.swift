@@ -2657,6 +2657,10 @@ public actor FakeEngineClient: EngineClient {
         setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
         return true
     }
+    public func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool {
+        setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
+        return true
+    }
 
     /// Tests and pictures: what an unlock card needs, the password it takes, and what was sent for it (never the password).
     private var unlockable: [String: UnlockAbout] = [:]

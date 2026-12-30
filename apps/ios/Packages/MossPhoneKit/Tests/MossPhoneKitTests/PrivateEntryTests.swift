@@ -52,7 +52,7 @@ final class PrivateEntryTests: XCTestCase {
         let value = try XCTUnwrap(input.take())
         XCTAssertTrue(field.text?.isEmpty != false)
         await entries.submit(prompt, value: value)
-        XCTAssertEqual(entries.saved[bot.id], prompt.id)
+        XCTAssertEqual(entries.saved[bot.id]?.prompt.id, prompt.id)
         XCTAssertTrue(entries.prompts.isEmpty && entries.sending.isEmpty && entries.failed.isEmpty)
         XCTAssertTrue(Mirror(reflecting: entries).children.allSatisfy { !String(reflecting: $0.value).contains(sample) })
         XCTAssertEqual(drafts.draft(host: "default", session: bot.mainSession), "Keep this draft")
