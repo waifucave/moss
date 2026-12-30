@@ -186,6 +186,8 @@ export interface ConversationViewProps extends ConversationActions {
   /** The `tool.result` spot: a replacement for a call's result, or `undefined` for the default (`standard`). */
   renderToolResult?: (call: ToolCall, standard: ReactNode) => ReactNode | undefined;
   renderMessageExtra?: (item: MessageItem) => ReactNode;
+  /** The last thing in the conversation, under the working line (`conversation.end`). */
+  end?: ReactNode;
   /** A finished reply's add-ons sit in the row of its actions, after copy (the theme's `conversation.extra.inline`),
    *  instead of under it. Only for the view's own reply renderer, which draws them there. */
   extraInline?: boolean;
@@ -996,6 +998,7 @@ export function ConversationView(props: ConversationViewProps) {
           {turn?.running !== true && beside !== undefined && (
             <div className="cl-conv-working" data-phase="background">{besideShown}</div>
           )}
+          {props.end}
         </div>
         {/* Every waiting card, in order, in one stack at the conversation's end, after the step that waits ("Waiting to run a command"): each card is
             drawn once, here. Read back further up, the stack stays at the view's lower edge, so a card's buttons are always in view (a card whose

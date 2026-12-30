@@ -599,7 +599,10 @@ function PhoneAlerts({ rows, setUp, onChange }: { rows: NonNullable<SettingsModa
   if (rows.length === 0) return null;
   const each = (id: string): boolean => id.startsWith("push.session.") || id.startsWith("push.bot.");
   const row = (e: (typeof rows)[number]) => {
-    const label = e.title.replace(/^Phone alerts for /, "").replace(/ on your phone$/, "");
+    // The heading says it is the phone's: a bot's row is its name, in either language.
+    const [before, after] = windowText("moss.settings.said.phoneAlertsForName", { name: "\n" }).split("\n") as [string, string];
+    const whole = e.title.startsWith(before) && e.title.endsWith(after) ? e.title.slice(before.length, e.title.length - after.length) : e.title;
+    const label = whole.replace(/ on your phone$/, "");
     const help = e.id === "push.enabled" && setUp !== undefined ? `${setUp.title}. ${String(setUp.value ?? "")}`.trim() : e.help;
     return (
       <Row key={e.id} label={label} {...(help ? { help } : {})} mark={marks(undefined, e.id)}>

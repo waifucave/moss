@@ -120,6 +120,12 @@ test("the person's press, wheel, key and typed text take the tab; a move, a rele
   expect([...afterGiveBack, { kind: "mouse", type: "down", x: 5, y: 5, button: "left" } as TabInputEvent].some(takesTab)).toBe(true);
 });
 
+test("an empty text takes the tab and reaches the page with nothing", () => {
+  const take: TabInputEvent = { kind: "ime", text: "" };
+  expect(takesTab(take)).toBe(true);
+  expect(electronInputs([take, { kind: "ime", text: "a" }])).toEqual([{ type: "insertText", text: "a" }]);
+});
+
 test("Enter as a down and an up alone submits (its down is followed by the carriage return's char); Backspace deletes on its down; a sender's own char after Enter is not doubled", () => {
   const down = (key: string, modifiers?: string[]): TabInputEvent => ({ kind: "key", type: "down", key, ...(modifiers !== undefined ? { modifiers } : {}) });
   const up = (key: string): TabInputEvent => ({ kind: "key", type: "up", key });

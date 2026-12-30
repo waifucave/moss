@@ -25,6 +25,8 @@ export interface TalkState {
   why?: string;
   /** The person switched their microphone off: nothing is heard, and the talk goes on. */
   muted?: true;
+  /** Off only because nobody has said yet how it was: the talk was on before this host half. */
+  unsure?: true;
   /** What the conversation itself has cost so far, without the agent's work. */
   costUsd?: number;
 }
@@ -53,6 +55,11 @@ export interface TalkingDeps {
   now?(): number;
   /** When a stream is taken up anew (`RENEW_MS`). */
   renewMs?: number;
+  /** The talk was on before this host half: its microphone is off until it is known that it was on (`stays`), or the person presses. */
+  takenUp?: true;
+  /** How long the last word of a conversation that is over is waited for, and before a provider that didn't take the end is told again. */
+  lastWordMs?: number;
+  againMs?: number;
 }
 
 /** How long a message waits for the word on what was heard of the answer it cut off. */
@@ -65,6 +72,9 @@ const RENEW_MS = 9 * 60_000;
 const EMPTY_MAX = 3;
 /** A conversation that lasted less than this doesn't begin anew. */
 const TOO_SHORT_MS = 5_000;
+/** The last word says what it cost. Whoever reads no longer lets a conversation go, whatever became of the word to end it. */
+const LAST_WORD_MS = 5_000;
+const AGAIN_MS = 1_000, STOP_TRIES = 3;
 const CUT_MAX = 2_000;
 const EMPTY = "The agent ended its turn without an answer.", FAILED = "The agent couldn't finish: something went wrong. The screen says what.";
 
@@ -102,7 +112,14 @@ export class Talking {
   #heldSize = 0;
   #hearing = false;
 
-  constructor(private readonly d: TalkingDeps) {}
+  /** What reads the conversation now, the timer that takes it up anew, and the one that stops reading once it is over. */
+  #reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  #renew: ReturnType<typeof setTimeout> | undefined;
+  #last: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(private readonly d: TalkingDeps) {
+    if (d.takenUp === true) this.#state = { phase: "starting", muted: true, unsure: true };
+  }
 
   /** Runs until the talk is over. */
   async run(): Promise<void> {
@@ -121,17 +138,18 @@ export class Talking {
       }
       next = undefined;
       // Ended while it opened: what it was told then may have come before there was a conversation.
-      if (this.#over) void this.d.provider.stop(this.#name).catch(() => undefined);
+      if (this.#over) void this.#letGo();
       this.#takes = true;
       void this.#hand();
-      const renew = setTimeout(() => {
+      if (!this.#over) this.#renew = setTimeout(() => {
         const taken = this.d.provider.open(this.#name, true);
         next = taken;
         taken.catch(() => { if (next === taken) next = undefined; });
       }, this.d.renewMs ?? RENEW_MS);
       const { end, frames: had } = await this.#read(stream);
-      clearTimeout(renew);
+      clearTimeout(this.#renew);
       if (this.#over) {
+        void (next as ReturnType<TalkingDeps["provider"]["open"]> | undefined)?.then((s) => s.getReader().cancel()).catch(() => undefined);
         // What the last conversation cost is known once its provider let go of it.
         if (typeof end?.costUsd === "number" && end.costUsd > 0) { this.#spent += end.costUsd; this.#show({}); }
         return;
@@ -145,7 +163,7 @@ export class Talking {
       }
       next = undefined;
       this.#spent += typeof end.costUsd === "number" ? end.costUsd : 0;
-      if (end.why !== "time" || now() - began < TOO_SHORT_MS) return this.#end(typeof end.said === "string" ? end.said : undefined);
+      if (end.why !== "time" || now() - began < TOO_SHORT_MS) return this.#end(typeof end.said === "string" ? end.said : undefined, true);
       // It lasted as long as the provider lets one: another goes on where it was.
       this.d.log("the conversation reached its provider's time; another begins");
       this.#ready = this.#takes = false;
@@ -169,11 +187,16 @@ export class Talking {
 
   /** The person's microphone, off or on again. */
   mute(on: boolean): void {
-    if (this.#over || on === (this.#state.muted === true)) return;
-    const { muted: _, ...rest } = this.#state;
+    if (this.#over || (on === (this.#state.muted === true) && this.#state.unsure !== true)) return;
+    const { muted: _, unsure: __, ...rest } = this.#state;
     this.#state = rest;
+    // Nor does what was heard before and hasn't gone yet.
+    if (on) { this.#held = []; this.#heldSize = 0; }
     this.#show(on ? { muted: true } : {});
   }
+
+  /** It was on when the host half before this one went. The person's own press since counts more. */
+  stays(): void { if (this.#state.unsure === true) this.mute(false); }
 
   /** The voice stops now; what wasn't heard goes along with the next message, as when the person talks over it. */
   hush(): void {
@@ -186,19 +209,36 @@ export class Talking {
   stop(): void {
     if (this.#over) return;
     this.#close();
-    void this.d.provider.stop(this.#name).catch(() => undefined);
+    void this.#letGo();
     this.#show({ phase: "over" });
   }
 
-  #end(why?: string): void {
+  /** `there`: the provider ended it itself. */
+  #end(why?: string, there = false): void {
     if (this.#over) return;
     this.#close();
+    if (!there) void this.#letGo();
     this.#show({ phase: "over", ...(why !== undefined ? { why } : {}) });
     this.d.over(why);
   }
 
+  /** The provider is told that it is over, again when it didn't take it. */
+  async #letGo(): Promise<void> {
+    const name = this.#name;
+    for (let n = 1; ; n++) {
+      try { await this.d.provider.stop(name); return; } catch (err) {
+        if (n >= STOP_TRIES) return this.d.log(`the provider didn't take the end of a conversation: ${String(err).slice(0, 200)}`);
+        await new Promise((r) => setTimeout(r, this.d.againMs ?? AGAIN_MS));
+      }
+    }
+  }
+
+  #lastWord(): void { this.#last = setTimeout(() => void this.#reader?.cancel().catch(() => undefined), this.d.lastWordMs ?? LAST_WORD_MS); }
+
   #close(): void {
     this.#over = true;
+    clearTimeout(this.#renew);
+    if (this.#reader !== undefined) this.#lastWord();
     this.#off?.();
     this.#turn?.aloud.end(false);
     this.#receipt?.();
@@ -218,8 +258,11 @@ export class Talking {
   /** Reads a stream to its end, or to the conversation's. */
   async #read(stream: Pick<ReadableStream<Uint8Array>, "getReader">): Promise<{ end?: Event; frames: boolean }> {
     let had = false;
+    const reader = stream.getReader();
+    this.#reader = reader;
+    if (this.#over) this.#lastWord();
     try {
-      for await (const { kind, body } of frames(stream)) {
+      for await (const { kind, body } of frames({ getReader: () => reader } as Pick<ReadableStream<Uint8Array>, "getReader">)) {
         if (this.#over && kind !== EVENT) continue;
         had = true;
         if (kind === SOUND) { this.d.sound(frame(SOUND, body)); continue; }
@@ -231,6 +274,9 @@ export class Talking {
       }
     } catch (err) {
       this.d.log(`a stream of the conversation broke off: ${String(err).slice(0, 200)}`);
+    } finally {
+      clearTimeout(this.#last);
+      this.#reader = undefined;
     }
     return { frames: had };
   }

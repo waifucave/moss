@@ -5,13 +5,14 @@
 //
 // A computer that is off answers `computer_offline` at once: the link fails a request fast when no path reaches the
 // peer, and a request in flight when the link drops fails the same way, never after a hang.
-import { ASKED_MAX, type Caller, type FileStat, type TreeWalkEntry, type TreeWas } from "@waifucave/moss-protocol";
+import { ASKED_MAX, type Caller, type FileStat, type TreePatchChange, type TreeWalkEntry, type TreeWas } from "@waifucave/moss-protocol";
 import { fenceParam, type ActFence } from "./fencing";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkPriority, LinkTransport } from "../contracts/link-transport";
 import type { TreeData } from "../contracts/tree";
 import type { Holder, HolderCall } from "./holder";
 import { askContextOf, withAnswer, type AnswerAsker, type AskContext } from "./judge";
+import { olderForPatch, patchMayBeDone } from "./patch-words";
 import type { TreeWatchEvent } from "./watch";
 
 /** The notification a holder sends for a watch: `tree.changed`, with the watch's id. */
@@ -203,11 +204,13 @@ export class RemoteHolder implements Holder {
 
   /** `ask`: the caller, for the card when the holder needs the user's answer: a change's, or a session's read, listing or search (the holder asks for one of a
    *  place that keeps keys, where the level has no sandbox). A watch, a stat and a mount's own request never ask. */
-  async #call<R>(method: string, params: Record<string, unknown>, priority: LinkPriority = "control", ask?: AskContext): Promise<R> {
+  async #call<R>(method: string, params: Record<string, unknown>, priority: LinkPriority = "control", ask?: AskContext, sending?: (now: boolean) => void): Promise<R> {
     const asker = params.answer === undefined && ask !== undefined ? this.#ask : undefined;
     return withAnswer(asker, ask ?? { as: { kind: "core" } }, async (answer) => {
       try {
+        sending?.(false);
         const link = await this.#transport.connect(this.#device);
+        sending?.(true);
         // This computer's fencing token goes with every call (`fencing.ts`).
         // And what was asked, with a call the reviewer there may read: the ones the person could be asked about.
         const sent = { ...params, ...(ask === undefined ? {} : askedParam(this.#asked, ask.as)), ...fenceParam(this.#fence) };
@@ -247,6 +250,20 @@ export class RemoteHolder implements Holder {
 
   async write(path: string, data: TreeData, call: HolderCall & { executable?: boolean; was?: TreeWas }): Promise<void> {
     await this.#call("tree.write", { ...viaPeer(call), path, data, createDirs: true, ...(call.executable === undefined ? {} : { executable: call.executable }), ...(call.was === undefined ? {} : { was: call.was }) }, "files", (call.noCard ? undefined : askContextOf(call)));
+  }
+
+  /** Tree 1.5. An environment whose MOSS is older says so (`unsupported`: nothing was sent). A link lost once the patch was on its way: it may
+   *  have been done there, whole, and the same patch sent again finds out (`lostInFlight`). */
+  async patch(changes: readonly TreePatchChange[], call: HolderCall): Promise<{ already: boolean }> {
+    let sent = false;
+    try {
+      return await this.#call("tree.patch", { ...viaPeer(call), changes }, "files", call.noCard ? undefined : askContextOf(call), (now) => { sent = now; });
+    } catch (e) {
+      const computer = this.#computer();
+      if (isContractError(e, "unsupported") || (isContractError(e, "not_found") && e.message.includes("serves no `tree.patch`"))) throw new ContractError("unsupported", olderForPatch(computer), { computer, reason: "older_holder" });
+      if (sent && (isContractError(e, "computer_offline") || isContractError(e, "timeout"))) throw new ContractError("computer_offline", patchMayBeDone(computer), { computer, lostInFlight: true });
+      throw e;
+    }
   }
 
   // Tree 1.2, for a mount (`mount.ts`): a peer on 1.1 or older is never sent these (`unsupported`, `peerTakesTreeCall`).

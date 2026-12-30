@@ -37,7 +37,10 @@ export function claudeInstallCard(spec: string, source: string, scope: "local" |
   return {
     kind: "plugin-ok", origin: "user", effect: "other", computers: [],
     options: ja ? verbs("インストール", "キャンセル") : verbs("Install", "Cancel"),
-    words: { title, does: ja ? "Claude 形式のプラグインを有効にする" : "turn on a Claude-format plugin", acts: ["source", "what"], labels: { source: ja ? "提供元" : "Marketplace source" } },
+    words: {
+      title, line: ja ? "Claude 形式のプラグインを有効にします。" : "This will turn on a Claude-format plugin.",
+      acts: ["source", "what"], labels: { source: ja ? "提供元" : "Marketplace source", what: ja ? "プラグインと適用範囲" : "Plugin and scope" },
+    },
     fields: {
       source: { type: "text", text: origin },
       title: { type: "text", text: title },

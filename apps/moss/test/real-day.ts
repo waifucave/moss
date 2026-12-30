@@ -12,7 +12,7 @@ const js = JSON.stringify;
 const has = (sel: string) => "!!document.querySelector(" + js(sel) + ")";
 const contains = (sel: string, text: string) => "[...document.querySelectorAll(" + js(sel) + ")].some(e => e.textContent.includes(" + js(text) + "))";
 const call = (tool: string, input: object) => "ACCEPTANCE-CALL " + tool + " " + js(input);
-type Event = { type: string; text?: string; seq: number; replyTo?: { thread: string }; message?: string; greeting?: boolean; files?: unknown[]; stopReason?: string; code?: string };
+type Event = { type: string; text?: string; seq: number; replyTo?: { thread: string }; message?: string; greeting?: boolean; images?: { file?: string }[]; files?: { file?: string }[]; stopReason?: string; code?: string };
 type Bot = { id: string; name: string; mainSession: string; face?: { shape?: string }; model?: string; effort?: string };
 
 // A trigger check can fail before it ever creates a routine. Report the stage without printing
@@ -252,7 +252,10 @@ export async function realDay(app: string, electron: string, pictures: string) {
       return "Eight picture paths and a note reached the provider, with eight thumbnails in the conversation";
     });
     await row("Ask for the picture and note back and open Library", "both files in the reply and the note in Library", async () => {
-      await send(call("MessagePerson", { body: "Here they are.", attachmentIds: [photo, file].map(p => p.replaceAll("\\", "/")) }));
+      const sent = (await events("fern")).find(e => e.type === "user_message" && e.text?.includes("Can you check the travel note?"));
+      const pictureId = sent?.images?.[0]?.file, noteId = sent?.files?.[0]?.file;
+      if (!pictureId || !noteId) throw new Error("The picture and note did not both get library ids");
+      await send(call("MessagePerson", { body: "Here they are.", attachmentIds: [pictureId, noteId] }));
       await w.waitFor("two returned files", "document.querySelectorAll('.bubble-row--bot .reply-files button').length >= 2");
       await side("Library");
       await w.waitFor("the note kept", contains(".library", "Travel"));

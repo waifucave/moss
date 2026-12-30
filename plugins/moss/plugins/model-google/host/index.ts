@@ -24,7 +24,7 @@ export const adapter = modelAdapterHandlers(modelAdapter);
 export const { listen, ready } = heedingOwnAddress("Google", speechListenerHandlers({ model: "google/gemini-transcribe-1", auth: "api-key", name: "Google" }));
 
 /** And as a voice, for a bot whose person picks it. */
-export const { speak } = speechSpeakerHandlers({ models: ["google/gemini-3.8-flash-lite-tts", "google/gemini-3.8-flash-tts"], auth: "api-key", name: "Google" });
+export const { speak, voices } = speechSpeakerHandlers({ models: ["google/gemini-3.8-flash-lite-tts", "google/gemini-3.8-flash-tts"], auth: "api-key", name: "Google" });
 
 /** Holds a talk with a bot or a session (`moss.voice.conversations`), once the person opens one and it is what they talk through. */
 export const { talk } = speechConversationHandlers({ models: ["google/gemini-live-1"], auth: "api-key", name: "Google" });

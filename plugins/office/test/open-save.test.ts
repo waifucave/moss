@@ -13,6 +13,7 @@ import { Editor } from "../client/editor";
 import { DIFFERENT_DOCUMENT } from "../client/identity";
 import { Frames } from "../host/frames";
 import { SaveGuards } from "../host/files";
+import { KeptCopies } from "../host/kept-store";
 import { servePanel } from "../host/index";
 import { runTool, type ToolDeps } from "../host/tools";
 import { appById, type OfficeApp } from "../shared/apps";
@@ -205,16 +206,19 @@ function noGuard(): SaveGuards {
   } as unknown as SaveGuards;
 }
 
-/** A panel (real controller and editor) and the host half (real frames and tools), joined by a fake channel. */
-async function world(appId: "wordcraft" | "gridcraft" | "deckcraft", files: Record<string, Uint8Array>) {
-  const app = appById(appId)!;
-  const streams = fakeStreams();
-  const fs = disk(files);
-  const frames = new Frames();
-  const guards = noGuard();
+function engineHalf(files: Record<string, Uint8Array>) {
+  const streams = fakeStreams(), fs = disk(files), frames = new Frames(), guards = noGuard(), copies = new KeptCopies(undefined);
   acceptChannels({ streams: streams.host }, "office", (ch, meta) => {
-    if (frames.add(ch, meta ?? ch.meta) !== undefined) servePanel(ch, () => fs, guards);
+    if (frames.add(ch, meta ?? ch.meta) !== undefined) servePanel(ch, () => fs, guards, copies);
   });
+  return { streams, fs, frames, guards, copies };
+}
+
+/** A panel (real controller and editor) and the host half (real frames and tools), joined by a fake channel. */
+async function world(appId: "wordcraft" | "gridcraft" | "deckcraft", files: Record<string, Uint8Array>, o: { /** Another page of a world that is there: its engine half goes on. */ of?: { engine: ReturnType<typeof engineHalf> }; tab?: string } = {}) {
+  const app = appById(appId)!;
+  const engine = o.of?.engine ?? engineHalf(files), { streams, fs, frames, guards } = engine;
+  const clock = { skew: 0 };
   const picks: { save?: FilePickResult; /** The press came too late for MOSS's picker. */ late?: boolean } = {};
   const editor = new Editor(app, document, { confirmMs: 700, pollMs: 5 });
   const craft = new FakeCraft(app, editor.canvas);
@@ -231,7 +235,8 @@ async function world(appId: "wordcraft" | "gridcraft" | "deckcraft", files: Reco
     streams: streams.frame(),
     files: fakeSdkFiles({ pickSave: async () => { if (picks.late === true) throw new Error("files.pickSave goes only right after the user's own key press or click"); return picks.save ?? { cancelled: true }; }, pickOpen: async () => ({ cancelled: true }), url: (t) => `https://files.invalid/${t}` }),
   });
-  const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5, newAfterMs: 60_000 });
+  const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5, newAfterMs: 60_000, now: () => Date.now() + clock.skew });
+  if (o.tab !== undefined) ctl.setPlace(o.tab, false);
   live.push(ctl);
   await ctl.init();
   for (let i = 0; i < 400 && frames.list(appId)[0]?.state?.ready !== true; i++) await new Promise((r) => setTimeout(r, 5));
@@ -241,7 +246,9 @@ async function world(appId: "wordcraft" | "gridcraft" | "deckcraft", files: Reco
     const r = await runTool(deps, name, args);
     return { text: (r.content[0] as { text: string }).text, error: r.isError === true };
   };
-  return { app, ctl, editor, craft, fs, tool, picks, ext: EXT[appId]! };
+  /** The hands are off the document for a while: its copy is made. */
+  const rest = async () => { clock.skew += 30_000; for (let i = 0; i < 400 && ctl.view.kept !== "current"; i++) await new Promise((r) => setTimeout(r, 10)); expect(ctl.view.kept).toBe("current"); };
+  return { app, ctl, editor, craft, fs, tool, picks, engine, rest, ext: EXT[appId]! };
 }
 
 for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
@@ -282,6 +289,27 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect([textOf(w.fs.store.get(A)), w.ctl.view.dirty]).toEqual(["A-original+one", true]);
       expect((await w.ctl.save(true)).saved).toBe(true);
       expect([textOf(w.fs.store.get(A)), w.ctl.view.dirty]).toEqual(["A-original+one+two", false]);
+    });
+
+    test("while a save is being written the work stays unsaved and keeps its copy; a write that fails leaves both, and the copy goes once the file is written", async () => {
+      const w = await world(appId, { [A]: a0 }, { tab: "s1/t" });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+one");
+      await w.rest();
+      const during: unknown[] = [], end = w.fs.writeEnd, is = () => [w.ctl.view.dirty, w.ctl.view.kept];
+      w.fs.writeEnd = async () => { during.push(is()); throw new Error("ENOSPC: no space left on device"); };
+      expect(await w.ctl.save(true)).toMatchObject({ saved: false });
+      w.picks.save = { grants: [{ token: "grant:Other", name: `Other.${ext}`, kind: "file", access: "write" }] };
+      expect(await w.ctl.saveAs()).toMatchObject({ saved: false });
+      expect([...during, is()]).toEqual([[true, "current"], [true, "current"], [true, "current"]]);
+      expect(await w.engine.copies.find({ app: appId, tab: "s1/t" }, undefined, async () => undefined)).toBeUndefined();
+      w.ctl.dispose();
+      const x = await world(appId, {}, { of: w, tab: "s1/t" });
+      for (let i = 0; i < 400 && x.ctl.view.kept !== "current"; i++) await new Promise((r) => setTimeout(r, 5));
+      expect([textOf(x.fs.store.get(A)), x.ctl.view.name]).toEqual(["A-original", `A.${ext}`]);
+      x.fs.writeEnd = async (h, o) => { during.push([x.ctl.view.dirty, x.ctl.view.kept]); return end(h, o); };
+      expect(await x.ctl.save(true)).toMatchObject({ saved: true });
+      expect([during.at(-1), textOf(x.fs.store.get(A)), x.ctl.view.dirty, x.ctl.view.kept]).toEqual([[true, "current"], "A-original+one", false, undefined]);
     });
 
     test("the file is gone since it was opened: a save says so and offers Save as, the work stays unsaved, and nothing is written back unasked", async () => {
@@ -732,6 +760,67 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect(textOf(w.fs.store.get(to))).toBe("blank+first+second");
       expect(w.ctl.view.note?.error).toBeUndefined();
       expect(w.ctl.view.dirty).toBe(false);
+    });
+
+    test("the page stops with an edit in it: its tab has the edit back by itself, unsaved, and Save writes it over the file it is of", async () => {
+      const w = await world(appId, { [A]: a0 }, { tab: "s1/t" });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+edit");
+      await w.rest();
+      expect(w.ctl.view.dirty).toBe(true);
+      expect(w.craft.shown).toMatchObject({ dirty: true, content: "A-original+edit" });
+      expect(w.fs.store.get(A)).toEqual(a0);
+      w.ctl.dispose();
+      const x = await world(appId, {}, { of: w, tab: "s1/t" });
+      for (let i = 0; i < 200 && x.ctl.view.name === undefined; i++) await new Promise((r) => setTimeout(r, 10));
+      expect(x.ctl.view).toMatchObject({ name: `A.${ext}`, target: { kind: "path", path: A }, dirty: true, kept: "current" });
+      expect(x.ctl.view.note?.text).toMatch(/^Your changes from .* are back\. They aren't saved yet\.$/);
+      expect(x.craft.shown.content).toBe("A-original+edit");
+      expect(w.fs.store.get(A)).toEqual(a0);
+      x.craft.edit("+more");
+      expect(await x.ctl.save()).toMatchObject({ saved: true });
+      expect(textOf(w.fs.store.get(A))).toBe("A-original+edit+more");
+      expect(x.ctl.view.kept).toBeUndefined();
+      x.ctl.dispose();
+      // Saved: nothing comes back any more.
+      const y = await world(appId, {}, { of: w, tab: "s1/t" });
+      await new Promise((r) => setTimeout(r, 60));
+      expect(y.ctl.view).toMatchObject({ dirty: false });
+      expect(y.ctl.view.name).toBeUndefined();
+    });
+
+    test("a copy was made, the document changes again and is saved in the same panel: it is saved and the copy is gone", async () => {
+      const w = await world(appId, { [A]: a0 }, { tab: "s1/t" });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+edit");
+      await w.rest();
+      w.craft.edit("+more");
+      expect(await w.ctl.save()).toMatchObject({ saved: true });
+      expect([textOf(w.fs.store.get(A)), w.ctl.view.dirty, w.ctl.view.kept, w.craft.shown.dirty]).toEqual(["A-original+edit+more", false, undefined, false]);
+      w.ctl.dispose();
+      const x = await world(appId, {}, { of: w, tab: "s1/t" });
+      await new Promise((r) => setTimeout(r, 60));
+      expect(x.ctl.view.name).toBeUndefined();
+    });
+
+    test("the same file opened in another tab asks first: a bot waits, Keep has the edit, and a file changed since is not written over", async () => {
+      const w = await world(appId, { [A]: a0 }, { tab: "s1/t" });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+edit");
+      await w.rest();
+      w.ctl.dispose();
+      const x = await world(appId, {}, { of: w, tab: "s1/u" });
+      await x.tool("OfficeOpen", { path: A, app: appId });
+      for (let i = 0; i < 200 && x.ctl.view.offer === undefined; i++) await new Promise((r) => setTimeout(r, 10));
+      expect(x.ctl.view).toMatchObject({ offer: { name: `A.${ext}` }, dirty: false });
+      expect((await x.tool("OfficeExecute", { app: appId, command: "text.insert", params: { text: "bot" } })).text).toContain("the person is being asked whether to keep changes that weren't saved");
+      await x.ctl.keepOffer();
+      expect(x.ctl.view).toMatchObject({ dirty: true, name: `A.${ext}` });
+      expect(x.ctl.view.offer).toBeUndefined();
+      expect(x.craft.shown.content).toBe("A-original+edit");
+      w.fs.store.set(A, b0);
+      expect((await x.ctl.save()).saved).toBe(false);
+      expect(w.fs.store.get(A)).toEqual(b0);
     });
 
     test("a new document's Save as… binds the shown document: its Save then writes there, never over another file", async () => {

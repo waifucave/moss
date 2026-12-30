@@ -37,6 +37,7 @@ export type ConnectionState =
   | { kind: "behind"; needs: string }
   /** The engine refused the `moss` surface (`SurfaceRefusal`): an older second copy, or a signature that isn't MOSS's. */
   | { kind: "refused"; reason: string }
+  /** `why`: the engine that answers isn't one MOSS can use yet, which the start page says too. */
   | { kind: "unavailable"; reason: string }
   | { kind: "stopped" };
 

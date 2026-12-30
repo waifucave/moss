@@ -386,10 +386,11 @@
       }
     },
     "screen.take": {
-      "doc": "The person takes the screen over from a bot, through the screen they are watching: the bot stops there and is told.",
+      "doc": "The person takes the screen over from a bot or a coding session, through the screen they are watching: it stops there and is told.",
       "owner": "L",
       "direction": "to-daemon",
       "roles": [
+        "app",
         "remote",
         "peer"
       ],
@@ -403,6 +404,12 @@
             "maxLength": 81,
             "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
           },
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
           "stream": {
             "type": "string",
             "minLength": 1,
@@ -415,7 +422,6 @@
           }
         },
         "required": [
-          "bot",
           "stream"
         ]
       },
@@ -435,10 +441,11 @@
       }
     },
     "screen.giveBack": {
-      "doc": "Gives the screen back to the bot it was taken from, which goes on.",
+      "doc": "Gives the screen back to the bot or the coding session it was taken from, which goes on.",
       "owner": "L",
       "direction": "to-daemon",
       "roles": [
+        "app",
         "remote",
         "peer"
       ],
@@ -452,15 +459,18 @@
             "maxLength": 81,
             "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
           },
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
           "computer": {
             "type": "string",
             "minLength": 1,
             "maxLength": 128
           }
-        },
-        "required": [
-          "bot"
-        ]
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -473,6 +483,311 @@
         },
         "required": [
           "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "screen.works": {
+      "doc": "Every bot and coding session that uses a computer now, on any of the person's environments. Without the pictures.",
+      "owner": "L",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "noSessions": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "list": {
+            "maxItems": 256,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "bot": {
+                  "type": "string",
+                  "maxLength": 81,
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                },
+                "session": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "computer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "here": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "on": {
+                  "type": "string",
+                  "enum": [
+                    "app",
+                    "screen",
+                    "browser"
+                  ]
+                },
+                "app": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "doing": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "picture": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "pointer": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "y": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y"
+                  ],
+                  "additionalProperties": false
+                },
+                "tab": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "taken": {
+                  "type": "object",
+                  "properties": {
+                    "mine": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "by": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "computer",
+                "on"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "list"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "screen.work": {
+      "doc": "What a bot or a coding session does on this environment, or on another one (`computer`), with the newest picture it took itself. Nothing is captured for this call.",
+      "owner": "L",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote",
+        "peer"
+      ],
+      "userOnly": true,
+      "noSessions": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "bot": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "after": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "now": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "bot": {
+                    "type": "string",
+                    "maxLength": 81,
+                    "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                  },
+                  "session": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "computer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
+                  "here": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "on": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "screen",
+                      "browser"
+                    ]
+                  },
+                  "app": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "doing": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "picture": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "pointer": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "y": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "tab": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "taken": {
+                    "type": "object",
+                    "properties": {
+                      "mine": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "by": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "computer",
+                  "on"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image": {
+            "type": "object",
+            "properties": {
+              "number": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "width": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "height": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "data": {
+                "type": "string",
+                "maxLength": 655360
+              }
+            },
+            "required": [
+              "number",
+              "width",
+              "height",
+              "data"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "now"
         ],
         "additionalProperties": false
       }
@@ -612,6 +927,10 @@
             "minimum": 0,
             "maximum": 4294967295
           },
+          "main": {
+            "type": "boolean",
+            "const": true
+          },
           "preview": {
             "type": "boolean",
             "const": true
@@ -648,6 +967,11 @@
                 "maxLength": 128
               },
               "session": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "stream": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 128
@@ -1219,6 +1543,154 @@
     }
   },
   "events": {
+    "screen_work_changed": {
+      "doc": "What a bot or a coding session does on one of the person's environments changed, it has a new picture, or it is over.",
+      "owner": "L",
+      "scope": "core",
+      "roles": [
+        "app",
+        "remote",
+        "layer"
+      ],
+      "capability": "screen.remote",
+      "transient": true,
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "screen_work_changed"
+          },
+          "ts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "bot": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "bot": {
+                    "type": "string",
+                    "maxLength": 81,
+                    "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                  },
+                  "session": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "computer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
+                  "here": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "on": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "screen",
+                      "browser"
+                    ]
+                  },
+                  "app": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "doing": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "picture": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "pointer": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "y": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y"
+                    ]
+                  },
+                  "tab": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "taken": {
+                    "type": "object",
+                    "properties": {
+                      "mine": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "by": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "computer",
+                  "on"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "ts",
+          "computer",
+          "now"
+        ]
+      }
+    },
     "screen_bot_changed": {
       "doc": "What a bot does on this environment's screen changed, or it has a new picture.",
       "owner": "L",

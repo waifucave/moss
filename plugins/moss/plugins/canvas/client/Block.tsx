@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { fitOpenCard, OPEN_GROW, type OpenRoom, type Rect } from "./layout";
 import type { BackendLook } from "./look";
 import type { Reaction } from "./message";
-import { MossIcon, SessionIdentity, BotFace } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, MossIcon, SessionIdentity, BotFace } from "@waifucave/moss-plugin-sdk/ui";
 import type { Block } from "./model";
 import { S } from "./strings";
 
@@ -206,7 +206,7 @@ function More(p: BlockViewProps) {
             onClick={(e) => {
               if (!byPerson(e) || b.bot === undefined) return;
               setError(undefined);
-              void p.onOpenInMoss(b.bot).catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+              void p.onOpenInMoss(b.bot).catch((err: unknown) => setError(errorWords(err)));
             }}
           >
             {S.openInMoss} <MossIcon name="open" size={12} />
@@ -254,7 +254,7 @@ export function Composer({ session, title, onSend }: { session: string; title: s
     void onSend(session, words).then(
       // What the person typed while it was on its way stays: only the words sent are cleared, in a block closed meanwhile too.
       () => { if (unsent.get(session)?.trim() === words) unsent.delete(session); setWords((now) => (now.trim() === words ? "" : now)); },
-      (err: unknown) => setError(err instanceof Error ? err.message : String(err)),
+      (err: unknown) => setError(errorWords(err)),
     ).finally(() => {
       busy.current = false;
       setSending(false);

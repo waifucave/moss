@@ -11,7 +11,7 @@ export function scriptWords(shell: ShellMode | undefined, self: string): string 
       "- list_environments({}): the environments, which are online and which you are attached to.",
       "- attach_environment({environment_id}): attach to one, by name or id. Await it alone, never in a Promise.all with other calls.",
       "- transfer_files({from, to, move?}): copy files between environments, as home/<Environment>/… paths.",
-      `apply_patch works only on ${self}, where this session runs: elsewhere use edit_file and write_file. Elsewhere exec_command returns its output as plain text, and a non-zero exit is a throw.`,
+      `On an environment other than ${self}, where this session runs, apply_patch makes all of a patch or none of it. There it returns its summary, and exec_command its output, as plain text, and a failure or a non-zero exit is a throw.`,
     ]
     : ["Environments: No call names an environment in a field." + (shell === undefined ? "" : " A command runs on another one after `cd home/<Environment>/…`, and a file tool where its path home/<Environment>/… is.")];
   // The manual of a runtime before this one names a field and two tools that no session of MOSS has.

@@ -3,7 +3,8 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, expect, test } from "bun:test";
 
 GlobalRegistrator.register();
-const { PREPARING, sayInPlace, sayPreparing } = await import("../src/layer/place");
+const PREPARING = "This part is being prepared…";
+const { sayInPlace, sayPreparing } = await import("../src/layer/place");
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const shown = (spot: string) => {

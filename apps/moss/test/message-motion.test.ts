@@ -5,7 +5,7 @@ import { MOTION, damping, near, spring, springAt } from "../src/window/conversat
 import { BLOCK, rowBlocks } from "../src/window/conversation/rowBlocks";
 import { THINKING, ThinkingLine } from "../src/window/conversation/thinkingLine";
 import { BubblePace, PACE } from "../src/window/conversation/bubblePace";
-import { SHINE, shine, WRITTEN, writing, written, writtenWidth } from "../src/window/conversation/writtenStep";
+import { SHINE, shine } from "../src/window/conversation/writtenStep";
 
 /** How far past its place a bubble swings, as a part of the way it had to go. */
 const swing = (between: number): number => { let least = 0; for (let t = 0; t < 2; t += 0.001) least = Math.min(least, springAt(t, near(between))); return -least; };
@@ -44,8 +44,7 @@ function play(does: readonly (readonly [number, string | undefined])[], until = 
 describe("the thinking bubble's words", () => {
   test("a step stands long enough to be read, and of the faster ones only the newest follows", () => {
     const r = play([[0, "Thinking"], [200, "Reading a page"], [400, "Looking for files"], [600, "Starting OpenCode"]]);
-    // Once it is written.
-    expect(r).toEqual([{ at: 0, shown: "Thinking" }, { at: writing(0, 8) + THINKING.reads, shown: "Starting OpenCode" }]);
+    expect(r).toEqual([{ at: 0, shown: "Thinking" }, { at: THINKING.reads, shown: "Starting OpenCode" }]);
     expect(play([[0, "Thinking"], [3_000, "Reading a page"]])[1]).toEqual({ at: 3_000, shown: "Reading a page" });
   });
   test("a message takes the bubble at once, and the next one comes only when nothing does", () => {
@@ -88,34 +87,6 @@ describe("the blocks a conversation is drawn in", () => {
 });
 
 describe("the words of a step", () => {
-  const FRAME = 1000 / 60, wide = (n: number) => Array.from({ length: n + 1 }, (_, i) => i * 7 + (i % 3));
-  const had = "Thinking".length, all = "Comparing two recipes".length, frames = (over: number) => Array.from({ length: Math.ceil(over / FRAME) + 20 }, (_, i) => i * FRAME);
-  test("the old ones are deleted letter by letter, the new ones written once, and then they stand for good", () => {
-    const over = writing(had, all), seen = frames(over).map((t) => written(t, had, all));
-    expect(seen[0]).toEqual({ old: true, letters: had });
-    const turn = seen.findIndex((s) => !s.old);
-    for (const [i, s] of seen.entries()) {
-      expect(s.old).toBe(i < turn);
-      if (i === 0 || i === turn) continue;
-      const by = s.letters - seen[i - 1]!.letters;
-      if (s.old) { expect(by).toBeLessThanOrEqual(0); expect(by).toBeGreaterThanOrEqual(-2); } else { expect(by).toBeGreaterThanOrEqual(0); expect(by).toBeLessThanOrEqual(1); }
-    }
-    expect(seen[turn - 1]!.letters).toBeLessThanOrEqual(2);
-    for (const t of [over, over + 5_000, over + 60_000]) expect(written(t, had, all)).toEqual({ old: false, letters: all });
-    // The first words of a turn are only written.
-    expect(frames(writing(0, all)).every((t) => written(t, 0, all).letters === (written(t, 0, all).old ? 0 : written(t, 0, all).letters))).toBe(true);
-    expect(written(writing(0, all), 0, all)).toEqual({ old: false, letters: all });
-  });
-  test("the bubble goes with them in one soft movement from the width it had: no jump, and the edge never touches the last letter", () => {
-    for (const [from, to, start] of [[had, all, wide(had)[had]!], [all, had, wide(all)[all]!], [5, all, wide(5)[5]! + 9], [0, all, 0]] as const) {
-      const over = writing(from, to), at = frames(over).map((t) => writtenWidth(t, wide(from), wide(to), start)), by = at.slice(1).map((w, i) => w - at[i]!);
-      expect(at[0]!).toBeCloseTo(start, 6);
-      const fastest = (WRITTEN.erase / 60) * 7;
-      for (const [i, d] of by.entries()) { expect(Math.abs(d)).toBeLessThan(fastest * 1.3); if (i > 0) expect(Math.abs(d - by[i - 1]!)).toBeLessThan(fastest * 0.55); }
-      for (const [i, w] of at.entries()) { const s = written(i * FRAME, from, to); expect((s.old ? wide(from) : wide(to))[s.letters]! - w).toBeLessThan(11); }
-      expect(writtenWidth(over, wide(from), wide(to), start)).toBeCloseTo(wide(to)[to]!, 6);
-    }
-  });
   test("the light goes through them once and is away for a moment, again and again", () => {
     expect(shine(0)).toEqual({ rest: SHINE.rest });
     const cycle = SHINE.sweep + SHINE.rest;

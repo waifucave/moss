@@ -42,7 +42,7 @@ function tree(a: TestComputer) {
   const n = a.node;
   return {
     directory: n.peers.directory(), resolve: (p: string, as: Parameters<typeof n.tree.resolve>[1]) => n.tree.resolve(p, as), toTreePath: (computer: string, path: string) => n.tree.toTreePath(computer, path), names: () => n.registry.list().map((c) => c.name),
-    tools: { run: (tool: string, input: unknown, rc: Parameters<typeof n.tools.run>[2]) => n.tools.run(tool, input, rc), transferFiles: (i: Parameters<typeof n.tools.transferFiles>[0], c: Parameters<typeof n.tools.transferFiles>[1]) => n.tools.transferFiles(i, c), checkFolder: (f: string, c: Parameters<typeof n.tools.checkFolder>[1]) => n.tools.checkFolder(f, c) },
+    tools: { run: (tool: string, input: unknown, rc: Parameters<typeof n.tools.run>[2]) => n.tools.run(tool, input, rc), transferFiles: (i: Parameters<typeof n.tools.transferFiles>[0], c: Parameters<typeof n.tools.transferFiles>[1]) => n.tools.transferFiles(i, c), checkFolder: (f: string, c: Parameters<typeof n.tools.checkFolder>[1]) => n.tools.checkFolder(f, c), files: (c: Parameters<typeof n.tools.files>[0]) => n.tools.files(c) },
     deviceOf: (name: string) => n.registry.get(name)?.device, nameOfDevice: (device: string) => n.registry.byDevice(device)?.name,
   };
 }
@@ -224,7 +224,7 @@ test("a recorded environment that is paired but off fails the call and stays; on
   expect(lost.door.computerFor({ name: "Bash", input: { command: "ls" } })).toBe(alpha.node.registry.self().device);
 }, 60_000);
 
-test("scripts in an attached coding session: told MOSS's own tools; a call that names an environment in a field, and a patch for another disk, are refused", async () => {
+test("scripts in an attached coding session: told MOSS's own tools; a call that names an environment in a field is refused, and a patch is made on the attached one", async () => {
   if (process.platform === "win32") return;
   const { alpha, beta, ran } = await computers();
   const { s, options } = await started(alpha, { shellMode: "attached", attachedComputer: beta.node.registry.self().device }, { script: true });
@@ -233,7 +233,8 @@ test("scripts in an attached coding session: told MOSS's own tools; a call that 
     const why = async (tool: string, input: Record<string, unknown>, id: string) => ((await preTool(options, tool, input, id)).hookSpecificOutput as { permissionDecision?: string; permissionDecisionReason?: string });
     expect(await why("Bash", { command: "cat proj/who", computer: "gamma" }, "f1")).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: "Nothing ran: no call names an environment in a field. Call attach_environment with Gamma first. Make the call without computer." });
     expect((await why("Read", { file_path: "proj/who", environment_id: "Beta" }, "f2")).permissionDecisionReason).toContain("You are attached to Beta already.");
-    expect((await why("apply_patch", { patch: "*** Begin Patch\n*** End Patch" }, "f3")).permissionDecisionReason).toContain("apply_patch works only on Alpha");
+    expect(toolResult(await preTool(options, "apply_patch", { patch: "*** Begin Patch\n*** Update File: proj/who\n@@\n-Beta\n+patched\n*** End Patch" }, "f3"))).toEqual({ content: "Success. Updated the following files:\nM proj/who", isError: false });
+    expect(readFileSync(join(beta.home, "proj", "who"), "utf8")).toBe("patched\n");
     expect(ran).toEqual([]);
   } finally { await s.stop(); }
   // A session with no other environment to go to: refused as well, with nothing to attach to.

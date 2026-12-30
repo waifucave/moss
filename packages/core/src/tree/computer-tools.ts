@@ -332,7 +332,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
           const phone = d.phones?.().find((p) => p.device.toLowerCase() === e.device);
           if (phone === undefined) return notFound(`${e.entry.name} is no longer one of the environments. ${still()}`);
           if (!phone.online) return answer({ environment_id: id, status: "unavailable", reason: "offline", message: `${phone.name} is offline (its MOSS app isn't open and connected), so it can't be attached. ${still()}` }, true);
-          if (i.folder !== undefined && i.folder !== "") return notFound(`folder is for a computer: on a phone, paths start in its MOSS folder. ${still()}`);
+          if (i.folder !== undefined && i.folder !== "") return notFound(`folder is for a desktop or server environment: on a phone, paths start in its MOSS folder. ${still()}`);
           d.router.attachPhone({ device: phone.device, name: phone.name });
           await d.attached?.(phone.name);
           const system = osName(phone.os);

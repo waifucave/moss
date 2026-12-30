@@ -19,6 +19,7 @@ import { deflateSync } from "node:zlib";
 import { answerOf, callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { recordsFootage } from "../../plugins/media/shared/ecproj";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
+import { cameBack, copied, stopPage } from "./kept-step";
 import { savedByKey } from "./save-key";
 
 export const MEDIA_OPEN_SAVE_STEP = "media: a .fcproj with a clip beside it (recorded by its relative name) opened from the Files panel's \"Open in Video\": the clip is loaded, not missing; a save with no change is the same project (only its name, which follows the file, and its id counter move; the clip still recorded by its relative name); the bot's one edit (MediaExecute) saved in place (MediaSave); the project reopened shows the edit and the clip file's sha256 is unchanged";
@@ -31,7 +32,8 @@ export const MEDIA_MOTION_GUARD_STEP = "media: the save guard: a Motion project 
 export const MEDIA_MOTION_RENDER_STEP = "media: each render Motion offers (GIF and WebM) written through MOSS's files to a new path and sniffed by its own beginning (GIF8, 1A 45 DF A3); a PNG sequence not offered; MP4 (H.264, HEVC, AV1) refused with \"MP4 export isn't available in the panel yet; GIF and WebM are\" and no file written; the frame's isolation printed";
 export const MEDIA_MOTION_DISCARD_STEP = "media: opening B over an edited A in Motion refused (\"A.ecproj has unsaved changes. Save it first, or pass discard: true\"), the .ecproj on disk unchanged, then opened with discard: true: B is shown and clean";
 export const MEDIA_KEY_STEP = "media: the person's own save key (Cmd+S on macOS, Ctrl+S elsewhere, real key presses) in Video and in Motion writes the change: closed, opened again, and the change is in the file; the same with Shift, which asks for a place and leaves the first file as it was";
-export const MEDIA_STEPS = [MEDIA_OPEN_SAVE_STEP, MEDIA_DEFERRED_STEP, MEDIA_FENCE_STEP, MEDIA_EXPORT_STEP, MEDIA_DISCARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_KEY_STEP] as const;
+export const MEDIA_KEPT_STEP = "media: the page of Video, and then of Motion, stopped with an edit that isn't saved: each has the project back by itself and says so, Video with its clip loaded, the file on disk is as it was, and a save writes the edit";
+export const MEDIA_STEPS = [MEDIA_OPEN_SAVE_STEP, MEDIA_DEFERRED_STEP, MEDIA_FENCE_STEP, MEDIA_EXPORT_STEP, MEDIA_DISCARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_KEY_STEP, MEDIA_KEPT_STEP] as const;
 
 export const PLUGIN_ID = "media";
 export const SKIPPED_OFF_GITHUB = "media: runs on GitHub's runners only (the CI job stages the editors)";
@@ -1061,5 +1063,50 @@ export async function mediaKeyStep(ctx: ExampleCtx): Promise<string> {
       holds: async () => `clips=${await clipCount(ctx)}`,
     }));
     return `media ${osName()}: ${lines.join("; ")}`;
+  })();
+}
+
+/** The last row: an unsaved project comes back after its page stopped. */
+export async function mediaKeptStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("kept", async () => {
+    const folder = need(), of = (p: PanelSel) => ({ plugin: PLUGIN_ID, root: p.root, title: p.title }), note = (p: PanelSel) => `${p.root} [data-media-note]`;
+    const video = join(folder, EDIT), videoBefore = bytesOf(video);
+    if (await isOpen(ctx, MOTION)) await closePanel(ctx, MOTION, true);
+    await freshEditor(ctx, true);
+    await tool(ctx, "MediaOpen", { path: await treePath(ctx, EDIT) });
+    await named(ctx, VIDEO, EDIT);
+    const clips0 = await clipCount(ctx);
+    await editProject(ctx);
+    const edited = await clipCount(ctx), videoMs = await copied(ctx, of(VIDEO));
+    await stopPage(ctx, of(VIDEO));
+    const said = await cameBack(ctx, of(VIDEO), note(VIDEO), "video");
+    await named(ctx, VIDEO, EDIT);
+    const clips1 = await clipCount(ctx), missing = await inLayerHas(ctx, `${VIDEO.root} [data-media-missing]`);
+    out(`kept video copied_after_ms=${videoMs} clips=${clips0}->${edited} back=${clips1} missing=${missing} said=${said}`);
+    if (clips1 !== edited || !(await dirtyDot(ctx, VIDEO))) fail(`the project that came back has ${clips1} clips, not the ${edited} it had, or says it is saved`);
+    if (missing) fail("the project came back without its clip");
+    if (!same(videoBefore, bytesOf(video))) fail("the .fcproj on disk changed though nothing was saved");
+    await tool(ctx, "MediaSave", {});
+    if (same(videoBefore, bytesOf(video))) fail("the save of the project that came back wrote nothing");
+    await closePanel(ctx, VIDEO);
+
+    await motionProjects(ctx);
+    const motion = join(folder, M_INTRO), motionBefore = bytesOf(motion);
+    await freshMotion(ctx);
+    await motionTool(ctx, "MediaOpen", { path: await treePath(ctx, M_INTRO) });
+    await named(ctx, MOTION, M_INTRO);
+    await editMotion(ctx, "Kept comp");
+    const motionMs = await copied(ctx, of(MOTION));
+    await stopPage(ctx, of(MOTION));
+    const told = await cameBack(ctx, of(MOTION), note(MOTION), "motion");
+    await named(ctx, MOTION, M_INTRO);
+    if (!same(motionBefore, bytesOf(motion))) fail("the .ecproj on disk changed though nothing was saved");
+    await motionTool(ctx, "MediaSave", {});
+    const after = new TextDecoder().decode(bytesOf(motion));
+    out(`kept motion copied_after_ms=${motionMs} comp_in_file=${after.includes("Kept comp")} said=${told}`);
+    if (!after.includes("Kept comp")) fail("the saved project doesn't hold the composition that came back");
+    await closePanel(ctx, MOTION);
+    return `media ${osName()}: Video after its page stopped: "${said}", ${clips1} clips as before the stop, its clip loaded, and MediaSave wrote ${EDIT}; Motion: "${told}", the new composition in the saved ${M_INTRO}`;
   })();
 }

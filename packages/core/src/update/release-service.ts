@@ -3,11 +3,13 @@
 //
 // A newer app brings its engine:
 //   release.bring → `waiting` (the engine between turns and no agent running: the update gate's idle verdict; the person's
-//   "switch now" is `now: true`) → `switching`: the gate closes and commits, the host is asked to stop (`stop("update")`),
-//   the newer copy is placed under the install lock (its binary at `<home>/bin/daemon`, its tree at `<home>/bin/plugins`),
+//   "switch now" is `now: true`) → `switching`: the gate closes, the newer copy is placed under the install lock (its binary at
+//   `<home>/bin/daemon`, its tree at `<home>/bin/plugins`), the engine is asked once more whether it is between turns
+//   (the copy may have taken long), the host is asked to stop (`stop("update")`) and has ended, the gate commits,
 //   and the engine restarts into it (`restart`: exit UPDATE_RESTART_EXIT_CODE, which `moss-core supervise` answers by
 //   starting the installed binary). The host starts again from the newest app that carries it (HS: `hostSource`). A swap
-//   that fails reopens the gate, asks the host to boot again, and says `current` again.
+//   that fails has stopped nothing (the copy comes first: a full disk or a held file is met before the host is asked to go): it reopens the
+//   gate and says `current` with `nothingStopped`, and the app asks again later. After the stop, the host is asked to boot again.
 // Every state change is one `release_changed` event: the apps open at the time see `incoming` and the older one updates itself.
 //
 // WHICH BINARY: only a copy that (1) the calling app recorded for itself (its record file, written before it connected, with
@@ -36,14 +38,18 @@ export interface ReleaseEventBody {
   engine: string;
   incoming?: string;
   waitingFor?: { turns: number; agents: number };
+  nothingStopped?: true;
 }
+
+/** How long the host has to end before the engine restarts into the new copy: its answer's own time (host/door.ts), and as much to leave. */
+export const HOST_GONE_MS = 10_000;
 
 export interface ReleaseServiceDeps {
   readonly home: ReleaseHome;
   readonly engine: { release: string; build?: string; path: string; builtAt?: number; mark?: string };
   readonly gate: UpdateGate;
-  /** The background host (HS's supervisor): stopped before the swap, started again if the swap fails. */
-  readonly host: { stop(reason: HostExitReason): void; boot?(): Promise<unknown> };
+  /** The background host (HS's supervisor): stopped once the new copy is in place, started again if the restart fails. `running`: it hasn't ended yet. */
+  readonly host: { stop(reason: HostExitReason): void; boot?(): Promise<unknown>; running?(): boolean };
   /** `release_changed` to the connections that subscribed to `release`. */
   emit(event: ReleaseEventBody): void;
   /** Ends this engine so the supervisor starts the installed one (exit UPDATE_RESTART_EXIT_CODE after the drain). */
@@ -79,6 +85,8 @@ export class ReleaseService {
   #lastWaiting = "";
   /** A `bring` is being checked (its copy staged and verified): another one meanwhile only waits. */
   #checking = false;
+  /** The host was asked to stop for the switch. */
+  #hostStopped = false;
 
   constructor(private readonly d: ReleaseServiceDeps) {}
 
@@ -138,24 +146,23 @@ export class ReleaseService {
     return { state: "waiting" };
   }
 
-  #emit(extra: { waitingFor?: { turns: number; agents: number } } = {}): void {
+  #emit(extra: { waitingFor?: { turns: number; agents: number }; nothingStopped?: true } = {}): void {
     this.d.emit({
       type: "release_changed", state: this.#state, engine: this.d.engine.release,
       ...(this.#incoming !== undefined ? { incoming: this.#incoming.release } : {}),
       ...(extra.waitingFor !== undefined ? { waitingFor: extra.waitingFor } : {}),
+      ...(extra.nothingStopped === true ? { nothingStopped: true as const } : {}),
     });
   }
 
-  #set(state: ReleaseState, extra: { waitingFor?: { turns: number; agents: number } } = {}): void {
+  #set(state: ReleaseState, extra: { waitingFor?: { turns: number; agents: number }; nothingStopped?: true } = {}): void {
     this.#state = state;
     this.#lastWaiting = JSON.stringify(extra.waitingFor ?? null);
     this.#emit(extra);
   }
 
-  async #run(): Promise<void> {
-    const sleep = this.d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-    const incoming = this.#incoming!;
-    // Waiting: nothing mid-work, or the person's "switch now".
+  /** Waits until nothing is mid-work, or for the person's "switch now", and leaves the gate closed. */
+  async #quiet(sleep: (ms: number) => Promise<void>): Promise<void> {
     for (;;) {
       // An app's update.apply may already have reserved this restart. Even
       // "Switch now" must not place an engine under an installer that's leaving.
@@ -171,16 +178,36 @@ export class ReleaseService {
       if (JSON.stringify(w) !== this.#lastWaiting) this.#set("waiting", { waitingFor: w });
       await sleep(this.d.pollMs ?? 1000);
     }
+  }
+
+  async #run(): Promise<void> {
+    const sleep = this.d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    const incoming = this.#incoming!;
+    await this.#quiet(sleep);
     this.#set("switching");
-    this.d.host.stop("update");
+    let held = true;
+    const watch = this.d.gate.onReopen(() => { held = false; });
     const copy = { release: incoming.release, from: incoming.bundlePath, ...(incoming.build !== undefined ? { build: incoming.build } : {}) };
-    const r = await this.d.home.install(copy);
+    const r = await this.d.home.install(copy).finally(watch);
     if (!r.installed && compareReleases(r.current.release, incoming.release) < 0) throw new Error("the engine wasn't installed");
     // Nothing newer than this running engine is in place (another app's copy of the same release, or none): a restart would start the
     // same engine again.
     if (compareReleases(r.current.release, this.d.engine.release) <= 0) throw new Error(`the installed engine (release ${r.current.release}) isn't newer than the running one`);
+    // The gate opens by itself after a while, and a copy on a slow disk may take longer: what began meanwhile is not cut off. It is closed anew, for
+    // the restart, once nothing is mid-work, or at once where the person pressed "switch now".
+    if (held && (this.#now || this.d.gate.verdict().idle)) this.d.gate.close(SWAP_MS);
+    else {
+      this.d.log?.("release: work began while the engine was copied; the restart waits for it");
+      if (held) this.d.gate.reopen();
+      await this.#quiet(sleep);
+      this.#set("switching");
+    }
     this.#markRestart(incoming.release);
     this.d.log?.(`release: engine ${incoming.release} is in place; restarting into it`);
+    // Only now: the next engine must find no host of the old release, and a copy that didn't come in has stopped nobody's.
+    this.#hostStopped = true;
+    this.d.host.stop("update");
+    for (let waited = 0; this.d.host.running?.() === true && waited < HOST_GONE_MS; waited += 100) await sleep(100);
     // Committed only now that the copy is in place: a failure before this leaves the gate to reopen.
     this.d.gate.commit();
     await this.d.restart();
@@ -210,8 +237,10 @@ export class ReleaseService {
     this.#incoming = undefined;
     this.#now = false;
     this.d.gate.reopen();
-    this.#set("current");
-    void this.d.host.boot?.();
+    const stopped = this.#hostStopped;
+    this.#hostStopped = false;
+    this.#set("current", stopped ? {} : { nothingStopped: true });
+    if (stopped) void this.d.host.boot?.();
   }
 }
 

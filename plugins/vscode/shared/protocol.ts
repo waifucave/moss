@@ -36,4 +36,4 @@ export interface OpenArgs {
 }
 
 /** The line a session on another computer shows in place of a frame. */
-export const elsewhereLine = (computer: string): string => `MOSS Editor runs on the computer the session is on; open it on ${computer}`;
+export const elsewhereLine = (computer: string): string => `MOSS Editor runs in the same environment as the session. Open it on ${computer}`;

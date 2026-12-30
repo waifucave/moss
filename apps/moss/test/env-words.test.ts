@@ -44,6 +44,14 @@ for (const root of ROOTS) {
 }
 
 describe("MOSS says environment, not computer", () => {
+  test("the shared editor describes the session’s environment in both languages", () => {
+    for (const [locale, word] of [["en", "environment"], ["ja", "環境"]] as const) {
+      const table = JSON.parse(readFileSync(join(import.meta.dir, "../../../packages/plugin-sdk/src/ui/locales", locale + ".json"), "utf8"));
+      expect(table.strings["moss.kit.vscode.elsewhere"]).toContain(word);
+      expect(table.strings["moss.kit.vscode.unsupported"]).toContain(word);
+    }
+  });
+
   test("no readable text in the window or its shared words says computer (computer use aside)", () => {
     expect(offences).toEqual([]);
   });

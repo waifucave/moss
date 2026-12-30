@@ -86,6 +86,8 @@ interface Utterance extends UtteranceMeta {
   carry?: number;
   ended: boolean;
   sources: Set<AudioSourceLike>;
+  /** The mouth's levels of each stretch that hasn't sounded to its end. */
+  mouth: Map<AudioSourceLike, HopFrame[]>;
   cursor: number;
   turn?: DeviceTurn;
   /** When that turn was granted (epoch ms), and the timer that takes it anew. */
@@ -142,7 +144,7 @@ export class SpeechPlayer {
   /** A new utterance; false when it isn't taken (muted). */
   begin(meta: UtteranceMeta): boolean {
     if (this.#muted) return false;
-    const u: Utterance = { ...meta, state: "waiting", held: [], ended: false, sources: new Set(), cursor: 0, until: Infinity, last: this.#now() };
+    const u: Utterance = { ...meta, state: "waiting", held: [], ended: false, sources: new Set(), mouth: new Map(), cursor: 0, until: Infinity, last: this.#now() };
     if (meta.asked !== true && meta.next !== true) {
       // A newer reply of the bot's takes the place of one waiting.
       for (const w of this.#queue.slice(1)) if (w.bot === meta.bot && w.asked !== true) this.#drop(w, false);
@@ -256,6 +258,9 @@ export class SpeechPlayer {
       u.until += this.#now() - u.still;
       u.last += this.#now() - u.still;
       u.still = undefined;
+      // The mouth goes on with it: what is left to hear, from now on.
+      const at = this.#ctx?.currentTime ?? 0;
+      this.#d.cues.frames(u.bot, [...u.mouth.values()].flat().filter((f) => f.t >= at), at);
       void this.#ctx?.resume?.();
     }
     void turn.lost.then(() => {
@@ -282,6 +287,7 @@ export class SpeechPlayer {
     u.timer = undefined;
     u.still = this.#now();
     void this.#ctx?.suspend?.();
+    this.#d.cues.cut(u.bot);
     u.state = "waiting";
     void Promise.resolve(turn.done()).catch(() => undefined);
     this.#pump();
@@ -316,6 +322,7 @@ export class SpeechPlayer {
     u.cursor = start + buffer.duration;
     src.onended = () => {
       u.sources.delete(src);
+      u.mouth.delete(src);
       src.disconnect?.();
       this.#settle(u);
     };
@@ -323,6 +330,7 @@ export class SpeechPlayer {
     src.start(start);
     const latency = ctx.outputLatency ?? ctx.baseLatency ?? 0;
     const frames = measure(samples, SAMPLE_RATE, start + latency, HOP);
+    u.mouth.set(src, frames);
     this.#frames += frames.length;
     this.#d.cues.frames(u.bot, frames, ctx.currentTime);
     // Its end at the latest by the wall clock, for a device whose audio clock doesn't run.
@@ -371,6 +379,7 @@ export class SpeechPlayer {
       s.disconnect?.();
     }
     u.sources.clear();
+    u.mouth.clear();
     u.held.length = 0;
     if (cut && u.state === "playing") this.#d.cues.cut(u.bot);
     this.#remove(u, cut);

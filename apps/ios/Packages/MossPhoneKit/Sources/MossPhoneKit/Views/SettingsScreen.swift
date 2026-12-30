@@ -256,6 +256,18 @@ public struct SettingsScreen: View {
                     if model.app == .code { shardRow }
                     if !model.olderMoss, model.environments.count > 1 { environmentPicker }
                 }
+                if model.app == .moss, !model.host.archivedBots.isEmpty {
+                    Section {
+                        ForEach(model.host.archivedBots) { bot in
+                            VStack(alignment: .leading) {
+                                Text(verbatim: bot.name)
+                                Button(phoneText("Bring back")) { Task { await model.host.restore(bot) } }
+                                    .disabled(model.host.busy.contains("restore:" + bot.id))
+                                if let note = model.host.notes["restore:" + bot.id] { Text(phoneText(note)).cardNote() }
+                            }
+                        }
+                    } header: { FormHeader(phoneText("Archived bots")) }
+                }
                 if model.app == .moss, model.hosts.count > 1 {
                     Section {
                         ForEach(model.hosts) { host in hostButton(host, closeAfterSwitch: true) }
@@ -908,6 +920,16 @@ private struct SettingsChoicePickerScreen: View {
                         .accessibilityAddTraits(choice.value == currentEntry.value ? [.isSelected] : [])
                         .accessibilityIdentifier("settings-choice-\(choice.value.displayText)")
                     }
+                }
+                if let own = model.typedChoice(query, for: currentEntry) {
+                    Button {
+                        Task {
+                            await model.choose(currentEntry, value: .text(own))
+                            if model.error(for: currentEntry) == nil { dismiss() }
+                        }
+                    } label: { row(SettingChoice(value: .text(own), title: phoneText("Use “{0}”", own))) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings-choice-typed")
                 }
             }
             if let err = model.error(for: currentEntry) {

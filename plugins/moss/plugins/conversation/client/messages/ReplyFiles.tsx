@@ -111,6 +111,7 @@ function DrawFiles({ files, ctx, caption }: FilesProps) {
                 onContextMenu={secondary(f)}
               >
                 <img className="cl-conv-reply__img" src={src} alt={f.name} />
+                {title !== undefined && word === undefined && <span className="cl-conv-reply__download" aria-hidden="true"><IconDownload /></span>}
                 {word !== undefined && <span className="cl-conv-reply__gone">{word}</span>}
               </button>
             );
