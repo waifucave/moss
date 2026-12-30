@@ -371,7 +371,7 @@ describe("points and spots", () => {
     expect(named("Lights")).toEqual([]);
     for (const name of ["MOSS", "M\u041ESS", "moss!"]) expect([name, named(name)]).toEqual([name, ["name_reserved:/name"]]);
     expect(named("MOSS", true)).toEqual([]);
-    // Always-on-top surfaces are for a plugin with the `overlay` capability, whoever it is (F4), and cards and the tray likewise.
+    // Always-on-top surfaces are for a plugin with the `overlay` capability, whoever it is (F4), and the tray likewise.
     const float = { spot: "app.surface", component: "Float", window: { type: "overlay", alwaysOnTop: true } };
     expect(entry(float)).toEqual(["ui_window_capability:/contributes/ui/0/window/alwaysOnTop"]);
     expect(entry(float, MOSS)).toEqual(["ui_window_capability:/contributes/ui/0/window/alwaysOnTop"]);
@@ -380,9 +380,9 @@ describe("points and spots", () => {
     // approvals.all alone is refused: it is a widening of `approvals`.
     expect(validateManifest({ manifest: 1, id: "home", name: "Home", capabilities: ["approvals.all"] }, { folderName: "home" }).issues.map((i) => `${i.code}:${i.path}`)).toEqual(["capability_needs:/capabilities/0"]);
     const cards = { spot: "app.surface", component: "Float", window: { type: "overlay", cards: true } };
-    expect(entry(cards, undefined, ["approvals"])).toEqual(["ui_window_capability:/contributes/ui/0/window/cards"]);
-    expect(entry(cards, undefined, ["approvals.all"])).toEqual(["capability_needs:/capabilities/0", "ui_window_capability:/contributes/ui/0/window/cards"]);
-    expect(entry(cards, undefined, ["approvals", "approvals.all"])).toEqual([]);
+    // One made to draw the waiting cards loads, and is told that nothing gives it any.
+    expect(entry(cards)).toEqual(["surface_cards_unused:/contributes/ui/0/window/cards"]);
+    expect(entry(cards, undefined, ["approvals", "approvals.all"])).toEqual(["surface_cards_unused:/contributes/ui/0/window/cards"]);
     expect(entry({ spot: "app.surface", component: "Float", window: { type: "overlay", front: "steps-aside", summon: ["tap"] } })).toEqual([]);
     expect(entry({ spot: "app.tray", id: "put-away", title: "Hide Home", toggles: "float" })).toEqual(["ui_window_capability:/contributes/ui/0"]);
     expect(entry({ spot: "app.tray", id: "put-away", title: "Hide Home", toggles: "float" }, undefined, ["tray"])).toEqual([]);

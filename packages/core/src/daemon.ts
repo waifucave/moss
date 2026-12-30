@@ -60,7 +60,7 @@ import { OwnBrowser, connectionSaid, extensionName, extensionStage, fileOwnBrows
 import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, FreeNotice } from "./approvals/browser-choice";
 import { AccessLink, callRunsOn, partsOfPeerSession, peerSession } from "./approvals/app-access-link";
 import { AtWorkList, atWorkMethods } from "./approvals/at-work";
-import { ASIDE_TAKES, AsideQuestion, asideAnswer, SCREEN_CARD, ScreenUseList, screenUseMethods, StoppedNotice, WHO_META, whoOnScreen } from "./approvals/screen-use";
+import { ASIDE_TAKES, AsideQuestion, asideAnswer, ScreenUseList, screenUseMethods, StoppedNotice, WHO_META, whoOnScreen } from "./approvals/screen-use";
 import { ownerTold } from "./browser/handback";
 import { hearsWork, ofCodeWindow, ScreenWorks, screenWorksHandlers } from "./screen/works";
 import { BotScreens, botScreenHandlers, LOOK_TAKES, LookNotice, privacyOf, screenEndedText, screenHeldLine, shrinkForLink, type Work } from "./screen/bot-screen";
@@ -4408,7 +4408,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   Object.assign(mossLaneHandlers, atWorkMethods(atWork));
   /** Who works with the whole screen here now, for the window that goes small meanwhile (approvals/screen-use.ts). */
   const screenUse = new ScreenUseList({ now: () => Date.now(), small: () => settings?.smallWindow !== false, changed: (now) => void mossServer?.coreEvent({ type: "computers_screen_use_changed", ...now }) });
-  Object.assign(mossLaneHandlers, screenUseMethods(screenUse, (card) => pluginMcp?.tellScreens(SCREEN_CARD, { card })));
+  Object.assign(mossLaneHandlers, screenUseMethods(screenUse));
   /** The person pressed Stop on the sign OpenSky draws: the turn ends as with the chat's Stop, wherever it runs. OpenSky does nothing more for the session until
    *  it hears that the use is over: from the turn's end, or from here when none ran any more. */
   const stoppedOnScreen = async (session: string): Promise<void> => {

@@ -433,8 +433,7 @@ export const UiSchema = z.object({
     /** How the surface stands when the main window is in front: `stays` (the default) or `steps-aside` (it leaves the
      *  screen and comes back when another app is in front). */
     front: z.enum(["stays", "steps-aside"]).optional(),
-    /** The surface draws the pending cards (with `approvals` and `approvals.all`): the platform's rule is one place at a
-     *  time, so it shows them only while the main window is not in front, and the window draws them otherwise. */
+    /** Accepted, and does nothing any more: a card that waits shows in the windows of MOSS and MOSS Code, never in a surface of its own. */
     cards: z.boolean().optional(),
     /** How the user summons it: `tap` (a four-finger tap on the trackpad, when the add-on is there). */
     summon: z.array(z.enum(["tap"])).max(1).optional(),

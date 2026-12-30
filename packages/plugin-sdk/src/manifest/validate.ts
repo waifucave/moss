@@ -1370,15 +1370,7 @@ function checkUi(f: Findings, e: Record<string, unknown>, at: Seg[], ctx: CoreCt
       return false;
     };
     if (e.window.alwaysOnTop === true && !needs("alwaysOnTop", "overlay", "an always-on-top surface")) return false;
-    if (e.window.moves === true && e.window.cards === true) {
-      f.error("entry", "ui_window_moves", [...at, "window", "moves"], "a surface that draws the pending cards has its own place: the person doesn't move it");
-      return false;
-    }
-    if (e.window.cards === true && !needs("cards", "approvals.all", "a surface that draws the pending cards")) return false;
-    if (e.window.cards === true && !ctx.capabilities.includes("approvals")) {
-      f.error("entry", "ui_window_capability", [...at, "window", "cards"], "a surface that draws the pending cards needs the `approvals` capability");
-      return false;
-    }
+    if (e.window.cards === true) f.warn("surface_cards_unused", [...at, "window", "cards"], "a card that waits shows in MOSS's own windows now, so `cards` does nothing; the surface works as before");
   }
   if ((e.toggles !== undefined || e.command !== undefined) && spotName !== "app.tray") {
     f.error("entry", "ui_tray_field", [...at, e.toggles !== undefined ? "toggles" : "command"], "`toggles` and `command` are for `app.tray` entries");

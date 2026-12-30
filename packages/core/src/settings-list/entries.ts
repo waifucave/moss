@@ -238,7 +238,7 @@ const cut = (s: string, n: number): string => (s.length <= n ? s : s.slice(0, n)
 const hereLine = (name: string) => `Do this on ${name}`;
 
 /** Where a plugin's settings sit on the pages: on the one its manifest names (`page`), else MOSS Code's own settings part puts its text size under Appearance; the
- *  notifier's four switches are the Notifications section, the composer's suggested messages stand with the models that make them. Every other plugin has a section of its own, in both apps (the
+ *  notifier's switches are the Notifications section, the composer's suggested messages stand with the models that make them. Every other plugin has a section of its own, in both apps (the
  *  avatar's is MOSS Code's, which draws it). */
 function pluginPlace(pluginId: string, key: string, page: string | undefined): { section: string; apps: SettingsApp[] } | "skip" {
   if (page !== undefined) return { section: page, apps: BOTH };

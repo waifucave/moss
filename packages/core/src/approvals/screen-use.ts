@@ -22,9 +22,8 @@ import { handler, requireUser, type MethodHandler } from "../rpc/handler";
  *  MOSS's: what this side says that it takes, and the question. */
 export const ASIDE_TAKES = { aside: true, stopped: true } as const;
 export const StoppedNotice = z.object({ version: z.literal(ACCESS_VERSION), kind: z.literal("stopped"), session: z.string().min(1).max(256) });
-/** OpenSky's names for who works, in a call's `_meta`, and for a card of MOSS's at the top of the screen that its sign goes below (`computers.screenCard`: no app of this version has one). */
+/** OpenSky's name for who works, in a call's `_meta`. */
 export const WHO_META = "opensky/who";
-export const SCREEN_CARD = "notifications/opensky/screen-card";
 
 /** The sign's colours: a coding session's blue (the owner, 2026-12-26: this sign alone is blue), and a bot's as its own bubbles have it (`bubbleFill` in MOSS's
  *  conversation); OpenSky makes one darker where white words need it. A black bot is white in dark. */
@@ -113,13 +112,8 @@ export class ScreenUseList {
   told(): void { this.o.changed(this.now()); }
 }
 
-export function screenUseMethods(use: Pick<ScreenUseList, "now">, card: (at: { x: number; y: number; width: number; height: number } | null) => void): Record<string, MethodHandler> {
+export function screenUseMethods(use: Pick<ScreenUseList, "now">): Record<string, MethodHandler> {
   return {
-    [M.computersScreenCard.name]: handler(M.computersScreenCard, (p, ctx) => {
-      requireUser(ctx, "say where a card stands");
-      card(p.card);
-      return { ok: true as const };
-    }),
     [M.computersScreenUse.name]: handler(M.computersScreenUse, (_p, ctx) => {
       requireUser(ctx, "read who works with the screen");
       return use.now();
