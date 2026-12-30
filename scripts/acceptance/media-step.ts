@@ -462,7 +462,6 @@ async function editProject(ctx: ExampleCtx): Promise<string> {
 
 /** Row 1: the project is built in the editor and saved by the bot; opened from Files with its clip loaded; one edit, saved in place; reopened. */
 export async function mediaOpenSaveStep(ctx: ExampleCtx): Promise<string> {
-  if (process.env.PROOF_ROUNDS !== undefined) return "left out of the proof";
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("open-save", async () => {
     const state = (await ctx.rpc.request<{ plugin: { state: string } }>("plugin.get", { id: PLUGIN_ID }).catch(() => undefined))?.plugin.state;

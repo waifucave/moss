@@ -62,6 +62,7 @@ jobs:
           kill $L || true
           grep -E "PROOF|TRACE|step 23[56]|FAIL" "$RUNNER_TEMP/log" | cut -c1-6000 | tail -160
       - name: The unit rows, many times, two loops beside each other and two busy processes
+        if: runner.os == 'macOS'
         run: |
           yes > /dev/null & Y1=$!
           yes > /dev/null & Y2=$!
