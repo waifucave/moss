@@ -309,3 +309,33 @@ fi
 
 bwrap_profile_reconcile
 browser_profile_reconcile
+
+# ---- One copy of what both apps carry -------------------------------------------------------------------------------------------
+# MOSS and MOSS Code carry the same engine, plugins and Electron. Where both are installed, each large file of this package that
+# is the other's byte for byte, with the same rights, owner and time (so either package's own check still reads the same),
+# becomes a second name of it: about 2.5 GB once instead of twice. A package manager replaces a file and never writes into one,
+# so updating or removing either app leaves the other's file as it was. What can't be linked (another disk, no `cmp`) stays a
+# copy. MOSS's background host (resources/host) is MOSS Code's own app, so its files are looked for at the top of MOSS Code's.
+# --- one_copy begin
+one_copy() { # <this app's folder> <the other app's>
+  local mine="$1" other="$2" list f a b
+  [ -d "$mine" ] && [ -d "$other" ] && [ ! -L "$mine" ] && [ ! -L "$other" ] || return 0
+  hash cmp 2>/dev/null || return 0
+  list="$(mktemp)" || return 0
+  (cd "$mine" && find . -type f -size +16383c ! -name chrome-sandbox) > "$list" 2>/dev/null
+  while IFS= read -r f; do
+    a="$mine/$f" b="$other/$f"
+    case "$f" in ./resources/host/*) [ -f "$b" ] || b="$other/$(printf '%s' "$f" | sed 's|^\./resources/host/||')" ;; esac
+    [ -f "$b" ] && [ ! -L "$b" ] && ! [ "$a" -ef "$b" ] || continue
+    [ "$(stat -c '%s %a %u %g %Y' "$a")" = "$(stat -c '%s %a %u %g %Y' "$b")" ] || continue
+    cmp -s "$a" "$b" || continue
+    ln "$b" "$a.moss-one" 2>/dev/null || break
+    mv -f "$a.moss-one" "$a" || rm -f "$a.moss-one"
+  done < "$list"
+  rm -f "$list"
+}
+# --- one_copy end
+case '${sanitizedProductName}' in
+  moss) one_copy '/opt/moss' '/opt/moss-code' || true ;;
+  moss-code) one_copy '/opt/moss-code' '/opt/moss' || true ;;
+esac
