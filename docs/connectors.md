@@ -56,8 +56,7 @@ registers the app is given the same name by the agent SDK (from 0.0.143).
 
 ### For building and creating (2026-12-25)
 
-Every address, whether any app may sign in and what it costs was read on the maker's page (`docs` in the list), never in the public registry, which is full of strangers' servers under these
-names. Each sign-in was begun with nobody's account and ends on the maker's own login or consent page. Those whose page is drawn in a browser alone (Base44, RevenueCat, ElevenLabs, Netlify,
+The address, sign-in requirements and pricing come from the maker’s own page (`docs` in the list). Each sign-in was begun with nobody's account and ends on the maker's own login or consent page. Those whose page is drawn in a browser alone (Base44, RevenueCat, ElevenLabs, Netlify,
 PostHog, Replit, Trello, Tripo) were seen only as far as that page's address: it could still say no there, and the first real press decides. Nobody has signed in through MOSS yet.
 
 "Marks" is whether the server says of its tools which ones only read (`readOnlyHint`), as far as the maker's documentation or public source shows it without an account.
@@ -96,7 +95,8 @@ this engine an environment that is off is known again once it was on.
 
 `Suggest` and `Glossary` weigh every connector, the person's own apps and what is set up once by the same rule (`registry/word-match.ts`): whole words, then beginnings of words, and a piece
 inside a word only when nothing fits better and never one of three letters or fewer. The name and the words a service is found by (`finds`) count before the sentence about it. What fits best
-is said first; where two fit alike, a named service with no way in that MOSS could use comes first (it is done in the browser), then the person's own apps, MOSS's list and what is set up once. A new
+is said first. Where two fit alike, the person’s own apps come first, followed by maker connectors and services set up by hand.
+When no connector fits the named service, `Suggest` says so and proposes nothing. A new
 service gets the words somebody would say for it. A word that another of its kind has only in its sentence goes to that one too, or the new one stands before it: `suggest.test.ts` has the rows.
 
 ## Set up once by the person: Google and GitHub
@@ -213,7 +213,7 @@ refused, so it stays held back until one is begun again.
 
 ## No connector
 
-A bot offers these in the person's own signed-in browser instead, and looks for no stranger's server:
+For these services, `Suggest` makes no proposal unless a built-in integration can reach the account.
 
 * **WhatsApp**: Meta's server is for businesses. **Outlook** with a personal account: Microsoft's server signs in work and school accounts. **Discord**: a server answers at mcp.discord.com, but no page of Discord's says who may use it.
 * **Telegram** (https://telegram.org/tos/content-licensing) and **Spotify** forbid giving what comes through their interfaces to language models.

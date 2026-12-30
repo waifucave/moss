@@ -118,6 +118,8 @@ export interface WorldOptions {
   script?: FakeAcpStep[][];
   history?: AgentEvent[];
   level?: Level;
+  codingStart?: () => Level;
+  botLevelOf?: AgentManagerOptions["botLevelOf"];
   pluginTools?: BridgeToolSource;
   /** No approvals wired at all (the daemon without a plugin registry): no bridge tool source, so a bot's agent's `SendMessage` is refused.
    *  Otherwise a world answers every bot's agent's `SendMessage` with "allowed" (the judge's own cases are in agent-message-approval.test.ts). */
@@ -315,6 +317,8 @@ export class World {
       ...(o.childCommandsHeld === undefined ? {} : { childCommandsHeld: o.childCommandsHeld }),
       ...(o.pathFolders === undefined ? {} : { pathFolders: o.pathFolders }),
       levelOf: () => this.level,
+      ...(o.codingStart ? { codingStart: o.codingStart } : {}),
+      ...(o.botLevelOf ? { botLevelOf: o.botLevelOf } : {}),
       watchLevels: (fn) => {
         this.#levelWatchers.add(fn);
         return () => void this.#levelWatchers.delete(fn);

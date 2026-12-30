@@ -257,6 +257,7 @@
 "App icon %@" = "App icon %1$@";
 "App icon %lld" = "App icon %1$lld";
 "Appearance" = "Appearance";
+"Applies to new coding sessions on this environment. Existing sessions keep their own level." = "Applies to new coding sessions on this environment. Existing sessions keep their own level.";
 "Applies when this turn ends." = "Applies when this turn ends.";
 "Apply" = "Apply";
 "Approval" = "Approval";
@@ -290,6 +291,7 @@
 "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated." = "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated.";
 "Ask for it again" = "Ask for it again";
 "Ask for update" = "Ask for update";
+"Ask if risky" = "Ask if risky";
 "Ask once" = "Ask once";
 "Ask or tell me anything" = "Ask or tell me anything";
 "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back." = "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back.";
@@ -1709,6 +1711,7 @@
 "New branches start with" = "New branches start with";
 "New chat" = "New chat";
 "New coding session" = "New coding session";
+"New coding sessions start at" = "New coding sessions start at";
 "New file" = "New file";
 "New for {0}" = "New for {0}";
 "New for %@" = "New for %1$@";
@@ -3060,6 +3063,7 @@
 "The pictures exceed the model's limit. Send fewer or smaller pictures." = "The pictures exceed the model's limit. Send fewer or smaller pictures.";
 "The plugin couldn’t be updated." = "The plugin couldn’t be updated.";
 "The preview ended. Check that Device Preview is available on the linked Mac." = "The preview ended. Check that Device Preview is available on the linked Mac.";
+"The previous level is no longer available for bots. They now use Ask if risky." = "The previous level is no longer available for bots. They now use Ask if risky.";
 "The project environment is offline." = "The project environment is offline.";
 "The provider" = "The provider";
 "The provider didn’t respond. MOSS tried the request again." = "The provider didn’t respond. MOSS tried the request again.";

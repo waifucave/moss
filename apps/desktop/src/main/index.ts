@@ -1684,7 +1684,7 @@ function rememberSession(row: { id?: string; title?: string; backend?: string })
   if (row.id && name) sessionNames.set(row.id, name.slice(0, 100));
 }
 /** Main's own question before Fully automatic: a native dialog over the window that no page can draw or answer. A headless run has no one to ask: no. */
-async function askFullyAutomatic(windowId: number, q: { environment: string; self: boolean; choice: string; session?: boolean }): Promise<boolean> {
+async function askFullyAutomatic(windowId: number, q: { environment: string; self: boolean; choice: string; session?: boolean; codingStart?: string }): Promise<boolean> {
   // A headless test-marked or acceptance build answers as the harness wrote (MOSS_TEST_QUESTION_FILE: `yes`, else Cancel) and logs what was asked;
   // a release compiles that out and always asks the person.
   if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && headless && process.env.MOSS_TEST_QUESTION_FILE) {

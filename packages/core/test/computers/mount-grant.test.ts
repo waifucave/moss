@@ -140,7 +140,9 @@ describe("a mount's write grant, settled once on the holder", () => {
   test("lowering the holder to read-only voids a grant at once; the person's no gives none; a read-only command needs none", async () => {
     const w = await pair({ level: "ask-risky", reviewer: async () => "risky" });
     if (!w) return;
-    const { holder, call } = w.remote();
+    const { holder, call: original } = w.remote();
+    // Read only is a coding-session level. Keep the same grant and refusal checks.
+    const call = { ...original, as: { kind: "session" as const, sessionId: original.as.sessionId, sessionKind: "coding" as const } };
     const g = (await holder.grant(["home/Beta/Projects/app"], "make", call)).grants[0]!;
     await cluster!.get("Beta").node.registry.setLevel("Beta", "read-only", { via: "terminal" });
     expect(await code(holder.writeAt("home/Beta/Projects/app/a.txt", 0, { encoding: "utf8", text: "x" }, { ...call, grant: g.grant, noCard: true }))).toBe("refused:EACCES");

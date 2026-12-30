@@ -1,3 +1,4 @@
+import { actorField, type SessionActor } from "./session-level";
 // Another computer's part of the tree, over the link (spec §9.1, §8.2; the owner's item 88). Every call is a `tree.*`
 // request to the computer that holds the files, which stamps it as a `peer` itself, fences it and judges its changes
 // (`service.ts`, `holder.ts`). This side never decides what the holder allows: it carries the calling session, the
@@ -26,11 +27,11 @@ export interface TreeChangedNotice {
 const readAsk = (call: HolderCall): AskContext | undefined => (call.noCard === true || call.as.kind !== "session" ? undefined : askContextOf(call));
 
 /** What travels with every call: whose session it is for, and for a change, the level and the answer. */
-export function viaPeer(call: HolderCall): { session?: string; level?: HolderCall["level"]; answer?: HolderCall["answer"]; grant?: string } {
+export function viaPeer(call: HolderCall): { actor?: SessionActor; session?: string; level?: HolderCall["level"]; answer?: HolderCall["answer"]; grant?: string } {
   const as = call.as;
   const session = as.kind === "session" ? as.sessionId : as.kind === "peer" ? as.sessionId : undefined;
   return {
-    ...(session === undefined ? {} : { session }),
+    ...(session === undefined ? {} : { session, ...actorField(as) }),
     ...(call.level === undefined ? {} : { level: call.level }),
     ...(call.answer === undefined ? {} : { answer: call.answer }),
     ...(call.grant === undefined ? {} : { grant: call.grant }),
