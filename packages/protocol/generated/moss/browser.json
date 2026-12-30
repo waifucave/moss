@@ -2023,6 +2023,10 @@
               "data"
             ],
             "additionalProperties": false
+          },
+          "loading": {
+            "type": "boolean",
+            "const": true
           }
         },
         "additionalProperties": false

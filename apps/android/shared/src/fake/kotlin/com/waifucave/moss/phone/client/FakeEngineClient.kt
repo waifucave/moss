@@ -1776,7 +1776,7 @@ class FakeEngineClient(
     private var stills = 1L
     private var still: TabStill? = null
     private var stillSet = false
-    /** The agent takes a picture of its tab; null: there is none. */
+    /** The agent takes a picture of its tab; null: there is none of the page it is on. */
     fun setTabPicture(jpeg: ByteArray?) { stills += 1; stillSet = true; still = jpeg?.let { TabStill(stills, it) } }
     /** An older engine: no single pictures of a tab. */
     var offersPictures = true
@@ -1791,7 +1791,7 @@ class FakeEngineClient(
         if (!offersPictures) throw TabPicturesNotOffered()
         if (scenario != Scenario.browserTab || id != SampleData.alphaTab.id) throw Failure("no such tab")
         if (!stillSet) { stillSet = true; still = TabStill(1, tabStill()) }
-        return still?.takeIf { it.number != after }
+        return (still ?: throw TabPageLoading()).takeIf { it.number != after }
     }
     /** The tab's first picture; a test without the platform's graphics gives its own. */
     var tabStill: () -> ByteArray = { SampleData.tabJPEG(242, "Quarterly report") }

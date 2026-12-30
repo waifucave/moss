@@ -1,10 +1,12 @@
-// A computer's tabs in the web companion: the list kept current by the `browser` area's events, and watching one live
-// over `browser.stream`, read-only, against a fake link that answers as lane L's protocol shapes say.
+// A computer's tabs in the web companion: the list kept current by the `browser` area's events, one's stream over
+// `browser.stream`, and a tab as the person sees it (pictures until they take it over), against a fake link that answers as
+// the protocol's shapes say.
 
 import { describe, expect, test } from "bun:test";
 
-import type { LinkStream } from "../protocol/rtc-link";
+import { LinkError, type LinkStream } from "../protocol/rtc-link";
 import type { TabPicture, TabStreamDecoders } from "../src/tab-stream";
+import { keyInput, TabViewer, type ViewerLink } from "../src/tab-viewer";
 import { type BrowserTab, ownerLabel, readTab, TabList, TabStreamInbox, tabTitle, TabWatch, type WatchState } from "../src/tabs";
 
 const tabView = (id: string, over: Record<string, unknown> = {}) => ({
@@ -84,7 +86,22 @@ function fakeLink(answers: Record<string, (params: Record<string, unknown>) => u
     return { aborted, written, send: (b: Uint8Array) => data?.(b), finish: (e?: Error) => end?.(e) };
   };
   const notify = (method: string, p: unknown) => notes.get(method)?.forEach((fn) => fn(p));
-  return { link, calls, open, notify, listeners: () => notes.get("core.event")?.size ?? 0 };
+  /** What the page opened itself, and the lines it wrote there. */
+  const inputs: { meta: unknown; lines: unknown[]; ended: boolean; say(text: string): void }[] = [];
+  const viewer: ViewerLink = {
+    ...link,
+    openStream: (label, priority, meta) => {
+      expect([label, priority]).toEqual(["browser.input", "control"]);
+      let data: ((b: Uint8Array) => void) | undefined;
+      const i = { meta, lines: [] as unknown[], ended: false, say: (t: string) => data?.(new TextEncoder().encode(t)) };
+      inputs.push(i);
+      return {
+        id: "i", label, priority, write: async (b: Uint8Array) => void i.lines.push(JSON.parse(new TextDecoder().decode(b))), end: () => void (i.ended = true), abort: () => {},
+        onData: (fn: (b: Uint8Array) => void) => ((data = fn), () => {}), onEnd: () => () => {},
+      } as LinkStream;
+    },
+  };
+  return { link, viewer, inputs, calls, open, notify, listeners: () => notes.get("core.event")?.size ?? 0 };
 }
 
 const images = (): TabStreamDecoders => ({
@@ -381,5 +398,121 @@ describe("watching a tab", () => {
     s.send(stamped(3, 30));
     await tick();
     expect(s.written).toEqual([ackBytes(10), ackBytes(20), ackBytes(30)]);
+  });
+});
+
+describe("a tab as the person sees it", () => {
+  const still = (n: number, number = n) => ({ image: { number, width: 640, height: n, data: btoa(String.fromCharCode(...jpegOf(n))) } });
+  function view(answers: Parameters<typeof fakeLink>[0]) {
+    const f = fakeLink({ "browser.stream": (p) => (p.on === true ? { stream: "st" } : {}), "browser.take": () => ({ ok: true }), "browser.giveBack": () => ({ ok: true }), ...answers });
+    const pictures: number[] = [], said: string[] = [];
+    const v = new TabViewer(f.viewer, new TabStreamInbox(f.link), "t1", {
+      codecs: ["jpeg"], decoders: images(), paceMs: 5, onPicture: (p) => pictures.push(p.height),
+      onChange: (s, held, note) => {
+        const line = [s.kind, ...(s.kind === "pictures" && s.loading ? ["loading"] : []), ...(held ? ["held"] : []), ...(note !== undefined ? [note] : [])].join(", ");
+        if (said.at(-1) !== line) said.push(line);
+      },
+    });
+    const streams = () => f.calls.filter((c) => c[0] === "browser.stream").map((c) => c[1].on);
+    return { f, v, pictures, said, streams };
+  }
+  const until = async (holds: () => boolean) => { for (let i = 0; i < 400 && !holds(); i++) await new Promise((r) => setTimeout(r, 5)); expect(holds()).toBe(true); };
+
+  test("opening it shows its newest picture and each new one, and starts no stream; a page not pictured yet is loading", async () => {
+    let n = 3, loading = false;
+    const w = view({ "browser.picture": (p) => (loading ? { loading: true } : p.after === n ? {} : still(n)) });
+    void w.v.start();
+    await until(() => w.pictures.length === 1 && w.f.calls.length > 3);
+    loading = true;
+    await until(() => w.said.at(-1) === "pictures, loading");
+    [n, loading] = [4, false];
+    await until(() => w.pictures.length === 2);
+    expect(w.pictures).toEqual([3, 4]);
+    await until(() => w.said.length === 4);
+    expect(w.said).toEqual(["starting", "pictures", "pictures, loading", "pictures"]);
+    expect(w.streams()).toEqual([]);
+    expect(w.f.calls.slice(0, 2)).toEqual([["browser.picture", { id: "t1" }], ["browser.picture", { id: "t1", after: 3 }]]);
+    await w.v.leave();
+    expect(w.streams()).toEqual([]);
+  });
+
+  test("Take over starts the stream and the person's input; Give back ends both, and it is pictures again", async () => {
+    const w = view({ "browser.picture": (p) => (p.after === 3 ? {} : still(3)) });
+    w.v.send({ kind: "ime", text: "nobody has it" });
+    void w.v.start();
+    await until(() => w.v.canTakeOver);
+    await w.v.takeOver();
+    expect(w.f.calls.slice(-2)).toEqual([["browser.stream", { id: "t1", on: true, codecs: ["jpeg"] }], ["browser.take", { id: "t1", stream: "st" }]]);
+    w.v.send({ kind: "ime", text: "before the page is here" });
+    const s = w.f.open({ v: 1, stream: "st", tab: "t1", computer: "Studio" });
+    s.send(new Uint8Array([...config(), ...picture(9)]));
+    await until(() => w.said.at(-1) === "live, held");
+    expect(w.v.size).toEqual({ width: 1280, height: 800 });
+    expect(w.pictures).toEqual([3, 9]);
+    w.v.send({ kind: "mouse", type: "down", x: 1, y: 2 }, { kind: "ime", text: "a".repeat(700) }, { kind: "key", type: "down", key: "Enter" });
+    await tick();
+    expect(w.f.inputs.map((i) => [i.meta, i.lines])).toEqual([[{ stream: "st" }, [
+      { kind: "mouse", type: "down", x: 1, y: 2 }, { kind: "ime", text: "a".repeat(600) }, { kind: "ime", text: "a".repeat(100) }, { kind: "key", type: "down", key: "Enter" },
+    ]]]);
+    w.f.inputs[0]!.say('{"error":"The page isn\'t taking this.","code":"input_failed"}\n');
+    expect(w.said.at(-1)).toBe("live, held, The page isn't taking this.");
+    await w.v.giveBack();
+    await until(() => w.pictures.length === 3);
+    expect(w.v.state).toEqual({ kind: "pictures" });
+    expect([w.v.held, w.f.inputs[0]!.ended, w.streams()]).toEqual([false, true, [true, false]]);
+    expect(w.f.calls.filter((c) => c[0] === "browser.giveBack")).toHaveLength(1);
+    await w.v.leave();
+    expect(w.streams()).toEqual([true, false]);
+  });
+
+  test("leaving a tab that is held gives it back and ends its stream; one that can't be taken over is said and not streamed", async () => {
+    const w = view({ "browser.picture": () => still(3) });
+    void w.v.start();
+    await until(() => w.v.canTakeOver);
+    await w.v.takeOver();
+    await w.v.leave();
+    expect(w.f.calls.slice(-2)).toEqual([["browser.giveBack", { id: "t1" }], ["browser.stream", { id: "t1", on: false }]]);
+
+    const r = view({ "browser.picture": () => still(3), "browser.take": () => { throw new Error("no"); } });
+    void r.v.start();
+    await until(() => r.v.canTakeOver);
+    await r.v.takeOver();
+    expect(r.said.at(-1)).toBe("pictures, This tab can't be taken over right now.");
+    expect([r.v.held, r.f.inputs.length, r.streams()]).toEqual([false, 0, [true, false]]);
+    await r.v.leave();
+  });
+
+  test("an older computer's tab is streamed as before; a closed one is said, and one out of reach comes back by itself", async () => {
+    const old = view({});
+    await old.v.start();
+    expect(old.streams()).toEqual([true]);
+    old.f.open({ v: 1, stream: "st", tab: "t1", computer: "Studio" }).send(new Uint8Array([...config(), ...picture(9)]));
+    await until(() => old.said.at(-1) === "live");
+    expect(old.v.canTakeOver).toBe(true);
+    await old.v.leave();
+
+    let fails: string | undefined;
+    const w = view({ "browser.picture": () => { if (fails !== undefined) throw new LinkError(fails as "offline", fails); return still(3); } });
+    void w.v.start();
+    await until(() => w.said.at(-1) === "pictures");
+    fails = "offline";
+    await until(() => w.said.at(-1) === "failed");
+    fails = undefined;
+    await until(() => w.said.at(-1) === "pictures");
+    fails = "not_found";
+    await until(() => w.v.state.kind === "ended");
+    expect(w.v.state).toEqual({ kind: "ended", reason: "closed" });
+    expect(w.streams()).toEqual([]);
+    await w.v.leave();
+  });
+
+  test("a letter is text, a named key or a letter with Control a key", () => {
+    const e = (key: string, more: object = {}) => keyInput({ type: "keydown", key, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...more });
+    expect(e("a")).toEqual({ kind: "ime", text: "a" });
+    expect(e("a", { type: "keyup" })).toBeUndefined();
+    expect(e("ArrowUp")).toEqual({ kind: "key", type: "down", key: "Up" });
+    expect(e("Enter", { type: "keyup" })).toEqual({ kind: "key", type: "up", key: "Enter" });
+    expect(e("a", { ctrlKey: true })).toEqual({ kind: "key", type: "down", key: "a", modifiers: ["control"] });
+    expect(e("Shift", { shiftKey: true })).toBeUndefined();
   });
 });

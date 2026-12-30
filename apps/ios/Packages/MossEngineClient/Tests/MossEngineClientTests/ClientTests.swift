@@ -1500,6 +1500,11 @@ final class ClientTests: XCTestCase {
         }
         conn.hostRefusal = .offline("not connected")
         do { _ = try await c.tabPicture(id: "t1", after: nil, on: nil); XCTFail("out of reach") } catch let e as LinkError { XCTAssertEqual(e, .offline("not connected")) }
+        conn.hostRefusal = nil
+        conn.answers["browser.picture"] = #"{"loading":true}"#
+        do { _ = try await c.tabPicture(id: "t1", after: 4, on: nil); XCTFail("the page has no picture yet") } catch is TabPageLoading {}
+        conn.hostRefusal = .rpc(code: -32600, words: "The page has changed.", dataJSON: nil)
+        do { _ = try await c.pointed(tab: "t1", at: .part(0), on: nil); XCTFail("the page went on") } catch is PageChanged {}
     }
 
     func testAnEngineWithoutThePhoneDoorsSaysSo() async throws {

@@ -4,7 +4,7 @@
 // input worked through it on all three OSes. It runs as the viewport page's sandboxed preload; the main process side
 // is `../viewport.ts`. Bundled to one CommonJS file (`BROWSER_ASSETS` in `../assets.ts`); `electron` stays a require.
 //
-// Main → here:  frame (meta, BGRA pixels), control (bool), cursor (type)
+// Main → here:  frame (meta, BGRA pixels), control (bool), cursor (type), loading (bool), take (the button's words, or null)
 // Here → main:  input (an Electron input event, or {kind}), ack (seq), size ({w, h})
 
 import { pictureFit, pictureOffset } from "../picture-offset";
@@ -79,6 +79,15 @@ ipc.on(`${CH}:loading`, (_e, on: boolean) => {
   document.getElementById("loading")?.toggleAttribute("hidden", on !== true);
 });
 
+// "Take over", over the picture of a page of another environment until the person has it.
+ipc.on(`${CH}:take`, (_e, words: string | null) => {
+  const take = document.getElementById("take");
+  if (take === null) return;
+  take.textContent = words ?? "";
+  if (words === null && document.activeElement === take) keys?.focus();
+  take.toggleAttribute("hidden", words === null);
+});
+
 ipc.on(`${CH}:control`, (_e, on: boolean) => {
   control = on;
   if (on) keys?.focus();
@@ -126,6 +135,11 @@ function setup(): void {
     const by = page !== undefined && canvas !== null && canvas.clientWidth > 0 ? page.w / canvas.clientWidth : 1;
     return { x: Math.round(e.offsetX * by), y: Math.round(e.offsetY * by) };
   };
+  const take = document.getElementById("take");
+  let pressedAt: number | undefined;
+  take?.addEventListener("mousedown", (e) => { pressedAt = e.isTrusted && e.timeStamp > 0 ? performance.timeOrigin + e.timeStamp : undefined; });
+  // (A key's click has no count.)
+  take?.addEventListener("click", (e) => send({ kind: "take", by: e.detail === 0 ? "key" : "press", ...(e.detail > 0 && pressedAt !== undefined ? { pressedAt } : {}) }));
   canvas.addEventListener("mousedown", (e) => {
     if (!control) return;
     e.preventDefault();

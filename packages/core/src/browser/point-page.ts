@@ -4,6 +4,8 @@
 import type { BrowserPointArea as Area, BrowserPagePart as PagePart, BrowserPageReading as PageReading, BrowserPartWords as PartWords } from "@waifucave/moss-protocol";
 import { BrowserError } from "./policy";
 
+/** (The phones know it by these words.) */
+export const PAGE_CHANGED = "The page has changed.";
 export const PARTS_MAX = 2_000;
 export const WORDS_MAX = 4_000;
 const NAME_MAX = 60;
@@ -27,6 +29,8 @@ export function readPage(ask: number | Area | null, partsMax: number, wordsMax: 
   };
   if (typeof ask === "number") {
     const el = kept.__mossParts?.[ask];
+    // (The page drew itself anew without it: what the person chose isn't there any more.)
+    if (el?.isConnected === false) return { words: "", place: "", gone: true } as PartWords;
     return el === undefined ? { words: "", place: "" } : { words: wordsOf(el).slice(0, wordsMax), place: placeOf(el) };
   }
   if (ask !== null) {
@@ -90,9 +94,10 @@ export class PagePoints {
       this.#worlds.delete(tab);
       this.#worlds.set(tab, world);
       if (this.#worlds.size > 8) this.#worlds.delete(this.#worlds.keys().next().value!);
-    } else if (world?.document !== document) throw new BrowserError("page_failed", "The page has changed.");
+    } else if (world?.document !== document) throw new BrowserError("page_failed", PAGE_CHANGED);
     const got = (await cdp(tab, "Runtime.evaluate", { expression: expression(of ?? null), contextId: world!.contextId, returnByValue: true, awaitPromise: false, silent: true })) as { result?: { value?: unknown }; exceptionDetails?: unknown };
     if (got?.exceptionDetails !== undefined || got?.result?.value === undefined) throw new BrowserError("page_failed", "The page can't be read.");
+    if ((got.result.value as { gone?: boolean }).gone === true) throw new BrowserError("page_failed", PAGE_CHANGED);
     return got.result.value as PageReading | PartWords;
   }
 }

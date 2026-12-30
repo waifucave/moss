@@ -2972,6 +2972,8 @@
 "The other environment did not confirm deletion." = "もう一方の環境から削除の確認が届きませんでした。";
 "The page can’t be shown now." = "このページは現在表示できません。";
 "The page couldn't be read. Try again." = "ページを読み取れませんでした。もう一度お試しください。";
+"The page has changed. Point at it again." = "ページが変わりました。もう一度選んでください。";
+"The page is loading." = "ページを読み込んでいます。";
 "The page isn't taking input right now." = "現在、このページに入力できません。";
 "The page isn't taking your input right now." = "現在、このページに入力できません。";
 "The part that matters" = "注目する部分";

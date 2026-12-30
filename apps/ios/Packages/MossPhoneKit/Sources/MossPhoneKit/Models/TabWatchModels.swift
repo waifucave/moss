@@ -38,6 +38,8 @@ public struct TabPicture: Equatable, Sendable {
     public let jpeg: Data
     public init(number: UInt64, jpeg: Data) { self.number = number; self.jpeg = jpeg }
 }
+/// The page the tab is on has no picture yet: one had before is of another page.
+public struct TabPageLoading: Error, Equatable, Sendable { public init() {} }
 /// The tab isn't there any more.
 public struct TabGone: Error, Equatable, Sendable { public init() {} }
 /// An older engine, which gives a phone no single pictures of a tab.

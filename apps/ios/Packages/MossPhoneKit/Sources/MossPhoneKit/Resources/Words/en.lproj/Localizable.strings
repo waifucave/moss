@@ -2972,6 +2972,8 @@
 "The other environment did not confirm deletion." = "The other environment did not confirm deletion.";
 "The page can’t be shown now." = "The page can’t be shown now.";
 "The page couldn't be read. Try again." = "The page couldn't be read. Try again.";
+"The page has changed. Point at it again." = "The page has changed. Point at it again.";
+"The page is loading." = "The page is loading.";
 "The page isn't taking input right now." = "The page isn't taking input right now.";
 "The page isn't taking your input right now." = "The page isn't taking your input right now.";
 "The part that matters" = "The part that matters";

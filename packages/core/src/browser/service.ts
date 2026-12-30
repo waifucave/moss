@@ -360,7 +360,7 @@ export class BrowserService {
     const entry = this.entry(caller, id, { lookOnly: true });
     if (entry.phone !== undefined) throw new BrowserError("not_yours", "a tab on the phone is watched on the phone; it isn't shown from here");
     const image = await this.pictures.newest(entry.view, after);
-    return image === undefined ? {} : { image };
+    return image === undefined ? {} : image === "loading" ? { loading: true } : { image };
   }
 
   /** A streamed tab's chunk from the app (lane E's carriage of the app's `streamData`), or from the headless shell. */
@@ -681,8 +681,9 @@ export class BrowserService {
     if (opts.quality !== undefined && (!Number.isInteger(opts.quality) || opts.quality < 1 || opts.quality > 100)) {
       throw new BrowserError("bad_viewport", "quality is a whole number from 1 to 100");
     }
+    const { url } = entry.view, begun = this.now();
     const shot = (await this.command(id, { kind: "screenshot", format, ...(opts.quality !== undefined ? { quality: opts.quality } : {}) })) as Screenshot;
-    if (entry.phone === undefined && typeof shot?.data === "string") this.pictures.took(entry.view, shot.data);
+    if (entry.phone === undefined && typeof shot?.data === "string" && entry.view.url === url) this.pictures.took(entry.view, shot.data, begun);
     return shot;
   }
 
@@ -691,10 +692,11 @@ export class BrowserService {
     if (this.isRemote(caller, id)) return this.remote!.cdp(caller, id, method, params, opts.viewport);
     const entry = this.entry(caller, id, { lookOnly: false });
     checkPoint(method, opts.viewport, entry.view.viewport);
+    const { url } = entry.view, begun = this.now();
     const answer = await this.command(id, { kind: "cdp", method, ...(params !== undefined ? { params } : {}) });
     // The agent's picture of the page (one cut out of it isn't).
     const shot = method === "Page.captureScreenshot" && params?.["clip"] === undefined ? (answer as { data?: unknown } | null)?.data : undefined;
-    if (entry.phone === undefined && typeof shot === "string") this.pictures.took(entry.view, shot);
+    if (entry.phone === undefined && typeof shot === "string" && entry.view.url === url) this.pictures.took(entry.view, shot, begun);
     return answer;
   }
 

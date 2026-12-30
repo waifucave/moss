@@ -372,11 +372,13 @@ export const BROWSER_METHODS = {
   }),
   browserPicture: defineMethod({
     /** What a viewer sees of a tab before it takes it over: the newest picture there is, the agent's own or one this environment has of the tab anyway.
-     *  Nothing is streamed for it; a tab that has none yet is asked for one, once. Who may ask is who may watch it (`browser.stream`). */
+     *  Nothing is streamed for it; while somebody asks, one is made every few seconds where none came by itself. `loading`: there is none yet of the page the
+     *  tab is on, and what the caller has is of another one. Who may ask is who may watch it (`browser.stream`). */
     name: "browser.picture", owner: "L", roles: ["remote", "peer"], capability: "browser",
     params: z.object({ id: utf16(128, 1), /** The number of the picture the caller has: the same one isn't sent again. */ after: z.number().int().min(0).optional(), ...Whose }),
     result: z.object({
       image: z.object({ number: z.number().int().min(1), width: z.number().int().positive(), height: z.number().int().positive(), /** A JPEG, base64. */ data: utf16(Math.ceil(SCREEN_BOT_PICTURE_MAX / 3) * 4) }).optional(),
+      loading: z.literal(true).optional(),
     }),
     doc: "The newest picture of a tab of this environment, or of another one (`computer`), for another of the person's devices. It starts no stream.",
   }),

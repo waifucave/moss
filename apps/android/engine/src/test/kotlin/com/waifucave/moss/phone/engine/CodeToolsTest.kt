@@ -133,6 +133,10 @@ class CodeToolsTest {
         }
         refusal = EngineRpcError(-32603, "a slip")
         try { calls.tabPicture("t1", null, null); fail("a slip") } catch (_: EngineRpcError) {}
+        refusal = null; answer = """{"loading":true}"""
+        try { calls.tabPicture("t1", 4, null); fail("the page has no picture yet") } catch (_: TabPageLoading) {}
+        refusal = EngineRpcError(-32600, "The page has changed.")
+        try { calls.pointed("t1", PageChoice.Part(0), null); fail("the page went on") } catch (_: PageChanged) {}
     }
 
     @Test fun archiveShowsOnlyTheTwoMessageKindsAndKeepsTheCursor() = runBlocking {

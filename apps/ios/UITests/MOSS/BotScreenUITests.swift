@@ -75,6 +75,30 @@ final class BotScreenUITests: XCTestCase {
         XCTAssertFalse(live.exists)
     }
 
+    /// The same tab from the chat's Browser button: the whole button takes the finger, and at the largest letters Give back is reached with the keyboard up.
+    func testTheChatsBrowserButtonOpensTheTabAndGiveBackIsReached() {
+        for more in [[], ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]] {
+            app.launchArguments = ["-screen", "conversation", "-scenario", "browserTab", "-open", "alpha", "-stillMotion"] + more
+            app.launch()
+            let browser = app.buttons["browser-button"].firstMatch
+            XCTAssertTrue(browser.waitForExistence(timeout: 60), app.debugDescription)
+            // Beside the drawing's lines.
+            browser.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+            let take = app.buttons["tab-take-over"].firstMatch
+            XCTAssertTrue(take.waitForExistence(timeout: 30), app.debugDescription)
+            take.tap()
+            let back = app.buttons["tab-give-back"].firstMatch
+            XCTAssertTrue(back.waitForExistence(timeout: 30), app.debugDescription)
+            let keys = app.keyboards.firstMatch
+            XCTAssertTrue(keys.waitForExistence(timeout: 20))
+            let sheet = app.scrollViews.containing(.button, identifier: "tab-give-back").firstMatch
+            for _ in 0..<4 where back.frame.maxY > keys.frame.minY { sheet.swipeUp(velocity: .slow) }
+            XCTAssertLessThanOrEqual(back.frame.maxY, keys.frame.minY, "over the keyboard")
+            back.tap()
+            XCTAssertTrue(take.waitForExistence(timeout: 30), "pictures again")
+        }
+    }
+
     func testWithNothingToShowOneLineSaysSo() {
         open(scenario: "quiet")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'uses a tool that shows its work'")).firstMatch.waitForExistence(timeout: 60), app.debugDescription)

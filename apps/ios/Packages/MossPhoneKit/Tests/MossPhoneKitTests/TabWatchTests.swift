@@ -128,6 +128,19 @@ final class TabWatchTests: XCTestCase {
         m.stop()
     }
 
+    func testAPageWithNoPictureYetIsLoadingAndTheOneBeforeIsNotShownForIt() async {
+        let c = fake()
+        let m = await watched(c)
+        await until("its picture") { m.seen }
+        await c.setTabPicture(nil)
+        await until("it is loading") { m.loading && !m.seen }
+        XCTAssertEqual(m.state, .pictures)
+        XCTAssertTrue(m.canTakeOver)
+        await c.setTabPicture(SampleData.tabJPEG(shade: 0.4))
+        await until("the new page") { m.seen && !m.loading }
+        m.stop()
+    }
+
     func testTheAppAwayFromTheFrontAsksForNothing() async {
         let c = fake()
         let m = await watched(c)

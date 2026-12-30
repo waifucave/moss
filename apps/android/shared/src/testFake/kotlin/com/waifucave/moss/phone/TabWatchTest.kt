@@ -139,6 +139,18 @@ class TabWatchTest {
         assertTrue(r.model.seen)
     }
 
+    @Test fun aPageWithNoPictureYetIsLoadingAndTheOneBeforeIsNotShownForIt() = runTest {
+        val r = Rig(backgroundScope, jpegScript(1000))
+        r.model.start(); testScheduler.runCurrent()
+        assertTrue(r.model.seen); assertFalse(r.model.loading)
+        r.client.setTabPicture(null)
+        testScheduler.advanceTimeBy(1_100)
+        assertTrue(r.model.loading); assertFalse(r.model.seen); assertTrue(r.model.canTakeOver)
+        r.client.setTabPicture(byteArrayOf(2))
+        testScheduler.advanceTimeBy(1_100)
+        assertTrue(r.model.seen); assertFalse(r.model.loading)
+    }
+
     @Test fun theAppAwayFromTheFrontAsksForNothing() = runTest {
         val r = Rig(backgroundScope, jpegScript(1000))
         r.model.start(); testScheduler.runCurrent()
@@ -533,6 +545,18 @@ class TabWatchTest {
         m.choose(PageChoice.Marked(PageArea(10.0, 10.0, 90.0, 40.0)))
         m.addPointed {}; testScheduler.runCurrent()
         assertEquals("Marked area", box.single().name); assertEquals("90x40", box.single().picture.decodeToString())
+    }
+
+    @Test fun aPageThatWentOnSinceItWasReadIsSaidAndIsPointedAtAnew() = runTest {
+        val (m, client) = pointing()
+        m.startPointing(); testScheduler.runCurrent()
+        m.choose(PageChoice.Part(0))
+        client.code.pageChanged = true
+        m.addPointed { fail("not added") }; testScheduler.runCurrent()
+        assertNull(m.pointing); assertEquals("The page has changed. Point at it again.", m.pointNote); assertTrue(box.isEmpty())
+        client.code.pageChanged = false
+        m.startPointing(); testScheduler.runCurrent()
+        assertNotNull(m.pointing); assertNull(m.pointNote)
     }
 
     @Test fun whatHasNoRoomOrCannotBeReadIsSaidAndTheChoiceStays() = runTest {
