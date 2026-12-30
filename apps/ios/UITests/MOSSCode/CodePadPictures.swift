@@ -118,6 +118,7 @@ final class CodePadPictures: XCTestCase {
             let tab = app.buttons["Task board"].firstMatch
             XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: true, timeout: 40))
             XCTAssertTrue(app.descendants(matching: .any)["tab-picture"].firstMatch.waitForExistence(timeout: 20))
+            XCTAssertGreaterThanOrEqual(tab.frame.minY, 24, "the tabs stand under the clock's row")
             Thread.sleep(forTimeInterval: 2)
             try shot("panels", look)
             guard look == "light" else { continue }

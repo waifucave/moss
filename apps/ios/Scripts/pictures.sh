@@ -417,7 +417,7 @@ for AP in light dark; do
   shoot $AP code $CODE chat-shard -screen settings -settingsTab shard
   # The Account tab and what else the desktop's Settings has: after only, the pages are new.
   if [ "$LABEL" = after ]; then
-    for page in "tab account" "setup account|setup" "file account|file" "others coding|others" "others-found coding|others|look" "plugins plugins" "picked plugins|weather" "relay devices" "about about"; do
+    for page in "tab account" "setup account|setup" "file account|file" "others coding|others" "others-found coding|others|look" "plugins plugins" "relay devices" "about about"; do
       set -- $page
       shoot $AP code $CODE "own-$1" -screen settings -scenario work -settingsTab "$2"
       shoot $AP code $CODE "own-$1-ja" -screen settings -scenario work -settingsTab "$2" -moss.phone.language ja
