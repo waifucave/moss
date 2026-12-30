@@ -265,7 +265,8 @@ if (import.meta.main) {
   const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
   for (const [page, w] of Object.entries(r.weight)) console.log(`${page}  html ${kb(w.html)}  css ${kb(w.css)}  js ${kb(w.js)}  pictures ${kb(w.images)}`);
   console.log(`\nlinks out (followed by a person, never loaded): ${r.outbound.length}`);
-  for (const o of r.outbound) console.log(`  ${o}`);
+  // The address a person writes to isn't printed: it comes from outside the repository, and a log may be public.
+  for (const o of r.outbound) console.log(`  ${o.startsWith("mailto:") ? "mailto: (the contact's)" : o}`);
   if (r.problems.length > 0) {
     console.error(`\n${r.problems.length} problem(s):`);
     for (const p of r.problems) console.error(`  ${p}`);

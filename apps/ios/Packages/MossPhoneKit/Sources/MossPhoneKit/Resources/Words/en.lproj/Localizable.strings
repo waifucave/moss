@@ -3283,6 +3283,7 @@
 "This happened again. " = "This happened again. ";
 "This iPad" = "This iPad";
 "This iPhone" = "This iPhone";
+"This is a demo. Nothing you type here is kept." = "This is a demo. Nothing you type here is kept.";
 "This is for this {0} alone: your other {1}sessions keep theirs. You still get a card for whatever it asks about.{2}" = "This is for this {0} alone: your other {1}sessions keep theirs. You still get a card for whatever it asks about.{2}";
 "This is for this %@ alone: your other %@sessions keep theirs. You still get a card for whatever it asks about.%@" = "This is for this %1$@ alone: your other %2$@sessions keep theirs. You still get a card for whatever it asks about.%3$@";
 "This is for this %@ alone: your other %@sessions keep theirs. You still get a card for whatever it asks about.%lld" = "This is for this %1$@ alone: your other %2$@sessions keep theirs. You still get a card for whatever it asks about.%3$lld";

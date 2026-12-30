@@ -8,6 +8,7 @@
   "scripts": {
     "build": "bun src/build.ts",
     "check": "bun src/build.ts && bun src/check.ts dist",
+    "deploy": "bun src/build.ts --deploy && bun src/check.ts dist && ../../node_modules/.bin/wrangler deploy --env production",
     "serve": "bun src/serve.ts dist",
     "render": "bun scripts/render.ts",
     "test": "bun test",
