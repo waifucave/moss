@@ -574,7 +574,7 @@ jobs:
       - name: Draw the landing page and the pages with a picture
         working-directory: services/site
         env:
-          PAGES: '^(landing-(unreleased|top)|landing-phones-(unreleased|released)|privacy(-released)?|delete-account|docs-(install|approvals|plugins|connectors|canvas|moss-code|side-panel))-(1440|390)-(light|dark)\.png$'
+          PAGES: '^(landing-(unreleased|top)|landing-phones-(unreleased|released)|(ja-)?privacy(-released)?|(ja-)?delete-account|docs-(install|approvals|plugins|connectors|canvas|moss-code|side-panel))-(1440|390)-(light|dark)\.png$'
         run: |
           browser="$(find "$HOME/.cache/ms-playwright" -type f -name 'chrome-headless-shell' | head -1)"
           [ -n "$browser" ] || { echo "no headless browser"; exit 1; }

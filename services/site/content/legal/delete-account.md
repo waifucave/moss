@@ -15,7 +15,7 @@ Or type `moss account delete` in a terminal there. It says what goes and asks yo
 ## What is deleted
 
 - your sign-in, with your email address;
-- the list of your devices, with their names and public keys;
+- the list of your devices, with their names and public keys and a mark of the sign-in each one used;
 - your phones' push addresses;
 - your environments' webhook keys, and webhook calls still waiting for them;
 - what MOSS Cloud counted for you.

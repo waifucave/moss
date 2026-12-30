@@ -152,6 +152,9 @@ final class ShopPictures: XCTestCase {
             XCTAssertTrue(says("All right, I sent nothing."))
             write("Set up the weather forecast")
             XCTAssertTrue(says("Save Weather service key?")); try picture("demo-key-light")
+            app.buttons["Where it is kept"].firstMatch.tap()
+            XCTAssertTrue(says("Nothing you type here is kept.")); try picture("demo-key-where-light")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
             let field = app.secureTextFields["private-entry-field"]
             XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 15)); field.tap(); field.typeText("made-up")
             app.buttons["Save"].firstMatch.tap()

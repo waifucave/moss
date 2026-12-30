@@ -84,8 +84,8 @@ export async function buildSite(opts: BuildOptions = {}): Promise<BuildResult> {
   };
 
   const pages: string[] = [];
-  const put = (path: string, title: string, description: string, body: ReturnType<typeof html>, docs: boolean, plain = false) => {
-    write(out, path, tidy(page({ title, description, path, body, assets, config, docs, plain })));
+  const put = (path: string, title: string, description: string, body: ReturnType<typeof html>, docs: boolean, plain = false, lang?: "ja") => {
+    write(out, path, tidy(page({ title, description, path, body, assets, config, docs, plain, ...(lang === undefined ? {} : { lang }) })));
     pages.push(path);
   };
 
@@ -93,7 +93,7 @@ export async function buildSite(opts: BuildOptions = {}): Promise<BuildResult> {
   const docs = docsPages(config);
   for (const p of docs.pages) put(p.url, p.title, p.description, p.body, true);
   write(out, "/docs/search.json", JSON.stringify(docs.search));
-  for (const p of legalPages(config)) put(p.url, p.title, p.description, p.body, false);
+  for (const p of legalPages(config)) put(p.url, p.title, p.description, p.body, false, false, p.lang);
   // Terms: a placeholder until the first release, when the real ones are published.
   put("/terms/", "Terms: MOSS", "MOSS's terms of use come with the first release.", html`<section class="wrap lost">
 <h1>Terms</h1>

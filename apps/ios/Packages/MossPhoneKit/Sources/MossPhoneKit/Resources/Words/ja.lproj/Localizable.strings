@@ -3201,6 +3201,7 @@
 "This happened again. " = "同じ問題が再び発生しました。";
 "This iPad" = "このiPad";
 "This iPhone" = "このiPhone";
+"This is a demo. Nothing you type here is kept." = "これはデモです。ここに入力したものは保存されません。";
 "This is for this {0} alone: your other {1}sessions keep theirs. You still get a card for whatever it asks about.{2}" = "この{0}にだけ適用します。他の{1}セッションの設定は変わりません。確認が必要な操作には引き続きカードが表示されます。{2}";
 "This is for this %@ alone: your other %@sessions keep theirs. You still get a card for whatever it asks about.%@" = "この%1$@にだけ適用します。他の%2$@セッションの設定は変わりません。確認が必要な操作には引き続きカードが表示されます。%3$@";
 "This is for this %@ alone: your other %@sessions keep theirs. You still get a card for whatever it asks about.%lld" = "この%1$@にだけ適用します。他の%2$@セッションの設定は変わりません。確認が必要な操作には引き続きカードが表示されます。%3$lld";

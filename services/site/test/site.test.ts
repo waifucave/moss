@@ -138,6 +138,22 @@ describe("the built site", () => {
     expect(configProblem(withSwitches(base, { phones: RELEASED_PHONES, contact }))).toBeUndefined();
   }, 60_000);
 
+  test("the privacy policy and the page on deleting an account stand in Japanese too, each leading to the other language, section for section", async () => {
+    const contact = { name: "Example Maker", address: "", email: "privacy@example.com", since: "2 January 2030" };
+    const draft = await build("unreleased", { state: "unreleased" }), out = await build("phones", { phones: RELEASED_PHONES, contact });
+    for (const slug of ["privacy", "delete-account"]) {
+      const [en, ja] = [read(draft, `/${slug}/`), read(draft, `/ja/${slug}/`)];
+      expect(en).toContain(`href="/ja/${slug}/"`);
+      expect(ja).toContain(`href="/${slug}/"`);
+      expect(ja).toContain('tabindex="-1" lang="ja"');
+      for (const part of [/<h2/g, /<strong>/g, /<li>/g]) if (slug === "privacy" || String(part) !== "/<strong>/g") expect([slug, String(part), ja.match(part)?.length]).toEqual([slug, String(part), en.match(part)?.length]);
+      expect(ja).toContain("最初のリリース");
+      expect(read(out, `/ja/${slug}/`)).toContain('href="mailto:privacy@example.com"');
+    }
+    expect(read(out, "/ja/privacy/")).toContain("2 January 2030から有効です。");
+    expect(read(out, "/ja/privacy/")).not.toContain("下書きです。");
+  }, 60_000);
+
   test("the phone apps: not out yet, or a button for each place they are got", async () => {
     const soon = read(await build("unreleased", { state: "unreleased" }), "/");
     expect(soon).toContain('id="phones"');
