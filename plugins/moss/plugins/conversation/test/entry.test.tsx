@@ -7,6 +7,7 @@ import type { CardMeta } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PluginApi } from "@waifucave/moss-plugin-sdk";
+import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
 import { besideIt, ConversationEntry, followedFrom } from "../client/entry";
 import { project, toolHint, type CoreEvent } from "../client/project";
 import type { ApprovalItem, BotItem, ToolItem } from "../client/types";
@@ -64,6 +65,14 @@ describe("project", () => {
     expect(notes("waiting_for_internet")).toMatchObject([{ tone: "info" }]);
     expect(notes("project_rules_unfinished")).toMatchObject([{ tone: "info", notice: "project_rules_unfinished" }]);
     expect(notes("compacted")).toEqual([]);
+  });
+
+  test("a project's rules that a cut-short save left unfinished are told in the window's language", () => {
+    setWindowStrings({ lang: "ja", strings: {} });
+    try {
+      const [note] = project([ev("turn_started"), ev("continuity_warning", { warning: "project_rules_unfinished", text: "/a/.claude/settings.json couldn't be finished after a save of it was cut short, so this project's rules in it, what it never allows among them, may not apply here. Check that file." })]).items;
+      expect((note as { text: string }).text).toStartWith("/a/.claude/settings.jsonの保存が途中で止まり");
+    } finally { setWindowStrings(EMPTY_STRINGS); }
   });
 
   test("a call the core cut off (a stop, a restart) reads as interrupted, not failed, and nothing runs after the turn's end", () => {

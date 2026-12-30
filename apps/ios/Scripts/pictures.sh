@@ -802,6 +802,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS warnings -screen conversation -scenario warnings
   shoot $AP moss $MOSS warnings-bell -screen cards -scenario warnings
   shoot $AP moss $MOSS warnings-ja -screen conversation -scenario warnings -moss.phone.language ja
+  shoot $AP moss $MOSS warnings-ja-bell -screen cards -scenario warnings -moss.phone.language ja
   shoot $AP moss $MOSS warnings-top -screen conversation -scenario warnings -scrollTop
   shoot $AP moss $MOSS warnings-largest -screen conversation -scenario warnings -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # A message waiting for the next turn ("Queued"), one dropped ("Not delivered: why"), one the person's Stop dropped ("Not run").

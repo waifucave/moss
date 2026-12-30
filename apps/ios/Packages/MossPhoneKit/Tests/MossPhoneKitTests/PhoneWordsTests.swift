@@ -39,6 +39,13 @@ final class PhoneWordsTests: XCTestCase {
             XCTAssertEqual(words.notice("waiting_for_allowance", used.replacingOccurrences(of: "{until}", with: until)),
                            "MOSS Cloudの今日の利用枠を使い切りました。このメッセージは\(said)まで待ちます。別のモデル（ローカルモデル、または設定のAPIキーかサインイン）なら、今すぐ続けられます。")
         }
+        let rest = "he routines your bots made by themselves wait until it is new", used95 = "95 % of your Claude plan is used"
+        XCTAssertEqual(words.notice("plan", used95), "Claudeプランの利用枠を95%使いました")
+        for (time, said) in [("", "新しくなるまで待ちます。"), (" (Fri, 1 Jan 2027, 18:00)", "新しくなるまで（1月1日 18:00）待ちます。"), (" (Fri, 4 Sept 2026, 08:05)", "新しくなるまで（9月4日 08:05）待ちます。")] {
+            let waits = "ボットが自分で作ったルーチンは、利用枠が\(said)それ以外は今までどおり動きます。"
+            XCTAssertEqual(words.notice("plan", "\(used95), so t\(rest)\(time). Everything else goes on."), "Claudeプランの利用枠を95%使いました。\(waits)")
+            XCTAssertEqual(words.notice("plan", "T\(rest)\(time). Everything else goes on."), waits)
+        }
         XCTAssertEqual(words.notice("waiting_for_internet", "A later engine's sentence."), "A later engine's sentence.")
         XCTAssertEqual(words.notice(nil, "No internet"), "No internet")
         XCTAssertEqual(words.failure(nil, body), body)

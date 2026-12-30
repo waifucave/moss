@@ -6,7 +6,7 @@ import java.time.Month
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** The engine's own word for it, which names its sentences in [NoticeCatalog]. A plan's are said as they come. */
+/** The engine's own word for it, which names its sentences in [NoticeCatalog]. */
 internal val Warning.code: String get() = when (this) {
     Warning.internet -> "waiting_for_internet"
     Warning.localModel -> "local_model"
@@ -29,11 +29,12 @@ internal fun PhoneWords.notice(code: String?, message: String): String {
     return message
 }
 
-/** The engine's words for a time: "tomorrow at 01:00", "1 January". */
+/** The engine's words for a time: "tomorrow at 01:00", "1 January", "Thu, 1 Jan 2026, 18:00". */
 private fun PhoneWords.timeWords(said: String): String {
     Regex("tomorrow at (\\d\\d:\\d\\d)").matchEntire(said)?.let { return phoneText("tomorrow at {0}", it.groupValues[1]) }
-    val (day, name) = Regex("(\\d{1,2}) ([A-Z][a-z]+)").matchEntire(said)?.destructured ?: return said
-    val month = Month.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return said
+    val whole = Regex("[A-Z][a-z]+, (\\d{1,2}) ([A-Z][a-z]{2})[a-z]? \\d{4}, (\\d\\d:\\d\\d)").matchEntire(said)
+    val (day, name) = whole?.groupValues?.drop(1) ?: Regex("(\\d{1,2}) ([A-Z][a-z]+)").matchEntire(said)?.groupValues?.drop(1) ?: return said
+    val month = Month.entries.firstOrNull { if (whole != null) it.name.startsWith(name, ignoreCase = true) else it.name.equals(name, ignoreCase = true) } ?: return said
     val date = runCatching { LocalDate.of(2024, month, day.toInt()) }.getOrNull() ?: return said
-    return DateTimeFormatter.ofPattern("M月d日", Locale.JAPAN).format(date)
+    return DateTimeFormatter.ofPattern("M月d日", Locale.JAPAN).format(date) + whole?.let { " " + it.groupValues[3] }.orEmpty()
 }

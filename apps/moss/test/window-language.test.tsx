@@ -18,6 +18,7 @@ const { WAITING_TEXT } = await import("../../../packages/core/src/local-model/of
 const { localModelNoteText } = await import("../../../packages/core/src/local-model/bot-driver");
 const { usedUpNotice, usedUpText } = await import("../../../packages/core/src/allowance-wait");
 const { endedRefusalText, movedText } = await import("../../../packages/core/src/model-ended");
+const { planNearlyUsedWords } = await import("../../../packages/core/src/bots/own-work");
 const { L } = await import("../../../plugins/moss/plugins/panel/client/library/strings");
 const { scheduleWords, specOf, whenOf } = await import("../src/window/panel/when");
 const kit = await import("../../../packages/plugin-sdk/src/ui/locales/en.json");
@@ -68,9 +69,22 @@ test("every sentence the engine says of no internet, a used-up allowance and an 
       if (code === "model_ended" && /Pick another/.test(text)) expect(turnFailureText("model_not_found", text)).toBe(said);
     }
     expect(noticeText("waiting_for_internet", "Something a later engine says.")).toBe("Something a later engine says.");
-    for (const code of [undefined, "plan", "constructor"]) expect(noticeText(code, WAITING_TEXT)).toBe(WAITING_TEXT);
+    for (const code of [undefined, "unknown_future_code", "constructor"]) expect(noticeText(code, WAITING_TEXT)).toBe(WAITING_TEXT);
   } finally { showLanguage("en-US"); }
   expect(noticeText("waiting_for_internet", WAITING_TEXT)).toBe(WAITING_TEXT);
+});
+
+test("what the engine says of a plan that is nearly used up is said in the chosen language, with its reset", () => {
+  const at = (month: number): string => planNearlyUsedWords({ usedPercent: 95.4, plan: "Claude", resetsAt: Date.UTC(2027, month, 4, 18), timeZone: "UTC" }).text;
+  const { title, said, text } = planNearlyUsedWords({ usedPercent: 95.4, plan: "Claude" });
+  try {
+    showLanguage("ja");
+    const used = "Claudeプランの利用枠を95%使いました", waits = (until: string) => `ボットが自分で作ったルーチンは、利用枠が新しくなるまで${until}待ちます。それ以外は今までどおり動きます。`;
+    expect([title, said, text].map((t) => noticeText("plan", t))).toEqual([used, waits(""), `${used}。${waits("")}`]);
+    // Every month as the system writes it, "Sept" too.
+    expect([...Array(12).keys()].map((m) => noticeText("plan", at(m)))).toEqual([...Array(12).keys()].map((m) => `${used}。${waits(`（${m + 1}月4日 18:00）`)}`));
+  } finally { showLanguage("en-US"); }
+  expect(noticeText("plan", text)).toBe(text);
 });
 
 test("Office and connector labels follow the selected language without translating names or saved values", () => {

@@ -202,7 +202,7 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             ChatMessage("w2", MessageRole.user, "Is it still on time?", ago(600)),
             card("w3", ago(590), Warning.modelEnded, "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on."),
             card("w4", ago(580), Warning.localModel, "No internet: answered by Gemma on this environment. Your own model is back when the connection is."),
-            card("w5", ago(400), Warning.plan, "95 % of your Claude plan is used, so the routines your bots made by themselves wait until it is new (18:00). Everything else goes on."),
+            card("w5", ago(400), Warning.plan, "95 % of your Claude plan is used, so the routines your bots made by themselves wait until it is new (Fri, 1 Jan 2027, 18:00). Everything else goes on."),
             card("w6", ago(200), Warning.allowance, "MOSS Cloud is used up for today. This waits until tomorrow at 01:00, or goes on now with another model: the local model, an API key or a sign-in, in Settings."),
             card("w7", ago(100), Warning.internet, "No internet. This is sent when the connection is back."),
         )
@@ -273,7 +273,7 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
     val warningNotices: List<EngineNotice> = listOf(
         EngineNotice("nw1", "No internet", at = ago(100), warning = Warning.internet, said = "What you write is sent when the connection is back."),
         EngineNotice("nw2", "MOSS Cloud is used up for today", at = ago(200), warning = Warning.allowance, said = "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings."),
-        EngineNotice("nw3", "95 % of your Claude plan is used", at = ago(400), warning = Warning.plan, said = "The routines your bots made by themselves wait until it is new (18:00). Everything else goes on."),
+        EngineNotice("nw3", "95 % of your Claude plan is used", at = ago(400), warning = Warning.plan, said = "The routines your bots made by themselves wait until it is new (Fri, 1 Jan 2027, 18:00). Everything else goes on."),
         EngineNotice("nw4", "The local model answers", at = ago(580), warning = Warning.localModel, said = "No internet: Gemma answers on this environment. Your own model is back when the connection is."),
         EngineNotice("nw5", "Claude Opus 5 has ended", at = ago(590), warning = Warning.modelEnded, said = "Claude Opus 5.6 answers from now on."),
     )

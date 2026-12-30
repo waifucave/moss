@@ -15,6 +15,23 @@ import { CONNECTORS, MAC_PARTS, setUpList } from "../../../packages/core/src/reg
 import { LOCAL_MODEL_LIMIT } from "../../../packages/core/src/local-model/model";
 import { activeCatalog } from "../../../packages/core/src/runtime-sdk/model-plugins/catalog-source";
 import { movedText } from "../../../packages/core/src/model-ended";
+import { planNearlyUsedWords } from "../../../packages/core/src/bots/own-work";
+import { shellFoldersNotice } from "../../../packages/core/src/approvals/shell-grant-watch";
+import { holderNoticeText } from "../../../packages/core/src/computers/fenced-executor";
+import { CREDENTIAL_NOTICE_TEXT } from "../../../packages/core/src/fence/win-credential-notice";
+import { PORTS_NOTICE_TEXT } from "../../../packages/core/src/fence/win-ports-notice";
+import { linkAdvice } from "../../../packages/core/src/fence/win-home-registry";
+import { TOO_MANY_HOMES_LINE } from "../../../packages/core/src/fence/mount-homes";
+import { PEER_FOLDER_MOVED_TEXT } from "../../../packages/core/src/fence/peer-folder-windows-spawner";
+import { heldChangeNotice, placeInWords, putAwayNotice } from "../../../packages/core/src/fence/quarantine-log";
+import { personReadRules } from "../../../packages/core/src/fence/person-reads";
+import { readRulesUnreadableSentence } from "../../../packages/core/src/fence/person-reads-live";
+import { HOST_UNCONFIRMED_NOTICE } from "../../../packages/core/src/host/engine";
+import { NO_PACKAGE_LINE } from "../../../packages/core/src/mount/engine-mounts";
+import { stuckMountLine } from "../../../packages/core/src/mount/helper-starter";
+import { TOKENS_WAITING_SENTENCE } from "../../../packages/core/src/secrets/boot-tokens";
+import { cutRulesText } from "../../../packages/core/src/sessions/atomic-file";
+import { TWO_RELAYS_NOTICE } from "../../../packages/core/src/sync/relay-mailbox";
 import { compactionNoticeText } from "../../../packages/core/src/projector/index";
 import { knownWords } from "../../../plugins/moss/plugins/plugin-index/client/known-words";
 import { sentence } from "../../../plugins/moss/plugins/settings/client/listed-words";
@@ -279,6 +296,23 @@ test("a refusal the engine writes as a whole sentence has its Japanese, or is li
   expect(saidWords("Studio isn't a file this environment can reach.")).toBe("この環境からStudioを開けません。");
   const missing = source.refusals.filter((r) => /^[A-Z]/.test(r.text) && !NOT_FOR_A_PERSON.has(plain(r.text)) && !JAPANESE.test(saidWords(filled(r.text))));
   expect(missing.map((r) => `${r.at} ${r.text}`)).toEqual([]);
+});
+
+test("what the engine puts behind the bell by itself, and a project's rules that were cut short, are said in Japanese with the names in them", () => {
+  const away = { by: "Fern", original: "/Users/sam/.zshrc", place: placeInWords("/Users/sam/.zshrc"), id: "q-7" } as never as Parameters<typeof putAwayNotice>[0];
+  const held = (more: object) => heldChangeNotice({ ...away, ...more } as never).text;
+  const rules = (["macos", "linux", "windows"] as const).flatMap((os) => { const r = personReadRules({ user: ["Read", "Read(~fern/x)", "Read(../x)", "Read(~/a/*.key)", "Read(*.pem)", "Bash(ls)", `Read(${"x".repeat(3_000)})`], userHome: os === "windows" ? "C:\\Users\\sam" : "/Users/sam", sdkHome: os === "windows" ? "C:\\Users\\sam\\.moss\\sdk" : "/Users/sam/.moss/sdk", os }); return [...r.unmapped, ...r.partial].map((u) => u.say); });
+  expect(rules.length).toBeGreaterThan(8);
+  const lines: [text: string, holds: string[]][] = [
+    [TWO_RELAYS_NOTICE, []], [HOST_UNCONFIRMED_NOTICE, []], [CREDENTIAL_NOTICE_TEXT, []], [PORTS_NOTICE_TEXT, []], [PEER_FOLDER_MOVED_TEXT, []], [TOKENS_WAITING_SENTENCE, []], [NO_PACKAGE_LINE, []], [TOO_MANY_HOMES_LINE, []],
+    [holderNoticeText({ unswept: ["x"], notMoved: [] } as never), []], [holderNoticeText({ unswept: [], notMoved: [{ path: "x" }] } as never), []],
+    [planNearlyUsedWords({ usedPercent: 95, plan: "Claude" }).title, ["95%", "Claude"]],
+    [shellFoldersNotice("Fern", ["/a/one", "/a/two", "/a/three", "/a/four"]), ["Fern", "/a/one"]], [stuckMountLine("Studio", "/home/sam/Studio"), ["Studio", "/home/sam/Studio"]],
+    [linkAdvice("/a/one"), ["/a/one"]], [cutRulesText("/a/.claude/settings.json"), ["/a/.claude/settings.json"]], [readRulesUnreadableSentence("/a/settings.json", "EACCES"), ["/a/settings.json", "EACCES"]],
+    [putAwayNotice(away).text, ["Fern", "/Users/sam/.zshrc", "q-7", "ログインシェル"]], [held({ kind: "replaced" }), ["Fern"]], [held({ kind: "gone" }), ["Fern"]], [held({ kind: "gone", movedTo: "/a/other" }), ["Fern", "/a/other"]],
+    ...rules.map((t): [string, string[]] => [t, []]),
+  ];
+  expect(lines.filter(([t, holds]) => !JAPANESE.test(saidWords(t)) || holds.some((h) => !saidWords(t).includes(h))).map(([t]) => t)).toEqual([]);
 });
 
 /** The sentences a file gives under some names (`title`, `help`, `why`). */

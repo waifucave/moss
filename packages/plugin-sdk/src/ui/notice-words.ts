@@ -14,12 +14,16 @@ const patterns: Readonly<Record<string, { key: Key; names: string[]; says: RegEx
   return { key: key(id), names, says: new RegExp(`^${parts.join("")}$`) };
 })]));
 
-/** The engine's own words for a time (`whenWords` in the engine's `allowance-wait.ts`), in the window's language; anything else as it is. */
+/** The engine's own words for a time (`whenWords` in the engine's `allowance-wait.ts`, and `timeOf`, "Thu, 1 Jan 2026, 18:00", in its `bots/messages/lines.ts`),
+ *  in the window's language; anything else as it is. */
 function timeWords(said: string): string {
-  const time = /^tomorrow at (\d\d:\d\d)$/.exec(said)?.[1];
-  if (time !== undefined) return kitText("moss.kit.notice.tomorrow", { time });
-  const day = /^(\d{1,2}) ([A-Z][a-z]+)$/.exec(said), month = MONTHS.indexOf(day?.[2] ?? "");
-  return month < 0 ? said : new Intl.DateTimeFormat(windowLanguage(), { month: "long", day: "numeric" }).format(new Date(2024, month, Number(day![1])));
+  const tomorrow = /^tomorrow at (\d\d:\d\d)$/.exec(said)?.[1];
+  if (tomorrow !== undefined) return kitText("moss.kit.notice.tomorrow", { time: tomorrow });
+  const [, day, name, time] = /^(\d{1,2}) ([A-Z][a-z]+)$/.exec(said) ?? /^[A-Z][a-z]+, (\d{1,2}) ([A-Z][a-z]{2})[a-z]? \d{4}, (\d\d:\d\d)$/.exec(said) ?? [];
+  const month = name === undefined ? -1 : MONTHS.findIndex((m) => (time === undefined ? m === name : m.startsWith(name)));
+  if (month < 0) return said;
+  const date = new Intl.DateTimeFormat(windowLanguage(), { month: "long", day: "numeric" }).format(new Date(2024, month, Number(day)));
+  return time === undefined ? date : `${date} ${time}`;
 }
 
 /** What a bot can't say itself (no internet, an allowance used up, a model that has ended), in the window's language. `code`: the notice's `warning`. A

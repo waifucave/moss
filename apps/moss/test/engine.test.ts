@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CORE_EVENT_NOTIFICATION } from "@waifucave/moss-protocol";
+import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { daemonEndpoint, dial, type DaemonClient } from "../src/main/client";
 import { messageOf, MossEngine } from "../src/main/engine";
 import type { Message } from "../src/shared/view";
@@ -146,6 +147,13 @@ describe("the conversation", () => {
   test("a bot's markup stays text: the message is the string as written", () => {
     const m = messageOf({ type: "assistant_message", seq: 1, sessionId: "s", ts: 1, threadId: "t", text: "<img src=x onerror=alert(1)><b>hi</b>" });
     expect(m?.text).toBe("<img src=x onerror=alert(1)><b>hi</b>");
+  });
+
+  test("a project's rules that a cut-short save left unfinished are told in the window's language", () => {
+    setWindowStrings({ lang: "ja", strings: {} });
+    try {
+      expect(messageOf({ type: "continuity_warning", warning: "project_rules_unfinished", seq: 6, sessionId: "s", ts: 1, text: "/a/.claude/settings.json couldn't be finished after a save of it was cut short, so this project's rules in it, what it never allows among them, may not apply here. Check that file." })?.text).toStartWith("/a/.claude/settings.jsonの保存が途中で止まり");
+    } finally { setWindowStrings(EMPTY_STRINGS); }
   });
 
   test("a turn that ended in an error is the conversation's failed note; one that ended well is no message", () => {
