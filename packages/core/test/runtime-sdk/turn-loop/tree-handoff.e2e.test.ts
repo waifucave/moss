@@ -218,7 +218,7 @@ describeWithEmbeddedRuntime("a bot's tools on another environment's files (lane 
     }
   }, 90_000);
 
-  darwinTest("a read-only session (a routine's level) writes nothing on Beta, whatever Beta's level", async () => {
+  darwinTest("an explicit read-only cap writes nothing on Beta, whatever Beta's level", async () => {
     const { alpha, beta } = await twoComputers();
     const { ctx, driver } = driverOn(alpha, { level: "read-only" });
     try {
@@ -237,7 +237,7 @@ describeWithEmbeddedRuntime("a bot's tools on another environment's files (lane 
     }
   }, 90_000);
 
-  darwinTest("a bot whose level on Alpha is read-only writes nothing on Beta", async () => {
+  darwinTest("a bot on Alpha with a saved read-only level writes nothing on Beta without an answer", async () => {
     const { alpha, beta } = await twoComputers();
     await alpha.node.registry.setLevel("Alpha", "read-only", { via: "terminal" });
     const { ctx, driver } = driverOn(alpha);
@@ -395,27 +395,36 @@ describeWithEmbeddedRuntime("a bot's tools on another environment's files (lane 
     }
   }, 90_000);
 
-  darwinTest("a move from Alpha to Beta is judged at Alpha's level too: read-only on Alpha loses nothing; at ask it asks", async () => {
+  async function moveFromAlpha(saved: Level) {
     const phone = await makePhone();
     const { alpha, beta } = await judgedComputers(phone);
     await beta.node.registry.setLevel("Beta", "automatic", { via: "terminal" });
     await until(() => alpha.node.registry.get("Beta")?.level === "automatic", 5000, "Beta's level on Alpha");
     mkdirSync(join(alpha.home, "keep"), { recursive: true });
     writeFileSync(join(alpha.home, "keep", "a.md"), "stays");
-    await alpha.node.registry.setLevel("Alpha", "read-only", { via: "terminal" });
+    await alpha.node.registry.setLevel("Alpha", saved, { via: "terminal" });
+    return { alpha, beta, phone };
+  }
+
+  darwinTest("a coding session at Read only cannot move a folder from Alpha to a fully automatic Beta", async () => {
+    const { alpha, beta, phone } = await moveFromAlpha("read-only");
+    const as = { kind: "session", sessionId: "s_code", sessionKind: "coding" } as const;
+    await expect(alpha.node.tree.move("home/Alpha/keep", "home/Beta/keep", { as })).rejects.toMatchObject({ code: "refused" });
+    expect(phone.shown).toEqual([]);
+    expect(readFileSync(join(alpha.home, "keep", "a.md"), "utf8")).toBe("stays");
+    expect(existsSync(join(beta.home, "keep"))).toBe(false);
+  }, 90_000);
+
+  for (const saved of ["read-only", "ask", "accept-edits"] as const) darwinTest(`a bot on Alpha saved at ${saved} asks once to move to a fully automatic Beta and a no keeps the folder`, async () => {
+    const { alpha, beta, phone } = await moveFromAlpha(saved);
+    phone.deny = true;
     const { driver } = driverOn(alpha);
     try {
-      const r = results(await driver.turn(user(call("Bash", { command: "mv home/Alpha/keep home/Beta/" })), control()));
-      expect(failed(r[0])).toBe(true);
-      expect(readFileSync(join(alpha.home, "keep", "a.md"), "utf8")).toBe("stays");
-      expect(existsSync(join(beta.home, "keep"))).toBe(false);
-      // At ask on Alpha, the move asks (one card for the whole move), and a no keeps it on Alpha.
-      await alpha.node.registry.setLevel("Alpha", "ask", { via: "terminal" });
-      phone.deny = true;
       const asked = results(await driver.turn(user(call("Bash", { command: "mv home/Alpha/keep home/Beta/" })), control()));
       expect(phone.shown.map((c) => c.method)).toEqual(["tree.transfer"]);
       expect(failed(asked[0])).toBe(true);
       expect(readFileSync(join(alpha.home, "keep", "a.md"), "utf8")).toBe("stays");
+      expect(existsSync(join(beta.home, "keep"))).toBe(false);
     } finally {
       await driver.stop();
     }
