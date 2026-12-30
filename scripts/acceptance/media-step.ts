@@ -462,7 +462,6 @@ async function editProject(ctx: ExampleCtx): Promise<string> {
 
 /** Row 1: the project is built in the editor and saved by the bot; opened from Files with its clip loaded; one edit, saved in place; reopened. */
 export async function mediaOpenSaveStep(ctx: ExampleCtx): Promise<string> {
-  if (process.env.PROOF_ROUNDS !== undefined) return "left out of the proof";
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("open-save", async () => {
     const state = (await ctx.rpc.request<{ plugin: { state: string } }>("plugin.get", { id: PLUGIN_ID }).catch(() => undefined))?.plugin.state;
@@ -569,7 +568,6 @@ async function sayOpened(ctx: ExampleCtx, label: string): Promise<Inspected> {
 /** The project opened from Files with its panel closed: the file waits for the editor (the host keeps it) and is handed over when the editor
  *  is ready. Done three times in a row, so the order that went wrong once in a while happens every time here. */
 export async function mediaDeferredOpenStep(ctx: ExampleCtx): Promise<string> {
-  if (process.env.PROOF_ROUNDS !== undefined) return "left out of the proof";
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("deferred", async () => {
     need();
@@ -593,7 +591,6 @@ export async function mediaDeferredOpenStep(ctx: ExampleCtx): Promise<string> {
 
 /** Row 2: a project recording one clip inside its folder and two outside. */
 export async function mediaFenceStep(ctx: ExampleCtx): Promise<string> {
-  if (process.env.PROOF_ROUNDS !== undefined) return "left out of the proof";
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("fence", async () => {
     const folder = need();
@@ -647,7 +644,6 @@ export async function mediaFenceStep(ctx: ExampleCtx): Promise<string> {
 
 /** Row 3: each offered export makes bytes; H.264 isn't offered; the others are tried and printed. */
 export async function mediaExportStep(ctx: ExampleCtx): Promise<string> {
-  if (process.env.PROOF_ROUNDS !== undefined) return "left out of the proof";
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("export", async () => {
     const folder = need();
@@ -705,7 +701,6 @@ export async function mediaExportStep(ctx: ExampleCtx): Promise<string> {
 
 /** Row 4: an unsaved edit discarded two ways; the file is unchanged and the next open is clean. */
 export async function mediaDiscardStep(ctx: ExampleCtx): Promise<string> {
-  if (process.env.PROOF_ROUNDS !== undefined) return "left out of the proof";
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("discard", async () => {
     const folder = need();
@@ -837,7 +832,6 @@ async function printFrames(ctx: ExampleCtx): Promise<void> {
 
 /** Row 1 (Motion): the editor fetched and started; a footage-free project opened from Files; a save with no change; an edit saved in place. */
 export async function mediaMotionOpenStep(ctx: ExampleCtx): Promise<string> {
-  if (process.env.PROOF_ROUNDS !== undefined) return "left out of the proof";
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("motion-open", async () => {
     const code = await motionTab(ctx);
@@ -897,7 +891,6 @@ export function footageItems(text: string): { name: string; missing: unknown }[]
 
 /** Row 2 (Motion): the save guard (red-first: this row is committed before the guard). */
 export async function mediaMotionGuardStep(ctx: ExampleCtx): Promise<string> {
-  if (process.env.PROOF_ROUNDS !== undefined) return "left out of the proof";
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("motion-guard", async () => {
     await motionTab(ctx);
@@ -940,7 +933,6 @@ export async function mediaMotionGuardStep(ctx: ExampleCtx): Promise<string> {
 
 /** Row 3 (Motion): each offered render written through MOSS's files and sniffed; MP4 refused. */
 export async function mediaMotionRenderStep(ctx: ExampleCtx): Promise<string> {
-  if (process.env.PROOF_ROUNDS !== undefined) return "left out of the proof";
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("motion-render", async () => {
     await motionTab(ctx);
@@ -988,7 +980,6 @@ export async function mediaMotionRenderStep(ctx: ExampleCtx): Promise<string> {
 
 /** Row 4 (Motion): B over an edited A is refused, then opened with discard. */
 export async function mediaMotionDiscardStep(ctx: ExampleCtx): Promise<string> {
-  if (process.env.PROOF_ROUNDS !== undefined) return "left out of the proof";
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("motion-discard", async () => {
     await motionTab(ctx);
@@ -1023,51 +1014,60 @@ export async function mediaMotionDiscardStep(ctx: ExampleCtx): Promise<string> {
 
 /** The person's save key in Motion and in Video. */
 export async function mediaKeyStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("save-key", async () => {
     await motionTab(ctx);
     const folder = need();
     await motionProjects(ctx);
     await closePanel(ctx, MOTION, true);
-    const seen: string[] = [], rounds = Number(process.env.PROOF_ROUNDS ?? "60"), end = Date.now() + 28 * 60_000;
-    let left = 0, asked = 0, copies = 0, n = 0;
-    for (; n < rounds && Date.now() < end; n++) {
-      const video = n % 2 === 1, p = video ? VIDEO : MOTION, app = video ? "video" : "motion", name = video ? `Round-${n}.fcproj` : `Round-${n}.ecproj`, file = join(folder, name);
-      writeFileSync(file, bytesOf(join(folder, video ? EDIT : M_INTRO)));
-      const was = sha(bytesOf(file));
-      await editorUp(ctx, p);
-      await tool(ctx, "MediaOpen", { app, path: await treePath(ctx, name), discard: true });
-      await named(ctx, p, name);
-      await tool(ctx, "MediaExecute", video ? { app, command: "sequence.addEdit", params: { seconds: 0.5 } } : { app, command: "comp.new", params: { name: "Round", ...M_COMP } }, true);
-      const at = Date.now();
-      await until("the unsaved dot", 20_000, async () => ((await dirtyDot(ctx, p)) ? true : undefined));
-      const wait = 1_500 + Math.random() * 3_000;
-      await sleep(Math.max(0, at + wait - Date.now()));
-      const kept = (await inLayer<string>(ctx, `(document.querySelector('${p.root}') || { dataset: {} }).dataset.kept || ''`))?.value;
-      if (kept === "current" || kept === "behind") copies++;
-      for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) await ctx.cdp.evaluate(d.session, `(document.querySelector('${p.root} canvas') && void window.${p.app}.execute("file.save", {}), true)`).catch(() => undefined);
-      await until(`${name} written`, 60_000, async () => (sha(bytesOf(file)) !== was ? true : undefined));
-      await until("the dot gone", 45_000, async () => ((await dirtyDot(ctx, p)) ? undefined : true));
-      const saved = Date.now() - at;
-      await closePanel(ctx, p);
-      await editorUp(ctx, p);
-      await sleep(2_500);
-      const offer = await inLayerHas(ctx, "[data-kept-keep]"), back = await dirtyDot(ctx, p);
-      if (offer || back) {
-        left++;
-        seen.push(`round ${n} ${app} before=${kept} pressed=${Math.round(wait)} saved=${saved} offer=${offer} back=${back}`);
-        if (offer) { asked++; await inLayer(ctx, "document.querySelector('[data-kept-discard]').click()"); await sleep(500); }
-      }
-      out(`PROOF round ${n} ${app} before=${kept || "none"} pressed_after=${Math.round(wait)} saved_after=${saved} asked=${offer} back=${back}`);
-      await closePanel(ctx, p, true);
-    }
-    out(`PROOF ${process.env.PROOF_KEEPER}: ${n} rounds, ${copies} with a copy before the save, ${left} came back or asked (${asked} asked): ${seen.join(" | ")}`);
-    return `proof: ${left} of ${n}`;
+    const common = (p: PanelSel, app: string) => ({
+      label: p.key, plugin: PLUGIN_ID, canvas: `${p.root} canvas`, inside: `window.${p.app}.execute("file.save", {})`, out, picks: join(ctx.root, "unit-files.pick"),
+      open: async (name: string) => {
+        await editorUp(ctx, p);
+        const opened = await tool(ctx, "MediaOpen", { app, path: await treePath(ctx, name), discard: true });
+        if (!opened.text.startsWith("Opened")) fail(`MediaOpen ${name}: ${opened.text.slice(0, 200)}`);
+        await named(ctx, p, name);
+      },
+      dirty: () => dirtyDot(ctx, p),
+      close: () => closePanel(ctx, p),
+      note: async () => (await inLayer<string>(ctx, `(document.querySelector('${p.root} [data-media-note]') || {}).textContent || ''`))?.value ?? "",
+    });
+    const motion = join(folder, "Key-motion.ecproj");
+    writeFileSync(motion, bytesOf(join(folder, M_INTRO)));
+    const lines = [await savedByKey(ctx, {
+      ...common(MOTION, "motion"), fresh: { start: async () => void (await editorUp(ctx, MOTION)), to: join(folder, "Key-motion-new.ecproj"), one: "compositions=KEY-ONE", both: "compositions=KEY-ONE+KEY-TWO" }, file: motion, as: join(folder, "Key-motion-as.ecproj"),
+      edit: (mark) => editMotion(ctx, mark),
+      holds: async (file) => `compositions=${["KEY-ONE", "KEY-TWO"].filter((mark) => new TextDecoder().decode(bytesOf(file)).includes(mark)).join("+") || "none"}`,
+    })];
+    const video = join(folder, "Key-video.fcproj");
+    writeFileSync(video, bytesOf(join(folder, EDIT)));
+    lines.push(await savedByKey(ctx, {
+      ...common(VIDEO, "video"), file: video, as: join(folder, "Key-video-as.fcproj"),
+      fresh: {
+        start: async () => {
+          await editorUp(ctx, VIDEO);
+          await tool(ctx, "MediaOpen", { app: "video", path: await treePath(ctx, CLIP) });
+          const item = capJson<Inspected>(await tool(ctx, "MediaInspect", { app: "video", what: "media" }), "MediaInspect media").media?.find((m) => m.name === CLIP || m.path.endsWith(CLIP))?.item ?? fail(`${CLIP} isn't in the new project`);
+          await tool(ctx, "MediaExecute", { app: "video", command: "file.newSequenceFromClip", params: { items: [item] } });
+        },
+        to: join(folder, "Key-video-new.fcproj"), one: "clips=2", both: "clips=3",
+      },
+      edit: async (mark) => {
+        const before = await clipCount(ctx);
+        for (const seconds of mark === "KEY-ONE" ? [0.5, 1.5, 2.5] : mark === "KEY-TWO" ? [2, 3, 3.5] : [1, 4, 0.25, 2.25]) {
+          await tool(ctx, "MediaExecute", { app: "video", command: "sequence.addEdit", params: { seconds } }, true);
+          if ((await clipCount(ctx)) > before) break;
+        }
+        await until(`the unsaved dot after a cut (${mark})`, 20_000, async () => ((await dirtyDot(ctx, VIDEO)) ? true : undefined));
+      },
+      holds: async () => `clips=${await clipCount(ctx)}`,
+    }));
+    return `media ${osName()}: ${lines.join("; ")}`;
   })();
 }
 
 /** The last row: an unsaved project comes back after its page stopped. */
 export async function mediaKeptStep(ctx: ExampleCtx): Promise<string> {
-  if (process.env.PROOF_ROUNDS !== undefined) return "left out of the proof";
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("kept", async () => {
     const folder = need(), of = (p: PanelSel) => ({ plugin: PLUGIN_ID, root: p.root, title: p.title }), note = (p: PanelSel) => `${p.root} [data-media-note]`;
