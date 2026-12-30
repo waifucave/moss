@@ -473,6 +473,7 @@
     "moss.settings.list.noRelay": "中継なし",
     "moss.settings.list.aServerOfYourOwn": "自分のサーバー",
     "moss.settings.list.whenTwoOfYourDevicesCan": "デバイス同士が直接つながらないとき、エンドツーエンドで暗号化した通信を中継します。",
+    "moss.settings.list.relayServerHelp": "例：https://relay.example.com。保存するとこのサーバーを使います。空欄ならn0の公開中継を使います。",
     "moss.settings.list.howAgentsReachYourOtherEnvironments": "エージェントの環境への接続方法",
     "moss.settings.list.attachedAnAgentWorksOnOne": "「接続先」では一度に1つの環境で作業し、別の環境に接続すると作業場所が移ります。「フォルダ別（ベータ1）」では、指定したフォルダがある環境で各コマンドを実行します。",
     "moss.settings.list.attached": "接続先",

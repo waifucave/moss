@@ -983,13 +983,13 @@ export const PLUGINS_METHODS = {
     doc: "Every extension point, the core's and those plugins declare, with occupants and waiting entries.",
   }),
   pointActiveList: defineMethod({
-    name: "point.active.list", owner: "B", roles: ["app", "cli"], userOnly: true,
+    name: "point.active.list", owner: "B", roles: ["app", "cli", "remote"], userOnly: true,
     chat: "reads",
     params: Empty, result: z.object({ points: z.array(OneAtATimeView).max(256) }),
     doc: "Every point that takes one filler at a time (§5.4 \"One at a time\"), with its fillers, the active one and the user's choice: Settings draws a picker for each with two or more fillers, titled by the point's own title. The user's own view.",
   }),
   pointActiveSet: defineMethod({
-    name: "point.active.set", owner: "B", roles: ["app", "cli"], userOnly: true,
+    name: "point.active.set", owner: "B", roles: ["app", "cli", "remote"], userOnly: true,
     chat: { action: "point.active.set" },
     params: z.object({ point: utf16(128, 1), entry: ActiveFillerRef }),
     result: Ok,

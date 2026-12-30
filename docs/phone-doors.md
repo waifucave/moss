@@ -1,7 +1,7 @@
 # What a paired phone can do, and what a lost one can
 
 The facts here come from the remote role's list
-(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 251 calls, among them `library.list`, `library.read`, `library.files`, `library.space` and `library.remove` (the library: its list and its files' bytes, and of the files it keeps whether they can be opened now, the space they take and what is still being copied, and deleting them, from a paired phone only), `device.samePhone` (the phone says that two of its paired keys are one phone), `device.replacesPhone` (a phone paired anew says which key it had before: that entry goes), `device.leave` (the phone leaves the person's devices) and `device.environments` (each environment it may link with: its key and where it is reached),  `routine.get`, `routine.create`, `routine.edit`, `routine.remove` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
+(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 261 calls, among them `library.list`, `library.read`, `library.files`, `library.space` and `library.remove` (the library: its list and its files' bytes, and of the files it keeps whether they can be opened now, the space they take and what is still being copied, and deleting them, from a paired phone only), `device.samePhone` (the phone says that two of its paired keys are one phone), `device.replacesPhone` (a phone paired anew says which key it had before: that entry goes), `device.leave` (the phone leaves the person's devices) and `device.environments` (each environment it may link with: its key and where it is reached),  `routine.get`, `routine.create`, `routine.edit`, `routine.remove` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
@@ -254,6 +254,18 @@ operation. The phone releases the watch when it leaves the picture.
 - With `browserPoint`, `browser.point` reads the parts of a page the phone watches, with a picture of it, and then the words of the part or area the
   person chose. With `browserDevice`, `browser.device` shows the tab they watch as a phone's or a tablet's page of a chosen size, until they choose
   none, stop watching, or a window of that environment shows the tab. Neither runs a script of the phone's.
+- With `settingsFile`, `settings.file` reads an environment's settings file and `settings.saveFile` writes it back, whole, with the size and time it had
+  when it was opened (`was`), as `session.saveFile` does: `changed` is said and nothing is written, until the person chose to replace it. What reads as a
+  key in the file is never sent. A sign stands in its place, and left as it is, the value stays. A text the environment couldn't read as its settings is
+  not written (`invalid`, with where). A saved change counts at once, as one made in the person's editor at the computer.
+- With `account`, `account.status` says who an environment is signed in as, `account.signOut` signs it out and `account.signIn` opens the sign-in page in
+  that environment's own browser: the page comes back there, so the phone is told no address. Each takes an environment's name. The account is never deleted
+  from a phone.
+- With `otherAgents`, `others.look` lists what Claude Code, Codex and OpenCode have set up on the linked environment and `others.take` takes over what the
+  person ticked, by the ids of that list. What runs or connects waits for its own card, as at the computer.
+- With `onePicks`, `point.active.list` and `point.active.set` read and pick which of several plugins fills a place only one can.
+- With `pluginPanels`, `session.pluginPanels` lists the panels plugins add beside a coding session, and `session.openPluginPanel` draws one on the
+  environment that runs the session, out of sight and in the size the phone gives. The phone watches and takes it as a browser tab. No agent sees it.
 - With `libraryCreate`, `library.create` takes a name and a format (`docx`, `xlsx`, `pptx`, `whiteboard`, `datapage` or `svg`).
   Only the environment supplies the bytes. A new name in its Library prevents replacement. Open the returned ID with `library.read`.
 - `archive.list` and `archive.history` page over older conversations. The phone receives only message words and pagination, never raw model
@@ -272,7 +284,7 @@ operation. The phone releases the watch when it leaves the picture.
 
 Remove, restore or move a bot, or edit more of it than its instructions and its entries of the settings list (above: name, model, visual answers, whether it sets routines by itself, its local network); set more of a bot's user layer than that;
 pair another device or read and write the general folder tree. It can read a session's folder through `session.files`.
-Bot deletion, plugin logs, key renewal, main handover and the desktop browser's internal controls stay off the phone list.
+Bot and account deletion, erasing an environment, the full plugin logs, key renewal, main handover and the desktop browser's internal controls stay off the phone list.
 The remote role's list is the whole of it, and a test fails if a call is added to or taken from it.
 
 ## A lost phone

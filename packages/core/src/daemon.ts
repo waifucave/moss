@@ -4797,7 +4797,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   settingsChangeListeners.add(() => settingsListWire.settingsChanged());
   settingsChangeListeners.add(() => void followLocalModel());
   void followLocalModel();
-  Object.assign(mossLaneHandlers, laneMethodHandlers(settingsListMethods(() => settingsListWire.list, { path: dirs.settingsPath }, (taken) => { if (taken === newSessionKeyTaken) return; newSessionKeyTaken = taken; settingsListWire.settingsChanged(); })));
+  Object.assign(mossLaneHandlers, laneMethodHandlers(settingsListMethods(() => settingsListWire.list, { path: dirs.settingsPath, self: () => daemonParts?.node?.registry.self().name ?? "" }, (taken) => { if (taken === newSessionKeyTaken) return; newSessionKeyTaken = taken; settingsListWire.settingsChanged(); })));
   // D: which plugins may notify the user (Settings), the user's own choice, read at each `notify.send`.
   Object.assign(mossLaneHandlers, laneMethodHandlers(notifyMuteMethods({ home: mossHome, changed: () => listChanged("mutes") })));
   // The person talking with one session aloud (`talks/service.ts`): kept here, sent by the plugin whose button they pressed.
@@ -7728,7 +7728,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     console.error(`[parts] the links part waited ${Math.round(performance.now() - stagingWaitFrom)} ms for the bundled trees' staging`);
     if (partsStopping) return;
     const started = await startDaemonLinks({
-      home: dirs.home, store: contractSecrets, clock: partsClock, handlers: mossLaneHandlers, carry: (...of) => daemonParts?.there?.carry(...of),
+      home: dirs.home, store: contractSecrets, clock: partsClock, handlers: mossLaneHandlers, carry: (...of) => daemonParts?.there?.carry(...of), openPage: (url) => openPage("code", url),
       memoryMailbox,
       // One of the person's apps or phones connected now (lane XC): a terminal's pairing or removal then needs its card.
       personAt: () => mossServer?.connections().some((c) => c.caller.kind === "user" && c.caller.client !== "cli") === true,

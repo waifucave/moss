@@ -34,6 +34,8 @@ import { LINK_FEATURE_ONE_GROUP } from "../links/one-group";
 import type { FileDeviceRegistry } from "./registry";
 import { ANSWER_KEY_ROTATE_MAX_SKEW_MS, type AnswerKeyRotationRefusal, rotateOwnAnswerKey } from "../approvals/answer-key-rotation";
 import { nameInLine } from "../approvals/title-name";
+import { namedHere } from "../links/away";
+import { isPhoneCaller } from "../rpc/phone-door";
 import type { CardWords } from "../approvals/card-words";
 
 /** A JSON-RPC failure with the code a client branches on (lane D's shape). Its message never holds a secret. */
@@ -143,6 +145,8 @@ export interface DevicesMethodsDeps {
   /** The main computer (the links' `main`); without it `main.*` answer that there's no lease here. */
   main?: Pick<MainComputerHandle, "lease" | "coordinator">;
   account?: AccountClient;
+  /** Opens a page in the person's browser on this environment; it rejects with why it couldn't. */
+  openPage?(url: string): Promise<void>;
   /** The person's devices as one group (the links' `oneGroup`). */
   oneGroup?: { leave(): Promise<void>; removedHere(): BelongRecord[]; addBack(id: string): DeviceRecord; members(): BelongRecord[]; statements(): Required<GroupSet>; samePhone(a: string, b: string): Promise<void>; replacesPhone(old: string, now: string): Promise<void>; seen?(id: string): { since?: number; at?: number } };
   /** Where a computer is reached (the links' `whereIs`). */
@@ -206,6 +210,7 @@ export const LEAVE_WORDS = {
 export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodHandler> {
   const M = DEVICES_METHODS;
   const { registry, pairing } = deps;
+  const selfName = (): string => registry.self().name;
   /** A device's card (§5.5): the engine's own title and sentence, and what a device calls itself only as the value of a row of its
    *  own, never inside a sentence, so no character in a name can close or continue what the engine says. */
   const changeCard = (words: CardWords, change: "device-add" | "device-revoke" | "main-computer", options: ApprovalRequest["options"], title: string, what: string | undefined, rows: { label: string; value: string; name?: true }[], aboutDevice?: string, computersOnly?: ApprovalRequest["computersOnly"]): ApprovalRequest => ({
@@ -603,18 +608,31 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       return { ok: true as const };
     }),
 
-    [M.accountStatus.name]: handler(M.accountStatus, async (): Promise<AccountView> => (deps.account ? deps.account.status() : { signedIn: false })),
+    [M.accountStatus.name]: handler(M.accountStatus, async (p): Promise<AccountView> => {
+      namedHere(p.computer, selfName);
+      return deps.account ? deps.account.status() : { signedIn: false };
+    }),
 
     [M.accountSignIn.name]: handler(M.accountSignIn, async (p, ctx) => {
       requireUser(ctx, "sign in");
+      namedHere(p.computer, selfName);
       if (!deps.account) throw new MethodError(ERR.INVALID_REQUEST, "accounts aren't set up on this environment");
+      // The sign-in comes back to this environment, so its page opens here, for a phone and for a press made at another environment.
+      if (ctx.from !== undefined || isPhoneCaller(ctx.caller)) {
+        if (deps.openPage === undefined) throw new MethodError(ERR.INVALID_REQUEST, "MOSS isn't open on this environment, so its page can't open.");
+        const { url, done } = await deps.account.startSignIn(p.provider);
+        void done.catch(() => undefined);
+        await deps.openPage(url).catch((err: unknown) => { throw new ContractError("refused", err instanceof Error ? err.message : "Its page couldn't be opened."); });
+        return { opened: true as const };
+      }
       const { url, done } = await deps.account.startSignIn(p.provider);
       void done.catch(() => undefined);
       return { url };
     }),
 
-    [M.accountSignOut.name]: handler(M.accountSignOut, async (_p, ctx) => {
+    [M.accountSignOut.name]: handler(M.accountSignOut, async (p, ctx) => {
       requireUser(ctx, "sign out");
+      namedHere(p.computer, selfName);
       await deps.account?.signOut();
       return { ok: true as const };
     }),

@@ -1015,6 +1015,19 @@ export const SESSIONS_METHODS = {
     result: z.object({ tab: TabView }),
     doc: "The person opens an address in a coding session's browser, on the computer that runs it: in a new tab of the session's, or in the one named. Only http and https. The session is told, so its agent reads the page again; the person sees it as a live picture.",
   }),
+  sessionPluginPanels: defineMethod({
+    name: "session.pluginPanels", owner: "L", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ id: SessionId }),
+    /** `id`: `<plugin id>#<key>`, as the window's own row of panels names it. */
+    result: z.object({ panels: z.array(z.object({ id: utf16(256, 3), title: Text, plugin: utf16(200, 1) })).max(64) }),
+    doc: "The panels plugins add beside a coding session, for a phone to open one (`session.openPluginPanel`). Those with a view of their own on a phone (a device's preview) aren't among them.",
+  }),
+  sessionOpenPluginPanel: defineMethod({
+    name: "session.openPluginPanel", owner: "L", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ id: SessionId, panel: utf16(256, 3), /** The panel's size, in points. */ width: z.number().int().min(280).max(2048), height: z.number().int().min(280).max(2048) }),
+    result: z.object({ tab: TabView }),
+    doc: "Draws one of those panels on the environment that runs the session, out of sight, for the phone to watch and use as it does a browser tab (`browser.picture`, `browser.stream`, `browser.take`). Opened again, it is the same one. No agent sees it.",
+  }),
   sessionUnlinkPr: defineMethod({
     name: "session.unlinkPr", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
