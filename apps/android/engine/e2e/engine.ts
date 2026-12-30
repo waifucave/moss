@@ -31,7 +31,7 @@
 //   /folder/write?path&text  /folder/read?path  /folder/names   the phone's MOSS folder, as this engine reaches it
 //   /page/told                   how often a connector's page told a bot something (`connector-page.ts`; "show me the page" has the bot send one)
 //   /screen/show, /screen/came   the card on this runner's screen (where it is), and what came to it since the last time (`screen.ts`)
-//   /screen/work?of=bot|coding   the test bot or the coding session is told to work on the screen, and does until /screen/done (`bot-screen.ts`): {id}; /screen/acts: how often it acted and was refused
+//   /screen/work?of=bot|coding   the test bot or the coding session is told to work on the screen, and does until /screen/done (`bot-screen.ts`): {id}; /screen/acts: how often it acted and was refused, and whether the person has the screen from it
 //   /laptop                      a second environment of the person's, Laptop, started and paired with this one
 //   /counts                      the person's messages in the test bot's and coding session, the sessions, the bots
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
@@ -72,6 +72,8 @@ const botScreen = new BotScreenHarness();
 const { PhoneBrowserHarness } = await import(join(repo, "apps/ios/EngineTests/harness/phone-browser"));
 const { ScreenHarness } = await import(join(repo, "apps/ios/EngineTests/harness/screen"));
 const screen = new ScreenHarness();
+/** Who was told last to work on the screen. */
+let works: { id: string; bot?: string } | undefined;
 
 const args = process.argv.slice(2);
 const opt = (name: string) => {
@@ -444,11 +446,12 @@ Bun.serve({
         case "/screen/work": {
           const its: { id: string; bot?: string } = u.searchParams.get("of") === "coding" ? { id: await coding() } : await bot().then((b) => ({ id: b.mainSession, bot: b.id }));
           botScreen.of(its.id, its.bot);
+          works = its;
           await ok("session.send", { id: its.id, message: { text: WORK, clientMessageId: `screen-${Date.now()}` } });
           return json({ id: its.id });
         }
         case "/screen/done": botScreen.finish(); return json({ ok: true });
-        case "/screen/acts": return json(botScreen.acts());
+        case "/screen/acts": return json({ ...botScreen.acts(), held: works !== undefined && daemon.mossParts.botScreens().held(works.bot, works.id) });
         case "/page/told": return json({ told: connectorPage.told() });
         case "/folder/names": return json({ names: await phoneFolder.names() });
         case "/laptop":
