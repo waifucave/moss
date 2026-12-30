@@ -266,7 +266,6 @@
     "moss.kit.said.isntRunningOnAnyOfYour": "現在、どの環境でも{a}が動作していません。ボットを実行する環境を決めています。数秒後にもう一度送信してください。",
     "moss.kit.said.theBotsArePausedRoutinesDont": "ボットは一時停止中です。再開するまでルーチンは実行されません",
     "moss.kit.said.aBotsInstructionsCantBeEmpty": "ボットの指示を空にすることはできません。プラグインの指示を使うには、この項目を消去してください",
-    "moss.kit.said.thisEnvironmentIsntReadyYet": "この環境の準備ができていません",
     "moss.kit.said.thisEnvironmentHasNoBrowser": "この環境にはブラウザがありません",
     "moss.kit.said.theBrowserIsntUpYet": "ブラウザを起動しています",
     "moss.kit.said.thePageClosedBeforeItCould": "読み取る前にページが閉じられました",

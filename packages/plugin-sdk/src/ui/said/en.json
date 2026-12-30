@@ -266,7 +266,6 @@
     "moss.kit.said.isntRunningOnAnyOfYour": "{a} isn't running on any of your environments this moment: they're settling which one runs your bots. Send it again in a few seconds.",
     "moss.kit.said.theBotsArePausedRoutinesDont": "the bots are paused; routines don't run until the user resumes them",
     "moss.kit.said.aBotsInstructionsCantBeEmpty": "a bot's instructions can't be empty; clear the field to use the plugin's",
-    "moss.kit.said.thisEnvironmentIsntReadyYet": "this environment isn't ready yet",
     "moss.kit.said.thisEnvironmentHasNoBrowser": "this environment has no browser",
     "moss.kit.said.theBrowserIsntUpYet": "the browser isn't up yet",
     "moss.kit.said.thePageClosedBeforeItCould": "the page closed before it could be read",
