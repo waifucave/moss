@@ -249,7 +249,8 @@ describe("what a picture cost stands in the ledger the Usage page reads", () => 
     // The groups the page reads: a sum nobody knows is no sum, never 0.
     const sums = (groupBy: "session" | "bot" | "model") => Object.fromEntries(ledger.summary({ from: 0, to: at + 1, groupBy }).map((g) => [g.key, g.costUsd]));
     expect([sums("session").s2, sums("model").flare, sums("bot")["-"]]).toEqual([undefined, undefined, undefined]);
-    expect([sums("session").s1, sums("bot").luna]).toEqual([0.03, 0.03]);
+    // (A private chat's amount still counts for its bot, as its turns do.)
+    expect([sums("session").s1, sums("bot").luna]).toEqual([0.03, 0.53]);
     ledger.close();
   });
 });
