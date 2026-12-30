@@ -474,7 +474,8 @@ export function Composer(props: ComposerProps) {
           </button>,
         )
       : null;
-  // The microphone stands beside them, whatever is in the box. Send comes with the first word or picture: at rest there is nothing to send
+  // The microphone stands beside them, whatever is in the box, after Stop: an answer's end takes Stop away and leaves the microphone where it was.
+  // Send comes with the first word or picture: at rest there is nothing to send
   // and no button for it (a plugin's own in its place says itself when it shows).
   // While a talk is open its line has the microphone, and the box's own gives way.
   const talks = talk !== undefined && talk.phase !== "over";
@@ -789,8 +790,8 @@ export function Composer(props: ComposerProps) {
           {slashOpen && value === "/" && <span className="cl-composer__filter" data-tall={tall || undefined} aria-hidden="true">{S.slashFilter}</span>}
           <span className="cl-composer__push" />
           {added}
-          {!controlsInside && micPlace}
           {!controlsInside && stopButton}
+          {!controlsInside && micPlace}
           {!controlsInside && sendButton}
         </div>
         {controlsInside && (
@@ -802,8 +803,8 @@ export function Composer(props: ComposerProps) {
             {modelButton}
             {optionButtons}
             <span className="cl-composer__spacer" />
-            {micPlace}
             {stopButton}
+            {micPlace}
             {sendButton}
           </div>
         )}

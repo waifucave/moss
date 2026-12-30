@@ -3461,7 +3461,6 @@
 "Waiting for approval" = "承認待ち";
 "Waiting for microphone access" = "マイクの許可を待っています";
 "Waiting for output" = "出力待ち";
-"Waiting for the local model. Loading it can take a few minutes." = "ローカルモデルの応答を待っています。読み込みには数分かかることがあります。";
 "Waiting for you" = "返答待ち";
 "Waiting for your answer" = "回答待ち";
 "Waiting for your answer below" = "下の回答を待っています";

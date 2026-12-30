@@ -83,6 +83,15 @@ export function leftToTheWindow(o: { own: boolean; shellDraws: boolean; pressedF
   return o.own && o.shellDraws && !o.pressedFor;
 }
 
+/** How long the person's own card waits for a window that starts to draw it. */
+export const SHELL_COMES_MS = 15_000;
+
+/** Whether the person's own card waits: its window has just started, and what draws the card in it isn't there yet. It would stand in a small window of its
+ *  own for those seconds. In safe mode nothing of the kind comes. */
+export function waitsForTheWindow(o: { own: boolean; shellDraws: boolean; pressedFor: boolean; safeMode: boolean; waited: number }): boolean {
+  return o.own && !o.shellDraws && !o.pressedFor && !o.safeMode && o.waited < SHELL_COMES_MS;
+}
+
 /** Whether a session's card stands behind what MOSS's own shell has over the window it is in (Settings, the search, the person's own card): it is in its place, a
  *  line over that says that it waits, and it is back when that closes. So it gets no window of its own meanwhile. */
 export function behindDialog(place: { kind: string; program?: string; window?: string } | undefined, dimmed: readonly (string | undefined)[]): boolean {

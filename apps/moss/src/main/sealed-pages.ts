@@ -1068,7 +1068,7 @@ body:has(.seal-button.glyph) .state { display: none }
 .own-foot[data-row] { display: flex; flex-flow: row-reverse wrap; align-items: center; gap: 0 12px }
 .own-foot[data-row] > * { flex: 1 0 100% }
 .own-foot[data-row] > .buttons { flex: 0 1 auto }
-.own-foot[data-row] > .state { flex: 1 1 10em; min-height: 1lh; line-height: 1.25 }
+.own-foot[data-row] > .state { flex: 1 1 17em; min-height: 1lh }
 .own .review { margin: 4px 0 10px; border-top: 1px solid var(--seal-hairline); padding-top: 8px }
 .own .review-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap }
 .own .review-button { font: inherit; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--seal-hairline); background: var(--seal-control); color: var(--seal-text); cursor: pointer }

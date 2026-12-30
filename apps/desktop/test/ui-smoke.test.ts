@@ -508,6 +508,17 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     expectShell(r);
   }, 120_000);
 
+  // Seen on Windows with the pill: its page ended while its part was loading, and the process MOSS's parts share then answered nothing in any window.
+  test("a window's page ends while the process MOSS's parts share answers nothing: that process is ended at once, and the window is there by itself", () => {
+    const r = smoke(electron(), [root], "default", { MOSS_SMOKE_STOP: "wedged" });
+    const back = r.facts?.cameBack as { before: number; after: number } | undefined;
+    expect(back, partLines(r)).toBeDefined();
+    expect(back!.after).not.toBe(back!.before);
+    expect(partLines(r)).toContain("layers: MOSS's parts answered nothing after a page ended");
+    expect(r.all).not.toContain("restarting in safe mode");
+    expectShell(r);
+  }, 120_000);
+
   for (const [how, what] of [["held-own", "an editor's own process ends"], ["held-above", "the shell's process ends"], ["held-window", "the process of the window's own page ends"]] as const) {
     test(`${what} while the editor holds work that isn't saved: the editor is there again, and the bell says what was lost`, () => {
       const r = smoke(electron(), [root], "editor", { MOSS_SMOKE_STOP: how, MOSS_SMOKE_LAYERS: "1" });

@@ -213,6 +213,8 @@ export interface ConversationViewProps extends ConversationActions {
 export function workingText(turn: TurnState | undefined, botName: string, last: Unit | undefined): string | undefined {
   if (!turn?.running) return undefined;
   switch (turn.phase) {
+    case "loading":
+      return S.turnLoading;
     case "compacting":
       return S.turnCompacting;
     case "retrying":

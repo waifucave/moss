@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cardNotice, CardNotices, cardOver, clickPlace, Notifications, shouldShow, systemId, takeLeft, type NotifyRequest } from "../src/main/notify";
-import { appThere, behindDialog, bringWindowForward, leftToTheWindow, isOwnChangeCard, isPairingCard, dimsUnderOwnCard, needsYouSwitch, newestWaiting, whereCardShows, ownCardPlace, ownCardsIn, ownCardsOf, tellsOwnChange, ownChangeMayDock, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
+import { appThere, behindDialog, bringWindowForward, leftToTheWindow, SHELL_COMES_MS, waitsForTheWindow, isOwnChangeCard, isPairingCard, dimsUnderOwnCard, needsYouSwitch, newestWaiting, whereCardShows, ownCardPlace, ownCardsIn, ownCardsOf, tellsOwnChange, ownChangeMayDock, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
 
 function setup() {
   const shown: { req: NotifyRequest; closed: boolean; click: () => void }[] = [];
@@ -381,6 +381,12 @@ describe("the person's own card in the window it is docked in", () => {
   test("its whole page (the review, a plugin's boxes) is there when the person presses for it, and never by itself while MOSS's shell draws the card", () => {
     expect(leftToTheWindow({ own: true, shellDraws: true, pressedFor: false })).toBe(true);
     for (const o of [{ own: true, shellDraws: true, pressedFor: true }, { own: true, shellDraws: false, pressedFor: false }, { own: false, shellDraws: true, pressedFor: false }]) expect(leftToTheWindow(o)).toBe(false);
+  });
+
+  test("while the window is only starting the person's own card waits for it; it gets a page of its own when nothing comes, in safe mode, or when they press for it", () => {
+    const starting = { own: true, shellDraws: false, pressedFor: false, safeMode: false, waited: 2_000 };
+    expect(waitsForTheWindow(starting)).toBe(true);
+    for (const o of [{ own: false }, { shellDraws: true }, { pressedFor: true }, { safeMode: true }, { waited: SHELL_COMES_MS }]) expect(waitsForTheWindow({ ...starting, ...o })).toBe(false);
   });
 
   test("a session's card behind Settings, or behind the person's own card, gets no window of its own; in a window with nothing over it the safety net stays", () => {
