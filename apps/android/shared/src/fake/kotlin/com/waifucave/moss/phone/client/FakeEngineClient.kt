@@ -323,7 +323,11 @@ class FakeEngineClient(
             Scenario.branches -> {
                 cardList = mutableListOf()
                 sessionList.clear(); sessionList.addAll(SampleData.sessions.map { it.copy(needsYou = null, waiting = null) })
-                for (id in listOf("c2", "c3", "c5", "c6")) conversations[id] = SampleData.sessionMessages("c2").mapIndexed { i, m -> m.copy(id = "$id#${i * 3 + 1}") }.toMutableList()
+                for (id in listOf("c2", "c3", "c5", "c6")) conversations[id] = SampleData.sessionMessages("c2").flatMapIndexed { i, m ->
+                    // Its turn begins behind the person's message, as an environment says it.
+                    val said = m.copy(id = "$id#${i * 3 + 1}")
+                    if (said.role == MessageRole.user) listOf(said, quietLine(QuietLine.Began, "$id#${i * 3 + 2}", said.at)) else listOf(said)
+                }.toMutableList()
                 conversations["c4"] = mutableListOf()
             }
             Scenario.newReplies, Scenario.newRepliesDone -> {

@@ -209,6 +209,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   let startedAt: number | undefined;
   let title: string | undefined;
   let streaming: string | undefined;
+  /** The running turn's latest words: its end makes them the turn's last (`BotItem.ends`). */
+  let lastWords: BotItem | undefined;
   let streams = 0;
   /** The error note the latest `turn_completed` made, while it is still the last item. */
   let failedNote: NoteItem | undefined;
@@ -293,6 +295,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         break;
       }
       case "turn_started":
+        lastWords = undefined;
         // The messages this turn starts with (the one that started it, then the notes that waited): no longer queued.
         for (const n of seqsOf(e.messages)) taken(marked.get(n));
         failedNote = undefined;
@@ -352,9 +355,11 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           if (seq !== undefined) open.seq = seq;
           if (files !== undefined) open.files = files;
           if (!pruneEmpty(open)) takeThread(open);
+          if (text !== "") lastWords = open;
         } else if (text.trim() !== "" || files !== undefined) {
           const item = add<BotItem>({ id: `m${key}`, kind: "bot", at, text, ...(seq !== undefined ? { seq } : {}), ...(files !== undefined ? { files } : {}) });
           takeThread(item);
+          if (text !== "") lastWords = item;
         }
         streaming = undefined;
         break;
@@ -527,6 +532,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         break;
       }
       case "turn_completed": {
+        if (lastWords !== undefined) lastWords.ends = true;
+        lastWords = undefined;
         // A notification this turn never wrote up carries no run link into the next turn's reply.
         pendingThreads.length = 0;
         failedNote = undefined;

@@ -1044,7 +1044,7 @@ class ConversationModel(
     val branches: BranchesFrom? get() = if (!opensSessions || sideChat || gone || box == null || (source as? Source.OfSession)?.session?.kind != "coding") null else agent?.branches
     /** A side chat can be begun beside this session, and shown from here. */
     val asksBeside: Boolean get() = opensSessions && !sideChat && !gone && box?.sideChats == true && (source as? Source.OfSession)?.session?.kind == "coding"
-    fun canBranch(m: ChatMessage): Boolean = branches?.let { from -> Branches.can(m, messages, isRunning, from) { seqOf(it.id) } } ?: false
+    fun canBranch(m: ChatMessage): Boolean = branches?.let { from -> Branches.can(m, kept, isRunning, from) { seqOf(it.id) } } ?: false
     fun branch(m: ChatMessage) { if (canBranch(m)) branching = Branching(seqOf(m.id)) }
 
     var terminalOffered by mutableStateOf(false)

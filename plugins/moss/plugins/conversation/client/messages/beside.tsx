@@ -7,21 +7,17 @@ import { IconCheck, IconPin, IconSendOn } from "../icons";
 import { S } from "../strings";
 import type { ConversationItem } from "../types";
 
-/** The replies a new session can go on from. A running turn's own replies aren't finished; an agent that copies its conversation only as
- *  it stands goes on from the last one, once it is at rest. */
+/** Which of the replies that end a turn (`BotItem.ends`) a new session can go on from: any of them, or, for an agent that copies its
+ *  conversation only as it stands, the last one once it is at rest. */
 export function branchableOf(items: readonly ConversationItem[], running: boolean, from: "answer" | "end" = "answer"): NonNullable<MessageContext["branchable"]> {
-  if (from === "end") {
-    const last = running ? undefined : items.findLast((i) => i.kind === "bot");
-    return { only: last?.kind === "bot" && last.seq !== undefined ? last.seq : -1 };
-  }
-  if (!running) return {};
-  const asked = items.findLast((i) => i.kind === "user");
-  return { before: asked?.kind === "user" && asked.seq !== undefined ? asked.seq : -1 };
+  if (from !== "end") return {};
+  const last = running ? undefined : items.findLast((i) => i.kind === "bot");
+  return { only: last?.kind === "bot" && last.seq !== undefined ? last.seq : -1 };
 }
 
-export function canBranch(b: MessageContext["branchable"], seq: number | undefined): boolean {
-  if (b === undefined || seq === undefined) return false;
-  return (b.only === undefined || b.only === seq) && (b.before === undefined || seq < b.before);
+export function canBranch(b: MessageContext["branchable"], item: { seq?: number; ends?: true }): boolean {
+  if (b === undefined || item.seq === undefined || item.ends !== true) return false;
+  return b.only === undefined || b.only === item.seq;
 }
 
 /** Pins an answer, to find it again in the session's overview, or takes the pin off. */

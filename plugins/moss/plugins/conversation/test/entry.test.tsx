@@ -1020,6 +1020,19 @@ describe("a reply's own ways on", () => {
     expect(branches()).toBe(1);
   });
 
+  test("a reply the turn went on after isn't offered, a message folded in under it or not: a new session goes on from a turn's last words", async () => {
+    const did: unknown[] = [];
+    seq = 0;
+    // The person wrote while it answered; the turn took the message, worked and said more.
+    const folded = [ev("user_message", { text: "Which wood?" }), ev("turn_started"), ev("assistant_message", { text: WORDS }), ev("user_message", { text: "And the legs?" }),
+      ev("tool_call", { callId: "c1", name: "Bash", argsJson: "{}" }), ev("tool_result", { callId: "c1", output: "", isError: false }), ev("assistant_message", { text: "Ash." }), ev("turn_completed", { stopReason: "end_turn" })];
+    const api = fakeApi({ sessions: { history: async () => ({ events: folded, hasMore: false }), follow: () => () => undefined, list: async () => [], get: async () => ({ id: "side", kind: "coding" }) } } as never);
+    render(<TestLayer runtime={runtimeWith({ api: () => api, core: () => fakeCore({}), sessionKind: () => "coding" })}><ConversationEntry props={{ bot: { id: "b", name: "MOSS" }, session: "side", onBranch: (at: number) => did.push(at), branchFrom: "answer" } as never} /></TestLayer>);
+    await act(() => settle(20));
+    for (const b of document.querySelectorAll<HTMLElement>('[data-beside="branch"]')) fireEvent.click(b);
+    expect(did).toEqual([7]);
+  });
+
   test("in a side chat a press sends the answer to the main conversation as the person's message; a no says why", async () => {
     const sent = await draw({ sendOnTo: "main" });
     expect(sent).toEqual([]);

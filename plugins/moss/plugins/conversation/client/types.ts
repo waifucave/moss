@@ -54,6 +54,8 @@ export interface UserItem extends ItemBase {
 
 export interface BotItem extends ItemBase {
   kind: "bot";
+  /** The last words of a turn that has ended: the one reply a new session can go on from (the engine refuses every other). */
+  ends?: true;
   /** Markdown. Raw HTML never renders, and links go to `onOpenLink`. */
   text: string;
   /** The answer is still arriving. */
