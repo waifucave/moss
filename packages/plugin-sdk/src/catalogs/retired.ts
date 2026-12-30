@@ -70,3 +70,11 @@ export function retiredPoint(name: string): RetiredName | undefined {
 export function retiredMessage(r: RetiredName): string {
   return `\`${r.name}\` is retired: use ${r.replacedBy}`;
 }
+
+/** Points a manifest may still fill, which nothing in MOSS shows any more: the plugin installs and runs as before, and `moss plugin
+ *  validate` says so. (The island, the bar at the top of the screen, went on 2026-12-30; a plugin that declares one of them itself
+ *  still gets its entries.) */
+export const UNSHOWN_POINTS: ReadonlySet<string> = new Set(["island.tab", "island.line"]);
+
+/** What an author reads of the ones a manifest fills. */
+export const unshownMessage = (names: readonly string[]): string => `${names.map((n) => `\`${n}\``).join(" and ")}: MOSS has no island any more, so this is shown nowhere; the rest of the plugin works as before`;

@@ -38,8 +38,7 @@ export interface SpotInfo {
   /** For a keyed spot: a key no plugin fills shows the declaring part's placeholder, which offers to find a plugin
    *  for it (lane F's request): the plugins page, searched for that spot and key. */
   readonly placeholder?: true;
-  /** Entry ids and titles only the bundled `moss` tree may use here (lane G's review: a third-party island tab can't
-   *  pose as Needs you). Titles compare folded (`foldTitle`). */
+  /** Entry ids and titles only the bundled `moss` tree may use here (a third-party entry can't pose as one of MOSS's own). Titles compare folded (`foldTitle`). */
   readonly reserved?: { readonly ids: readonly string[]; readonly titles: readonly string[] };
   /** The spot's own entry fields (title, icon, opens…), beyond the `ui` entry's. */
   readonly fields: z.ZodType;
@@ -80,7 +79,7 @@ export const SPOTS: readonly SpotInfo[] = [
     doc: "A window's root: the shell, which declares every other spot. `session`: set in a window given to one session (a session window)." },
   { name: "app.surface", shape: "list", declaredBy: "app", botsOffer: false, context: ["surface", "os"], fields: titledOpt,
     props: z.object({ surface: z.string() }),
-    doc: "Top-level floating windows, such as the island and the Dispatch pill; `window` says how they float." },
+    doc: "Top-level floating windows, such as the Dispatch pill; `window` says how they float." },
   { name: "app.background", shape: "list", declaredBy: "app", botsOffer: false, context: ["os"], fields: none,
     props: none,
     doc: "A part with no place in the window: it runs in a hidden window of its own while MOSS is open and the plugin runs, outlives the main window, is never slept or slowed, and may play sound when the plugin holds `audio`. At most two per plugin; in a plugin with a bot it needs \"app\": true." },
@@ -158,7 +157,7 @@ export const SPOTS: readonly SpotInfo[] = [
   { name: "island.tab", shape: "list", declaredBy: "island", botsOffer: false, context: ["surface"],
     fields: z.object({ title: Text, icon: Path.optional(), size: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).optional(), idle: z.boolean().optional(), attention: z.enum(["never", "badge", "expand"]).optional() }),
     props: z.object({ expanded: z.boolean() }), reserved: { ids: ["needs-you"], titles: ["Needs you"] },
-    doc: "A tab of the island, such as Needs you, Devices or Usage. The island labels a third-party tab with its plugin's name, and only the `moss` tree's tabs raise the strip's attention." },
+    doc: "Accepted and shown nowhere: MOSS's island, the bar at the top of the screen, is gone. A plugin that fills it installs and runs as before." },
   { name: "pill.target", acceptsText: true, shape: "list", declaredBy: "pill", botsOffer: false, context: ["surface"], fields: titled.extend({ handler: HandlerName }), props: none,
     doc: "Something the Dispatch pill can message besides the bots: `handler` (a `PillTargetHandler`) gets the user's words. The pill names it with its plugin's name, and leaves out one titled as a bot." },
 ];

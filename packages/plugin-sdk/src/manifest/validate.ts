@@ -12,7 +12,7 @@ import {
   BUNDLED_BOT_PLUGIN, BUNDLED_ROOT_PLUGIN, cutText, isAnyPluginId, isPluginId, type ValidationIssue,
 } from "@waifucave/moss-protocol";
 import { capabilityOkText, isCapability, parseCapability, parseSettingHost } from "../catalogs/capabilities";
-import { RETIRED_BOT_AVATAR, RETIRED_TAB_LAYOUT, retiredCapability, retiredMessage, retiredPoint } from "../catalogs/retired";
+import { RETIRED_BOT_AVATAR, RETIRED_TAB_LAYOUT, retiredCapability, retiredMessage, retiredPoint, UNSHOWN_POINTS, unshownMessage } from "../catalogs/retired";
 
 /** Extensions a data file is never: a document, a script, a style, SVG or wasm. */
 const ACTIVE_EXTENSIONS = /\.(html?|xhtml|xml|svgz?|m?js|cjs|mjs|ts|tsx|jsx|css|wasm|php|sh)$/i;
@@ -778,6 +778,11 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     f.warn("bot_layout_retired", ["contributes", "bot", "layout"], `${retiredMessage(RETIRED_TAB_LAYOUT)}; this is ignored`);
     delete (kept.bot as Record<string, unknown>).layout;
   }
+
+  // What it fills that nothing shows any more: accepted, and said once.
+  const spots = Array.isArray(kept.ui) ? kept.ui.map((e) => (isObject(e) ? e.spot : undefined)) : [];
+  const unshown = [...UNSHOWN_POINTS].filter((name) => spots.includes(name) || kept[name] !== undefined);
+  if (unshown.length > 0) f.warn("point_unshown", spots.includes(unshown[0]) ? ["contributes", "ui", spots.indexOf(unshown[0]), "spot"] : ["contributes", unshown[0]!], unshownMessage(unshown));
 
   // Tool names are unique within a top-level plugin and contain no `__` (§5.9, §6.7).
   const toolNames: string[] = [];
@@ -1668,9 +1673,6 @@ export function fillsOkLines(reports: readonly ManifestReport[], declared?: Fill
   return [...decls.filter((d) => d.warns === true), ...decls.filter((d) => d.warns !== true)].map(fillsLine);
 }
 
-/** A plugin that fills the island's `island.line` point (the owner's ruling, 2026-11-14): the card says it puts words on the
- *  island, so the user has seen that before it can. */
-export const ISLAND_LINE_OK_LINE = "It puts a line of text on the island, with its name beside it, in the island's own style, when MOSS isn't in front.";
 export const BACKGROUND_OK_LINE = "It keeps a part running in the background while MOSS is open.";
 /** The most `app.background` parts one plugin may have. */
 export const BACKGROUND_PARTS_MAX = 2;
@@ -1679,10 +1681,10 @@ export const BACKGROUND_PARTS_MAX = 2;
  *  language. One card covers a plugin and its children. */
 /** How the OK card names a part beside a bot (`pluginParts`): a `ui` entry by its spot, the rest by their point. */
 const BESIDE_LABELS: Readonly<Record<string, string>> = {
-  "island.tab": "an island tab", "sidebar.app": "a sidebar button", "settings.section": "a Settings section", main: "an app page",
+  "sidebar.app": "a sidebar button", "settings.section": "a Settings section", main: "an app page",
   status: "the status bar", "app.surface": "a window of its own", "app.background": "a part running in the background", "pill.target": "a Dispatch pill target", sidebar: "the sidebar",
   panel: "a panel", "panel.view": "a panel", locales: "translations", mcpServers: "tools", skills: "skills", hooks: "hooks",
-  agents: "agent definitions", commands: "commands", "island.line": "a line on the island",
+  agents: "agent definitions", commands: "commands",
 };
 /** The right panels Bots offers a bot to replace on its tab, as the OK card names them. */
 const PANEL_LABELS: Readonly<Record<string, string>> = { browser: "Browser", agent: "agent" };
@@ -1701,13 +1703,13 @@ export function botPartLines(manifest: Manifest | undefined): string[] {
   if (!holdsBot(manifest)) return [];
   const lines: string[] = [];
   if (marksAppParts(manifest)) {
-    const kinds = [...new Set(pluginParts(manifest).beside.map((p) => {
+    const kinds = [...new Set(pluginParts(manifest).beside.filter((p) => !UNSHOWN_POINTS.has(p.kind)).map((p) => {
       const label = BESIDE_LABELS[p.kind];
       if (label !== undefined) return label;
       // A spot of bots' tabs, dressed in every bot's tab (or the ones `when.bot` names).
       return SPOT_NAMES.has(p.kind) ? `${p.kind} in bots' tabs` : p.kind;
     }))];
-    lines.push(`Everywhere, with a switch of its own: ${kinds.join(", ")}.`);
+    if (kinds.length > 0) lines.push(`Everywhere, with a switch of its own: ${kinds.join(", ")}.`);
   }
   const bot = botNameOf(manifest) ?? "its bot";
   const replaced = new Set<string>();
@@ -1860,7 +1862,6 @@ export function describeOk(
   if (report.contributions.length > 0) lines.push(`It adds: ${report.contributions.map((c) => c.point).join(", ")}.`);
   lines.push(...botPartLines(report.manifest));
   lines.push(...ownPanelLines(report.manifest));
-  if (report.contributions.some((c) => c.point === "island.line")) lines.push(ISLAND_LINE_OK_LINE);
   if ((report.manifest?.contributes?.ui ?? []).some((e) => (e as { spot?: string; hide?: boolean }).spot === "app.background" && (e as { hide?: boolean }).hide !== true)) lines.push(BACKGROUND_OK_LINE);
   for (const cap of report.capabilities) {
     if (parseCapability(cap)?.kind === "network") continue;

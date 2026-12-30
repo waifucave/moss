@@ -11,7 +11,7 @@ import type { PluginProvenance, SealedValue } from "@waifucave/moss-protocol";
 import { WANTED_BY } from "../approvals/wanted-by";
 import { nameInLine, trustedTitleName } from "../approvals/title-name";
 import type { CardWords } from "../approvals/card-words";
-import type { ManifestReport } from "@waifucave/moss-plugin-sdk";
+import { UNSHOWN_POINTS, type ManifestReport } from "@waifucave/moss-plugin-sdk";
 import { connectorAt } from "./connector-list";
 
 export interface OkWords {
@@ -38,7 +38,7 @@ export const ADDS: Readonly<Record<string, string>> = {
   bot: "a bot", models: "models", mcpServers: "tools", skills: "skills", agents: "agents your bots can start", agentBackends: "coding agents", hooks: "steps of its own in your bots' turns",
   commands: "commands", triggers: "ways to start a routine", turns: "turns other plugins can take", computerProviders: "a cloud computer service", computer: "a cloud computer",
   relays: "a relay between your devices", notifiers: "notifications", companions: "a way in from other devices", themes: "looks", "app.root": "a window of its own in place of MOSS's",
-  "app.surface": "floating windows", "app.background": "parts that run with no window", locales: "translations", ui: "parts of the window", "island.line": "a line in the island",
+  "app.surface": "floating windows", "app.background": "parts that run with no window", locales: "translations", ui: "parts of the window",
 };
 const listed = (items: readonly string[]): string => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
@@ -56,7 +56,8 @@ function plain(line: string, id: string, service: { host: string } | undefined):
   if (line === `${id} shows web pages.`) return ["It shows pages of its own."];
   if (line === `${id} runs code on your environments.`) return ["It runs code on your environments."];
   const adds = /^It adds: (.+)\.$/.exec(line)?.[1];
-  if (adds !== undefined) return service !== undefined ? [] : [`It adds ${listed([...new Set(adds.split(", ").map((p) => (Object.hasOwn(ADDS, p) ? ADDS[p]! : p)))])}.`];
+  const shown = adds?.split(", ").filter((p) => !UNSHOWN_POINTS.has(p));
+  if (shown !== undefined) return service !== undefined || shown.length === 0 ? [] : [`It adds ${listed([...new Set(shown.map((p) => (Object.hasOwn(ADDS, p) ? ADDS[p]! : p)))])}.`];
   if (service !== undefined && line === `Its components reach only ${service.host}.`) return [];
   if (line === "Its code reaches no host.") return ["Its code reaches no address at all."];
   if (line === "Its components reach no host; its host code can reach any host.") return ["Its code can reach any address on the network."];

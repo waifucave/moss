@@ -5,6 +5,7 @@
 import { BUNDLED_ROOT_PLUGIN, NOT_AVAILABLE_YET, grantReadsBots, grantReadsSessions, type PluginClass, type PluginProvenance, type PluginSource, type PluginState, type ValidationIssue } from "@waifucave/moss-protocol";
 import { CORE_SPOTS, UNIQUE_ENTRY_FIELD, type Contribution, type PluginRecord, type RegisteredPoint, type RegistryChange } from "./plugin-registry";
 import type { CoreEntries, Manifest, PointDecl } from "./sdk-types";
+import { UNSHOWN_POINTS } from "@waifucave/moss-plugin-sdk";
 
 /** A plugin as the rules see it, in the synced list's order (a child after its parent). */
 export interface RegistryPlugin {
@@ -244,7 +245,11 @@ export function computeRegistry(plugins: ReadonlyMap<string, RegistryPlugin>, op
     }
     if (!grew) break;
   }
-  for (const c of all) if (c.state === "waiting") c.reason = `waiting for \`${needsPoint(c)}\``;
+  for (const c of all) {
+    if (c.state !== "waiting") continue;
+    // Nothing shows it any more, so there is nothing to wait for: the rest of its plugin runs as if it weren't there.
+    if (UNSHOWN_POINTS.has(needsPoint(c)!)) { c.state = "off"; c.reason = "nothing shows it any more"; } else c.reason = `waiting for \`${needsPoint(c)}\``;
+  }
 
   const points: RegisteredPoint[] = [];
   const firstDeclarer = new Map<string, string>();
