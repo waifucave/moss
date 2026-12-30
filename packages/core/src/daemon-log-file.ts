@@ -1,9 +1,8 @@
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, renameSync, statSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, renameSync, statSync, write, writeSync } from "node:fs";
 import { open as openLater, rename as renameLater, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { format as formatArg } from "node:util";
 import { assertNotOtherInstallHome } from "./other-installs";
-import { clockFunction } from "./sync-clock";
 
 /**
  * 2026-09-17 (field report, 0.114.x): the release app launches `moss-core` with stdout and stderr
@@ -15,8 +14,8 @@ import { clockFunction } from "./sync-clock";
  *
  *  - APPEND-only; rotation by size: past `maxBytes` the file is renamed to `daemon.log.1` (one previous
  *    generation kept, overwritten) and a fresh file opened. Rotation is checked before each write.
- *  - Tee, never redirect: the process streams keep working exactly as before (the dev daemon's
- *    terminal, a test's captured stdout).
+ *  - Tee, never redirect: what is printed still comes out on the process's stdout and stderr (the dev daemon's
+ *    terminal, a test's captured stdout), from a queue of its own (`outputQueue`): the engine doesn't wait for whoever reads it.
  *  - Nothing is filtered here. The existing logging discipline (`projector/hooks.ts`'s allowlist,
  *    `describeError` = code/name only, locators never material) is what keeps secrets out of these
  *    lines; this sink only copies what would already have gone to a terminal.
@@ -51,6 +50,77 @@ export function logBatchLanded(path: string, offset: number, batch: Buffer): boo
     return readSync(file, tail, 0, tail.length, offset) === tail.length && tail.equals(batch);
   } catch { return false; }
   finally { if (file !== undefined) { try { closeSync(file); } catch { /* best effort */ } } }
+}
+
+/** How much of the engine's output may wait for a reader that takes nothing before lines are no longer passed on (daemon.log has them all). */
+const OUTPUT_WAITING_MAX = 4 * 1024 * 1024;
+/** A write that has waited this long when the process ends has a reader that takes nothing: it isn't waited for. */
+const OUTPUT_STUCK_MS = 500;
+
+/** The engine's own stdout and stderr, written one piece at a time on the work pool, in the order said. Whoever reads them may be slow or stop for a while: a
+ *  console with text selected, a busy disk under supervise.out.log, a pipe nobody empties. A write in place then stops the whole engine (6.4 s in one
+ *  `console` call was seen on Windows); here the main thread waits for none of it. */
+function outputQueue() {
+  let waiting: { fd: 1 | 2; bytes: Buffer; done?: () => void }[] = [];
+  let size = 0;
+  let dropped = 0;
+  /** Since when the piece in front is being written. */
+  let since: number | undefined;
+  const gone = new Set<number>();
+  const piece = (fd: number, bytes: Buffer, at: number): Promise<number> =>
+    new Promise((ok, fail) => write(fd, bytes, at, bytes.length - at, null, (err, n) => (err === null ? ok(n) : fail(err))));
+  const pump = async (): Promise<void> => {
+    while (waiting.length > 0) {
+      const next = waiting[0]!;
+      since = performance.now();
+      for (let at = 0; at < next.bytes.length && !gone.has(next.fd); ) {
+        try {
+          at += await piece(next.fd, next.bytes, at);
+        } catch (err) {
+          // A reader that has gone is written to no more; one that is merely full is asked again.
+          if ((err as NodeJS.ErrnoException).code !== "EAGAIN") gone.add(next.fd);
+          else await new Promise((r) => setTimeout(r, 20));
+        }
+      }
+      // Drained meanwhile: the rest was written there.
+      if (waiting[0] !== next) return;
+      waiting.shift();
+      size -= next.bytes.length;
+      since = undefined;
+      next.done?.();
+    }
+  };
+  const push = (fd: 1 | 2, bytes: Buffer, done?: () => void): void => {
+    waiting.push({ fd, bytes, ...(done === undefined ? {} : { done }) });
+    size += bytes.length;
+    if (waiting.length === 1) void pump();
+  };
+  return {
+    say(fd: 1 | 2, bytes: Buffer, done?: () => void): void {
+      if (gone.has(fd) || (waiting.length > 0 && size + bytes.length > OUTPUT_WAITING_MAX)) {
+        if (!gone.has(fd)) dropped++;
+        if (done !== undefined) queueMicrotask(done);
+        return;
+      }
+      if (dropped > 0) {
+        push(2, Buffer.from(`daemon log: ${dropped} line(s) not passed on here: what reads the engine's output was too slow (daemon.log has them)\n`));
+        dropped = 0;
+      }
+      push(fd, bytes, done);
+    },
+    /** The process is ending, or the tee closes: what waits is written in place (the piece in front may then come twice), unless its reader takes nothing. */
+    drain(): void {
+      const rest = waiting;
+      waiting = [];
+      size = 0;
+      if (since !== undefined && performance.now() - since > OUTPUT_STUCK_MS) return;
+      since = undefined;
+      for (const { fd, bytes, done } of rest) {
+        try { for (let at = 0; at < bytes.length; ) at += writeSync(fd, bytes, at, bytes.length - at); } catch { /* gone or full */ }
+        done?.();
+      }
+    },
+  };
 }
 
 export function installDaemonLogFile(home: string, opts: { maxBytes?: number; now?: () => Date; userHomeForTests?: string; later?: boolean } = {}): DaemonLogFileHandle {
@@ -159,43 +229,34 @@ export function installDaemonLogFile(home: string, opts: { maxBytes?: number; no
     }
   };
 
-  // Bun's `console.*` writes to the file descriptor directly — it never passes through
-  // `process.stdout.write` — so the console methods are wrapped too. Under a Node-style console
-  // (which DOES call the stream) the reentrancy flag keeps a line from landing twice.
-  let inConsole = false;
+  // Bun's `console.*` writes to the file descriptor directly (it never passes through `process.stdout.write`), so the console's
+  // methods are replaced as the streams' `write` is. Both hand their line to the file's sink and to the output's queue.
+  const out = outputQueue();
   const wrapConsole = (): (() => void) => {
     const names = ["log", "info", "warn", "error", "debug"] as const;
-    const originals = Object.fromEntries(names.map((n) => [n, console[n].bind(console)])) as Record<(typeof names)[number], (...a: unknown[]) => void>;
-    // The console's own write to its descriptor, timed by the sync clock as one call ("console write", no path): a write that
-    // waits (a pipe whose reader stopped reading, a stalled disk) names itself in a block line instead of leaving it unnamed.
-    const written = { ...originals } as Record<string, unknown>;
-    for (const n of names) clockFunction(written, n, "console write", { noPath: true });
-    const forward = written as typeof originals;
+    const originals = Object.fromEntries(names.map((n) => [n, console[n]])) as Record<(typeof names)[number], (...a: unknown[]) => void>;
     for (const n of names) {
+      const fd = n === "warn" || n === "error" ? 2 : 1;
       console[n] = ((...args: unknown[]) => {
-        inConsole = true;
-        try {
-          sink(args.map((a) => (typeof a === "string" ? a : formatArg(a))).join(" "));
-          forward[n](...args);
-        } finally { inConsole = false; }
+        const text = args.map((a) => (typeof a === "string" ? a : formatArg(a))).join(" ");
+        sink(text);
+        out.say(fd, Buffer.from(`${text}\n`));
       }) as typeof console.log;
     }
     return () => { for (const n of names) console[n] = originals[n] as typeof console.log; };
   };
 
-  const wrap = <T extends NodeJS.WriteStream>(stream: T, label: string): (() => void) => {
-    const original = stream.write.bind(stream);
-    // The stream's own write, timed as the console's is (`label`, no path).
-    const written = { write: original } as Record<string, unknown>;
-    clockFunction(written, "write", label, { noPath: true });
-    const forward = written.write as typeof original;
-    // `write` has two overloads; one shim covers both — the sink sees the chunk, the original sees every argument.
-    const shim = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
-      if (!inConsole) sink(chunk);
-      return (forward as (...a: unknown[]) => boolean)(chunk, ...rest);
+  const wrap = <T extends NodeJS.WriteStream>(stream: T, fd: 1 | 2): (() => void) => {
+    const original = stream.write;
+    // `write` has two overloads; one shim covers both. The callback is told once the piece has gone to the reader.
+    stream.write = ((chunk: string | Uint8Array, encoding?: unknown, callback?: unknown) => {
+      const done = typeof encoding === "function" ? encoding : callback;
+      sink(chunk);
+      out.say(fd, typeof chunk === "string" ? Buffer.from(chunk, typeof encoding === "string" ? (encoding as BufferEncoding) : "utf8") : Buffer.from(chunk),
+        typeof done === "function" ? () => (done as () => void)() : undefined);
+      return true;
     }) as T["write"];
-    stream.write = shim;
-    return () => { stream.write = original as T["write"]; };
+    return () => { stream.write = original; };
   };
 
   try {
@@ -206,15 +267,20 @@ export function installDaemonLogFile(home: string, opts: { maxBytes?: number; no
     disabled = true;
     process.stderr.write(`daemon log: could not open ${path} (${err instanceof Error ? err.name : "unknown"}) — logging to the terminal only\n`);
   }
-  const restoreOut = wrap(process.stdout, "stdout write");
-  const restoreErr = wrap(process.stderr, "stderr write");
+  const restoreOut = wrap(process.stdout, 1);
+  const restoreErr = wrap(process.stderr, 2);
   const restoreConsole = wrapConsole();
-  if (later) process.once("exit", drain);
+  const end = (): void => {
+    if (later) drain();
+    out.drain();
+  };
+  process.once("exit", end);
   return {
     path,
     close() {
       restoreConsole(); restoreOut(); restoreErr();
-      if (later) { process.removeListener("exit", drain); drain(); }
+      process.removeListener("exit", end);
+      end();
       if (fd !== undefined) { try { closeSync(fd); } catch { /* already closed */ } fd = undefined; }
     },
   };

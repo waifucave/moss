@@ -106,3 +106,13 @@ test("the wave stands beside the microphone, and alone while a talk has it", () 
   expect(screen.queryByText("Wave")).toBeNull();
   expect(screen.getByText("Dictate")).toBeDefined();
 });
+
+// Stop comes with a turn and goes with it, at the microphone's left: the microphone, last in the row, stays where it is.
+test("Stop stands to the microphone's left, so the microphone stays put when an answer ends", () => {
+  const box = (running: boolean) => <Composer botName="Fix the tabs" value="" onChange={() => undefined} onSend={() => undefined} onStop={() => undefined} running={running} mic={<button type="button">Dictate</button>} />;
+  const names = () => screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent).filter((n) => n === "Stop" || n === "Dictate");
+  const shown = render(box(true));
+  expect(names()).toEqual(["Stop", "Dictate"]);
+  shown.rerender(box(false));
+  expect(names()).toEqual(["Dictate"]);
+});
