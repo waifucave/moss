@@ -23,6 +23,7 @@ import { chmod, lstat, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
+import { pendingProjectRules } from "../../../sessions/recovery-rules";
 import { RunHomeError } from "./errors";
 import { buildInstructions } from "./instructions";
 import { buildItems } from "./items";
@@ -34,6 +35,8 @@ import { RUN_HOME_PERSISTENT_ENTRIES, runHomeBrandOf, sdkHomeOf, type RunHome, t
 /** What every build step is handed. */
 export interface RunHomeBuildContext {
   input: RunHomeInput;
+  /** A snapshot for this build only. A late repair cannot change the tiers halfway through. */
+  interrupted?: ReturnType<typeof pendingProjectRules>;
   brand: RunHomeBrand;
   sdkHome: string;
   /** The run folder being built. */
@@ -87,7 +90,11 @@ export async function buildRunHome(input: RunHomeInput, internals: RunHomeBuildI
   await mkdir(dir, { mode: PRIVATE_DIR });
   await chmod(dir, PRIVATE_DIR); // the umask may have narrowed `mode`; never widened, but be exact
   const report: RunHomeReport = { skippedLinks: [], externalUserLinks: [], droppedMcpServers: [], unconditionalRules: [], droppedImports: [], skippedAgents: [], droppedRules: [] };
-  const context: RunHomeBuildContext = { input, brand, sdkHome, dir, report, userHome: internals.userHome ?? homedir(), internals };
+  const interrupted = input.trustedProjectRoot ? pendingProjectRules(input.home, input.cwd) : undefined;
+  // A timed-out drive is already being tried in the background. Do not start a second
+  // project walk here. The original input still binds this run to its own working directory.
+  const readable = interrupted?.slow ? { ...input, trustedProjectRoot: null } : input;
+  const context: RunHomeBuildContext = { input: readable, interrupted, brand, sdkHome, dir, report, userHome: internals.userHome ?? homedir(), internals };
   let effectiveSettings: Record<string, unknown>;
   try {
     await buildCore(context);
