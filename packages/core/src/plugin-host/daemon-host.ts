@@ -58,6 +58,7 @@ import { filePluginSettings, PluginSettings, settingsApi } from "./api/settings"
 import { fileSyncedStores, storageApi, SyncedStores } from "./api/storage";
 import { assetPath, pluginDataFolder, pluginPath } from "./paths";
 import { CorePluginHost, type HostedRecord } from "./core-host";
+import { withSettingHosts } from "../runtime-sdk/model-plugins/setting-hosts";
 import { declaredDownloadNames, downloadsApi, hostProgramsPicksViaFiles, hostRunsPrograms, PluginDownloads, programDownloadFolders } from "../plugin-downloads";
 import { thisPlatform } from "../registry/core";
 import type { VerifiedFiles } from "./runtime";
@@ -869,11 +870,11 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   };
   // `net.fetch` reaches the hosts the plugin's OK granted, read the way its process's proxy reads them (2g): an entry
   // without a port is 443 and 80, one with a port only that port (the router hands every call its URL's port, or its
-  // scheme's). A host named by a setting (`${setting:region}`) fails closed. A host outside the list passes only when
+  // scheme's). A host named by a setting (`${setting:region}`) fails closed, but for MOSS's own model plugins (setting-hosts.ts). A host outside the list passes only when
   // the GRANTED set holds `network:public` (any plugin's, after its OK card's warning line), on 443 or 80: that fetch is keyless,
   // through MOSS's web safeguards (runtime-sdk/model-plugins/public-fetch.ts, which allows https and the default port
   // only).
-  const gate = createApiRouter({ registry: o.registry, handlers, starting: path => o.areas?.starting?.(path), commandOwner: (name) => commandOwner(o.registry, name), allowNetwork: pluginNetworkAllowed, ...(o.pictures !== undefined ? { pictureKind: (id: string) => o.pictures!.kindOf(id) } : {}), ...(o.userEndpoint !== undefined ? { userEndpoint: o.userEndpoint } : {}) });
+  const gate = createApiRouter({ registry: o.registry, handlers, starting: path => o.areas?.starting?.(path), commandOwner: (name) => commandOwner(o.registry, name), allowNetwork: pluginNetworkAllowed, settingHosts: (record) => withSettingHosts(record, (id) => settings.valuesOf(id).account), ...(o.pictures !== undefined ? { pictureKind: (id: string) => o.pictures!.kindOf(id) } : {}), ...(o.userEndpoint !== undefined ? { userEndpoint: o.userEndpoint } : {}) });
   host.serveApi(guardApiRouter(gate, recordOf));
 
   // The registry's changes: a plugin removed or no longer startable (off, refused, its host code gone) is dropped, its

@@ -497,6 +497,7 @@ class CoreEngineClient(
                 events.tryEmit(EngineEvent.StatusLine(b.mainSession, if (b.state == BotState.thinking) "${b.name} is thinking" else null))
             }
             is ConnEvent.BotScreenChanged -> events.tryEmit(EngineEvent.BotScreenChanged(e.bot))
+            is ConnEvent.ScreenWorkChanged -> events.tryEmit(EngineEvent.ScreenWorkChanged(e.change.worker.phone, e.change.computer, e.change.now?.phone))
             is ConnEvent.BotOrderChanged -> events.tryEmit(EngineEvent.BotOrderChanged(Typed.order(e.order)))
             is ConnEvent.BotSummaryChanged -> events.tryEmit(EngineEvent.BotSummaryChanged(Typed.summary(e.summary)))
             is ConnEvent.BotRemoved -> {
@@ -1766,8 +1767,15 @@ class CoreEngineClient(
             BotScreenNow(n.whole, n.app, n.doing, (r.picture?.number ?: n.picture)?.toLong(), r.picture?.jpeg, if (x != null && y != null) Pt(x, y) else null, n.taken)
         }
     }
-    override suspend fun giveBackScreen(bot: String, on: String?): Unit = io {
-        try { c().giveBackScreen(bot, on) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+    override suspend fun giveBackScreen(worker: ScreenWorker, on: String?): Unit = io {
+        try { c().giveBackScreen(worker.core, on) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+    }
+    override suspend fun screenWorks(): List<ScreenWork> = io {
+        try { c().screenWorks().map { it.phone } } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+    }
+    override suspend fun screenWork(worker: ScreenWorker, after: Long?, on: String?): ScreenWorkNow? = io {
+        val r = try { c().screenWork(worker.core, after?.toULong(), on) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+        r.now?.let { ScreenWorkNow(it.phone, r.picture?.let { p -> ScreenPicture(p.number.toLong(), p.jpeg) }) }
     }
     override suspend fun watchScreen(display: Long, on: String?): ScreenWatching = io {
         try { ScreenWatchImpl(c().watchScreen(display.toUInt(), null, on)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }

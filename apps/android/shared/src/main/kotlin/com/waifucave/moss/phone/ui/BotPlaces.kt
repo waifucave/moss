@@ -70,8 +70,10 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.waifucave.moss.phone.model.Pt
+import com.waifucave.moss.phone.model.ScreenWork
 import com.waifucave.moss.phone.vm.BotScreenModel
 import com.waifucave.moss.phone.vm.ScreenDisplaysModel
+import com.waifucave.moss.phone.vm.TabWatchModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -270,15 +272,22 @@ internal fun ComputersPage(model: SettingsModel, nav: @Composable () -> Unit) {
  * something will be here.
  */
 @Composable
-internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineClient, nav: @Composable () -> Unit) {
-    val screen = remember(bot.id, client) { BotScreenModel(bot, client) }
+internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineClient, screen: BotScreenModel = remember(bot.id, client) { BotScreenModel(bot, client) }, /** The card that opened it, as it was pressed: its environment and its tab alone are shown. */ card: ScreenWork? = null, nav: @Composable () -> Unit) {
     if (inFront()) LaunchedEffect(screen) { screen.follow() }
     var taken by remember(screen) { mutableStateOf<ScreenDisplaysModel?>(null) }
     // Looked at again while the page is open: the bot may begin or end with a tab.
-    if (inFront()) LaunchedEffect(model) { while (true) { model.refreshBrowser(); delay(4_000) } }
+    var cards by remember(model, card) { mutableStateOf<TabWatchModel?>(null) }
+    if (inFront()) LaunchedEffect(model, card) {
+        while (true) {
+            if (card == null) model.refreshBrowser()
+            else cards = model.watchCard(card.computer, card.tab, cards)
+            delay(4_000)
+        }
+    }
     // Whose it is (its block and its tab are called "Screen"); at the foot, where the message box stands on the chat's page and as large.
-    val tab = model.browserTab
-    val watched = remember(tab?.id, model) { model.watchModel() }
+    val tab = model.browserTab.takeIf { card == null }
+    val live = remember(tab?.id, model) { if (tab == null) null else model.watchModel() }
+    val watched = if (card == null) live else cards
     val foot: (@Composable () -> Unit)? = when {
         screen.canTakeOver -> ({ TakeOver { taken = screen.takeOver() } })
         screen.now == null && screen.read && watched?.canTakeOver == true -> ({ TakeOver(tag = "tab-take-over") { watched.takeOverNow() } })
@@ -337,7 +346,7 @@ internal fun TakeOver(modifier: Modifier = Modifier.padding(horizontal = 22.dp).
 
 /** A bot's pointer over its picture: in its colour, with its name, at a place given as parts of the picture. It grows with the picture, and stays readable on a phone. */
 @Composable
-private fun BotPointer(bot: Bot, at: Pt) {
+internal fun BotPointer(bot: Bot, at: Pt) {
     val tint = CardPalette.botAccent(bot.name, bot.face)?.let { CardPalette.bubble(it, false) } ?: Color.Black
     val d = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize()) {

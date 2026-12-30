@@ -490,7 +490,7 @@ fun MossApp(
                                                 }
                                                 PhoneTab.Agents -> AgentsPage(client, cards, hostID, draftStore, nav)
                                                 PhoneTab.Computer -> ComputersPage(settings, nav)
-                                                PhoneTab.Screen -> BotScreenPage(currentBot, model, client, nav)
+                                                PhoneTab.Screen -> BotScreenPage(currentBot, model, client, nav = nav)
                                                 PhoneTab.Plugins -> SettingsScreen(settings, "MOSS", onUnpaired = {}, onBack = { if (tab == PhoneTab.More) place = null else tab = PhoneTab.Chat }, cards = cards, only = "plugins", nav = nav)
                                                 else -> ConversationScreen(model, cards, onBack = open, preset = if (typing == dest.bot.id) launch.composer.copy(focus = true) else launch.composer, hosted = true,
                                                     startsAtTop = launch.scrollTop, scrollTo = dest.target ?: launch.scrollTo, scrollBy = launch.scrollBy,

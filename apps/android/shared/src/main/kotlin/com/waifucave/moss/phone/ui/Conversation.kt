@@ -123,6 +123,8 @@ private sealed class Item {
     /** Its card is answered on that environment. */
     data class There(val environment: String) : Item()
     data object Status : Item()
+    /** What it sees on the computer it uses. */
+    data object Computer : Item()
     /** A bot's open question whose message isn't among the loaded ones. */
     data class Question(val asked: AskQuestion) : Item()
     /** Before the first thing that came since the person last saw the session's end. */
@@ -136,6 +138,7 @@ private fun rowKey(item: Item): String = when (item) {
     is Item.CardItem -> "c-" + item.card.id
     is Item.Private -> "private-" + item.prompt.request
     Item.Status -> "status"
+    Item.Computer -> "computer"
     is Item.Question -> "question-" + item.asked.callId
     Item.New -> "new-line"
     is Item.There -> "there"
@@ -253,6 +256,9 @@ fun ConversationScreen(
         else -> (bot?.state ?: BotState.idle).faceMood
     }
     val busy = model.turnLine != null || (bot != null && (mood == FaceMood.thinking || mood == FaceMood.working))
+    val usesComputer = model.computer.uses
+    var showsScreen by remember(model) { mutableStateOf(false) }
+    if (showsScreen) ComputerScreen(model, bot) { showsScreen = false }
     // A bot's answer, a card or a question stands instead of its line.
     val writes = busy && (bot == null || (model.stepLine != null && model.question == null && privatePrompts.isEmpty() && waitingCards.none { cards.note(it) == null }))
     // What is drawn: as it was when a finger came down on a card, else what there is.
@@ -319,6 +325,8 @@ fun ConversationScreen(
         if (writing) add(Item.Status)
         drawn.private.forEach { add(Item.Private(it)) }
         if (bot != null && !model.gone) drawn.question?.takeIf { q -> visible.none { it.question?.callId == q.callId } }?.let { add(Item.Question(it)) }
+        // The last thing in the chat for as long as it is there: what is said meanwhile comes in over it.
+        if (usesComputer) add(Item.Computer)
     }
     // How many bubbles stand between each row and the end.
     val below = remember(rows) {
@@ -434,7 +442,7 @@ fun ConversationScreen(
     }
     // A search target or a picture's initial position applies once, never again on an incoming answer.
     // An answer that gains a bubble is followed like a new message; so are the lines of its files, which the library says a moment later.
-    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, newestUser, model.answerRevision, writing, model.sentRevision, cardPlaces, model.keptFiles.states, unfolded) {
+    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, newestUser, model.answerRevision, writing, model.sentRevision, cardPlaces, model.keptFiles.states, unfolded, if (usesComputer) model.computer.shape else null) {
         val incoming = codeSend?.changed(newestUser) == true
         val opened = openingSteps
         openingSteps = null
@@ -825,6 +833,7 @@ fun ConversationScreen(
                                         groupShown = group != null)
                                 }
                             }
+                            Item.Computer -> ComputerCard(speaker, bot?.face, model.computer, !showsScreen, Modifier.padding(top = if (!writing && visible.lastOrNull()?.role == MessageRole.user) 12.dp else 0.dp).moves(room, 0)) { showsScreen = true }
                         }
                     }
                 }

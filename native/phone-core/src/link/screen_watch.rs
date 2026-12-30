@@ -1335,15 +1335,17 @@ impl ScreenWatch {
         }
     }
 
-    /// Takes the screen over from a bot (`screen.take`), through this watch: the bot stops there until it is given back, or a moment after the watch ended.
-    /// Refused in the environment's own words. Asked again for the same bot it changes nothing.
-    pub async fn take_from(&self, bot: String) -> Result<(), CoreError> {
+    /// Takes the screen over from a bot or a coding session (`screen.take`), through this watch: it stops there until it is given back, or a moment after the watch ended.
+    /// Refused in the environment's own words. Asked again for the same one it changes nothing.
+    pub async fn take_from(&self, worker: crate::engine::ScreenWorker) -> Result<(), CoreError> {
         let (shared, session) = (self.shared.clone(), self.session.clone());
         crate::runtime::spawn(async move {
             if shared.stopped() || shared.over.load(Ordering::Acquire) {
                 return Err(CoreError::Closed { reason: "the watch has ended".into() });
             }
-            let r = session.request("screen.take", whose(json!({ "bot": bot, "stream": shared.stream }), shared.on.as_deref()), Some(TAKE_CALL)).await?;
+            let mut p = worker.named();
+            p["stream"] = json!(shared.stream);
+            let r = session.request("screen.take", whose(p, shared.on.as_deref()), Some(TAKE_CALL)).await?;
             if r.is_object() && r.get("ok").and_then(Value::as_bool) != Some(false) {
                 return Ok(());
             }

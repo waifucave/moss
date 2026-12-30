@@ -27,6 +27,12 @@ const name = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 const identifier = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,159}$/;
 
+/** What the person typed, where it can be one label of a host's name. */
+export function hostLabel(value: unknown): string | undefined {
+  const text = name(value);
+  return label.test(text) ? text.toLowerCase() : undefined;
+}
+
 export function tenantProfile(provider: string, fields: Record<string, unknown> | undefined): TenantProfile | undefined {
   if (!fields) return undefined;
   if (provider === "alibaba-us") {
