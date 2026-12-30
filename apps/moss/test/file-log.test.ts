@@ -41,6 +41,7 @@ const KEPT: string[] = [
   "a write: refused by the press check (no press seen)",
   "voice: refused by the press check (the press landed in another frame) (3 like it left out)",
   "voice: talk held (button)",
+  "voice: talk held (key) while the last words are written: it begins after",
   "voice: the talk command didn't run (no voice plugin's talk command, or the engine didn't take it)",
   "updater: the engine was still answering after 15 s; update deferred",
   "updater: the engine was still closing after 15 s; update deferred",
@@ -180,7 +181,7 @@ describe("what MOSS writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(^|[^A-Za-z0-9_.])(?:this\.|d\.|o\.|deps\.)?log\(\s*[`"]/gm)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "answer-key.ts": 6, "connection.ts": 9, "engine.ts": 7, "index.ts": 24, "needs-you.ts": 3, "overlap.ts": 3, "presence.ts": 1, "press.ts": 2, "quit.ts": 4, "release.ts": 1, "sealed-redraw.ts": 1, "test-runs.ts": 16, "voice.ts": 2 });
+    expect(counts).toEqual({ "answer-key.ts": 6, "connection.ts": 9, "engine.ts": 7, "index.ts": 24, "needs-you.ts": 3, "overlap.ts": 3, "presence.ts": 1, "press.ts": 2, "quit.ts": 4, "release.ts": 1, "sealed-redraw.ts": 1, "test-runs.ts": 16, "voice.ts": 3 });
   });
 
   test("the file's writer in index.ts is fed through fileLine, never the raw line", () => {

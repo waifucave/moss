@@ -798,6 +798,8 @@
     "moss.bots.engine.noDefault": "このエンジンではまだ既定のモデルを選べません。",
     "moss.bots.engine.modelFailed": "モデルを受け付けませんでした。",
     "moss.bots.engine.listening": "文字に変換中…",
+    "moss.bots.engine.listeningHold": "前の言葉を文字に変換中です。押し続けると、続けて聞き取ります。",
+    "moss.bots.engine.listeningAgain": "前の言葉を文字に変換中です。終わってから、もう一度長押ししてください。",
     "moss.bots.engine.again": "うまくいきませんでした。もう一度長押しして話してください。",
     "moss.bots.engine.noAttachment": "添付ファイルを利用できません。いったん外して添付し直してください。",
     "moss.bots.engine.nothingSend": "送信する内容がありません。",

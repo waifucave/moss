@@ -1113,7 +1113,9 @@ function personPressed(w: BrowserWindow, what = "a write"): boolean {
 const TALK_WRITTEN_MS = 200_000;
 /** The system's own page of who may use the microphone; Linux has none. */
 const MICROPHONE_SETTINGS = ({ darwin: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone", win32: "ms-settings:privacy-microphone" } as Partial<Record<NodeJS.Platform, string>>)[process.platform];
-const talk = new Talk(async (held, bot) => {
+// What is said of a press made while the last words are still being written down.
+const talkWaitLines = () => ({ held: windowText("moss.bots.engine.listeningHold"), "let-go": windowText("moss.bots.engine.listeningAgain") });
+const talk: Talk = new Talk(async (held, bot) => {
   const client = connection.client;
   // The active voice plugin's own held command (voice.ts `talkCommandOf`), read from the plugins' declarations.
   const command = engine.talkCommand();
@@ -1134,7 +1136,7 @@ const talk = new Talk(async (held, bot) => {
       }
       if (held === "down") return true;
       if (result?.waiting === true && Date.now() < until) {
-        if (typeof result.why === "string") engine.talkSaid({ bot, why: result.why.slice(0, 300) });
+        if (typeof result.why === "string" && !talk.waiting) engine.talkSaid({ bot, why: result.why.slice(0, 300) });
         continue;
       }
       if (held === "cancel") return true;
@@ -1150,7 +1152,10 @@ const talk = new Talk(async (held, bot) => {
     if (held !== "cancel") engine.talkSaid({ bot, why: windowText("moss.bots.engine.again") });
     return false;
   }
-}, log);
+}, log, (bot, waited) => {
+  if (waited === "over") engine.talkWaitOver(Object.values(talkWaitLines()));
+  else engine.talkSaid({ bot, why: talkWaitLines()[waited] });
+});
 
 function wireBridge(): void {
   // Text survives an outside click but is never written to preferences or the log. One draft per bot, kept here in
