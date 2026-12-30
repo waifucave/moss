@@ -6,7 +6,20 @@ release scripts are written. Nothing has been signed, sent to a shop or put on t
 
 The order that works: the desktop apps are public, the site is up with its privacy page, then TestFlight and the signed Android files, then the switch on the site.
 
-## The owner's twelve steps, in order
+## Done by the owner
+
+Seen in App Store Connect on 2026-12-30:
+
+- [x] The company's Apple developer membership is active.
+- [x] The agreements for free and for paid apps are active.
+- [x] The bank details and the tax forms are active.
+- [x] The EU trader statement is active.
+
+And decided:
+
+- [x] Who answers for the privacy policy: a company, with a postal address and a support address. Neither is ever written into this repository.
+
+## The owner's ten steps, in order
 
 The times are estimates of the owner's own work, not of the waiting. Nobody can say how long a shop takes; plan days, not hours.
 
@@ -14,19 +27,22 @@ The times are estimates of the owner's own work, not of the waiting. Nobody can 
 |---|---|---|---|
 | 1 | **Decide.** Say yes to the beta and its commit on `main`. Choose: notifications or none (the usual iPhone build has none), where reported answers go (`reportAddress` in `phone-release.json`, empty: no report), and whether the demo stays (`demo`, on now) | This page, the pictures of `shop-pictures.yml` | 30 min |
 | 2 | **Read the legal pages.** `/privacy/` and `/delete-account/`, in English and Japanese; have them checked where that is wanted. The English is the one that counts | `services/site/content/legal/`; someone who knows the law, if wanted | 1 h, and the check |
-| 3 | **Give the contact.** In `contact` in `services/site/site.json`: the name of who answers for MOSS, a postal address if the law asks for one, an email address, and the day the policy holds from. A released site is not built without name, email and day. The feedback address and the review contact are typed at Apple only | A mailbox somebody reads | 15 min |
-| 4 | **Make the desktop apps public and deploy the site** with the privacy page. A phone app alone shows only its demo | [release-by-hand.md](release-by-hand.md), the Cloudflare sign-in | The desktop release, then 30 min |
-| 5 | **Apple's agreements.** Accept what waits under Business, give the EU trader statement, and confirm that `phones.appleTeamId` is the team that signs | The paid Apple developer membership, the company's details | 30 min |
-| 6 | **Register and create.** Both app identifiers with Associated Domains, then both apps in App Store Connect | The names in [phone-beta-texts.md](phone-beta-texts.md) | 30 min |
-| 7 | **Ask Apple** whether the demo and a film are enough, then **record the film** | A test computer, a phone, the scenes in [phone-film.md](phone-film.md) | 15 min to ask, 2 h to film |
-| 8 | **Fill in the forms:** App Privacy, age, encryption. For some countries, France among them, Apple may want papers for the encryption | The answers in [phone-beta-texts.md](phone-beta-texts.md) | 1 h, more with papers |
-| 9 | **Make the one Android key** for both apps, and keep it and its password in two safe places: without it no installed app can ever be updated. Put its fingerprint, which is public, into `phones.androidSha256`. Check whether developer verification applies in the beta's countries | `keytool`, a password manager, a second safe place | 45 min |
-| 10 | **Try it on real devices:** pair an iPhone, an iPad and an Android phone, send a message, answer a card, save a key a bot asks for | Three devices, a computer with MOSS | 1 h |
-| 11 | **Send and sign.** Run `apps/ios/Scripts/release.sh --check`, then without it, and type the yes. Sign the Android files with `sign-release.sh` and attach them to the release | A Mac with Xcode 27, signed in; the Android key; the run of `android-release.yml` with `key` at `none` | 2 h, much of it the Mac's |
-| 12 | **Open it.** The internal test group, a look at the build, then the public group and its review. Put the links into `site.json`, set `phones.state` to `released` and deploy the site | The beta's notes and the reviewer's steps in [phone-beta-texts.md](phone-beta-texts.md) | 1 h |
+| 3 | **Make the desktop apps public and deploy the site** with the privacy page. A phone app alone shows only its demo. The contact goes into a small file outside the repository, with the day the policy holds from; the site is not deployed without it | [release-by-hand.md](release-by-hand.md), the contact's file ([how](../services/site/README.md#who-answers-for-the-privacy-policy)), the Cloudflare sign-in | The desktop release, then 30 min |
+| 4 | **Register and create.** Both app identifiers with Associated Domains, then both apps in App Store Connect. Confirm that `phones.appleTeamId` in `services/site/site.json` is the team that signs | The names in [phone-beta-texts.md](phone-beta-texts.md) | 30 min |
+| 5 | **Ask Apple** whether the demo and a film are enough, then **record the film** | A test computer, a phone, the scenes in [phone-film.md](phone-film.md) | 15 min to ask, 2 h to film |
+| 6 | **Fill in the forms:** App Privacy, age, encryption. For some countries, France among them, Apple may want papers for the encryption | The answers in [phone-beta-texts.md](phone-beta-texts.md) | 1 h, more with papers |
+| 7 | **Make the one Android key** for both apps, and keep it and its password in two safe places: without it no installed app can ever be updated. Put its fingerprint, which is public, into `phones.androidSha256`. Check whether developer verification applies in the beta's countries | `keytool`, a password manager, a second safe place | 45 min |
+| 8 | **Try it on real devices:** pair an iPhone, an iPad and an Android phone, send a message, answer a card, save a key a bot asks for | Three devices, a computer with MOSS | 1 h |
+| 9 | **Send and sign.** Run `apps/ios/Scripts/release.sh --check`, then without it, and type the yes. Sign the Android files with `sign-release.sh` and attach them to the release | A Mac with Xcode 27, signed in; the Android key; the run of `android-release.yml` with `key` at `none` | 2 h, much of it the Mac's |
+| 10 | **Open it.** The internal test group, a look at the build, then the public group and its review. Put the links into `site.json`, set `phones.state` to `released` and deploy the site | The beta's notes and the reviewer's steps in [phone-beta-texts.md](phone-beta-texts.md) | 1 h |
 
-**Only with notifications:** before step 11, Apple's push key and a Firebase project for the push service ([services-deploy.md](services-deploy.md)), and the push address in the
-iPhone's privacy manifest and in the answers of step 8.
+**The support address.** For TestFlight, Apple asks for a feedback address, which testers see and write to: an email address is enough. For the App Store, later, each app needs a Support URL. That
+is the address of a web page, not an email address. The page has to be online and lead to real contact details: the postal address, email address or telephone number the law asks
+for ([Apple's field](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information), [guideline 1.5](https://developer.apple.com/app-store/review/guidelines/#developer-information)).
+The site has no support page yet.
+
+**Only with notifications:** before step 9, Apple's push key and a Firebase project for the push service ([services-deploy.md](services-deploy.md)), and the push address in the
+iPhone's privacy manifest and in the answers of step 6.
 
 **Google Play, later:** a developer account with its D-U-N-S number, a support address, an address for reports, the content forms and the declaration of the service that keeps the link.
 
@@ -44,8 +60,9 @@ the film's scenes ([phone-film.md](phone-film.md)).
 
 ### Once the owner has given the facts
 
-- [ ] Put the contact, the report address, the fingerprint and the TestFlight links into their files, in a branch. If a report address is set, name what is sent in the iPhone's privacy manifest too.
-- [ ] Run the site's check, and read the built privacy page and both files under `/.well-known/`.
+- [ ] Put the report address, the fingerprint and the TestFlight links into their files, in a branch. If a report address is set, name what is sent in the iPhone's privacy manifest too.
+- [ ] Run the site's check, and read the built pages and both files under `/.well-known/`.
+- [ ] Before the App Store, make a support page on the site that takes the contact from the same file, for Apple's Support URL.
 - [ ] After the owner's deploy, open the site's pages and the download links, and compare the Android files with their checksums.
 
 ### During the beta

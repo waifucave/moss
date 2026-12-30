@@ -15,7 +15,28 @@ with static assets, or any static host, serves at `/` and `/docs/`. Why it looks
   winget, which adds their install lines.
 * `phones.state`, `phones.apple`, `phones.play`: the phone apps' part of the download area (`#phones`, where the Android app leads for a newer version).
   The APKs are at the release; an address that is empty is "Not out yet".
-* `contact`: who answers for the privacy policy ([`content/legal/`](content/legal)). A site with a `released` state isn't built without it.
+* `contact`: always empty. This repository is public, and who answers for MOSS is never written into it (the next section).
+
+## Who answers for the privacy policy
+
+The privacy policy and the page on deleting an account ([`content/legal/`](content/legal)) name the company that is responsible. It comes from a JSON file outside this repository,
+which the environment variable `MOSS_SITE_CONTACT` names:
+
+```json
+{
+  "name": "Example Maker Ltd",
+  "address": "1 Sample Street\nSampletown",
+  "email": "privacy@example.com",
+  "since": "2030-01-02",
+  "number": "SAMPLE-0042"
+}
+```
+
+`since` is the day the policy holds from; each page writes it in its own language. `number`, the company's number in its register, can be left out. A new line in `address` is a new
+line on the page. A site in a `released` state isn't built without `name`, `email` and `since`, and none is deployed without them. What is missing or wrong is said by the field's name,
+never with what stands in it, and no log shows a value. Without the file, a draft says that the contact will follow.
+
+The built pages in `dist/` do hold it. Git ignores that folder; don't attach it anywhere.
 
 ## Commands
 
@@ -25,6 +46,7 @@ Run from this folder with the repository's Bun (`../../scripts/pinned-bun`):
 | :- | :- |
 | `bun run build` | builds `dist/` |
 | `bun run check` | builds, then fails on a broken link or anything loaded from another host, and prints each page's weight |
+| `bun run deploy` | builds with the contact's file, checks, and deploys (the owner's, below) |
 | `bun run serve` | serves `dist/` on 127.0.0.1:4321 the way the Worker does |
 | `bun test` | builds both release states, checks them, checks the facts and words the page must and mustn't say, and checks the docs' sources exist |
 | `bun scripts/render.ts --out <folder>` | pictures of every page at 390, 820 and 1440, light and dark, and contact sheets; a headless browser. On GitHub: the workflow `pictures.yml` with `systems=site`, `scenes=site-pages` draws the landing page and the pages with a picture |
@@ -68,15 +90,15 @@ mark once the work lands.
 
 ## Deploying (the owner's steps: each deploy needs his word)
 
-1. Install the packages from the repository root with `scripts/pinned-bun install` as described in [CONTRIBUTING.md](../../CONTRIBUTING.md). Return to `services/site`. Pick the state in `site.json`, then `../../scripts/pinned-bun run check` in this folder: it must end with `ok`.
+1. Install the packages from the repository root with `scripts/pinned-bun install` as described in [CONTRIBUTING.md](../../CONTRIBUTING.md). Return to `services/site`. Pick the state in `site.json`, then `MOSS_SITE_CONTACT=<the file> ../../scripts/pinned-bun run check` in this folder: it must end with `ok`.
 2. Sign in once: `../../node_modules/.bin/wrangler login`, with
    the Cloudflare account that holds `waifucave.com`.
-3. `../../node_modules/.bin/wrangler deploy --env production` from this folder (the repository's pinned wrangler). It uploads `dist/` as the `moss-site` Worker's static
+3. `MOSS_SITE_CONTACT=<the file> ../../scripts/pinned-bun run deploy` from this folder. It builds and checks the site again, then deploys with the repository's pinned wrangler. It uploads `dist/` as the `moss-site` Worker's static
    assets and attaches the custom domain `moss.waifucave.com` (`wrangler.jsonc`), which makes its DNS record.
 4. Open https://moss.waifucave.com and https://moss.waifucave.com/docs/, and check one response's headers carry the
    `Content-Security-Policy` from `dist/_headers`.
 
-The site goes live in the not-released state, with Privacy and Terms as placeholder pages until the first release.
+The site goes live in the not-released state, with the privacy policy as a draft and Terms as a placeholder until the first release.
 It holds one host, `moss.waifucave.com`, and one Worker, `moss-site`: the services' Workers (`services/*`, named
 `moss-*` too) and the web companion's host (`app.moss.waifucave.com`) are theirs, and this deploy touches none of them.
 

@@ -14,6 +14,10 @@ This is for MOSS and MOSS Code: the apps for iPhone, iPad and Android, and the d
 - You need no account. There are no ads, and nothing follows you across apps or websites.
 - The phone apps send no usage or crash reports to us. An environment sends counts only if you turn that on.
 
+## Who is responsible
+
+{{responsible}}
+
 ## What the phone apps do with your data
 
 **Messages, voice and files.** What you write, say or attach goes from the phone to the environment you paired it with, over a connection that is encrypted end to end. The environment does the work and sends the answer back. Each phone app says so before your first message and asks you to agree.
@@ -56,11 +60,11 @@ We don't sell data, and we don't use it for advertising.
 
 MOSS is for people 13 and older.
 
-## Your rights, and how to reach us
+## Your rights
 
-You can ask what we hold about you, have it corrected or deleted, and complain to your data protection authority. Without an account we hold nothing that names you.
+You can ask what we hold about you, and have it corrected or deleted. Write to the address under **Who is responsible**. Without an account we hold nothing that names you.
 
-{{contact}}
+You can also complain to the data protection authority of your country.
 
 ## Changes
 

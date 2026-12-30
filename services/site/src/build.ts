@@ -2,13 +2,14 @@
 // downloaded and nothing is fetched. Any static host serves the result at / and /docs/; the Worker in wrangler.jsonc
 // serves it with the headers in dist/_headers.
 //
-//   bun src/build.ts [--out <dir>] [--state unreleased|released]
+//   [MOSS_SITE_CONTACT=<file>] bun src/build.ts [--out <dir>] [--state unreleased|released] [--deploy]
 //
 // --state builds with the release switch changed from site.json's, for the check and the pictures; site.json
-// itself is what a real build reads.
+// itself is what a real build reads. --deploy: the build that goes online, refused while nobody answers for the
+// privacy policy, in either state. Who does is in a file outside the repository (config.ts's CONTACT_ENV).
 import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { readConfig, REPO_ROOT, SITE_DIR, withSwitches, type ReleaseState, type SiteConfig } from "./config";
+import { configProblem, CONTACT_ENV, missingContact, readConfig, REPO_ROOT, SITE_DIR, withSwitches, type ReleaseState, type SiteConfig } from "./config";
 import { docsPages } from "./docs";
 import { html, tidy } from "./html";
 import { legalPages } from "./legal";
@@ -128,6 +129,14 @@ if (import.meta.main) {
   };
   const state = arg("--state");
   if (state !== undefined && state !== "released" && state !== "unreleased") throw new Error("--state is released or unreleased");
-  const r = await buildSite({ ...(arg("--out") !== undefined ? { out: arg("--out") } : {}), ...(state !== undefined ? { state } : {}) });
-  console.log(`site: ${r.pages.length} pages in ${r.out}`);
+  // What is wrong is one line, with no value of the contact's in it.
+  const stop = (why: string): never => { console.error(`site: ${why}`); process.exit(1); };
+  let config: SiteConfig;
+  try { config = withSwitches(readConfig(), state !== undefined ? { state } : {}); } catch (e) { stop((e as Error).message); throw e; }
+  const problem = configProblem(config);
+  if (problem !== undefined) stop(problem);
+  const missing = missingContact(config.contact);
+  if (process.argv.includes("--deploy") && missing.length > 0) stop(`a site that goes online needs ${missing.join(", ")}, from the file ${CONTACT_ENV} names`);
+  const r = await buildSite({ ...(arg("--out") !== undefined ? { out: arg("--out") } : {}), config });
+  console.log(`site: ${r.pages.length} pages in ${r.out}; who answers for the privacy policy is ${missing.length === 0 ? "in it" : "not in it"}`);
 }

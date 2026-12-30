@@ -35,7 +35,8 @@ import { ThemeSchema } from "../../../packages/plugin-sdk/src/formats/theme";
 
 const root = mkdtempSync(join(tmpdir(), "moss-site-test-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
-const base = readConfig();
+// Without the contact's file, whatever this computer's environment names: a failing row prints pages.
+const base = readConfig(undefined, null);
 const RELEASED_PHONES = { state: "released", apple: { moss: "https://testflight.apple.com/join/sample1", code: "" }, play: { moss: "", code: "" } } as const;
 const built = new Map<string, BuildResult>();
 async function build(key: string, change: Parameters<typeof withSwitches>[1]): Promise<BuildResult> {
@@ -56,6 +57,18 @@ function allText(dir: string): string {
   }
   return out;
 }
+
+/** A contact file as the owner keeps one, made up. */
+const SAMPLE = { name: "Example Maker Ltd", address: "1 Sample Street\nSampletown", email: "privacy@example.com", since: "2030-01-02", number: "SAMPLE-0042" };
+/** The build as a person starts it, with the contact in a file outside the repository, and all it said. */
+async function buildWith(contact: object, ...args: string[]): Promise<{ code: number; said: string }> {
+  const file = join(root, "contact.json");
+  writeFileSync(file, JSON.stringify(contact));
+  const p = Bun.spawn([process.execPath, join(SITE_DIR, "src", "build.ts"), ...args], { env: { ...process.env, MOSS_SITE_CONTACT: file }, stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+  return { code, said: out + err };
+}
+const refusal = (f: () => unknown): string => { try { f(); } catch (e) { return String(e) + String((e as Error).stack) + String((e as Error).cause ?? ""); } return ""; };
 
 describe("the built site", () => {
   for (const [key, change] of [
@@ -124,7 +137,7 @@ describe("the built site", () => {
     const draft = await build("unreleased", { state: "unreleased" });
     expect(read(draft, "/privacy/")).toContain("A draft.");
     expect(read(draft, "/privacy/")).toContain("will stand here before the first release");
-    const contact = { name: "Example Maker", address: "1 Sample Street, Sampletown", email: "privacy@example.com", since: "2 January 2030" };
+    const contact = { name: "Example Maker", address: "1 Sample Street, Sampletown", email: "privacy@example.com", since: "2030-01-02" };
     const out = await build("phones", { phones: RELEASED_PHONES, contact });
     for (const path of ["/privacy/", "/delete-account/"]) {
       expect(read(out, path)).toContain('href="mailto:privacy@example.com"');
@@ -138,8 +151,61 @@ describe("the built site", () => {
     expect(configProblem(withSwitches(base, { phones: RELEASED_PHONES, contact }))).toBeUndefined();
   }, 60_000);
 
+  test("who answers is never in the repository: site.json's fields are empty, and one that isn't is refused", () => {
+    const text = readFileSync(join(SITE_DIR, "site.json"), "utf8"), site = JSON.parse(text) as { contact: object };
+    expect(site.contact).toEqual({ name: "", address: "", email: "", since: "" });
+    const file = join(root, "filled-site.json");
+    writeFileSync(file, JSON.stringify({ ...site, contact: { ...site.contact, name: SAMPLE.name } }));
+    const said = refusal(() => readConfig(file, null));
+    expect(said).toContain("contact stays empty here");
+    expect(said).not.toContain(SAMPLE.name);
+  });
+
+  test("who answers comes from the file outside the repository: the company, its address, its number and a day in each language, and the build says none of it", async () => {
+    const out = join(root, "contact"), r = await buildWith(SAMPLE, "--state", "released", "--deploy", "--out", out);
+    expect([r.code, r.said]).toEqual([0, expect.stringContaining("is in it")]);
+    const page = (path: string) => readFileSync(join(out, path, "index.html"), "utf8");
+    for (const path of ["privacy", "ja/privacy", "delete-account", "ja/delete-account"]) {
+      expect(page(path)).toContain("Example Maker Ltd<br>1 Sample Street<br>Sampletown<br>");
+      expect(page(path)).toContain('<a href="mailto:privacy@example.com">');
+      expect(page(path)).toContain("SAMPLE-0042");
+    }
+    expect(page("privacy")).toContain("is responsible for the personal data");
+    expect(page("privacy")).toContain("Company number: SAMPLE-0042");
+    expect(page("privacy")).toContain("In force from 2 January 2030.");
+    expect(page("privacy")).toContain("complain to the data protection authority of your country");
+    expect(page("ja/privacy")).toContain("会社の登録番号：SAMPLE-0042");
+    expect(page("ja/privacy")).toContain("2030年1月2日から有効です。");
+    const checked = Bun.spawnSync([process.execPath, join(SITE_DIR, "src", "check.ts"), out]), saidByCheck = checked.stdout.toString() + checked.stderr.toString();
+    expect([checked.exitCode, saidByCheck.includes("mailto: (the contact's)")]).toEqual([0, true]);
+    for (const said of [r.said, saidByCheck]) for (const value of Object.values(SAMPLE).flatMap((v) => v.split("\n"))) expect(said).not.toContain(value);
+    // The number is optional.
+    const { number: _, ...plain } = SAMPLE;
+    await buildWith(plain, "--out", out);
+    expect(page("privacy")).not.toContain("Company number");
+  }, 60_000);
+
+  test("a site that is released or goes online without a name, an email or the day is refused by the field's name, and what is wrong in the file is said without a value", async () => {
+    for (const field of ["name", "email", "since"] as const) for (const flags of [["--state", "released"], ["--deploy"]]) {
+      const r = await buildWith({ ...SAMPLE, [field]: "" }, ...flags, "--out", join(root, "refused"));
+      expect([field, r.code, r.said.includes(`needs contact.${field},`)]).toEqual([field, 1, true]);
+      for (const value of Object.values(SAMPLE)) expect(r.said).not.toContain(value.split("\n")[0]!);
+    }
+    const file = join(root, "wrong.json");
+    for (const [text, why] of [
+      ['{"name": "Example Maker Ltd", oops', "is not JSON"], ['"Example Maker Ltd"', "contact is not an object"], ['{"Example Maker Ltd": ""}', "has a field that isn't"],
+      ['{"email": "Example Maker Ltd"}', "contact.email is not an email address"], ['{"since": "Example Maker Ltd"}', "contact.since is not a day"], ['{"since": "2030-02-31"}', "contact.since is not a day"], ['{"name": ["Example Maker Ltd"]}', "contact.name is not a text"],
+    ] as const) {
+      writeFileSync(file, text);
+      const said = refusal(() => readConfig(undefined, file));
+      expect([text, said.includes(why), said.includes("Example"), said.includes(file)]).toEqual([text, true, false, false]);
+    }
+    expect(refusal(() => readConfig(undefined, join(root, "nowhere.json")))).toContain("can't be read");
+    expect(refusal(() => readConfig(undefined, join(SITE_DIR, "package.json")))).toContain("inside this repository");
+  }, 60_000);
+
   test("the privacy policy and the page on deleting an account stand in Japanese too, each leading to the other language, section for section", async () => {
-    const contact = { name: "Example Maker", address: "", email: "privacy@example.com", since: "2 January 2030" };
+    const contact = { name: "Example Maker", address: "", email: "privacy@example.com", since: "2030-01-02" };
     const draft = await build("unreleased", { state: "unreleased" }), out = await build("phones", { phones: RELEASED_PHONES, contact });
     for (const slug of ["privacy", "delete-account"]) {
       const [en, ja] = [read(draft, `/${slug}/`), read(draft, `/ja/${slug}/`)];
@@ -150,7 +216,7 @@ describe("the built site", () => {
       expect(ja).toContain("最初のリリース");
       expect(read(out, `/ja/${slug}/`)).toContain('href="mailto:privacy@example.com"');
     }
-    expect(read(out, "/ja/privacy/")).toContain("2 January 2030から有効です。");
+    expect(read(out, "/ja/privacy/")).toContain("2030年1月2日から有効です。");
     expect(read(out, "/ja/privacy/")).not.toContain("下書きです。");
   }, 60_000);
 
@@ -159,7 +225,7 @@ describe("the built site", () => {
     expect(soon).toContain('id="phones"');
     expect(soon).not.toContain("-android.apk");
     expect(soon).toContain("aren't released yet");
-    const contact = { name: "Example Maker", address: "", email: "privacy@example.com", since: "2 January 2030" };
+    const contact = { name: "Example Maker", address: "", email: "privacy@example.com", since: "2030-01-02" };
     const r = await build("phones", { phones: RELEASED_PHONES, contact });
     const page = read(r, "/");
     expect(checkSite(r.out).problems).toEqual([]);
