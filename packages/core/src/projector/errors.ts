@@ -237,11 +237,24 @@ const LOG_CODES = new Set([
   "request_too_large", "model_not_found", "permission_error", "authentication_error", "billing_error",
   "rate_limit_error", "usage_limit_reached", "insufficient_quota", "overloaded_error", "server_error", "api_error",
 ]);
+// Why a request that got no answer failed, as one of these names or an errno: never the runtime's own words.
+const NO_ANSWER_CAUSES: readonly (readonly [RegExp, string])[] = [
+  [/ECONNREFUSED|ConnectionRefused|connection refused|Unable to connect/i, "refused"],
+  [/ECONNRESET|ConnectionClosed|socket (?:connection )?(?:was )?closed/i, "closed"],
+  [/ETIMEDOUT|timed out|timeout|stall/i, "timeout"],
+  [/ENOTFOUND|EAI_AGAIN/i, "name-not-found"],
+  [/FailedToOpenSocket/i, "no-socket"],
+  [/credential/i, "credential"],
+];
+function noAnswerCause(raw: unknown): string {
+  const text = typeof raw === "string" ? raw.replace(RUNTIME_FAILURE_PREFIX, "") : "";
+  return NO_ANSWER_CAUSES.find(([pattern]) => pattern.test(text))?.[1] ?? /\b(E[A-Z]{3,14})\b/.exec(text)?.[1] ?? "other";
+}
 export function failureDiagnostic(kind: AgentErrorCode, result: ResultFrame): string {
   const code = providerFields(result.result).code;
   const status = result.api_error_status;
   const http = typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599 ? String(status) : "unknown";
-  return "turn failed kind=" + kind + " provider_code=" + (code && LOG_CODES.has(code) ? code : http) + " status=" + http;
+  return "turn failed kind=" + kind + " provider_code=" + (code && LOG_CODES.has(code) ? code : http) + " status=" + http + (http === "unknown" ? " cause=" + noAnswerCause(result.result) : "");
 }
 
 export function requestFailure(raw: unknown, status: unknown): AgentErrorCode | undefined {
