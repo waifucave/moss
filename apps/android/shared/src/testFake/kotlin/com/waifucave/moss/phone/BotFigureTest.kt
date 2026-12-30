@@ -7,6 +7,9 @@ import android.graphics.Paint
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.hasStateDescription
@@ -357,6 +360,42 @@ class BotFigureInTheAppTest {
         assertTrue("under a page over all of it", after { FaceCover.lies(page, Rect(0f, 0f, 5_000f, 9_000f)) })
         assertFalse("seen again", after { FaceCover.gone(page) })
         compose.runOnUiThread { m.close() }
+    }
+
+    /** With frames that fall behind she holds within the first scroll, and from then on in every chat from the first moment; where they keep up she never does. */
+    @Test fun framesThatFallBehindHaveHerHoldWithinTheFirstScroll() {
+        compose.mainClock.autoAdvance = false
+        client = FakeEngineClient(Scenario.quiet).also { it.setCharacter(SampleCharacter(), "alpha", null) }
+        fun character(of: String) = BotFigureModel(SampleData.bots.first { it.id == "alpha" }, client, FigureFiles(java.io.File(compose.activity.cacheDir, of)), kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate), { false }, WordsDouble(), true) { s, h -> PageDouble(s, h).also(pages::add) }
+        val list = androidx.compose.foundation.lazy.LazyListState()
+        var apart = 16L; var at = 1L; var asked = 0
+        val app = ScrollFrames(); val quick = ScrollFrames()
+        val first = character("first"); val second = character("second"); val third = character("third")
+        var shown by mutableStateOf(first to app); var scrolled by mutableStateOf(false)
+        compose.setContent {
+            androidx.compose.foundation.lazy.LazyColumn(state = list) { items(60) { androidx.compose.material3.Text("Line $it") } }
+            androidx.compose.runtime.LaunchedEffect(scrolled) { if (scrolled) list.scroll { kotlinx.coroutines.awaitCancellation() } }
+            HoldsWhileScrolled(shown.first, list, shown.second) { kotlinx.coroutines.delay(apart); asked++; at += apart * 1_000_000; at }
+        }
+        fun goes(ms: Long, what: () -> Unit = {}) { compose.runOnUiThread(what); repeat((ms / 100).toInt()) { compose.mainClock.advanceTimeBy(100); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() } }
+        fun stands(m: BotFigureModel, f: ScrollFrames): PageDouble { val before = pages.size; compose.runOnUiThread { shown = m to f; m.open() }; compose.waitUntil(20_000) { goes(100); pages.size > before }; goes(200) { pages.last().stands() }; return pages.last() }
+        fun PageDouble.holds() = told.lastOrNull { it["type"] == "hold" }?.getBoolean("on") == true
+
+        val a = stands(first, app)
+        apart = 48; goes(1_000) { scrolled = true }
+        assertTrue("the frames fall behind, and she doesn't hold within the first scroll", a.holds() && app.slow)
+        goes(400) { scrolled = false }
+        assertFalse("she goes on once it has come to rest", a.holds())
+        // Another chat, though the frames would keep up now: from the first moment, without a look at them.
+        val b = stands(second, app); apart = 16; asked = 0
+        goes(100) { scrolled = true }
+        assertTrue("another chat looks anew", b.holds() && asked == 0)
+        goes(400) { scrolled = false }
+        // The app started anew, and its frames keep up.
+        val c = stands(third, quick)
+        goes(3_000) { scrolled = true }
+        assertTrue("she holds though the frames keep up", asked > 100 && !c.holds() && !quick.slow)
+        compose.runOnUiThread { scrolled = false; listOf(first, second, third).forEach(BotFigureModel::close) }
     }
 
     @Test fun aBotWithoutOneKeepsItsFace() { open(null); compose.waitForIdle(); assertEquals(1 to 0, count("bot-top-face") to count("bot-character")) }
