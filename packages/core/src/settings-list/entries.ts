@@ -19,7 +19,7 @@ import { OPENSKY_ROWS } from "../approvals/opensky-rows";
 import { ContractError } from "../contracts/common";
 import { MAX_HELPERS } from "../agents/moss-code/helper-limit";
 import { scriptWorkerAvailable } from "../runtime-sdk/script-worker";
-import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE, type InternalJobRole } from "../settings";
+import { REASONING_EFFORTS, AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE, type InternalJobRole } from "../settings";
 import { bytesText } from "../computers/copy-room";
 import type { ModelFilesState } from "../local-model/files";
 import { DESK_LEVELS, type DeskLevel } from "../notify/desk-notices";
@@ -448,13 +448,14 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     await s.call("models.setDefault", { model: value });
   });
 
+  const labelOf = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
   for (const { id, role, title, effortTitle, model, explicit, effort, efforts } of state.jobs ?? []) {
     const common = { section: "models", apps: BOTH, kind: "choice", belongs: "person", rule: "open" } as const;
     put({ ...common, id, title, choicesFrom: id, value: explicit ? model : "auto" }, async value => {
       if (typeof value !== "string" || !value.trim()) throw new ContractError("invalid", "Choose a model.");
       s.jobs!.set(role, value === "auto" ? null : value);
     });
-    const choices = [{ value: "default", title: "Default effort" }, ...(efforts ?? []).map(value => ({ value, title: value }))];
+    const choices = [{ value: "default", title: "Default effort" }, ...(efforts ?? []).filter(value => REASONING_EFFORTS.some(e => e === value)).map(value => ({ value, title: labelOf(value) }))];
     put({ ...common, id: id + ".effort", title: effortTitle, choices, value: effort ?? "default" }, async value => {
       s.jobs!.set(role, undefined, value === "default" ? null : String(value));
     });
@@ -782,7 +783,6 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   out.push(...later);
   const byModel = new Map(parts.modes.map((m) => [m.id, m]));
   const variants = new Map<string, SettingChoice[]>();
-  const labelOf = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
   for (const m of parts.modes) {
     if (!m.variantOf) continue;
     const base = m.variantOf.model;

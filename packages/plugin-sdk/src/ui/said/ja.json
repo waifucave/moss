@@ -2,6 +2,10 @@
   "locale": 1,
   "lang": "ja",
   "strings": {
+    "moss.kit.said.timeZonePick": "タイムゾーンを選んでください。",
+    "moss.kit.said.reviewerConfirm": "コマンドの安全性チェックの変更には確認が必要です。",
+    "moss.kit.said.availableModel": "利用できるモデルを選んでください。",
+    "moss.kit.said.modelPick": "モデルを選んでください。",
     "moss.kit.said.localWait": "ローカルモデルの応答を待っています。読み込みには数分かかることがあります。",
     "moss.kit.said.localWindow": "ローカルモデルに指示が収まりません。コンテキストの長いモデルを選んでください。",
     "moss.kit.said.localLoad": "この環境ではローカルモデルを読み込めませんでした。より小さいモデルを選んでください。",

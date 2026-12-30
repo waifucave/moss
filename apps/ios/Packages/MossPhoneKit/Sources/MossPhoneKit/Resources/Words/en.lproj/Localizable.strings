@@ -512,9 +512,12 @@
 "Choose a different AWS Region or change where Claude runs." = "Choose a different AWS Region or change where Claude runs.";
 "Choose a folder" = "Choose a folder";
 "Choose a folder instead" = "Choose a folder instead";
+"Choose a model." = "Choose a model.";
 "Choose a part of the page, or drag over an area. It goes into your message." = "Choose a part of the page, or drag over an area. It goes into your message.";
 "Choose a recent folder or enter a path relative to your home folder." = "Choose a recent folder or enter a path relative to your home folder.";
 "Choose a session" = "Choose a session";
+"Choose a time zone." = "Choose a time zone.";
+"Choose an available model." = "Choose an available model.";
 "Choose another" = "Choose another";
 "Choose another bot" = "Choose another bot";
 "Choose another session" = "Choose another session";
@@ -2928,6 +2931,7 @@
 "The camera is only used to read the code. Nothing is recorded." = "The camera is only used to read the code. Nothing is recorded.";
 "The change wasn’t confirmed. Check the environment before trying again." = "The change wasn’t confirmed. Check the environment before trying again.";
 "The change wasn’t confirmed. Check the linked environment." = "The change wasn’t confirmed. Check the linked environment.";
+"The command safety check needs your confirmation." = "The command safety check needs your confirmation.";
 "The command you allowed didn't run." = "The command you allowed didn't run.";
 "The command you allowed finished with exit {0}." = "The command you allowed finished with exit {0}.";
 "The command you allowed finished with exit %@." = "The command you allowed finished with exit %1$@.";
@@ -3493,6 +3497,7 @@
 "Written" = "Written";
 "Wrote" = "Wrote";
 "Wrote: " = "Wrote: ";
+"Xhigh" = "Xhigh";
 "Yellow" = "Yellow";
 "Yes" = "Yes";
 "Yesterday" = "Yesterday";
@@ -3601,6 +3606,7 @@
 "current commit" = "current commit";
 "day" = "day";
 "done" = "done";
+"effort" = "effort";
 "environment" = "environment";
 "failed" = "failed";
 "finished" = "finished";
@@ -3658,6 +3664,7 @@
 "said %@ times" = "said %1$@ times";
 "said %lld times" = "said %1$lld times";
 "session" = "session";
+"speed" = "speed";
 "start {0}{1}" = "start {0}{1}";
 "start %@%@" = "start %1$@%2$@";
 "start %@%lld" = "start %1$@%2$lld";

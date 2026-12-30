@@ -512,9 +512,12 @@
 "Choose a different AWS Region or change where Claude runs." = "別の AWS リージョンを選ぶか、Claude の実行場所を変更してください。";
 "Choose a folder" = "フォルダを選択";
 "Choose a folder instead" = "代わりにフォルダを選択";
+"Choose a model." = "モデルを選んでください。";
 "Choose a part of the page, or drag over an area. It goes into your message." = "ページの一部を選ぶか、ドラッグして範囲を指定してください。メッセージに追加されます。";
 "Choose a recent folder or enter a path relative to your home folder." = "最近のフォルダを選ぶか、ホームフォルダからの相対パスを入力してください。";
 "Choose a session" = "セッションを選択";
+"Choose a time zone." = "タイムゾーンを選んでください。";
+"Choose an available model." = "利用できるモデルを選んでください。";
 "Choose another" = "他を選ぶ";
 "Choose another bot" = "別のボットを選択";
 "Choose another session" = "別のセッションを選択";
@@ -2928,6 +2931,7 @@
 "The camera is only used to read the code. Nothing is recorded." = "カメラはコードの読み取りにだけ使います。録画はしません。";
 "The change wasn’t confirmed. Check the environment before trying again." = "変更を確認できませんでした。再試行する前に環境を確認してください。";
 "The change wasn’t confirmed. Check the linked environment." = "変更を確認できませんでした。連携中の環境を確認してください。";
+"The command safety check needs your confirmation." = "コマンドの安全性チェックの変更には確認が必要です。";
 "The command you allowed didn't run." = "許可したコマンドは実行されませんでした。";
 "The command you allowed finished with exit {0}." = "許可したコマンドが終了しました。終了コード：{0}。";
 "The command you allowed finished with exit %@." = "許可したコマンドが終了しました。終了コード：%1$@。";
@@ -3493,6 +3497,7 @@
 "Written" = "直接入力";
 "Wrote" = "書き込み";
 "Wrote: " = "書き込み：";
+"Xhigh" = "非常に高い";
 "Yellow" = "黄";
 "Yes" = "はい";
 "Yesterday" = "昨日";
@@ -3601,6 +3606,7 @@
 "current commit" = "現在のコミット";
 "day" = "日";
 "done" = "完了";
+"effort" = "推論量";
 "environment" = "環境";
 "failed" = "失敗";
 "finished" = "完了";
@@ -3658,6 +3664,7 @@
 "said %@ times" = "%1$@回通知";
 "said %lld times" = "%1$lld回通知";
 "session" = "セッション";
+"speed" = "速度";
 "start {0}{1}" = "{0}{1}を開始";
 "start %@%@" = "%1$@%2$@を開始";
 "start %@%lld" = "%1$@%2$lldを開始";
