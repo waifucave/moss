@@ -53,6 +53,12 @@ describe("a page the network filter never answered", () => {
     loads.asked(CART);
     expect([refused.again(CART, "ERR_SOCKS_CONNECTION_FAILED"), loads.again(CART, "ERR_CONNECTION_RESET"), loads.again("http://pay.test/", "ERR_PROXY_CONNECTION_FAILED")]).toEqual([false, false, false]);
   });
+  test("not once a page is there, still loading its pictures: a form it sends to its own address and that fails is said, not made again as a read", () => {
+    const loads = new PageLoads((_url, word) => word);
+    loads.asked(CART);
+    loads.reached();
+    expect(loads.again(CART, "ERR_PROXY_CONNECTION_FAILED")).toBe(false);
+  });
   test("not once the load is over, and not one another page has taken the place of", () => {
     const loads = new PageLoads((_url, word) => word);
     loads.asked(CART)();

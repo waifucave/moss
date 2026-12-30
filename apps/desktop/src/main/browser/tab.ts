@@ -112,7 +112,7 @@ export abstract class BrowserTab {
     c.setWindowOpenHandler((details) => this.env.windowOpen(this, details));
     c.on("did-create-window", (child, details) => this.env.windowCreated(this, child, details));
     // Another document (not a move within the page): its site icon is the new page's to declare; until then, none.
-    c.on("did-navigate", () => { this.failed = undefined; this.forgetIcon(); });
+    c.on("did-navigate", () => { this.loads.reached(); this.failed = undefined; this.forgetIcon(); });
     // A page that didn't load: Chromium shows an error page with nothing on it, so whoever reads the tab needs the reason. (An aborted load, -3, leaves the page that
     // was there: a download, or another navigation that took over.)
     c.on("did-fail-load", (_e, code, description, url, isMainFrame) => {
