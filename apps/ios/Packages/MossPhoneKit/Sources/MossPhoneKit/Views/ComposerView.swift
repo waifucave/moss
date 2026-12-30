@@ -407,6 +407,7 @@ struct ComposerView: View {
                 drawn.fixedSize(horizontal: false, vertical: true)
                     .environment(\.cardsCovered, coveredAbove || covered)
                     .frame(height: min(height, page * 0.85), alignment: .top)
+                    .background { CardTouches(onItsPlace: true, changed: onTouch).allowsHitTesting(false) }
                     .clipShape(.rect(cornerRadius: 23, style: .continuous))
             } else { scrolling(min(height, page * 0.62)) }
         }
@@ -417,10 +418,9 @@ struct ComposerView: View {
                     guard new.width > 200 else { return }
                     withAnimation(still || Motion.stillForTests ? nil : .smooth(duration: 0.35)) { height = new.height }
                 }
-                .background { CardTouches(changed: onTouch).allowsHitTesting(false) }
         }
         private func scrolling(_ limit: CGFloat) -> some View {
-            ScrollView { drawn.cardContent() }
+            ScrollView { drawn.background { CardTouches(changed: onTouch).allowsHitTesting(false) }.cardContent() }
             .cardViewport(cards, covered: covered)
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicatorsFlash(onAppear: true)
