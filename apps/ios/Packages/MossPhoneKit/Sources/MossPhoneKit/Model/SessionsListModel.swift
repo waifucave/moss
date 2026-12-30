@@ -69,7 +69,7 @@ public final class SessionsListModel {
     /// The session whose changes `/diff` opens.
     var openingChanges: String?
     var match: (session: String, seq: Int64)?
-    /// Words for a side chat that didn't go when it was begun: they wait in its box.
+    /// The question being written before a side chat exists, and the answer it quotes.
     @ObservationIgnored var unsent: [String: String] = [:]
     @ObservationIgnored private var broadcasts: [String: ProjectMessage] = [:]
     func projectMessage(_ id: String) -> ProjectMessage {
@@ -112,10 +112,26 @@ public final class SessionsListModel {
         await load()
     }
 
-    /// A side chat's conversation, read and answered as any session's.
+    @ObservationIgnored private var sideDrafts: [String: ConversationModel] = [:]
+    @ObservationIgnored private var firstQuestions: [String: SideAsk.Pending] = [:]
+
+    func keepQuestion(_ question: SideAsk.Pending?, in chat: String) {
+        guard let question, !removedIDs.contains(chat) else { return }
+        firstQuestions[chat] = question
+    }
+
+    func keepSideDraft(_ model: ConversationModel) {
+        let id = model.sessionID
+        guard !removedIDs.contains(id) else { return }
+        sideDrafts[id] = model.hasSideDraft ? model : nil
+    }
+
     func conversation(with chat: SessionRow) -> ConversationModel {
+        // A send may have finished with the sheet away. Never restore a snapshot from before its answer.
+        sideDrafts = sideDrafts.filter { $0.value.hasSideDraft }
+        if let kept = sideDrafts.removeValue(forKey: chat.id) { return kept }
         let model = ConversationModel(source: .session(chat), client: client)
-        if let words = unsent.removeValue(forKey: chat.id) { model.draft = words }
+        if let question = firstQuestions.removeValue(forKey: chat.id) { model.restoreQuestion(question) }
         return model
     }
 
@@ -192,6 +208,8 @@ public final class SessionsListModel {
             listed.removeAll { $0.id == id }
             recentFiles[id] = nil; unsent[id] = nil
             broadcasts[id] = nil
+            sideDrafts[id] = nil; firstQuestions[id] = nil
+            unsent["ask:" + id] = nil; unsent["about:" + id] = nil
             if shown == id { shown = nil }
             if match?.session == id { match = nil }
             if openingChanges == id { openingChanges = nil }

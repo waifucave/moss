@@ -10,14 +10,6 @@ struct SideChatsSheet: View {
     @Environment(SessionsListModel.self) private var sessions
     @Environment(\.dismiss) private var dismiss
     @State private var open: ConversationModel?
-    @State private var openID: String?
-
-    /// What is written in the side chat that is shown waits for it: back to the list, or the sheet away, and it is there again.
-    private func keep() {
-        guard let openID, let open else { return }
-        sessions.unsent[openID] = open.draft.isEmpty ? nil : open.draft
-    }
-
     private var chats: [SessionRow] { sessions.beside.of(session) }
     private var shown: SessionRow? { chats.first { $0.id == chat } }
 
@@ -41,7 +33,7 @@ struct SideChatsSheet: View {
             } else {
                 list
                 if let ask { AskBeside(ask: ask) { begun in
-                    sessions.unsent[begun.chat] = begun.unsent
+                    sessions.keepQuestion(begun.unsent, in: begun.chat)
                     if !sessions.beside.of(session).contains(where: { $0.id == begun.chat }) { await sessions.load() }
                     chat = begun.chat
                 } }
@@ -51,12 +43,11 @@ struct SideChatsSheet: View {
         // Its words stand over a conversation, which doesn't shine through them (an iPad's sheet lets it).
         .presentationBackground(Color(uiColor: .systemBackground))
         .onChange(of: shown?.id, initial: true) { _, id in
-            keep()
+            if let open { sessions.keepSideDraft(open) }
             open = id.flatMap { id in chats.first { $0.id == id } }.map(sessions.conversation)
-            openID = open == nil ? nil : id
         }
         .onAppear { ask?.restore(from: sessions) }
-        .onDisappear { keep(); ask?.keep(in: sessions) }
+        .onDisappear { if let open { sessions.keepSideDraft(open) }; ask?.keep(in: sessions) }
     }
 
     @ViewBuilder private var list: some View {
@@ -90,7 +81,7 @@ struct SideChatsSheet: View {
 struct AskBeside: View {
     @Bindable var ask: SideAsk
     /// The chat is there.
-    let begun: ((chat: String, unsent: String?)) async -> Void
+    let begun: ((chat: String, unsent: SideAsk.Pending?)) async -> Void
     @FocusState private var focused: Bool
 
     var body: some View {

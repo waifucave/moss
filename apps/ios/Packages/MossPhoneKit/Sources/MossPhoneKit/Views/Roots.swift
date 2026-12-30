@@ -1232,7 +1232,7 @@ public struct MossCodeRoot: View {
             .environment(\.sessionControls, SessionControls(row: s, open: { sidebarOpen = true }, create: { path = [] }, openSession: openRow, cards: cards, opens: { panel in
                 switch panel {
                 case .changes: sessions.openingChanges = s.id
-                case .sideChat(let chat, let unsent): sessions.unsent[chat] = unsent; sessions.openingSideChat = chat
+                case .sideChat(let chat, let unsent): sessions.keepQuestion(unsent, in: chat); sessions.openingSideChat = chat
                 case .ask(let about): sessions.askingBeside = .init(session: s.id, about: about)
                 case .version(let id, let at, let unsent): Task { await openVersion(id, at: at, unsent: unsent) }
                 case .model, .permissions: break

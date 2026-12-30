@@ -12,6 +12,9 @@ final class SideAsk {
     static let hint = "Ask something beside this session. Its agent works on, and nothing from here reaches it."
     nonisolated static func off(_ agent: String) -> String { "\(agent) can't hold a side chat yet." }
 
+    struct Pending: Equatable {
+        let words, id: String
+    }
     let session: String
     /// The answer it is about, as it was written; `nil`: none, or the person took it off.
     var about: String?
@@ -42,7 +45,7 @@ final class SideAsk {
     var canSend: Bool { !going && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// Begins the chat with the question. `nil`: there is none, `note` says why, and the words stay.
-    func send() async -> (chat: String, unsent: String?)? {
+    func send() async -> (chat: String, unsent: Pending?)? {
         guard canSend else { return nil }
         going = true
         note = nil
@@ -65,10 +68,12 @@ final class SideAsk {
     }
 
     /// Once the chat is there, words that didn't go wait in its own box.
-    static func begin(beside session: String, _ words: String, client: any EngineClient) async throws -> (chat: String, unsent: String?) {
+    static func begin(beside session: String, _ words: String, client: any EngineClient) async throws -> (chat: String, unsent: Pending?) {
         guard let chat = try await client.act(session: session, .sideChat) else { throw MessageBoxNotOffered() }
         guard !words.isEmpty else { return (chat, nil) }
-        do { try await client.send(session: chat, text: words, clientMessageId: UUID().uuidString, images: [], files: []) } catch { return (chat, words) }
+        let message = Pending(words: words, id: UUID().uuidString)
+        do { try await client.send(session: chat, text: words, clientMessageId: message.id, images: [], files: []) }
+        catch { return (chat, message) }
         return (chat, nil)
     }
 
