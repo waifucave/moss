@@ -88,6 +88,48 @@ final class ScreenOnEngineUITests: XCTestCase {
         print("IW screen: watched and driven by touch, and left")
     }
 
+    /// A bot works on the runner's screen by the engine's own calls: its card comes into the chat with the picture it took, a press opens the page where the
+    /// person takes over, and the card goes when it is done. (After the row above, by its name: the phone is paired by then.)
+    func testWhileABotUsesTheComputerItsCardIsInTheChat() async throws {
+        guard ProcessInfo.processInfo.environment["MOSS_IW_SCREEN"] == "1" else { throw XCTSkip("no screen to share on this machine (MOSS_IW_SCREEN=1)") }
+        let harness = Harness()
+        try await harness.open()
+        defer { harness.close() }
+        let bot = try await harness.run("makeBot", ["name": "Alpha"]) as! [String: Any], session = bot["mainSession"] as! String
+        try await pair(harness)
+        paired = true
+        let name = element("bot-top-name")
+        if name.label != "Alpha" {
+            app.buttons["Open the side panel"].firstMatch.tap()
+            let row = element("rail-bot-\(bot["id"] as! String)")
+            try must(row.waitForExistence(timeout: 20), app.debugDescription)
+            row.tap()
+        }
+        let shown = element("computer-card")
+        try must(!shown.exists, "a card before anything is used")
+
+        _ = try await harness.run("worksOnScreen", ["bot": bot["id"] as! String, "session": session])
+        let began = Date()
+        _ = try await harness.run("appSend", ["session": session, "text": "work on the screen"])
+        try must(shown.waitForExistence(timeout: 90), app.debugDescription)
+        try must(shown.label == "Alpha is using Studio: Writing in Notes", shown.label)
+        // Its bar alone is one line high; the picture makes it higher.
+        for _ in 0..<60 where shown.frame.height < 200 { try await Task.sleep(for: .seconds(1)) }
+        try must(shown.frame.height >= 200, "the card has no picture: \(shown.frame)")
+        print("IW screen: the card with its picture \(String(format: "%.1f", Date().timeIntervalSince(began))) s after the work began")
+        try keep("moss-screen-on-engine-card")
+        shown.tap()
+        try must(app.buttons["screen-take-over"].firstMatch.waitForExistence(timeout: 60), app.debugDescription)
+        try must(element("bot-screen-picture").exists, "the page has no picture")
+        try keep("moss-screen-on-engine-card-page")
+        app.buttons["bot-screen-done"].firstMatch.tap()
+        try must(shown.waitForExistence(timeout: 20), "the card after the page is closed")
+        _ = try await harness.run("screenDone")
+        try must(shown.waitForNonExistence(timeout: 60), "the card after the bot is done")
+        try keep("moss-screen-on-engine-card-gone")
+        print("IW screen: the card came, opened its page and went")
+    }
+
     /// What it shows is another picture two seconds later. By the phone's own screen, which waits for no rest.
     private func moves(_ frame: CGRect, _ what: String, _ harness: Harness) async throws {
         func seen() throws -> Data {
@@ -141,11 +183,13 @@ final class ScreenOnEngineUITests: XCTestCase {
     }
 
     private func pair(_ harness: Harness) async throws {
-        let begun = try await harness.run("begin") as! [String: Any], pairing = begun["pairingId"] as! String
         // (Nothing of the screen is said on a failure until the code is off it.)
         app.launch()
-        let start = app.buttons["Get started"]
-        try must(start.waitForExistence(timeout: 90), "the welcome")
+        let start = app.buttons["Get started"], name = element("bot-top-name")
+        for _ in 0..<90 where !start.exists && !name.exists { try await Task.sleep(for: .seconds(1)) }
+        // Paired already, by the row before this one.
+        guard !name.exists else { return print("IW screen: paired before") }
+        try must(start.exists, "the welcome")
         start.tap()
         let enter = app.buttons["Enter a code"]
         try must(enter.waitForExistence(timeout: 20), "the way to type the code")
@@ -155,6 +199,7 @@ final class ScreenOnEngineUITests: XCTestCase {
         // On a busy runner the keyboard comes late, or the touch before the field took any: nothing is typed before it is there.
         for _ in 0..<4 where !app.keyboards.firstMatch.exists { field.tap(); _ = app.keyboards.firstMatch.waitForExistence(timeout: 15) }
         try must(app.keyboards.firstMatch.exists, "the keyboard for the code")
+        let begun = try await harness.run("begin") as! [String: Any], pairing = begun["pairingId"] as! String
         field.typeText(begun["qr"] as! String)
         app.buttons["Join"].firstMatch.tap()
         let words = try await harness.run("words", ["pairingId": pairing]) as! [String]
@@ -163,7 +208,14 @@ final class ScreenOnEngineUITests: XCTestCase {
         _ = try await harness.run("confirm", ["pairingId": pairing, "words": words])
         print("IW screen: paired")
         let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Don’t Allow"]
-        try must(element("bot-top-name").waitForExistence(timeout: 90), app.debugDescription)
+        // Once on this phone, before anything can be sent; another row of this run may have agreed.
+        let agree = app.buttons["Agree and continue"], name = element("bot-top-name")
+        let until = Date().addingTimeInterval(90)
+        while !agree.exists, !name.exists, Date() < until { usleep(300_000) }
+        if ask.exists { ask.tap() }
+        // The opening lies over it for a moment and takes what is pressed.
+        for _ in 0..<10 where agree.exists { agree.tap(); usleep(1_000_000) }
+        try must(name.waitForExistence(timeout: 90), app.debugDescription)
         if ask.exists { ask.tap() }
     }
 

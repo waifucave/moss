@@ -1022,6 +1022,9 @@ importers:
       '@waifucave/clover-provider-runtime':
         specifier: 0.0.168
         version: 0.0.168
+      '@waifucave/moss-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../../../packages/plugin-sdk
     devDependencies:
       '@types/bun':
         specifier: 1.4.4
@@ -1054,6 +1057,9 @@ importers:
       '@waifucave/clover-provider-runtime':
         specifier: 0.0.168
         version: 0.0.168
+      '@waifucave/moss-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../../../packages/plugin-sdk
     devDependencies:
       '@types/bun':
         specifier: 1.4.4

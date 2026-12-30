@@ -35,8 +35,16 @@ interface Case { field: string; title: string; host: (label: string) => string; 
 const CASES: Record<string, Case> = {
   "azure-openai": { field: "resource", title: "Azure resource name", host: (l) => `${l}.openai.azure.com`, rest: { apiVersion: "2024-10-21", deployments: "gpt-4o=desk" }, model: "gpt-4o", sent: "gpt-4o", path: "/openai/deployments/desk/chat/completions?api-version=2024-10-21", key: ["api-key", KEY] },
   "azure-anthropic": { field: "resource", title: "Azure resource name", host: (l) => `${l}.services.ai.azure.com`, rest: { deployments: "claude-opus-5-6=desk" }, model: "claude-opus-5-6", sent: "desk", path: "/anthropic/v1/messages", key: ["x-api-key", KEY] },
+  "snowflake-cortex": { field: "accountIdentifier", title: "Account identifier", host: (l) => `${l}.snowflakecomputing.com`, rest: {}, model: "claude-haiku-4-5", sent: "claude-haiku-4-5", path: "/api/v2/cortex/v1/chat/completions", key: ["authorization", `Bearer ${KEY}`] },
   "alibaba-us": { field: "workspaceId", title: "Workspace ID", host: (l) => `${l}.us-east-1.maas.aliyuncs.com`, rest: { modelId: "qwen-desk" }, model: "qwen-desk", sent: "qwen-desk", path: "/compatible-mode/v1/chat/completions", key: ["authorization", `Bearer ${KEY}`] },
 };
+
+/** Its label stands in the address's path, not in its host, so it has no entry to fill. */
+const ACCOUNT = "0123456789abcdef0123456789abcdef";
+const IN_THE_PATH: Record<string, Case> = {
+  "cloudflare-workers-ai": { field: "accountId", title: "Account ID", host: () => "api.cloudflare.com", rest: { accountId: ACCOUNT }, model: "@cf/openai/gpt-oss-120b", sent: "@cf/openai/gpt-oss-120b", path: `/client/v4/accounts/${ACCOUNT}/ai/v1/chat/completions`, key: ["authorization", `Bearer ${KEY}`] },
+};
+const ALL = { ...CASES, ...IN_THE_PATH };
 
 /** The bundled plugins with the person's real settings file, B's gate and the model plugins' own handlers behind it. */
 function world(extra: FakePluginInput[] = []) {
@@ -127,7 +135,7 @@ describe("from the person's setting to the request that goes out", () => {
   async function given(w: ReturnType<typeof world>, provider: string, host: FakePluginHost) {
     const plugins = new ModelPlugins({ registry: w.registry, host, home: w.home, settings: w.settings });
     const snapshot = await plugins.start();
-    return { plugins, snapshot, route: tenantRoute(provider, CASES[provider]!.model, snapshot.tenants?.[provider])! };
+    return { plugins, snapshot, route: tenantRoute(provider, ALL[provider]!.model, snapshot.tenants?.[provider])! };
   }
 
   test("azure-openai: its own plugin's adapter, through the gate", async () => {
@@ -147,15 +155,26 @@ describe("from the person's setting to the request that goes out", () => {
     } finally { plugins.stop(); w.stop(); }
   }, 30_000);
 
-  // These two have no host code: a session's own thread asks them, so the address its connection carries is what counts.
-  for (const provider of ["azure-anthropic", "alibaba-us"]) test(`${provider}: a session's own thread`, async () => {
-    const w = world(), c = CASES[provider]!;
+  test("the switch of a provider's connection is told as the person turns it, and only that one", async () => {
+    const w = world(), told: [string, boolean][] = [];
+    const plugins = new ModelPlugins({ registry: w.registry, host: new FakePluginHost({ clock: new FakeClock() }), home: w.home, settings: w.settings, connectionSwitched: (p, off) => void told.push([p, off]) });
+    await plugins.start();
+    try {
+      await w.settings.setByUser(modelPluginId("openai"), "websocket", false);
+      await w.settings.setByUser(modelPluginId("openai"), "websocket", true);
+      expect(told).toEqual([["openai", true], ["openai", false]]);
+    } finally { plugins.stop(); w.stop(); }
+  });
+
+  // These have no host code: a session's own thread asks them, so the address its connection carries is what counts.
+  for (const provider of ["azure-anthropic", "alibaba-us", "snowflake-cortex", "cloudflare-workers-ai"]) test(`${provider}: a session's own thread`, async () => {
+    const w = world(), c = ALL[provider]!;
     await w.set(provider, { [c.field]: "team", ...c.rest });
     const { plugins, snapshot, route } = await given(w, provider, new FakePluginHost({ clock: new FakeClock() }));
     const asked: { url: string; key: string | null; model: string }[] = [];
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async (req) => {
       asked.push({ url: req.headers.get("x-asked")!, key: req.headers.get(c.key[0]), model: ((await req.json()) as { model: string }).model });
-      return provider === "alibaba-us" ? openaiChatFake.chatStream({ text: ["from the desk"], finishReason: "stop" }) : anthropicFake.anthropicTurnResponse({ blocks: [{ type: "text", chunks: ["from the desk"] }], stopReason: "end_turn" });
+      return provider !== "azure-anthropic" ? openaiChatFake.chatStream({ text: ["from the desk"], finishReason: "stop" }) : anthropicFake.anthropicTurnResponse({ blocks: [{ type: "text", chunks: ["from the desk"] }], stopReason: "end_turn" });
     } });
     const Thread = globalThis.Worker;
     globalThis.Worker = class extends Thread { constructor(entry: string | URL, o?: WorkerOptions) { super(entry, { ...o, preload: [join(import.meta.dir, "../fixtures/led-thread.ts")] } as WorkerOptions); } };

@@ -174,7 +174,12 @@ mkdirSync(OUT, { recursive: true });
 const base = readConfig();
 const builds = {
   unreleased: await buildSite({ out: join(scratch, "unreleased"), config: withSwitches(base, { state: "unreleased" }) }),
-  released: await buildSite({ out: join(scratch, "released"), config: withSwitches(base, { state: "released" }) }),
+  released: await buildSite({ out: join(scratch, "released"), config: withSwitches(base, {
+    state: "released",
+    // What only the owner can say, made up: who answers for the policy, and where a phone app is got.
+    contact: { name: "Example Maker", address: "1 Sample Street, Sampletown", email: "privacy@example.com", since: "2 January 2030" },
+    phones: { state: "released", apple: { moss: "https://testflight.apple.com/join/sample1", code: "https://testflight.apple.com/join/sample2" } },
+  }) }),
 };
 const servers = Object.fromEntries(Object.entries(builds).map(([k, b]) => [k, serveSite(b.out)])) as Record<keyof typeof builds, { url: string; stop: () => void }>;
 const profile = join(scratch, "profile");
@@ -203,6 +208,8 @@ for (const theme of THEMES) for (const width of WIDTHS) {
   shots.push({ file: `landing-privacy-${width}-${theme}.png`, url: `${servers.unreleased.url}/`, width, theme, element: "#privacy" });
   shots.push({ file: `landing-download-unreleased-${width}-${theme}.png`, url: `${servers.unreleased.url}/`, width, theme, element: "#download" });
   shots.push({ file: `landing-download-released-${width}-${theme}.png`, url: `${servers.released.url}/`, width, theme, element: "#download" });
+  for (const state of ["unreleased", "released"] as const) shots.push({ file: `landing-phones-${state}-${width}-${theme}.png`, url: `${servers[state].url}/`, width, theme, element: "#phones" });
+  shots.push({ file: `privacy-released-${width}-${theme}.png`, url: `${servers.released.url}/privacy/`, width, theme });
   for (const p of builds.unreleased.pages.filter((p) => p !== "/")) shots.push({ file: `${name(p)}-${width}-${theme}.png`, url: `${servers.unreleased.url}${p}`, width, theme });
 }
 const only = arg("--only");

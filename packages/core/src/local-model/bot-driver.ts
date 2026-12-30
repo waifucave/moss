@@ -209,7 +209,7 @@ class LocalAwareDriver implements SessionDriver {
     await Promise.all([(this.#own as Releasable).release?.(), (this.#small as Releasable | undefined)?.release?.()]);
   }
 
-  async compact(req: Parameters<NonNullable<SessionDriver["compact"]>>[0]): Promise<{ compacted: boolean }> {
+  async compact(req: Parameters<NonNullable<SessionDriver["compact"]>>[0]): ReturnType<NonNullable<SessionDriver["compact"]>> {
     // The local model's own short conversation is begun anew instead (`driver.ts`), never summarized by it.
     if (isLocalModel(this.#ctx.current().model)) return { compacted: false };
     if (this.#own.compact === undefined) throw new ContractError("unsupported", "this session can't be compacted");

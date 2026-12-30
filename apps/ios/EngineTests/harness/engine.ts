@@ -341,7 +341,11 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       return ok("session.send", { id: cmd.session, message: { text: cmd.text, clientMessageId: `app-${Date.now()}` } });
     case "worksOnScreen":
       // From here on this bot works on the screen when it is told to (`bot-screen.ts`).
-      botScreen.of(String(cmd.session), String(cmd.bot));
+      botScreen.of(String(cmd.session), typeof cmd.bot === "string" ? cmd.bot : undefined);
+      return true;
+    case "screenDone":
+      // What it does there is done, and its turn ends.
+      botScreen.finish();
       return true;
     case "screenActs":
       // How often it acted there, and how often it was refused.

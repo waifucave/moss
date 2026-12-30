@@ -61,6 +61,8 @@ const PREFETCH_MS = 2_000;
 export interface NotifyingSecretStore extends NamedSecretStore {
   /** Called with the name after each write or removal through this store. */
   onChange(fn: (name: string) => void): Unsubscribe;
+  /** Called with what each read through this store found. */
+  onRead(fn: (name: string, value: string | null) => void): Unsubscribe;
 }
 
 /** The named store, wrapped so its writes and removals are told (`onChange`); everything else as the inner store does,
@@ -77,8 +79,19 @@ export function notifyingSecretStore(inner: NamedSecretStore): NotifyingSecretSt
       }
     }
   };
+  const readers = new Set<(name: string, value: string | null) => void>();
   const store: NotifyingSecretStore = {
-    get: (name) => inner.get(name),
+    async get(name) {
+      const value = await inner.get(name);
+      for (const fn of readers) {
+        try { fn(name, value); } catch { /* nor does it fail the read */ }
+      }
+      return value;
+    },
+    onRead(fn) {
+      readers.add(fn);
+      return () => readers.delete(fn);
+    },
     async set(name, value) {
       await inner.set(name, value);
       tell(name);

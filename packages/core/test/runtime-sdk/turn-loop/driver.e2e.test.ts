@@ -2435,9 +2435,13 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     const ctx = context(home, "winter-test/echo", { memoryBlock: () => { built += 1; return "<memory>\nm\n</memory>"; } });
     const driver = new BotSessionDriver(ctx, deps(home, spawn));
     try {
-      expect(await driver.compact({ reason: "cache", signal: new AbortController().signal })).toEqual({ compacted: false });
+      const nothing = { compacted: false, nothing: true } as const;
+      expect(await driver.compact({ reason: "cache", signal: new AbortController().signal })).toEqual(nothing);
+      // No more than the runtime keeps as it is: too short to compact, which is no failure.
+      for (const t of ["one", "two"]) await driver.turn(user(t), control());
+      expect(await driver.compact({ reason: "user", signal: new AbortController().signal })).toEqual(nothing);
       // More than the runtime's four-pair retention window, so there is something to summarize.
-      for (const t of ["one", "two", "three", "four", "five", "six"]) await driver.turn(user(t), control());
+      for (const t of ["three", "four", "five", "six"]) await driver.turn(user(t), control());
       expect(built).toBe(1);
       const aborted = new AbortController();
       aborted.abort();

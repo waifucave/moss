@@ -185,6 +185,11 @@ class ScreenOnEngineTest {
     private fun openScreen() {
         val settings = hasContentDescription("Settings") and hasClickAction()
         val panel = hasContentDescription("Open the side panel") and hasClickAction()
+        // Once on this phone, before anything can be sent.
+        val agree = hasTestTag("messages-go-agree")
+        compose.waitUntil(60_000) { isThere(agree) || isThere(settings) || isThere(panel) }
+        // The opening lies over it for a moment and takes what is pressed.
+        if (isThere(agree)) { Thread.sleep(4_000); press(agree) }
         compose.waitUntil(60_000) { isThere(settings) || isThere(panel) }
         if (isThere(panel)) press(panel)
         press(settings)
@@ -237,5 +242,59 @@ class ScreenOnEngineTest {
             Log.i("MossE2E", "screen on $app: watched and driven by touch, and left")
         }
         context.getSharedPreferences("moss.screen", 0).edit().clear().commit()
+    }
+
+    /** A picture once the phone has drawn what is there: the app's screen goes on only while the test waits by its clock. */
+    private fun keepDrawn(name: String) {
+        val since = SystemClock.uptimeMillis()
+        compose.waitUntil(20_000) { SystemClock.uptimeMillis() - since > 1_500 }
+        SystemClock.sleep(300)
+        keep(name)
+    }
+
+    /** MOSS: the test's bot, picked in the side panel. MOSS Code: the coding session of the list. */
+    private fun openTheOneAtWork() {
+        if (app == PhoneApp.code) return press(hasContentDescription("Phone test session.", substring = true) and hasClickAction())
+        press(hasContentDescription("Open the side panel") and hasClickAction())
+        val row = hasTestTag("rail-" + runner("/bot").getString("id"))
+        compose.waitUntil(60_000) { compose.onAllNodes(row, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(row, useUnmergedTree = true).performClick()
+        there(hasTestTag("bot-top-title") and hasContentDescription("Echo"))
+    }
+
+    /** A bot, in MOSS Code a coding session, works on the runner's screen by the engine's own calls: its card comes into the chat with the picture it took,
+     *  a press opens the page where the person takes over, and the card goes when it is done. */
+    @Test fun theComputerInUseIsInTheChatUntilTheTurnEnds(): Unit = runBlocking {
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, "android.permission.POST_NOTIFICATIONS")
+        val code = app == PhoneApp.code
+        runner(if (code) "/coding" else "/bot")
+        pair()
+        val intent = Intent().setClassName(context, context.packageName + ".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ActivityScenario.launch<Activity>(intent).use {
+            openTheOneAtWork()
+            val card = hasTestTag("computer-card")
+            assertFalse("a card before anything is used", isThere(card))
+            try {
+                val began = SystemClock.uptimeMillis()
+                runner("/screen/work?of=" + if (code) "coding" else "bot")
+                there(card and hasContentDescription((if (code) "MOSS Code" else "Echo") + " is using Studio: Writing in Notes"), 90_000)
+                val picture = hasTestTag("computer-card-picture")
+                try { compose.waitUntil(60_000) { compose.onAllNodes(picture, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } } catch (e: ComposeTimeoutException) {
+                    keep("screen-on-engine-card-stopped")
+                    throw AssertionError("the card has no picture", e)
+                }
+                Log.i("MossE2E", "computer card on $app: with its picture ${SystemClock.uptimeMillis() - began} ms after the work began")
+                keepDrawn("screen-on-engine-card")
+                compose.onNode(card).performSemanticsAction(SemanticsActions.OnClick)
+                there(hasTestTag("screen-take-over") and hasClickAction(), 90_000)
+                there(hasTestTag("bot-screen-picture"))
+                keepDrawn("screen-on-engine-card-page")
+                press(hasContentDescription("Close") and hasClickAction())
+                there(card)
+            } finally { runner("/screen/done") }
+            compose.waitUntil(60_000) { !isThere(card) }
+            keepDrawn("screen-on-engine-card-gone")
+            Log.i("MossE2E", "computer card on $app: it came, opened its page and went")
+        }
     }
 }

@@ -22,7 +22,9 @@ const EVERY_MS = 500;
 /** Events waiting for one computer, or for records on their way; and how long a receiver waits for those. */
 const MOST = 200, WAIT_MS = 5_000, TEXT_MAX = 200_000;
 
-export type LiveEvent = { type: "reply_bubble"; text: string; first: boolean; replyTo?: MessageReply } | { type: "thinking_delta"; title?: string } | { type: "assistant_delta" };
+export type LiveEvent = { type: "reply_bubble"; text: string; first: boolean; replyTo?: MessageReply } | { type: "thinking_delta"; title?: string } | { type: "assistant_delta" } | { type: typeof MODEL_LOADS_EVENT; on: boolean };
+/** Inside the engines alone: a client hears it as the turn's step (`turn_step`). */
+export const MODEL_LOADS_EVENT = "model_loads";
 type Sent = LiveEvent & { at: number };
 const inReplyTo = (to: unknown): { replyTo?: MessageReply } => { const r = MessageReply.safeParse(to); return r.success ? { replyTo: r.data } : {}; };
 
@@ -108,6 +110,7 @@ export class LiveTurnSync {
   /** What another computer needs of an event: never the thought's or the unfinished words themselves. */
   #worth(id: string, e: { type: string; [key: string]: unknown }): LiveEvent | undefined {
     if (e.type === "reply_bubble" && typeof e["text"] === "string") return { type: "reply_bubble", text: e["text"], first: e["first"] === true, ...inReplyTo(e["replyTo"]) };
+    if (e.type === MODEL_LOADS_EVENT) return { type: MODEL_LOADS_EVENT, on: e["on"] === true };
     if (e.type !== "assistant_delta" && e.type !== "thinking_delta") return undefined;
     const title = e.type === "thinking_delta" && typeof e["title"] === "string" && e["title"] !== "" ? e["title"].slice(0, 400) : undefined;
     const key = `${id} ${e.type}`, last = this.#quiet.get(key), now = this.#now();
@@ -194,6 +197,7 @@ function checked(raw: unknown): Sent | undefined {
   if (typeof at !== "number" || !Number.isInteger(at) || at < 0) return undefined;
   if (e["type"] === "reply_bubble") return typeof e["text"] === "string" && e["text"].length <= TEXT_MAX ? { type: "reply_bubble", text: e["text"], first: e["first"] === true, ...inReplyTo(e["replyTo"]), at } : undefined;
   if (e["type"] === "assistant_delta") return { type: "assistant_delta", at };
+  if (e["type"] === MODEL_LOADS_EVENT) return typeof e["on"] === "boolean" ? { type: MODEL_LOADS_EVENT, on: e["on"], at } : undefined;
   if (e["type"] === "thinking_delta") return { type: "thinking_delta", ...(typeof e["title"] === "string" ? { title: e["title"].slice(0, 400) } : {}), at };
   return undefined;
 }

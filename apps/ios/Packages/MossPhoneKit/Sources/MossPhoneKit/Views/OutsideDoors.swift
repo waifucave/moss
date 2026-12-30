@@ -17,6 +17,8 @@ struct OutsideDoors: ViewModifier {
     /// What may be asked for; empty when no environment is paired, `nil` until that is known.
     let listed: Listed?
     let keep: Bool
+    /// The demo hears nothing from outside the app and tells the system nothing.
+    let off: Bool
     let places: [FilePlace]
     /// False: not yet, it is asked again.
     let open: @MainActor (PhoneDoor) async -> Bool
@@ -26,13 +28,17 @@ struct OutsideDoors: ViewModifier {
     enum Listed: Equatable { case unpaired, items([DoorItem]) }
     private struct Key: Equatable { var asked: UUID?, ready: Bool }
 
-    init(app: PhoneApp, client: any EngineClient, ready: Bool, listed: Listed?, keep: Bool, places: [FilePlace],
+    init(app: PhoneApp, client: any EngineClient, ready: Bool, listed: Listed?, keep: Bool, off: Bool = false, places: [FilePlace],
          open: @escaping @MainActor (PhoneDoor) async -> Bool, choose: @escaping @MainActor (String) -> Void) {
-        self.app = app; self.client = client; self.ready = ready; self.listed = listed; self.keep = keep; self.places = places
+        self.app = app; self.client = client; self.ready = ready; self.listed = listed; self.keep = keep; self.off = off; self.places = places
         self.open = open; self.choose = choose
     }
 
     func body(content: Content) -> some View {
+        if off { content } else { hearing(content) }
+    }
+
+    private func hearing(_ content: Content) -> some View {
         content
             .task { doors.client = client }
             .task(id: Key(asked: doors.asked?.id, ready: ready)) {

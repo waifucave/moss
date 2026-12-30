@@ -3,7 +3,8 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { Telemetry } from "../../../packages/core/src/telemetry";
 import worker from "../src/index";
-import { maxBytes, maxRows } from "../../shared/telemetry";
+import { cleanBatch, maxBytes, maxRows } from "../../shared/telemetry";
+import { catalogModels } from "../../shared/telemetry-models";
 
 function fixture() {
   const db = new Database(":memory:");
@@ -22,7 +23,7 @@ function fixture() {
   return { db, env, post };
 }
 
-test("the app's preview, posted body and stored dimensions agree for all three choices", async () => {
+test("the app's preview, posted body and stored dimensions agree for all four choices", async () => {
   const { db, post } = fixture();
   let body: string | undefined, status: number | undefined;
   const client = new Telemetry({ url: "https://example.invalid", save() {}, maySend: async () => true,
@@ -32,17 +33,18 @@ test("the app's preview, posted body and stored dimensions agree for all three c
       status = response.status;
       return response;
     },
-  }, { tools: true, failures: true, startup: true });
+  }, { tools: true, failures: true, startup: true, speed: true });
   try {
     client.start(1200);
     client.failure("engine.links", { code: "EIO", message: "discard" });
     client.tool("Read", false);
+    client.answer({ model: "openai/gpt-4.1", tokensPerSecond: 62, firstWordMs: 1400 }, false);
     const preview = client.preview();
     await client.flush();
     expect(status).toBe(204);
     expect(body).toBe(preview);
     const rows = db.query("SELECT metric, total FROM sums").all() as { metric: string; total: number }[];
-    expect(rows.length).toBe(3);
+    expect(rows.length).toBe(4);
     for (const { metric, total } of rows) expect(JSON.parse(preview)).toContainEqual({ ...JSON.parse(metric), count: total });
   } finally { client.stop(); db.close(); }
 });
@@ -57,6 +59,28 @@ test("unlisted fields disappear before daily sums, and expired sums are removed"
     await worker.scheduled({}, env as unknown as Parameters<typeof worker.scheduled>[1]);
     expect(db.query("SELECT metric,total FROM sums").all()).toEqual([{ metric: '{"kind":"tools","tool":"other","result":"failed"}', total: 4 }]);
   } finally { db.close(); }
+});
+
+test("a model that isn't in the list is other in the daily sums, whoever sent it", async () => {
+  const { db, post } = fixture();
+  try {
+    const row = { kind: "speed", tokensPerSecond: "60 to under 100", firstWord: "1 to under 3s", count: 1 };
+    expect((await post(JSON.stringify([
+      { ...row, provider: "http://10.0.0.5", model: "gpt-4.1" }, { ...row, provider: "ollama-local", model: "family-model" }, { ...row, provider: "openai", model: "ft:company" },
+      { ...row, provider: "openai", model: "gpt-4.1", bot: "discard" }, { ...row, provider: "openai", model: "gpt-4.1", tokensPerSecond: "62" }, { ...row, provider: "openai" },
+    ]))).status).toBe(204);
+    const names = (provider: string, model: string) => JSON.stringify({ kind: "speed", provider, model, tokensPerSecond: row.tokensPerSecond, firstWord: row.firstWord });
+    expect(db.query("SELECT metric, total FROM sums ORDER BY total DESC, metric").all()).toEqual([
+      { metric: names("other", "other"), total: 2 }, { metric: names("openai", "gpt-4.1"), total: 1 }, { metric: names("openai", "other"), total: 1 },
+    ]);
+  } finally { db.close(); }
+});
+
+test("the fullest batch the engine can hold fits the size limit", () => {
+  const longest = Object.entries(catalogModels).flatMap(([provider, ids]) => ids.split(" ").map(model => ({ provider, model }))).sort((a, b) => (b.provider + b.model).length - (a.provider + a.model).length)[0]!;
+  const rows = Array(maxRows).fill({ kind: "speed", ...longest, tokensPerSecond: "100 to under 200", firstWord: "3 to under 10s", count: 65535 });
+  expect(cleanBatch(rows).length).toBe(maxRows);
+  expect(JSON.stringify(cleanBatch(rows)).length).toBeLessThanOrEqual(maxBytes);
 });
 
 test("an unreadable store reply means unavailable, not a bad batch", async () => {

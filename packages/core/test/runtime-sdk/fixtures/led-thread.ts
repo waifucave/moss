@@ -9,3 +9,4 @@ globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0], init
   const u = new URL(asked);
   return plain(`http://127.0.0.1:${PORT}${u.pathname}${u.search}`, { ...init, headers });
 }, plain) as typeof fetch;
+export {};

@@ -3,7 +3,7 @@
 
 import type { ReactElement, ReactNode } from "react";
 import { memoryUsage } from "./fake";
-import { LAST_KNOWN, NOW, SAMPLE_PLANS, sampleRows } from "./fixtures";
+import { LAST_KNOWN, NOW, SAMPLE_PLANS, SAMPLE_SPEEDS, sampleRows } from "./fixtures";
 import type { PlanReading, UsageRow } from "./model/usage";
 import { UsageView } from "./ui/UsageView";
 
@@ -72,7 +72,7 @@ export const USAGE_STORIES: UsageStory[] = [
     ready: loaded,
     render: () => (
       <SettingsPage>
-        <UsageView api={memoryUsage(ROWS, SAMPLE_PLANS)} now={now} range="month" metric="tokens" by="model" />
+        <UsageView api={memoryUsage(ROWS, SAMPLE_PLANS, {}, SAMPLE_SPEEDS)} now={now} range="month" metric="tokens" by="model" />
       </SettingsPage>
     ),
   },

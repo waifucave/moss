@@ -30,14 +30,17 @@ enum MossCodeApp {
 /// Brings MOSS Code to the front; without it a note says so. The iPhone's block and the iPad's row both wear it.
 struct OpensMossCode<Look: View>: View {
     @ViewBuilder let look: () -> Look
+    @Environment(\.demoExamples) private var examples
     @Environment(\.openURL) private var openURL
     @State private var none = false
     var body: some View {
+        if examples == nil {
         Button { openURL(MossCodeApp.link) { if !$0 { none = true } } } label: { look() }
             .accessibilityLabel("MOSS Code").accessibilityHint(phoneText("Opens the MOSS Code app")).accessibilityIdentifier("open-moss-code")
             .alert(MossCodeApp.missing(pad: UIDevice.current.userInterfaceIdiom == .pad), isPresented: $none) { Button("OK", role: .cancel) {} } message: {
                 Text(phoneText("Install it to work with your coding agents from here."))
             }
+        }
     }
 }
 
@@ -45,11 +48,13 @@ struct OpensMossCode<Look: View>: View {
 @MainActor @Observable final class BotPlacesBar {
     /// With the chat and the blocks' own tab, five is what the bar holds.
     static let most = 3
-    var pinned: [BotPlace] { didSet { store.set(pinned.map(\.rawValue), forKey: "bot-bar") } }
-    var order: [BotPlace] { didSet { store.set(order.map(\.rawValue), forKey: "bot-places") } }
-    @ObservationIgnored private let store = UserDefaults.standard
-    init() {
-        let read = { (key: String) in UserDefaults.standard.stringArray(forKey: key)?.compactMap(BotPlace.init) }
+    var pinned: [BotPlace] { didSet { store?.set(pinned.map(\.rawValue), forKey: "bot-bar") } }
+    var order: [BotPlace] { didSet { store?.set(order.map(\.rawValue), forKey: "bot-places") } }
+    @ObservationIgnored private let store: UserDefaults?
+    /// `store`: none in the demo, which begins with the usual blocks and keeps nothing.
+    init(store: UserDefaults? = .standard) {
+        self.store = store
+        let read = { (key: String) in store?.stringArray(forKey: key)?.compactMap(BotPlace.init) }
         pinned = read("bot-bar") ?? [.routines, .library]
         let kept = read("bot-places") ?? []
         order = kept + BotPlace.allCases.filter { !kept.contains($0) }
@@ -192,6 +197,7 @@ struct BotPlacePage: View {
     let client: any EngineClient
     let cards: CardsModel
     let hostID: String
+    @Environment(\.demoExamples) private var examples
     let conversation: ConversationModel
     let settings: SettingsModel?
     let onChat: () -> Void
@@ -200,14 +206,14 @@ struct BotPlacePage: View {
         Group {
             switch place {
             case .plugins:
-                if let settings { PluginsPage(model: settings) }
-            case .routines: BotRoutines(bot: bot, client: client, cards: cards, own: false, onChat: onChat)
+                if let examples { DemoExamplePage(examples: examples) } else { if let settings { PluginsPage(model: settings) } }
+            case .routines: if let examples { DemoExamplePage(examples: examples, routine: true) } else { BotRoutines(bot: bot, client: client, cards: cards, own: false, onChat: onChat) }
             case .library: LibraryView(client: client)
             case .computer:
                 if let settings { ComputersPage(model: settings) }
             case .agents: SideAgents(client: client, cards: cards, hostID: hostID, drafts: conversation.draftStore).padding(.horizontal, 20).fadesUnderTabs(page: .cardsPage).background(Color.cardsPage)
             case .screen:
-                BotScreenPage(bot: bot, client: client)
+                if examples != nil { Text("With a paired environment, you can watch your bot use the browser here.").foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding() } else { BotScreenPage(bot: bot, client: client) }
             }
         }
         .navigationTitle(place.title)

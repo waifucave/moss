@@ -92,7 +92,7 @@ struct Holds<Content: View>: View {
                             HeldMessage(frame: held, outgoing: piece.outgoing, threads: threads, link: link, open: { values.openURL($0) }, chosen: reaction,
                                         react: { react(reaction == $0 ? nil : $0, piece, model) },
                                         reply: { if threads { model.open(threadOf: message, answer: true, lifted: $0, on: piece.on) } else { model.reply = MessageQuote(piece.words) } },
-                                        copy: { copy(piece) }, gone: { self.held = nil; links.holding = false; model.flight.held = nil }) {
+                                        copy: { copy(piece) }, report: piece.outgoing ? nil : values.reportAnswer.map { report in { report(piece.words) } }, gone: { self.held = nil; links.holding = false; model.flight.held = nil }) {
                                 content.environment(\.self, values).environment(\.holdsIn, nil)
                             }
                         }
@@ -238,6 +238,8 @@ private struct HeldMessage<Bubble: View>: View {
     /// How far down it was moved: the thread takes it from there.
     let reply: (CGFloat) -> Void
     let copy: () -> Void
+    /// Only for what a bot wrote (`AnswerReport`).
+    let report: (() -> Void)?
     let gone: () -> Void
     @ViewBuilder let bubble: () -> Bubble
     @State private var up = false
@@ -256,7 +258,7 @@ private struct HeldMessage<Bubble: View>: View {
     @State private var menuHeight: CGFloat?
     @Environment(\.dynamicTypeSize) private var letters
     private var menu: CGSize {
-        CGSize(width: letters.isAccessibilitySize ? bar.width : link == nil ? 230 : 264, height: menuHeight ?? (link == nil ? 104 : 140))
+        CGSize(width: letters.isAccessibilitySize ? bar.width : link == nil && report == nil ? 230 : 264, height: menuHeight ?? (link == nil ? report == nil ? 104 : 148 : 140))
     }
 
     var body: some View {
@@ -324,6 +326,7 @@ private struct HeldMessage<Bubble: View>: View {
             } else {
                 action(phoneText("Reply"), .reply) { reply(moved); if threads { Task { await ThreadFlight.ready(); over = true; close() } } else { close() } }
                 action(phoneText("Copy"), .copy) { copy(); close() }
+                if let report { action(phoneText(AnswerReport.title), .flag) { close(); report() } }
             }
         }
         .padding(.vertical, 8)

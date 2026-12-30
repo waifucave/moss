@@ -20,6 +20,7 @@ export interface TalkTold {
   muted?: boolean;
   why?: string;
   costUsd?: number;
+  unpriced?: boolean;
   /** Opening one was refused, in a sentence. */
   refused?: string;
   onMicrophone?(on: boolean): void;
