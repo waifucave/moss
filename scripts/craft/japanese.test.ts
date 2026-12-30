@@ -23,8 +23,13 @@ for (const [id, pin] of Object.entries(pins.editors)) {
   });
 }
 
-test("Slides carries an emoji fallback after Japanese text and ships its OFL", () => {
-  const assets = pins.editors.deckcraft!.assets;
-  expect(assets?.files["crates/fonts/moss-fonts/NotoEmoji.ttf"]?.from).toBe("ofl/notoemoji/NotoEmoji[wght].ttf");
-  expect(assets?.notices?.["OFL-NotoEmoji.txt"]).toBe("crates/fonts/moss-fonts/OFL-NotoEmoji.txt");
+test("Slides, Documents and Photo carry one and the same emoji face and ship its OFL", () => {
+  const blobs = new Set<string>();
+  for (const [id, folder] of [["deckcraft", "crates/fonts"], ["wordcraft", "crates/fonts"], ["photocraft", "crates/text"]] as const) {
+    const assets = pins.editors[id]!.assets, face = assets?.files[`${folder}/moss-fonts/NotoEmoji.ttf`];
+    expect(face?.from, id).toBe("ofl/notoemoji/NotoEmoji[wght].ttf");
+    blobs.add(`${assets?.commit} ${face?.blob}`);
+    expect(assets?.notices?.["OFL-NotoEmoji.txt"], id).toBe(`${folder}/moss-fonts/OFL-NotoEmoji.txt`);
+  }
+  expect(blobs.size).toBe(1);
 });

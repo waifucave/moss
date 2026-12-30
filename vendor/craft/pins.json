@@ -268,7 +268,8 @@
         "0005-comment-authors.patch": "26a2b330d186ccfbab94954d3cc2688033f3ba9b6f9381bc2ea8002b533d18c9",
         "0006-japanese-document-face.patch": "602c72cdb0f4f246a7f8437fcfff9c9cb43ca2fe1024082bde124be42bac5203",
         "0007-japanese-page-count.patch": "d367321b84d4807e85d2ed27e6cec68b016ebba5f506bd275ca4b14e392669d7",
-        "0010-program-names-out.patch": "f741edcd9b8942d9f7dd3ff71d9bc1c7e2ac590501ed5e38beee16c5a9230a52"
+        "0010-program-names-out.patch": "f741edcd9b8942d9f7dd3ff71d9bc1c7e2ac590501ed5e38beee16c5a9230a52",
+        "0011-program-emoji-face.patch": "4ab57627fe88040e71efb0b009bc7c78b7e908f1b1afc04a3b6426257c15e5a2"
       },
       "craftFonts": {
         "repo": "storytold/craft-fonts",
@@ -292,10 +293,19 @@
           "crates/fonts/moss-fonts/OFL-NotoSansJP.txt": {
             "from": "ofl/notosansjp/OFL.txt",
             "blob": "1c9f43281b8f216c5461fe9ac729afbade7724e4"
+          },
+          "crates/fonts/moss-fonts/NotoEmoji.ttf": {
+            "from": "ofl/notoemoji/NotoEmoji[wght].ttf",
+            "blob": "c2c26ab612a88a8610ff9cfbb89299bf2aea6c7a"
+          },
+          "crates/fonts/moss-fonts/OFL-NotoEmoji.txt": {
+            "from": "ofl/notoemoji/OFL.txt",
+            "blob": "d09d3d0e09169f6747754e6b25faf5ba5ef6402d"
           }
         },
         "notices": {
-          "OFL-NotoSansJP.txt": "crates/fonts/moss-fonts/OFL-NotoSansJP.txt"
+          "OFL-NotoSansJP.txt": "crates/fonts/moss-fonts/OFL-NotoSansJP.txt",
+          "OFL-NotoEmoji.txt": "crates/fonts/moss-fonts/OFL-NotoEmoji.txt"
         }
       },
       "program": true
@@ -320,7 +330,8 @@
         "0006-japanese-slide-prompts.patch": "078be93c54904a17884804359bfbb32943b6ec892167bd227723dfbf7ec79aa5",
         "0007-web-emoji.patch": "90fc77189de294822ed4c2f4a28721193bef306f9afcc837ba4e77c08b69c710",
         "0010-program-names-out.patch": "a0e53adc7d7c934c73867b662ec6a7320af895274b0e923f1d53399705b9ab50",
-        "0011-program-emoji-face.patch": "9c7f5f72ed30be92f49dd606b0c77d5ad62f2c85f8e7a37f37dee06bbcbd9974"
+        "0011-program-emoji-face.patch": "9c7f5f72ed30be92f49dd606b0c77d5ad62f2c85f8e7a37f37dee06bbcbd9974",
+        "0012-unseen-emoji.patch": "7961d3cf1efcc3993856be7176118b5512512dca45d4859e621606c630a1c691"
       },
       "craftFonts": {
         "repo": "storytold/craft-fonts",
@@ -451,7 +462,8 @@
         "0013-japanese-text-face.patch": "55e4485b773969313913b2430e7cc24e693ab85c139601d66eb0f95ddc2f69df",
         "0020-program-names-out.patch": "92daa6706599206cd2179983abd8a4745d1a56e3f4538dd72ed3651506fe520a",
         "0021-program-japanese-face.patch": "402c3007c76bd757dcb0387213d154ac1ba1463b2ec3a03f3103489ae4f0a401",
-        "0022-save-a-copy.patch": "d325fc8f3533c51d89b26dd6bb37f7da0b4131c50ac6241eb94040e3313132c6"
+        "0022-save-a-copy.patch": "d325fc8f3533c51d89b26dd6bb37f7da0b4131c50ac6241eb94040e3313132c6",
+        "0023-program-emoji-face.patch": "80ab8dc8731683d4224a9c20ed290f55e16227bdb3aa74b0a35e221cf74d5984"
       },
       "assets": {
         "repo": "google/fonts",
@@ -464,10 +476,19 @@
           "crates/text/moss-fonts/OFL-NotoSansJP.txt": {
             "from": "ofl/notosansjp/OFL.txt",
             "blob": "1c9f43281b8f216c5461fe9ac729afbade7724e4"
+          },
+          "crates/text/moss-fonts/NotoEmoji.ttf": {
+            "from": "ofl/notoemoji/NotoEmoji[wght].ttf",
+            "blob": "c2c26ab612a88a8610ff9cfbb89299bf2aea6c7a"
+          },
+          "crates/text/moss-fonts/OFL-NotoEmoji.txt": {
+            "from": "ofl/notoemoji/OFL.txt",
+            "blob": "d09d3d0e09169f6747754e6b25faf5ba5ef6402d"
           }
         },
         "notices": {
-          "OFL-NotoSansJP.txt": "crates/text/moss-fonts/OFL-NotoSansJP.txt"
+          "OFL-NotoSansJP.txt": "crates/text/moss-fonts/OFL-NotoSansJP.txt",
+          "OFL-NotoEmoji.txt": "crates/text/moss-fonts/OFL-NotoEmoji.txt"
         }
       },
       "program": true

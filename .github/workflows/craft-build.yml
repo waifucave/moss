@@ -469,9 +469,9 @@ jobs:
         run: cargo build --release -p "$EDITOR_ID-cli" ${{ env.EDITOR_ID == 'photocraft' && '--no-default-features' || '' }}
       - name: What MOSS ships of it
         run: bun scripts/craft/stage-cli.ts --editor "$EDITOR_ID" --target "${{ matrix.target }}" --src ".craft-work/$EDITOR_ID" --out "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"
-      # Sheets draws its pages as a PDF: Poppler turns one into a picture.
+      # A page of a PDF (Sheets draws no other, Documents and Slides make them too): Poppler turns one into a picture.
       - name: Poppler
-        if: matrix.editor == 'gridcraft' && runner.os == 'Linux'
+        if: matrix.editor != 'photocraft' && runner.os == 'Linux'
         run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends poppler-utils
       # What a program draws then comes from its own faces, as on a computer that has none for the text.
       - name: The runner's own fonts aside

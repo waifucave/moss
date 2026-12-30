@@ -5,7 +5,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FontRow } from "./prepare";
-import { alike, CALLS, check, checkDrawing, DRAWS, EMOJI, JAPANESE, pixelsOf } from "./program-check";
+import { alike, CALLS, check, checkDrawing, DRAWS, DRAWS_EMOJI, EMOJI, JAPANESE, pixelsOf } from "./program-check";
 import { programEditors, programFaces } from "./stage-cli";
 
 const face = (family: string): FontRow => ({ family, style: "Regular", file: "f.ttf", scripts: "Latn", licence: "OFL-1.1", licenceFile: "fonts/f/OFL.txt", sha256: "0".repeat(64) });
@@ -54,7 +54,7 @@ esac`;
     withProgram(works.replace("printf 8BPS", "printf nope"), (exe) => expect(() => check("photocraft", exe, () => undefined)).toThrow("made no .psd file"));
   });
 
-  test("every program draws every Japanese character, and Slides every emoji; two that come out alike are named", () => {
+  test("every program draws every Japanese character, and every one but Sheets every emoji; two that come out alike are named", () => {
     expect(Object.keys(DRAWS).sort()).toEqual(programEditors().sort());
     const png = (pixels: string, note = "") => {
       const chunk = (type: string, data: Buffer) => { const b = Buffer.alloc(12 + data.length); b.writeUInt32BE(data.length); b.write(type, 4, "latin1"); data.copy(b, 8); return b; };
@@ -68,5 +68,7 @@ esac`;
     // Sheets' pages are drawn from a PDF, on Linux alone.
     expect(() => checkDrawing("gridcraft", "/nowhere", () => undefined, { platform: "win32" })).not.toThrow();
     expect([JAPANESE.at(-1), EMOJI.at(-1)]).toEqual([" ", " "]);
+    // Sheets leaves emoji out (as nothing): the same box for each would be another picture than an empty page's.
+    expect(Object.keys(DRAWS).filter((e) => !DRAWS_EMOJI.includes(e))).toEqual(["gridcraft"]);
   });
 });

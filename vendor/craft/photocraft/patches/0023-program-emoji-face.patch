@@ -1,0 +1,67 @@
+diff --git a/crates/text/build.rs b/crates/text/build.rs
+index 4857550..1d94c44 100644
+--- a/crates/text/build.rs
++++ b/crates/text/build.rs
+@@ -26,6 +26,10 @@ fn main() {
+     let mut src = String::from("pub static CRAFT_FONTS: &[CraftFont] = &[\n");
+     // MOSS: the page and the command-line program both draw Japanese with this face, whatever fonts the computer has.
+     src.push_str(r#"    CraftFont { family: "Noto Sans JP", style: "Regular", scripts: &["Jpan", "Latn"], bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/moss-fonts/NotoSansJP.ttf")) },"#);
++    // MOSS: the command-line program draws an emoji with this face where the computer has no colour one.
++    if !wasm {
++        src.push_str(r#"    CraftFont { family: "Noto Emoji", style: "Regular", scripts: &["Zsye"], bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/moss-fonts/NotoEmoji.ttf")) },"#);
++    }
+     if let Some(dir) = std::env::var_os("CRAFT_FONTS_DIR").filter(|d| !d.is_empty() && !wasm).map(PathBuf::from) {
+         match craft_fonts(&dir) {
+             Ok(entries) => src.push_str(&entries),
+diff --git a/crates/text/src/fonts.rs b/crates/text/src/fonts.rs
+index 2aa0265..8a3e039 100644
+--- a/crates/text/src/fonts.rs
++++ b/crates/text/src/fonts.rs
+@@ -121,7 +121,8 @@ pub const INDIC_FAMILIES: &[&[&str]] = &[
+ pub const SYMBOL_FAMILIES: &[&str] = &["Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols", "Noto Sans Symbols 2", "Noto Sans Symbols2", "Noto Sans Math"];
+ /// Broad-coverage and emoji fonts, tried after the CJK script fonts so shared Han characters get
+ /// the locale's forms instead of Arial Unicode's.
+-const FALLBACK_LAST: &[&str] = &["Arial Unicode MS", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"];
++/// MOSS: then the plain emoji face the command-line program carries.
++const FALLBACK_LAST: &[&str] = &["Arial Unicode MS", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Noto Emoji"];
+ 
+ /// Every fallback family candidate, CJK ordered for `order` (see [`crate::cjk::script_order`]),
+ /// with the [`SYMBOL_FAMILIES`] last.
+diff --git a/crates/text/src/glyphs.rs b/crates/text/src/glyphs.rs
+index 77e97db..8967e6a 100644
+--- a/crates/text/src/glyphs.rs
++++ b/crates/text/src/glyphs.rs
+@@ -66,6 +66,17 @@ pub fn in_category(c: char, category: &str) -> bool {
+     }
+ }
+ 
++/// MOSS: the glyph drawn for glyph 0 of `text` in `font`: the font's space for an emoji no face here has, which the command-line
++/// program leaves out of the picture; `None` keeps the font's own empty box.
++pub(crate) fn blank_for_emoji(font: &parley::FontData, text: &str) -> Option<u32> {
++    let emoji = |c: char| matches!(u32::from(c), 0x1F000..=0x1FAFF | 0x2600..=0x27BF | 0x2B00..=0x2BFF | 0x2300..=0x23FF);
++    if cfg!(target_arch = "wasm32") || !text.chars().any(emoji) {
++        return None;
++    }
++    let face = skrifa::FontRef::from_index(font.data.as_ref(), font.index).ok()?;
++    Some(face.charmap().map(' ').map_or(u32::MAX, |g| g.to_u32()))
++}
++
+ impl FontDb {
+     /// Character coverage of the exact named face used by the type tool.
+     pub fn charmap_for_style(&mut self, style: &CharStyle) -> Vec<char> {
+diff --git a/crates/text/src/layout/lines.rs b/crates/text/src/layout/lines.rs
+index a71a6f6..131f5cd 100644
+--- a/crates/text/src/layout/lines.rs
++++ b/crates/text/src/layout/lines.rs
+@@ -514,9 +514,10 @@ impl Para<'_> {
+             if let Some(c) = cursor.as_deref_mut() {
+                 c.before_glyph(lc.kern_px, &mut state.extra);
+             }
++            let blank = if g.id == 0 { crate::glyphs::blank_for_emoji(run.font(), self.text_of(source_range.clone())) } else { None };
+             out.glyphs.push(PlacedGlyph {
+                 face,
+-                id: g.id,
++                id: blank.unwrap_or(g.id),
+                 x: lc.dx + pen + g.x + state.extra,
+                 y: lc.baseline + g.y,
+                 style: gr.style().brush.0,
