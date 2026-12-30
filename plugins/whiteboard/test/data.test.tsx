@@ -3,9 +3,10 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { fakeApi, fakeFiles, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { fakeApi, fakeFiles, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { disk } from "../../creative/test/world";
+import { done } from "./done";
 import { DataEdit, DataView } from "../client";
 import { csv, dataPage, emptyPage, fromTable, fromText, query, records, refreshed, whetherBehind } from "../shared/data";
 import { bytesOf, decode } from "../shared/files";
@@ -96,7 +97,7 @@ test("rows another program hasn't put in the database's own file yet are said to
   await runTool(ctx, "DataPageEdit", { path, source: "work/sales.sqlite" });
   const api = fakeApi({ pluginId: "whiteboard", files: fakeFiles(d) });
   render(<TestLayer pluginId="whiteboard" runtime={runtimeWith({ api: () => api })}><DataEdit props={{ id: "data", extension: "datapage", path }} /></TestLayer>);
-  await act(() => settle());
+  await done();
   expect(screen.getByRole("note").textContent).toContain("The newest rows may be missing");
   // The program has closed: its file beside the database is gone, and nothing is missing.
   d.store.delete("work/sales.sqlite-wal");
@@ -119,7 +120,7 @@ test("a CSV as Excel saves it in Japan is read, and which encoding it was is sai
   await runTool(ctx, "DataPageEdit", { path, source: "work/売上.csv" });
   const api = fakeApi({ pluginId: "whiteboard", files: fakeFiles(d) });
   render(<TestLayer pluginId="whiteboard" runtime={runtimeWith({ api: () => api })}><DataEdit props={{ id: "data", extension: "datapage", path }} /></TestLayer>);
-  await act(() => settle());
+  await done();
   expect(screen.getByRole("note").textContent).toBe("Read as Shift_JIS");
   // Saved as UTF-8 since: a refresh reads that, and says nothing more.
   d.store.set("work/売上.csv", encode("月,金額,担当\n2月,5,林\n"));
@@ -182,7 +183,7 @@ test("a person edits an agent's saved page in the Library and sees the table, fi
   const d = disk({ [path]: bytesOf(fromText({ name: "books.csv", path: source }, input)), [source]: encode("Title,Copies,Floor\nTrees,57,North\n") });
   const api = fakeApi({ pluginId: "whiteboard", files: fakeFiles(d) });
   render(<TestLayer pluginId="whiteboard" runtime={runtimeWith({ api: () => api })}><DataEdit props={{ id: "data", extension: "datapage", path }} /></TestLayer>);
-  await act(() => settle());
+  await done();
   const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
   const change = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
   press("Sort by Copies");
@@ -196,10 +197,12 @@ test("a person edits an agent's saved page in the Library and sees the table, fi
   expect(rows()).toHaveLength(2);
   change("Chart", "line");
   expect(screen.getByRole("img", { name: /Title, Copies, Coast 12/ }).querySelector("polyline")).toBeTruthy();
-  await act(async () => { press("Save"); await settle(); });
+  press("Save");
+  await done();
   expect(dataPage(decode(d.store.get(path)!))).toMatchObject({ chart: "line", filter: { value: "4" } });
   change("Search", "");
-  await act(async () => { press("Refresh source"); await settle(); });
+  press("Refresh source");
+  await done();
   expect(rows()[1]?.textContent).toContain("Trees");
   press("Undo");
   expect(rows()[1]?.textContent).toContain("Coast");
@@ -211,7 +214,7 @@ for (const [ext, text] of [["csv", input], ["json", '[{"Title":"Coast","Copies":
     const props = { id: "kept", name: "Books." + ext, extension: ext, onNeed: (_: string, n: number) => { ask = n; } };
     const view = render(<DataView props={props} />);
     view.rerender(<DataView props={{ ...props, piece: { id: "kept", ask, at: 0, dataBase64: btoa(text) } }} />);
-    await act(() => settle());
+    await done();
     expect(view.container.textContent).toContain("Coast");
   });
 }
@@ -222,7 +225,7 @@ test("a kept Japanese Excel CSV shows Shift_JIS headings and rows", async () => 
   const props = { id: "kept", name: "Fruit.csv", extension: "csv", onNeed: (_: string, n: number) => { ask = n; } };
   const view = render(<DataView props={props} />);
   view.rerender(<DataView props={{ ...props, piece: { id: "kept", ask, at: 0, dataBase64: data.toString("base64") } }} />);
-  await act(() => settle());
+  await done();
   expect(view.container.textContent).toContain("品名");
   expect(view.container.textContent).toContain("りんご");
 });
@@ -234,7 +237,7 @@ test("a kept CSV from a Japanese Excel shows its words", async () => {
   const props = { id: "kept", name: "売上.csv", extension: "csv", onNeed: (_: string, n: number) => { ask = n; } };
   const view = render(<DataView props={props} />);
   view.rerender(<DataView props={{ ...props, piece: { id: "kept", ask, at: 0, dataBase64: btoa(String.fromCharCode(...excel)) } }} />);
-  await act(() => settle());
+  await done();
   for (const word of ["月", "金額", "1月"]) expect(view.container.textContent).toContain(word);
   expect(view.container.textContent).not.toContain("\ufffd");
 });
