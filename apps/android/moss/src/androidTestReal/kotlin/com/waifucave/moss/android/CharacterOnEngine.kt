@@ -173,16 +173,18 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
                 }
             }
         }
+        fun earlier() = node(ui.rootInActiveWindow) { n -> says(n, "Show earlier messages") }
+        fun first() = node(ui.rootInActiveWindow) { n -> says(n, "Message 1. ") }
+        /** The way to earlier messages is pressed until the chat's first message is there. */
         fun allOfIt() {
-            repeat(3) {
-                val until = SystemClock.uptimeMillis() + 90_000
-                while (node(ui.rootInActiveWindow) { n -> says(n, "Show earlier messages") } == null && SystemClock.uptimeMillis() < until) { back(3, 60); fresh() }
-                press(find("the way to earlier messages") { n -> says(n, "Show earlier messages") })
-                SystemClock.sleep(2_000)
+            val until = SystemClock.uptimeMillis() + 240_000; var pages = 0
+            fresh()
+            while (first() == null && SystemClock.uptimeMillis() < until) {
+                val way = earlier()
+                if (way != null) { press(way); pages++; SystemClock.sleep(2_000) } else back(3, 60)
+                fresh()
             }
-            val until = SystemClock.uptimeMillis() + 90_000
-            while (node(ui.rootInActiveWindow) { n -> says(n, "Message 1. ") } == null && SystemClock.uptimeMillis() < until) { back(3, 60); fresh() }
-            find("the chat's first message") { n -> says(n, "Message 1. ") }
+            find("the chat's first message, after $pages pages", 5_000) { n -> says(n, "Message 1. ") }
             step("all of it is read")
         }
         val scale = String(shell("settings get global animator_duration_scale")).trim()

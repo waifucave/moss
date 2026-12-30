@@ -118,42 +118,41 @@ final class CharacterOnEngineUITests: XCTestCase {
         }
         // Its chat is opened once; every start after opens it again.
         _ = try await harness.run("appearance", ["dark": false])
-        app.terminate(); app.launchArguments = []; app.launch()
+        // (The Mac's keyboard counts as one at the phone: the message field would have the keys all the time, and the bar at the foot be away.)
+        let plain = ["-MossAttachedKeyboard", "none"]
+        app.terminate(); app.launchArguments = plain; app.launch()
         XCTAssertTrue(top.waitForExistence(timeout: 90), app.debugDescription)
         app.buttons["drawer-open"].firstMatch.tap()
         XCTAssertTrue(element("rail-bot-" + id).waitForExistence(timeout: 30))
         element("rail-bot-" + id).tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Message 240.'")).firstMatch.waitForExistence(timeout: 60), app.debugDescription)
 
-        // With a keyboard at the Mac the message field has the keys as the chat opens, and while they are up the bar at the foot is away: they are put away by
-        // a press beside the messages, as a person does.
-        func keysAway() {
-            guard app.keyboards.firstMatch.waitForExistence(timeout: 5) else { return }
-            page.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.35)).tap()
-            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10), "the keyboard goes")
-        }
-        /// All 240 are read: the way to earlier messages is pressed once it stands clear of the bot's name and the chat has come to rest, and the first message is there.
+        /// All of it is read: the way to earlier messages is pressed, once it stands clear of the bot's name and the chat has come to rest, until there is none.
         func readsAll(_ name: String) async throws {
             func clear() -> Bool { earlier.exists && earlier.frame.midY > top.frame.maxY + 24 }
-            for round in 1...3 {
-                for _ in 0..<30 where !clear() { page.swipeDown(velocity: .fast) }
+            var pages = 0
+            while pages < 8 {
+                for _ in 0..<40 where earlier.exists && !clear() { page.swipeDown(velocity: .fast) }
                 try await Task.sleep(for: .seconds(1.5))
-                XCTAssertTrue(clear(), "\(name), round \(round): the way to earlier messages: \(earlier.exists ? "\(earlier.frame)" : "none") under \(top.frame)")
+                guard earlier.exists else { break }
+                XCTAssertTrue(clear(), "\(name), page \(pages + 1): the way to earlier messages: \(earlier.frame) under \(top.frame)")
                 earlier.tap()
+                pages += 1
                 try await Task.sleep(for: .seconds(2))
             }
             let first = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Message 1. '")).firstMatch
             for _ in 0..<30 where !first.exists { page.swipeDown(velocity: .fast) }
-            XCTAssertTrue(first.waitForExistence(timeout: 10), "\(name): the chat's first message isn't there")
+            let there = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Message '")).allElementsBoundByIndex.prefix(4).map { String($0.label.prefix(30)) }
+            print("IW long chat, \(name): \(pages) pages were asked for; the first there: \(there)")
+            XCTAssertTrue(first.exists, "\(name): the chat's first message isn't there after \(pages) pages; there is \(there)")
         }
 
         func readsBack(_ figure: String?, says: String?, _ name: String) async throws -> Int {
             _ = try await harness.run("giveCharacter", figure.map { ["bot": id, "figure": $0] } ?? ["bot": id])
             app.terminate()
-            app.launchArguments = ["-readBack", "1000", "-readBackAfter", "30"]
+            app.launchArguments = plain + ["-readBack", "1000", "-readBackAfter", "30"]
             app.launch()
             XCTAssertTrue(top.waitForExistence(timeout: 90), app.debugDescription)
-            keysAway()
             stands(says, "\(name), before")
             let went = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'went '"), object: report)
             XCTAssertEqual(XCTWaiter().wait(for: [went], timeout: 120), .completed, "\(name): it says how it scrolled")
@@ -184,7 +183,7 @@ final class CharacterOnEngineUITests: XCTestCase {
 
             // Away: another tab, then another app.
             let front = try await draws(harness)
-            XCTAssertTrue(app.otherElements["phone-tabs"].buttons["Routines"].waitForExistence(timeout: 20), app.debugDescription)
+            XCTAssertTrue(app.otherElements["phone-tabs"].buttons["Routines"].waitForExistence(timeout: 20), "the bar at the foot isn't there; the keyboard is up: \(app.keyboards.firstMatch.exists)")
             app.otherElements["phone-tabs"].buttons["Routines"].tap()
             XCTAssertTrue(app.navigationBars["Routines"].waitForExistence(timeout: 20))
             try await Task.sleep(for: .seconds(2))
