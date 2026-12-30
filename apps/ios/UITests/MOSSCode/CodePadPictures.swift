@@ -131,6 +131,26 @@ final class CodePadPictures: XCTestCase {
             XCTAssertTrue(tab.waitForNonExistence(timeout: 10))
         }
     }
+    /// A session goes to a window of its own, and the app's window stays.
+    func testASessionsOwnWindow() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "session", "-open", "c1", "-stillMotion"]
+        app.launch()
+        let more = app.buttons["session-more"].firstMatch
+        XCTAssertTrue(more.wait(for: \.isHittable, toEqual: true, timeout: 40))
+        let before = app.windows.count
+        more.tap()
+        app.buttons["Organize"].firstMatch.tap()
+        let open = app.buttons["Open in its own window"].firstMatch
+        XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        open.tap()
+        let another = expectation(for: NSPredicate { _, _ in app.windows.count > before }, evaluatedWith: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [another], timeout: 20), .completed)
+        Thread.sleep(forTimeInterval: 2)
+        try shot("window", "light")
+    }
     private func shot(_ name: String, _ look: String) throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("code-ipad-\(name)-\(look).png")
         try XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
