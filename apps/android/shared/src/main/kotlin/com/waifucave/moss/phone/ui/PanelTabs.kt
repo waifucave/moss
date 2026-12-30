@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -107,7 +108,8 @@ internal fun PluginPanelPage(row: PanelRow, panel: PluginPanel) {
 /** Where a page is wide enough (a tablet) a panel stands beside the chat and its tab row, instead of in a window over them. */
 internal class PanelColumn {
     internal class Drawn(val page: @Composable () -> Unit) { var locals by mutableStateOf<CompositionLocalContext?>(null) }
-    var drawn by mutableStateOf<Drawn?>(null)
+    /** The last one asked for is the one that is seen. */
+    val drawn = mutableStateListOf<Drawn>()
 }
 /** The column, where there is room for one. */
 internal val LocalPanelColumn = compositionLocalOf<PanelColumn?> { null }
@@ -121,8 +123,8 @@ internal fun Beside(column: PanelColumn, page: @Composable () -> Unit) {
     val drawn = remember(column) { PanelColumn.Drawn { now() } }
     SideEffect { if (drawn.locals !== locals) drawn.locals = locals }
     DisposableEffect(drawn) {
-        column.drawn = drawn
-        onDispose { if (column.drawn === drawn) column.drawn = null }
+        column.drawn += drawn
+        onDispose { column.drawn -= drawn }
     }
 }
 
@@ -130,19 +132,17 @@ internal fun Beside(column: PanelColumn, page: @Composable () -> Unit) {
 @Composable
 internal fun WithPanelColumn(page: @Composable () -> Unit) {
     val c = MossTheme.colors
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val column = remember { PanelColumn() }
-        val room = maxWidth
-        val drawn = column.drawn?.takeIf { room >= BESIDE_FROM }
-        Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                CompositionLocalProvider(LocalPanelColumn provides column.takeIf { room >= BESIDE_FROM }, content = page)
-            }
-            if (drawn != null) {
-                VerticalDivider(color = c.stroke)
-                Box(Modifier.width((room * 0.42f).coerceIn(380.dp, 620.dp)).fillMaxHeight().background(c.background).statusBarsPadding().navigationBarsPadding().imePadding().testTag("panel-column")) {
-                    drawn.locals?.let { CompositionLocalProvider(it) { drawn.page() } }
-                }
+    val room = LocalConfiguration.current.screenWidthDp.dp
+    val column = remember { PanelColumn() }
+    val drawn = column.drawn.lastOrNull()?.takeIf { room >= BESIDE_FROM }
+    Row(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+            CompositionLocalProvider(LocalPanelColumn provides column.takeIf { room >= BESIDE_FROM }, content = page)
+        }
+        if (drawn != null) {
+            VerticalDivider(color = c.stroke)
+            Box(Modifier.width((room * 0.42f).coerceIn(380.dp, 620.dp)).fillMaxHeight().background(c.background).statusBarsPadding().navigationBarsPadding().imePadding().testTag("panel-column")) {
+                key(drawn) { drawn.locals?.let { CompositionLocalProvider(it) { drawn.page() } } }
             }
         }
     }
@@ -152,10 +152,11 @@ internal fun WithPanelColumn(page: @Composable () -> Unit) {
 @Composable
 internal fun PanelHead(here: PanelTab, close: () -> Unit, /** On a page further in: Back leaves that one first. */ within: Boolean = false, before: (() -> Unit) -> Unit = { it() }) {
     val row = LocalPanels.current
-    BackHandler(!within) { before(close) }
+    fun hide() = before { close(); row?.go(null) }
+    BackHandler(!within) { hide() }
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         PanelTabs(here, Modifier.weight(1f), always = true, before = before)
         if (row != null) RoundButton(MossIcon.Plus.vector, phoneText("Session tools")) { before { row.go(null); row.model.page = CodePage.Tools } }
-        Box(Modifier.testTag("hide-panel")) { RoundButton(MossIcon.Panel.vector, phoneText("Hide the panel")) { before(close) } }
+        Box(Modifier.testTag("hide-panel")) { RoundButton(MossIcon.Panel.vector, phoneText("Hide the panel")) { hide() } }
     }
 }
