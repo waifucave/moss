@@ -29,7 +29,7 @@ const MEASURE = `(() => {
   // What a press is told, in the card's status line: whether an answer moves for it.
   const st = document.querySelector(".own .state"), at = () => [...document.querySelectorAll(".seal-button")].map((x) => Math.round(x.getBoundingClientRect().top)).join();
   let moved = false;
-  if (st) { const was = st.textContent, before = at(); st.textContent = "Press again"; moved = at() !== before; st.textContent = was; }
+  if (st) { const was = st.textContent, before = at(); for (const said of ["Not ready yet — press again.", "準備中です。もう一度押してください。"]) { st.textContent = said; moved ||= at() !== before; } st.textContent = was; }
   return { moved, scrollWidth: d.scrollWidth, clientWidth: d.clientWidth, scrollHeight: d.scrollHeight, clientHeight: d.clientHeight, innerWidth, innerHeight, button: r ? { width: r.width, height: r.height } : null, buttons };
 })()`;
 
