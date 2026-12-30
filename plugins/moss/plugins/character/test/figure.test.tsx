@@ -9,7 +9,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import type { EntryComponent } from "../client/local";
 import { FigurePanel, FigureSettings } from "../client";
 import { chosen, choicesOf, formatsOf, ownModelsOf } from "../client/choice";
-import { cuesFor, followed } from "../client/mood";
+import { cleanPackStates, cuesFor, followed, restingMotion } from "../client/mood";
 import { figureTakesCall, TOOL_EVENT } from "../client/figure";
 import { TOOL_EVENT as SERVER_TOOL_EVENT } from "../server/index";
 
@@ -200,6 +200,28 @@ describe("what a state asks of the figure", () => {
     expect(cuesFor("done", { expressions: ["Smile", "Joy"], motions: [], outfits: [] }, true)).toEqual([{ type: "expression", name: "Joy" }, { type: "pace", calm: true }]);
     expect(cuesFor("working", { expressions: [], motions: [], outfits: [] }, false)).toEqual([]);
     expect(cuesFor("stuck", undefined, true)).toEqual([{ type: "pace", calm: false }]);
+  });
+  test("a gesture its model has under the state's own name plays with it; any other motion is left alone", () => {
+    const names = { expressions: [], motions: ["wave", "Done", "asking"], outfits: [] };
+    expect(cuesFor("done", names, false)).toEqual([{ type: "motion", name: "Done" }]);
+    expect(cuesFor("asking", names, false)).toEqual([{ type: "motion", name: "asking" }]);
+    expect(cuesFor("idle", names, false)).toEqual([]);
+    expect(cuesFor("listening", names, false)).toEqual([]);
+  });
+  test("what the pack says of a state comes first; without it a usual name among a name's words is found too", () => {
+    const names = { expressions: ["Neutral", "warm-smile", "Laughing", "golden-gaze", "hatSmiling"], motions: ["nod", "hum", "stretch"], outfits: [] };
+    expect(cuesFor("done", names, false)).toEqual([{ type: "expression", name: "warm-smile" }]);
+    expect(cuesFor("done", { ...names, expressions: ["Laughing"] }, false)).toEqual([{ type: "expression", name: "Laughing" }]);
+    expect(cuesFor("done", { ...names, expressions: ["hatSmiling"] }, false)).toEqual([{ type: "expression", name: "hatSmiling" }]);
+    expect(cuesFor("thinking", names, false)).toEqual([]);
+    const states = cleanPackStates({ thinking: { expression: "golden-gaze", motions: ["hum", "not-there"] }, done: { expression: "not-there" }, idle: { motions: ["stretch"] }, dancing: { expression: "x" }, asking: "no" });
+    expect(states).toEqual({ idle: { motions: ["stretch"] }, thinking: { expression: "golden-gaze", motions: ["hum", "not-there"] }, done: { expression: "not-there" } });
+    expect(cuesFor("thinking", names, false, states, () => 0.99)).toEqual([{ type: "expression", name: "golden-gaze" }, { type: "motion", name: "hum" }]);
+    // One its model lacks is as none: the search again. At rest nothing moves at once, and only what its pack names for that later.
+    expect(cuesFor("done", names, false, states)).toEqual([{ type: "expression", name: "warm-smile" }]);
+    expect(cuesFor("idle", names, false, states)).toEqual([{ type: "expression", name: "Neutral" }]);
+    expect([restingMotion(names, states), restingMotion(names, undefined)]).toEqual(["stretch", undefined]);
+    expect([cleanPackStates(undefined), cleanPackStates([]), cleanPackStates({ idle: {} })]).toEqual([undefined, undefined, undefined]);
   });
   test("beside a session it follows that one; on the screen, the most recent change", () => {
     const all = [{ subject: { kind: "sessions" as const, id: "a" }, state: "idle" as const, since: 1 }, { subject: { kind: "bots" as const, id: "alpha" }, state: "working" as const, since: 9 }];

@@ -451,7 +451,7 @@
  "MOSSUITests/PlusMenuKeyboardUITests/testWithNoKeyboardUpARowIsPressed": 18,
  "MOSSUITests/PlusMenuKeyboardUITests/testWithNoKeyboardUpTheMenuIsTodays": 16,
  "MOSSUITests/PlusMenuKeyboardUITests/testWithoutTheKeyboardsWindowTodaysMenuOpensAboveTheKeys": 28,
- "MOSSUITests/PrivateEntryUITests/testNotNowClosesTheSecureFieldWithoutCancellingTheRequest": 14,
+ "MOSSUITests/PrivateEntryUITests/testNotNowTakesTheCardAway": 14,
  "MOSSUITests/QuickFingerUITests/testAQuickFingerIsUnderstoodWhenTheAppIsBusyJustAfterTheTouch": 44,
  "MOSSUITests/QuickFingerUITests/testTheConversationGoesAsFarAsTheFinger": 31,
  "MOSSUITests/RailAliveUITests/testEveryBotOfTheOpenPanelLives": 57,

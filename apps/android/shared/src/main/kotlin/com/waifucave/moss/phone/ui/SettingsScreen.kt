@@ -231,7 +231,7 @@ fun SettingsScreen(
                 val q = query.trim()
                 Spacer(Modifier.height(8.dp))
                 if (q.isEmpty()) SettingsGroup {
-                    TabLink("", phoneText("This phone"), model.computer?.name ?: phoneText("Not paired")) { page = "" }
+                    TabLink("", phoneText("This phone"), model.computer?.let { phoneText("Paired with {0}", it.name) } ?: phoneText("Not paired")) { page = "" }
                     if (model.app == PhoneApp.code) { RowLine(60.dp); ShardRow { previewShard = true } }
                     if (!model.olderMoss && model.environments.size > 1) { RowLine(60.dp); EnvironmentPicker(model) }
                 } else {
@@ -662,7 +662,8 @@ private fun PendingConfirmationDialog(model: SettingsModel) {
         title = { Text(phoneText(pending.entry.title)) },
         text = {
             val bytes = pending.entry.downloadBytes
-            Text(if (bytes != null) phoneText("Download the local model ({0}) on {1}?", byteCount(bytes), pending.computer)
+            Text(if (bytes != null && pending.choice.confirm) phoneText("There is no room for both. MOSS removes the local model on {1}, then downloads it again ({0}).", byteCount(bytes), pending.computer)
+                else if (bytes != null) phoneText("Download the local model ({0}) on {1}?", byteCount(bytes), pending.computer)
                 else phoneText("Change {0} to {1}?", phoneText(pending.entry.title), choiceWords(pending.entry.id, pending.choice.title)))
         },
         confirmButton = {

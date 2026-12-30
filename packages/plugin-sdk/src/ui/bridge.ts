@@ -223,6 +223,8 @@ export type LayerMessage =
   | { type: "core-notices" }
   /** Root only. Even a corner overlay can invalidate visibility of a sealed frame. */
   | { type: "core-notices-placement"; floating: boolean }
+  /** The core root only: the person's own card stands over this window, which is dimmed under it. */
+  | { type: "core-dim"; on: boolean }
   /** The core root only: a key's origin or a sign-in changed (key sync): the setup guide's rows read again. */
   | { type: "core-keys" }
   /** The core root only: a card waits in this window (or the old home's copy does): the core's page steps aside, kept as
@@ -263,7 +265,9 @@ export type LayerMessage =
   /** The window's shell only: whether the engine has notices for the person. The app draws their bell itself; the shell only leaves it room.
    *  `waiting`: while an approval card waits anywhere the app draws nothing over the shell's frame, its bell neither, so MOSS's own shell
    *  draws the bell at that same place, with the sessions that wait for the person. */
-  | { type: "notices"; any: boolean; /** One of them hasn't been seen. */ unseen?: true; waiting?: readonly WaitingSession[] }
+  | { type: "notices"; any: boolean; /** One of them hasn't been seen. */ unseen?: true; waiting?: readonly WaitingSession[];
+      /** What the person started and has to confirm, placed in this very window: its shell draws them over itself (their cards' ids). */ own?: readonly string[];
+      /** Every card of the person's placed in this very window, those of its conversation and a device's too: Settings asks these alone. */ placed?: readonly string[] }
   /** Where the window is now (`ShellState`), to the frames of the plugin whose bot's tab shows that hold `shell.read`. */
   | { type: "shell-state"; state: ShellState }
   /** Which essential handles the shown bot's own controls offer (`shell.provide`), to the `moss` shell only. */
@@ -288,7 +292,7 @@ export type PanelFloat =
   | { kind: "screen"; computer: string; display: { id: number; width: number; height: number; os?: "macos" | "windows" | "linux" } };
 
 /** What the app kept of this window (its shell's own data), and of every box: the words, and how many files stood by them. */
-export interface KeptHere { window?: unknown; boxes: Record<string, { words: string; files: number; start?: { computer: string; token: string } | null }> }
+export interface KeptHere { window?: unknown; boxes: Record<string, { words: string; files: number; fileIds?: readonly string[]; start?: { computer: string; token: string } | null }> }
 
 /** What a window's shell asks of the app about a session in a window of its own: open it there (a shift-click, a menu's item),
  *  a tab let go after a drag (`outside`: the page saw it end outside its window), bring its window forward, move it back to the
@@ -314,6 +318,8 @@ export interface MenuItem {
   checked?: boolean;
   type?: "normal" | "separator" | "checkbox";
   submenu?: MenuItem[];
+  /** The place in the app the person's pick of it opens (the capability `shell.control`). */
+  opens?: OpenTarget;
 }
 
 export interface Rect {
@@ -335,6 +341,29 @@ export interface SurfaceRequest {
   bounds?: Rect;
   /** In the window's own space. */
   regions?: readonly Rect[];
+  /** Where it takes clicks, as a shape: the window cut in `columns` by `rows` equal cells, `cells` one character for each, row by row
+   *  from the top left (`1` takes clicks, `0` lets them through). At most 128 a side. Wins over `regions`; null takes it back. */
+  mask?: SurfaceMask | null;
+  /** The person's press here moves the window until they let go (a surface with `window.moves`). Asked on the press itself. */
+  move?: true;
+  /** Its size on this display, as a factor of `width` and `height` (0.4 to 3), kept for the display (a surface with `window.moves`). */
+  zoom?: number;
+  /** It stands on the display's lower edge (on a taskbar or panel; on a Mac behind the Dock): the person slides it along that, and it grows
+   *  upward (a surface with `window.moves`). */
+  stands?: boolean;
+  /** Put away until the person calls it back (its line in the tray), or called back. */
+  away?: boolean;
+  /** Also over another app's full screen, and also in pictures and recordings of the screen (a surface with `window.moves`; both off
+   *  until asked). */
+  overFullScreen?: boolean;
+  inPictures?: boolean;
+}
+
+/** Where a surface takes clicks, as a grid of cells. */
+export interface SurfaceMask {
+  readonly columns: number;
+  readonly rows: number;
+  readonly cells: string;
 }
 
 /** Where a surface window lives, as its part reads it (lane G's `SurfaceEnvironment`): the OS, on Linux the display
@@ -345,6 +374,8 @@ export interface SurfaceEnvironment {
   os: "macos" | "windows" | "linux";
   session?: "wayland" | "x11";
   display: { bounds: Rect; workArea: Rect; notch: Rect | null };
+  /** A surface with `window.moves`: its size on the display it stands on (`SurfaceRequest.zoom`). */
+  zoom?: number;
 }
 
 /** A place in the app the core opens on a part's request (the island's Usage and Devices tabs open Settings there). */
@@ -496,7 +527,7 @@ export interface LayerBridge {
    *  with the `approvals` capability places its `<Card>`'s fields and buttons inside iframes from the app's sealed
    *  scheme, which the part can position and style but never read. `option` names the option a button answers;
    *  undefined for a field. */
-  sealedFrame(mount: string, cardId: string, element: `field:${string}` | `button:${string}`, look?: SealedLook, tokens?: Readonly<Record<string, TokenValue>>): Promise<string | undefined>;
+  sealedFrame(mount: string, cardId: string, element: `field:${string}` | `button:${string}` | "own", look?: SealedLook, tokens?: Readonly<Record<string, TokenValue>>): Promise<string | undefined>;
   /** The person pressed the key that allows a card (Command or Ctrl with Return): asks the app to press that card's `key` button. The app
    *  goes by the press it saw itself come to this frame, and the button by its own checks; a call without one does nothing. */
   cardKey?(mount: string, cardId: string): Promise<boolean>;

@@ -10,7 +10,7 @@
 //   (said once in the log), a take finds nothing; memory reaches a computer that was off over its link once it is back,
 //   as before.
 // * Two or more on: none is used (MOSS never picks between the person's relays), and the person is told once, plainly
-//   (`onMany`), until it is back to one or none.
+//   (`onMany`), until it is back to one or none (`onOver`).
 //
 // What the relay holds is only ever sealed (memory.ts): each piece to its one recipient's box key, signed with this
 // computer's link key, checked by the recipient against its own registry.
@@ -46,11 +46,14 @@ export interface PluginRelayMailboxOptions {
   log?(line: string): void;
   /** Two or more relays are on: tell the person once (`TWO_RELAYS_NOTICE`). */
   onMany?(text: string): void;
+  /** It is one or none again, or was found so at first: what an earlier run told of it is over. */
+  onOver?(): void;
 }
 
 export class PluginRelayMailbox implements SyncMailbox {
   readonly #o: PluginRelayMailboxOptions;
   #said: "none" | "many" | undefined;
+  #many: boolean | undefined;
 
   constructor(o: PluginRelayMailboxOptions) {
     this.#o = o;
@@ -60,6 +63,10 @@ export class PluginRelayMailbox implements SyncMailbox {
   #pick(): { relay: RelayOn; source: RelayMailSource } | "none" | "many" {
     const source = this.#o.source();
     const on = source?.relays() ?? [];
+    if (source !== undefined && this.#many !== on.length > 1) {
+      this.#many = on.length > 1;
+      if (!this.#many) try { this.#o.onOver?.(); } catch { /* a notice never fails the sync */ }
+    }
     if (source === undefined || on.length === 0) return this.#say("none");
     if (on.length > 1) return this.#say("many");
     this.#said = undefined;

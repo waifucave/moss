@@ -5,7 +5,7 @@ import { windowText } from "../window-text";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { placeInText, plainWords, searchWords } from "@waifucave/moss-plugin-sdk/plain";
 import { MossIcon, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
-import { Face } from "../faces/Face";
+import { BotIcon } from "../faces/BotIcon";
 import { bridge, shortTime } from "../bridge";
 import { KeyCap, ReturnSign } from "../ReturnSign";
 import type { BotRow, Message } from "../../shared/view";
@@ -110,9 +110,9 @@ export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTM
     const bots = kind === "all" ? props.bots.filter((b) => has(b.name)) : [];
     const chats = kind === "chats" || q !== "" ? said.filter((s) => s.words !== "" && inLow(s.low)) : [];
     return [
-      ...bots.map((b): Row => ({ key: b.id, bot: b.id, draw: <><Face name={b.name} {...(b.face !== undefined ? { face: b.face } : {})} mood={b.mood} size={32} surface="page" /><span className="found__name">{b.name}</span></> })),
+      ...bots.map((b): Row => ({ key: b.id, bot: b.id, draw: <><BotIcon bot={b} mood={b.mood} size={32} surface="page" /><span className="found__name">{b.name}</span></> })),
       ...chats.map((s): Row => ({ key: `${s.bot.id}/${s.m.id}`, bot: s.bot.id, message: s.m.id, draw: <>
-        <Face name={s.bot.name} {...(s.bot.face !== undefined ? { face: s.bot.face } : {})} mood="idle" size={32} surface="page" />
+        <BotIcon bot={s.bot} mood="idle" size={32} surface="page" />
         <span className="found__text">
           <span className="found__head"><b>{s.m.from === "user" ? windowText("moss.bots.named.youTo", { name: s.bot.name }) : s.bot.name}</b><small>{shortTime(s.m.at)}</small></span>
           <span className="found__said"><Excerpt said={s} q={wanted} /></span>

@@ -286,6 +286,13 @@ class SettingsUiTest {
         compose.waitForIdle()
     }
 
+    @Test fun thePhoneRowKeepsThePairedEnvironmentName() {
+        val model = SettingsModel(FakeEngineClient(), "1", PhoneApp.moss)
+        compose.setContent { MossTheme(dark = true) { SettingsScreen(model, "MOSS", onUnpaired = {}, onBack = {}) } }
+        compose.waitForIdle()
+        compose.onNodeWithText("Paired with " + requireNotNull(model.computer).name).assertIsDisplayed()
+    }
+
     @Test fun searchingHelpOpensTheMatchingSetting() {
         val model = SettingsModel(FakeEngineClient(), "1", PhoneApp.moss)
         compose.setContent {

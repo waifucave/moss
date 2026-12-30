@@ -1,4 +1,5 @@
 import { showLanguage, windowText } from "./window-text";
+import { followView } from "../shared/view-pictures";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { FaceCanvas, faceCss, makeBot, NEUTRAL } from "@waifucave/moss-plugin-sdk/ui/faces";
@@ -36,10 +37,7 @@ export function MenuPanel({ preview, work }: { preview?: string; work?: AtWork[]
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const api = bridge();
   useEffect(() => {
-    let updated = false;
-    const show = (v: MossView) => { showLanguage(v.language); setView(v); };
-    const off = api.onView(v => { updated = true; show(v); });
-    void api.view().then(v => { if (!updated) show(v); });
+    const off = followView(api, (v) => { showLanguage(v.language); setView(v); });
     if (preview) setPrefs({ selected: preview, enabled: true, shortcut: "Command+Option+Shift+M", tip: true });
     else void api.menuPreferences?.().then(setPrefs);
     return off;
@@ -100,7 +98,7 @@ export function MenuPanel({ preview, work }: { preview?: string; work?: AtWork[]
     </button>
     {bot ? <>
       <div className="menu-face" role="img" aria-label={bot.name + ", " + mood}>
-        <FaceCanvas name={bot.name} face={bot.face} mood={!reduced && greeting ? "listening" : mood} size={44} />
+        {bot.portrait !== undefined ? <img className="bot-portrait" src={bot.portrait} alt="" draggable={false} style={{ width: 44, height: 44 }} /> : <FaceCanvas name={bot.name} face={bot.face} mood={!reduced && greeting ? "listening" : mood} size={44} />}
       </div>
       <button className="menu-name" aria-label={windowText("moss.bots.menuSwitch", { name: bot.name })} aria-expanded={list} onClick={() => showList(!list)}><span>{bot.name}</span></button>
       {list && <div className="menu-bots">{view.bots.map(b => {

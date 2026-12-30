@@ -1954,6 +1954,10 @@ impl Connection {
         typed!(self, |i| crate::engine::secret_pending(&*i))
     }
 
+    pub async fn secret_refuse(&self, request: String) -> Result<bool, CoreError> {
+        typed!(self, |i| crate::engine::secret_refuse(&*i, &request))
+    }
+
     pub async fn secret_submit(&self, request: String, value: String) -> Result<bool, CoreError> {
         typed!(self, |i| crate::engine::secret_submit(&*i, &request, value))
     }

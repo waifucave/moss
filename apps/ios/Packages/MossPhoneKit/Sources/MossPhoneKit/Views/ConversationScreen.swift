@@ -240,6 +240,13 @@ public struct ConversationScreen: View {
                             Task { if let url = await model.fetchReplyFile(f, in: m) { openFile = url } }
                         }).equatable()
                     }
+                    if let topBot {
+                        ForEach(privateRequests) { prompt in
+                            PrivateEntryCard(prompt: prompt, entries: cards.privateEntries, accent: CardPalette.botAccent(name: topBot.name, face: topBot.face))
+                                .padding(.top, ChatRhythm.extra(after: model.messages.last?.stands, before: .bot))
+                                .transition(.opacity)
+                        }
+                    }
 
                     // A question whose message isn't among the loaded ones stands at the end.
                     if let q = chatQuestion, !messages.contains(where: { $0.question?.callId == q.callId }) {
@@ -247,9 +254,6 @@ public struct ConversationScreen: View {
                             .padding(.top, ChatRhythm.extra(after: messages.last?.stands, before: .bot))
                     }
                     if cards.loaded, let place = AnswerThere.place(of: sessionControls?.row, linked: linkedEnvironment, cards: cards.cards) { AnswerThere(environment: place) }
-                    if let topBot {
-                        PrivateEntryCards(bot: topBot, entries: cards.privateEntries)
-                    }
                     if writing {
                         HStack {
                             if topBot != nil {
@@ -258,7 +262,7 @@ public struct ConversationScreen: View {
                                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured(ChatRoom.thinking, $0) }
                                     .onAppear { room.thinks = true }.onDisappear { room.thinks = false }
                                     // The words are the one element there is: they are read with the bot's name.
-                                    .accessibilityLabel("\(speaker): \(model.stepLine ?? "Thinking")")
+                                    .accessibilityLabel("\(speaker): \(model.stepLine ?? phoneText("Thinking"))")
                                     .accessibilityAddTraits(.updatesFrequently)
                                     .accessibilityIdentifier("bot-turn-dots")
                             } else {
@@ -1180,8 +1184,8 @@ struct MessageRow: View, Equatable {
                 .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
                 .accessibilityElement(children: .combine)
             } else {
-                let words = message.text == "This agent doesn't offer an effort setting for this model. MOSS cleared your choice." ? phoneText(message.text) : message.text
-                Text(words).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                let words = message.text == "This agent doesn't offer an effort setting for this model. MOSS cleared your choice." ? phoneText(message.text) : PhoneWords.current.notice(message.lineWarning?.code, message.text)
+                Text(verbatim: words).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
         case .question:
@@ -1500,7 +1504,7 @@ struct AskedQuestionRow: View {
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
         .contentShape(.rect).onTapGesture { whole.toggle() }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(phoneText("{0} asked: {1}. {2}", asker, question.parts.map(\.text).joined(separator: " "), question.state.status.map { s in s.detail.map { "\(s.title): \($0)" } ?? s.title } ?? "Waiting for your answer"))
+        .accessibilityLabel(phoneText("{0} asked: {1}. {2}", asker, question.parts.map(\.text).joined(separator: " "), question.state.status.map { s in s.detail.map { "\(s.title): \($0)" } ?? s.title } ?? phoneText("Waiting for your answer")))
     }
 }
 

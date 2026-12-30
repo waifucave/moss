@@ -213,6 +213,7 @@
     "moss.composer.folderChanged": "This session goes on in {name} from its next message on.",
     "moss.composer.folderTaken": "{name} is no longer part of this session.",
     "moss.composer.nothingToCopy": "There is no answer to copy yet.",
+    "moss.composer.renameNeeds": "Write the new name after /rename.",
     "moss.composer.copied": "Copied.",
     "moss.composer.compacting": "Summarizing the conversation…",
     "moss.composer.compacted": "The conversation is summarized.",

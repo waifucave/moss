@@ -4,7 +4,7 @@ import UIKit
 
 @MainActor
 final class PrivateEntryTests: XCTestCase {
-    func testPromptFollowsPendingAndNotNowLeavesItOnTheEnvironment() async throws {
+    func testClearingTheFieldDoesNotAnswerTheRequest() async throws {
         let client = FakeEngineClient(scenario: .privateEntry)
         let cards = CardsModel(client: client, app: .moss)
         await cards.privateEntries.load()
@@ -34,6 +34,20 @@ final class PrivateEntryTests: XCTestCase {
         XCTAssertTrue(code.privateEntries.prompts.isEmpty)
     }
 
+    func testNotNowEndsTheRequestEverywhereWithoutAReceipt() async throws {
+        let client = FakeEngineClient(scenario: .privateEntry)
+        let here = PrivateEntries(client: client), there = PrivateEntries(client: client)
+        await here.load()
+        await there.load()
+        let p = try XCTUnwrap(here.prompts.first)
+        XCTAssertEqual(there.prompts, [p])
+        await here.refuse(p)
+        await there.load()
+        XCTAssertTrue(here.prompts.isEmpty && there.prompts.isEmpty)
+        let page = try await client.conversation(bot: p.bot, before: nil, limit: 20)
+        XCTAssertEqual(page.messages.compactMap(\.savedSecret), ["CALENDAR_KEY"])
+    }
+
     func testTheValueIsNotInTheSavedState() async throws {
         let client = FakeEngineClient(scenario: .privateEntry)
         let entries = PrivateEntries(client: client)
@@ -52,7 +66,7 @@ final class PrivateEntryTests: XCTestCase {
         let value = try XCTUnwrap(input.take())
         XCTAssertTrue(field.text?.isEmpty != false)
         await entries.submit(prompt, value: value)
-        XCTAssertEqual(entries.saved[bot.id], prompt.id)
+        XCTAssertTrue(entries.prompts.isEmpty)
         XCTAssertTrue(entries.prompts.isEmpty && entries.sending.isEmpty && entries.failed.isEmpty)
         XCTAssertTrue(Mirror(reflecting: entries).children.allSatisfy { !String(reflecting: $0.value).contains(sample) })
         XCTAssertEqual(drafts.draft(host: "default", session: bot.mainSession), "Keep this draft")
@@ -62,6 +76,7 @@ final class PrivateEntryTests: XCTestCase {
         let page = try await client.conversation(bot: bot.id, before: nil, limit: 60)
         XCTAssertTrue(sent.isEmpty && settings.isEmpty)
         XCTAssertFalse(page.messages.contains { $0.text.contains(sample) })
+        XCTAssertEqual(page.messages.compactMap(\.savedSecret), ["CALENDAR_KEY", prompt.name])
         let pending = try await client.secretPending()
         XCTAssertTrue(pending.isEmpty)
     }

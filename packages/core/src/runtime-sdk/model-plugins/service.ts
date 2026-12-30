@@ -41,6 +41,7 @@ import { buildModelPluginSet, buildModelPluginSetSliced, planModelPluginReads, S
 import { buildInputsOf, finishBuildInputs, planBuildInputs, readKeptCatalog, readPlannedInputsAsync, sdkCatalogIdentity, sdkCatalogIdentityMade, setFromKept, writeKeptCatalog, type BuildInputs, type InputsPlan } from "./kept-catalog";
 import { modelPluginId } from "./bundled";
 import { CLAUDE_ON_GOOGLE, CLAUDE_ON_GOOGLE_PLUGIN, googleChoice, placeKey as googlePlaceKey, projectKey, withGoogleChoice, type GoogleChoice } from "./google-cloud";
+import { TENANTS, tenantProfile, type TenantProfile } from "./tenant";
 import { BEDROCK_PLUGIN, bedrockChoice, bedrockRoute, regionKey, placeKey, withBedrockChoice, type BedrockChoice } from "./bedrock";
 import type { PluginSettings } from "../../plugin-host/api/settings";
 import { START_RANK, type StartLine } from "../../plugin-host/start-line";
@@ -129,6 +130,7 @@ export interface ModelPluginsBuildStats {
 type HostModelAdapterContextConnection = Parameters<HostModelAdapter["validateCredential"]>[0]["connection"];
 
 export interface ModelPluginsSnapshot {
+  tenants?: Record<string, TenantProfile>;
   bedrock?: BedrockChoice;
   google?: GoogleChoice;
   set: ModelPluginSet;
@@ -393,7 +395,7 @@ export class ModelPlugins {
       rebuild();
     });
     const offHost = this.#o.host.watch((s) => { if ((s.state === "running" || s.state === "stopped") && this.#rested.delete(s.pluginId)) rebuild(); });
-    const offSettings = this.#o.settings?.watch(({ pluginId }) => { if (pluginId === BEDROCK_PLUGIN || pluginId === CLAUDE_ON_GOOGLE_PLUGIN) rebuild(); });
+    const offSettings = this.#o.settings?.watch(({ pluginId }) => { if (pluginId === BEDROCK_PLUGIN || pluginId === CLAUDE_ON_GOOGLE_PLUGIN || TENANTS.some(id => modelPluginId(id) === pluginId)) rebuild(); });
     this.#off = () => { offRegistry(); offHost(); offSettings?.(); };
     return this.refresh();
   }
@@ -954,7 +956,12 @@ export class ModelPlugins {
     const fields = fieldsOf("bedrock", BEDROCK_PLUGIN), googleFields = fieldsOf(CLAUDE_ON_GOOGLE, CLAUDE_ON_GOOGLE_PLUGIN);
     const bedrock = bedrockChoice(fields?.[regionKey], fields?.[placeKey]);
     const google = googleFields && googleChoice(googleFields[googlePlaceKey], googleFields[projectKey]);
-    const connection = { ...(bedrock ? { bedrock } : {}), ...(google ? { google } : {}) };
+    const tenants: Record<string, TenantProfile> = {};
+    for (const id of TENANTS) {
+      const profile = tenantProfile(id, fieldsOf(id, modelPluginId(id)));
+      if (profile) tenants[id] = profile;
+    }
+    const connection = { tenants, ...(bedrock ? { bedrock } : {}), ...(google ? { google } : {}) };
     const key = JSON.stringify([unserved, off, bedrock, google?.place]);
     // Nothing is overridden while no model plugin is on and none was turned off (a test daemon's own store).
     const override = set.byProvider.size > 0 || off.length > 0;
@@ -1047,7 +1054,7 @@ export class ModelPlugins {
   providerKey(provider: string): string {
     const snap = this.#snapshot;
     if (snap === undefined || !this.active) return compiledProviderKey(provider);
-    return providerKeyIn(snap.set.catalog, provider, snap.served) + (provider === "bedrock" && snap.bedrock ? JSON.stringify(snap.bedrock) : provider === CLAUDE_ON_GOOGLE && snap.google ? JSON.stringify(snap.google) : "");
+    return providerKeyIn(snap.set.catalog, provider, snap.served) + (snap.tenants?.[provider] ? JSON.stringify(snap.tenants[provider]) : "") + (provider === "bedrock" && snap.bedrock ? JSON.stringify(snap.bedrock) : provider === CLAUDE_ON_GOOGLE && snap.google ? JSON.stringify(snap.google) : "");
   }
 
   /** What a session's `modelProviders` option is made of now: the catalog file and the code adapters served, or
@@ -1056,7 +1063,7 @@ export class ModelPlugins {
   sessionKey(): string {
     const snap = this.#snapshot;
     if (snap === undefined || !this.active) return "compiled";
-    return `${snap.catalogSha256}:${[...snap.served.keys()].sort().join(",")}` + (snap.bedrock ? JSON.stringify(snap.bedrock) : "") + (snap.google ? JSON.stringify(snap.google) : "");
+    return `${snap.catalogSha256}:${[...snap.served.keys()].sort().join(",")}` + (snap.tenants && Object.keys(snap.tenants).length ? JSON.stringify(snap.tenants) : "") + (snap.bedrock ? JSON.stringify(snap.bedrock) : "") + (snap.google ? JSON.stringify(snap.google) : "");
   }
 
   /**

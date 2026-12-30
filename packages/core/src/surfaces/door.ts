@@ -26,12 +26,14 @@ export class EngineSurfaceDoor implements SurfaceDoor {
   // lane HS: a host the engine gave up on leaves no island: a legacy window then mounts all but the screen's surfaces.
   readonly #noIsland: () => boolean;
   #noIslandCode: MountList | undefined;
+  readonly #hostIsland: () => boolean;
 
   /** `legacy` (default true): today's engine, before the background host, where a `code` window mounts the screen too.
    *  Lane HS: it may be asked at each hello (`() => boolean`): legacy while no background host owns the screen. */
-  constructor(opts: { legacy?: boolean | (() => boolean); noIsland?: () => boolean } = {}) {
+  constructor(opts: { legacy?: boolean | (() => boolean); noIsland?: () => boolean; /** Whether the host draws its island (the dev copy's doesn't beside the installed one's). */ hostIsland?: () => boolean } = {}) {
     this.#legacy = opts.legacy ?? true;
     this.#noIsland = opts.noIsland ?? (() => false);
+    this.#hostIsland = opts.hostIsland ?? (() => true);
   }
 
   #mount(surface: Surface): MountList {
@@ -90,14 +92,23 @@ export class EngineSurfaceDoor implements SurfaceDoor {
   /** Whether some live connection draws the island: it mounts the screen's surfaces (`app.surface`) and draws the cards
    *  the router places there. The host does; until it is built, today's `code` window does (`LEGACY_CODE_MOUNTS`). */
   islandLive(): boolean {
-    for (const l of this.#live.values()) if (l.mount.drawsCards && l.mount.points.includes("app.surface")) return true;
+    for (const l of this.#live.values()) if (this.#draws(l)) return true;
     return false;
   }
 
   /** Whether this connection is one that draws the island (`islandLive`'s rule, for one connection). */
   islandDrawer(connId: number): boolean {
     const l = this.#live.get(connId);
-    return l !== undefined && l.mount.drawsCards && l.mount.points.includes("app.surface");
+    return l !== undefined && this.#draws(l);
+  }
+
+  #draws(l: Held): boolean {
+    return l.mount.drawsCards && l.mount.points.includes("app.surface") && (l.surface !== "host" || this.#hostIsland());
+  }
+
+  /** The host's island came or went (`hostIsland`): heard as a change of who draws it. */
+  hostIslandChanged(): void {
+    this.#listeners.emit(this.live());
   }
 
   // lane HS: start

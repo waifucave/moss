@@ -645,8 +645,11 @@ class FakeEngineClient(
 
     /** How many times a pairing was dialled (a code reached the engine): tests read it. */
     var pairingDials = 0
+    /** While set and not completed, a dialled environment hasn't answered yet. */
+    var dialsUntil: CompletableDeferred<Unit>? = null
     override suspend fun beginPairing(code: String): PairingProposal {
         pairingDials += 1
+        dialsUntil?.await()
         // Adding a host when another host is unreachable still dials the new host cleanly.
         if (scenario == Scenario.loading) awaitCancellation()
         failNext?.let { failNext = null; throw it }
@@ -663,10 +666,16 @@ class FakeEngineClient(
         return PairingProposal("pair_1", hostName, listOf("maple", "orbit", "velvet", "canyon"))
     }
     var waitingForComputer = false
+    /** What the environment's person says while it is asked ([waitingForComputer]): the first answer counts, a cancel here among them. */
+    var pairingAnswer: CompletableDeferred<Boolean>? = null
+        private set
     var confirmationCount = 0
     override suspend fun confirmPairing(proposal: PairingProposal): PairedComputer {
         confirmationCount++
-        if (waitingForComputer) awaitCancellation()
+        if (waitingForComputer) {
+            val asked = CompletableDeferred<Boolean>().also { pairingAnswer = it }
+            if (!asked.await()) throw PairingException(PairingError.computerDeclined)
+        }
         if (scenario == Scenario.loading) awaitCancellation()
         failNext?.let { failNext = null; throw it }
         saveActiveHostSnapshot()
@@ -730,7 +739,7 @@ class FakeEngineClient(
         }
         return p
     }
-    override suspend fun cancelPairing(proposal: PairingProposal) {}
+    override suspend fun cancelPairing(proposal: PairingProposal) { pairingAnswer?.complete(false); kotlinx.coroutines.yield() }
 
     // Bots
 
@@ -982,11 +991,22 @@ class FakeEngineClient(
         emit(EngineEvent.SecretPromptsChanged)
     }
     override suspend fun pendingSecrets() = prompts
+    override suspend fun refuseSecret(prompt: SecretPrompt): Boolean {
+        maybeFail()
+        check(prompt in prompts)
+        showPrompts(prompts - prompt)
+        return true
+    }
     override suspend fun submitSecret(prompt: SecretPrompt, value: String): Boolean {
         maybeFail()
         check(prompt in prompts)
         showPrompts(prompts - prompt)
-        return value.isNotEmpty()
+        if (value.isEmpty()) return false
+        val session = botList.first { it.id == prompt.bot }.mainSession
+        val row = ChatMessage(prompt.request, MessageRole.note, prompt.name, System.currentTimeMillis(), savedSecret = prompt.name)
+        conversations.getOrPut(session) { mutableListOf() }.add(row)
+        hear(session, row)
+        return true
     }
 
     val deletedCodingSessions = mutableListOf<String>()
@@ -1452,8 +1472,11 @@ class FakeEngineClient(
     val removed = mutableListOf<List<String>>()
     /** The next so many answers come before the list was made: nothing in them, and it is still looked for. */
     var libraryLooks = 0
+    /** Tests: the next page further back waits on its way. */
+    var libraryGate: CompletableDeferred<Unit>? = null
     override suspend fun library(ask: com.waifucave.moss.phone.model.LibraryAsk, cursor: String?): com.waifucave.moss.phone.model.LibraryPage {
         maybeFail()
+        if (cursor != null) libraryGate?.let { libraryGate = null; it.await() }
         if (libraryLooks > 0) { libraryLooks--; return com.waifucave.moss.phone.model.LibraryPage(emptyList(), null, asking = true) }
         val words = ask.words.lowercase().split(" ").filter { it.isNotEmpty() }
         fun by(i: com.waifucave.moss.phone.model.LibraryItem) = if (i.attached || i.own) com.waifucave.moss.phone.model.LibraryAsk.By.person else if (i.session == null && i.bot != null) com.waifucave.moss.phone.model.LibraryAsk.By.bots else com.waifucave.moss.phone.model.LibraryAsk.By.sessions

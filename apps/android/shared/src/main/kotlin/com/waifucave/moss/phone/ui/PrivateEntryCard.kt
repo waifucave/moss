@@ -12,13 +12,17 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.core.widget.doAfterTextChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -129,61 +133,103 @@ internal fun PrivateKeyField(slot: FieldSlot, label: String, hint: String, modif
 }
 
 @Composable
-internal fun PrivateEntryCard(prompt: SecretPrompt, bot: String, client: EngineClient, requests: PrivateRequests, secure: Boolean) {
+internal fun PrivateEntryCard(prompt: SecretPrompt, accent: String?, client: EngineClient, requests: PrivateRequests, secure: Boolean) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val slot = remember(prompt) { FieldSlot() }
     val active = secure && inFront() && !LocalEntryCovered.current
-    var later by remember(prompt) { mutableStateOf(false) }
+    var filled by remember(prompt) { mutableStateOf(false) }
     var busy by remember(prompt) { mutableStateOf(false) }
+    var help by remember(prompt) { mutableStateOf(false) }
     var error by remember(prompt) { mutableStateOf<String?>(null) }
     DisposableEffect(slot) { onDispose { slot.field?.wipe(); slot.field = null } }
-    Surface(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("private-entry-card"),
-        shape = RoundedCornerShape(20.dp), color = c.botBubble) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(phoneText("Private request from {0}", bot), style = MossType.name, color = c.text)
-            if (later) {
-                TextButton(onClick = { later = false }) { Text(phoneText("Enter privately")) }
-            } else {
-                Text((if (prompt.replacing) phoneText("Replace ") else phoneText("Save ")) + prompt.name, style = MossType.title)
-                Text(prompt.purpose, modifier = Modifier.heightIn(max = 132.dp).verticalScroll(rememberScrollState()))
-                Text(phoneText("Save directly to your environment’s keychain. The value stays out of chat and the model never sees it."),
-                    style = MossType.footnote, color = c.secondary)
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                else {
-                    if (active) AndroidView(factory = { context ->
-                        PrivateField(context).also { slot.field = it }
-                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("private-field"),
-                        onReset = null, onRelease = { it.wipe(); if (slot.field === it) slot.field = null },
-                        update = { it.setTextColor(c.text.toArgb()); it.setHintTextColor(c.secondary.toArgb()) })
-                    error?.let { Text(it, color = c.destructive, style = MossType.footnote) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(enabled = active, onClick = {
-                            val value = slot.field?.take()
-                            if (value == null) error = phoneText("Enter a value up to 8,192 characters.")
-                            else if (requests.begin(prompt)) {
-                                busy = true
-                                error = null
-                                scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                                    var saved = false
-                                    try { saved = client.submitSecret(prompt, value) }
-                                    catch (e: CancellationException) { throw e }
-                                    catch (_: Exception) { /* Never display a remote error body. */ }
-                                    finally {
-                                        requests.finish(prompt, saved)
-                                        busy = false
-                                        if (!saved) {
-                                            error = phoneText("Couldn’t confirm the save. Check the environment before trying again.")
-                                            scope.launch { requests.refresh() }
-                                        }
-                                    }
-                                }
-                            }
-                        }) { Text(phoneText("Save")) }
-                        OutlinedButton(onClick = { slot.field?.wipe(); error = null; later = true }) { Text(phoneText("Not now")) }
-                    }
+    fun answer(save: Boolean) {
+        if (!active || busy) return
+        val value = if (save) slot.field?.take() ?: run { error = phoneText("Enter a value up to 8,192 characters."); return }
+                    else { slot.field?.wipe(); null }
+        if (!requests.begin(prompt)) return
+        busy = true
+        error = null
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            var confirmed = false
+            try { confirmed = if (value == null) client.refuseSecret(prompt) else client.submitSecret(prompt, value) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* Only a fixed message reaches the card. */ }
+            finally {
+                requests.finish(prompt, confirmed)
+                busy = false
+                if (!confirmed) {
+                    error = phoneText("Couldn’t confirm your answer. Try again.")
+                    scope.launch { requests.refresh() }
                 }
             }
         }
+    }
+    val width = if (LocalConfiguration.current.smallestScreenWidthDp >= 600) 420.dp else androidx.compose.ui.unit.Dp.Infinity
+    val fill = CardPalette.answer(accent, c.dark) ?: c.text
+    val title = if (prompt.replacing) phoneText("Replace {0}?", prompt.name) else phoneText("Save {0}?", prompt.name)
+    Column(Modifier.widthIn(max = width).fillMaxWidth().padding(vertical = 6.dp).bubbleRim()
+        .background(c.botBubble, BUBBLE_SHAPE).padding(16.dp).testTag("private-entry-card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MossType.title, color = c.text, modifier = Modifier.weight(1f))
+            IconButton(onClick = { help = !help }, modifier = Modifier.size(32.dp)) {
+                Icon(MossIcon.Help.vector, phoneText("Where it is kept"), tint = c.secondary)
+            }
+        }
+        if (help) Text(phoneText("Kept in your keychain, not in the chat."), style = MossType.footnote, color = c.secondary)
+        Text(prompt.purpose, style = MossType.chat, color = c.text)
+        Box(Modifier.fillMaxWidth().heightIn(min = 42.dp).background(c.text.copy(alpha = optionFill(c.dark)), OPTION),
+            contentAlignment = Alignment.CenterStart) {
+            // The hint can wrap at accessibility sizes. Keep its space when typing so the buttons stay put.
+            val hint = phoneText("Paste or type it here")
+            Text(hint, style = MossType.chat, color = c.secondary, modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = 15.dp, vertical = 8.dp).alpha(if (filled) 0f else 1f).clearAndSetSemantics {})
+            if (active) AndroidView(factory = { context ->
+                PrivateField(context, "").also {
+                    slot.field = it
+                    it.background = null
+                    it.setPadding(0, 0, 0, 0)
+                    it.textSize = 17f
+                    it.typeface = android.graphics.Typeface.DEFAULT
+                    it.doAfterTextChanged { text -> filled = !text.isNullOrEmpty() }
+                }
+            }, modifier = Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 8.dp).testTag("private-field"),
+                onReset = null, onRelease = { it.wipe(); if (slot.field === it) slot.field = null },
+                update = { field ->
+                    field.contentDescription = "$title $hint"
+                    field.isEnabled = !busy
+                    field.setTextColor(c.text.toArgb())
+                    field.setHintTextColor(c.secondary.toArgb())
+                    field.setOnEditorActionListener { _, action, _ ->
+                        if (action == EditorInfo.IME_ACTION_DONE) { answer(true); true } else false
+                    }
+                })
+        }
+        error?.let { Text(it, color = c.destructive, style = MossType.footnote) }
+        val grey = c.text.copy(alpha = 0.1f)
+        @Composable fun actions(modifier: Modifier) {
+            Button(onClick = { answer(true) }, modifier = modifier, enabled = active && !busy && filled,
+                colors = ButtonDefaults.buttonColors(containerColor = fill, contentColor = CardPalette.inkFor(fill),
+                    disabledContainerColor = grey, disabledContentColor = c.secondary)) { Text(phoneText("Save")) }
+            Button(onClick = { answer(false) }, modifier = modifier, enabled = active && !busy,
+                colors = ButtonDefaults.buttonColors(containerColor = grey, contentColor = c.secondary)) { Text(phoneText("Not now")) }
+        }
+        if (largeText()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { actions(Modifier.fillMaxWidth()) }
+        else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions(Modifier.weight(1f)) }
+    }
+}
+
+@Composable
+internal fun SavedSecretBlock(name: String, modifier: Modifier) {
+    val c = MossTheme.colors
+    // As wide as the other blocks beside it, and on their ground.
+    Row(modifier.widthIn(max = if (largeText()) 420.dp else 280.dp).fillMaxWidth().bubbleRim().background(c.cardGround, BUBBLE_SHAPE)
+        .semantics(mergeDescendants = true) { contentDescription = phoneText("{0}, saved", name) }
+        .padding(horizontal = 16.dp, vertical = 11.dp).testTag("private-entry-saved"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(MossIcon.Key.vector, null, tint = c.secondary)
+        FadingText(name, MossType.chat, c.text, Modifier.weight(1f), maxLines = if (largeText()) 2 else 1)
+        Icon(MossIcon.CheckCircle.vector, null, tint = c.secondary)
     }
 }

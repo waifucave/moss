@@ -16,6 +16,7 @@
         "name": "MOSS (3D)",
         "file": "vrm/alpha.vrm",
         "format": "vrm",
+        "stands": "anywhere",
         "license": "A placeholder made by code (VRM Public License 1.0)"
       }
     ]

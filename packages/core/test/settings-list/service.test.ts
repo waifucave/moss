@@ -462,8 +462,28 @@ describe("settings.set on this environment", () => {
       files = now;
       expect(await line()).toEqual({ now: says, can: [...can] });
     }
+    // A new copy on its way beside the one that is here: the way out keeps that one. No room for two: the choice says so, and needs his yes.
+    files = { at: "coming", bytes, total, beside: true };
+    expect(await line()).toEqual({ now: "Downloading, 42% of 1.2 GB", can: ["Pause", "Keep the one here"] });
+    files = { at: "here", total, tight: true };
+    expect(await line()).toEqual({ now: "On this environment, 1.2 GB", can: ["Download again", "Remove"] });
+    const onComputer = (await w.list.list(app, "Studio"))[0]!.entries.find((e) => e.id === "model.localFiles");
+    expect(onComputer?.choices?.find((c) => c.value === "again")).toMatchObject({ title: "No room for both: remove it and download again", confirm: true });
+    const yes: unknown[] = [];
+    w.sources.setLocalFiles = async (what, first) => { yes.push([what, first]); };
+    await w.list.refresh();
+    for (const confirmed of [false, true]) await w.list.set(phone, { computer: "Studio", id: "model.localFiles", value: "again", confirmed });
+    // Older phones say yes to the download size even when they have never asked about removal.
+    expect(yes).toEqual([["again", false], ["again", false]]);
+    for (const caller of [{ kind: "peer", device: GAMMA } as const, cli, app]) {
+      await w.list.set(caller, { computer: "Studio", id: "model.localFiles", value: "again", confirmed: true });
+    }
+    expect(yes.slice(2)).toEqual([["again", false], ["again", false], ["again", true]]);
+    w.sources.setLocalFiles = async (what) => { did.push(what); };
     state = "off";
     // Off: nothing is fetched, so nothing is said to go on, and only what works then is offered.
+    expect(await line()).toEqual({ now: "On this environment, 1.2 GB", can: ["Remove"] });
+    files = { at: "paused", bytes, total, beside: true };
     expect(await line()).toEqual({ now: "On this environment, 1.2 GB", can: ["Remove"] });
     files = { at: "waiting", bytes, total };
     expect(await line()).toEqual({ now: "Off, with 42% of 1.2 GB downloaded", can: ["Remove"] });
@@ -901,6 +921,47 @@ function conversation(permission: "ask" | "allow" = "ask", origin: () => TurnOri
 }
 
 describe("Settings from the conversation", () => {
+  test("device reports and the person’s time zone are independent settings", async () => {
+    const { w, set } = conversation();
+    let pin = "auto", device = "UTC";
+    w.sources.zone = { read: () => ({ pin, device }), pin: value => { pin = value; }, report: value => { device = value; } };
+    expect((await set("ui.timeZone", "Asia/Tokyo")).isError).toBe(false);
+    await w.list.set(phone, { computer: "Studio", id: "ui.deviceTimeZone", value: "Europe/London" });
+    expect([pin, device]).toEqual(["Asia/Tokyo", "Europe/London"]);
+    expect((await set("ui.timeZone", "auto")).isError).toBe(false);
+    expect((await w.list.choicesHere("timeZones")).some(c => c.value === "Asia/Tokyo")).toBe(true);
+    expect([pin, device]).toEqual(["auto", "Europe/London"]);
+  });
+  test("job models and effort are on both Models pages, with the command check on a card", async () => {
+    const { w, set, cards, call, approve } = conversation();
+    const writes: unknown[] = [];
+    w.sources.jobs = {
+      get: () => ({ model: null, explicit: false, effort: null, efforts: ["low", "high"], permitted: [{ models: ["anthropic/claude-x"] }] }),
+      set: (...args) => { writes.push(args); },
+    };
+    const rows = (await w.list.list(app, "Studio"))[0]!.entries;
+    for (const id of ["model.titles", "model.reviewer", "model.dream", "model.cleaner"]) {
+      expect(rows.find(e => e.id === id)).toMatchObject({ section: "models", apps: ["moss", "moss-code"] });
+      expect((await call("SettingsGet", { id })).text).toContain("Claude X");
+      expect(rows.find(e => e.id === id + ".effort")?.choices?.map(c => c.value)).toEqual(["default", "low", "high"]);
+    }
+    expect((await set("model.titles", "anthropic/claude-x")).isError).toBe(false);
+    expect((await set("model.dream.effort", "low")).isError).toBe(false);
+    expect(cards).toHaveLength(0);
+    expect((await set("model.reviewer", "anthropic/claude-x")).isError).toBe(true);
+    expect((await set("model.reviewer.effort", "high")).isError).toBe(true);
+    expect(cards).toHaveLength(2);
+    approve();
+    const pinned = await set("model.reviewer", "anthropic/claude-x");
+    expect(pinned.isError).toBe(false);
+    expect(pinned.text).toContain('Undo by setting model.reviewer to "auto"');
+    expect((await set("model.reviewer", "auto")).isError).toBe(false);
+    expect(cards).toHaveLength(4);
+    for (const value of ["", null, " "]) {
+      await expect(w.list.set(app, { computer: "Studio", id: "model.reviewer", value })).rejects.toThrow();
+    }
+    expect(writes).toEqual([["titles.model", "anthropic/claude-x"], ["pins.dream", undefined, "low"], ["reviewer.model", "anthropic/claude-x"], ["reviewer.model", null]]);
+  });
   test("only the default record or a grant offers settings", () => {
     expect(managesSettings({ madeBy: { kind: "default" } })).toBe(true);
     expect(managesSettings({ madeBy: { kind: "user" } })).toBe(false);

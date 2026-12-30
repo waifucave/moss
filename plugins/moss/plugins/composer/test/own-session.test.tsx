@@ -61,7 +61,9 @@ async function box(o: { refuse?: () => string | undefined; sending?: Promise<voi
   );
   const { rerender } = render(drawn("code-a"));
   await tick(); await tick();
-  return { did, sends, insert: () => insert, answer: () => tick(answer), goTo: (id: string) => tick(() => { now = id; rerender(drawn(id)); }) };
+  /** The window goes to a page with no message box. */
+  const away = () => tick(() => { rerender(<TestLayer runtime={runtime} spot="composer">{null}</TestLayer>); });
+  return { did, sends, away, insert: () => insert, answer: () => tick(answer), goTo: (id: string) => tick(() => { now = id; rerender(drawn(id)); }) };
 }
 const text = () => document.querySelector(".cl-composer")!.parentElement!.textContent ?? "";
 const field = () => document.querySelector<HTMLTextAreaElement>(".cl-composer textarea")!;
@@ -209,22 +211,29 @@ test("words said for a session stand in its box, also when they come once the wi
   expect(field().value).toBe("so far and this");
 });
 
-test("a send that lands in the background clears its saved box too, without clearing the next draft", async () => {
-  const boxes: Record<string, { words: string; files: number }> = {};
+/** The desktop returns the ordered opaque IDs of saved attachments, without their paths. */
+function savedBoxes() {
+  const boxes: Record<string, { words: string; files: number; fileIds?: readonly string[] }> = {};
   const kept = {
     here: () => ({ boxes }),
     keep: (what: { window: unknown } | { box: string; words: string; files: readonly string[] }) => {
-      if ("box" in what) boxes[what.box] = { words: what.words, files: what.files.length };
+      if ("box" in what) boxes[what.box] = { words: what.words, files: what.files.length, ...(what.files.length ? { fileIds: [...what.files] } : {}) };
     },
     file: () => "place",
+    files: (id: string) => (boxes[id]?.fileIds ?? []).map((key) => ({ id: key, file: { name: key + ".txt", data: new Uint8Array([97]) } })),
   };
+  return { boxes, kept };
+}
+
+test("a send that lands in the background clears its saved box too, without clearing the next draft", async () => {
+  const { boxes, kept } = savedBoxes();
   const sending = Promise.withResolvers<void>();
   const b = await box({ kept, sending: sending.promise });
   await type("Already sent");
   await paste("sent.txt");
   await tick(() => { fireEvent.click(button("Send")!); });
   await b.goTo("code-b");
-  expect(boxes["code-a"]).toEqual({ words: "Already sent", files: 1 });
+  expect(boxes["code-a"]).toEqual({ words: "Already sent", files: 1, fileIds: ["place"] });
   await type("Keep this");
   await tick(sending.resolve);
   await b.goTo("code-a");
@@ -232,3 +241,40 @@ test("a send that lands in the background clears its saved box too, without clea
   expect(boxes["code-b"]?.words).toBe("Keep this");
   expect(boxes["code-a"]).toEqual({ words: "", files: 0 });
 });
+
+for (const back of ["after it is taken", "before it is taken"] as const) {
+  test(`a different attachment with the same words survives a late acknowledgement, back ${back}`, async () => {
+    const { boxes, kept } = savedBoxes();
+    const sending = Promise.withResolvers<void>();
+    const b = await box({ kept, sending: sending.promise });
+    await type("Read this");
+    await paste("sent.txt");
+    await tick(() => { fireEvent.click(button("Send")!); });
+    await b.away();
+    globalThis.dispatchEvent(new Event("blur"));
+    const newer = { words: "Read this", files: 1, fileIds: ["other"] };
+    boxes["code-a"] = newer;
+    if (back === "before it is taken") await b.goTo("code-a");
+    await tick(sending.resolve);
+    if (back === "after it is taken") await b.goTo("code-a");
+    await tick(() => { globalThis.dispatchEvent(new Event("blur")); });
+    expect([field().value, files(), b.sends.length]).toEqual(["Read this", ["other.txt"], 1]);
+    expect(boxes["code-a"]).toEqual(newer);
+  });
+  test(`a message sent as the window goes to another page doesn't come back into the box, come back ${back}`, async () => {
+    const { boxes, kept } = savedBoxes();
+    const sending = Promise.withResolvers<void>();
+    const b = await box({ kept, sending: sending.promise });
+    await type("Already sent");
+    await paste("sent.txt");
+    await tick(() => { fireEvent.click(button("Send")!); });
+    await b.away();
+    if (back === "before it is taken") await b.goTo("code-a");
+    await tick(sending.resolve);
+    if (back === "after it is taken") await b.goTo("code-a");
+    await tick();
+    expect([field().value, files(), b.sends.length]).toEqual(["", [], 1]);
+    await b.goTo("code-b");
+    expect(boxes["code-a"]).toEqual({ words: "", files: 0 });
+  });
+}

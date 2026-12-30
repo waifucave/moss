@@ -48,6 +48,10 @@ impl Caller for OneShot {
             }
             "secret.submit" => {
                 assert!(params["request"] == ID && params.as_object().unwrap().len() == 2);
+                if params.get("value") == Some(&Value::Null) {
+                    assert!(engine::is_private(method, &params));
+                    return Ok(json!({"saved":false}));
+                }
                 match params["value"].as_str().unwrap() {
                     "  sample  " => Ok(json!({"saved":true})),
                     "wrong-type" => Ok(json!({"saved":"true"})),
@@ -57,6 +61,10 @@ impl Caller for OneShot {
             }
             "secret.save" => {
                 assert!(params["name"] == "calendar" && params["purpose"] == "Read the calendar" && params.as_object().unwrap().len() == 3);
+                if params.get("value") == Some(&Value::Null) {
+                    assert!(engine::is_private(method, &params));
+                    return Ok(json!({"saved":false}));
+                }
                 match params["value"].as_str().unwrap() {
                     "echo-test" => Err(CoreError::refused("echo-test")),
                     "wrong-type" => Ok(json!({"saved":true})),
@@ -148,4 +156,24 @@ async fn a_key_that_is_a_setting_is_one_private_call_and_a_failure_repeats_nothi
     assert_eq!(link.0.load(Ordering::SeqCst), 3);
     // A plain setting stays a plain call.
     assert!(!engine::is_private("settings.set", &json!({"computer":"Studio","id":"ui.appearance","value":"dark"})));
+}
+
+#[tokio::test]
+async fn not_now_is_one_private_null_submission() {
+    let c = OneShot(AtomicUsize::new(0));
+    assert!(engine::secret_refuse(&c, "").await.is_err());
+    assert!(engine::secret_refuse(&c, ID).await.unwrap());
+    assert_eq!(c.0.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn only_a_core_note_with_a_key_name_is_a_receipt() {
+    let note = |kind: &str, name: &str| engine::session_item(&json!({
+        "type":"note", "seq":1, "sessionId":"s_alpha", "ts":1234,
+        "from":{"kind":kind}, "label":"Saved secret", "text":name
+    })).unwrap().kind;
+    assert_eq!(note("core", "API_KEY"), engine::ItemKind::SavedSecret { name: "API_KEY".into() });
+    for (kind, name) in [("plugin", "API_KEY"), ("core", "two words")] {
+        assert!(matches!(note(kind, name), engine::ItemKind::Note { .. }));
+    }
 }

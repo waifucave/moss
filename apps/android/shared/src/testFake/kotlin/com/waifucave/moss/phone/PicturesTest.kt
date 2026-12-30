@@ -238,6 +238,8 @@ val PICTURES = listOf(
     code("project-lead", FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5")),
     code("project-approval", FakeLaunch.of(Screen.session, Scenario.projects, openID = "c2")),
     Picture("code-project-canvas", true, FakeLaunch.of(scenario = Scenario.projects).still(), press = "Canvas"),
+    moss("77-private-entry-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), fontScale = 2f),
+    moss("77-private-entry-ja", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
     moss("77-private-entry", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
     Picture("code-64-changes", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-changes"),
     Picture("code-65-files", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-files"),
@@ -378,6 +380,7 @@ val PICTURES = listOf(
     moss("15-new-bot", FakeLaunch.of(Screen.newBot, scenario = Scenario.quiet, newBotName = "Hazel")),
     moss("16-pair-scan", FakeLaunch.of(Screen.pairScan)),
     moss("17-pair-words", FakeLaunch.of(Screen.pairWords)),
+    moss("17-pair-words-largest", FakeLaunch.of(Screen.pairWords), fontScale = 2f),
     moss("18-unreachable", FakeLaunch.of(scenario = Scenario.unreachable)),
     moss("19-loading", FakeLaunch.of(scenario = Scenario.loading)),
     moss("20-empty", FakeLaunch.of(scenario = Scenario.empty)),
@@ -386,7 +389,7 @@ val PICTURES = listOf(
     moss("23-file-chip", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(file = true))),
     moss("24-files-row", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(picker = true))),
     moss("26-new-bot-refused", FakeLaunch.of(Screen.newBot, scenario = Scenario.botLimit, newBotName = "Hazel"), press = "Create"),
-    // The app opened by the phone's own Camera link (the screen that asks first), and the other app's link (told to open there).
+    // The app opened by the phone's own Camera link (the words, as after a scan), and the other app's link (told to open there).
     moss("30-pair-link", FakeLaunch.of(Screen.pairLink)),
     moss("31-pair-link-other", FakeLaunch.of(Screen.pairLinkOther)),
     moss("28-provider-consent", FakeLaunch.of(Screen.cards, scenario = Scenario.providerConsent)),
@@ -431,6 +434,7 @@ val PICTURES = listOf(
     moss("48-colours-text", FakeLaunch.of(Screen.conversation, scenario = Scenario.cardColours, scrollTo = "x2")),
     moss("40-approvals", FakeLaunch.of(Screen.conversation, scenario = Scenario.approvals)),
     moss("warnings", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings)),
+    moss("warnings-ja", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings)),
     moss("warnings-bell", FakeLaunch.of(Screen.notices, scenario = Scenario.warnings), waitFor = "Notifications"),
     moss("warnings-bell-open", FakeLaunch.of(Screen.notices, scenario = Scenario.warnings), waitFor = "Notifications", press = "notice-nw2"),
     moss("warnings-top", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings, scrollTop = true)),
@@ -765,9 +769,9 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                                     ChatMessage("$session#2", if (picture.code) MessageRole.agent else MessageRole.bot,
                                         "```openui-lang\n${replyPrograms.getValue(page)}\n```", now - 60000)))
                             }
-                            if (picture.name == "moss-77-private-entry") {
-                                fake.setConversation("s_alpha", listOf(ChatMessage("sample", MessageRole.user, "Connect the sample calendar", 1000)))
-                                fake.showPrompts(listOf(SecretPrompt("sample-request", "alpha", "Calendar access key", "Read upcoming events for the morning brief.", false)))
+                            if (picture.name.startsWith("moss-77-private-entry")) {
+                                fake.setConversation("s_alpha", listOf(ChatMessage("previous", MessageRole.note, "WEATHER_KEY", 900, savedSecret = "WEATHER_KEY"), ChatMessage("sample", MessageRole.user, "Connect the sample calendar", 1000)))
+                                fake.showPrompts(listOf(SecretPrompt("sample-request", "alpha", "CALENDAR_KEY", "Alpha needs your calendar key to read upcoming events for the morning brief.", false)))
                             }
                             if (picture.name == "moss-68-quoted") {
                                 fake.setConversation("s_alpha", listOf(
@@ -1100,7 +1104,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
             compose.waitForIdle()
         }
-        if (picture.name in setOf("moss-host-opensky-ja", "moss-bot-conversation-ja", "moss-bot-conversation-help-ja")) { compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }; compose.waitForIdle() }
+        if (picture.name in setOf("moss-77-private-entry-ja", "moss-host-opensky-ja", "moss-bot-conversation-ja", "moss-bot-conversation-help-ja", "moss-warnings-ja")) { compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }; compose.waitForIdle() }
         // The small pictures are read off the page's own thread, which idle doesn't wait for: five of them stand on the first screen.
         if (picture.name.startsWith("moss-library") && "swiped" !in picture.name) compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().size >= if (picture.name == "moss-library") 5 else 2 }
         if (picture.name == "moss-place-screen-tab") compose.waitUntil(10_000) { compose.onAllNodesWithText("Take over").fetchSemanticsNodes().isNotEmpty() }

@@ -310,7 +310,8 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
         return;
       }
       const ready = providers.filter(isAdded).length;
-      page.status.textContent = ready > 0 ? t("welcome.ready", { count: ready })
+      page.status.textContent = ready > 1 && setup?.default ? t("welcome.model-picked", { model: setup.default.model })
+        : ready > 0 ? t("welcome.ready", { count: ready })
         : setup?.localModel !== undefined ? t("welcome.without-one", { model: setup.localModel.name }) : t("welcome.need-provider");
       skipping.textContent = t(ready === 0 && setup?.localModel !== undefined ? "welcome.start-without" : "welcome.skip");
       next.disabled = ready === 0;
@@ -491,9 +492,9 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     }
     const named = (id: string) => models.find((m) => m.id === id);
     const current = named(setup.default?.model ?? "")?.id;
-    const only = setup.providers.length === 1 ? setup.providers[0] : undefined;
-    const recommended = only ? setup.recommended?.[only]?.model : undefined;
-    let chosen = current ?? named(recommended ?? "")?.id ?? "";
+    if (current && setup.providers.length > 1) page.status.textContent = t("welcome.model-picked", { model: current });
+    const recommended = setup.providers.map(id => setup.recommended?.[id]?.model).find(tag => tag && named(tag));
+    let chosen = current ?? recommended ?? "";
     let picked: string | undefined;
     const next = button(t("welcome.next"), async () => {
       if (!chosen) return;

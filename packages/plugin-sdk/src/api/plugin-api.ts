@@ -90,8 +90,9 @@ export type HandlerExport = Handler<any, any> | HandlerObject;
  *  Provisional for lanes D and I. */
 export interface NotifierHandler {
   notify(update: NotifierUpdate, ctx: NotifierContext): void | Promise<void>;
-  /** The user caught up: everything is seen. */
-  clear(args: undefined, ctx: NotifierContext): void | Promise<void>;
+  /** The user caught up. `args` says with whom, as the update named it: a bot, or a coding session or an agent; what the others
+   *  wait for is not seen. With none of the two, everything is. */
+  clear(args: { bot?: string; session?: string } | undefined, ctx: NotifierContext): void | Promise<void>;
 }
 
 /** A notifier's context. `desktop` is the local app's notifications on the computer the notifier runs on (lane G's
@@ -124,7 +125,8 @@ export interface PillTargetHandler {
  *  computers sends that service no content at all: waifucave push sends `{ badge: unseen }` alone. */
 export interface NotifierUpdate {
   /** One more for each update on this computer. The core coalesces: while a `notify` call runs, a newer update
-   *  replaces the one waiting, so a notifier may see gaps and always ends on the latest (lane D's review). */
+   *  replaces the waiting one about the same thing (the same bot or session and kind, the same plugin), so a notifier may
+   *  see gaps and always ends on the latest of each (lane D's review). */
   seq: number;
   kind: "message" | "card" | "question" | "routine-result" | "agent-finished" | "notification";
   /** How many updates the user hasn't seen, as the core counts them; always sent. */
@@ -340,6 +342,8 @@ export interface PointEntry<T = Record<string, unknown>> {
   /** Its `id`, or its index in the contributing list. */
   readonly entryId: string;
   readonly key?: string;
+  /** What its plugin's files are now: another one once any of them changed. */
+  readonly version?: string;
   readonly value: T;
 }
 
@@ -678,7 +682,9 @@ export const KEYS_PER_PLUGIN_MAX = 16;
 export type SettingChoiceAnswer = readonly ({ value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true } | { more: true } | { reset: true })[];
 
 export interface SettingsApi {
-  get<T = unknown>(key: string, opts?: { bot?: string }): Promise<T | undefined>;
+  /** `null` for the key gives every setting that has a value, by key (`get<Record<string, unknown>>(null)`), a bot's own with `{ bot }`; a
+   *  secret only as `{ set }`. One call for a part that needs several. */
+  get<T = unknown>(key: string | null, opts?: { bot?: string }): Promise<T | undefined>;
   watch(key: string | null, listener: (key: string) => void): Unsubscribe;
   set(key: string, value: unknown, opts?: { bot?: string }): Promise<void>;
 }
@@ -1357,6 +1363,10 @@ export interface TurnsApi {
 export type NotYet<T, K extends keyof T = keyof T> = Omit<T, K> & { readonly [P in K]?: never };
 
 export interface PluginApi {
+  /** Host only. One service charge, counted once by this plugin's id for the operation. Omit costUsd when unknown. */
+  recordCost?(charge: { id: string; label: string; session?: string; bot?: string; costUsd?: number }): Promise<void>;
+  /** Host only. One current problem in the app's bell per key. Omit text to settle it. Never a system notification. */
+  bell?(matter: { key: string; text?: string }): Promise<void>;
   readonly plugin: PluginSelf;
   readonly points: PointsApi;
   /** Its own tree's commands, and another plugin's with `call:<its top-level id>` (§5.4). */

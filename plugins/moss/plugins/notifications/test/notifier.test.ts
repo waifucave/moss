@@ -136,6 +136,21 @@ describe("DesktopNotifier", () => {
     expect(closed).toHaveLength(3);
   });
 
+  test("the user caught up with one bot: its banners go, the other bots' and a plugin's stay", async () => {
+    const { desktop, closed } = fakeDesktop();
+    const n = new DesktopNotifier({ desktop });
+    await n.notify(update("message", { bot: "alpha" }));
+    await n.notify(update("card", { bot: "alpha" }));
+    await n.notify(update("card", { bot: "luna" }));
+    await n.notify(update("notification", { notification: { title: "Rain" }, sender: plugin("weather", "Weather") }));
+    await n.clear({ session: "s_1" });
+    expect(closed).toEqual([]);
+    await n.clear({ bot: "alpha" });
+    expect(closed.sort()).toEqual(["card:alpha", "message:alpha"]);
+    await n.clear({ bot: "luna" });
+    expect(closed.at(-1)).toBe("card:luna");
+  });
+
   test("an update older than one already shown is dropped", async () => {
     const { desktop, shown } = fakeDesktop();
     const n = new DesktopNotifier({ desktop });

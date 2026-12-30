@@ -50,7 +50,8 @@ describe("PluginRelayMailbox", () => {
     const plugin = fakeRelayPlugin(relay);
     let on: RelayOn[] = [CF, OTHER];
     const told: string[] = [];
-    const box = new PluginRelayMailbox({ source: () => ({ relays: () => on, invoke: plugin.invoke }), self: () => "laptop0000000000aa", onMany: (t) => told.push(t) });
+    let over = 0;
+    const box = new PluginRelayMailbox({ source: () => ({ relays: () => on, invoke: plugin.invoke }), self: () => "laptop0000000000aa", onMany: (t) => told.push(t), onOver: () => { over++; } });
     await box.put(piece("m1"));
     await box.put(piece("m2"));
     expect(await box.take()).toEqual([]);
@@ -60,6 +61,9 @@ describe("PluginRelayMailbox", () => {
     on = [CF];
     await box.put(piece("m3"));
     expect(relay.held("laptop0000000000aa").length).toBe(1);
+    // What was told of it is over, said once.
+    await box.put(piece("m3b"));
+    expect(over).toBe(1);
     // Two again later: told again, once.
     on = [CF, OTHER];
     await box.put(piece("m4"));

@@ -471,8 +471,8 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             privatePrompts = [PrivatePrompt(request: "dc17303e-9097-4657-b9b5-e428853bf249", bot: "alpha",
-                                            name: "Weather service key", purpose: "Check tomorrow’s forecast for your morning summary.", replacing: false)]
-            conversations["s_alpha"] = [ChatMessage(id: "weather", role: .user, text: "Add the forecast to my morning summary.", at: SampleData.ago(90))]
+                                            name: "Weather service key", purpose: "Alpha needs your weather key to add the forecast to your morning summary.", replacing: false)]
+            conversations["s_alpha"] = [.receipt(id: "calendar", name: "CALENDAR_KEY", at: SampleData.ago(100)), ChatMessage(id: "weather", role: .user, text: "Add the forecast to my morning summary.", at: SampleData.ago(90))]
         case .quiet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1095,7 +1095,12 @@ public actor FakeEngineClient: EngineClient {
         return PairingProposal(pairingId: "pair_\(pairingDials)", computer: name, words: ["maple", "orbit", "velvet", "canyon"])
     }
     public func confirmPairing(_ proposal: PairingProposal) async throws -> PairedComputer {
-        if waitForComputer || scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
+        if scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
+        if waitForComputer {
+            pairingAnswer = nil
+            while pairingAnswer == nil { try await Task.sleep(for: .milliseconds(50)) }
+            if pairingAnswer == false { throw PairingError.computerDeclined }
+        }
         if let f = failNext { failNext = nil; throw f }
         saveActiveToRecord()
         let isFirst = hostOrder.isEmpty
@@ -1134,7 +1139,10 @@ public actor FakeEngineClient: EngineClient {
         emit(.connection(connection))
         return rec.paired
     }
-    public func cancelPairing(_ proposal: PairingProposal) async {}
+    /// What the environment's person says while it is asked (`waitForComputer`): the first answer counts, a cancel here among them.
+    private var pairingAnswer: Bool?
+    public func answerPairing(_ yes: Bool) { pairingAnswer = pairingAnswer ?? yes }
+    public func cancelPairing(_ proposal: PairingProposal) async { pairingAnswer = pairingAnswer ?? false }
 
     // MARK: Bots
 
@@ -1465,7 +1473,7 @@ public actor FakeEngineClient: EngineClient {
         guard scenario == .work || ProcessInfo.processInfo.arguments.contains("-everyPlace") else { throw SessionPanelUnavailable() }
         // What only some environments have: where every place is asked for.
         let rare = ProcessInfo.processInfo.arguments.contains("-everyPlace") ? ["simulator", "talk"] : []
-        return PhoneControls(features: rare + ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession", "saveFile", "browserPoint", "browserDevice"], privateChats: privateChats)
+        return PhoneControls(features: rare + ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession", "saveFile", "browserPoint", "browserDevice", "pluginLog"], privateChats: privateChats)
     }
     private var terminals: [String: FakeTerminal] = [:]
     /// What reached a terminal, a piece for each call.
@@ -1545,7 +1553,7 @@ public actor FakeEngineClient: EngineClient {
         }
         switch group {
         case "source": return UsageTotals(groups: [of("claude-code", 758_000, 74_000, nil), of("codex", 535_000, 41_000, nil), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04)])
-        case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 1_400_000, 151_000, 4.62), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
+        case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 2_275_000, 232_000, 5.45), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
         case "bot": return UsageTotals(groups: [of("-", 1_375_000, 129_000, 2.35), of("alpha", 1_200_000, 120_000, 3.1), of("luna", 90_000, 8000, 0)])
         case "computer": return UsageTotals(groups: [of("Laptop", 275_000, 28_000, 0.4), of("Studio", 2_300_000, 221_000, 5.05)])
         case "day":
@@ -1556,9 +1564,12 @@ public actor FakeEngineClient: EngineClient {
                 week[i % 7].map { .init(key: day.key, inputTokens: Int64(3_450_000 * $0.part), outputTokens: Int64(330_000 * $0.part), costUsd: $0.cost) }
             })
         case "session": return UsageTotals(groups: [of("-", 40_000, 3000, nil), of("c1", 1_200_000, 120_000, 3.1)])
-        case "kind" where bot == "alpha": return UsageTotals(groups: [of("-", 960_000, 100_000, 2.6), of("own", 240_000, 20_000, 0.5)])
+        case "kind" where bot == "alpha": return UsageTotals(groups: [of("-", 960_000, 100_000, 2.48), of("own", 240_000, 20_000, 0.5), of("service:Voice", 0, 0, 0.12)])
         default: return UsageTotals(groups: [])
         }
+    }
+    public func usageForSession(on computer: String?, from: Int64, to: Int64, session: String) async throws -> UsageTotals {
+        UsageTotals(groups: session == "c1" ? [.init(key: "unpriced:Voice", inputTokens: 0, outputTokens: 0, costUsd: nil)] : [])
     }
     public func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows {
         CodeUsageRows(rows: [.init(id: "row", computer: computer ?? "Studio", source: "MOSS Code", at: to - 60000,
@@ -1823,6 +1834,8 @@ public actor FakeEngineClient: EngineClient {
     private var held: CheckedContinuation<Void, Never>?
     private var awaited: CheckedContinuation<Void, Never>?
     public func holdSend() { holdsSend = true }
+    private var loseAnswer = false
+    func loseNextSendAnswer() { loseAnswer = true }
     public func sendIsOnItsWay() async { if held == nil { await withCheckedContinuation { awaited = $0 } } }
     public func letSendGo() { holdsSend = false; held?.resume(); held = nil }
 
@@ -1859,6 +1872,7 @@ public actor FakeEngineClient: EngineClient {
             m.answers(ReplyLink(id: all[i].id, thread: root(i, in: all), said: .init(mine: all[i].role == .user, text: all[i].text), on: on))
         }
         conversations[session, default: []].append(m)
+        if loseAnswer { loseAnswer = false; throw Failure("No answer") }
         emit(.message(subject: session, m))
         let isBot = botList.contains { $0.mainSession == session }
         let line = isBot ? "\(botList.first { $0.mainSession == session }?.name ?? "Bot") is thinking" : "Working"
@@ -2130,8 +2144,12 @@ public actor FakeEngineClient: EngineClient {
     private var libraryLooks = 0
     public func setLibraryLooks(_ n: Int) { libraryLooks = n }
     public func setLibrary(_ items: [LibraryItem]) { libraryItems = items }
+    /// Tests: the next page further back waits on its way.
+    private var beforeLibraryPage: (@Sendable () async -> Void)?
+    func holdNextLibraryPage(_ hold: @escaping @Sendable () async -> Void) { beforeLibraryPage = hold }
     public func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage {
         try await maybeFail()
+        if cursor != nil, let hold = beforeLibraryPage { beforeLibraryPage = nil; await hold() }
         if libraryLooks > 0 { libraryLooks -= 1; return LibraryPage(items: [], next: nil, asking: true) }
         let words = ask.words.lowercased().split(separator: " ")
         func by(_ i: LibraryItem) -> LibraryAsk.By { i.attached || i.own ? .person : i.session == nil && i.bot != nil ? .bots : .sessions }
@@ -2677,7 +2695,15 @@ public actor FakeEngineClient: EngineClient {
         emit(.secretPromptsChanged)
     }
     public func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool {
-        guard privatePrompts.contains(prompt), !value.isEmpty, value.utf16.count <= 8192 else { return false }
+        guard privatePrompts.contains(prompt), !value.isEmpty, value.utf16.count <= 8192,
+              let session = botList.first(where: { $0.id == prompt.bot })?.mainSession else { return false }
+        let row = ChatMessage.receipt(id: prompt.id, name: prompt.name, at: SampleData.ago(0))
+        conversations[session, default: []].append(row)
+        emit(.message(subject: session, row))
+        setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
+        return true
+    }
+    public func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool {
         setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
         return true
     }
@@ -2781,6 +2807,7 @@ public actor FakeEngineClient: EngineClient {
         }
     }
     public func saveSecret(name: String, purpose: String, value: String) async throws {
+        while hostHeld { try await Task.sleep(for: .milliseconds(20)) }
         guard hostPagesOffered, SavedSecret.named(name), !value.isEmpty else { throw NotSaved() }
         typedValuesTaken += 1
         withHost { $0.secrets.removeAll { $0.name == name }; $0.secrets.append((name, purpose, nil)) }

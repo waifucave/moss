@@ -5,6 +5,9 @@ import { ownDay } from "@waifucave/moss-protocol/own-day";
 import en from "../window/locales/en.json" with { type: "json" };
 import { windowText } from "./window-words";
 
+/** What stands between two parts of a line in the window's language: nothing in Japanese. */
+export const lineGap = (): string => (/^ja(?:-|$)/i.test(windowLanguage()) ? "" : " ");
+
 export interface RowFrom { computer: string; at: number }
 export interface RowRenewsOn { computer: string; self: boolean; waiting?: "off"; id?: string }
 
@@ -54,5 +57,5 @@ export function todayLine(r: { window: string; usedPercent: number; resetsAt?: n
   const time = at === undefined ? undefined : `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
   const line = left === 0 ? (time === undefined ? windowText("moss.bots.key.todayUp") : windowText("moss.bots.key.todayUpNew", { time }))
     : time === undefined ? windowText("moss.bots.key.todayLeft", { left }) : windowText("moss.bots.key.todayLeftNew", { left, time });
-  return r.note === undefined ? line : `${line} ${r.note === en.strings["moss.bots.key.todaySmaller"] ? windowText("moss.bots.key.todaySmaller") : r.note}`;
+  return r.note === undefined ? line : `${line}${lineGap()}${r.note === en.strings["moss.bots.key.todaySmaller"] ? windowText("moss.bots.key.todaySmaller") : r.note}`;
 }

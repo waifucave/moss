@@ -4,6 +4,7 @@
 // lease arrive marked late. The host here is a stand-in with the shape lane D's `DurableSessionHost` takes.
 import { afterEach, describe, expect, test } from "bun:test";
 import type { SessionView } from "@waifucave/moss-protocol";
+import { projectRecords } from "../../sessions/wire";
 import { SystemClock } from "../../clock/system-clock";
 import { ContractError, Listeners } from "../../contracts/common";
 import type { SessionRecord, SessionRecordBody } from "../../contracts/session-host";
@@ -248,6 +249,20 @@ describe("sessions' records across environments", () => {
     studio.record("b_alpha", { type: "turn_started", origin: "user" });
     await waitFor(() => w.h("Laptop").head("b_alpha") === 1);
     expect(w.h("Laptop").head(id)).toBe(0);
+  });
+
+  test("saved names reach a second environment in order, at reconnect and live", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.h("Studio"), laptop = w.h("Laptop");
+    studio.open(view("Studio"));
+    studio.record("b_alpha", { type: "driver", event: { type: "secret_saved", name: "FIRST", via: "ios" } });
+    await w.c.devices.get("Laptop")!.transport.connect(w.c.devices.get("Studio")!.id);
+    await waitFor(() => laptop.head("b_alpha") === 1);
+    studio.record("b_alpha", { type: "driver", event: { type: "assistant_message", text: "Between" } });
+    studio.record("b_alpha", { type: "driver", event: { type: "secret_saved", name: "SECOND", via: "android" } });
+    await waitFor(() => laptop.head("b_alpha") === 3);
+    const events = projectRecords(laptop.history("b_alpha", { afterSeq: -1 }), { kind: "bot" });
+    expect(events.map(e => [e.seq, e.type, e.text])).toEqual([[0, "note", "FIRST"], [1, "assistant_message", "Between"], [2, "note", "SECOND"]]);
   });
 
   test("the runner's records reach the others live; the takeover environment finds the open turn and its started call", async () => {

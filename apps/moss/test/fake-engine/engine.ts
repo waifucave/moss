@@ -6,6 +6,7 @@
 // tool setting (FakeToolSettings). A method it doesn't serve answers as the real engine does: "not served yet" (-32601).
 //
 // It never touches a real home: the tests give it a temp folder. Everything it is asked goes to `<home>/fake/calls.jsonl`.
+import { personsCard } from "@waifucave/moss-protocol/card-starter";
 import type { ToolsAnswer } from "../../../../plugins/moss/plugins/settings/client/door";
 import { PAIRING_REMOVED_THERE } from "@waifucave/moss-protocol";
 import { stepOfTool } from "@waifucave/moss-protocol/status-line";
@@ -22,7 +23,7 @@ import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, Fak
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
 import type { CardSet } from "../../src/main/render-marker";
-import { appCardsAt, UNLOCK_KEPT, unlockCardsAt, connectCardsAt, setUpServices, agentCard, askingCard, editBotCard, networkCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES, retentionCardAt } from "./fixtures";
+import { appCardsAt, UNLOCK_KEPT, unlockCardsAt, connectCardsAt, setUpServices, agentCard, askingCard, editBotCard, networkCard, startModelCard, wantedCard, addedPluginCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES, retentionCardAt } from "./fixtures";
 import { partPicture } from "../../../../packages/core/src/plugin-host/part-pictures";
 import { smallPreview } from "../../../../packages/core/src/sessions/picture-previews";
 import { ConnectorPage, PAGE_CALL, PAGE_FROM } from "./connector-page";
@@ -129,6 +130,7 @@ export interface FakeEngineOptions {
   pairScanWhileFile?: string;
   /** No approval cards at all (a render of a scene that is about something else: its sealed fields cannot draw offscreen). */
   noCards?: boolean;
+  privateCard?: boolean;
   /** A connector beside the plugins, as `tool.permissions` answers for it (its own plugin row follows from it). */
   connector?: ToolsAnswer;
   /** A third card waiting (Cobalt's): the strip scene with three cards. */
@@ -171,6 +173,10 @@ export interface FakeEngineOptions {
   /** The look the person chose before; none: the system's. */
   appearance?: "light" | "dark";
   language?: string;
+  /** The bots whose conversation can't be read (`bot.conversation` is refused). */
+  unread?: readonly string[];
+  /** What `library.space` answers; without it the method is unknown. */
+  librarySpace?: { on: string; bytes: number; files: number; waiting: readonly { computer: string; files: number; bytes: number }[] };
 }
 
 interface Conn {
@@ -411,7 +417,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     pictureId = pub.id;
   }
   const cards = new Map<string, Card>((o.noCards === true ? [] : readme ? readmeCardsAt(now) : cardsAt(now, o.thirdCard === true, o.longCard === true)).map((c) => [c.id, c]));
-  const routedOf = (c: Card) => ({ id: c.id, ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}), ...(c.kind === "change" && c.origin === "user" ? { own: true as const } : {}) });
+  const routedOf = (c: Card) => ({ id: c.id, ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}), ...(personsCard(c) ? { own: true as const, ...(c.kind === "change" && c.change === "device-add" ? { pairing: true as const } : {}) } : {}) });
   const cardNow = new Map([...cards.keys()].map((id) => [id, id] as const));
   const cardSeen = new Set(cards.keys());
   let cardGen = 0;
@@ -495,7 +501,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       if (method === "plugin.auth.list" && cloud === "cloud-google" && params.id === "moss/model-vertex-anthropic") return { auth: [{ index: 0, method: "api-key", secret: "gcp-service-account", state: "signed-out" }, { index: 1, method: "custom", secret: "savedKey", name: "The key saved for Google Vertex AI", state: "signed-out" }] };
       if (method === "plugin.auth.list" && mine) return { auth: [{ index: 0, method: "core", state: cloud === "cloud-on" ? "signed-in" : "signed-out", ...name }] };
       if (method === "plugin.auth.signIn" && mine) return { state: "refreshing" };
-      if (method === "usage.plans") return { readings: [{ source: "moss-cloud", computer: "Studio", plan: "Free", window: "other@1440", usedPercent: 62, readAt: now, resetsAt: Math.ceil(now / 86_400_000) * 86_400_000 }] };
+      if (method === "usage.plans") return { readings: [{ source: "moss-cloud", computer: "Studio", plan: "Free", window: "other@1440", usedPercent: 62, readAt: now, resetsAt: Math.ceil(now / 86_400_000) * 86_400_000, ...(o.language === "ja" ? { note: "Today’s share is smaller because many people use MOSS Cloud." } : {}) }] };
     }
     if (o.guide !== undefined) {
       const own = o.guide.plugins.find((p) => p.id === params.id);
@@ -527,6 +533,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { sessions: coding.sessions };
       case "agent.backends":
         return { backends: coding.backends };
+      case "secret.pending":
+        return { prompts: o.privateCard ? [{ request: "dc17303e-9097-4657-b9b5-e428853bf249", bot: "juniper", name: "FORECAST_KEY", replacing: false,
+          purpose: o.language === "ja" ? "Juniper が朝のまとめで天気予報を確認するためにキーを必要としています。" : "Juniper needs your weather key to add the forecast to your morning summary." }] : [] };
       case "bot.records":
         piece("bots", method);
         return { bots: bots.list() };
@@ -538,6 +547,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         const id = String(params.id);
         const v = bots.get(id);
         if (v === undefined) throw new RpcError(-32004, `no bot ${id}`);
+        if (o.unread?.includes(id)) throw new RpcError(-32000, "the conversation can't be read now");
         // Pages as the engine's do: the `limit` events before `before` (a seq), newest last, and whether any is older.
         const all = talk.get(id) ?? [];
         const before = typeof params.before === "number" ? params.before : Number.POSITIVE_INFINITY;
@@ -611,7 +621,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         if (o.routineStarts === undefined ? p.schedule === undefined : (p.schedule === undefined) === (p.trigger === undefined)) throw new RpcError(-32602, "a routine has one start: a schedule or a trigger");
         if (p.trigger !== undefined && start === undefined) throw new RpcError(-32600, `nothing on this environment starts a routine by "${p.trigger.type}"`);
         if (p.trigger?.fields.every === "1m") throw new RpcError(-32602, "MOSS looks every 10 minutes at the closest, and once a day at least");
-        if (p.schedule !== undefined && !/^(every \d+[smhd]|in \d+[smhd]|at \S+Z|(\S+ ){4}\S+)$/.test(p.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${p.schedule}"`);
+        if (p.schedule !== undefined && !/^(every \d+[smhd]|in \d+[smhd]|at (?:\S+Z|\d{4}-\d\d-\d\d \d\d:\d\d)|(\S+ ){4}\S+)$/.test(p.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${p.schedule}"`);
         const id = `${p.bot}-made-${list.length}`;
         const r = { ...list[0]!, id, name: p.name, state: "active" as const, triggers: [start === undefined ? { type: "schedule", summary: p.schedule! } : { type: start.type, summary: start.title }] };
         if (start !== undefined && start.type !== "webhook") routineTriggers.set(id, { type: start.type, title: start.title, form: start.form, fields: p.trigger!.fields });
@@ -633,15 +643,15 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
           if (patch.trigger.fields.every === "1m") throw new RpcError(-32602, "MOSS looks every 2 minutes at the closest, and once a day at least");
           routineTriggers.set(String(params.id), { ...had, fields: Object.fromEntries(Object.entries({ ...had.fields, ...patch.trigger.fields }).filter(([, v]) => v !== "")) });
         }
-        if (patch.schedule !== undefined && !/^(every \d+[smhd]|in \d+[smhd]|at \S+Z|(\S+ ){4}\S+)$/.test(patch.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${patch.schedule}"`);
+        if (patch.schedule !== undefined && !/^(every \d+[smhd]|in \d+[smhd]|at (?:\S+Z|\d{4}-\d\d-\d\d \d\d:\d\d)|(\S+ ){4}\S+)$/.test(patch.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${patch.schedule}"`);
         const r = { ...list[i]! };
         if (patch.name !== undefined) r.name = patch.name;
         if (patch.thread !== undefined) r.thread = patch.thread;
         if (patch.schedule !== undefined) r.triggers = [{ type: "schedule", summary: patch.schedule }, ...r.triggers.filter((t) => t.type !== "schedule")];
         // One that runs once has a new moment: it is on again, also after it was skipped.
-        const moment = /^at (\S+Z)$/.exec(patch.schedule ?? "");
+        const moment = /^at (\S+Z|\d{4}-\d\d-\d\d \d\d:\d\d)$/.exec(patch.schedule ?? "");
         if (patch.schedule !== undefined) { delete r.once; delete r.pausedWhy; delete r.nextRunAt; }
-        if (moment !== null) Object.assign(r, { once: true, state: "active", nextRunAt: Date.parse(moment[1]!) });
+        if (moment !== null) Object.assign(r, { once: true, state: "active", nextRunAt: Date.parse(moment[1]!.replace(" ", "T")) });
         if (patch.instructions !== undefined) routineText.set(r.id, `${patch.instructions}\n`);
         if (patch.paused === true) r.state = "paused";
         if (patch.paused === false && r.state === "paused") r.state = "active";
@@ -872,6 +882,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "session.detach":
         c.attached.delete(String(params.id));
         return { ok: true };
+      case "plugin.review":
+        return { state: "idle", pluginId: "deck", model: "anthropic/claude-haiku-5-5" };
       case "plugin.ui":
         return { plugins: [] };
       case "plugin.update":
@@ -913,6 +925,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { state: typeof params.key === "string" ? "signed-in" : "signed-out", ...(typeof params.key === "string" ? {} : { authorizeUrl: "https://example.test/authorize" }) };
       case "plugin.auth.signOut":
         return { applied: false, card: "card_signout_000001" };
+      case "library.space":
+        if (o.librarySpace === undefined) throw notServed(method);
+        return o.librarySpace;
       case "signins.renewHere":
         return { state: "renewed" };
       case "bot.archived":
@@ -984,12 +999,16 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         if (String(params.id).startsWith(CONNECTOR_ROW)) return partPicture(MAC_PARTS.find((p) => `${CONNECTOR_ROW}${p.id}` === params.id)?.plugin ?? "", partIcons).then(() => ({ png: partIcons.read(String(params.id)) }));
         return { png: FAKE_APP_ICONS[String(params.id)] ?? null };
       case "settings.choices":
+        if (params.list === "timeZones") return { choices: [{ value: "auto", title: "Automatic" }, { value: "Asia/Tokyo", title: "Asia/Tokyo" }] };
         if (params.list === "telemetry.preview") return { choices: [{ value: "0", title: "[]" }] };
         if (params.list === "plugin:moss/voice.listener") return { choices: listenerChoices(settings.here.find((e) => e.id === params.list)?.value, keyed) };
         if (params.list === "plugin:moss/voice.language") return { choices: [{ value: "", title: "This environment's", now: true }, { value: "de", title: "Deutsch" }, { value: "en", title: "English" }, { value: "fr", title: "Français" }] };
         if (params.list === "plugin:moss/voice.provider@juniper") return { choices: [{ value: "system", title: "This Mac" }, { value: "fish-audio", title: "Fish Audio" }] };
         if (params.list === "plugin:moss/voice.model@juniper") return { choices: [{ value: "", title: "The provider's default" }, { value: "s3-pro-free", title: "S3 Pro Free", detail: "free", help: "68 languages, not Swahili." }] };
-        return { choices: ((o.models ?? MODELS) as typeof MODELS).filter((m) => m.signedIn !== false).map((m) => ({ value: m.id, title: `${m.name} · ${m.providerName}` })) };
+        return { choices: [
+          ...(String(params.list).startsWith("model.") ? [{ value: "auto", title: "Automatic" }] : []),
+          ...((o.models ?? MODELS) as typeof MODELS).filter((m) => m.signedIn !== false).map((m) => ({ value: m.id, title: `${m.name} · ${m.providerName}` })),
+        ] };
       case "settings.set": {
         const said = (entry: unknown): unknown => {
           event("computers", { type: "settings_changed", computer: String(params.computer), ids: [String(params.id)] });
@@ -1216,7 +1235,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       // As the engine says it when a plugin came, went or was turned on: what is open reads it again.
       if (was !== connecting) event("plugins", { type: "plugin_changed", id: "moss/google", state: connecting === "connected" ? "running" : "off" });
       cloud = set === "cloud-out" || set === "cloud-off" || set === "cloud-on" || set === "cloud-google" ? set : undefined;
-      const want = new Map((cloud !== undefined || set === "none" ? [] : set === "readme" ? readmeCardsAt(now) : set === "offline" ? [noInternetCardAt(now)] : set === "retention" ? [retentionCardAt(now)] : set === "app" ? appCardsAt(now) : set === "unlock" ? unlockCardsAt(now) : set === "connect" || set === "connected" ? connectCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start-model" ? [startModelCard(now)] : set === "edit-bot" ? [editBotCard(now)] : set === "proxy" || set === "bot-lan" || set === "bot-lan-edit" ? [networkCard(now, set)] : set === "agent" ? [agentCard(now)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
+      const want = new Map((cloud !== undefined || set === "none" ? [] : set === "readme" ? readmeCardsAt(now) : set === "offline" ? [noInternetCardAt(now)] : set === "retention" ? [retentionCardAt(now)] : set === "app" ? appCardsAt(now) : set === "unlock" ? unlockCardsAt(now) : set === "connect" || set === "connected" ? connectCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "added-plugin" ? [addedPluginCard(now)] : set === "start-model" ? [startModelCard(now)] : set === "edit-bot" ? [editBotCard(now)] : set === "proxy" || set === "bot-lan" || set === "bot-lan-edit" ? [networkCard(now, set)] : set === "agent" ? [agentCard(now)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
       // A card that was resolved and is wanted again comes back under a new id (the window keeps the ids it has seen answered).
       for (const [base, id] of [...cardNow]) {
         if (want.has(base)) continue;

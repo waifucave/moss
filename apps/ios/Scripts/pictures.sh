@@ -253,6 +253,11 @@ fi
 # Same conversations, app builds and text sizes on the phone and tablet, before and after.
 title_pictures() {
   local SIM="$1" device="$2" look="$3"
+  if [ "$LABEL" = after ]; then
+    shoot "$look" moss "$MOSS" "private-entry-$device" -screen conversation -scenario privateEntry -open alpha
+    shoot "$look" moss "$MOSS" "private-entry-$device-ja" -screen conversation -scenario privateEntry -open alpha -moss.phone.language system -AppleLanguages '(ja,en)'
+    shoot "$look" moss "$MOSS" "private-entry-$device-largest" -screen conversation -scenario privateEntry -open alpha -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  fi
   shoot "$look" moss "$MOSS" "title-$device" -screen conversation -scenario longNames -open longbot -scrollTop
   shoot "$look" code "$CODE" "title-$device" -screen session -scenario longNames -open ln1 -scrollTop
   shoot "$look" moss "$MOSS" "title-$device-largest" -screen conversation -scenario longNames -open longbot -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
@@ -609,7 +614,8 @@ for AP in light dark; do
   fi
   shoot $AP moss $MOSS pair-scan -screen pairScan
   shoot $AP moss $MOSS pair-words -screen pairWords
-  # The app opened by the phone's own Camera link (the same call as the system's open): the screen that asks first, then the other app's link.
+  shoot $AP moss $MOSS pair-words-largest -screen pairWords -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # The app opened by the phone's own Camera link (the same call as the system's open): the words, as after a scan, then the other app's link.
   shoot $AP moss $MOSS pair-link -screen pairWords -pairLink
   shoot $AP moss $MOSS pair-link-other -screen pairWords -pairLinkOther
   shoot $AP moss $MOSS settings -screen settings
@@ -625,9 +631,11 @@ for AP in light dark; do
   shoot $AP moss $MOSS settings-language-ja -screen settings -scenario quiet -settingsTab phone -moss.phone.language system -AppleLanguages '(fr,ja,en)'
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
   # The local model's download, its one line in Settings, Models.
-  for STATE in waiting coming paused no-room; do
+  for STATE in waiting coming paused no-room proxy folder tight; do
     shoot $AP moss $MOSS "settings-local-$STATE" -screen settings -scenario quiet -settingsTab models -localModel "$STATE"
   done
+  shoot $AP moss $MOSS settings-local-folder-ja -screen settings -scenario quiet -settingsTab models -localModel folder -moss.phone.language ja
+  shoot $AP moss $MOSS settings-local-folder-largest -screen settings -scenario quiet -settingsTab models -localModel folder -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # Settings as a first page of tabs, and two tabs' pages.
   shoot $AP moss $MOSS icon-appearance -screen settings -settingsTab appearance
   shoot $AP moss $MOSS settings-tab-devices -screen settings -settingsTab devices
@@ -793,6 +801,7 @@ for AP in light dark; do
   # What a bot can't say itself: a card of every kind, the lower ones, the upper ones, and at the largest letters.
   shoot $AP moss $MOSS warnings -screen conversation -scenario warnings
   shoot $AP moss $MOSS warnings-bell -screen cards -scenario warnings
+  shoot $AP moss $MOSS warnings-ja -screen conversation -scenario warnings -moss.phone.language ja
   shoot $AP moss $MOSS warnings-top -screen conversation -scenario warnings -scrollTop
   shoot $AP moss $MOSS warnings-largest -screen conversation -scenario warnings -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # A message waiting for the next turn ("Queued"), one dropped ("Not delivered: why"), one the person's Stop dropped ("Not run").
@@ -1095,7 +1104,7 @@ if [ "$readable" != none ]; then
   if [ "$readable" = all ]; then alone "$PAD" "$SIM"; fi
 fi
 
-if [[ "${PICTURES_ONLY:-}" == *title-pad* || "${PICTURES_ONLY:-}" == *table-pad* || "${PICTURES_ONLY:-}" == *reply-read* ]]; then
+if [[ "${PICTURES_ONLY:-}" == *private-entry* || "${PICTURES_ONLY:-}" == *title-pad* || "${PICTURES_ONLY:-}" == *table-pad* || "${PICTURES_ONLY:-}" == *reply-read* ]]; then
   PAD="$(Scripts/pick-sim.sh "iPad Pro 11-inch (M5)" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
   alone "$SIM" "$PAD"
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true

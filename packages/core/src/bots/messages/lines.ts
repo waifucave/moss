@@ -3,12 +3,12 @@
 import type { TurnInput, UserInput } from "../../contracts/session-host";
 import type { BotMessage } from "./ledger";
 
-const stamp = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
-/** A time as a bot reads it, by this environment's clock: "Thu, 24 Dec 2026, 13:20". */
-export const timeOf = (at: number): string => { try { return stamp.format(at); } catch { return new Date(0).toISOString(); } };
-
-/** The time zone those are in, by its name: the one a routine's schedule is read in. */
-const zone = (): string => { try { return `, ${Intl.DateTimeFormat().resolvedOptions().timeZone}`; } catch { return ""; } };
+/** The live zone comes from the same reader as the bot's schedules. */
+export function timeOf(at: number, timeZone?: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(at);
+  } catch { return new Date(0).toISOString(); }
+}
 
 const oneLine = (text: string, most: number): string => { const line = text.replace(/\s+/g, " ").trim(); return JSON.stringify(line.length <= most ? line : `${line.slice(0, most).toWellFormed()}…`); };
 const wordsIn = (m: { text: string; files?: readonly string[] }, most: number): string => (m.text.trim() !== "" ? oneLine(m.text, most) : m.files !== undefined && m.files.length > 0 ? `the files ${m.files.join(", ")}` : "a message with no words");
@@ -17,11 +17,11 @@ const wordsIn = (m: { text: string; files?: readonly string[] }, most: number): 
 export const ONLY_SENT = "They read only what you send with MessagePerson; the rest of your turn stays with you.";
 
 /** The person's message: its id and time, and the one it answers in its own words. */
-export function personLine(input: Omit<UserInput, "id"> & { id?: string | undefined }): string {
+export function personLine(input: Omit<UserInput, "id"> & { id?: string | undefined }, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone): string {
   const r = input.replyTo, part = r?.on?.words;
   return [
-    ...(input.id === undefined ? [] : [`[Message ${input.id}, ${timeOf(input.sentAt)}${zone()}.]`]),
-    ...(r === undefined ? [] : [`[It answers ${part === undefined ? "" : "this part of "}${r.by === "bot" ? "your" : "their own"} message ${r.message}, ${timeOf(r.at)}: ${part === undefined ? wordsIn(r, 1_000) : oneLine(part, 300)} ${input.id === undefined ? "" : " They wrote it in a thread of replies: what you send now goes there by itself."}]`]),
+    ...(input.id === undefined ? [] : [`[Message ${input.id}, ${timeOf(input.sentAt, timeZone)}, ${timeZone}.]`]),
+    ...(r === undefined ? [] : [`[It answers ${part === undefined ? "" : "this part of "}${r.by === "bot" ? "your" : "their own"} message ${r.message}, ${timeOf(r.at, timeZone)}: ${part === undefined ? wordsIn(r, 1_000) : oneLine(part, 300)} ${input.id === undefined ? "" : " They wrote it in a thread of replies: what you send now goes there by itself."}]`]),
     ...(input.reactions ?? []).map((x) => `[${reactionWords(x)}]`),
   ].join("\n");
 }
@@ -48,7 +48,7 @@ export const NEW_WAY = "[Something changed in how you talk with the person. Unti
 export const READ_MESSAGE_MAX = 20_000;
 
 /** One message as a search or a look around shows it. */
-export function messageLine(m: BotMessage, o: { most: number; seen?: boolean }): string {
+export function messageLine(m: BotMessage, o: { most: number; timeZone?: string | undefined; seen?: boolean }): string {
   const more = [
     ...(m.replyTo === undefined ? [] : [`answers ${m.replyTo.on?.words === undefined ? "" : `${oneLine(m.replyTo.on.words, 80)} in `}${m.replyTo.message}`]), ...(m.edited === undefined ? [] : ["corrected"]),
     ...(m.reactions.person === undefined ? [] : [`they reacted ${m.reactions.person}`]), ...(m.reactions.bot === undefined ? [] : [`you reacted ${m.reactions.bot}`]),
@@ -57,5 +57,5 @@ export function messageLine(m: BotMessage, o: { most: number; seen?: boolean }):
   const moreText = o.most < READ_MESSAGE_MAX ? ` ReadConversation shows up to ${READ_MESSAGE_MAX} characters.` : "";
   const text = m.text.length <= o.most ? m.text
     : `${m.text.slice(0, o.most).replace(/[\uD800-\uDBFF]$/, "")} [Shortened to fit ${o.most} characters. Original length ${m.text.length}.${moreText}]`;
-  return `${m.id} · ${timeOf(m.at)} · ${m.by === "bot" ? "you" : "the person"}${more.length === 0 ? "" : ` · ${more.join(" · ")}`}\n${text}${m.files.length === 0 ? "" : `${text === "" ? "" : "\n"}[Files: ${(m.named ?? m.files).join(", ")}]`}`;
+  return `${m.id} · ${timeOf(m.at, o.timeZone)} · ${m.by === "bot" ? "you" : "the person"}${more.length === 0 ? "" : ` · ${more.join(" · ")}`}\n${text}${m.files.length === 0 ? "" : `${text === "" ? "" : "\n"}[Files: ${(m.named ?? m.files).join(", ")}]`}`;
 }

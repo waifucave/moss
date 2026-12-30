@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { type ListedEnvironment, type ListedSetting, settingsDoor } from "../client/door";
+import { refusal } from "../client/listed-words";
 import { fieldWords, rulePlace } from "../client/list";
 import { PLACES, type SettingsAppName } from "../client/places";
 import { SettingsModal } from "../client/SettingsModal";
@@ -10,6 +11,13 @@ import type { SettingsModalProps } from "../client/types";
 import { VALUES } from "../gallery/fixtures";
 
 afterEach(cleanup);
+
+test("download refusals keep the available space and folder, and unrelated errors stay out", () => {
+  for (const text of ["It needs 3 GB of free space, and there is 1.2 GB.", "It can't be saved in /test/models. See whether that disk works and MOSS may write there."]) {
+    expect(refusal(new Error(text))).toBe(text);
+  }
+  expect(refusal(new Error("other failure"))).toBeUndefined();
+});
 const settle = () => act(async () => { await Bun.sleep(5); });
 
 const entry = (id: string, over: Partial<ListedSetting> = {}): ListedSetting => ({ id, section: "x", title: id, kind: "toggle", value: true, belongs: "computer", change: "yes", ...over });
@@ -165,7 +173,7 @@ describe("every place is a row", () => {
     "screen.permissions": () => document.querySelector("[data-item=screen]"),
     "ui.appearance": () => screen.queryByRole("radiogroup", { name: "Light or dark" }),
     "ui.theme": () => screen.queryByRole("radiogroup", { name: "Theme" }),
-    "ui.language": () => screen.queryByRole("button", { name: "Change" }),
+    "ui.language": () => screen.queryAllByRole("button", { name: "Change" }).find(button => button.closest(".cl-settings__row")?.textContent?.includes("Language")) ?? null,
     "plugin:moss/settings.appearance.textSize": () => screen.queryByRole("radiogroup", { name: "Text size" }),
     "plugin:moss/shell.appearance.shard": () => document.querySelector("[data-item='appearance.shard']"),
     "plugin:moss/notifications.needsYou": () => screen.queryByRole("switch", { name: "When a bot needs you" }),
@@ -191,7 +199,16 @@ describe("every place is a row", () => {
     }
     for (const [page, keys] of pages) {
       test(`${app}: ${page} shows ${keys.length} of them`, async () => {
-        mount(page, { app, props: {
+        const rows = [
+          ...ENTRIES,
+          ...["model.titles", "model.reviewer", "model.dream", "model.cleaner"].flatMap(id => [
+            entry(id, { kind: "choice", choicesFrom: id, value: "auto" }),
+            entry(id + ".effort", { kind: "choice", choices: [{ value: "default", title: "Default effort" }], value: "default" }),
+          ]),
+          entry("ui.timeZone", { kind: "choice", choicesFrom: "timeZones", value: "auto" }),
+          entry("ui.deviceTimeZone", { kind: "state", change: "no", value: "Asia/Tokyo" }),
+        ];
+        mount(page, { app, entries: rows, props: {
           values: { ...VALUES, plugins: PLUGINS, phoneAlerts: push(app) },
           onRequestLevel: () => {}, onSetRelay: () => {}, relay: { mode: "n0" }, attach: mode, onSetAttach: () => {}, onOpenLanguage: () => {},
           shard: { value: DEFAULT_SHARD, save: async () => {} }, toolType: { ...mode, title: "Tool type" },
@@ -385,6 +402,27 @@ describe("the rows", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove it" })); });
     expect(of("settings.set")).toHaveLength(2);
     expect(of("settings.set")[1]).toMatchObject({ id: "model.localFiles", value: "removed" });
+  });
+
+  test("where the download stands is said beside its buttons in a few words, and under the row's name when it is a sentence", async () => {
+    const at = (title: string, button: string) => mount("models", { entries: ENTRIES.map((e) => e.id !== "model.localFiles" ? e : { ...e, value: "stopped", choices: [{ value: "stopped", title }, { value: "on", title: button }] }) });
+    for (const [title, under, button] of [["Paused, 42% of 1.2 GB", false, "Try again"], ["On this environment, 1.2 GB", true, "No room for both: remove it and download again"], ["It can't be saved in /Users/sam/.moss/run/local-model. See whether that disk works and MOSS may write there.", true, "Try again"]] as const) {
+      at(title, button);
+      await settle();
+      const line = document.querySelector<HTMLElement>("[data-item='model.localFiles']")!, said = line.querySelectorAll("[role=status]");
+      expect([said.length, said[0]!.textContent, said[0]!.closest(".cl-settings__text") !== null]).toEqual([1, title, under]);
+      cleanup();
+    }
+  });
+
+  test("no room for a second copy: Download again says so on its button, asks, and goes back with his yes", async () => {
+    const { of } = mount("models", { entries: ENTRIES.map((e) => e.id !== "model.localFiles" ? e : { ...e, value: "here", choices: [
+      { value: "here", title: "On this environment, 1.2 GB" }, { value: "again", title: "No room for both: remove it and download again", confirm: true as const }, { value: "removed", title: "Remove" }] }) });
+    await settle();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "No room for both: remove it and download again: Local model download" })); });
+    expect(of("settings.set")).toEqual([]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove it" })); });
+    expect(of("settings.set")).toEqual([{ computer: "Studio", id: "model.localFiles", value: "again", confirmed: true }]);
   });
 
   test("the default model is said by its name; Change opens a search over the models, and a pick goes back as the entry's", async () => {

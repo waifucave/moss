@@ -776,10 +776,10 @@ describe("M-3: MOSS never guesses a model on a provider the user did not choose"
       expect(isInternalRefusal(call)).toBe(true);
       if (!isInternalRefusal(call)) return;
       expect(call.reason).toBe("no-default-model");
-      // 2026-11-22: the wording changed with the rule (was "pick a model for this job in Settings › Roles — MOSS won't choose one on Groq for you").
+      // 2026-11-22: the wording changed with the rule (was "pick a model for this job in Settings › Models — MOSS won't choose one on Groq for you").
       expect(call.detail).toBe(role === "reviewer.model"
-        ? "the default model's provider can't be used for the review (Groq is signed in): pick a model for the reviewer in Settings › Roles"
-        : "no light model of your default model's family can be had (Groq is signed in): pick a model for this job in Settings › Roles");
+        ? "the default model's provider can't be used for the review (Groq is signed in): pick a model for the reviewer in Settings › Models"
+        : "no light model of your default model's family can be had (Groq is signed in): pick a model for this job in Settings › Models");
       expect(call.tag).toBeNull();
     }
   });

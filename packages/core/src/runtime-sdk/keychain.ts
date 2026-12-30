@@ -172,7 +172,8 @@ export const DEFAULT_CREDENTIAL_ACCOUNT_ID = "default";
 /** Spec §3's membership test, spelled once so `credentialInventory` and `credentialRows` (and any
  *  test that wants to reason about the same set) cannot drift. */
 export function isInScopeApiKeyProvider(p: WinterProviderDescriptor): boolean {
-  return p.authKinds.includes("api-key") && p.risk.class !== "blocked" && p.requiresUserEndpoint !== true;
+  return p.authKinds.includes("api-key") && p.risk.class !== "blocked" &&
+    (p.requiresUserEndpoint !== true || p.id === "alibaba-us" || p.id === "azure-anthropic");
 }
 
 export function credentialInventory(): readonly CredentialSlot[] {

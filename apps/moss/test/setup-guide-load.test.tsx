@@ -101,6 +101,25 @@ describe("the model step when the engine gives no answer now", () => {
     });
   }
 
+  test("a recommendation is preselected in the guide and Skip never saves it", async () => {
+    const setup = { ...setupOf(["a", "b"]), ready: false, recommended: { a: { model: "a/missing" }, b: { model: "b/two" } } };
+    const writes: string[] = [];
+    let skipped = false;
+    (window as unknown as { moss: Partial<MossBridge> }).moss = {
+      setup: async () => setup, models: async () => [model, { ...model, id: "b/two", title: "Two", provider: "b" }],
+      setDefaultModel: async tag => { writes.push(tag); return { ok: true as const, setup }; },
+      skipSetup: async () => { skipped = true; return true; },
+    };
+    const r = render(h(SetupGuide, { setup, botName: "Juniper", initialStep: "model", onClose: () => {}, onDone: () => {} }));
+    await flush();
+    expect(r.container.querySelector("[data-setup-default]")?.getAttribute("data-setup-default")).toBe("b/two");
+    expect((r.container.querySelector("[data-setup=next]") as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => { (r.container.querySelector("[data-setup=skip]") as HTMLButtonElement).click(); });
+    expect(skipped).toBe(true);
+    expect(writes).toEqual([]);
+    r.unmount();
+  });
+
   test("a step that is left asks no more", async () => {
     const at = await atModels([async () => ({ waiting: true })]);
     at.r.unmount();

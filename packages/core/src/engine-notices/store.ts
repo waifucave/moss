@@ -253,6 +253,13 @@ export class EngineNoticeStore {
     } else if (before?.until !== s.until) this.#save();
   }
 
+  /** Includes dismissed conditions, which stay quiet until their source settles them. */
+  countStanding(prefix: string): number {
+    let count = 0;
+    for (const kind of this.#standing.keys()) if (kind.startsWith(prefix)) count++;
+    return count;
+  }
+
   stands(kind: string): Standing | undefined { return this.#standing.get(kind); }
 
   /** Takes the notices of a kind away. */

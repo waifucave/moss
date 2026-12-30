@@ -11,7 +11,8 @@ export async function openCliConnection(endpoint: string, token: string, clientN
   const pending = new Map<number, { ok(v: unknown): void; fail(e: Error): void }>();
   const listeners: ((ev: Record<string, unknown>) => void)[] = [];
   let closed = false;
-  const over = () => { closed = true; for (const p of pending.values()) p.fail(new Error(LOST)); pending.clear(); };
+  const disconnected = Promise.withResolvers<void>();
+  const over = () => { closed = true; disconnected.resolve(); for (const p of pending.values()) p.fail(new Error(LOST)); pending.clear(); };
   let writer: InstanceType<typeof ConnWriter> | undefined;
   const socket = await Bun.connect({ unix: await engineEndpoint(endpoint), socket: {
     data(_s, chunk) {
@@ -48,5 +49,5 @@ export async function openCliConnection(endpoint: string, token: string, clientN
   });
   try { heardHello(await request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "cli", token, clientName, features: [] })); }
   catch (err) { socket.end(); throw err; }
-  return { request, onEvent: (fn) => { listeners.push(fn); }, close: () => socket.end() };
+  return { request, disconnected: disconnected.promise, onEvent: (fn) => { listeners.push(fn); }, close: () => socket.end() };
 }

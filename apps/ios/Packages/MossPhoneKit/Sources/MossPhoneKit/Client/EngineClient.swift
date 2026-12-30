@@ -198,6 +198,8 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     /// taken; else the card's words for why not.
     func unlockAbout(card: String) async throws -> UnlockAbout?
     func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String?
+    /// "Not now" on its card: the engine's `secret.submit` with no value, which ends the bot's request.
+    func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool
     func settingsList(computer: String?) async throws -> [SettingsComputerList]
     /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
     func settingsChoices(computer: String, list: String) async throws -> SettingChoices
@@ -246,6 +248,7 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     func tryAgain() async
     /// The app is in front of the person, or was put away: in front, an environment that comes back is found within seconds.
     func inFront(_ front: Bool) async
+    func userInput() async
     /// The sessions the tab bar keeps live: the client never drops one of them to make room for another conversation.
     func keepFollowing(_ sessions: [String]) async
     /// A conversation that is neither on the bar nor on screen any more: no longer followed live.
@@ -372,6 +375,7 @@ public extension EngineClient {
     func linkReach() async -> LinkReach { await connectionState() == .connected ? .up : .cantReach }
     func tryAgain() async { await networkChanged() }
     func inFront(_ front: Bool) async {}
+    func userInput() async {}
     func keepFollowing(_ sessions: [String]) async {}
     func stopFollowing(session: String) async {}
     func send(session: String, text: String, clientMessageId: String) async throws {
@@ -402,6 +406,7 @@ public extension EngineClient {
     func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool { throw PrivateEntryUnavailable() }
     func unlockAbout(card: String) async throws -> UnlockAbout? { nil }
     func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? { throw PrivateEntryUnavailable() }
+    func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool { throw PrivateEntryUnavailable() }
     func settingsList(computer: String? = nil) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
     func settingsChoices(computer: String, list: String) async throws -> SettingChoices { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }

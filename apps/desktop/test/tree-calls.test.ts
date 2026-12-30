@@ -1599,7 +1599,7 @@ describe("the Plugins page's calls as main sends them", () => {
   test("a setting from the page is id, key and value only, and the value fits the field's kind (main reads the kind; the page's word for it is ignored)", async () => {
     const fields: Record<string, Record<string, unknown>> = {
       region: { type: "string" }, size: { type: "number", min: 1, max: 9 }, on: { type: "boolean" },
-      order: { type: "enum", options: ["newest", { value: "oldest", title: "Oldest" }] }, tint: { type: "color" }, mood: { type: "string", scope: "bot" },
+      order: { type: "enum", options: ["newest", { value: "oldest", title: "Oldest" }] }, tint: { type: "color" }, mood: { type: "string", scope: "bot" }, shown: { type: "boolean", scope: "device", userOnly: true },
     };
     const set = (params: Record<string, unknown>) => page("plugin.settings.set", { id: "tarot", ...params }, {
       request: async (m, p) => (m === "plugin.get" ? { plugin: { id: "tarot", manifest: { settings: fields } } } : (sent.push(p), "app")),
@@ -1614,6 +1614,11 @@ describe("the Plugins page's calls as main sends them", () => {
       { id: "tarot", key: "on", value: false, noSecret: true }, { id: "tarot", key: "order", value: "oldest", noSecret: true },
       { id: "tarot", key: "tint", value: "#A1B2C3", noSecret: true }, { id: "tarot", key: "region", value: null, noSecret: true },
     ]);
+    sent.length = 0;
+    // A switch only the person turns on: main says that this press is theirs, never the page.
+    await routeCall(set({ key: "shown", value: true }).r);
+    await routeCall(set({ key: "on", value: true, byHand: true }).r);
+    expect(sent).toEqual([{ id: "tarot", key: "shown", value: true, noSecret: true, byHand: true }, { id: "tarot", key: "on", value: true, noSecret: true }]);
     sent.length = 0;
     // Doesn't fit: refused by main, nothing reaches the core.
     const bad: [string, unknown, string][] = [

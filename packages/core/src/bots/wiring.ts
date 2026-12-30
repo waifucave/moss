@@ -181,7 +181,7 @@ export interface BotSideOptions {
   updateGate?: UpdateGateLike;
   /** What holds a session's messages while there is no internet (`local-model/offline.ts`). `routines`: whether they run on the local model then, and whether a
    *  bot's own model can't be reached now. */
-  offline?: Pick<Offline, "mayStart"> & { waits?: Offline["waits"]; routines: { local(): boolean; none(bot: string): Promise<boolean> } };
+  offline?: Pick<Offline, "mayStart"> & { waits?: Offline["waits"]; tryNow?: Offline["tryNow"]; routines: { local(): boolean; none(bot: string): Promise<boolean> } };
   userHome?: string;
   approvals?: DurableSessionHostOptions["approvals"] & Partial<Pick<ApprovalBroker, "request">>;
   /** The engine's titles of code sessions (§9.5 "Titles"): the session host titles one after a turn of it ends. */
@@ -441,6 +441,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     // No internet: what waits for the connection isn't started again before it is back, or the local model may answer.
     mayStart: (view) => gate.mayStart(view) && turnMayStart(updates) && o.offline?.mayStart(view.id) !== false,
     ...(o.offline?.waits === undefined ? {} : { waits: (view) => o.offline!.waits!(view.id) }),
+    ...(o.offline?.tryNow === undefined ? {} : { tryNow: (view) => o.offline!.tryNow!(view.id) }),
     // A bot's conversation lives on the runner: what arrives here for it goes there (review S1).
     runsHere: () => main.runsHere(),
     ...(relay === undefined ? {} : {
@@ -594,7 +595,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
   let ownWork: OwnWork | undefined;
   if (o.ownWork !== undefined && routines !== undefined && records !== undefined) {
     ownWork = new OwnWork({
-      home: o.home, clock: o.clock, times: routines, host, ...o.ownWork, ...(o.warn === undefined ? {} : { warn: o.warn }),
+      home: o.home, clock: o.clock, times: routines, host, ...o.ownWork, ...(o.warn === undefined ? {} : { warn: o.warn }), ...(o.routines?.userTimeZone ? { timeZone: o.routines.userTimeZone } : {}),
       bots: {
         list: () => records.list(), modelOf: (id) => bots.effective(id).model, mainSession: (id) => bots.mainSession(id),
       },
@@ -622,7 +623,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
   // So do the bots' questions still waiting for an answer: a restart would drop them.
   const offQuestions = updates?.register({ name: "bot-questions", count: () => questions.broker.pendingCount() });
   const routineTool = routines === undefined || o.routines === undefined ? undefined : {
-    routines, level: computerLevel, ...(o.routines?.elsewhere === undefined ? {} : { elsewhere: o.routines.elsewhere }),
+    routines, ...(o.routines.userTimeZone ? { timeZone: o.routines.userTimeZone } : {}), level: computerLevel, ...(o.routines?.elsewhere === undefined ? {} : { elsewhere: o.routines.elsewhere }),
     copyCost: (bot: string, spec: WhenSpec) => {
       const mine = bots.effective(bot).model, p = rowForTag(mine)?.pricing?.value;
       return copyCostLine({

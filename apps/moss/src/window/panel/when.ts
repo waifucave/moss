@@ -3,6 +3,7 @@
 import { scheduleWords as intervalWords, windowLanguage, windowList } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "../window-text";
 import { shortTime } from "../bridge";
+import { instantOf } from "../../../../../plugins/moss/plugins/trigger-schedule/src/zone";
 
 export type When =
   | { form: "at"; hour: number; minute: number; /** 0 is Sunday. */ days: readonly number[] }
@@ -59,16 +60,31 @@ export const WEEK = [1, 2, 3, 4, 5, 6, 0];
 /** A time zone as a person says it: `America/New_York` is New York. */
 export const zoneName = (zone: string): string => (zone.split("/").at(-1) ?? zone).replaceAll("_", " ");
 /** When a routine that runs once does: the day of the week for the days ahead, else the date. */
-export const onceAt = (at: number): string => (at - Date.now() < 6 * 86_400_000 ? shortTime(at) : new Date(at).toLocaleString(windowLanguage(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }));
-/** Its moment as a person writes it, by this computer's clock, and back to the moment itself; any other schedule stays as it is. */
-export const scheduleShown = (spec: string): string => {
+export function onceAt(at: number, timeZone?: string): string {
+  if (!timeZone && at - Date.now() < 6 * 86_400_000) return shortTime(at);
+  return new Date(at).toLocaleString(windowLanguage(), { timeZone, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+}
+
+/** Read the stored instant in the schedule's zone. Send a newly entered wall time to the
+ * engine unchanged so creation and editing use the same zone and daylight-saving rule. */
+export const scheduleShown = (spec: string, timeZone?: string): string => {
   const at = /^at (\S+Z)$/.exec(spec), d = at === null ? undefined : new Date(at[1]!);
-  return d === undefined || Number.isNaN(d.getTime()) ? spec : `at ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+  if (!d || Number.isNaN(d.getTime())) return spec;
+  const format = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const parts = Object.fromEntries(format.formatToParts(d).map(p => [p.type, p.value]));
+  return `at ${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
 };
-export const scheduleSent = (shown: string): string => {
-  const at = /^at (\d{4}-\d\d-\d\d) (\d\d:\d\d)$/.exec(shown.trim()), d = at === null ? undefined : new Date(`${at[1]}T${at[2]}`);
-  return d === undefined || Number.isNaN(d.getTime()) ? shown.trim() : `at ${d.toISOString()}`;
-};
+
+/** A moved one-time reminder may still show the file's own clock. Editing
+ *  drops the file override, so carry the instant the person saw across that edit. */
+export function scheduleSent(line: string, zone?: string): string {
+  const match = /^at (\d{4}-\d\d-\d\d) (\d\d:\d\d)$/.exec(line.trim());
+  if (!match || !zone) return line.trim();
+  const wall = Date.parse(match[1] + "T" + match[2] + ":00Z");
+  if (!Number.isFinite(wall)) return line.trim();
+  const at = instantOf(wall, zone) ?? instantOf(wall + 3_600_000, zone);
+  return at === undefined ? line.trim() : "at " + new Date(at).toISOString();
+}
 
 /** A schedule in words ("Every 12 hours", "Weekdays at 7:00 AM"), as the phones say it; a line of any other form stays as it is written. */
 export const scheduleWords = (spec: string): string => {

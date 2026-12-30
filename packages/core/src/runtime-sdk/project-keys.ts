@@ -21,9 +21,7 @@
 import { compatibilityKeys, transcriptProjectKey } from "@waifucave/clover-agent-sdk";
 import { existsSync, realpathSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { knowRepoRoot, repoRootFor, repoRootKnown, setLiveFolderRoot } from "../agent/memory-dir";
-import { inCompiledBinary } from "../fence/linux-fence-args";
 import { liveMounts, type LiveMounts } from "../fence/live-mounts";
 import { THREADS_MOST } from "../loaded-thread";
 import { during } from "../loop-watch";
@@ -31,7 +29,9 @@ import { askGitTop } from "./git-top";
 import { gitRootKnown, knowGitRoot } from "./run-home-input";
 import { windowsMountTreePath } from "../mount/windows-mounts";
 import { hostOs } from "../tree/names";
-import type { MemberFiles, ProjectKeysAnswer } from "./project-keys-worker";
+import type { MemberFiles } from "./project-keys-worker";
+import { askWorker, AllSilent, ProjectKeysWorkerUnavailable, type Asked } from "./project-thread";
+export { COMPILED_PROJECT_KEYS_WORKER_ENTRY, ProjectKeysWorkerUnavailable } from "./project-thread";
 
 export interface ProjectKeys {
   transcriptProjectKey: string;
@@ -41,17 +41,6 @@ export interface ProjectKeys {
   mossMemoryRoot: string;
   /** The folder's own git top (`gitRootFor`'s answer: the project tier's and the local scope's root), null outside git. */
   gitTop: string | null;
-}
-
-/** The `compile:core` entry the Worker is reached by in a compiled engine (packages/cli/src/project-keys-worker.ts). */
-export const COMPILED_PROJECT_KEYS_WORKER_ENTRY = "./project-keys-worker.ts";
-
-/** The Worker could not be made or never loaded (a build fault), as opposed to one that started and then failed. */
-export class ProjectKeysWorkerUnavailable extends Error {
-  constructor(readonly entry: string, why: string) {
-    super(`the project keys' worker entry ${entry} couldn't be loaded (${why})`);
-    this.name = "ProjectKeysWorkerUnavailable";
-  }
 }
 
 /** A start that couldn't get its keys: its one sentence is what the person is told. */
@@ -76,11 +65,6 @@ export function setProjectKeysWorkerEntryForTests(entry?: string, silentMs = ASK
   longestMs = allMs;
 }
 
-function workerEntry(): string {
-  if (entryForTests !== undefined) return entryForTests;
-  return inCompiledBinary() ? COMPILED_PROJECT_KEYS_WORKER_ENTRY : fileURLToPath(new URL("./project-keys-worker.ts", import.meta.url));
-}
-
 /** A project member's first files, written by a Worker. One that is silent is ended before a fresh one is asked: two never
  *  write beside each other, and the fresh one takes what the first had finished for its own (`again`). */
 export function prepareMemberFiles(files: MemberFiles, said: (line: string) => void = (line) => console.error(line)): Promise<void> {
@@ -90,7 +74,7 @@ export function prepareMemberFiles(files: MemberFiles, said: (line: string) => v
       let timer: ReturnType<typeof setTimeout> | undefined;
       const silent = new Promise<"silent">((r) => { timer = setTimeout(() => r("silent"), besideMs); });
       try {
-        if (await Promise.race([askWorker(n === 1 ? files : { ...files, again: true }, asked), silent]) !== "silent") return;
+        if (await Promise.race([askWorker(n === 1 ? files : { ...files, again: true }, asked, entryForTests), silent]) !== "silent") return;
       } finally { clearTimeout(timer); }
       asked.stop();
       said(`[project member] ${files.daemon.sessionId}: the thread writing its files has been silent for ${besideMs / 1000} s (${asked.loaded ? "it loaded, and gave no answer" : "it hasn't loaded"})${n < THREADS_MOST ? "; asking a fresh one" : ""}`);
@@ -98,55 +82,6 @@ export function prepareMemberFiles(files: MemberFiles, said: (line: string) => v
     throw new Error("Could not prepare the member's session files.");
   });
 }
-
-/** What a caller that asks another beside it needs of a Worker: whether it has loaded, and its end. */
-interface Asked { loaded: boolean; stop(): void }
-
-/** One question to a fresh Worker. */
-function askWorker(cwd: string, asked: Asked): Promise<ProjectKeys>;
-function askWorker(files: MemberFiles, asked: Asked): Promise<void>;
-function askWorker(request: string | MemberFiles, asked: Asked): Promise<ProjectKeys | void> {
-  const entry = workerEntry();
-  let w: Worker;
-  try {
-    w = new Worker(entry);
-  } catch (err) {
-    return Promise.reject(new ProjectKeysWorkerUnavailable(entry, err instanceof Error ? err.message : String(err)));
-  }
-  return new Promise<ProjectKeys | void>((resolvePromise, reject) => {
-    let ready = false;
-    let settled = false;
-    const done = (f: () => void): void => {
-      if (settled) return;
-      settled = true;
-      try { w.terminate(); } catch { /* already gone */ }
-      f();
-    };
-    asked.stop = () => done(() => {});
-    w.onmessage = (e: MessageEvent) => {
-      const m = e.data as { ready?: boolean } & ProjectKeysAnswer;
-      if (m.ready === true) { ready = true; asked.loaded = true; w.postMessage(typeof request === "string" ? { cwd: request } : request); return; }
-      if (typeof request !== "string") {
-        done(() => m.ok && m.prepared ? resolvePromise() : reject(new Error("Could not prepare the member's session files.")));
-        return;
-      }
-      if (m.ok && m.keys !== undefined) done(() => resolvePromise(m.keys!));
-      else done(() => reject(new (m.slow === true ? AllSilent : Error)(m.error ?? "its thread answered without keys")));
-    };
-    w.onerror = (e: ErrorEvent) => {
-      // The first line, without the runtime's "error:" (the stack is not the person's to read).
-      const said = e.message || "";
-      const thrown = (e as ErrorEvent & { error?: unknown }).error;
-      const why = (thrown instanceof Error ? thrown.message : /(?:^|\n)\s*(?:uncaught\s+)?error:\s*([^\n]+)/i.exec(said)?.[1] ?? said.split("\n")[0] ?? "").trim() || "its thread failed";
-      e.preventDefault?.();
-      done(() => reject(ready ? new Error(why) : new ProjectKeysWorkerUnavailable(entry, why)));
-    };
-    w.addEventListener("close", () => done(() => reject(ready ? new Error("its thread ended without an answer") : new ProjectKeysWorkerUnavailable(entry, "it ended before it loaded"))));
-  });
-}
-
-/** No answer in time, from any thread or from git: refused at once, and not asked again on the engine's thread. */
-class AllSilent extends Error {}
 
 /** The first answer of a Worker and of those asked beside it while it is silent. A failure counts once no other is still out. */
 function askKeys(cwd: string, said: (line: string) => void): Promise<ProjectKeys> {
@@ -168,7 +103,7 @@ function askKeys(cwd: string, said: (line: string) => void): Promise<ProjectKeys
       const mine: Asked = { loaded: false, stop: () => {} };
       all.push(mine);
       out += 1;
-      askWorker(cwd, mine).then((keys) => end(() => resolvePromise(keys)), (err: unknown) => {
+      askWorker(cwd, mine, entryForTests).then((keys) => end(() => resolvePromise(keys)), (err: unknown) => {
         out -= 1;
         if (out === 0) end(() => reject(err));
       });

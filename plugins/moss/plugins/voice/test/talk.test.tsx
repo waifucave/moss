@@ -243,6 +243,14 @@ describe("MOSS Voice's hold-to-talk button", () => {
     expect(w.sent).toHaveLength(2);
   });
 
+  test("with no microphone a hold says it didn't open, and nothing is sent", async () => {
+    setTalkSource(async () => { throw new DOMException("Requested device not found", "NotFoundError"); });
+    const w = world();
+    await act(() => settle(6));
+    await act(async () => { fireEvent.pointerDown(screen.getByRole("button", { name: "Hold to talk" }), { pointerId: 1, button: 0 }); await settle(10); });
+    expect([screen.getByRole("note").textContent, w.sent, w.done]).toEqual(["The microphone didn't open.", [], ["device/microphone"]]);
+  });
+
   test("nothing heard: no send, and a note says why by the button", async () => {
     twoChunks();
     const w = world({ heard: { note: "Nothing was heard." } });

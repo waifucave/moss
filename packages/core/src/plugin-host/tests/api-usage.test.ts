@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
 import type { Caller, PlanReading } from "@waifucave/moss-protocol";
+import { EngineNoticeStore } from "../../engine-notices/store";
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
@@ -22,6 +23,11 @@ const USER: Caller = { kind: "user", client: "app" };
 
 const HOST_JS = `
 const tried = async (f) => { try { return await f(); } catch (e) { return { error: (e.code ? e.code + ": " : "") + e.message }; } };
+export const report = async (args, ctx) => {
+  await ctx.api.recordCost({ id: "metered", label: "Audio", costUsd: 0.13 });
+  await ctx.api.bell(args);
+  return true;
+};
 export const rows = async (args, ctx) => tried(() => ctx.api.usage.rows(args));
 export const summary = async (args, ctx) => tried(() => ctx.api.usage.summary(args));
 export const plans = async (args, ctx) => tried(() => ctx.api.usage.plans());
@@ -67,10 +73,11 @@ describe("usage.* in a real plugin host", () => {
     const plan: PlanReading = { source: "codex", computer: "Studio", plan: "plus", window: "5h", usedPercent: 42, readAt: t0 } as PlanReading;
     const broker = new FakeApprovalBroker({ clock: new FakeClock() });
     const secrets = new MemorySecretStore();
+    const notices = new EngineNoticeStore({ home });
     const opened = await openPluginRegistry({ mossHome: home, os: "macos", broker, secrets, settleMs: 50 });
     const ph = await startPluginHost({
       home, computer: "Studio", registry: opened.registry, secrets, fence: false,
-      areas: { bots: () => undefined, node: () => undefined, links: () => undefined, usage: () => ({ ledger, plans: async () => [plan] }) },
+      areas: { notices, bots: () => undefined, node: () => undefined, links: () => undefined, usage: () => ({ ledger, plans: async () => [plan] }) },
     });
     try {
       for (const id of ["meter", "meterown", "plain"]) {
@@ -107,9 +114,16 @@ describe("usage.* in a real plugin host", () => {
       // Without usage.read the calls don't exist for the plugin.
       expect(await call("plain", "rows", { since: 0 })).toEqual({ error: expect.stringMatching(/usage\.read/) });
       expect(await call("plain", "plans")).toEqual({ error: expect.stringMatching(/usage\.read/) });
+      // A host can report its own costs and settle its own notices without reading either list.
+      expect(await call("plain", "report", { key: "sound", text: "Check Settings." })).toBe(true);
+      expect(notices.list().unseen).toBe(1);
+      expect(await call("plain", "report", { key: "sound" })).toBe(true);
+      expect(notices.list().notices).toHaveLength(0);
+      expect(ledger.rows({ since: 0 }).rows.filter((r) => r.model === "Audio")).toHaveLength(1);
     } finally {
       await ph.close();
       opened.close();
+      notices.close();
       ledger.close();
     }
   }, 90_000);

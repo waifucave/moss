@@ -666,6 +666,16 @@ describe("settings on the runtime", () => {
     const qrText = () => document.querySelector("svg.cl-settings__qr")?.getAttribute("data-qr-text");
     expect(qrText()).toBe("https://moss.waifucave.com/pair/moss#clover-pair:1:abcdefghij");
     expect(document.querySelector(".cl-settings__pair-qrtext")?.textContent).toBe("clover-pair:1:abcdefghij");
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writes: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { writes.push(value); } } });
+    try {
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Copy pairing text" })); });
+      expect(writes).toEqual(["clover-pair:1:abcdefghij"]);
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
     fireEvent.click(screen.getByRole("radio", { name: "MOSS Code" }));
     expect(qrText()).toBe("https://moss.waifucave.com/pair/code#clover-pair:1:abcdefghij");
     expect(document.querySelector("[data-pairing-app]")?.getAttribute("data-pairing-app")).toBe("code");

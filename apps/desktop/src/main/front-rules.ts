@@ -35,12 +35,14 @@ export interface FrontRule {
   stepsAside: boolean;
   /** The router has placed a pending card on this surface (one that draws cards, `window.cards`): it stays. */
   holdsPlacedCard?: boolean;
+  /** Something keeps it off the screen for now: no MOSS app runs (`window.with`), or another app fills the display it stands on. */
+  waits?: boolean;
 }
 
 /** Whether a surface may be shown right now: what it asked for, unless it steps aside for the window in front (it does not once
  *  summoned) or the user put it away. Nothing here names a plugin: a surface says what it does in its manifest. */
 export function surfaceShown(rule: FrontRule, wantsVisible: boolean, main: MainWindowState, mode: PutAway = "auto"): boolean {
-  if (mode === "hidden") return false;
+  if (mode === "hidden" || rule.waits === true) return false;
   if (mode === "summoned") return wantsVisible;
   return wantsVisible && !(rule.stepsAside && rule.holdsPlacedCard !== true && (rule.hostFront ?? mainWindowFront(main)));
 }

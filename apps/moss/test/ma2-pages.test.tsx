@@ -16,6 +16,7 @@ import { MossEngine } from "../src/main/engine";
 import { settingsParams } from "../src/main/settings-calls";
 import { startAccountSignIn } from "../src/main/account-sign-in";
 import { SealedFrames } from "../src/main/sealed";
+import { CLIPBOARD_WRITE, COPY_PRESS_MS, copyAllowed, PressRecord } from "../src/main/press";
 import { mossHello } from "../src/main/connection";
 import { startFakeEngine, type FakeEngine } from "./fake-engine/engine";
 import type { BotSetting, MossBridge } from "../src/shared/view";
@@ -30,7 +31,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 const { act, cleanup, render, fireEvent } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { SidePanel, inertFrame } = await import("../src/window/panel/SidePanel");
-const { scheduleWords, specOf, tomorrow, whenOf } = await import("../src/window/panel/when");
+const { scheduleSent, scheduleShown, scheduleWords, specOf, tomorrow, whenOf } = await import("../src/window/panel/when");
 const { PluginsPage, WHAT_MOSS_SHOWS } = await import("../src/window/plugins/PluginsPage");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 const { BotPanel } = await import("../src/window/bots/BotPanel");
@@ -845,7 +846,8 @@ describe("Settings", () => {
       expect(find(".banner [data-pairing]")).toBeNull();
       expect(find(".conversation__head") === header).toBe(true);
       expect(find("[data-chat-pair]")?.previousElementSibling?.lastElementChild?.classList.contains("bubble-row--bot")).toBe(true);
-      expect(find("details.ma2-pair__text")?.hasAttribute("open")).toBe(false);
+      expect(find("[data-chat-pair] [data-pair-text]")?.textContent).toBe(engine.view().pairing!.qr!);
+      expect(find("[data-chat-pair] [data-pair-copy]")?.textContent).toBe("Copy pairing text");
       await act(async () => { fireEvent.click(find("[data-pair-cancel]")!); });
       await until(() => !!find("[data-pair-ended]"));
       expect(find("[data-pair-ended]")?.textContent).toBe("Pairing cancelled.");
@@ -927,6 +929,24 @@ describe("Settings", () => {
     const shownCode = engine.view().pairing!.qr!;
     expect(r.container.querySelector("[data-pair-qr]")?.getAttribute("data-qr-text")).toBe(`https://moss.waifucave.com/pair/moss#${shownCode}`);
     expect(r.container.querySelector("[data-pair-text]")?.textContent).toBe(shownCode);
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writes: string[] = [];
+    const presses = new PressRecord();
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => {
+      if (!copyAllowed({ permission: CLIPBOARD_WRITE, isMainFrame: true, requestingUrl: "moss-app://app/index.html", pressed: presses.pressedWithin(1, COPY_PRESS_MS) }, "moss-app")) throw new Error("no press");
+      writes.push(value);
+    } } });
+    try {
+      const click = () => act(async () => { fireEvent.click(r.container.querySelector("[data-pair-copy]")!); });
+      await click();
+      expect(writes).toEqual([]);
+      presses.mouseDown(1);
+      await click();
+      expect(writes).toEqual([shownCode]);
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
     await act(async () => { fireEvent.click(r.container.querySelector("[data-pair-app-choice=code]")!); });
     expect(r.container.querySelector("[data-pair-qr]")?.getAttribute("data-qr-text")).toBe(`https://moss.waifucave.com/pair/code#${shownCode}`);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-pair-app-choice=moss]")!); });
@@ -1364,6 +1384,29 @@ describe("Settings", () => {
     all.unmount();
   });
 
+  test("what a plugin adds to how a bot looks stands on its look page, and not among its settings", async () => {
+    const rows: BotSetting[] = [
+      { pluginId: "acme/pets", pluginName: "Acme Pets", key: "pet", type: "enum", title: "Pet", options: [{ value: "none", title: "None" }, { value: "fox", title: "Fox" }], value: "none", set: false, about: "look" },
+      { pluginId: "acme/pets", pluginName: "Acme Pets", key: "out", type: "boolean", title: "Outside", value: true, set: false, about: "look" },
+      { pluginId: "acme/tides", pluginName: "Acme Tides", key: "night", type: "boolean", title: "Night tides", value: false, set: false },
+    ];
+    const set: unknown[] = [];
+    const { engine, bridge } = await setup();
+    const over: Partial<MossBridge> = { botSettings: async () => rows, setBotSetting: async (...a) => { set.push(a); return true; } };
+    (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
+    const look = lookAt(engine);
+    await until(() => look.container.querySelector("[data-bot-setting=pet] select") !== null);
+    expect([...look.container.querySelectorAll("[data-bot-setting]")].map((r) => r.getAttribute("data-bot-setting"))).toEqual(["pet", "out"]);
+    const pick = look.container.querySelector("[data-bot-setting=pet] select") as HTMLSelectElement;
+    fireEvent.change(pick, { target: { value: "fox" } });
+    await act(async () => { fireEvent.click(pick.parentElement!.querySelector("button")!); });
+    expect(set).toEqual([["juniper", "acme/pets", "pet", "fox"]]);
+    look.unmount();
+    const r = render(h(BotPanel, { bot: engine.view().bots.find((b) => b.id === "juniper")!, onClose: () => {} }));
+    await until(() => r.container.querySelector("[data-section='plugin:acme/tides']") !== null);
+    expect(r.container.querySelector("[data-section='plugin:acme/pets']")).toBeNull();
+  });
+
   test("a plugin's list that isn't complete: what the bot has stands there though it isn't on it, and another can be typed", async () => {
     const row: BotSetting = { pluginId: "moss/voice", pluginName: "MOSS Voice", key: "voice", type: "enum", title: "Voice", options: [{ value: "clara", title: "Clara" }], more: true, reset: true, value: "7f-own-voice", set: true };
     const set: unknown[] = [];
@@ -1553,6 +1596,9 @@ describe("the side panel's routines", () => {
     await act(async () => { fireEvent.change(at("instructions"), { target: { value: "Remind me." } }); });
     expect([...(at("often") as unknown as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(["At a time", "Every", "Once", "Written"]);
     await act(async () => { fireEvent.change(at("often"), { target: { value: "once" } }); });
+    expect(scheduleSent("at 2027-01-03 18:30", "America/New_York")).toBe("at 2027-01-03T23:30:00.000Z");
+    expect(scheduleSent("at 2027-07-03 18:30", "America/New_York")).toBe("at 2027-07-03T22:30:00.000Z");
+    expect(scheduleShown("at 2026-12-29T23:30:00Z", "Asia/Tokyo")).toBe("at 2026-12-30 08:30");
     const day = tomorrow();
     expect([at("day").value, at("time").value, r.container.querySelector("[data-routine-form] .routine__days")]).toEqual([day, "09:00", null as never]);
     await act(async () => { fireEvent.change(at("day"), { target: { value: "" } }); });
@@ -1560,7 +1606,8 @@ describe("the side panel's routines", () => {
     await act(async () => { fireEvent.change(at("day"), { target: { value: day } }); });
     await click(at("save"));
     await until(() => callsOf(e, "routine.create").length === 1);
-    expect(callsOf(e, "routine.create")[0]).toMatchObject({ name: "Call Kim", schedule: `at ${new Date(`${day}T09:00`).toISOString()}` });
+    await until(() => r.container.querySelector("[data-routine-form]") === null);
+    expect(callsOf(e, "routine.create")[0]).toMatchObject({ name: "Call Kim", schedule: `at ${day} 09:00` });
     r.unmount();
   });
 
@@ -1595,7 +1642,7 @@ describe("the side panel's routines", () => {
     await act(async () => { fireEvent.change(birthday("time"), { target: { value: "18:30" } }); });
     await click(birthday("save"));
     await until(() => birthday("form") === null);
-    expect(callsOf(e, "routine.edit").at(-1)).toEqual({ bot: "fern", id: "fern-birthday", patch: { schedule: `at ${new Date("2027-01-03T18:30").toISOString()}` } });
+    expect(callsOf(e, "routine.edit").at(-1)).toEqual({ bot: "fern", id: "fern-birthday", patch: { schedule: "at 2027-01-03 18:30" } });
     await until(() => row("fern-birthday").getAttribute("data-state") === "active");
     await click(row("fern-notes").querySelector("[data-routine-edit]"));
     expect(row("fern-notes").querySelector("[data-routine-zone]")?.textContent).toBe("New York time");
@@ -1636,7 +1683,7 @@ describe("the side panel's routines", () => {
     await act(async () => { fireEvent.change(when("time"), { target: { value: "09:30" } }); });
     await click(row("juniper-passport")!.querySelector("[data-routine-save]"));
     await until(() => callsOf(e, "routine.edit").length === 1);
-    expect(callsOf(e, "routine.edit")[0]).toMatchObject({ patch: { schedule: `at ${new Date("2031-01-31T09:30").toISOString()}` } });
+    expect(callsOf(e, "routine.edit")[0]).toMatchObject({ patch: { schedule: "at 2031-01-31 09:30" } });
     await click(row("juniper-ferry")!.querySelector("[data-routine-edit]"));
     await click(row("juniper-ferry")!.querySelector("[data-routine-remove]"));
     await click(row("juniper-ferry")!.querySelector("[data-routine-keep]"));

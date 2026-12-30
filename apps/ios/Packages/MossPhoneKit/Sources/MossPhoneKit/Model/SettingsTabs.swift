@@ -132,7 +132,7 @@ extension SettingsModel {
     }
 
     /// The phone tab's line: the host in use.
-    public var phoneLine: String { computer?.name ?? "Not paired" }
+    public var phoneLine: String { computer.map { phoneText("Paired with {0}", $0.name) } ?? phoneText("Not paired") }
 
     /// A setting's current value as plain words (never a secret).
     public func valueText(_ entry: SettingsEntry) -> String {

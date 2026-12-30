@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { ContractError } from "../contracts/common";
 import type { PlatformFetch } from "../plugin-host/pinned-fetch";
 import { LOCAL_PROVIDER_ID, setLocalModel, setLocalModelNotHere, type LocalModelPresence } from "./address";
 import type { ModelFilesChoice } from "./files-choice";
@@ -167,7 +168,7 @@ export class LocalModelService {
   files(): ModelFilesState | undefined {
     if (this.state().state === "unavailable") return undefined;
     const s = this.#files.state();
-    return this.#engine !== undefined ? { at: "here", total: s.total } : s;
+    return s.at === "here" || ("beside" in s && s.beside === true) || this.#engine === undefined ? s : { at: "here", total: s.total };
   }
 
   /** Whether what the engine starts from is where it was. A person may have moved the app or cleared the folder. */
@@ -188,11 +189,14 @@ export class LocalModelService {
     return {
       ...engine,
       acquire: async (signal, chat) => {
-        // Off sooner after an answer than it is ever let go: it ended by itself.
-        ended = engine.state() === "off" && answered !== undefined && Date.now() - answered < idleMs ? ended + 1 : 0;
+        // Off sooner after an answer than it is ever let go: it ended by itself. Counted once, whichever chat finds it so first.
+        const now = engine.state();
+        if (answered !== undefined && now !== "starting") {
+          ended = now === "off" && Date.now() - answered < idleMs ? ended + 1 : 0;
+          answered = undefined;
+        }
         if (ended >= STARTS_MOST) {
           ended = 0;
-          answered = undefined;
           throw new LocalEngineError("stopped", STOPPED_TEXT);
         }
         if (engine.state() !== "off" || await this.#stands()) {
@@ -211,13 +215,25 @@ export class LocalModelService {
     };
   }
 
-  /** The person's word on the files, once the choice is written: fetch them now, stop, or let them go (`again`: and fetch them anew). */
-  filesAre(what: "on" | "paused" | "removed" | "again"): Promise<void> {
-    return this.#next(async () => {
-      if (what === "again") await this.#gone();
+  /** The person's word on the files, once the choice is written: fetch them now, stop, let them go, or fetch them anew (`again`), beside the ones that are
+   *  here and answer meanwhile. With no room for both it is refused in words, until he says that the old ones may go first (`first`). `keep`: the ones here
+   *  stay after all. */
+  async filesAre(what: "on" | "paused" | "removed" | "again" | "keep", first = false): Promise<void> {
+    let why: string | undefined;
+    await this.#next(async () => {
+      if (what === "keep") await this.#files.keep();
+      if (what === "again") {
+        const now = this.#files.state(), here = now.at === "here" || ("beside" in now && now.beside === true);
+        // An earlier build's model can be running while this build's files are still coming.
+        // Resume those files in their own folder, leaving the working model in place.
+        const how = here ? await this.#files.again(first) : "beside";
+        if (typeof how === "object") { why = how.why; return; }
+        if (how === "first") await this.#gone();
+      }
       await this.#applyNow();
       this.#files.follow(what === "on" || what === "again");
     });
+    if (why !== undefined) throw new ContractError("refused", why);
   }
 
   async #gone(): Promise<void> {

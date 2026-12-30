@@ -226,7 +226,7 @@ export const DELIVERED_FROM: ReadonlySet<string> = new Set(["bot", "agent", "ses
  *  wait for the person (bots/deferred-commands.ts, whose constants name them; written here as text, that module reads
  *  this one). */
 export const CORE_ONLY_EVENT_TYPES: ReadonlySet<string> = new Set(["session_grant", "session_grant_copied", "session_grant_declined", "session_grant_lifted", INPUTS_TAKEN_EVENT, INPUTS_WITHDRAWN_EVENT, INPUTS_DROPPED_EVENT, OWED_EVENT, OWED_DONE_EVENT,
-  "outbound_delivery", "command_approval_asked", "command_approval_answered", "command_approval_used", "command_approval_lapsed", "command_approval_withdrawn",
+  "secret_saved", "outbound_delivery", "command_approval_asked", "command_approval_answered", "command_approval_used", "command_approval_lapsed", "command_approval_withdrawn",
   "command_approval_started", "command_approval_finished", "command_approval_not_run"]);
 
 /** What a copied `session_grant` becomes in this computer's log (review N7, H-M3): a record of another computer's grant,
@@ -424,6 +424,8 @@ export interface DurableSessionHostOptions {
   /** What a bot's conversation says of a further message of the person's that has to wait too while the gate is shut (no internet, an allowance used
    *  up). It said so before, but any message takes that card away (the owner, 2026-12-27), and it still holds. */
   waits?: (view: SessionView) => { warning: string; text: string } | undefined;
+  /** The person presses Send now on a message the gate holds, or writes another: looked at again at once. */
+  tryNow?: (view: SessionView) => Promise<void>;
   /** This computer's name: each turn's start names it, so a turn another computer left open is told from one a
    *  restart here cut off. */
   computer?: string;
@@ -1261,6 +1263,7 @@ export class DurableSessionHost implements SessionHost {
   readonly #epoch: (() => number | undefined) | undefined;
   readonly #mayStart: ((view: SessionView) => boolean) | undefined;
   readonly #waits: DurableSessionHostOptions["waits"];
+  readonly #tryNow: DurableSessionHostOptions["tryNow"];
   readonly #computer: string | undefined;
   readonly #others: (() => readonly string[]) | undefined;
   readonly #runsHere: ((view: SessionView) => boolean) | undefined;
@@ -1366,6 +1369,7 @@ export class DurableSessionHost implements SessionHost {
     this.#epoch = opts.epoch;
     this.#mayStart = opts.mayStart;
     this.#waits = opts.waits;
+    this.#tryNow = opts.tryNow;
     this.#computer = opts.computer;
     this.#others = opts.others;
     this.#runsHere = opts.runsHere;
@@ -1739,7 +1743,10 @@ export class DurableSessionHost implements SessionHost {
   async sendWaiting(id: string, seq: number): Promise<void> {
     const s = this.#live(id);
     const item = this.#waitingItem(s, seq);
-    if (!s.running) return this.#pump(s);
+    if (!s.running) {
+      await this.#tryNow?.(this.#viewOf(s));
+      return this.#pump(s);
+    }
     if (!s.running.stoppedByUser && s.meta.kind !== "bot" && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
       // A restart must know that the agent may already have this message before we hand it over.
       this.#record(s, { type: "driver", event: { type: INPUTS_WITHDRAWN_EVENT, orders: [seq] } }, true);
@@ -2012,8 +2019,9 @@ export class DurableSessionHost implements SessionHost {
     const commands = s.meta.commands;
     const cut = commands?.filter((c) => c.cut !== true && (engineStarted || c.engine !== true)) ?? [];
     if (commands === undefined || cut.length === 0) return;
-    for (const c of cut) this.#tryRecord(s, { type: "driver", event: { type: "bg_task_exited", taskId: c.id, title: c.title, exitCode: null, failed: false, killed: true } }, true);
-    this.#keepCommands(s, commands.map((c) => (cut.includes(c) ? { ...c, cut: true as const } : c)));
+    // One whose line couldn't be written is kept as running, and said at the next look.
+    const said = cut.filter((c) => this.#tryRecord(s, { type: "driver", event: { type: "bg_task_exited", taskId: c.id, title: c.title, exitCode: null, failed: false, killed: true } }, true));
+    if (said.length > 0) this.#keepCommands(s, commands.map((c) => (said.includes(c) ? { ...c, cut: true as const } : c)));
   }
 
   /** `TurnControl.takeStopped` for the running turn of `id`: for an agent that starts its runtime again inside the turn. */
@@ -3964,6 +3972,7 @@ export class DurableSessionHost implements SessionHost {
       const waits = startsNow || input.from !== "user" || s.meta.kind !== "bot" ? undefined : this.#waits?.(this.#viewOf(s));
       if (waits !== undefined) this.#tryRecord(s, { type: "driver", event: { type: "continuity_warning", threadId: s.meta.id, ...waits } });
       this.#pump(s);
+      if (!startsNow && input.from === "user") void this.#tryNow?.(this.#viewOf(s)).catch(() => {});
       return { disposition, seq: record.seq };
     }
     if (input.from !== "user" && s.driver?.canFold && !(input.from === "routine" && input.wakes !== undefined)) {

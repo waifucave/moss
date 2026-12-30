@@ -229,6 +229,8 @@ export interface StartPluginHostOptions {
   home: string;
   computer: string;
   registry: PluginRegistry;
+  /** The bots that are there, once they are known (`PluginSettingsOptions.bots`). */
+  bots?: () => readonly string[] | undefined;
   /** The contract secret store (lane C's). */
   secrets: SecretStore;
   /** The sealed card for a setting that moves a plugin's host (`PluginSettings.setByUser`). */
@@ -660,7 +662,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     log: pluginLog,
   });
 
-  const settings = new PluginSettings({ registry: o.registry, backend: filePluginSettings(o.home), secrets: o.secrets, ...(o.openCard ? { openCard: o.openCard } : {}), ...(o.emit ? { emit: o.emit } : {}), ...(o.log ? { log: o.log } : {}) });
+  const settings = new PluginSettings({ registry: o.registry, backend: filePluginSettings(o.home), secrets: o.secrets, ...(o.bots ? { bots: o.bots } : {}), ...(o.openCard ? { openCard: o.openCard } : {}), ...(o.emit ? { emit: o.emit } : {}), ...(o.log ? { log: o.log } : {}) });
   // A setting changed: its plugin's own layer hears which key (`settings.watch` in its parts), never the value.
   const offSettingsEvents = settings.watch((c) => o.emit?.({ type: "plugin_settings_changed", pluginId: c.pluginId, key: c.key }));
   const uiSendWindows = new Map<string, { start: number; n: number }>();

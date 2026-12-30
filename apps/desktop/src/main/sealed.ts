@@ -32,6 +32,8 @@ export interface SealedCard {
    *  plain `approvals` places these alone. */
   ownedBy?: readonly string[];
   origin: string;
+  /** Somebody else than the person wanted it (`CardMeta.wantedByOther`). */
+  wantedByOther?: true;
   issuedAt: number;
   expiresAt: number | null;
   hash: string;
@@ -156,7 +158,7 @@ export class SealedFrames {
     if (c === null || typeof c !== "object" || typeof c.id !== "string" || typeof c.hash !== "string" || !Array.isArray(c.options)) return;
     this.cards.set(c.id, {
       id: c.id, kind: String(c.kind ?? "tool"), ...(typeof c.change === "string" ? { change: c.change } : {}), computer: c.computer ?? null, session: c.session, bot: c.bot,
-      pluginId: c.pluginId, ...(Array.isArray(c.ownedBy) ? { ownedBy: c.ownedBy.filter((x): x is string => typeof x === "string") } : {}), origin: String(c.origin ?? "user"), issuedAt: Number(c.issuedAt ?? this.now()),
+      pluginId: c.pluginId, ...(Array.isArray(c.ownedBy) ? { ownedBy: c.ownedBy.filter((x): x is string => typeof x === "string") } : {}), origin: String(c.origin ?? "user"), ...(c.wantedByOther === true ? { wantedByOther: true as const } : {}), issuedAt: Number(c.issuedAt ?? this.now()),
       expiresAt: c.expiresAt == null ? null : Number(c.expiresAt), hash: c.hash, fields: c.fields ?? {}, options: c.options,
       ...(Array.isArray(c.children) ? { children: c.children } : {}), ...sayOf(c.say),
       ...(c.access === "app" || c.access === "foreground" ? { access: c.access } : {}), ...(typeof c.accessRow === "string" ? { accessRow: c.accessRow } : {}),

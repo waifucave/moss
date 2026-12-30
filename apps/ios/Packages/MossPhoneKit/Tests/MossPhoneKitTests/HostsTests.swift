@@ -5,6 +5,25 @@ import XCTest
 /// Unit tests for multiple paired hosts on iPhone (MOSS and MOSS Code).
 @MainActor
 final class HostsTests: XCTestCase {
+    func testRemovalUsesTheConfirmedRowAfterTheDialogClosed() async throws {
+        let settings = SettingsModel(client: FakeEngineClient(scenario: .multiHost), app: .moss)
+        await settings.load()
+        let other = try XCTUnwrap(settings.hosts.first { !$0.isActive })
+        settings.requestRemoveHost(other)
+        let pressed = try XCTUnwrap(settings.confirmingRemoveHost)
+        settings.cancelRemoveHost()
+        let cancelled = await settings.confirmRemoveHost()
+        XCTAssertNil(cancelled)
+        XCTAssertEqual(settings.hosts.count, 2)
+        settings.requestRemoveHost(other)
+        settings.cancelRemoveHost()
+        let removed = await settings.confirmRemoveHost(id: pressed.id)
+        XCTAssertEqual(removed?.removedID, other.id)
+        XCTAssertEqual(settings.hosts.map(\.name), ["Studio"])
+        let twice = await settings.confirmRemoveHost(id: pressed.id)
+        XCTAssertNil(twice)
+    }
+
     func testUpgradeFromSinglePairingAppearsAsOnlyActiveHost() async {
         let client = FakeEngineClient(scenario: .idle)
         let settings = SettingsModel(client: client, app: .moss, version: "1.0 (1)")

@@ -19,6 +19,7 @@ import { FAILED_TURN_STEP } from "./failed-turn-step";
 import { CARDS_STEP } from "./cards-step";
 import { ROUTER_STEP } from "./router-step";
 import { CODE_WALK_STEP } from "./code-walk-step";
+import { CODE_TURNS_STEP } from "./code-turns-step";
 import { ARRIVALS_STEP } from "./arrivals-step";
 import { ADDONS_STEP } from "./addons-step";
 import { ARCHIVE_STEP } from "./archive-step";
@@ -74,6 +75,7 @@ import { EDITOR_STEPS } from "./editor-step";
 import { PREVIEW_DEVICE_STEPS } from "./preview-device-step";
 import { BOT_HOLD_STEP } from "./bot-hold-step";
 import { NOTIFICATION_CLICK_STEP } from "./notification-click-step";
+import { CHARACTER_SCREEN_STEP } from "./character-screen-step";
 import { BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP } from "./host-step";
 
 export type Status = "PASS" | "FAIL" | "BLOCKED";
@@ -177,6 +179,7 @@ export const FULL_STEPS = [
   // Lane RT's row: after every row it could renumber but the cold start and the idle row, which stays last.
   ROUTER_STEP,
   CODE_WALK_STEP,
+  CODE_TURNS_STEP,
   RELEASE_INSTALL_STEP,
   RELEASE_BEHIND_STEP,
   RELEASE_AHEAD_STEP,
@@ -186,6 +189,7 @@ export const FULL_STEPS = [
   HOST_STEP,
   HOST_GAVE_UP_STEP,
   HOST_IDLE_STEP,
+  CHARACTER_SCREEN_STEP,
   BOT_HOLD_STEP,
   NOTIFICATION_CLICK_STEP,
   BROWSER_HOST_STEP,

@@ -281,7 +281,15 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
 
     /// What the bot can't say itself about the connection, a plan or its model: a card like a failed turn's, orange, or red when the model has ended.
     public enum Warning: Sendable { case internet, localModel, allowance, plan, modelEnded }
+    public var savedSecret: String?
+    public static func receipt(id: String, name: String, at: Int64) -> ChatMessage {
+        var row = ChatMessage(id: id, role: .note, text: name, at: at)
+        row.savedSecret = name
+        return row
+    }
     public var warning: Warning?
+    /// The same in a coding session, which says it as a line of its own.
+    var lineWarning: Warning?
     public static func warning(_ warning: Warning, id: String, text: String, at: Int64) -> ChatMessage {
         var m = ChatMessage(id: id, role: .note, text: text, at: at)
         m.warning = warning
@@ -563,7 +571,7 @@ public struct PairingProposal: Hashable, Sendable {
     public init(pairingId: String, computer: String, words: [String]) { self.pairingId = pairingId; self.computer = computer; self.words = words }
 }
 
-public enum PairingError: Error, Equatable, Sendable { case unreadableCode, expired, wordsDoNotMatch, computerDeclined, unreachable, openInOtherApp(PhoneApp) }
+public enum PairingError: Error, Equatable, Sendable { case unreadableCode, expired, wordsDoNotMatch, computerDeclined, cancelledThere, connectionLost, unreachable, openInOtherApp(PhoneApp) }
 
 /// Only the state and identity from the engine's activity feed.
 public struct PhoneActivity: Decodable, Hashable, Sendable {
@@ -629,7 +637,7 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     public var didntRun: Bool { once == true && pausedWhy != nil }
     /// "New York time", where its hours are another zone's; every so often is the same everywhere.
     public var zoneWords: String? {
-        guard let zone, once != true, schedule?.hasPrefix("every ") != true else { return nil }
+        guard let zone, zone != TimeZone.autoupdatingCurrent.identifier, schedule?.hasPrefix("every ") != true else { return nil }
         return phoneText("{0} time", Sealed.visible(zone.split(separator: "/").last.map(String.init) ?? zone).replacingOccurrences(of: "_", with: " "))
     }
     /// The schedule it has, as the engine keeps it; none for a routine something else starts.

@@ -208,6 +208,21 @@ const clock = (ms: number): string => new Date(ms).toLocaleTimeString(windowLang
 
 /** Pairing a device without an account (§8.1): show a code here (and a picture of it for a phone), or enter the other device's. The
  *  joining screen shows the words to compare with the host's sealed card. */
+export function CopyPairingText({ text }: { text: string }) {
+  const [result, setResult] = useState<"copied" | "failed">();
+  useEffect(() => { setResult(undefined); }, [text]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setResult("copied");
+    } catch { setResult("failed"); }
+  };
+  return <>
+    <button type="button" className="cl-settings__button" data-pair-copy onClick={() => void copy()}>{S.copyPairingText}</button>
+    {result && <span role="status">{result === "copied" ? S.pairCopied : S.pairCopyFailed}</span>}
+  </>;
+}
+
 function Pairing({ props }: { props: SettingsModalProps }) {
   const [code, setCode] = useState("");
   // The QR is a link the phone's own Camera can open, in the app the person picks (the code itself doesn't say which).
@@ -275,6 +290,10 @@ function Pairing({ props }: { props: SettingsModalProps }) {
                 )}
                 {p.qr && (
                   <>
+                    <div className="cl-settings__pair-text">
+                      <div className="cl-settings__control"><span>{S.pairTextNote}</span><CopyPairingText text={p.qr} /></div>
+                      <p className="cl-settings__pair-qrtext">{p.qr}</p>
+                    </div>
                     <p className="cl-settings__note">{S.pairQrNote}</p>
                     <div className="cl-settings__segmented" role="radiogroup" aria-label={S.pairAppLabel} data-pairing-app={phoneApp}>
                       {PAIR_APPS.map((a) => (
@@ -285,10 +304,6 @@ function Pairing({ props }: { props: SettingsModalProps }) {
                     </div>
                     <QrPicture text={pairingQrText(phoneApp, p.qr)} label={S.pairQrNote} />
                     <p className="cl-settings__note">{S.pairPhoneNote}</p>
-                    <details className="cl-settings__pair-text">
-                      <summary>{S.pairTextNote}</summary>
-                      <p className="cl-settings__pair-qrtext">{p.qr}</p>
-                    </details>
                   </>
                 )}
                 {p.expiresAt !== undefined && p.expiresAt > 0 && <p className="cl-settings__note" data-pairing-expiry>{S.pairExpires(clock(p.expiresAt))}</p>}
@@ -846,6 +861,8 @@ function Page({ props }: { props: SettingsModalProps }) {
               <Choice label={S.textSize} value={values.appearance.textSize} options={["small", "default", "large"] as const} labels={S.textSizes} onChange={(v) => onChange("appearance.textSize", v)} path="appearance.textSize" />
             </Row>
           )}
+          <OwnRow door={props.door} id="ui.timeZone" item={props.item} />
+          <OwnRow door={props.door} id="ui.deviceTimeZone" item={props.item} />
           <OwnRow door={props.door} id="ui.newSessionKey" item={props.item} waiting={props.waiting} />
           <OwnRow door={props.door} id="ui.newSessionKeyTaken" item={props.item} />
           <OwnRow door={props.door} id="ui.codeTheme" item={props.item} waiting={props.waiting} />

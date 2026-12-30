@@ -128,6 +128,8 @@ describe("the chosen peer's bot side comes up late (two real coordinators, no se
     // The press says it plainly, and the choice is kept.
     expect(pressed).toBe("Beta can't run your bots yet, so they stay on Alpha. They move when it can.");
     expect(b.choice.current()).toBe(beta.id);
+    // A notice door that comes after it was raised hears it too.
+    b.setWaitingNotice({ raise: (c) => noticed.push(`again ${c}`), clear: () => noticed.push("cleared") });
     const both: number[] = [];
     const t0 = Date.now();
     let came = false;
@@ -142,7 +144,7 @@ describe("the chosen peer's bot side comes up late (two real coordinators, no se
     expect(both).toEqual([]);
     expect({ alpha: a.lease.canAct(), beta: b.lease.canAct() }).toEqual({ alpha: false, beta: true });
     await waitFor(() => noticed.includes("cleared"), 5_000);
-    expect(noticed).toEqual(["raised Beta", "cleared"]);
+    expect(noticed).toEqual(["raised Beta", "again Beta", "cleared"]);
   }, 60_000);
 });
 

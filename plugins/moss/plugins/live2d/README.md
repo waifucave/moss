@@ -25,7 +25,10 @@ Put it beside the model file, in the user's avatar folder (never in the plugin o
 ```
 
 - Each section maps a plain name (letters, digits, `_`, `.`, `-`, at most 32 characters; up to 128 names per section) to
-  one thing in the model: a parameter id, or a settings expression name or motion group.
+  one thing in the model: a parameter id, or a settings expression name or motion group. An `outfit` name may take any
+  parameter that goes from 0 to 1, whatever its id: a part that shows from the start is on until it is switched off.
+- A motion named for a state (`listening`, `thinking`, `working`, `asking`, `stuck`, `done`, `asleep`) plays once when the
+  figure comes to it, beside the state's expression.
 - Names are Unicode letters, so `脸红` works as well as `blush`.
 - It is read only when the model is loaded from a plain file or folder (not from a zip), is at most 256 KiB, and only names
   are taken from it: no paths, no URLs, nothing that is run.
@@ -34,6 +37,8 @@ Put it beside the model file, in the user's avatar folder (never in the plugin o
 ## What she does on her own
 
 - A glance at the composer while the user types, at the conversation while a turn runs, never at the pointer.
+- On the person's screen she says which cells of her frame she is drawn in (`setShape`), twice a second, so clicks beside her
+  go to what is under her.
 - Breathing, blinking and idle sway, off under reduced motion. At most 30 frames a second at rest, 60 while speech plays;
   stopped while hidden or off screen.
 - Textures stay inside a 256 MiB budget (all scaled down by one factor when a model is larger), no side over 4096.

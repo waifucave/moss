@@ -6,6 +6,7 @@ import { copyReplyMath } from "../../../scripts/reply-math";
 //   out/main/index.js        the main process, one ESM file for Electron's Node (electron stays external)
 //   out/main/preload.cjs     the one preload (sandboxed preloads are CommonJS)
 //   out/renderer/window/     MOSS's own window: index.html, window.js (its React app, the living-bots kit inside), window.css, pages.css
+//   out/renderer/figure/     the document a bot's character is drawn in
 //   out/main/native/screen.node  macOS: the screen add-on (native/input/macos/screen.mm), the overlap check's window list
 //
 // `--test-build`: the main process and the window are compiled with the test-build label (scripts/test-build.ts) in
@@ -61,6 +62,17 @@ await build({
   minify: true, sourcemap: "none", define: { "process.env.NODE_ENV": '"production"' },
   external: Object.keys(IMPORT_MAP.imports),
 }, "the file editor");
+// A bot's character has a document of its own too. The plugins' clients that draw there share its React and SDK.
+const figureOut = join(out, "renderer", "figure");
+await buildLayerModules(root, out, join(figureOut, "_moss"), join(root, "../../packages/plugin-sdk/src/ui/index.tsx"),
+  { target: "browser", format: "esm", minify: true, define: { "process.env.NODE_ENV": '"production"' } }, Object.keys(IMPORT_MAP.imports), build);
+await build({
+  entrypoints: [join(root, "src/window/figure/frame.tsx")], outdir: figureOut, naming: "frame.[ext]", target: "browser", format: "esm",
+  minify: true, sourcemap: "none", define: { "process.env.NODE_ENV": '"production"', ...testBuildDefine(testBuild) }, external: Object.keys(IMPORT_MAP.imports),
+}, "a bot's character");
+writeFileSync(join(figureOut, "frame.css"), [
+  "../desktop/src/layer/layer.css", "src/window/figure/frame.css",
+].map(file => readFileSync(join(root, file), "utf8")).join("\n"));
 writeFileSync(join(editorOut, "frame.css"), [
   "../desktop/src/layer/layer.css", "../../packages/plugin-sdk/src/ui/part-lines.css", "../../packages/plugin-sdk/src/ui/choice-menu/choice-menu.css",
   "src/window/editor/frame.css",

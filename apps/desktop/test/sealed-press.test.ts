@@ -13,15 +13,17 @@ afterAll(async () => {
 });
 import { FRESH_SETTLE_MS, PRESS_AGAIN_TEXT, buttonPage, ownCardPage } from "../src/main/sealed-pages";
 
-function load(html: string, answers: string[]) {
+/** `watched`: what each observer the page makes is given, in order. */
+function load(html: string, answers: string[], watched: Element[][] = []) {
   const g = globalThis as unknown as Record<string, unknown>;
   const body = /<body[^>]*>([\s\S]*?)<\/body>/.exec(html)?.[1] ?? "";
   const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
   document.body.innerHTML = body;
   delete document.body.dataset.ready;
   g.IntersectionObserver = class {
-    constructor(private cb: (e: unknown[]) => void) {}
-    observe(t: Element) { this.cb([{ target: t, intersectionRatio: 1, isVisible: true, time: performance.now() }]); }
+    private readonly on: Element[] = [];
+    constructor(private cb: (e: unknown[]) => void) { watched.push(this.on); }
+    observe(t: Element) { this.on.push(t); this.cb([{ target: t, intersectionRatio: 1, isVisible: true, time: performance.now() }]); }
     unobserve() {}
   };
   for (const b of document.querySelectorAll(".seal-button")) (b as unknown as { getBoundingClientRect: () => unknown }).getBoundingClientRect = () => ({ width: 80, height: 32 });
@@ -55,6 +57,18 @@ describe("a press before the page is ready", () => {
     await wait(FRESH_SETTLE_MS + 40);
     expect(answers).toEqual(["approve"]);
     window.dispatchEvent(new Event("pagehide"));
+  });
+  test("a card's whole page watches each of its answers from the start, and a press reads the one it is on by that watch", async () => {
+    const answers: string[] = [], made: Element[][] = [];
+    const page = ownCardPage({ cardId: "c1", token: "t", origin: "x", issuedAt: 0, expiresAt: null, options: [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }], fields: {} } as never);
+    const { win, doc } = load(page, answers, made);
+    const kinds = () => made.map((w) => w.map((e) => (e as HTMLElement).dataset.kind));
+    expect(kinds()).toEqual([["deny", "approve"]]);
+    doc.dispatchEvent(new Event("pointerover"));
+    await wait(1_150);
+    press(win, "click", doc.querySelector(".seal-button[data-kind=approve]")!);
+    await wait(FRESH_SETTLE_MS + 40);
+    expect([answers, kinds()]).toEqual([["approve"], [["deny", "approve", "approve", "approve"]]]);
   });
   test("the fallback card: says to press again, then answers once the pointer is in and a second has passed", async () => {
     const answers: string[] = [];

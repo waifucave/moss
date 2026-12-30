@@ -12,6 +12,9 @@ final class SideAsk {
     static let hint = "Ask something beside this session. Its agent works on, and nothing from here reaches it."
     nonisolated static func off(_ agent: String) -> String { "\(agent) can't hold a side chat yet." }
 
+    struct Pending: Equatable {
+        let words, id: String
+    }
     let session: String
     /// The answer it is about, as it was written; `nil`: none, or the person took it off.
     var about: String?
@@ -22,29 +25,55 @@ final class SideAsk {
 
     init(session: String, about: String?, client: any EngineClient) { self.session = session; self.about = about; self.client = client }
 
+    /// The question's words and the answer they quote wait for their session: the sheet they are written in may be swiped away. Words
+    /// on their way are not waiting: they come back only where they didn't go.
+    private var place: String { "ask:" + session }
+    private var quotePlace: String { "about:" + session }
+    @ObservationIgnored private weak var store: SessionsListModel?
+    func restore(from sessions: SessionsListModel) {
+        store = sessions
+        guard draft.isEmpty, let words = sessions.unsent[place] else { return }
+        draft = words
+        if about == nil { about = sessions.unsent[quotePlace] }
+    }
+    func keep(in sessions: SessionsListModel) {
+        guard !going else { return }
+        sessions.unsent[place] = draft.isEmpty ? nil : draft
+        sessions.unsent[quotePlace] = draft.isEmpty ? nil : about
+    }
+
     var canSend: Bool { !going && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// Begins the chat with the question. `nil`: there is none, `note` says why, and the words stay.
-    func send() async -> (chat: String, unsent: String?)? {
+    func send() async -> (chat: String, unsent: Pending?)? {
         guard canSend else { return nil }
         going = true
         note = nil
         defer { going = false }
+        store?.unsent[place] = nil
+        store?.unsent[quotePlace] = nil
         do {
             let begun = try await Self.begin(beside: session, Self.asking(draft.trimmingCharacters(in: .whitespacesAndNewlines), about: about), client: client)
             draft = ""
             about = nil
             return begun
         } catch let e as EnvironmentRefused { note = e.words }
-        catch { note = "That didn't work. Try again." }
+        catch { note = phoneText("That didn't work. Try again.") }
+        // The sheet may be gone: the words wait for the next one, unless others were written there since.
+        if let store, store.unsent[place] == nil {
+            store.unsent[place] = draft
+            store.unsent[quotePlace] = about
+        }
         return nil
     }
 
     /// Once the chat is there, words that didn't go wait in its own box.
-    static func begin(beside session: String, _ words: String, client: any EngineClient) async throws -> (chat: String, unsent: String?) {
+    static func begin(beside session: String, _ words: String, client: any EngineClient) async throws -> (chat: String, unsent: Pending?) {
         guard let chat = try await client.act(session: session, .sideChat) else { throw MessageBoxNotOffered() }
         guard !words.isEmpty else { return (chat, nil) }
-        do { try await client.send(session: chat, text: words, clientMessageId: UUID().uuidString, images: [], files: []) } catch { return (chat, words) }
+        let message = Pending(words: words, id: UUID().uuidString)
+        do { try await client.send(session: chat, text: words, clientMessageId: message.id, images: [], files: []) }
+        catch { return (chat, message) }
         return (chat, nil)
     }
 

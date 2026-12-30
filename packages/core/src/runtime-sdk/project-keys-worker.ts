@@ -22,7 +22,9 @@ export interface MemberFiles {
   again?: true;
 }
 
+export interface ProjectRecovery { finished: boolean; message?: string; readOnly?: true }
 export interface ProjectKeysAnswer {
+  recovery?: ProjectRecovery;
   prepared?: true;
   ok: boolean;
   keys?: { transcriptProjectKey: string; memoryProjectKey: string; tempProjectKey: string; mossMemoryRoot: string; gitTop: string | null };
@@ -31,10 +33,15 @@ export interface ProjectKeysAnswer {
   slow?: true;
 }
 
-declare const self: { onmessage: ((e: { data: { cwd: string } | MemberFiles }) => void) | null; postMessage(m: unknown): void };
+declare const self: { onmessage: ((e: { data: { cwd: string } | MemberFiles | { note: string } }) => void) | null; postMessage(m: unknown): void };
 
 self.onmessage = async (e) => {
   try {
+    if ("note" in e.data) {
+      const { recoverProjectFile } = await import("../sessions/atomic-file");
+      self.postMessage({ ok: true, recovery: recoverProjectFile(e.data.note) } satisfies ProjectKeysAnswer);
+      return;
+    }
     if ("daemon" in e.data) {
       // Only a new project member needs the record writers and the protocol schemas.
       const [{ AgentTranscript }, { writeAgentRecord }, { writeJsonAtomic }, { sessionMetaPath, sessionLogPath }] = await Promise.all([
