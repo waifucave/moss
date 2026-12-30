@@ -5,7 +5,7 @@
 // needs them, so both are looked at here: a `response.create` that is answered, and a POST to a Responses address. Everything else passes
 // through as it is. A request is searched for its conversation's key alone, and nothing of it is kept or told.
 import { closeResponsesWebSockets } from "@waifucave/clover-provider-runtime";
-import { SocketTrace, type TurnWay } from "@waifucave/moss-plugin-sdk/model-socket";
+import { endsAnswer, SocketTrace, type TurnWay } from "@waifucave/moss-plugin-sdk/model-socket";
 import { sample, slept } from "../clock/running-time";
 
 /** A turn's way, as the thread tells it: the address without its query, and the conversation's key where the request has one. */
@@ -14,6 +14,12 @@ export interface TurnWayMessage {
   url: string;
   conversation?: string;
   way: TurnWay;
+}
+
+/** Told to a session's thread: the key of the provider at this address was replaced or removed. */
+export interface KeyReplacedMessage {
+  kind: "moss-key-replaced";
+  url: string;
 }
 
 const isTurn = (url: string): boolean => /^(https?|wss?):\/\/[^/?#]+\/[^?#]*\/responses$/.test(url);
@@ -29,7 +35,9 @@ export function conversationIn(request: string): string | undefined {
   return to > from && to - from <= 256 ? request.slice(from, to) : undefined;
 }
 
-export function tellTurnWays(tell: (m: TurnWayMessage) => void, scope: { WebSocket: typeof WebSocket; fetch: typeof fetch } = globalThis as never): void {
+export function tellTurnWays(tell: (m: TurnWayMessage) => void, scope: { WebSocket: typeof WebSocket; fetch: typeof fetch } = globalThis as never): { keyReplaced(url: string): void } {
+  /** The connections open now, each by its address and what ends it once its key was replaced. */
+  const open = new Map<object, { at: string; oldKey(): void }>();
   /** The last socket of each conversation, and of each address for a turn whose conversation never got one open. */
   const traces = new Map<string, SocketTrace>();
   const keep = (key: string, trace: SocketTrace): void => {
@@ -49,6 +57,8 @@ export function tellTurnWays(tell: (m: TurnWayMessage) => void, scope: { WebSock
     readonly #at: string;
     #heard = sample();
     #opened = false;
+    #asked = false;
+    #oldKey = false;
 
     constructor(url: string | URL, init?: never) {
       super(url, init);
@@ -59,9 +69,19 @@ export function tellTurnWays(tell: (m: TurnWayMessage) => void, scope: { WebSock
       this.addEventListener("error", () => { if (!this.#opened) { trace.refused(); keep(bare(at), trace); } });
       this.addEventListener("message", (e) => {
         this.#heard = sample();
-        if (typeof e.data === "string") trace.message(e.data);
+        if (typeof e.data !== "string") return;
+        trace.message(e.data);
+        if (!this.#asked || !endsAnswer(e.data)) return;
+        this.#asked = false;
+        // Behind the adapter's own listener, which takes this message first.
+        if (this.#oldKey) setTimeout(() => super.close(), 0);
       });
-      this.addEventListener("close", () => trace.closed());
+      this.addEventListener("close", () => { open.delete(this); trace.closed(); });
+      open.set(this, { at: bare(at), oldKey: () => {
+        this.#oldKey = true;
+        // One still opening is let go at its first request.
+        if (this.#opened && !this.#asked) super.close();
+      } });
     }
 
     override send(data: string | Bun.BufferSource): void {
@@ -72,13 +92,15 @@ export function tellTurnWays(tell: (m: TurnWayMessage) => void, scope: { WebSock
       keep(key ?? bare(at), trace);
       // A connection from before the computer slept may be dead without a word, and the request on it would wait a minute for nothing: it is
       // let go with nothing sent, and this turn goes as an ordinary request. The next opens another.
-      if (slept(this.#heard)) {
+      // One opened with a key the person has replaced since carries no further request either.
+      if (slept(this.#heard) || (this.#oldKey && !this.#asked)) {
         super.close();
         trace.sent(true);
         trace.closed();
-        throw new Error("the computer slept since this connection last spoke");
+        throw new Error("this connection is from before the computer slept, or before its key was replaced");
       }
       this.#heard = sample();
+      this.#asked = true;
       trace.sent(true);
       trace.onAnswer = () => say(at, key, { over: "websocket" });
       super.send(data);
@@ -100,6 +122,7 @@ export function tellTurnWays(tell: (m: TurnWayMessage) => void, scope: { WebSock
     return plain(input, init);
   };
   scope.fetch = Object.assign(looked, plain) as typeof fetch;
+  return { keyReplaced: (url) => { for (const s of [...open.values()]) if (s.at === url) s.oldKey(); } };
 }
 
 /** The session is ending: its conversations' connections close with a word to their servers, not with the thread. */

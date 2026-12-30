@@ -11,6 +11,7 @@ import { fetchFailure } from "./fetch-wire";
 import type { InvocationTable } from "./invocations";
 import { errorToWire } from "./link";
 import { fits, messageCost, messageField, socketLimitsFor, type SocketLimits } from "./socket-wire";
+import { endsAnswer } from "@waifucave/moss-plugin-sdk/model-socket";
 import { afterRunning, sample, slept } from "../clock/running-time";
 
 export interface SocketChannelOptions {
@@ -30,6 +31,9 @@ export interface SocketChannelOptions {
 
 export interface SocketChannel {
   methods: Record<string, MethodHandler>;
+  /** The person replaced or removed the key this plugin's models are reached with, or signed out: a model's connection
+   *  keeps the key it opened with, so the idle ones close now and a busy one once its answer is whole. Says how many. */
+  keyReplaced(pluginId: string): { closed: number; after: number };
   /** The connection closed: every socket is closed. */
   closeAll(): void;
   readonly open: number;
@@ -44,6 +48,10 @@ interface Open {
   limits: SocketLimits;
   /** When it last carried a message, either way. */
   heard: ReturnType<typeof sample>;
+  /** A model's: a request on it isn't answered whole yet. */
+  asked: boolean;
+  /** A model's: opened with a key the person has replaced since. It carries no further request. */
+  oldKey: boolean;
   /** Ends the opening. */
   abort: AbortController;
   socket?: HostKeyedSocket;
@@ -130,6 +138,14 @@ export function socketChannel(o: SocketChannelOptions): SocketChannel {
     tellEnd(id, s, { code: 1008, reason: why, error: new ContractError("refused", why) as unknown as NonNullable<Closed["error"]> });
   };
 
+  /** Ends a model's connection whose key was replaced, behind what the plugin hasn't taken yet. */
+  const letKeyGo = (id: string, s: Open) => {
+    if (s.done || s.ended !== undefined) return;
+    s.ended = { code: 1001, reason: "the key was replaced" };
+    s.socket?.close(1001, "going away");
+    pump(id, s);
+  };
+
   const mine = (p: { pluginId: string; socketId: string }): Open | undefined => {
     const s = opens.get(p.socketId);
     return s !== undefined && s.pluginId === p.pluginId && !s.done ? s : undefined;
@@ -151,7 +167,7 @@ export function socketChannel(o: SocketChannelOptions): SocketChannel {
       const headerBytes = p.headers.reduce((n, [k, v]) => n + Buffer.byteLength(k) + Buffer.byteLength(v), 0);
       if (headerBytes > L.headerBytes) throw new ContractError("invalid", `a socket's headers are at most ${L.headerBytes} bytes`);
       const caller = o.invocations.callerFor(p.pluginId, p.invocation);
-      const s: Open = { pluginId: p.pluginId, models, limits: L, heard: sample(), abort: new AbortController(), unsent: 0, owed: 0, unread: 0, queue: [], held: false, letGo: false, done: false };
+      const s: Open = { pluginId: p.pluginId, models, limits: L, heard: sample(), asked: false, oldKey: false, abort: new AbortController(), unsent: 0, owed: 0, unread: 0, queue: [], held: false, letGo: false, done: false };
       opens.set(p.socketId, s);
       const { auth, bytes, idleTimeoutMs } = p.options ?? {};
       let socket: HostKeyedSocket;
@@ -179,13 +195,16 @@ export function socketChannel(o: SocketChannelOptions): SocketChannel {
         s.heard = sample();
         s.queue.push(m);
         pump(p.socketId, s);
+        if (!s.asked || typeof m !== "string" || !endsAnswer(m)) return;
+        s.asked = false;
+        if (s.oldKey) letKeyGo(p.socketId, s);
       };
       socket.onmessage = take;
       socket.onbytes = take;
       // Last: one that spoke and closed before now hands over its words first.
       socket.onclose = (end) => {
         if (s.done) return;
-        s.ended = end;
+        s.ended ??= end;
         pump(p.socketId, s);
       };
       return { protocol: socket.protocol, ...(models ? { messageBytes: L.messageBytes, heldBytes: L.heldBytes } : {}) };
@@ -206,7 +225,10 @@ export function socketChannel(o: SocketChannelOptions): SocketChannel {
         tellEnd(p.socketId, s, { code: 1001, reason: "the computer slept" });
         return ok;
       }
+      // It was still opening when its key was replaced: as above, nothing is sent with the old one.
+      if (s.oldKey && !s.asked) return letKeyGo(p.socketId, s), ok;
       s.heard = sample();
+      s.asked = s.models;
       s.unsent += cost;
       s.owed += cost;
       // False: it is closing, which `onclose` tells.
@@ -237,6 +259,17 @@ export function socketChannel(o: SocketChannelOptions): SocketChannel {
 
   return {
     methods,
+    keyReplaced(pluginId) {
+      const n = { closed: 0, after: 0 };
+      for (const [id, s] of [...opens]) {
+        if (s.pluginId !== pluginId || !s.models || s.done || s.oldKey) continue;
+        s.oldKey = true;
+        if (s.socket === undefined) continue;
+        if (s.asked) n.after++;
+        else n.closed++, letKeyGo(id, s);
+      }
+      return n;
+    },
     closeAll() {
       for (const [id, s] of [...opens]) {
         s.abort.abort();

@@ -86,6 +86,20 @@ function errorOf(text: string): string | undefined {
   }
 }
 
+const ENDS = new Set(["response.completed", "response.done", "response.failed", "response.incomplete", "response.cancelled", "error"]);
+
+/** Whether a message is the last of an answer. The type stands first as the makers write it; elsewhere the message is read whole. */
+export function endsAnswer(text: string): boolean {
+  const first = /^\s*\{\s*"type"\s*:\s*"([\w.]{1,64})"/.exec(text)?.[1];
+  if (first !== undefined) return ENDS.has(first);
+  if (![...ENDS].some((type) => text.includes(`"${type}"`))) return false;
+  try {
+    return ENDS.has((JSON.parse(text) as { type?: string }).type ?? "");
+  } catch {
+    return false;
+  }
+}
+
 /** The part of a keyed socket this reads. */
 interface Socket {
   send(text: string): boolean;

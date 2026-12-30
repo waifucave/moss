@@ -50,7 +50,7 @@ function catalogOf(provider: string): WinterCatalog {
 }
 
 /** One session of one message, which the model answers after it read the note. */
-async function session(provider: string, model: string, catalog: WinterCatalog): Promise<string> {
+async function session(provider: string, model: string, catalog: WinterCatalog, env: Record<string, string> = {}): Promise<string> {
   setActiveCatalogSource(() => catalog);
   const bytes = JSON.stringify(catalog), path = join(home, "catalog.json");
   writeFileSync(path, bytes);
@@ -58,7 +58,7 @@ async function session(provider: string, model: string, catalog: WinterCatalog):
   at.call = { name: "Read", arguments: JSON.stringify({ file_path: join(home, "note.txt") }) };
   const q = query({ prompt: "What does the note say?", options: {
     brand: buildCoreBrand(undefined, home), model: `${provider}/${model}`, cwd: home, settingSources: [], persistSession: false, allowedTools: ["Read"],
-    env: { PATH: process.env.PATH ?? "", MOSS_HOME: home, STAND_IN_KEY: KEY, STAND_IN_PORT: String(at.server.port) },
+    env: { PATH: process.env.PATH ?? "", MOSS_HOME: home, STAND_IN_KEY: KEY, STAND_IN_PORT: String(at.server.port), ...env },
     provider: { providerId: provider, authRef: { kind: "env", name: "STAND_IN_KEY" } },
     modelProviders: { catalog: { path, sha256: createHash("sha256").update(bytes).digest("hex") } },
     spawnClaudeCodeProcess: (o: never) => host.spawn(o),
@@ -78,6 +78,23 @@ test("the engine's stop closes a session's connection, a turn on it or not", asy
   expect(at.open).toBe(0);
   expect(at.asked.length).toBe(1);
   await turn;
+}, 60_000);
+
+test("a provider's key replaced: a live session's thread closes its idle connection, keeps the one an answer is coming on, and the turn ends whole", async () => {
+  at.fates = ["hold"];
+  const turn = session("openai", "gpt-5.6-sol", catalogOf("openai"), { STAND_IN_IDLE: "1" });
+  for (let i = 0; i < 1000 && (at.asked.length === 0 || at.open < 2); i++) await Bun.sleep(10);
+  expect(at.open).toBe(2);
+  host.keyReplaced("xai");
+  host.keyReplaced("anthropic");
+  await Bun.sleep(200);
+  expect(at.open).toBe(2);
+  host.keyReplaced("openai");
+  for (let i = 0; i < 300 && at.open > 1; i++) await Bun.sleep(10);
+  expect(at.open).toBe(1);
+  at.goOn();
+  expect(await turn).toBe("answer 2");
+  expect(at.asked.map((a) => a.over)).toEqual(["ws", "ws"]);
 }, 60_000);
 
 for (const [provider, model] of [["openai", "gpt-5.6-sol"], ["xai", "grok-4.5"]] as const) {

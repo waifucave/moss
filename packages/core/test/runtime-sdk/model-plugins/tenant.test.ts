@@ -10,7 +10,7 @@ test("the seven new and returning providers have their own key and only their ow
   const all = generateModelPlugins();
   const expected = {
     "alibaba-us": ["modelId", "workspaceId"], "azure-anthropic": ["deployments", "resource"],
-    "azure-openai": ["apiVersion", "deployments", "resource"],
+    "azure-openai": ["apiVersion", "deployments", "resource", "websocket"],
     "stepfun-intl": [], "tencent-tokenhub-intlsite": [], "tencent-tokenhub-intlsite-anthropic": [],
     "hyperbolic": [], "siliconflow-cn": [],
   };

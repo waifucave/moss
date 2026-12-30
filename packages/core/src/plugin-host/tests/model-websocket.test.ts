@@ -13,6 +13,7 @@ import codexManifest from "../../../../../plugins/moss/plugins/model-codex-oauth
 import type { ApiRouter } from "../../contracts/plugin-host";
 import type { PluginRecord } from "../../contracts/plugin-registry";
 import { modelPluginApiHandlers } from "../../runtime-sdk/model-plugins/plugin-api";
+import { tenantProfile, tenantRoute } from "../../runtime-sdk/model-plugins/tenant";
 import { TurnWays } from "../../runtime-sdk/model-plugins/turn-ways";
 import { createApiRouter } from "../api/router";
 import { pluginNetworkAllowed } from "../daemon-host";
@@ -37,7 +38,7 @@ let at: ResponsesStandIn;
 beforeEach(() => { at = new ResponsesStandIn((key) => key.includes(KEY)); });
 afterEach(() => { closeResponsesWebSockets(); void at.server.stop(true); });
 
-interface WorldOptions { limits?: Partial<SocketLimits>; slept?: () => boolean; userEndpoint?: string }
+interface WorldOptions { limits?: Partial<SocketLimits>; slept?: () => boolean; userEndpoint?: string | false; connection?: object }
 
 /** One plugin in its worker, on the core's own channels. */
 function world(which: keyof typeof PLUGINS, o: WorldOptions = {}) {
@@ -46,7 +47,7 @@ function world(which: keyof typeof PLUGINS, o: WorldOptions = {}) {
   const token = { value: KEY, generation: 1, next: undefined as string | undefined };
   const record = { id: p.id, source: "bundled", enabled: true, state: "running", capabilities: p.manifest.capabilities, granted: p.manifest.capabilities, manifest: p.manifest } as unknown as PluginRecord;
   const registry = { get: () => record };
-  const userEndpoint = () => o.userEndpoint ?? (which === "azure" ? AZURE : undefined);
+  const userEndpoint = () => o.userEndpoint === false ? undefined : o.userEndpoint ?? (which === "azure" ? AZURE : undefined);
   const toStandIn = (url: string, init: RequestInit) => { const u = new URL(url); return fetch(`http://127.0.0.1:${at.server.port}${u.pathname}${u.search}`, init); };
   const handlers = modelPluginApiHandlers({
     registry, secret: async () => undefined, userEndpoint,
@@ -71,7 +72,7 @@ function world(which: keyof typeof PLUGINS, o: WorldOptions = {}) {
   };
   /** One request of a conversation: its events, and the messages with the answer after them. */
   const ask = async (conversation: string, messages: unknown[], more: { signal?: AbortSignal; seen?: (e: ProviderEvent) => void } = {}) => {
-    const stream = p.module.adapter.streamTurn({ req: { model: p.model, messages, cacheKey: conversation, tools: [{ name: "Look", description: "Looks", inputSchema: { type: "object", properties: { at: { type: "number" } } } }] } as never, connection: p.connection as never, stallTimeoutMs: 5_000 }, { signal: more.signal ?? new AbortController().signal, api } as never);
+    const stream = p.module.adapter.streamTurn({ req: { model: p.model, messages, cacheKey: conversation, tools: [{ name: "Look", description: "Looks", inputSchema: { type: "object", properties: { at: { type: "number" } } } }] } as never, connection: { ...p.connection, ...o.connection } as never, stallTimeoutMs: 5_000 }, { signal: more.signal ?? new AbortController().signal, api } as never);
     const events: ProviderEvent[] = [];
     const calls = new Map<string, { name: string; args: string }>();
     let text = "", way: TurnWay | undefined, native: unknown;
@@ -221,6 +222,39 @@ for (const which of ["codex", "azure"] as const) describe(`${which}: a conversat
     expect(over()).not.toContain("http");
   });
 
+  test("the key replaced or removed: an idle connection closes at once, and the next turn opens one with the new key", async () => {
+    const w = world(which);
+    const first = await w.ask("s1", [says("hi")]);
+    w.token.value = `${KEY}-new`;
+    w.token.generation++;
+    expect(w.sockets.keyReplaced("moss/another")).toEqual({ closed: 0, after: 0 });
+    expect(w.sockets.keyReplaced(PLUGINS[which].id)).toEqual({ closed: 1, after: 0 });
+    expect(await until(() => at.open === 0)).toBe(true);
+    expect((await w.ask("s1", [...first.messages, says("more")])).text).toBe("answer 2");
+    expect(over()).toEqual(["ws", "ws"]);
+    expect(at.asked[1]!.body.input.length).toBe(3);
+    expect(at.shakes.map((s) => s.key.replace(/^Bearer /, "").slice(KEY.length))).toEqual(["", "-new"]);
+  });
+
+  test("the key replaced during an answer: the answer comes whole, then its connection closes, and the next turn has the new key", async () => {
+    const w = world(which);
+    at.fates = ["hold"];
+    const turn = w.ask("s1", [says("hi")]);
+    expect(await until(() => at.asked.length === 1)).toBe(true);
+    w.token.value = `${KEY}-new`;
+    w.token.generation++;
+    expect(w.sockets.keyReplaced(PLUGINS[which].id)).toEqual({ closed: 0, after: 1 });
+    await Bun.sleep(50);
+    expect(at.open).toBe(1);
+    at.goOn();
+    const first = await turn;
+    expect([first.text, first.error]).toEqual(["answer 1", undefined]);
+    expect(await until(() => at.open === 0)).toBe(true);
+    expect((await w.ask("s1", [...first.messages, says("more")])).text).toBe("answer 2");
+    expect(over()).toEqual(["ws", "ws"]);
+    expect(at.shakes.map((s) => s.key.replace(/^Bearer /, "").slice(KEY.length))).toEqual(["", "-new"]);
+  });
+
   test("stopping a turn closes its connection, asks nothing more, and the next turn works", async () => {
     const w = world(which);
     at.fates = ["hold"];
@@ -268,6 +302,18 @@ for (const which of ["codex", "azure"] as const) describe(`${which}: a conversat
 });
 
 describe("the person's own address", () => {
+  test("Azure by its resource's name, a deployment of another name among them, keeps its connection; a classic API version stays on ordinary requests", async () => {
+    const of = (fields: Record<string, string>) => world("azure", { userEndpoint: false, connection: tenantRoute("azure-openai", "gpt-5.6-sol", tenantProfile("azure-openai", { resource: "mine", deployments: "gpt-5.6-sol=desk", ...fields }))!.connection });
+    const w = of({});
+    const first = await w.ask("s1", [says("hi")]);
+    expect([first.error, first.way]).toEqual([undefined, { over: "websocket" }]);
+    await w.ask("s1", [...first.messages, says("more")]);
+    expect([at.conns, at.asked.map((a) => a.body.model), at.asked[1]!.body.input.length]).toEqual([1, ["desk", "desk"], 1]);
+    const classic = await of({ apiVersion: "2025-03-01-preview" }).ask("s2", [says("hi")]);
+    // It speaks Chat Completions, which this server has no answer in: only the way it was asked counts here.
+    expect([classic.way?.over, at.shakes.length, at.asked.at(-1)!.over]).toEqual(["http", 1, "http"]);
+  });
+
   test("Codex pointed at one of theirs stays on ordinary requests, as before", async () => {
     const w = world("codex", { userEndpoint: "https://proxy.example.test" });
     const turn = await w.ask("s1", [says("hi")]);

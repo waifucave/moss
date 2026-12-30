@@ -466,6 +466,7 @@ import { pluginHookSpawner } from "./runtime-sdk/turn-loop/plugin-hook-spawn";
 import { MCP_FIRST_LISTING_WAIT_MS, MCP_RELIST_DEBOUNCE_MS, PluginMcp, hostServersOf, localMcpRunner, serversNamingSetting } from "./runtime-sdk/turn-loop/plugin-mcp";
 import { agentBackendOf, agentPageAgain, agentPageEntries, agentToolJudge, lateAgentPlugins, type AgentPluginReachDeps } from "./agents/plugin-reach";
 import { NET_FETCH_CROSSES_PLUGIN_HOST, NET_FETCH_GAP } from "./contracts/plugin-host";
+import { watchReplacedKeys } from "./runtime-sdk/model-plugins/key-replaced";
 import { closeResponsesWebSockets } from "@waifucave/clover-provider-runtime";
 import { mappedNamesSeam, seamConnect, pinnedFetch, type PinnedFetchSeam } from "./plugin-host/pinned-fetch";
 import { HttpMcpOpener } from "./computers/http-mcp";
@@ -4967,6 +4968,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** Which plugin secrets are oauth-pkce sign-ins (the renewal's `handles`), once the plugins are up; until then every
    *  plugin secret counts as one, so none is synced as a key. */
   let pluginSignIns: ((pluginId: string, name: string) => boolean) | undefined;
+  // B-M2: the daemon's one plugin host, over the plugin registry: lane A's consumers (the model plugins, the bots' hooks and
+  // host MCP servers) take `pluginHost.host`, `.registry` and `.pluginSecrets`.
+  let pluginHost: DaemonPluginHost | undefined;
+  // A replaced or removed key, wherever it was changed: the connections open with it close.
+  const replacedKeys = watchReplacedKeys({
+    named: secrets, plugins: contractSecrets, sessions: embeddedSessions, host: () => pluginHost?.host,
+    renewed: (pluginId, name) => pluginSignIns?.(pluginId, name) ?? true, log: (line) => console.error(line),
+  });
   /** A plugin's oauth-pkce renewal on this computer, once the plugins are up: the sign-in sync's router runs it where
    *  this computer renews the sign-in. */
   let pluginRenewHere: ((pluginId: string, secret: string) => Promise<"renewed" | "none" | "refused" | "failed">) | undefined;
@@ -5305,7 +5314,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // Where each synced key came from, for `credential.list`'s rows (lead L12).
     keyOrigins,
     // The bots' view of the stored keys, refreshed at once on `credential.set` and the sign-in doors.
-    credentialChanged: async () => { await botKeys?.refresh(); if (settings) await setup.refresh(); },
+    credentialChanged: async (provider) => { replacedKeys.replaced(provider); await botKeys?.refresh(); if (settings) await setup.refresh(); },
     // `credential.remove`, the person's own act: a default model on that provider is replaced or taken away.
     credentialRemoved: async (provider) => { if (settings) await setup.providerRemoved(provider); },
     mossConnections: mossServer,
@@ -5620,9 +5629,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
   })));
   let partsRegistry: OpenedRegistry | undefined;
-  // B-M2: the daemon's one plugin host, over that registry: lane A's consumers (the model plugins, the bots' hooks and
-  // host MCP servers) take `pluginHost.host`, `.registry` and `.pluginSecrets`.
-  let pluginHost: DaemonPluginHost | undefined;
   /** The install door for a component's `plugins.install`, handed out by the registry's methods once they're made. */
   let componentInstall: ComponentInstallDoor | undefined;
   // Set once this computer's node is up (it is the cloud computers' part): asks about a provider plugin's machines before it is removed.
@@ -6302,6 +6308,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The person signed out: a default model on what the sign-in covered is replaced or taken away (setup-state.ts).
       signedOut: async (providers) => { for (const p of providers) await setup.providerRemoved(p); },
       credentialChanged: async (provider) => {
+        replacedKeys.replaced(provider);
         // Another account's allowance, or none asked for any more.
         allowance.forget(provider);
         botWarnings.forget(provider);
@@ -8511,6 +8518,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       if (runtimeSdk === undefined) void embeddedSessions.shutdown(EMBEDDED_SHUTDOWN_BUDGET_MS).catch(() => {});
       // This thread's own conversations with a model, where one keeps a connection; a session's thread and a plugin's worker close theirs.
       closeResponsesWebSockets();
+      replacedKeys.stop();
       const mossDone = runtimeSdk === undefined
         ? undefined
         : tracked("the runtime's sessions (runtimeSdk.dispose)", runtimeSdk.dispose())

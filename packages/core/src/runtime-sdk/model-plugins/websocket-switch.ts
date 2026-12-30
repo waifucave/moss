@@ -25,6 +25,12 @@ export function withoutWebSocket(catalog: WinterCatalog, providers: readonly str
   }) };
 }
 
+/** Where a session's own turns with this provider go, where its Responses API takes the mode. */
+export function addressOfTurns(provider: string): string | undefined {
+  const p = loadCatalog().providers.find((x) => x.id === provider && takesWebSocket(x));
+  return p?.defaultEndpoints.api === undefined ? undefined : `${p.defaultEndpoints.api.replace(/\/$/, "")}/responses`;
+}
+
 /** The provider a turn's address is of, among those whose Responses API takes the mode at an address of the maker's own, and whether the
  *  person turned it off. */
 export function providerOfTurn(url: string): { id: string; off: boolean } | undefined {

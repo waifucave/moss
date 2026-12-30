@@ -10,4 +10,13 @@ const Plain = globalThis.WebSocket, plain = globalThis.fetch;
 globalThis.WebSocket = class extends Plain {
   constructor(url: string | URL, init?: never) { super(led(String(url), "ws"), init); }
 } as typeof WebSocket;
+// One connection of the thread's own that nothing is asked on, opened once the engine's part of the thread looks at them.
+if (process.env.STAND_IN_IDLE !== undefined) {
+  const mine = globalThis.WebSocket;
+  const look = setInterval(() => {
+    if (globalThis.WebSocket === mine) return;
+    clearInterval(look);
+    new globalThis.WebSocket("wss://api.openai.com/v1/responses", { headers: { authorization: `Bearer ${process.env.STAND_IN_KEY}` } } as never);
+  }, 5);
+}
 globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => plain(led(input instanceof Request ? input.url : String(input), "http"), init), plain) as typeof fetch;

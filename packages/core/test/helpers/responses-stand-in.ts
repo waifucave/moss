@@ -16,6 +16,9 @@ export class ResponsesStandIn {
   /** The tool calls still to answer with, one a request, and what each asks. */
   calls = 0;
   call = { name: "Look", arguments: "{\"at\":1}" };
+  /** Sends the rest of each answer a `hold` left standing. */
+  goOn(): void { for (const f of this.#held.splice(0)) f(); }
+  readonly #held: (() => void)[] = [];
   #n = 0;
   readonly server = Bun.serve<{ id: number; last?: string }>({
     hostname: "127.0.0.1", port: 0,
@@ -50,6 +53,7 @@ export class ResponsesStandIn {
         const upTo = fate === "answer" ? events.length : 3;
         for (const e of events.slice(0, upTo)) ws.send(JSON.stringify(e));
         if (fate === "close-middle") return ws.close(1011, "gone");
+        if (fate === "hold") this.#held.push(() => { for (const e of events.slice(upTo)) ws.send(JSON.stringify(e)); });
         ws.data.last = (events[0] as unknown as { response: { id: string } }).response.id;
       },
     },

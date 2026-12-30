@@ -2,12 +2,13 @@
 // and what a session's thread reads of a request for it.
 import { describe, expect, test } from "bun:test";
 import { loadCatalog, validateCatalog } from "@waifucave/clover-provider-catalog";
-import { SocketTrace } from "@waifucave/moss-plugin-sdk/model-socket";
+import { endsAnswer, SocketTrace } from "@waifucave/moss-plugin-sdk/model-socket";
 import { slept } from "../../../src/clock/running-time";
 import { generateModelPlugins } from "../../../src/runtime-sdk/model-plugins/generate";
 import { TurnWays } from "../../../src/runtime-sdk/model-plugins/turn-ways";
 import { providerOfTurn, withoutWebSocket } from "../../../src/runtime-sdk/model-plugins/websocket-switch";
-import { conversationIn } from "../../../src/runtime-sdk/turn-way-thread";
+import { conversationIn, tellTurnWays } from "../../../src/runtime-sdk/turn-way-thread";
+import { ResponsesStandIn } from "../../helpers/responses-stand-in";
 
 describe("the line in the log", () => {
   test("one for each change, by conversation and provider, with the reason in words", () => {
@@ -53,6 +54,46 @@ test("a request's conversation is read from its key alone, never from words of t
   const said = JSON.stringify({ input: [{ text: '"prompt_cache_key":"someone-else"' }], prompt_cache_key: "s1:a2" });
   expect(conversationIn(said)).toBe("s1:a2");
   expect(conversationIn(JSON.stringify({ input: ['"prompt_cache_key":"x"'] }))).toBeUndefined();
+});
+
+test("a session's own connections when the provider's key is replaced: an idle one closes, a busy one after its whole answer, and neither is asked again", async () => {
+  const at = new ResponsesStandIn();
+  try {
+    const scope = { WebSocket, fetch };
+    const turns = tellTurnWays(() => {}, scope);
+    const url = `127.0.0.1:${at.server.port}/v1/responses`;
+    const open = async () => {
+      const ws = new scope.WebSocket(`ws://${url}`), got: string[] = [];
+      ws.onmessage = (e) => void got.push((JSON.parse(String(e.data)) as { type: string }).type);
+      await new Promise((r) => { ws.onopen = r; });
+      return { ws, got };
+    };
+    const until = async (fn: () => boolean) => { for (let i = 0; i < 300 && !fn(); i++) await Bun.sleep(10); return fn(); };
+    const idle = await open(), busy = await open();
+    at.fates = ["hold"];
+    const ask = JSON.stringify({ type: "response.create", input: [], prompt_cache_key: "s1" });
+    busy.ws.send(ask);
+    expect(await until(() => busy.got.length === 3)).toBe(true);
+    turns.keyReplaced("http://127.0.0.1:1/v1/responses");
+    await Bun.sleep(30);
+    expect(at.open).toBe(2);
+    turns.keyReplaced(`http://${url}`);
+    expect(() => idle.ws.send(ask)).toThrow("before its key was replaced");
+    expect(await until(() => at.open === 1)).toBe(true);
+    expect(busy.ws.readyState).toBe(WebSocket.OPEN);
+    at.goOn();
+    expect(await until(() => at.open === 0)).toBe(true);
+    expect(busy.got.at(-1)).toBe("response.completed");
+    expect(at.asked.length).toBe(1);
+  } finally { void at.server.stop(true); }
+});
+
+test("the last message of an answer is told from one that only speaks of it", () => {
+  for (const type of ["response.completed", "response.failed", "response.incomplete", "error"]) expect(endsAnswer(JSON.stringify({ type }))).toBe(true);
+  expect(endsAnswer('{"sequence_number":4,"type":"response.completed"}')).toBe(true);
+  expect(endsAnswer(JSON.stringify({ type: "response.output_text.delta", delta: '"type":"response.completed"' }))).toBe(false);
+  expect(endsAnswer(JSON.stringify({ delta: "response.completed", type: "response.output_text.delta" }))).toBe(false);
+  expect(endsAnswer('"response.completed" cut')).toBe(false);
 });
 
 test("whether the computer slept: the time of day went on without the running clock, or longer than a connection stays quiet", () => {

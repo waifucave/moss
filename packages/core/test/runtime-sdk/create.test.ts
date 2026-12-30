@@ -240,6 +240,7 @@ function recordingEmbeddedHost(): EmbeddedSessionHost & { spawned: unknown[] } {
       throw new Error("recordingEmbeddedHost spawns nothing");
     },
     live: () => [],
+    keyReplaced: () => {},
     shutdown: async () => {},
   };
 }

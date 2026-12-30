@@ -18,8 +18,9 @@
 - **OpenAI and xAI** run in the session's own thread, on that thread's `WebSocket`. **Codex and Azure** run in their plugin, on the core's `net.socket`: `plugin-host/socket-daemon.ts` with `MODEL_SOCKET_LIMITS` (`socket-wire.ts`), which any plugin with a `models` entry gets. A refusal of MOSS's own carries status 403, which the adapter counts for that one turn alone; any other refusal counts against the provider.
 - **The switch** is the plugin setting `websocket` (`runtime-sdk/model-plugins/websocket-switch.ts`), generated into the manifest of each provider that takes the mode. A code plugin reads it for each turn (`overWebSocket`, `packages/plugin-sdk/src/api/model-socket.ts`). For the other two the sessions' catalog leaves the mode out, and with it `continuity`, without which the catalog is refused whole.
 - **The log** has one line for each change of a conversation, `[models] <provider>: conversation <id> goes over its WebSocket` or `goes as ordinary requests: <why>` (`turn-ways.ts`; from a session's thread, `turn-way-thread.ts`).
+- **A replaced key.** An open connection keeps the key it opened with. When the person replaces or removes a key, or signs in or out, that provider's connections close: the idle ones at once, a busy one after its answer (`model-plugins/key-replaced.ts`, which hears the key doors and the stores' writes, a key synced from another computer among them; `keyReplaced` on the plugin host and on the embedded host). A sign-in's own renewal leaves them open.
 - After the computer slept, a model's connection is not written to: the core (or the thread) ends it, and the next turn opens another.
-- Runtime 0.0.165 closes an OpenAI or xAI connection after every step (`websocket-sessions.test.ts` has the row that turns red once that is mended). Codex and Azure aren't touched.
+- Runtime 0.0.165 and 0.0.166 close an OpenAI or xAI connection after every step (`websocket-sessions.test.ts` has the row that turns red once that is mended). Codex and Azure aren't touched.
 
 ## Inventory (`packages/core/src/runtime-sdk/keychain.ts`)
 

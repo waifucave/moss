@@ -43,6 +43,8 @@ export interface ApiChannelOptions {
 
 export interface ApiChannel {
   methods: Record<string, MethodHandler>;
+  /** A plugin's key was replaced (`SocketChannel.keyReplaced`). */
+  keyReplaced(pluginId: string): { closed: number; after: number };
   /** The connection closed: every watch it opened ends. */
   closeAll(): void;
   /** Open watches, for tests and status. */
@@ -112,6 +114,7 @@ export function apiChannel(o: ApiChannelOptions): ApiChannel {
       fetches?.closeAll();
       sockets?.closeAll();
     },
+    keyReplaced: (pluginId) => sockets?.keyReplaced(pluginId) ?? { closed: 0, after: 0 },
     get watches() {
       return subs.size;
     },
