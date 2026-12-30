@@ -10,13 +10,13 @@ const SAID = { words: "Sign up", place: "form > button" };
 
 function page() {
   const calls: [string, Record<string, unknown> | undefined][] = [];
-  const at = { loader: "L1", worlds: 0, fails: false };
+  const at = { loader: "L1", worlds: 0, fails: false, gone: false };
   const cdp = async (_tab: string, method: string, params?: Record<string, unknown>): Promise<unknown> => {
     calls.push([method, params]);
     if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "F", loaderId: at.loader } } };
     if (method === "Page.createIsolatedWorld") return { executionContextId: ++at.worlds };
     if (at.fails) return { exceptionDetails: { text: "no" } };
-    return { result: { value: String(params!["expression"]).includes("})(null, ") ? READING : SAID } };
+    return { result: { value: String(params!["expression"]).includes("})(null, ") ? READING : at.gone ? { words: "", place: "", gone: true } : SAID } };
   };
   return { cdp, calls, at };
 }
@@ -35,6 +35,10 @@ describe("what the person points at", () => {
     const p = page(), points = new PagePoints();
     await expect(points.point(p.cdp, "t", 0)).rejects.toThrow("The page has changed.");
     await points.point(p.cdp, "t", undefined);
+    // The page drew itself anew without the part that was chosen.
+    p.at.gone = true;
+    await expect(points.point(p.cdp, "t", 0)).rejects.toThrow("The page has changed.");
+    p.at.gone = false;
     p.at.loader = "L2";
     await expect(points.point(p.cdp, "t", 0)).rejects.toThrow("The page has changed.");
     p.at.fails = true;

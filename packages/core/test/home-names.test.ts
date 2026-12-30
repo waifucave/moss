@@ -9,15 +9,18 @@ import { dirname, join } from "node:path";
 import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
 import { engineEndpoint } from "@waifucave/moss-protocol/rendezvous";
 import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
-import { launchContained } from "../src/agents/process/launch";
-import { programPlan } from "../src/agents/program-path";
+import { startContained } from "../src/agents/process/launch";
+import { spawnPlan } from "../src/agents/process/spawn-plan";
+import { programStart } from "../src/agents/program-path";
 import { runCapture } from "../src/agents/backend";
 import { launcherText } from "../src/browser/own-browser";
 import { linkPath, placeLink } from "../src/cli-path/link";
 import { outsideApi } from "../src/plugin-host/api/outside";
+import { PluginSpawns } from "../src/plugin-host/api/outside-spawns";
 import { HookRunner } from "../src/plugins/hook-runner";
 import { pluginFenceAvailable } from "../src/registry/plugin-fence";
 import { bunOptions, ensurePluginRunFiles, guardedPluginEnv, pluginBunFlags } from "../src/registry/plugin-run";
+import { StreamHub } from "../src/streams/hub";
 import { onDarwin } from "./helpers/darwin-only"; // so the macOS job runs this file too (scripts/platform-tests.ts)
 
 setDefaultTimeout(120_000);
@@ -124,16 +127,34 @@ describe.each(NAMES)("a person called %s", (name) => {
     const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "PATH")), PATH: `${nodejs};${dirname(process.env.ComSpec ?? "C:\\Windows\\System32\\cmd.exe")}` };
     for (const where of ["beside", "on the PATH"]) {
       if (where === "on the PATH") rmSync(join(npm, "node.exe"));
-      const plan = programPlan(join(npm, "agent.cmd"), ["acp", "two words"], env);
+      const [start, ...before] = await programStart(join(npm, "agent.cmd"), env);
+      const plan = spawnPlan(start, [...before, "acp", "two words"]);
       expect([where, plan.verbatim]).toEqual([where, !/[&^]/.test(name)]);
       const r = spawnSync(plan.file, plan.args, { cwd: work, env, windowsHide: true, windowsVerbatimArguments: plan.verbatim, encoding: "utf8" });
       expect([where, r.stdout.trim(), r.stderr, existsSync(join(work, "ran.txt"))]).toEqual([where, JSON.stringify(["acp", "two words"]), "", false]);
       expect((await runCapture(join(npm, "agent.cmd"), ["--version"], env, 20_000)).trim()).toBe('["--version"]');
-      const agent = launchContained({ command: join(npm, "agent.cmd"), args: ["acp"], cwd: work, env });
+      const agent = await startContained({ command: join(npm, "agent.cmd"), args: ["acp"], cwd: work, env });
       let said = "";
       agent.onData((c) => { said += Buffer.from(c).toString(); });
       expect([(await agent.exited).code, said.trim(), existsSync(join(work, "ran.txt"))]).toEqual([0, '["acp"]', false]);
     }
+    // A plugin's spawn of it: run in the person's folder.
+    writeFileSync(entry, "require('node:fs').writeFileSync('started.json', JSON.stringify(process.argv.slice(2)));\n");
+    linkSync(engine, join(npm, "node.exe"));
+    const record = { id: "p", enabled: true, state: "running", treeHash: "t", manifest: {} } as never;
+    const spawns = new PluginSpawns({
+      hub: new StreamHub(), userHome: work, registry: { get: () => record, watch: () => () => {} }, declared: () => [{ name: "agent", program: "agent" }] as never,
+      resolve: () => ({ at: join(npm, "agent.cmd") }), stopGraceMs: 100,
+    });
+    try {
+      await spawns.spawn({ pluginId: "p", process: {} as never, record }, "agent", ["acp", "two words"], {}).catch((e: Error) => { throw new Error(`the spawn: ${e.message}`); });
+      for (const until = Date.now() + 10_000; !existsSync(join(work, "started.json")) && Date.now() < until;) await Bun.sleep(20);
+      await Bun.sleep(50);
+      expect([JSON.parse(readFileSync(join(work, "started.json"), "utf8")), existsSync(join(work, "ran.txt"))]).toEqual([["acp", "two words"], false]);
+    } finally {
+      spawns.close();
+    }
+    writeFileSync(entry, "console.log(JSON.stringify(process.argv.slice(2)));\n");
     // A plugin's own call for a program of the person's: the same start, and where there is none its answer says that it is the place.
     writeFileSync(join(npm, "other.cmd"), "@echo other\r\n");
     const api = outsideApi({ userHome: user, mossHome: home, path: () => env.PATH.concat(`;${npm}`) });

@@ -3,7 +3,7 @@
 // tests open and close. Every key is made fresh for the run, in memory; nothing is written to disk.
 // test/node/e2e.test.ts runs the same Worker against lane M's real sign-in stub instead.
 
-import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
@@ -43,8 +43,10 @@ async function fakeSupabase(request: Request): Promise<Response> {
       return json({ id: user.id, aud: "authenticated", role: "authenticated", is_anonymous: user.anonymous });
     }
     case "POST /__session": {
-      const body = (await request.json()) as { id: string; anonymous?: boolean };
-      const token = randomBytes(24).toString("base64url");
+      const body = (await request.json()) as { id: string; anonymous?: boolean; session?: string };
+      // A token as the project's are: a JWT whose claims name the session, the same over its refreshes.
+      const claims = Buffer.from(JSON.stringify({ sub: body.id, session_id: body.session ?? randomUUID() })).toString("base64url");
+      const token = `e30.${claims}.${randomBytes(24).toString("base64url")}`;
       sessions.set(token, { id: body.id, anonymous: body.anonymous ?? false });
       return json({ token });
     }

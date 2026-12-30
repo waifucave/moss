@@ -5,7 +5,8 @@ import { describe, expect, test } from "vitest";
 import { clearJwksCache, verifyAccountTokenFrom } from "../../shared/jwks";
 import { CLOSE, HandshakeError } from "../client";
 import type { HandshakeDO } from "../src/handshake-do";
-import { accountToken, box, client, rawSocket } from "./helpers";
+import handshake from "../src/index";
+import { accountToken, box, client, freshAddress, ORIGIN, rawSocket } from "./helpers";
 
 let accounts = 0;
 const uniqueAccount = () => `acct-${Date.now()}-${++accounts}`;
@@ -177,6 +178,15 @@ describe("the account service's keys by URL", () => {
     const broken = { fetch: async () => new Response("no", { status: 503 }) };
     expect(await verifyAccountTokenFrom(token, { ...base, ACCOUNT_SERVICE: broken }, "handshake.waifucave.com", fetcher)).toMatchObject({ account: "a" });
     expect(plain).toBe(1);
+  });
+
+  test("when the keys can't be had the call says so, and no device is told its token is bad", async () => {
+    clearJwksCache();
+    const away = { ...env, ACCOUNT_JWKS: undefined, ACCOUNT_JWKS_URL: "https://accounts.test/away.json" } as unknown as typeof env;
+    const token = await accountToken({ account: uniqueAccount(), device: "studio" });
+    const response = await handshake.fetch(new Request(`${ORIGIN}/v1/accounts/self`, { headers: { authorization: `Bearer ${token}`, "cf-connecting-ip": freshAddress() } }), away);
+    expect([response.status, await response.json(), response.headers.get("retry-after")]).toEqual([503, { error: "auth_unavailable" }, "10"]);
+    clearJwksCache();
   });
 
   test("refuse a token that lives longer than the account service mints, plus skew", async () => {

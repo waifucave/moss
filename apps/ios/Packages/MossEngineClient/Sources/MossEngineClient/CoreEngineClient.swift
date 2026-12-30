@@ -2428,6 +2428,20 @@ public actor CoreEngineClient: EngineClient {
     public func watchableTabs(on: String?) async throws -> [ViewableTab] {
         try await notOfferedMapped("browser.watchable") { try await link().watchable(on: on) }
     }
+    public func tabPicture(id: String, after: UInt64?, on: String?) async throws -> TabPicture? {
+        struct Answer: Decodable { struct Image: Decodable { let number: UInt64; let data: Data }; let image: Image?; let loading: Bool? }
+        var params: [String: Any] = ["id": id]
+        if let after { params["after"] = after }
+        if let on { params["computer"] = on }
+        let body = String(decoding: try JSONSerialization.data(withJSONObject: params), as: UTF8.self)
+        do {
+            let answer = try JSONDecoder().decode(Answer.self, from: Data(try await link().hostCall(method: "browser.picture", params: body).utf8))
+            if answer.image == nil, answer.loading == true { throw TabPageLoading() }
+            return answer.image.map { TabPicture(number: $0.number, jpeg: $0.data) }
+        } catch LinkError.rpc(let code, _, _) where code == -32004 { throw TabGone() }
+        // An engine that has no such call, or that says so of another environment. Anything else (out of reach, a slip) passes: it is asked again.
+        catch LinkError.rpc(let code, _, _) where [-32601, -32600, -32602, -32010, -32001].contains(code) { throw TabPicturesNotOffered() }
+    }
     public func watchTab(id: String, on: String?) async throws -> TabWatching {
         try await notOfferedMapped("browser.stream") { try await link().watchTab(id: id, maxKbps: nil, on: on) }
     }
@@ -2448,8 +2462,10 @@ public actor CoreEngineClient: EngineClient {
         case .part(let index): p["of"] = index
         case .area(let at): p["of"] = ["x": at.minX, "y": at.minY, "width": at.width, "height": at.height]
         }
-        let said = try JSONDecoder().decode(Said.self, from: try await boxCall("browser.point", p, link()))
-        return PartWords(words: said.words, place: said.place)
+        do {
+            let said = try JSONDecoder().decode(Said.self, from: try await boxCall("browser.point", p, link()))
+            return PartWords(words: said.words, place: said.place)
+        } catch LinkError.rpc(_, let words, _) where words.contains("The page has changed.") { throw PageChanged() }
     }
     public func showPage(tab: String, stream: String, as device: PageDevice?, on: String?) async throws {
         var p: [String: Any] = ["id": tab, "stream": stream]

@@ -49,8 +49,8 @@ struct BotMemoryPage: View {
     }
 }
 
-/// What a bot works on now: an app or the screen, in the pictures it takes itself, with "Take over"; else the tab it works in, live, as a phone may watch it
-/// (`browser.watchable`, `browser.stream`); or the line that says when something will be here.
+/// What a bot works on now: an app or the screen, in the pictures it takes itself, with "Take over"; else the tab it works in, the same way
+/// (`browser.watchable`, `browser.picture`); or the line that says when something will be here.
 struct BotScreenPage: View {
     let bot: Bot
     let client: any EngineClient
@@ -76,7 +76,7 @@ struct BotScreenPage: View {
             if screen.now != nil { atWork }
             else if let watched {
                 ScrollView {
-                    TabWatchScreen(model: watched, within: true, filled: full).id(ObjectIdentifier(watched))
+                    TabWatchScreen(model: watched, within: true, filled: full, barred: !strip).id(ObjectIdentifier(watched))
                         .frame(maxWidth: strip ? .infinity : ReadingColumn.width).frame(maxWidth: .infinity).padding(.top, full ? 0 : 2)
                 }
                 .scrollIndicators(full ? .hidden : .automatic)
@@ -90,7 +90,12 @@ struct BotScreenPage: View {
         .toolbar { if !strip { ToolbarItem(placement: .principal) { Text(verbatim: Self.title(bot)).font(.headline).fadesWhenLong(wrapLines: 1).accessibilityAddTraits(.isHeader) } } }
         // Where the message box stands on the chat's page, and as large; the page scrolls free of it.
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            if screen.canTakeOver, !strip { PhoneBar { takeOver.padding(.horizontal, ComposerMetrics.side).padding(.vertical, 8) } }
+            if !strip {
+                if screen.canTakeOver { PhoneBar { takeOver.padding(.horizontal, ComposerMetrics.side).padding(.vertical, 8) } }
+                else if screen.now == nil, let watched, watched.canTakeOver {
+                    PhoneBar { TakeOverButton { Task { await watched.takeOver() } }.accessibilityIdentifier("tab-take-over").padding(.horizontal, ComposerMetrics.side).padding(.vertical, 8) }
+                }
+            }
         }
         .task(id: bot.id) { await screen.follow() }
         .task(id: bot.id) {
@@ -115,7 +120,7 @@ struct BotScreenPage: View {
 
     private var looks: Looks? {
         if screen.now != nil { return Looks(title: screen.title, address: "", live: false) }
-        return watched.map { Looks(title: $0.tab.name, address: URL(string: $0.tab.url)?.host ?? "") }
+        return watched.map { Looks(title: $0.tab.name, address: URL(string: $0.tab.url)?.host ?? "", live: $0.state == .live) }
     }
 
     @ViewBuilder private var atWork: some View {
@@ -145,11 +150,7 @@ struct BotScreenPage: View {
     }
 
     private var takeOver: some View {
-        Button { taken = Taken(displays: screen.takeOver()) } label: {
-            Text(phoneText("Take over")).foregroundStyle(Color(uiColor: .systemBackground)).frame(maxWidth: .infinity, minHeight: 46).contentShape(.capsule)
-        }
-        // White glass with black words; on a light page the other way round, where white would not be seen.
-        .buttonStyle(.plain).glassEffect(.regular.tint(Color.primary.opacity(0.92)).interactive(), in: .capsule).accessibilityIdentifier("screen-take-over")
+        TakeOverButton { taken = Taken(displays: screen.takeOver()) }.accessibilityIdentifier("screen-take-over")
     }
 
     /// The bot's own picture with its pointer; before there is one, its room.

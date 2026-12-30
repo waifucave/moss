@@ -1,11 +1,12 @@
 // `moss device` (device-cli.ts) over a fake daemon connection: the words are typed or nothing is confirmed.
 import { describe, expect, test } from "bun:test";
+import { PAIRING_NEW_KEY, PAIRING_OTHER_REMOVED, PAIRING_REMOVED_THERE } from "@waifucave/moss-protocol";
 import { runDevice, typedWords, type DeviceConn } from "./device-cli";
 
 const WORDS = ["amber", "river", "stone", "cloud"];
 
 /** A daemon that answers as the engine does for the `cli` role, and says the pairing's steps as events. */
-function fakeDaemon(o: { joinWords?: boolean; end?: "done" | "failed"; mainHolder?: string; main?: string } = {}) {
+function fakeDaemon(o: { joinWords?: boolean; end?: "done" | "failed"; refuses?: string; mainHolder?: string; main?: string } = {}) {
   const calls: { method: string; params: unknown }[] = [];
   let listener: (ev: Record<string, unknown>) => void = () => {};
   const say = (ev: Record<string, unknown>) => queueMicrotask(() => listener(ev));
@@ -18,6 +19,7 @@ function fakeDaemon(o: { joinWords?: boolean; end?: "done" | "failed"; mainHolde
       switch (method) {
         case "events.subscribe": return {} as T;
         case "device.pair.begin":
+          if (o.refuses !== undefined) throw new Error(o.refuses);
           say({ type: "pairing_changed", pairingId: "p1", step: "words", words: WORDS, peerName: "Studio‮" });
           return { pairingId: "p1", code: "ABCD-EFGH", qr: "moss-pair:xyz" } as T;
         case "device.pair.join": return { pairingId: "p2", ...(o.joinWords === false ? {} : { words: WORDS }) } as T;
@@ -66,6 +68,14 @@ describe("moss device pair", () => {
     expect(out.printed.join("\n")).not.toContain("‮");
     expect(d.calls.find((c) => c.method === "device.pair.confirm")?.params).toEqual({ pairingId: "p1", words: WORDS });
     expect(d.conn.closed).toBe(true);
+  });
+
+  test("an environment that was removed says what happens next, whole, and nothing is confirmed", async () => {
+    for (const said of [PAIRING_NEW_KEY, PAIRING_REMOVED_THERE, PAIRING_OTHER_REMOVED]) {
+      const d = fakeDaemon({ refuses: said });
+      expect(await runDevice(["pair"], d.conn, io([]))).toEqual({ code: 1, output: said });
+      expect(d.calls.some((c) => c.method === "device.pair.confirm")).toBe(false);
+    }
   });
 
   test("a wrong word cancels the pairing; nothing is confirmed", async () => {

@@ -268,7 +268,7 @@ val PICTURES = listOf(
     moss("places-menu", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("hold-place")),
     moss("place-agents", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("place-Agents")),
     moss("place-computer", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("place-Computer")),
-    moss("place-screen-live", FakeLaunch.of(Screen.conversation, scenario = Scenario.browserTab), press = "tab-More", path = listOf("place-Screen")),
+    moss("place-screen-tab", FakeLaunch.of(Screen.conversation, scenario = Scenario.browserTab), press = "tab-More", path = listOf("place-Screen")),
     moss("place-screen", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("place-Screen")),
     moss("place-plugins", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("place-Plugins")),
     moss("search", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("places-search")),
@@ -414,7 +414,7 @@ val PICTURES = listOf(
     moss("30-question-ends", FakeLaunch.of(Screen.conversation, scenario = Scenario.questionEnds, openID = "luna", scrollTop = true)),
     moss("27-question-tall", FakeLaunch.of(Screen.conversation, scenario = Scenario.tallQuestion, openID = "luna")),
     // The tab Alpha has open: its pictures are decoded off the main thread, so the picture waits for "Live".
-    moss("37-browser", FakeLaunch.of(Screen.browser, scenario = Scenario.browserTab), waitFor = "Live"),
+    moss("37-browser", FakeLaunch.of(Screen.browser, scenario = Scenario.browserTab), waitFor = "Take over"),
     // The computer's screen (Settings, Screen): its displays, and the live view of the main one (stills, the pointer, the relay line).
     moss("39-screen-watch", FakeLaunch.of(Screen.screenWatch, scenario = Scenario.screenShare), waitFor = "You're in control"),
     moss("25-file-too-big", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(bigFile = true))),
@@ -1103,7 +1103,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         if (picture.name in setOf("moss-host-opensky-ja", "moss-bot-conversation-ja", "moss-bot-conversation-help-ja")) { compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }; compose.waitForIdle() }
         // The small pictures are read off the page's own thread, which idle doesn't wait for: five of them stand on the first screen.
         if (picture.name.startsWith("moss-library") && "swiped" !in picture.name) compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().size >= if (picture.name == "moss-library") 5 else 2 }
-        if (picture.name == "moss-place-screen-live") compose.waitUntil(10_000) { compose.onAllNodesWithText("Live").fetchSemanticsNodes().isNotEmpty() }
+        if (picture.name == "moss-place-screen-tab") compose.waitUntil(10_000) { compose.onAllNodesWithText("Take over").fetchSemanticsNodes().isNotEmpty() }
         if (picture.name in setOf("moss-search-typed", "moss-search-keyboard", "moss-search-chats-typed")) { compose.onNodeWithTag("panel-search").performTextInput("the"); compose.waitForIdle() }
         if (picture.name == "moss-search-keyboard") {
             // No keyboard is there to be drawn: its room is told to the window, and a plain one stands in it.

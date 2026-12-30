@@ -11,7 +11,7 @@
 import { bearerToken, type AccountIdentity } from "../../shared/account-token";
 import { b64u, hmacSha256, sha256, utf8 } from "../../shared/encoding";
 import { json, readBodyCapped, TooLarge } from "../../shared/http";
-import { verifyAccountTokenFrom, verifyEraseTokenFrom, verifyRevokeTokenFrom } from "../../shared/jwks";
+import { checkAccountTokenFrom, checkEraseTokenFrom, checkRevokeTokenFrom, KEYS_RETRY_SECONDS, KEYS_UNAVAILABLE } from "../../shared/jwks";
 import { addressKey } from "../../shared/web";
 import type { AccountLimits, AccountUseDO, Spent } from "./account-do";
 import type { AllLimits, AllUseDO, Overview, Trouble } from "./all-do";
@@ -54,6 +54,8 @@ function usedUp(code: "usage_limit_reached" | "usage_limit_exceeded", message: s
 }
 
 const signInAgain = (): Response => refusal(401, "unauthorized", "Sign in to your MOSS account again.");
+/** The account service's keys can't be had now: the sign-in may be good, so nobody is told to sign in again. */
+const keysUnavailable = (): Response => refusal(503, "auth_unavailable", "MOSS Cloud can't check your sign-in right now. It is asked again in a moment.", {}, { "retry-after": String(KEYS_RETRY_SECONDS) });
 
 const hashed = async (what: string): Promise<string> => b64u(await sha256(utf8(what)));
 /** What the upstream knows an account by, so that one person's misuse is theirs alone: the same as long as the secret stays, and nothing can be read from it. */
@@ -73,18 +75,21 @@ async function serve(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (!(await env.ADDRESS_RATE.limit({ key: addressKey(request) })).success) return waits(60);
   const token = bearerToken(request);
   if (route === "DELETE /v1/account") {
-    const erased = token ? await verifyEraseTokenFrom(token, env, env.CLOUD_AUDIENCE) : null;
+    const erased = token ? await checkEraseTokenFrom(token, env, env.CLOUD_AUDIENCE) : null;
+    if (erased === KEYS_UNAVAILABLE) return keysUnavailable();
     if (!erased) return refusal(401, "unauthorized", "Not allowed.");
     await (await accountObject(env, erased.account)).erase(Date.now());
     return new Response(null, { status: 204 });
   }
   if (removed !== undefined) {
-    const told = token ? await verifyRevokeTokenFrom(token, env, env.CLOUD_AUDIENCE, removed) : null;
+    const told = token ? await checkRevokeTokenFrom(token, env, env.CLOUD_AUDIENCE, removed) : null;
+    if (told === KEYS_UNAVAILABLE) return keysUnavailable();
     if (!told) return refusal(401, "unauthorized", "Not allowed.");
     await (await accountObject(env, told.account)).remove(removed, Date.now());
     return new Response(null, { status: 204 });
   }
-  const who = token ? await verifyAccountTokenFrom(token, env, env.CLOUD_AUDIENCE) : null;
+  const who = token ? await checkAccountTokenFrom(token, env, env.CLOUD_AUDIENCE) : null;
+  if (who === KEYS_UNAVAILABLE) return keysUnavailable();
   if (!who) return signInAgain();
   if (!served(env, who.account)) return refusal(403, "not_served", "MOSS Cloud isn't open to this account yet.");
   const c = configOf(env);
@@ -151,18 +156,21 @@ async function answer(request: Request, env: Env, ctx: ExecutionContext, c: Conf
   const nothingUsed = async (trouble?: Omit<Trouble, "at">): Promise<void> => {
     await Promise.all([own.settle(id, null), all.release(id, trouble === undefined ? undefined : { at: Date.now(), ...trouble })]);
   };
+  // What its input is taken for where the upstream never says what it read: no longer than a request may be, since this one was let through.
+  let believed = Math.min(c.maxInput, p.usual);
   if (p.toCount !== undefined) {
     const long = await longerThan(c, p);
-    if (long !== undefined) {
+    if ("refused" in long) {
       await nothingUsed();
       return refusal(400, long.refused, long.message);
     }
+    believed = long.tokens;
   }
   let begunAt = Date.now();
   const settle = async (heard: Heard): Promise<void> => {
     // Told by the upstream; else reckoned from what went through, at the prices set, never nothing. Everybody's amount takes the input as read anew.
     const output = heard.output ?? Math.min(p.output, reckoned(heard.bytes, Date.now() - begunAt));
-    const usage: Usage = { ...(heard.input ?? anew(p.usual)), output };
+    const usage: Usage = { ...(heard.input ?? anew(believed)), output };
     const inputCost = inputCostOf(usage, c.prices), outputCost = outputCostOf(usage, c.prices);
     const spent: Spent = { measured: heard.input !== undefined, inputTokens: lengthOf(usage), inputCost, outputCost };
     const first = await own.settle(id, spent);
@@ -208,7 +216,7 @@ async function answer(request: Request, env: Env, ctx: ExecutionContext, c: Conf
 
 /** Whether a request near the most it may be is over it, by the upstream's own count, which costs nothing. Where it doesn't say, a careful reckoning stands: over
  *  that line a request costs five times as much, and MOSS can always make a conversation shorter. */
-async function longerThan(c: Config, p: Prepared): Promise<ReturnType<typeof tooLong> | undefined> {
+async function longerThan(c: Config, p: Prepared): Promise<ReturnType<typeof tooLong> | { tokens: number }> {
   let counted: number | undefined;
   try {
     const res = await fetch(`${c.upstream.url}/v1/messages/count_tokens`, {
@@ -220,7 +228,7 @@ async function longerThan(c: Config, p: Prepared): Promise<ReturnType<typeof too
     if (typeof said === "number" && Number.isSafeInteger(said) && said > 0) counted = said;
   } catch { /* not told */ }
   const tokens = counted ?? Math.ceil(p.usual * 1.1);
-  return tokens > c.maxInput ? tooLong(c.maxInput, tokens) : undefined;
+  return tokens > c.maxInput ? tooLong(c.maxInput, tokens) : { tokens };
 }
 
 /** The upstream's own amount for this service: its credit, or the limit set for it there. By how its message begins, since one may quote a request. */

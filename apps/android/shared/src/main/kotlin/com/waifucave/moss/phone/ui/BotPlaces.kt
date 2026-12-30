@@ -266,7 +266,7 @@ internal fun ComputersPage(model: SettingsModel, nav: @Composable () -> Unit) {
 }
 
 /**
- * What the bot works on now: an app or the screen, in the pictures it takes itself, with "Take over"; else the tab it works in, live; or the line that says when
+ * What the bot works on now: an app or the screen, in the pictures it takes itself, with "Take over"; else the tab it works in, the same way; or the line that says when
  * something will be here.
  */
 @Composable
@@ -277,16 +277,21 @@ internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineCli
     // Looked at again while the page is open: the bot may begin or end with a tab.
     if (inFront()) LaunchedEffect(model) { while (true) { model.refreshBrowser(); delay(4_000) } }
     // Whose it is (its block and its tab are called "Screen"); at the foot, where the message box stands on the chat's page and as large.
-    PlacePage(phoneText("{0}’s screen", bot.name), nav, foot = if (screen.canTakeOver) ({ TakeOver { taken = screen.takeOver() } }) else null) { pad ->
-        val tab = model.browserTab
+    val tab = model.browserTab
+    val watched = remember(tab?.id, model) { model.watchModel() }
+    val foot: (@Composable () -> Unit)? = when {
+        screen.canTakeOver -> ({ TakeOver { taken = screen.takeOver() } })
+        screen.now == null && screen.read && watched?.canTakeOver == true -> ({ TakeOver(tag = "tab-take-over") { watched.takeOverNow() } })
+        else -> null
+    }
+    PlacePage(phoneText("{0}’s screen", bot.name), nav, foot = foot) { pad ->
         val under = maxOf(pad.calculateBottomPadding(), LocalTabSpace.current) + 20.dp
         if (screen.now != null) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = pad.calculateTopPadding() + 10.dp, bottom = under).padding(horizontal = 19.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BotAtWork(screen)
         } else if (!screen.read) Unit
-        else if (tab == null) EmptyPage(if (screen.away) phoneText("Your environment can’t be reached right now.") else phoneText("When {0} uses a tool that shows its work, like the browser, you can watch it here.", bot.name))
+        else if (watched == null) EmptyPage(if (screen.away) phoneText("Your environment can’t be reached right now.") else phoneText("When {0} uses a tool that shows its work, like the browser, you can watch it here.", bot.name))
         else {
-            val watched = remember(tab.id, model) { model.watchModel() } ?: return@PlacePage
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = pad.calculateTopPadding() + 10.dp, bottom = LocalTabSpace.current + 20.dp).padding(horizontal = 19.dp)) { TabWatchInPlace(watched) }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = pad.calculateTopPadding() + 10.dp, bottom = under).padding(horizontal = 19.dp)) { TabWatchInPlace(watched) }
         }
     }
     // The bot goes on however the page is left; the environment gives it back by itself if this phone is gone.
@@ -323,9 +328,9 @@ internal fun BotAtWork(screen: BotScreenModel) {
 }
 
 @Composable
-internal fun TakeOver(onTake: () -> Unit) {
+internal fun TakeOver(modifier: Modifier = Modifier.padding(horizontal = 22.dp).padding(bottom = 10.dp).fillMaxWidth(), tag: String = "screen-take-over", onTake: () -> Unit) {
     val c = MossTheme.colors
-    Box(Modifier.padding(horizontal = 22.dp).padding(bottom = 10.dp).fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape).background(c.inverse).clickable(role = Role.Button, onClick = onTake).testTag("screen-take-over"), Alignment.Center) {
+    Box(modifier.heightIn(min = 48.dp).clip(CircleShape).background(c.inverse).clickable(role = Role.Button, onClick = onTake).testTag(tag), Alignment.Center) {
         Text(phoneText("Take over"), style = MossType.body, color = c.onInverse)
     }
 }

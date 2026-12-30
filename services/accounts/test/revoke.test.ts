@@ -54,6 +54,15 @@ describe("removing a device", () => {
     expect(await about(phone)).toHaveLength(3);
   });
 
+  test("a device that never was on the account's list is told of the same way, once", async () => {
+    const { session } = await account(), phone = await newDevice();
+    expect((await remove(session, phone)).status).toBe(204);
+    expect((await about(phone)).map((t) => t.host).sort()).toEqual(["handshake.test", "hooks.test", "push.test"]);
+    expect((await remove(session, phone)).status).toBe(204);
+    expect(await about(phone)).toHaveLength(3);
+    expect(await waiting(session)).toEqual([]);
+  });
+
   test("the services take its token for that device's removal, and as no other token", async () => {
     const { session, studio, phone } = await account();
     await remove(session, phone);

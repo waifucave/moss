@@ -293,6 +293,16 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     override suspend fun saveNote(project: String?, name: String?, text: String?) {
         check(call("coding.set", p("project" to project, "note" to name, "text" to JsonPrimitive(text)))["ok"].bool() == true)
     }
+    /** `browser.picture`. */
+    suspend fun tabPicture(id: String, after: Long?, on: String?): TabStill? {
+        val answer = try { call("browser.picture", p("id" to id, "after" to after, "computer" to on)) } catch (e: EngineRpcError) {
+            // An engine that has no such call, or that says so of another environment, is told apart. Anything else (out of reach, a slip) passes: it is asked again.
+            throw when (e.code) { -32004L -> TabGone(); -32601L, -32600L, -32602L, -32010L, -32001L -> TabPicturesNotOffered(); else -> e }
+        }
+        val image = answer["image"]
+        if (image["number"].long() == null && answer["loading"].bool() == true) throw TabPageLoading()
+        return TabStill(image["number"].long() ?: return null, java.util.Base64.getDecoder().decode(image["data"].str() ?: return null))
+    }
     override suspend fun pointAt(tab: String, on: String?): PageReading {
         val o = call("browser.point", p("id" to tab, "computer" to on))
         fun number(e: JsonElement?) = requireNotNull((e as? JsonPrimitive)?.doubleOrNull)
@@ -304,7 +314,9 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     }
     override suspend fun pointed(tab: String, of: PageChoice, on: String?): PartWords {
         val what = when (of) { is PageChoice.Part -> JsonPrimitive(of.index); is PageChoice.Marked -> p("x" to of.at.x, "y" to of.at.y, "width" to of.at.width, "height" to of.at.height) }
-        val o = call("browser.point", p("id" to tab, "of" to what, "computer" to on))
+        val o = try { call("browser.point", p("id" to tab, "of" to what, "computer" to on)) } catch (e: EngineRpcError) {
+            throw if ("The page has changed." in e.words) PageChanged() else e
+        }
         return PartWords(requireNotNull(o["words"].str()), o["place"].str().orEmpty())
     }
     override suspend fun showAs(tab: String, stream: String, device: PageDevice?, on: String?) {

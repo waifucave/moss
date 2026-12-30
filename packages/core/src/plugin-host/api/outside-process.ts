@@ -7,7 +7,7 @@
 import { join } from "node:path";
 import { HELPER_CRASH_LIMIT, HELPER_CRASH_WINDOW_MS, HELPER_RESTART_DELAYS_MS } from "../../registry/plugin-helper";
 import type { RestartRules } from "../../registry/restarts";
-import { programPlan } from "../../agents/program-path";
+import { spawnPlan } from "../../agents/process/spawn-plan";
 import { blocking } from "../../loop-watch";
 
 /** How many of a program's last output lines are kept for the log. */
@@ -45,12 +45,12 @@ const taskkillTree = (pid: number): void => {
 };
 
 /** Starts `argv` as the person: `stdin` is "ignore" (a server's) or "pipe" (a spawn's). Windows: a `.cmd` or `.bat` (an npm
- *  bin's shim) runs through `cmd.exe` (`programPlan`); anything else as it is. `group` (a server's, lane CE12): what it starts goes
+ *  bin's shim) runs through `cmd.exe` (`spawnPlan`); anything else as it is. `group` (a server's, lane CE12): what it starts goes
  *  with it. On Linux and macOS it leads a process group of its own (`detached`: setsid), which each signal reaches whole; on
  *  Windows (never `detached` there: it can give the program a console of its own) its tree is ended with `taskkill /T /F`. A
  *  server's children otherwise outlived it: the MOSS Editor's server ended on SIGTERM and left two of its node processes running. */
 export function spawnChild(argv: readonly string[], o: { cwd: string; env: Record<string, string>; stdin: "ignore" | "pipe"; group?: boolean }): ServerChild {
-  const plan = programPlan(argv[0]!, argv.slice(1), o.env);
+  const plan = spawnPlan(argv[0]!, argv.slice(1));
   const win = process.platform === "win32";
   const posixGroup = o.group === true && !win;
   const child = Bun.spawn([plan.file, ...plan.args], {

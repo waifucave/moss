@@ -2194,6 +2194,9 @@ public actor FakeEngineClient: EngineClient {
     /// The next watches refuse a take-over.
     private var takeRefused = false
     public func setTakeRefused(_ on: Bool) { takeRefused = on }
+    /// The next watches answer a take-over only once `releaseTake()` is called on them.
+    private var takeGated = false
+    public func setTakeGated(_ on: Bool) { takeGated = on }
     /// The watches started, in order: tests read what each was acknowledged with.
     public private(set) var watches: [FakeTabWatch] = []
     /// A computer that offers no watching (an older engine): the next `watchableTabs` throws.
@@ -2219,12 +2222,35 @@ public actor FakeEngineClient: EngineClient {
         if scenario == .work, let openedTab { return [openedTab] }
         return scenario == .browserTab ? [SampleData.alphaTab] : []
     }
+    /// The tab's newest picture, by its number; none at first where `setTabPicture(nil)`.
+    private var tabStill: TabPicture? = TabPicture(number: 1, jpeg: SampleData.tabJPEG(shade: 0.95, label: "Quarterly report"))
+    private var stills: UInt64 = 1
+    /// The agent takes a picture of its tab; nil: there is none of the page it is on.
+    public func setTabPicture(_ jpeg: Data?) { stills += 1; tabStill = jpeg.map { TabPicture(number: stills, jpeg: $0) } }
+    /// An older engine: no single pictures of a tab.
+    private var offersPictures = true
+    public func setOffersPictures(_ on: Bool) { offersPictures = on }
+    /// The next calls about the tab find it closed, or the environment out of reach.
+    private var tabProblem: (any Error)?
+    public func setTabProblem(_ error: (any Error)?) { tabProblem = error }
+    /// What each call for a picture said it had, in order.
+    public private(set) var pictureAsks: [UInt64?] = []
+    public func tabPicture(id: String, after: UInt64?, on: String?) async throws -> TabPicture? {
+        try reaches(on)
+        pictureAsks.append(after)
+        if let tabProblem { throw tabProblem }
+        guard offersPictures else { throw TabPicturesNotOffered() }
+        guard (scenario == .browserTab && id == SampleData.alphaTab.id) || (scenario == .work && id == openedTab?.id) else { throw Failure("no such tab") }
+        guard let tabStill else { throw TabPageLoading() }
+        return tabStill.number == after ? nil : tabStill
+    }
     public func watchTab(id: String, on: String?) async throws -> TabWatching {
         try reaches(on)
         try await maybeFail()
         guard (scenario == .browserTab && id == SampleData.alphaTab.id) || (scenario == .work && id == openedTab?.id) else { throw Failure("no such tab") }
         let w = FakeTabWatch(pieces: tabScript ?? SampleData.tabPieces, relayed: relayedWatches)
         w.refusesTake = takeRefused
+        if takeGated { w.gateTake() }
         watches.append(w)
         return w
     }
@@ -2234,6 +2260,9 @@ public actor FakeEngineClient: EngineClient {
     /// The page isn't there to be read or resized.
     private var pageAway = false
     public func setPageAway(_ away: Bool) { pageAway = away }
+    /// The page went on since it was read.
+    private var pageChanged = false
+    public func setPageChanged(_ on: Bool) { pageChanged = on }
     public func pointAt(tab: String, on: String?) async throws -> PageReading {
         if pageAway { throw Failure("away") }
         return PageReading(title: "Quarterly report", url: "https://example.com/reports/q3", size: CGSize(width: 640, height: 400), parts: [
@@ -2244,6 +2273,7 @@ public actor FakeEngineClient: EngineClient {
     }
     public func pointed(tab: String, at choice: PageChoice, on: String?) async throws -> PartWords {
         if pageAway { throw Failure("away") }
+        if pageChanged { throw PageChanged() }
         pointedAt.append(choice)
         return PartWords(words: "Download\nas a table", place: "main > section")
     }

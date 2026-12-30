@@ -4,6 +4,8 @@
 // and tool.setPermission, show the declared default and are worded apart; a key typed in Settings reaches the engine
 // once and is never drawn back; a bot's page edits its record; and a bot's plugin settings are drawn from schemas this
 // file makes up (two plugins nobody ships), so nothing in the page knows a plugin.
+import { PAIRING_NEW_KEY, PAIRING_OTHER_REMOVED, PAIRING_REMOVED_THERE } from "@waifucave/moss-protocol";
+import { PAIRING_REMOVALS } from "../../../plugins/moss/plugins/settings/client/strings";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -120,6 +122,10 @@ const callsOf = (e: FakeEngine, method: string) => e.calls().filter((c) => c.met
 
 /** A bot's look and name over the fake engine. */
 const lookAt = (engine: Awaited<ReturnType<typeof setup>>["engine"], id = "juniper", onClose = () => {}) => render(h(BotLook, { bot: engine.view().bots.find((b) => b.id === id)!, rev: 0, onClose }));
+
+test("MOSS Code's settings know what the engine says of a pairing with a removed environment by its own sentences", () => {
+  expect(PAIRING_REMOVALS).toEqual({ newKey: PAIRING_NEW_KEY, removedThere: PAIRING_REMOVED_THERE, otherRemoved: PAIRING_OTHER_REMOVED });
+});
 
 describe("the side panel", () => {
   test("the bot's own folder has no place in it: its kinds are the screen, the routines, the memory and the environment's screen", async () => {
@@ -973,6 +979,10 @@ describe("Settings", () => {
     await until(() => engine.view().pairing?.ended !== undefined);
     await redraw();
     expect(r.container.querySelector("[data-pairing]")?.textContent).toContain("The pairing didn't finish: the words didn't match");
+    // An environment that was removed is told what happens next, whether the engine ends the pairing or refuses it.
+    expect(await engine.pairJoin("KQ7-M2P")).toEqual({ ok: true });
+    e.devicesEvent({ type: "pairing_changed", pairingId: "pair_join", step: "failed", reason: PAIRING_NEW_KEY });
+    await until(() => engine.view().pairing?.ended === PAIRING_NEW_KEY);
     // Removing a device asks the engine to revoke, which is a sealed card: nothing is applied here.
     await act(async () => { fireEvent.click(r.container.querySelector("[aria-label='Remove Phone']")!); });
     await until(() => callsOf(e, "device.revoke").length === 1);

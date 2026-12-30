@@ -932,6 +932,7 @@
       "bots.pause",
       "browser.device",
       "browser.giveBack",
+      "browser.picture",
       "browser.point",
       "browser.stream",
       "browser.take",
@@ -1266,6 +1267,7 @@
   "peer": {
     "calls": [
       "browser.giveBack",
+      "browser.picture",
       "browser.stream",
       "browser.take",
       "browser.watchable",
