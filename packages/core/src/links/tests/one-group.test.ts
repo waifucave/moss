@@ -125,7 +125,7 @@ async function pair(a: Daemon, b: Daemon): Promise<void> {
   await waitFor(() => has(a, b) && has(b, a), "both to have the other");
 }
 const remove = (at: Daemon, who: Daemon) => revokeDevice(at.links.revokeOptions(), idOf(who), "revoked by the user");
-const allList = (ds: Daemon[], names: string[]) => waitFor(() => ds.every((d) => JSON.stringify(listOf(d)) === JSON.stringify(names.filter((n) => n !== d.name).sort())), `everyone to list ${names.join(", ")} (${ds.map((d) => `${d.name}: ${listOf(d).join(",")}`).join("; ")})`);
+const allList = (ds: Daemon[], names: string[]) => waitFor(() => ds.every((d) => JSON.stringify(listOf(d)) === JSON.stringify(names.filter((n) => n !== d.name).sort())), () => `everyone to list ${names.join(", ")} (${ds.map((d) => `${d.name}: ${listOf(d).join(",")}`).join("; ")})`);
 
 for (const service of [false, true]) {
   describe(service ? "with the handshake" : "without a handshake", () => {
@@ -340,6 +340,72 @@ for (const service of [false, true]) {
       await anew(b);
       await pair(c, b);
       expect([listOf(b), listOf(c)]).toEqual([["Server"], ["Laptop"]]);
+    }, 40_000);
+
+    test("two pairings after leaving bring all three computers together", async () => {
+      const { net, hs, ds: [a, b, c] } = await start("Studio", "Laptop", "Server");
+      const phone = await daemon(net, "Phone", { kind: "phone", ...(hs ? { hs } : {}) });
+      await pair(a, b);
+      await Promise.all([a, b].map((d) => d.links.pairing.settled()));
+      await waitFor(() => linked(a, b) && linked(b, a), "the first link");
+      await b.links.oneGroup!.leave();
+      await waitFor(() => listOf(a).length === 0, "Studio to hear");
+      const group = b.links.oneGroup!, paired = group.paired.bind(group);
+      const finish = Promise.withResolvers<void>();
+      let waiting = false;
+      group.paired = async (id) => {
+        if (id === idOf(c)) { waiting = true; await finish.promise; }
+        return paired(id);
+      };
+      const server = pair(c, b);
+      try {
+        await waitFor(() => waiting && group.members().some((m) => m.id === idOf(c)), "Laptop and Server to be linked");
+        const stay = b.links.registry.belong().stay;
+        expect(b.links.registry.belong().parted).toBeDefined();
+        await pair(b, phone);
+        await remove(b, phone);
+        expect(b.links.registry.belong().stay).toBe(stay);
+      } finally {
+        finish.resolve();
+        group.paired = paired;
+        await server;
+      }
+      await b.links.pairing.settled();
+      await pair(a, b);
+      await allList([a, b, c], ["Studio", "Laptop", "Server"]);
+      await waitFor(() => linked(a, c) && linked(c, a), "Studio and Server to be linked");
+      expect(group.wasRemoved(idOf(phone))).toBe(true);
+    }, 40_000);
+
+    test("a new pairing keeps its link when the previous link finishes", async () => {
+      const { ds: [a, b] } = await start("Studio", "Laptop");
+      await pair(a, b);
+      await Promise.all([a, b].map((d) => d.links.pairing.settled()));
+      await waitFor(() => linked(a, b) && linked(b, a), "the first link");
+      const old = b.links.transport.link(idOf(a));
+      const first = b.links.transport.pairingOf(idOf(a));
+      await b.links.oneGroup!.leave();
+      await waitFor(() => listOf(a).length === 0, "Studio to hear");
+      await pair(a, b);
+      await waitFor(() => linked(a, b) && linked(b, a), "paired again");
+      await Promise.all([a, b].map((d) => d.links.pairing.settled()));
+      const current = b.links.transport.link(idOf(a));
+      expect(current).not.toBe(old);
+      const told: string[] = [];
+      stops.push(b.links.transport.onRevokedByPeer((id) => told.push(id)));
+      old.peerRevoked(first);
+      current.peerRevoked(first);
+      expect([told, current.wanted, current.up]).toEqual([[], true, true]);
+      expect(await b.links.transport.connect(idOf(a))).toBe(current);
+      await remove(a, b);
+      await waitFor(() => b.asksToRestart, "Laptop to hear");
+      expect(listOf(b)).toEqual([]);
+      const removed = idOf(b);
+      expect(a.links.registry.get(removed)?.revokedAt).toBeDefined();
+      await anew(b);
+      await pair(a, b);
+      await waitFor(() => linked(a, b) && linked(b, a), "Laptop with its new key");
+      expect(a.links.registry.get(removed)?.revokedAt).toBeDefined();
     }, 40_000);
 
     test("a computer that left under an older MOSS takes the ones it left for left, and is paired with them as it is; one its person removed is still removed", async () => {
