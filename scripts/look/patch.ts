@@ -67,7 +67,7 @@ sub("scripts/acceptance/example-steps.ts", [[
     if (card === undefined) lost++;
     console.error(\`LOOK round \${i} \${card === undefined ? "NO CARD" : "card"} \${pressed} :: \${seen.join(" ")} :: \${cdp.console.slice(from).filter((e) => e.text.includes("LOOK")).map((e) => e.text).join(" | ")}\`);
     if (card !== undefined) { await ctx.denyCard(card.id); await until("the card answered", 20_000, async () => ((await rpc.request<{ cards: Card[] }>("card.list")).cards.some((c) => c.id === card.id) ? undefined : true)); }
-    for (const d of await treeDocs(cdp)) await cdp.evaluate(d.session, "document.querySelector('.cl-page__head [aria-label=\"All plugins\"]')?.click()").catch(() => undefined);
+    for (const d of await treeDocs(cdp)) await cdp.evaluate(d.session, "document.querySelector('.cl-page__head [aria-label^=All]')?.click()").catch(() => undefined);
     await rpc.request("plugin.setEnabled", { id, enabled: true });
     await until(\`\${id} on again\`, 60_000, async () => ((await stateOf(rpc, id)) === "running" ? true : undefined));
     await sleep(700);
