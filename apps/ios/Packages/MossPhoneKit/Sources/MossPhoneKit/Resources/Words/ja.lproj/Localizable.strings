@@ -51,6 +51,7 @@
 ", %lld" = "、%1$lld";
 ". If it is yours, pair it again on the environment." = "。ご自分のデバイスなら、環境で再度ペアリングしてください。";
 "1 agent running" = "エージェント1件が実行中";
+"1 answer" = "回答1件";
 "1 background command" = "バックグラウンドコマンド1件";
 "1 command" = "コマンド1件";
 "1 file" = "ファイル1件";
@@ -67,6 +68,7 @@
 "1 task completed" = "タスク1件が完了";
 "1 task stopped" = "タスク1件が停止";
 "1 thing needs you" = "確認待ちが1件あります";
+"1 token a second" = "毎秒1トークン";
 "24 hours" = "24時間";
 "30 days" = "30日間";
 "7 days" = "7日間";
@@ -3722,6 +3724,9 @@
 "environment" = "環境";
 "failed" = "失敗";
 "finished" = "完了";
+"first word after {0} s" = "最初の言葉まで{0}秒";
+"first word after %@ s" = "最初の言葉まで%1$@秒";
+"first word after %lld s" = "最初の言葉まで%1$lld秒";
 "for new line" = "で改行";
 "form" = "フォーム";
 "green" = "緑";
@@ -3842,6 +3847,9 @@
 "{0} ago" = "{0}前";
 "%@ ago" = "%1$@前";
 "%lld ago" = "%1$lld前";
+"{0} answers" = "回答{0}件";
+"%@ answers" = "回答%1$@件";
+"%lld answers" = "回答%1$lld件";
 "{0} answers from now on." = "今後は{0}が答えます。";
 "%@ answers from now on." = "今後は%1$@が答えます。";
 "%lld answers from now on." = "今後は%1$lldが答えます。";
@@ -4287,6 +4295,9 @@
 "{0} tokens" = "{0}トークン";
 "%@ tokens" = "%1$@トークン";
 "%lld tokens" = "%1$lldトークン";
+"{0} tokens a second" = "毎秒{0}トークン";
+"%@ tokens a second" = "毎秒%1$@トークン";
+"%lld tokens a second" = "毎秒%1$lldトークン";
 "{0} took this message back" = "{0}がメッセージを取り消しました";
 "%@ took this message back" = "%1$@がメッセージを取り消しました";
 "%lld took this message back" = "%1$lldがメッセージを取り消しました";

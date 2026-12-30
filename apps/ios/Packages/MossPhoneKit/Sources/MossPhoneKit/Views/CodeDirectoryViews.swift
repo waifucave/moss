@@ -295,7 +295,7 @@ private struct UsageList: View {
                             .accessibilityIdentifier("usage-sum")
                     }
                     ForEach(amounts.lines(by: group, drawn: amounts.drawn(measure, models: models), names: names, own: own, services: services)) { value in
-                        line(value.title, value.words, quiet: value.own || value.service, share: value.service ? nil : value.share).padding(.leading, value.own || value.service ? 16 : 0)
+                        line(value.title, value.words, note: value.speed, quiet: value.own || value.service, share: value.service ? nil : value.share).padding(.leading, value.own || value.service ? 16 : 0)
                             .accessibilityIdentifier(value.service ? "usage-service" : value.own ? "usage-own" : "usage-line")
                     }
                 }
