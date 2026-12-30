@@ -81,8 +81,20 @@ struct FaceGlow: Sendable {
         let tones = colors.enumerated().map { i, v in tone(v, opacity.isEmpty ? 1 : opacity[i]) }
         return CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: tones as CFArray, locations: locations)
     }
+    /// The glass's bands drawn once, upright, a little past both ends. The system draws a turned gradient in steps, which show in bands as narrow as these;
+    /// a turned picture of them is smooth.
+    static let past = 0.02
+    var cgBands: CGImage? {
+        guard finish == .glass, let gradient = cgGradient else { return nil }
+        let rows = 1040, inside = Double(rows) / (1 + 2 * Self.past)
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let sheet = CGContext(data: nil, width: 8, height: rows, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let start = Self.past * inside
+        sheet.drawLinearGradient(gradient, start: CGPoint(x: 0, y: start), end: CGPoint(x: 0, y: start + inside), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        return sheet.makeImage()
+    }
     /// As `fill(_:in:)` below. The caller clips the body once.
-    func fill(_ body: CGPath, gradient: CGGradient?, in context: CGContext) {
+    func fill(_ body: CGPath, gradient: CGGradient?, bands: CGImage?, in context: CGContext) {
         let box = body.boundingBoxOfPath
         context.saveGState()
         context.translateBy(x: box.minX, y: box.minY)
@@ -92,7 +104,10 @@ struct FaceGlow: Sendable {
         case .glow, .clay:
             if let gradient { context.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: radius, options: on) }
         case .glass:
-            if let gradient { context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: 1), options: on) }
+            if let bands {
+                context.interpolationQuality = .high
+                context.draw(bands, in: CGRect(x: -Self.past, y: -Self.past, width: 1 + 2 * Self.past, height: 1 + 2 * Self.past))
+            }
         case .fold:
             context.setFillColor(tone(colors[0]))
             context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
