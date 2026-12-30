@@ -147,10 +147,10 @@ final class CharacterOnEngineUITests: XCTestCase {
             XCTAssertTrue(first.exists, "\(name): the chat's first message isn't there after \(pages) pages; there is \(there)")
         }
 
-        func readsBack(_ figure: String?, says: String?, _ name: String) async throws -> Int {
+        func readsBack(_ figure: String?, says: String?, _ name: String, still: Bool = false) async throws -> Int {
             _ = try await harness.run("giveCharacter", figure.map { ["bot": id, "figure": $0] } ?? ["bot": id])
             app.terminate()
-            app.launchArguments = plain + ["-readBack", "1000", "-readBackAfter", "30"]
+            app.launchArguments = plain + (still ? ["-stillMotion"] : []) + ["-readBack", "1000", "-readBackAfter", "30"]
             app.launch()
             XCTAssertTrue(top.waitForExistence(timeout: 90), app.debugDescription)
             stands(says, "\(name), before")
@@ -166,9 +166,15 @@ final class CharacterOnEngineUITests: XCTestCase {
         // One start differs from another by more than she costs: three of each, by turns, and the middle one of each three is judged.
         let kinds: [(figure: String?, says: String?, name: String)] = [(nil, nil, "without her"), ("alpha", "MOSS", "2D"), ("alpha-vrm", "MOSS (3D)", "3D")]
         var took: [String: [Int]] = [:]
-        for _ in 0..<3 { for k in kinds { let ms = try await readsBack(k.figure, says: k.says, k.name); took[k.name, default: []].append(ms) } }
+        // And without her with the bot's own face standing still: what the moving face takes, which she stands in place of.
+        let face = "without her, her bot's face still"
+        for _ in 0..<3 {
+            for k in kinds { let ms = try await readsBack(k.figure, says: k.says, k.name); took[k.name, default: []].append(ms) }
+            let ms = try await readsBack(nil, says: nil, face, still: true)
+            took[face, default: []].append(ms)
+        }
         func middle(_ name: String) -> Int { took[name, default: []].sorted()[1] }
-        for k in kinds { print("IW long chat, \(k.name): the middle frame of three reads back \(took[k.name, default: []].map(String.init).joined(separator: ", ")) ms, judged by \(middle(k.name)) ms") }
+        for name in kinds.map(\.name) + [face] { print("IW long chat, \(name): the middle frame of three reads back \(took[name, default: []].map(String.init).joined(separator: ", ")) ms, judged by \(middle(name)) ms") }
         for k in kinds.dropFirst() { XCTAssertLessThanOrEqual(middle(k.name), middle("without her") + 17, "\(k.name): the chat's frames take longer while she draws: \(took)") }
 
         for (figure, says, name) in [("alpha", "MOSS", "2D"), ("alpha-vrm", "MOSS (3D)", "3D")] {
