@@ -1038,6 +1038,7 @@
     "moss.kit.said.aChangeToYourDevicesOr": "A change to your devices or to what a plugin may use couldn't be saved here. Check this environment's disk: until it is saved, a restart brings back what was there before.",
     "moss.kit.said.yourReadRulesDontHoldFor": "Your read rules don't hold for the {a} agent: it runs outside MOSS's sandbox, so it can read a file you ruled out. Only MOSS's own agents are held to them.",
     "moss.kit.said.theEnvironmentYouChoseCantRun": "The environment you chose can't run your bots yet, so they stay where they are. They move when it can.",
+    "moss.kit.said.theLocalModelAnswers": "The local model answers",
     "moss.kit.said.percentOfYourPlanIsUsed": "{a} % of your {b} plan is used",
     "moss.kit.said.twoRelaysAreOnSoMoss": "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.",
     "moss.kit.said.theMenuBarOrTrayIcon": "The menu bar or tray icon, the pill and the island are off: MOSS couldn't confirm its own background program. Its windows work as usual. Open MOSS again; if that doesn't help, install it again.",

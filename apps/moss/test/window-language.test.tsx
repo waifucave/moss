@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, expect, test } from "bun:test";
 import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
-import { MossEngine } from "../src/main/engine";
+import { messageOf, MossEngine } from "../src/main/engine";
 import { SealedFrames } from "../src/main/sealed";
 
 GlobalRegistrator.register();
@@ -67,6 +67,8 @@ test("every sentence the engine says of no internet, a used-up allowance and an 
       const said = noticeText(code, text);
       expect([text, said !== text, holds.filter((h) => !said.includes(h)), /until|answers|ended|tomorrow|used up/.test(said)]).toEqual([text, true, [], false]);
       if (code === "model_ended" && /Pick another/.test(text)) expect(turnFailureText("model_not_found", text)).toBe(said);
+      // As the chat gets it, the general table for the engine's words hasn't taken it first ("tomorrow at 01:00" stayed English, and Small's name was lost).
+      expect(noticeText(code, messageOf({ type: "continuity_warning", warning: code, text, seq: 1, sessionId: "s", ts: 1 })!.text)).toBe(said);
     }
     expect(noticeText("waiting_for_internet", "Something a later engine says.")).toBe("Something a later engine says.");
     for (const code of [undefined, "unknown_future_code", "constructor"]) expect(noticeText(code, WAITING_TEXT)).toBe(WAITING_TEXT);

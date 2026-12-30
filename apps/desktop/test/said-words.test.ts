@@ -306,7 +306,7 @@ test("what the engine puts behind the bell by itself, and a project's rules that
   const lines: [text: string, holds: string[]][] = [
     [TWO_RELAYS_NOTICE, []], [HOST_UNCONFIRMED_NOTICE, []], [CREDENTIAL_NOTICE_TEXT, []], [PORTS_NOTICE_TEXT, []], [PEER_FOLDER_MOVED_TEXT, []], [TOKENS_WAITING_SENTENCE, []], [NO_PACKAGE_LINE, []], [TOO_MANY_HOMES_LINE, []],
     [holderNoticeText({ unswept: ["x"], notMoved: [] } as never), []], [holderNoticeText({ unswept: [], notMoved: [{ path: "x" }] } as never), []],
-    [planNearlyUsedWords({ usedPercent: 95, plan: "Claude" }).title, ["95%", "Claude"]],
+    [planNearlyUsedWords({ usedPercent: 95, plan: "Claude" }).title, ["95%", "Claude"]], ["No internet", []], ["The local model answers", []], ["North Old has ended", ["North Old"]],
     [shellFoldersNotice("Fern", ["/a/one", "/a/two", "/a/three", "/a/four"]), ["Fern", "/a/one"]], [stuckMountLine("Studio", "/home/sam/Studio"), ["Studio", "/home/sam/Studio"]],
     [linkAdvice("/a/one"), ["/a/one"]], [cutRulesText("/a/.claude/settings.json"), ["/a/.claude/settings.json"]], [readRulesUnreadableSentence("/a/settings.json", "EACCES"), ["/a/settings.json", "EACCES"]],
     [putAwayNotice(away).text, ["Fern", "/Users/sam/.zshrc", "q-7", "ログインシェル"]], [held({ kind: "replaced" }), ["Fern"]], [held({ kind: "gone" }), ["Fern"]], [held({ kind: "gone", movedTo: "/a/other" }), ["Fern", "/a/other"]],

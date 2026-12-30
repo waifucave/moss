@@ -925,6 +925,13 @@ describe("the engine's notices", () => {
     engine.notification("core.event", { type: "notice_changed", ts: 1, gone: false, notices: [note("n-4", { at: 400, warning: "plan", said: "They start nothing." }), note("n-5", { at: 390, warning: "another" })] });
     expect(engine.view().notices!.items.slice(0, 2)).toMatchObject([{ id: "n-4", warning: "plan", said: "They start nothing." }, { id: "n-5" }]);
     expect(engine.view().notices!.items[1]).not.toHaveProperty("warning");
+    // Its kind names its sentences to the window, which says them in its language; a plain notice comes said.
+    engine.notification("core.event", { type: "notice_changed", ts: 1, gone: false, notices: [note("n-4", { at: 400, warning: "local_model", text: "MOSS Cloud is used up for today", said: "Your messages wait until tomorrow at 01:00, or go on now with another model: an API key or a sign-in, in Settings." }), note("n-5", { at: 390, text: "Two relays are on. Turn one off." })] });
+    setWindowStrings({ lang: "ja", strings: {} });
+    const [kind, plain] = engine.view().notices!.items;
+    setWindowStrings(EMPTY_STRINGS);
+    expect(kind).toMatchObject({ text: "MOSS Cloud is used up for today", said: "Your messages wait until tomorrow at 01:00, or go on now with another model: an API key or a sign-in, in Settings." });
+    expect(plain!.text).toStartWith("中継");
     engine.notification("core.event", { type: "notice_changed", ts: 1, gone: true, notices: [note("n-4", { at: 400 }), note("n-5", { at: 390 })] });
     expect(engine.view().notices!.items[0]).toMatchObject({ count: 2 });
     engine.notification("core.event", { type: "notice_changed", ts: 2, gone: true, notices: [note("n-1"), note("n-3")] });
