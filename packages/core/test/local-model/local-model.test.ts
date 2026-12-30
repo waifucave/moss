@@ -652,9 +652,14 @@ describeWithEmbeddedRuntime("a bot on the local model, through the real runtime"
       return res?.status;
     };
     const stopped = (answers: (number | undefined)[]) => answers.includes(422);
-    expect(stopped([await ask()])).toBe(false);
-    expect(stopped(await Promise.all([ask(), ask()]))).toBe(false);
-    expect(stopped(await Promise.all([ask(), ask()]))).toBe(false);
+    // A broken HTTP connection can be observed before the host receives the child's exit.
+    // Ask both chats together on each ended start, never while it is still running.
+    for (const n of [1, 2, 3]) {
+      const answers = n === 1 ? [await ask()] : await Promise.all([ask(), ask()]);
+      expect(stopped(answers)).toBe(false);
+      await until(() => f.exits() >= n);
+      expect([f.starts(), f.exits()]).toEqual([n, n]);
+    }
     expect(f.starts()).toBe(3);
     expect(stopped([await ask()])).toBe(true);
     expect(f.starts()).toBe(3);
