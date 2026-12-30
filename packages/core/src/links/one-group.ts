@@ -79,6 +79,8 @@ export class OneGroup {
   readonly #leftOver = new Map<string, unknown>();
   #closed = false;
   #removed = false;
+  /** All pairings that bring this computer back start the same stay, even while the first is being saved. */
+  #returningStay: number | undefined;
   /** What each member was last sent, so a set that says nothing new isn't sent again on the same link. */
   readonly #told = new Map<string, string>();
   /** Members whose door turned this device away though it belongs, and what was tried there. */
@@ -295,7 +297,9 @@ export class OneGroup {
   hello(): { stay: number; left?: unknown[] } {
     const s = this.#state();
     const left = outsAboutMe(s, this.#o.key.id);
-    return { stay: s.parted ? freshStay() : s.stay, ...(left.length > 0 ? { left } : {}) };
+    // Once a pairing has opened, the confirmed stay is on the drive too.
+    const stay = s.parted && Object.keys(s.opened).length === 0 ? (this.#returningStay ??= freshStay()) : s.stay;
+    return { stay, ...(left.length > 0 ? { left } : {}) };
   }
 
   /** The device pairing here shows the outs about itself: one a member signed is news here as from anybody, before it is looked up. */
@@ -336,6 +340,7 @@ export class OneGroup {
       const s = this.#state();
       s.cut = s.cut.filter((x) => x !== device);
       if (s.leftBehind !== undefined) s.leftBehind = s.leftBehind.filter((x) => x !== device);
+      const returning = s.parted !== undefined;
       if (s.parted) {
         // With a device of its own again. What it signed as it left goes on being said, for a member that hasn't heard.
         s.outs.push(...s.parted.outs.filter((o) => !s.outs.some((x) => x.sig === o.sig)));
@@ -344,6 +349,8 @@ export class OneGroup {
       }
       this.#save(s);
       await this.#settle();
+      // A link already up may have signed while parted. Now it can tell the other members too.
+      if (returning) this.tellAll();
     });
   }
 
@@ -701,6 +708,7 @@ export class OneGroup {
     const computers = gone.filter((d) => d.runsCore).map((d) => d.id);
     const s = this.#state();
     this.#leftOver.clear();
+    this.#returningStay = undefined;
     this.#save({ ins: [], outs: [], stay: s.stay, mine: unique([...outsAboutMe(s, this.#o.key.id), ...outs]), opened: {}, cut: [], aware: [], where: {}, leftBehind: [...new Set([...leftBehindOf(s, this.#o.key.id), ...gone.map((d) => d.id)])].slice(-1024), parted: { outs, from: [...new Set([...s.cut, ...(s.parted?.from ?? []), ...gone.map((d) => d.id)])] } });
     this.#told.clear();
     this.#refusedAt.clear();

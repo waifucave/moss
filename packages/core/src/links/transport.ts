@@ -422,6 +422,11 @@ export class MossLinkTransport implements LinkTransport {
     return this.#o.registry.get(peer)?.addedAt;
   }
 
+  /** @internal A close or a door answer belongs to the link and the pairing that received it. */
+  currentPair(link: PeerLink, pairing: number | undefined): boolean {
+    return !this.#closed && this.#links.get(link.peer) === link && this.pairingOf(link.peer) === pairing;
+  }
+
   /** @internal */
   link(peer: string): PeerLink {
     return this.#link(peer);
@@ -868,9 +873,10 @@ class PeerLink implements Link {
   }
 
   /** The peer said this device is revoked there (its door, or its close): stop wanting the link. */
-  peerRevoked(): void {
+  peerRevoked(pairing = this.#t.pairingOf(this.peer)): void {
+    if (!this.#t.currentPair(this, pairing)) return;
     const known = this.revokedByPeer;
-    this.#revokedMark = this.#t.pairingOf(this.peer) ?? -1;
+    this.#revokedMark = pairing ?? -1;
     this.wanted = false;
     if (this.#redialTimer) {
       this.#t.opts.clock.clearTimeout(this.#redialTimer);
@@ -882,6 +888,7 @@ class PeerLink implements Link {
   /** One dial at a time, unless `fresh`: then another joins the one in flight, and the first to answer wins. */
   #dial(fresh = false): Promise<Session> {
     if (this.#dialing && !fresh) return this.#dialing;
+    const pairing = this.#t.pairingOf(this.peer);
     const attempt = this.#runDial();
     const prev = this.#dialing;
     const either: Promise<Session> = prev ? Promise.any([prev, attempt]).catch((e: unknown) => {
@@ -898,7 +905,7 @@ class PeerLink implements Link {
         if (this.#dialing === p) this.#dialing = undefined;
         const unpaired = isContractError(err) && err.detail?.unpaired === true && this.#t.inUnpairedGrace(this.peer);
         const revoked = isContractError(err) && err.detail?.revoked === true;
-        if (revoked) this.peerRevoked();
+        if (revoked) this.peerRevoked(pairing);
         // Past the grace, a peer that still doesn't know this device has unpaired it: stop dialling it.
         if (isContractError(err) && err.detail?.unpaired === true && !unpaired) this.wanted = false;
         if (!unpaired) this.#lastDialFailedAt = this.#t.opts.clock.monotonic();
@@ -1091,9 +1098,11 @@ class Session {
 
   /** Set for a removed computer's connection: its hello is answered with why, and nothing else is ever served on it. */
   readonly #door: NonNullable<LinkTransportOptions["group"]> | undefined;
+  readonly #pairing: number | undefined;
 
   constructor(conn: WireConn, link: PeerLink, t: MossLinkTransport, door?: NonNullable<LinkTransportOptions["group"]>) {
     this.#door = door;
+    this.#pairing = t.pairingOf(link.peer);
     this.conn = conn;
     this.#link = link;
     this.#t = t;
@@ -1121,7 +1130,7 @@ class Session {
     });
     void this.conn.closed.then((c) => {
       // The peer closed it as revoked: it revoked this device, so the link stops being wanted.
-      if (c.code === CLOSE_REVOKED && !c.local) this.#link.peerRevoked();
+      if (c.code === CLOSE_REVOKED && !c.local) this.#link.peerRevoked(this.#pairing);
       // Calls end with it: the log says how it closed. Method names, never params.
       const waiting = [...this.#pending].filter(([id]) => id !== 0).map(([, p]) => p.method);
       if (!this.#ended && waiting.length > 0) {
@@ -1167,9 +1176,9 @@ class Session {
   async #turnedAway(e: Error): Promise<void> {
     const g = this.#t.opts.group;
     const said = isContractError(e) ? e.detail?.group : undefined;
-    if (g !== undefined && said !== undefined && said !== null) {
+    if (g !== undefined && said !== undefined && said !== null && this.#t.currentPair(this.#link, this.#pairing)) {
       const out = await g.turnedAway(this.#link.peer, said).catch(() => false);
-      if (out) this.#link.peerRevoked();
+      if (out) this.#link.peerRevoked(this.#pairing);
       else this.#link.wanted = this.#link.wanted && this.#t.opts.group?.shows(this.#link.peer) !== undefined;
     }
     this.#fail(e);
