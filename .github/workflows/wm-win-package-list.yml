@@ -9,6 +9,7 @@ on:
     paths: [".github/workflows/wm-win-package-list.yml", "spikes/wm-win-mount/package-list.ps1", "spikes/wm-win-mount/licences.ts", "spikes/wm-win-mount/webgl-probe.cjs"]
 
 permissions:
+  actions: read
   contents: read
   packages: read
 
@@ -39,8 +40,10 @@ jobs:
         shell: bash
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A plugin's build file may pin a CI artifact until its release is out (the editors' programs): it is read with this token.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          bun scripts/release/build.ts --channel latest
+          bun scripts/release/build.ts --channel latest --allow-ci-artifacts
           ls -l apps/desktop/out/dist apps/moss/out/dist
       # srt-win is built by the windows-fence workflow (scripts/ci/windows-fence/build-launcher.ps1) and by lane M's release
       # CI that signs it; scripts/release/build.ts doesn't put it in the package today. Built here to describe it.

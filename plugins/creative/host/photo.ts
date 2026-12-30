@@ -11,17 +11,16 @@
 // From a picture's first command on, its copy is the program's own layered document (.pcraft), which that command writes: so commands
 // build on one another's layers, and a .jpg is not compressed again at each step. It becomes one flat picture only in an export.
 //
-// The program is asked for on first use: a sealed card (`api.confirm`) names it and its size, and only a yes starts the
-// engine's download (`api.downloads.fetch`). A no refuses plainly and downloads nothing. A read-only call never asks.
+// MOSS builds the program itself and it comes with it (`moss.build.json`, `editors/photocraft-cli`): nothing is downloaded and
+// nobody is asked. A MOSS without it is damaged, and the call says so.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { Desks, type CopyBase } from "../../office/shared/desks";
 import { fittedLines, fittedText } from "../../office/shared/fit";
 import { changedText, hashOf } from "../../office/shared/last-saved";
 import { isPicked, type Picked } from "../../office/shared/picked";
-import { baseName, extOf, PHOTO, PHOTO_SIZES, samePath, withExt } from "../shared/apps";
+import { baseName, extOf, PHOTO, samePath, withExt } from "../shared/apps";
 import { changedSince, readWhole, writeDocument, type FileCalls } from "./files";
 
 /** What one run of the program came to. */
@@ -34,21 +33,13 @@ export const OUTPUT_CAP = 4 * 1024 * 1024;
 /** After the polite stop at a time limit, how long before the process is killed outright. */
 export const KILL_GRACE_MS = 2_000;
 
-export interface PhotoDownloads {
-  list(): Promise<string[]>;
-  status(name: string): Promise<DownloadStatus>;
-  fetch(name: string): Promise<{ base: string }>;
-  program(name: string, path: string): Promise<{ path: string; dir: string }>;
-}
-
 /** A file a panel has: open (or about to be), or `kept`, the picture its document was opened from. */
 export interface Held { path: string; where: string; kept?: true; /** Known by its permission only (office/shared/picked.ts). */ picked?: Picked }
 
 export interface PhotoDeps {
   files: FileCalls;
-  downloads: PhotoDownloads;
-  /** `api.confirm`: a sealed card from this plugin; the person's answer. */
-  confirm(text: string): Promise<boolean>;
+  /** `api.downloads.program`: where a program MOSS ships is, checked by the engine; it rejects when it isn't there or was changed. */
+  program(folder: string, name: string): Promise<{ path: string }>;
   /** The files the panels have (any editor): one that is open there is never worked on here, and none is ever written over. */
   held?: () => readonly Held[];
   run?: Runner;
@@ -56,23 +47,15 @@ export interface PhotoDeps {
   writeFile?: (path: string, bytes: Uint8Array) => void;
   /** Where the copies live (the plugin's own temp folder). */
   tmpRoot?: string;
-  platform?: NodeJS.Platform;
   /** One program run's limit. */
   timeoutMs?: number;
   now?: () => number;
 }
 
-/** The program's file in its download, by platform. */
-export function programPath(platform: NodeJS.Platform): string {
-  return platform === "win32" ? "photocraft-cli.exe" : platform === "darwin" ? "photocraft-cli" : "bin/photocraft-cli";
-}
-
-export const sizeText = (bytes: number): string => `${Math.round(bytes / 1_000_000)} MB`;
-
-/** The card's words. */
-export function cardText(bytes: number): string {
-  return `PhotoCraft's command-line program, ${sizeText(bytes)} from github.com. Creative would download it so a bot can edit pictures (.png, .jpg, .psd and more) without a Photo panel, and run it on this environment (no window opens). Download it now?`;
-}
+/** The folder this plugin ships the program in (`moss.build.json`), as `api.downloads.program` names it. */
+export const PROGRAM_FOLDER = "staged:editors/photocraft-cli";
+/** What a MOSS without the program says: a damaged install, which only the installer mends. */
+export const MISSING = "This MOSS is damaged: the program it edits pictures with is missing or was changed. Nothing was done. Tell the person to install MOSS again. Photo still works with its panel showing.";
 
 /** Whether two paths name the same file: the same spelling (as `samePath` folds it), or (a link, a hard link) the files API's own id for the file. */
 async function sameFile(files: FileCalls, a: string, b: string): Promise<boolean> {
@@ -168,7 +151,7 @@ const folderOf = (path: string): string => path.slice(0, path.length - baseName(
 
 export class Photo extends Desks<Copy> {
   #ready: string | undefined;
-  #asking: Promise<boolean> | undefined;
+  #missing = false;
   #seq = 0;
 
   constructor(private readonly d: PhotoDeps) {
@@ -176,37 +159,19 @@ export class Photo extends Desks<Copy> {
   }
 
   #run = (program: string, args: string[], cwd: string) => (this.d.run ?? spawnProgram)(program, args, cwd, this.d.timeoutMs ?? 120_000);
-  #platform = () => this.d.platform ?? process.platform;
 
-  /** The program's name among this computer's downloads. */
-  async #nameOf(): Promise<string> {
-    const name = (await this.d.downloads.list()).find((n) => n.startsWith("photocraft-cli"));
-    return name ?? refuse("PhotoCraft's command-line program isn't offered for this environment, so pictures can't be edited here yet.");
-  }
-
-  /** The program's file, asking the person (once, with a sealed card) before it is downloaded. */
-  async program(mayAsk = true): Promise<string> {
+  /** The program's file, as MOSS ships it. */
+  async program(): Promise<string> {
     if (this.#ready !== undefined) return this.#ready;
-    const name = await this.#nameOf();
-    const st = await this.d.downloads.status(name);
-    if (st.state !== "ready") {
-      // A read-only call never raises the card: the program is asked for at the first call that reads or edits a picture.
-      if (!mayAsk) refuse("PhotoCraft's command-line program isn't downloaded yet; it is asked for at the first PhotoOpen or PhotoExecute.");
-      let ask = this.#asking;
-      if (ask === undefined) {
-        ask = this.d.confirm(cardText(PHOTO_SIZES[name] ?? 0)).finally(() => { this.#asking = undefined; });
-        this.#asking = ask;
-      }
-      if (!(await ask)) return refuse("Not downloaded: you said no to PhotoCraft's command-line program. Nothing was downloaded. Don't ask again unless the person wants it: pictures can't be edited without it.");
-      try {
-        await this.d.downloads.fetch(name);
-      } catch (e) {
-        return refuse(`PhotoCraft's command-line program couldn't be downloaded: ${e instanceof Error ? e.message : String(e)}`);
-      }
+    try {
+      this.#ready = (await this.d.program(PROGRAM_FOLDER, "photocraft-cli")).path;
+      this.#missing = false;
+      return this.#ready;
+    } catch (e) {
+      console.error(`photocraft-cli: ${e instanceof Error ? e.message : String(e)}`);
+      this.#missing = true;
+      return refuse(MISSING);
     }
-    const placed = await this.d.downloads.program(name, programPath(this.#platform()));
-    this.#ready = placed.path;
-    return placed.path;
   }
 
   /** One run of the program in `dir`; refuses with the program's own words when it fails. */
@@ -226,7 +191,7 @@ export class Photo extends Desks<Copy> {
   }
 
   // What the tools call: each waits for its session's one before it.
-  open(path: string, discard: boolean, ask = true, by = ""): Promise<string> { return this.inTurn(PHOTOS, by, () => this.#open(path, discard, ask, by)); }
+  open(path: string, discard: boolean, by = ""): Promise<string> { return this.inTurn(PHOTOS, by, () => this.#open(path, discard, by)); }
   execute(command: string, params: unknown, path: unknown, by = "", layer?: string | number): Promise<string> { return this.inTurn(PHOTOS, by, () => this.#execute(command, params, path, by, layer)); }
   inspect(path: unknown, by = ""): Promise<string> { return this.inTurn(PHOTOS, by, () => this.#inspect(path, by)); }
   commands(search: string, path: unknown, by = ""): Promise<string> { return this.inTurn(PHOTOS, by, () => this.#commands(search, path, by)); }
@@ -243,22 +208,21 @@ export class Photo extends Desks<Copy> {
   }
 
   /** The copy a call of session `by` means: the one of `path` (opened now if it isn't yet), or the one it used last. */
-  async #copyFor(path: unknown, by: string, ask = true): Promise<Copy> {
+  async #copyFor(path: unknown, by: string): Promise<Copy> {
     const at = typeof path === "string" && path !== "" ? path : undefined;
-    if (at !== undefined && (await this.copyAt(PHOTOS, by, at)) === undefined) await this.#open(at, false, ask, by);
+    if (at !== undefined && (await this.copyAt(PHOTOS, by, at)) === undefined) await this.#open(at, false, by);
     return (await this.taken(PHOTOS, by, at)) ?? refuse("no picture is open: pass the file's path (or PhotoOpen it first).");
   }
 
-  async #open(path: string, discard: boolean, ask = true, by = ""): Promise<string> {
+  async #open(path: string, discard: boolean, by = ""): Promise<string> {
     const e = extOf(path);
     if (!(PHOTO.opens as readonly string[]).includes(e)) refuse(`PhotoCraft's command-line program doesn't open .${e || "(no extension)"} files (it opens ${PHOTO.opens.map((x) => `.${x}`).join(", ")})`);
     await this.#notHeld(path);
     const old = await this.copyAt(PHOTOS, by, path);
     if (old?.dirty === true && discard !== true) refuse(`${baseName(path)} is open already, with changes of this session that aren't saved. PhotoSave writes them; discard: true drops them and reads the file again.`);
-    // The file is read before the program is asked for: a path that isn't a file is refused without a card.
     const data = await readWhole(this.d.files, path);
-    // The picture is read and the program is there (asked for on this first read or edit) before anything is kept.
-    await this.program(ask);
+    // The picture is read and the program is there before anything is kept.
+    await this.program();
     const root = this.d.tmpRoot ?? tmpdir();
     mkdirSync(root, { recursive: true });
     const dir = mkdtempSync(join(root, "photo-"));
@@ -271,7 +235,7 @@ export class Photo extends Desks<Copy> {
     }
     const layered = (PHOTO.layered as readonly string[]).includes(e);
     this.put(PHOTOS, by, { dir, file, from: path, ...(layered ? { target: path } : {}), dirty: false, was: hashOf(data), used: this.d.now?.() ?? Date.now() }, old);
-    return `Opened ${baseName(path)} with PhotoCraft's command-line program (${programPath(this.#platform())}; no panel; ${layered ? "the file is changed only by PhotoSave" : `${baseName(path)} stays as it is: PhotoSave with no path writes a .psd beside it`}).${await this.notes(PHOTOS, by, path, "PhotoSave")}`;
+    return `Opened ${baseName(path)} with PhotoCraft's command-line program (no panel; ${layered ? "the file is changed only by PhotoSave" : `${baseName(path)} stays as it is: PhotoSave with no path writes a .psd beside it`}).${await this.notes(PHOTOS, by, path, "PhotoSave")}`;
   }
 
   /** The copy's layers, top first, as a refusal names them: a group's own follow it. */
@@ -310,14 +274,14 @@ export class Photo extends Desks<Copy> {
   }
 
   async #inspect(path: unknown, by = ""): Promise<string> {
-    const c = await this.#copyFor(path, by, false);
-    const prog = await this.program(false);
+    const c = await this.#copyFor(path, by);
+    const prog = await this.program();
     return `${lineOf(c)}\n${fittedText(await this.#exec(prog, ["info", c.file], c.dir))}`;
   }
 
   async #commands(search: string, path: unknown, by = ""): Promise<string> {
-    const have = typeof path === "string" && path !== "" ? await this.#copyFor(path, by, false) : this.copyOf(PHOTOS, by);
-    const prog = await this.program(false);
+    const have = typeof path === "string" && path !== "" ? await this.#copyFor(path, by) : this.copyOf(PHOTOS, by);
+    const prog = await this.program();
     const root = this.d.tmpRoot ?? tmpdir();
     mkdirSync(root, { recursive: true });
     const own = have === undefined ? mkdtempSync(join(root, "photo-cmds-")) : undefined;
@@ -404,12 +368,7 @@ export class Photo extends Desks<Copy> {
 
   /** For PhotoStatus: where the program stands and the copy session `by` used last. */
   async status(by = ""): Promise<Record<string, unknown>> {
-    let program = "unknown";
-    try {
-      program = (await this.d.downloads.status(await this.#nameOf())).state;
-    } catch {
-      program = "not offered for this computer";
-    }
+    const program = this.#missing ? MISSING : "comes with MOSS";
     const c = this.copyOf(PHOTOS, by);
     return { editor: `PhotoCraft ${PHOTO.version}`, program, ...(c !== undefined ? { file: c.from, unsaved: c.dirty } : {}), ...this.unsaved(PHOTOS, by) };
   }

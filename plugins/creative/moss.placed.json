@@ -1,10 +1,11 @@
 {
-  "$comment": "The folders of this plugin its build stages (moss.build.json) that MOSS uses where its copy of the build keeps them, never copied at a start (packages/core/src/registry/placed.ts): the four editors' web builds, which the panels load.",
+  "$comment": "The folders of this plugin its build stages (moss.build.json) that MOSS uses where its copy of the build keeps them, never copied at a start (packages/core/src/registry/placed.ts): the five editors' web builds, which the panels load, and Photo's command-line program, which the plugin's host runs (`downloads.program`, host/photo.ts).",
   "placed": [
     "editors/figcraft-web",
     "editors/vectorcraft-web",
     "editors/pdfcraft-web",
     "editors/lightcraft-web",
-    "editors/photocraft-web"
+    "editors/photocraft-web",
+    "editors/photocraft-cli"
   ]
 }

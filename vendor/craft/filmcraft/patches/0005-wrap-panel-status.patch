@@ -1,0 +1,33 @@
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+--- a/crates/ui-egui/src/quiet.rs
++++ b/crates/ui-egui/src/quiet.rs
+@@ -339,4 +339,11 @@
+         let text = app.ui.status.clone();
+-        let clip = Rect::from_min_max(row.min, pos2(left, row.max.y));
+-        ui.painter().with_clip_rect(clip).text(row.left_center(), Align2::LEFT_CENTER, &text, Tokens::ui(12.0), t.text_dim);
++        let width = (left - row.min.x).max(0.0);
++        if width < 1.0 {
++            return;
++        }
++        let words = ui.painter().layout(text.clone(), Tokens::ui(12.0), t.text_dim, width);
++        let height = words.size().y.max(row.height()).min((places.canvas.max.y - row.min.y).max(0.0));
++        let clip = Rect::from_min_size(row.min, vec2(width, height));
++        let at = pos2(row.min.x, row.min.y + (height - words.size().y).max(0.0) * 0.5);
++        ui.painter().with_clip_rect(clip).galley(at, words, t.text_dim);
+         app.auto.add("status.text", clip, &text);
+diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
+--- a/crates/ui-egui/src/quiet_tests.rs
++++ b/crates/ui-egui/src/quiet_tests.rs
+@@ -66,2 +66,12 @@
+     }
++}
++
++#[test]
++fn narrow_status_shows_the_end_of_an_explanation() {
++    let mut p = Panel::new(330.0);
++    p.app.ui.status = "The command is unavailable because there is no previous edit to redo in this project.".to_string();
++    p.frames(2);
++    let status = p.at("status.text").unwrap();
++    assert!(status.height() > 24.0, "a long status needs another line: {status:?}");
++    assert!(status.min.x >= 0.0 && status.max.x <= p.size.x);
+ }

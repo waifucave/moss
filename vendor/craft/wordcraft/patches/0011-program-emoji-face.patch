@@ -1,0 +1,129 @@
+diff --git a/crates/fonts/build.rs b/crates/fonts/build.rs
+index 32c67e4..79ffbc0 100644
+--- a/crates/fonts/build.rs
++++ b/crates/fonts/build.rs
+@@ -16,6 +16,8 @@ fn main() {
+     if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32") {
+         src.push_str(r#"    CraftFont { family: "Noto Sans JP", style: "Regular", scripts: &["Jpan", "Latn"], bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/moss-fonts/NotoSansJP.ttf")) },"#);
+     }
++    // MOSS: the page and the command-line program both draw an emoji with this face where there is no colour one.
++    src.push_str(r#"    CraftFont { family: "Noto Emoji", style: "Regular", scripts: &["Zsye"], bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/moss-fonts/NotoEmoji.ttf")) },"#);
+     if let Some(dir) = std::env::var_os("CRAFT_FONTS_DIR").map(PathBuf::from) {
+         match craft_fonts(&dir) {
+             Ok((entries, covered)) => {
+diff --git a/crates/fonts/src/fontdb/fallback.rs b/crates/fonts/src/fontdb/fallback.rs
+index 916ba01..e56a39c 100644
+--- a/crates/fonts/src/fontdb/fallback.rs
++++ b/crates/fonts/src/fontdb/fallback.rs
+@@ -78,6 +78,8 @@ impl FontDb {
+         if let Some((face, n)) = self.ballot_box_fallback(c, exclude) {
+             return (Some(face), n);
+         }
++        #[cfg(not(target_arch = "wasm32"))]
++        self.load_colour_emoji(c);
+         let (found, n) = self.loaded_fallback(c, exclude);
+         if found.is_some() {
+             return (found, n);
+@@ -85,6 +87,20 @@ impl FontDb {
+         self.system_search(c, exclude)
+     }
+ 
++    /// MOSS: the program carries a plain emoji face, which would end the search before the computer's own colour one is
++    /// loaded: that one is loaded first, where there is one with `c`.
++    #[cfg(not(target_arch = "wasm32"))]
++    fn load_colour_emoji(&self, c: char) {
++        if !crate::is_emoji(c) || !self.sys.lock().unwrap_or_else(std::sync::PoisonError::into_inner).enabled {
++            return;
++        }
++        for family in crate::script_fallbacks(c) {
++            if !self.is_loaded(family) && self.family_maps(family, c) && self.load_cataloged(family) {
++                return;
++            }
++        }
++    }
++
+     fn circle_fallback(&self, c: char, exclude: u32) -> Option<Arc<FontFace>> {
+         if c != '\u{25CF}' {
+             return None;
+diff --git a/crates/fonts/src/lib.rs b/crates/fonts/src/lib.rs
+index d79f91f..719bb09 100644
+--- a/crates/fonts/src/lib.rs
++++ b/crates/fonts/src/lib.rs
+@@ -22,7 +22,7 @@ pub use fontdb::{
+ pub use harfrust::Feature;
+ use harfrust::{Buffer, Direction, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont, Tag};
+ pub use kurbo::BezPath;
+-pub use script::{fallback_rank, is_emoji, joins_cursively, needs_layout_tables, script_fallbacks};
++pub use script::{fallback_rank, is_emoji, joins_cursively, needs_layout_tables, script_fallbacks, unseen_emoji};
+ use skrifa::MetadataProvider;
+ use skrifa::instance::Size;
+ pub use ui_fallback::is_cjk;
+diff --git a/crates/fonts/src/script.rs b/crates/fonts/src/script.rs
+index e5f587a..876120c 100644
+--- a/crates/fonts/src/script.rs
++++ b/crates/fonts/src/script.rs
+@@ -93,6 +93,12 @@ pub fn needs_layout_tables(c: char) -> bool {
+     )
+ }
+ 
++/// MOSS: whether glyph `gid`, which shows `text[at]`, is the empty box of an emoji no face here has. The page and the program
++/// leave it out of what they draw and of a PDF; the layout still counts it as missing.
++pub fn unseen_emoji(gid: u32, text: &str, at: Option<&std::ops::Range<usize>>) -> bool {
++    gid == 0 && at.and_then(|r| text.get(r.clone())).is_some_and(|t| t.chars().any(is_emoji))
++}
++
+ /// Families preferred, in order, for a character of `c`'s script when the document's font lacks
+ /// it: the platforms' own OpenType fonts and the open Noto/SIL families. Apple's older fonts for
+ /// these scripts carry only AAT tables (which the shaper doesn't read), so they come last.
+@@ -114,7 +120,8 @@ pub fn script_fallbacks(c: char) -> &'static [&'static str] {
+ 
+ /// The platforms' colour emoji fonts. Emoji prefer them over the monochrome symbol fonts that
+ /// also cover many emoji (Windows' Segoe UI Symbol has ✅, so it drew in black and white).
+-const COLOR_EMOJI: &[&str] = &["Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji"];
++/// MOSS: then the plain face the page and the command-line program carry.
++const COLOR_EMOJI: &[&str] = &["Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Noto Emoji"];
+ 
+ /// Characters drawn as emoji by default (Unicode `Emoji_Presentation`): the BMP ones listed in
+ /// emoji-data.txt, and the pictograph blocks from U+1F000.
+diff --git a/crates/pdf/src/exporter/draw.rs b/crates/pdf/src/exporter/draw.rs
+index 2262c9d..8d0959b 100644
+--- a/crates/pdf/src/exporter/draw.rs
++++ b/crates/pdf/src/exporter/draw.rs
+@@ -10,6 +10,12 @@ impl Exporter<'_> {
+         let Draw::Glyphs { face, size, glyphs, color, alpha, synth_bold, synth_italic, text, link, ranges, x_scale, .. } = d else {
+             return;
+         };
++        // MOSS: an emoji no face here has is written as a space, never as an empty box; its text still extracts.
++        let unseen = |i: usize, gid: u32| wordcraft_fonts::unseen_emoji(gid, text, ranges.get(i));
++        let blanked: Option<Vec<(u32, f32, f32)>> = glyphs.iter().enumerate().any(|(i, g)| unseen(i, g.0)).then(|| {
++            glyphs.iter().enumerate().map(|(i, &(g, x, y))| (if unseen(i, g) { face.glyph_for(' ') } else { g }, x, y)).collect()
++        });
++        let glyphs = blanked.as_ref().unwrap_or(glyphs);
+         let paint = GlyphPaint { color: *color, alpha: *alpha, bold: *synth_bold, italic: *synth_italic };
+         match glyphs.first().map(|g| g.1).filter(|_| x_scale.is_finite() && *x_scale > 0.0 && (x_scale - 1.0).abs() > 1e-4) {
+             // Scaled letters (`w:w`): drawn stretched across from the run's start, their
+diff --git a/crates/render/src/lib.rs b/crates/render/src/lib.rs
+index 88004eb..f9143f7 100644
+--- a/crates/render/src/lib.rs
++++ b/crates/render/src/lib.rs
+@@ -847,7 +847,7 @@ fn stroke_segment(ctx: &mut RenderContext, (x0, y0, x1, y1): (f64, f64, f64, f64
+ }
+ 
+ fn draw_glyphs(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
+-    let Draw::Glyphs { face, size, glyphs, color: c, alpha, synth_bold, synth_italic, text_bg, x_scale, .. } = it else { return };
++    let Draw::Glyphs { face, size, glyphs, color: c, alpha, synth_bold, synth_italic, text_bg, x_scale, text, ranges, .. } = it else { return };
+     // Invisible glyphs (WordArt letters are drawn from their outlines) carry text only.
+     if *alpha <= 0.0 {
+         return;
+@@ -882,7 +882,10 @@ fn draw_glyphs(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
+     // The outline strokes in device pixels, for the hinted outlines.
+     let stroke_px = outline_stroke * k * px_per_pt;
+     let mut hinted_stroke = false;
+-    for (gid, x, y) in glyphs {
++    for (i, (gid, x, y)) in glyphs.iter().enumerate() {
++        if wordcraft_fonts::unseen_emoji(*gid, text, ranges.get(i)) {
++            continue;
++        }
+         let (gx, gy) = (*x as f64, *y as f64);
+         // Written so a NaN position is skipped too.
+         let near = gx >= visible.x0 - 100.0 && gx <= visible.x1 && gy >= visible.y0 && gy <= visible.y1 + 200.0;
