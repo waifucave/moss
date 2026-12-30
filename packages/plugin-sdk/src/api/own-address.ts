@@ -48,3 +48,35 @@ export function heedingOwnAddress<A, L, B, R, C extends Ctx>(
     },
   };
 }
+
+/** `name`'s image model handlers (`moss.image.providers`), which say when its key stays at the person's own address: a picture is drawn at the maker's alone. */
+export function imagesHeedingOwnAddress<A, B, R extends { ready: boolean }, C extends Ctx, H extends { ready(args: B, ctx: C): Promise<R>; draw(args: A, ctx: C): AsyncIterable<Uint8Array> }>(name: string, h: H): H {
+  const why = "set to an address of your own, which MOSS doesn't use for pictures";
+  /** The same context, its fetch telling when it was refused for that. */
+  const watched = (ctx: C, seen: () => void): C => {
+    const fetch = async (...args: never[]): Promise<Response> => {
+      try {
+        return await ctx.api.net.fetch(...args);
+      } catch (err) {
+        if (isOwnAddress(err)) seen();
+        throw err;
+      }
+    };
+    return { signal: ctx.signal, api: { net: { fetch } } } as unknown as C;
+  };
+  return {
+    ...h,
+    ready: async (args: B, ctx: C) => {
+      let own = false;
+      const answer = await h.ready(args, watched(ctx, () => { own = true; }));
+      return own ? { ready: false as const, why } : answer;
+    },
+    async *draw(args: A, ctx: C) {
+      let own = false;
+      for await (const piece of h.draw(args, watched(ctx, () => { own = true; }))) {
+        if (own) return yield new TextEncoder().encode(`${JSON.stringify({ refused: `${name} is ${why}.` })}\n`);
+        yield piece;
+      }
+    },
+  };
+}

@@ -7,6 +7,7 @@
 // agent that acts without asking starts read-only when its computer's level is unknown). Their hooks (K's
 // `AgentManager.sessionHooks()`) feed `ListAgents`' agent rows, `session.setModel` for agents and coding sessions,
 // and the reattaching of a restart's dormant sessions; `close` ends their processes when the daemon shuts down.
+import { pricingAt } from "@waifucave/clover-provider-catalog";
 import type { ConnectorTasks } from "../runtime-sdk/turn-loop/connector-tasks";
 import type { AgentOffers } from "../agents/manager";
 import { homedir } from "node:os";
@@ -634,7 +635,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
   const routineTool = routines === undefined || o.routines === undefined ? undefined : {
     routines, ...(o.routines.userTimeZone ? { timeZone: o.routines.userTimeZone } : {}), level: computerLevel, ...(o.routines?.elsewhere === undefined ? {} : { elsewhere: o.routines.elsewhere }),
     copyCost: (bot: string, spec: WhenSpec) => {
-      const mine = bots.effective(bot).model, p = rowForTag(mine)?.pricing?.value;
+      const mine = bots.effective(bot).model, stated = rowForTag(mine)?.pricing?.value, p = stated && pricingAt(stated);
       return copyCostLine({
         chat: compaction.contextOf(bots.mainSession(bot)), spec, lifeMs: cacheLifeMs(mine),
         ...(p?.inputPerMTokUsd === undefined || p.cacheReadPerMTokUsd === undefined ? {} : { prices: { input: p.inputPerMTokUsd, output: p.outputPerMTokUsd ?? 0, cacheRead: p.cacheReadPerMTokUsd, ...(p.cacheWritePerMTokUsd === undefined ? {} : { cacheWrite: p.cacheWritePerMTokUsd }) } }),

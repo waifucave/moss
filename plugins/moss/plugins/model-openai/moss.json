@@ -31,6 +31,16 @@
         }
       }
     ],
+    "moss.image.providers": [
+      {
+        "id": "openai",
+        "name": "OpenAI",
+        "ready": "imageReady",
+        "models": "imageModels",
+        "quote": "imageQuote",
+        "draw": "imageDraw"
+      }
+    ],
     "moss.voice.providers": [
       {
         "id": "openai",
