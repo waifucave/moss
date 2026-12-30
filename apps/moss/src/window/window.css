@@ -225,7 +225,7 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 /* A name or a line cut by its box fades at its end, never "…" (the owner's point 7): the fade shows only while the text is cut,
    as the shell's does (a scroll-driven mask: no scroll room, no fade). */
 .conversation__capsule h1, .row__name, .row__last, .attachment__name { text-overflow: clip; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
-:is(.row__name, .row__last, .attachment__name, .top-tab__name):dir(rtl) { --moss-fade-to: to left; }
+:is(.row__name, .row__last, .attachment__name, .top-tab__name, .strip__who strong, .notification__title, .basic-session__name):dir(rtl) { --moss-fade-to: to left; }
 @keyframes moss-fade-end {
   from, to {
     -webkit-mask-image: linear-gradient(var(--moss-fade-to, to right), var(--text) calc(100% - 24px), transparent);
@@ -589,7 +589,7 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .reply-files__menu button:hover { background: var(--file-bg); }
 
 .card { align-self: stretch; max-width: 560px; margin: 10px 0; }
-.card__said { margin: 10px 4px 0; font-size: 13px; font-weight: 500; }
+.card__said { margin: 10px 4px 0; overflow-wrap: anywhere; max-height: 8lh; overflow-y: auto; font-size: 13px; font-weight: 500; }
 .card__session { display: flex; align-items: center; gap: 6px; margin: 8px auto 0; padding: 4px 10px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 13px; }
 .card__session:hover { background: var(--hover); color: var(--text); }
 /* Let the sealed page draw its own corners. As with the docked bar,
@@ -606,8 +606,10 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
      inside itself. Its bottom edge is a rule and a short fade onto the conversation under it (a shadow of its own box, outside
      the frames), so a line of the transcript is never cut by a bare edge. */
   box-shadow: 0 8px 8px -8px var(--ring); }
+.strip__item { min-width: 0; }
 .strip__who { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 13px; }
-.strip__who .text-button { padding: 2px 9px; font-size: 12px; }
+.strip__who strong { min-width: 0; overflow: hidden; white-space: nowrap; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
+.strip__who .text-button { flex: none; padding: 2px 9px; font-size: 12px; }
 /* A folded card's press: the quiet text button, the rest of the line's weight, on the who line right after Open (never off at the strip's far edge). */
 .strip__who .strip__open { padding: 2px 4px; border-color: transparent; background: none; font-weight: 400; color: var(--muted); white-space: nowrap; }
 .strip .card { margin: 0; }
@@ -936,7 +938,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .notification[data-open] > .notification__line > [data-moss-icon] { rotate: 180deg; }
 .notification__sign { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: var(--muted); }
 .notification__sign:has(> [data-moss-icon]) { background: color-mix(in srgb, var(--text) 6%, transparent); }
-.notification__title { flex: 1; min-width: 0; }
+.notification__title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .notification:not([data-open]) .notification__title { overflow: hidden; white-space: nowrap; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
 .notification__more { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 0.25s ease-out; }
 @starting-style { .notification__more { grid-template-rows: 0fr; } }
