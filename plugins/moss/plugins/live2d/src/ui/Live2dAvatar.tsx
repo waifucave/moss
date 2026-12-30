@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { MochiView, type ViewOptions } from "@waifucave/mochi2d";
-import { bustFor, drawnBounds, eyesBox, eyesFrom, FACE_HEIGHT, frameFor, readCrop, readFace, type FacePlace, type Box, type Crop, type DrawnRuntime, type EyesRuntime } from "./framing";
+import { bustFor, drawnBounds, eyesBox, eyesFrom, FACE_HEIGHT, frameFor, readCrop, type FacePlace, type Box, type Crop, type DrawnRuntime, type EyesRuntime } from "./framing";
 import { parseMotionSync, type MotionSyncSetting } from "@waifucave/mochi2d/headless";
 import { DrawBudget, DrawMeter, drawnPicture, drawnShape, LipSync, SHUT, SpeechRing, frameSource, type SpeechFeed, type VisemeWeights } from "@waifucave/moss-plugin-sdk/ui";
 import { mouthPlan, type MouthPlan } from "../mouth";

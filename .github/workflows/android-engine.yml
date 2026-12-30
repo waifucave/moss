@@ -323,7 +323,7 @@ jobs:
             echo "@@END $(basename "$png")"
             n=$((n + 1))
           done < <(find apps/android/moss/build/outputs/connected_android_test_additional_output -name 'moss-engine-character-*.png' -type f)
-          test "$n" -eq 4
+          test "$n" -eq 6
       # The ordinary API 34 suite above runs unchanged. The system browser is also tested with the
       # current WebView, in a fresh emulator. Only the sample site is mapped into its loopback.
       - name: Stage the pinned OpenSky js runtime for the phone browser

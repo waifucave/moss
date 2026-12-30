@@ -50,7 +50,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.content.ContextCompat
 import com.waifucave.moss.phone.client.FigureFiles
 import com.waifucave.moss.phone.model.Bot
 import com.waifucave.moss.phone.model.PageRules
@@ -186,7 +185,8 @@ private fun savesPower(): Boolean {
     var on by remember { mutableStateOf(now()) }
     DisposableEffect(context) {
         val heard = object : BroadcastReceiver() { override fun onReceive(c: Context?, i: Intent?) { on = now() } }
-        ContextCompat.registerReceiver(context, heard, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        // (Only the system may say this, so no flag is asked for.)
+        context.registerReceiver(heard, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
         onDispose { context.unregisterReceiver(heard) }
     }
     return on
