@@ -77,7 +77,7 @@ describe("models.list", () => {
   test("a sign-in to xAI's subscription counts once its plugin is served, and its models are listed as signed in", async () => {
     const before = installedModelPlugins();
     const store = { get: async (name: string) => (name === "xai-oauth:default" ? JSON.stringify({ kind: "oauth", accessToken: "t", refreshToken: "r", expiresAt: 1 }) : null), set: async () => {}, delete: async () => false };
-    const plugins = (served: { provider: string }[]) => ({ snapshot: { served: new Map(served.map((s) => [`winter.${s.provider}`, { ...s, pluginId: "moss/model-xai-oauth", description: { version: "1" } }])), set: { byProvider: new Map() } }, catalog, sessionKey: () => String(served.length), providerAdapterFor: () => undefined }) as never;
+    const plugins = (served: { provider: string }[]) => ({ snapshot: { served: new Map(served.map((s) => [catalog.providers.find((p) => p.id === s.provider)!.adapterId, { ...s, pluginId: "moss/model-xai-oauth", description: { version: "1" } }])), set: { byProvider: new Map() } }, catalog, sessionKey: () => String(served.length), providerAdapterFor: () => undefined }) as never;
     try {
       installModelPlugins(plugins([{ provider: "xai-oauth" }]));
       const now = await credentialPresenceFrom(store);
