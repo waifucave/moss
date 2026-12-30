@@ -74,11 +74,13 @@ for format by the `package-manifests` workflow, but only a real release shows th
 The desktop apps have to be public first: alone, a phone app shows only its demo. Then three ways out, each on its own: TestFlight for iPhone and iPad, a signed APK on the website for Android, Google Play later. What the shops ask for in words and
 pictures is written before (names, descriptions, the reviewer's steps, privacy answers); the owner reads it, changes it and pastes it.
 
+What is still missing before the first beta, and who does it, is in [phone-beta.md](phone-beta.md).
+
 ### Check the candidate
 
 Work from the repository root in a clean checkout of the approved commit. Record the output of `git rev-parse HEAD` and `cat VERSION`. Use that same commit for GitHub Actions, the local signing scripts and the website. Both phones read the version from this file. Both derive build numbers from the clock in whole minutes. Leave at least a minute between candidates and unset any test override of `MOSS_BUILT_AT`.
 
-Before handing out a build, install each app on its own on an unpaired device. With the network off, tap **Try a demo**. In MOSS, ask Poppy “What is on my list today?” and then “Write to the hotel and ask for a late checkout”. Try both answers to the card by sending the request twice. Turn off **Train fares** in Plugins and check that the morning routine stops. Library starts empty. In MOSS Code, send “Add a dark mode”, open **Make the start page faster** from the side panel, then ask “Run the tests” and “Delete the old build folder”. Check the card, Files, Changes and Options. The screen and voice pages explain how to pair. **Leave the demo** returns to the first screen. Reopen it and check that the changes are gone.
+Before handing out a build, install each app on its own on an unpaired device. With the network off, tap **Try a demo**. In MOSS, ask Poppy “What is on my list today?” and then “Write to the hotel and ask for a late checkout”. Try both answers to the card by sending the request twice. Send “Set up the weather forecast”: a card asks for a key. Type any made-up word and press **Save**; its name stays in the chat, the word does not. In Settings, **Approval level** has two choices. With **Fully automatic**, the message to the hotel goes without a card. Turn off **Train fares** in Plugins and check that the morning routine stops. Library starts empty. In MOSS Code, send “Add a dark mode”, open **Make the start page faster** from the side panel, then ask “Run the tests” and “Delete the old build folder”. Check the card, Files, Changes and Options. Open the chat **A name for the small boat** and export it: on an iPhone under Options, on Android in the menu. The screen and voice pages explain how to pair. **Leave the demo** returns to the first screen. Reopen it and check that the changes are gone.
 
 ### Before the first build
 
