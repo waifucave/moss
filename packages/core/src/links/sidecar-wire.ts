@@ -18,7 +18,7 @@
 //
 // Hooks for the other lanes: `spawn` is where lane C's fence wraps the process (it needs UDP and its pipes, nothing
 // else; `spawnSidecar` is the plain spawn to wrap), and `binary` is the signed one lane M ships beside the core.
-import { blocking } from "../loop-watch";
+import { blocking, point } from "../loop-watch";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import { type Bytes, concat, fromBase64, fromUtf8, own, toHex, utf8 } from "../identity/bytes";
 import { publicKeyFromBase64 } from "../identity/keys";
@@ -454,7 +454,9 @@ export class SidecarWire implements WireEndpoint {
     const o = this.#o;
     const gen = ++this.#gen;
     const binary = o.binary ?? bundledLinkBinary();
+    point("links: the sidecar is being started");
     const proc = o.spawn ? o.spawn([binary]) : spawnSidecar([binary], o.onLog);
+    point("links: the sidecar is started; its first answer is waited for");
     this.#proc = proc;
     const ready = new Promise<{ publicKey: string; relay?: string | null }>((resolve, reject) => {
       void (async () => {
