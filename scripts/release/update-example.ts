@@ -1,13 +1,13 @@
 // The same stores the engine opens. No network sign-in: the stub account has a
 // separate device item in the real vault, so no fake credentials reach a service.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { SystemClock } from "../../packages/core/src/clock/system-clock";
 import { BotRecordStore } from "../../packages/core/src/bots/records";
 import { SessionStore } from "../../packages/core/src/sessions/store";
 import { mintRoutineId, parseRoutine, serializeRoutine } from "../../packages/core/src/routines/file";
-import { loadSettings, saveSettings } from "../../packages/core/src/settings";
+import { loadSettings, saveSettings, Settings } from "../../packages/core/src/settings";
 import { AccountClient } from "../../packages/core/src/identity/account";
 import { DeviceKey } from "../../packages/core/src/identity/device-key";
 import { Secret, type SecretRef } from "../../packages/core/src/contracts/secret-store";
@@ -59,7 +59,9 @@ export async function example(home: string, kept?: Kept): Promise<Kept> {
         id: routine, name: "Garden", body: note, paused: true, missed: "skip",
         triggers: [{ type: "schedule", spec: "0 9 * * 1" }],
       }));
-      saveSettings(settings, { ...loadSettings(settings), updates: { channel: "stable" } });
+      // A's unsigned Mac app records its version but cannot install a home engine.
+      const current = process.platform === "darwin" && !existsSync(settings) ? Settings.parse({ schemaVersion: 3 }) : loadSettings(settings);
+      saveSettings(settings, { ...current, updates: { channel: "stable" } });
       kept = { bot, session, routine, note, account: await account(home, true) };
     }
     const routine = parseRoutine(readFileSync(join(home, "routines", kept.bot, "Garden.md"), "utf8"), "Garden", true);

@@ -45,6 +45,8 @@ const digest = async (file: string) => {
 // downloads only its own known filenames and compares them with the originals.
 export async function fetchPair(kind: Format, builds: string, downloads: string): Promise<void> {
   const feed = await serveFeed(builds);
+  // This server lives for one pair. Its close must not wait on idle HTTP connections.
+  const get = (name: string) => fetch(feed.url + name, { headers: { Connection: "close" } });
   try {
     mkdirSync(downloads);
     const v = version(builds);
@@ -54,7 +56,7 @@ export async function fetchPair(kind: Format, builds: string, downloads: string)
       const expected = await digest(original);
       if (kind !== "deb") {
         const name = appFeedFile(app, "latest", osOf(kind));
-        const result = await fetch(feed.url + name);
+        const result = await get(name);
         check(result.ok, "feed missing for " + app);
         const body = await result.text();
         const doc = parseUpdateInfo(body);
@@ -62,15 +64,16 @@ export async function fetchPair(kind: Format, builds: string, downloads: string)
         // The shipping updater must refuse this feed, even on loopback.
         const executor = verifyingExecutor({
           async request({ path }: { path?: string | null }) {
-            const response = await fetch(feed.url + path);
-            return response.ok ? response.text() : null;
+            const response = await get(path!);
+            const bytes = await response.text();
+            return response.ok ? bytes : null;
           },
         }, undefined, app === "moss" ? MOSS_APP_FEED_PREFIX : "");
         await rejects(executor.request({ path: name }), (err: unknown) =>
           err instanceof FeedRefused && err.file === name && ["no signature", "no key"].includes(err.verdict.reason));
         check(feed.requests.some(r => r.path === "/" + name + ".sig" && r.status === 404), "signature was not requested");
       }
-      const response = await fetch(feed.url + file);
+      const response = await get(file);
       check(response.ok && response.body, "package unavailable");
       await Bun.write(dest, response);
       check(statSync(original).size === statSync(dest).size && await digest(dest) === expected, "package changed in transit");
@@ -103,7 +106,7 @@ async function end(p: ChildProcess) {
   await until("the child to exit", () => !running(p), 30_000);
 }
 
-async function trial(kind: Format, folder: string) {
+async function trial(kind: Format, folder: string, baseline = false) {
   check(!hostedRunnerRefusal(process.env), "only GitHub-hosted runners may install packages");
   check(process.platform === ({ dmg: "darwin", exe: "win32", deb: "linux", AppImage: "linux" } as const)[kind], "wrong runner");
   const work = mkdtempSync(join(tmpdir(), "moss-pair-"));
@@ -128,9 +131,10 @@ async function trial(kind: Format, folder: string) {
   };
   const disk: Runner = args => call(args, env);
   for (const key of apps) check(!existsSync(path(key)), "unexpected pre-existing installation");
-  const a = join(folder, "A"), b = join(folder, "B"), downloaded = join(work, "received");
-  const va = version(a), vb = version(b);
-  check(va !== vb && vb.localeCompare(va, "en", { numeric: true }) > 0, "B must be newer");
+  check(!baseline || kind === "dmg", "only Mac bundles need a separate baseline");
+  const a = baseline ? folder : join(folder, "A"), b = join(folder, "B"), downloaded = join(work, "received");
+  const va = version(a), vb = baseline ? va : version(b);
+  if (!baseline) check(va !== vb && vb.localeCompare(va, "en", { numeric: true }) > 0, "B must be newer");
   const owned = new Set<AppKey>();
   async function install(dir: string, keys: readonly AppKey[] = apps) {
     const v = version(dir);
@@ -230,16 +234,21 @@ async function trial(kind: Format, folder: string) {
       if (kind === "dmg") {
         const refusal = call([local("moss"), "engine", "install", "--app", path("moss")], env);
         check(!refusal.ok && /code signature/.test(refusal.why), "unsigned Mac engine did not give the expected signature refusal");
-        console.log("Unsigned home engine declined. Starting the installed bundle's engine directly.");
-        const cli = local("code");
-        bundled = spawn(cli, ["daemon", "run"], { env, stdio: "ignore" });
-        await until("the installed Mac engine", () => {
-          check(bundled && running(bundled), "bundled Mac engine quit");
-          return parseStatus(call([cli, "status"], env, 15_000).out)?.version === v;
-        });
-        const counts = roles();
-        console.log("Bundled Mac engine answered", v, counts);
-        check(counts.engines === 1 && counts.hosts <= 1, "wrong number of engines or hosts");
+        // A and B have different unsigned executable identities. Run each
+        // daemon on its own disposable Mac account. The installed apps and
+        // the example data still share one home across the whole sequence.
+        if (v === vb) {
+          console.log("Unsigned home engine declined. Starting the installed bundle's engine directly.");
+          const cli = local("code");
+          bundled = spawn(cli, ["daemon", "run"], { env, stdio: "ignore" });
+          await until("the installed Mac engine", () => {
+            check(bundled && running(bundled), "bundled Mac engine quit");
+            return parseStatus(call([cli, "status"], env, 15_000).out)?.version === v;
+          });
+          const counts = roles();
+          console.log("Bundled Mac engine answered", v, counts);
+          check(counts.engines === 1 && counts.hosts <= 1, "wrong number of engines or hosts");
+        } else console.log("A's live engine is checked separately on its build runner");
       } else {
         check(readEngineMarker(home)?.release === v && isUp(v), "engine marker and live version disagree");
         const counts = roles();
@@ -346,6 +355,7 @@ async function trial(kind: Format, folder: string) {
   await install(a);
   await verify(va);
   await stop(va);
+  if (baseline) { await remove(); return; }
   const kept: Kept = await example(home);
   await fetchPair(kind, b, downloaded);
   if (kind === "exe") await windowsSwitch();
@@ -383,5 +393,5 @@ async function trial(kind: Format, folder: string) {
 
 if (import.meta.main) {
   const format = process.argv[2] as Format;
-  await trial(format, resolve(process.argv[3]!));
+  await trial(format, resolve(process.argv[3]!), process.argv[4] === "--baseline");
 }

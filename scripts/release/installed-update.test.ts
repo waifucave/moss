@@ -45,7 +45,9 @@ describe("the installed pair", () => {
     expect(workflow.jobs.packages.strategy.matrix.copy).toEqual(["A", "B"]);
     expect(workflow.jobs.installed.strategy.matrix.include.map((x: { format: string }) => x.format)).toEqual(["dmg", "exe", "deb", "AppImage"]);
     expect(workflow.jobs.installed.needs).toBe("packages");
-    expect(workflow.on.push.branches).toContain("release/**");
+    expect(workflow.on.push.branches).toEqual(["release/**"]);
+    expect(workflow.on.push.paths).toBeUndefined();
+    expect(workflow.jobs.recovery.steps.map((s: { run?: string }) => s.run).join(" ")).toContain("update-interruptions.ts");
     expect(workflow.on).toHaveProperty("workflow_dispatch");
     expect(JSON.stringify(workflow)).not.toMatch(/--sign|--publish|publish\.ts|contents":"write|CSC_LINK/);
   });

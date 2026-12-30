@@ -1,6 +1,7 @@
 name: Installed update
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     branches: ["release/**"]
 
@@ -64,6 +65,9 @@ jobs:
             bun scripts/release/build.ts --channel latest --allow-ci-artifacts
           fi
           cp VERSION apps/desktop/out/dist/VERSION
+      - name: Check A's bundled engine on this disposable Mac
+        if: matrix.os == 'mac' && matrix.copy == 'A'
+        run: bun scripts/release/installed-update.ts dmg apps/desktop/out/dist --baseline
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: pair-${{ matrix.os }}-${{ matrix.copy }}
