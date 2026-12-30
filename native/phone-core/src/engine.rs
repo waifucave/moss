@@ -1565,12 +1565,6 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             Some(text) => ItemKind::Note { label: None, text, approval: None },
             None => return other_item(v, kind_name, session, seq),
         },
-        // The runtime's own warning. What held a turn (`stopsTurn`) is told by who held it, and an agent's own is its call's.
-        "hook_notice" if raw_str(v, "level") == Some("warning") && !boolean(v, "stopsTurn").unwrap_or(false)
-            && raw_str(v, "threadId").is_none_or(|t| t == "main" || t == session) => match msg("text").filter(|s| !s.trim().is_empty()) {
-            Some(text) => ItemKind::Note { label: None, text, approval: None },
-            None => return other_item(v, kind_name, session, seq),
-        },
         "bg_task_exited" => match task_ended(v) {
             Some(k) => k,
             None => return other_item(v, kind_name, session, seq),

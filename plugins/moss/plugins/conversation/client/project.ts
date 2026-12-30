@@ -575,6 +575,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         }
         // No internet: the model MOSS runs itself answered, or the message waits. The runtime's other notices aren't shown here.
         const text = str(e.text)?.trim();
+        if (e.warning === "runtime_notice" && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text: saidWords(text), tone: "warning" });
         if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended" || e.warning === "project_rules_unfinished") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, notice: e.warning, tone: "info" });
         break;
       }
@@ -596,13 +597,10 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       }
       case "hook_notice": {
         // The engine's word on why a turn failed (`agent_notice` in a code session's agent log) says it in the failed turn's own
-        // line, never as a second one; it comes just before the turn's end, or just after it.
+        // line, never as a second one; it comes just before the turn's end, or just after it. Other notices aren't shown here.
         // Keep the original for the tooltip. The note renders a bounded preview.
         const text = str(e.text)?.trim();
-        if (text === undefined || text === "") break;
-        // The runtime's own warning, or a hook's: a line of its own, and never why a turn failed. (What held a turn is told by who held it.)
-        if (e.level === "warning" && e.stopsTurn !== true) add<NoteItem>({ id: `n${key}`, kind: "note", at, text: saidWords(text), tone: "warning" });
-        if (e.level !== "notice") break;
+        if (text === undefined || text === "" || e.level !== "notice") break;
         if (failedNote !== undefined && latestFailure(failedNote)) {
           failedNote.text = text;
           delete failedNote.failureCode;

@@ -1,6 +1,12 @@
 // What the runtime tells the person by itself (`system/informational` of level `warning`: a conversation that can no longer be saved, a saved mode that
 // wasn't applied, a hook's own words). It says what it finds at its start each time it starts, and a session's runtime starts often: those are said once.
-import { boundHookNoticeText } from "../projector/terminal";
+// A window draws one as a line of its own: a `continuity_warning` of this kind.
+import { boundContinuityWarningText } from "../projector/terminal";
+
+export const RUNTIME_NOTICE = "runtime_notice";
+
+/** Windows: the runtime's word on a file rule's spelling, one for each. MOSS sets hundreds of rules, whose spelling it answers for itself. */
+const ABOUT_A_RULE = /^The (?:allow|ask|deny) rule [^]* may not hold where it was meant to: /;
 
 /** The words of a warning about the session itself; an agent's own is its call's. */
 export function runtimeWarningOf(raw: unknown): string | undefined {
@@ -10,7 +16,7 @@ export function runtimeWarningOf(raw: unknown): string | undefined {
   if (m.prevent_continuation === true) return undefined;
   if (typeof m.parent_tool_use_id === "string" && m.parent_tool_use_id !== "") return undefined;
   const text = m.content.trim();
-  return text === "" ? undefined : boundHookNoticeText(text);
+  return text === "" || ABOUT_A_RULE.test(text) ? undefined : boundContinuityWarningText(text);
 }
 
 const KEPT = 64;

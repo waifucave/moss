@@ -108,7 +108,7 @@ import { copyEditLines, EDIT_LINES_EVENT, keepEditLines } from "../diffs/edit-li
 import { fileNameOf, pictureReadBy, shownSize, smallPreview } from "./picture-previews";
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
 import { thereIn } from "../agents/transcript";
-import { RuntimeWarnings } from "../agents/runtime-warnings";
+import { RUNTIME_NOTICE, RuntimeWarnings } from "../agents/runtime-warnings";
 import { deletedUnread, type DeletedUnread } from "../deletion/journal";
 import { wasDeleted } from "../deletion/tombstones";
 import { missing } from "./missing";
@@ -2064,11 +2064,11 @@ export class DurableSessionHost implements SessionHost {
     this.#emitLive(s, { type: "provider_retry", threadId: "main", ...retry });
   }
 
-  /** The runtime's own warning, in a coding session's conversation. Unlike the engine's words on a failed turn (`notice`) it is a line of its own. */
+  /** The runtime's own warning, in a coding session's conversation. */
   warned(id: string, text: string): void {
     const s = this.#sessions.get(id);
     if (s?.meta.kind !== "coding" || !(s.warnings ??= new RuntimeWarnings()).says(text)) return;
-    this.#tryRecord(s, { type: "driver", event: { type: "hook_notice", text, level: "warning" } }, true);
+    this.#tryRecord(s, { type: "driver", event: { type: "continuity_warning", warning: RUNTIME_NOTICE, text } }, true);
   }
 
   taskEnded(id: string, task: string, failed = false, killed = false): void {

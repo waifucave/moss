@@ -32,17 +32,6 @@ fn an_unfinished_project_save_and_future_warnings_keep_their_words() {
 }
 
 #[test]
-fn the_runtimes_warning_is_a_note_and_what_held_a_turn_is_none() {
-    let words = "This conversation is no longer being saved.";
-    assert_eq!(item("hook_notice", json!({ "level": "warning", "text": words })).kind, ItemKind::Note { label: None, text: words.into(), approval: None });
-    for more in [json!({ "level": "notice" }), json!({ "level": "warning", "stopsTurn": true }), json!({ "level": "warning", "threadId": "toolu_1" })] {
-        let mut v = json!({ "text": words });
-        for (k, x) in more.as_object().unwrap() { v[k] = x.clone(); }
-        assert_eq!(item("hook_notice", v).kind, other("hook_notice"), "{more}");
-    }
-}
-
-#[test]
 fn a_compaction_says_its_size_only_where_it_was_measured() {
     let tokens = |extra: Value| {
         let mut v = json!({ "warning": "compacted", "text": "Session compacted." });

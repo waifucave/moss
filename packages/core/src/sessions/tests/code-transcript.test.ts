@@ -16,7 +16,7 @@ afterEach(() => {
 
 const spec = { id: "s_code", kind: "coding", computer: "Studio", backend: "moss-code" } as const;
 const lines = (host: DurableSessionHost) => projectRecords(host.history(spec.id), spec)
-  .filter(e => e.type === "hook_notice" || e.type === "continuity_warning" || e.type === "bg_task_exited");
+  .filter(e => e.type === "continuity_warning" || e.type === "bg_task_exited");
 const open = () => {
   const home = mkdtempSync(join(tmpdir(), "moss-code-lines-"));
   homes.push(home);
@@ -38,6 +38,8 @@ test("a Code log reopens with one interruption, the background outcomes and the 
     yield { ...unsaved, parent_tool_use_id: "child" };
     yield { ...unsaved, level: "notice" };
     yield { ...unsaved, prevent_continuation: true };
+    // Windows: one for each of MOSS's own file rules.
+    for (let i = 0; i < 600; i++) yield { ...unsaved, content: `The deny rule Read(//**/secret-${i}) may not hold where it was meant to: it names no drive.` };
     yield unsaved;
     yield { ...retry, attempt: 1, error_status: 503 };
     yield { ...retry, attempt: 1, parent_tool_use_id: "child" };
@@ -71,7 +73,7 @@ test("a Code log reopens with one interruption, the background outcomes and the 
   host.tasksGone(id);
   host.warned(id, unsaved.content);
   const [warned, ...kept] = lines(host);
-  expect(warned).toMatchObject({ type: "hook_notice", level: "warning", text: unsaved.content });
+  expect(warned).toMatchObject({ type: "continuity_warning", warning: "runtime_notice", text: unsaved.content });
   expect(kept.map(e => e.warning ?? e.title)).toEqual(["connection_problem", "Check labels", "Count labels", "Watch labels", "compacted", "compacted"]);
   expect(kept[1]).toMatchObject({ failed: true, killed: false, exitCode: null });
   expect(kept[2]).toMatchObject({ failed: false, killed: false });

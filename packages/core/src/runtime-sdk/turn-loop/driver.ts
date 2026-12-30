@@ -75,7 +75,7 @@ import { rowForTag, testProviderNameFor, toolsRefusedFor } from "../provider-sel
 import { modelProviderKey } from "../model-plugins";
 import { sessionKept } from "../session-kept";
 import { MEMORY_GONE } from "../../agents/heard";
-import { RuntimeWarnings } from "../../agents/runtime-warnings";
+import { RUNTIME_NOTICE, RuntimeWarnings, runtimeWarningOf } from "../../agents/runtime-warnings";
 import type { ResultFrame } from "../../projector/conversation";
 import { classifyResult, earlyReason, RuntimeNeverUp } from "../../projector/errors";
 import { failureWords } from "../../projector/failure-words";
@@ -3242,8 +3242,10 @@ export class BotSessionDriver implements SessionDriver {
     // The projector has already dropped history replays. Use the model's names, as MOSS Code does.
     if (msg.type === "result" || batch.persist.some(e => e.type === "tool_call" || e.type === "tool_result")) inc.toolCalls?.frame(msg, inc.names.host);
     for (const events of [batch.broadcast, batch.persist]) {
-      for (const e of events) if (e.type !== "hook_notice" || e.stopsTurn === true || this.#warnings.says(e.text)) this.#emit(e.type === "tool_call" ? { ...e, name: inc.names.host(e.name) } : e as never);
+      for (const e of events) this.#emit(e.type === "tool_call" ? { ...e, name: inc.names.host(e.name) } : e as never);
     }
+    const warning = runtimeWarningOf(msg);
+    if (warning !== undefined && this.#warnings.says(warning)) this.#emit({ type: "continuity_warning", threadId: "main", warning: RUNTIME_NOTICE, text: warning });
     // The runtime's own turn `#promptHold` ended for the host: its wake goes now, and its result is no host turn's.
     if (main && msg.type === "result" && msg.terminal_reason === "hook_stopped" && inc.wakes.length > 0) {
       const w = inc.wakes.shift()!;

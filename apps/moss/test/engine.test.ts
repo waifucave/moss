@@ -160,10 +160,8 @@ describe("the conversation", () => {
     expect(plan({ kind: "plugin", pluginId: "pack" })).not.toHaveProperty("warning");
     for (const label of ["Plugin stopped", "Earlier on Studio"]) expect(messageOf({ type: "note", from: { kind: "core" }, label, seq: 6, sessionId: "s", ts: 1, text: "Said." })).toBeUndefined();
     expect(messageOf({ type: "continuity_warning", warning: "compacted", seq: 6, sessionId: "s", ts: 1, text: "Compacted." })).toBeUndefined();
-    // The runtime's own warning is a note; what held a turn, and an agent's own, aren't.
-    const warned = (more: object) => messageOf({ type: "hook_notice", level: "warning", seq: 6, sessionId: "s", ts: 1, threadId: "main", text: "It is no longer being saved.", ...more } as never);
-    expect(warned({})).toMatchObject({ from: "note", text: "It is no longer being saved." });
-    expect([warned({ stopsTurn: true }), warned({ threadId: "toolu_1" }), warned({ level: "notice" })]).toEqual([undefined, undefined, undefined]);
+    expect(messageOf({ type: "continuity_warning", warning: "runtime_notice", seq: 6, sessionId: "s", ts: 1, text: "It is no longer being saved." })).toMatchObject({ from: "note", text: "It is no longer being saved." });
+    expect(messageOf({ type: "hook_notice", level: "warning", seq: 6, sessionId: "s", ts: 1, threadId: "main", text: "careful" })).toBeUndefined();
     expect(messageOf({ type: "turn_completed", seq: 7, sessionId: "s", ts: 1, stopReason: "error" })).toMatchObject({ from: "note", failed: true });
     // A routine report given to the bot as a notification is not drawn at all: the bot's own reply follows it.
     expect(messageOf({ type: "routine_notification", seq: 12, sessionId: "s", ts: 1, routine: "r_x", name: "Brief", sideThread: "t_1", text: "Done: 3 mails.", failed: false, at: 1 })).toBeUndefined();

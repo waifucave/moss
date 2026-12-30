@@ -53,9 +53,9 @@ describe("project", () => {
     expect(lines([ev("turn_started"), ev("turn_completed", { stopReason: "error" })])).toEqual(["The turn ended with an error."]);
     // A notice of a turn that went well, or another level, makes no line and no reason for the next failure.
     expect(lines([ev("turn_started"), ev("hook_notice", { text: "x", level: "notice" }), ev("turn_completed", { stopReason: "end_turn" }), ev("turn_started"), ev("turn_completed", { stopReason: "error" })])).toEqual(["The turn ended with an error."]);
-    // The runtime's warning is a line of its own beside the failure's; what held a turn is none.
-    expect(lines([ev("turn_started"), ev("hook_notice", { text: "careful", level: "warning" }), ev("turn_completed", { stopReason: "error" })])).toEqual(["careful", "The turn ended with an error."]);
-    expect(lines([ev("turn_started"), ev("hook_notice", { text: "held", level: "warning", stopsTurn: true }), ev("turn_completed", { stopReason: "end_turn" })])).toEqual([]);
+    expect(lines([ev("turn_started"), ev("hook_notice", { text: "careful", level: "warning" }), ev("turn_completed", { stopReason: "error" })])).toEqual(["The turn ended with an error."]);
+    // The runtime's own warning is a line of its own beside the failure's.
+    expect(lines([ev("turn_started"), ev("continuity_warning", { warning: "runtime_notice", text: "careful" }), ev("turn_completed", { stopReason: "error" })])).toEqual(["careful", "The turn ended with an error."]);
   });
 
   test("a turn the local model answered for want of a connection says so; the runtime's other notices make no line", () => {
