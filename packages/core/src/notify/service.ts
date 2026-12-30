@@ -52,8 +52,8 @@ export const NOTIFY_BODY_MAX = 400;
 
 /** This computer's app, as the door reaches it: fire-and-forget, `false` when no app is connected here. */
 export interface DesktopPort {
-  /** `about`: the sessions that wait for the person, for one that says so (`left-notices.ts`). */
-  notify(params: { id: string; title: string; body?: string; session?: string; urgent?: boolean; silent?: boolean }, about?: readonly string[]): boolean;
+  /** `about`: the sessions that wait for the person, for one that says so; `news`: those it says something new of (`left-notices.ts`). */
+  notify(params: { id: string; title: string; body?: string; session?: string; urgent?: boolean; silent?: boolean }, about?: readonly string[], news?: readonly string[]): boolean;
   close(id?: string): void;
 }
 
@@ -424,14 +424,14 @@ export class NotifyService {
         if (forPlugin && this.#cardWaiting()) return { shown: false };
         // The program that shows it (the background host) knows only its own windows; the engine knows what each app's window shows.
         if (!forPlugin && this.#seenNow(ctx.pluginId)) return { shown: false };
-        const id = NotifyService.doorId(ctx.pluginId, b.id);
+        const id = NotifyService.doorId(ctx.pluginId, b.id), of = !forPlugin && typeof b.session === "string" && b.session !== "" ? [b.session] : [];
         const shown = this.#o.desktop?.notify({
           id, title: notifyLine(b.title, 256),
           ...(typeof b.body === "string" && b.body !== "" ? { body: b.body.slice(0, 4000) } : {}),
           // A plugin's notification never says where a click goes; the core's own updates may.
-          ...(!forPlugin && typeof b.session === "string" && b.session !== "" ? { session: b.session } : {}),
+          ...(of[0] === undefined ? {} : { session: of[0] }),
           ...(b.urgent === true ? { urgent: true } : {}), ...(b.silent === true ? { silent: true } : {}),
-        }, !forPlugin && b.urgent === true && typeof b.session === "string" && b.session !== "" ? [b.session] : []) ?? false;
+        }, b.urgent === true ? of : [], b.urgent === true ? [] : of) ?? false;
         if (shown) {
           const mine = this.#shownBy.get(ctx.pluginId) ?? new Set<string>();
           mine.add(id);
