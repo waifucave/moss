@@ -130,8 +130,7 @@ struct PageSizeMenu: View {
         .alert("Size", isPresented: $asks) {
             TextField("Width", text: $width).keyboardType(.numberPad)
             TextField("Height", text: $height).keyboardType(.numberPad)
-            // Never grey: the system's alert wakes a button late, and a press right after the last digit would do nothing.
-            Button("Apply") { Task { await model.show(width, height) } }
+            Button("Apply") { if let size = model.device?.sized(width, height) { Task { await model.show(size) } } }.disabled(model.device?.sized(width, height) == nil)
             Button("Cancel", role: .cancel) {}
         } message: { Text(phoneText("Each side is between {0} and {1}.", PageDevice.side.lowerBound, PageDevice.side.upperBound)) }
     }

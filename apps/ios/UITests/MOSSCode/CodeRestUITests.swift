@@ -232,7 +232,7 @@ final class CodeRestUITests: XCTestCase {
         let device = app.buttons["page-device"].firstMatch
         func says(_ size: String) {
             let there = expectation(for: NSPredicate(format: "value == %@", size), evaluatedWith: device)
-            XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 10), .completed, "\(device.value ?? ""), a question open: \(app.alerts.firstMatch.exists)")
+            XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 10), .completed, "\(device.value ?? "")")
         }
         func press(_ row: String) {
             device.tap()
