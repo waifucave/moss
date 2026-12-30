@@ -33,8 +33,10 @@ export function reviewProblem(v: ReviewView, model: string): string | undefined 
 }
 
 /** No card's page is a window's: each stands in the window that placed it. */
-function noCardWindow({ cdp }: ExampleCtx): void {
-  const own = [...cdp.frames.values()].filter((f) => f.type === "page" && f.url.startsWith("moss-sealed://"));
+async function noCardWindow({ cdp }: ExampleCtx): Promise<void> {
+  // (The documents there now, and any that didn't answer: a page that closed with its answer isn't one.)
+  const there = [...(await cdp.documents()), ...cdp.silent];
+  const own = there.filter((f) => f.url.startsWith("moss-sealed://") && cdp.frames.get(f.session)?.type === "page");
   if (own.length > 0) fail(`${own.length} card(s) came up in a window of their own`);
 }
 
@@ -49,7 +51,7 @@ async function wholePage(ctx: ExampleCtx, id: string): Promise<{ session: string
     }
     return undefined;
   });
-  noCardWindow(ctx);
+  await noCardWindow(ctx);
   return page;
 }
 
@@ -76,7 +78,7 @@ async function boxesTurnedOn(ctx: ExampleCtx): Promise<string> {
     await cdp.click(s, at.x, at.y);
     await until("the second box unticked", 5_000, async () => ((await ticked()).filter((x) => !x).length === 1 ? true : undefined));
     await ctx.pressCard(`${id}'s OK card`, (c) => c.id === card.id);
-    noCardWindow(ctx);
+    await noCardWindow(ctx);
     const on = (st: string | undefined) => st === "running" || st === "enabled";
     const states = await until("the plugin and the two ticked running, the unticked one off", 60_000, async () => {
       const all = (await rpc.request<{ plugins: { id: string; state: string }[] }>("plugin.list", {})).plugins;
@@ -195,7 +197,7 @@ export async function reviewStep(ctx: ExampleCtx, _session: string): Promise<str
     if (after.hash !== card.hash) fail("the Review changed the card");
     const still = (await rpc.request<{ cards: { id: string }[] }>("card.list", {})).cards.some((c) => c.id === card.id);
     if (!still) fail("the Review answered the card");
-    noCardWindow(ctx);
+    await noCardWindow(ctx);
     const boxes = await boxesTurnedOn(ctx);
     return `${boxes}; pressed on the card's own page, the report "${done.report.slice(0, 60).replace(/\s+/g, " ")}…" showed under "${HEAD_TEXT}", the note named ${view.model}, and the card stayed the same and waiting`;
   } finally {
