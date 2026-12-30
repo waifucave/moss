@@ -6,7 +6,7 @@ import { runDevice, typedWords, type DeviceConn } from "./device-cli";
 const WORDS = ["amber", "river", "stone", "cloud"];
 
 /** A daemon that answers as the engine does for the `cli` role, and says the pairing's steps as events. */
-function fakeDaemon(o: { joinEnd?: Record<string, unknown> | null; cancelled?: () => void; lostReply?: boolean; lateDone?: boolean; end?: "done" | "failed"; refuses?: string; mainHolder?: string; main?: string } = {}) {
+function fakeDaemon(o: { older?: boolean; joinEnd?: Record<string, unknown> | null; cancelled?: () => void; lostReply?: boolean; lateDone?: boolean; end?: "done" | "failed"; refuses?: string; mainHolder?: string; main?: string } = {}) {
   const calls: { method: string; params: unknown }[] = [];
   let listener: (ev: Record<string, unknown>) => void = () => {};
   const say = (ev: Record<string, unknown>) => queueMicrotask(() => listener(ev));
@@ -23,6 +23,7 @@ function fakeDaemon(o: { joinEnd?: Record<string, unknown> | null; cancelled?: (
           say({ type: "pairing_changed", pairingId: "p1", step: "words", words: WORDS, peerName: "Studio‮" });
           return { pairingId: "p1", code: "ABCD-EFGH", qr: "moss-pair:xyz" } as T;
         case "device.pair.join":
+          if (o.older) return { pairingId: "p2", words: WORDS } as T;
           // Then the other environment's person answers there (`null`: they haven't yet).
           if (o.joinEnd !== null) say({ type: "pairing_changed", pairingId: "p2", ...(o.joinEnd ?? { step: "done" }) });
           return { pairingId: "p2", words: WORDS, peerName: "Studio\u202e" } as T;
@@ -155,6 +156,14 @@ describe("moss device pair", () => {
       expect(r.output).toContain(lateDone ? "Paired before cancellation" : "moss device list");
       expect(r.output).toContain("moss device revoke");
     }
+  });
+
+  test("--join ends an older engine's pending request and asks for a restart", async () => {
+    const d = fakeDaemon({ older: true });
+    const result = await runDevice(["pair", "--join"], d.conn, { ...io(["ABCD-EFGH"]), waitMs: 200 });
+    expect(result.code).toBe(1);
+    expect(result.output).toContain("Restart MOSS");
+    expect(d.calls.map((c) => c.method)).toEqual(["events.subscribe", "device.pair.join", "device.pair.cancel"]);
   });
 
   test("--join with no terminal to paste the code in joins nothing", async () => {

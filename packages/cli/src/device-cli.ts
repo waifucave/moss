@@ -268,7 +268,13 @@ async function pair(rest: readonly string[], conn: DeviceConn, io: DeviceIo): Pr
     try {
       joined = await conn.request<PairingView>("device.pair.join", { code: theirs });
       const { pairingId, words, peerName } = joined;
-      const name = plain(peerName ?? t("cli.device.joinOther"));
+      // Only the engine that follows the host's approval returns the host
+      // name to a terminal. Older engines wait for another local decision.
+      if (peerName === undefined) {
+        await cancelIt();
+        return { code: 1, output: t("cli.device.joinRestart") };
+      }
+      const name = plain(peerName);
       io.print(t("cli.device.joining", { name }));
       if (words !== undefined) io.print(t("cli.device.joinWords", { words: words.join(" ") }));
       io.print(t("cli.device.joinWait", { name }));
