@@ -65,7 +65,7 @@ describe("the new fields", () => {
       mcpServers: { stage: { type: "host", scope: "own-bot" }, notes: { type: "host" } },
       skills: [{ path: "skills/mine/SKILL.md", scope: "own-bot" }, "skills/shared/*/SKILL.md"],
       ui: [
-        { spot: "sidebar.app", id: "day", title: "Mika's day", component: "Day", app: true },
+        { spot: "sidebar.app", id: "day", title: "Mika's day", icon: "icon.svg", opens: "day", component: "Day", app: true },
         { spot: "panel", key: "browser", component: "MikaBrowser" },
         { spot: "panel", key: "agent", id: "agent", style: "tab/agent.json" },
       ],
@@ -95,7 +95,7 @@ describe("the new fields", () => {
   });
 
   test("a plugin with no bot has no inside, no beside and no such line, whatever it marks", () => {
-    const r = validateManifest({ manifest: 1, id: "tarot", name: "Tarot", version: "0.1.0", engines, client: { entry: "c.tsx" }, contributes: { ui: [{ spot: "sidebar.app", title: "Tarot", component: "T", app: true }] } });
+    const r = validateManifest({ manifest: 1, id: "tarot", name: "Tarot", version: "0.1.0", engines, client: { entry: "c.tsx" }, contributes: { ui: [{ spot: "sidebar.app", title: "Tarot", icon: "icon.svg", opens: "tarot", component: "T", app: true }] } });
     expect(pluginParts(r.manifest)).toEqual({ inside: [], beside: [] });
     expect(botPartLines(r.manifest)).toEqual([]);
   });

@@ -333,7 +333,7 @@ describe("contributes", () => {
     expect(said(ui({ spot: "panel", component: "T" }), "bot_panel_not_offered")).toBe("Bots offers the Browser and agent panels on Luna's tab, and a panel of its own (any other key, with a title); an entry with no key would fill every panel.");
     expect(said(ui({ spot: "composer", component: "C", when: { bot: "alpha" } }), "bot_when_other_bot")).toBe("\"composer\" inside Luna's tab is Luna's; dressing other bots' tabs is an app part: add \"app\": true.");
     // Beside the bot (`app`): the app's rules, as any plugin's: other bots' tabs and the sidebar included.
-    expect(ui({ spot: "sidebar.app", component: "T", title: "Tarot", app: true }, { spot: "composer", component: "C", when: { bot: "alpha" }, app: true }).issues).toEqual([]);
+    expect(ui({ spot: "sidebar.app", component: "T", title: "Tarot", icon: "icon.svg", opens: "tarot", app: true }, { spot: "composer", component: "C", when: { bot: "alpha" }, app: true }).issues).toEqual([]);
     // The sidebar, Settings and the Edit page look the same on every tab: nothing tied to a bot's tab dresses them,
     // whichever plugin's it is; a part beside the bot for every tab may.
     expect(said(ui({ spot: "sidebar", component: "S", when: { bot: "luna" }, app: true }), "bot_tied_not_offered")).toBe("\"sidebar\" looks the same on every tab: nothing tied to a bot's tab dresses it.");

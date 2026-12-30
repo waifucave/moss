@@ -105,7 +105,6 @@ import { coreEndpoint, killTree } from "./win";
 import { BRIDGE_ECHO, CHILD_REPORT, netCommand, newestDirective as newestDirectiveOf, REVIEW_MARK, startFakeAnthropic, type FakeProvider } from "./fake-anthropic";
 import { Cdp, FRAME_GONE } from "./cdp";
 import { entryDifference } from "./entry-compare";
-import { holdCard } from "./hold-card";
 import { cardLogLines, loadNote, pressDiagnosisLine, recentCardLines, sealedFrameLine, type PressSeen } from "./card-diagnosis";
 import { cardShownJs } from "./card-shown";
 import { prepareStacks, diagnosing, runnerState, settleLoad, stallReportsDone, startRunnerLog, watchAppStall, watchPingLines, windowsThreadWatch } from "./stall-watch";

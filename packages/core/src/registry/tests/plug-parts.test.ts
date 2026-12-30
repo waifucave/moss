@@ -22,7 +22,7 @@ const MIKA = (over: Record<string, unknown> = {}): Manifest => ({
   contributes: {
     bot: { name: "Mika", instructions: "bot/instructions.md" },
     mcpServers: { stage: { type: "host", scope: "own-bot" }, notes: { type: "host" } },
-    ui: [{ spot: "composer", id: "pane", style: "tab/pane.json" }, { spot: "sidebar.app", id: "day", title: "Mika's day", component: "Day", app: true }],
+    ui: [{ spot: "composer", id: "pane", style: "tab/pane.json" }, { spot: "sidebar.app", id: "day", title: "Mika's day", icon: "icon.svg", opens: "day", component: "Day", app: true }],
   },
   ...over,
 } as Manifest);
@@ -82,7 +82,7 @@ describe("the switch for the parts beside a bot", () => {
 });
 
 describe("a part that moves from inside the bot to beside it asks again", () => {
-  const FILES: Record<string, string> = { "bot/instructions.md": "You are Mika.", "server/index.ts": "export {};\n", "client/index.tsx": "export const Day = () => null;\n", "tab/pane.json": "{\"theme\":1,\"name\":\"Pane\",\"tokens\":{}}\n", "skills/a/SKILL.md": "---\nname: a\ndescription: A\n---\nA.\n", "skills/b/SKILL.md": "---\nname: b\ndescription: B\n---\nB.\n" };
+  const FILES: Record<string, string> = { "icon.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n", "bot/instructions.md": "You are Mika.", "server/index.ts": "export {};\n", "client/index.tsx": "export const Day = () => null;\n", "tab/pane.json": "{\"theme\":1,\"name\":\"Pane\",\"tokens\":{}}\n", "skills/a/SKILL.md": "---\nname: a\ndescription: A\n---\nA.\n", "skills/b/SKILL.md": "---\nname: b\ndescription: B\n---\nB.\n" };
   async function snap(manifest: Manifest) {
     const dir = join(realpathSync(mkdtempSync(join(tmpdir(), "moss-b-parts-"))), "mika");
     temps.push(dirname(dir));
@@ -104,7 +104,7 @@ describe("a part that moves from inside the bot to beside it asks again", () => 
     expect(classifyChange(ok, moved)).toBe("asks-again");
     const server = await snap(MIKA({ contributes: { ...(MIKA().contributes as object), skills: [{ path: "skills/a/SKILL.md", scope: "own-bot" }, "skills/b/SKILL.md"], mcpServers: { stage: { type: "host" }, notes: { type: "host" } } } }));
     expect(updateAddsTrigger(ok, server)).toBe("it moves a part from inside its bot to beside it, for every bot and every tab");
-    const app = await snap(withSkills([{ path: "skills/a/SKILL.md", scope: "own-bot" }, "skills/b/SKILL.md"], [{ spot: "composer", id: "pane", style: "tab/pane.json", app: true }, { spot: "sidebar.app", id: "day", title: "Mika's day", component: "Day", app: true }]));
+    const app = await snap(withSkills([{ path: "skills/a/SKILL.md", scope: "own-bot" }, "skills/b/SKILL.md"], [{ spot: "composer", id: "pane", style: "tab/pane.json", app: true }, { spot: "sidebar.app", id: "day", title: "Mika's day", icon: "icon.svg", opens: "day", component: "Day", app: true }]));
     expect(updateAddsTrigger(ok, app)).toBe("it moves a part from inside its bot to beside it, for every bot and every tab");
     // The same parts in another order: nothing moved.
     const reordered = await snap(withSkills(["skills/b/SKILL.md", { path: "skills/a/SKILL.md", scope: "own-bot" }]));
@@ -117,7 +117,7 @@ describe("a part that moves from inside the bot to beside it asks again", () => 
   test("a new part beside the bot asks too, even when the OK card's words for them read the same: a second sidebar button, a server with no `own-bot`", async () => {
     const skills = [{ path: "skills/a/SKILL.md", scope: "own-bot" }, "skills/b/SKILL.md"];
     const ok = await snap(withSkills(skills));
-    const tab = await snap(withSkills(skills, [...(MIKA().contributes!.ui as unknown[]), { spot: "sidebar.app", id: "night", title: "Mika's night", component: "Day", app: true }]));
+    const tab = await snap(withSkills(skills, [...(MIKA().contributes!.ui as unknown[]), { spot: "sidebar.app", id: "night", title: "Mika's night", icon: "icon.svg", opens: "night", component: "Day", app: true }]));
     const server = await snap(MIKA({ contributes: { ...(MIKA().contributes as object), skills, mcpServers: { stage: { type: "host", scope: "own-bot" }, notes: { type: "host" }, extra: { type: "host" } } } }));
     for (const now of [tab, server]) {
       expect(updateAddsTrigger(ok, now)).toBe("it adds a part beside its bot, for every bot and every tab");

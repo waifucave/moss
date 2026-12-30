@@ -229,7 +229,7 @@ export function writeBotParts(root: string, model: string, o: { client?: string;
       agents: [{ id: "helper", name: "Juniper's helper", backend: "moss-code", instructions: "agents/helper.md", scope: "own-bot" }],
       commands: [{ name: "scene", description: "Sets Juniper's scene", handler: "scene", scope: "own-bot", args: { type: "object", additionalProperties: false } }],
       ui: [
-        { spot: "sidebar.app", id: "day", title: "Juniper's day", component: "Day", app: true },
+        { spot: "sidebar.app", id: "day", title: "Juniper's day", icon: "icon.svg", opens: "day", component: "Day", app: true },
         { spot: "panel", ...(o.ownPanels === true ? { id: "browser" } : {}), key: "browser", component: "Browser" },
         // Panels of her own (§5.5): Scene inside her, on her tab only; Desk beside her (`app`), on every tab.
         ...(o.ownPanels === true ? [{ spot: "panel", id: "scene", key: "scene", title: "Scene", component: "Scene" }, { spot: "panel", id: "desk", key: "desk", title: "Desk", component: "Desk", app: true }] : []),
@@ -240,6 +240,7 @@ export function writeBotParts(root: string, model: string, o: { client?: string;
     JuniperRun: `return JSON.stringify(await api.commands.run(${JSON.stringify(BOT_COMMAND)}, {}));`,
   }), {
     "bot/instructions.md": "You are the acceptance run's bot.\n",
+    "icon.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"6\"/></svg>\n",
     "client/index.js": o.client ?? "export const Day = () => null;\nexport const Browser = () => null;\n",
     "skills/mine/SKILL.md": `---\nname: mine\ndescription: ${OWN_BOT_MARK} Juniper's own way to set a scene\n---\nSet the scene the way Juniper does.\n`,
     "skills/shared/SKILL.md": `---\nname: shared\ndescription: ${OWN_BOT_MARK} a skill for every bot\n---\nShared by every bot.\n`,

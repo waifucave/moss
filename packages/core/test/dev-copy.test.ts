@@ -29,7 +29,7 @@ describe("the dev copy draws nothing beside its windows", () => {
     const points = (devCopy: boolean) => {
       const door = new EngineSurfaceDoor({ legacy: () => true, noSurfaces: () => isDevCopy(devCopy ? { MOSS_DEV_COPY: "1" } : {}, "dev", false) });
       const admitted = door.admit({ connId: 1, role: "app", surface: "code" } as Parameters<EngineSurfaceDoor["admit"]>[0]);
-      return admitted.ok ? admitted.mount.points.includes("app.surface") : undefined;
+      return admitted.ok && "mount" in admitted ? admitted.mount.points.includes("app.surface") : undefined;
     };
     expect([points(true), points(false)]).toEqual([false, true]);
   });
