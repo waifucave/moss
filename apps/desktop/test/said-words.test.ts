@@ -299,7 +299,7 @@ test("a refusal the engine writes as a whole sentence has its Japanese, or is li
 });
 
 test("what the engine puts behind the bell by itself, and a project's rules that were cut short, are said in Japanese with the names in them", () => {
-  const away = { by: "Fern", original: "/Users/sam/.zshrc", place: placeInWords("/Users/sam/.zshrc"), id: "q-7" } as never as Parameters<typeof putAwayNotice>[0];
+  const away = { by: "Fern", original: "/Users/sam/.zshrc", place: placeInWords(join("Users", "sam", ".zshrc")), id: "q-7" } as never as Parameters<typeof putAwayNotice>[0];
   const held = (more: object) => heldChangeNotice({ ...away, ...more } as never).text;
   const rules = (["macos", "linux", "windows"] as const).flatMap((os) => { const r = personReadRules({ user: ["Read", "Read(~fern/x)", "Read(../x)", "Read(~/a/*.key)", "Read(*.pem)", "Bash(ls)", `Read(${"x".repeat(3_000)})`], userHome: os === "windows" ? "C:\\Users\\sam" : "/Users/sam", sdkHome: os === "windows" ? "C:\\Users\\sam\\.moss\\sdk" : "/Users/sam/.moss/sdk", os }); return [...r.unmapped, ...r.partial].map((u) => u.say); });
   expect(rules.length).toBeGreaterThan(8);
