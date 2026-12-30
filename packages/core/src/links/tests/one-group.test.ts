@@ -16,9 +16,12 @@ import { answerKeyStatement } from "../../devices/registry";
 import { brokerCardOpener } from "../../devices/rpc";
 import { generateEd25519, type Ed25519Key } from "../../identity/keys";
 import { HandshakeClient } from "../handshake";
+import { ALPN_LINK, WireOffline } from "../wire";
 import { startFakeHandshake, type FakeHandshake } from "../handshake-fake";
 import { MemoryNetwork } from "../memory-wire";
 import { slowDrive } from "../testing";
+import { PAIRING_NEW_KEY, PAIRING_OTHER_REMOVED, PAIRING_REMOVED_THERE } from "@waifucave/moss-protocol";
+import { newKeyDue, takeNewKey } from "../../devices/new-key";
 import { type DeviceLinks, startDeviceLinks } from "../node";
 import { ONE_GROUP_LINK } from "../one-group";
 import { outOfDevices } from "../bot-relay";
@@ -49,6 +52,10 @@ interface Daemon {
   net: MemoryNetwork;
   hs?: FakeHandshake;
   old?: boolean;
+  /** Its ordinary links don't come up yet; a pairing has a connection of its own. */
+  pairsOnly?: boolean;
+  /** It was removed, and asks to be started again. */
+  asksToRestart?: boolean;
   off(): Promise<void>;
   on(): Promise<void>;
 }
@@ -57,10 +64,19 @@ async function daemon(net: MemoryNetwork, name: string, o: { hs?: FakeHandshake;
   const d = { name, home: mkdtempSync(join(tmpdir(), "moss-one-group-")), store: new MemorySecretStore(), net, kind: o.kind ?? "desktop", ...(o.hs ? { hs: o.hs } : {}), ...(o.old ? { old: true } : {}) } as Daemon;
   let running = false;
   d.on = async () => {
+    // As the engine starts: a computer that was removed gets its new key first.
+    await takeNewKey({ home: d.home, store: d.store });
+    d.asksToRestart = false;
     d.broker = new FakeApprovalBroker({ clock: new FakeClock() });
     d.links = await startDeviceLinks({
-      home: d.home, store: d.store, clock, self: { name, kind: d.kind, ...(o.app ? { app: o.app } : {}) }, wire: (k) => net.endpoint(k.publicKey),
+      home: d.home, store: d.store, clock, self: { name, kind: d.kind, ...(o.app ? { app: o.app } : {}) }, wire: (k) => {
+        const endpoint = net.endpoint(k.publicKey), dial = endpoint.dial.bind(endpoint);
+        // (The endpoint's own promise, passed on as it is: a second one round it leaves a dial that fails without its reader for a moment.)
+        endpoint.dial = (target, opts) => (d.pairsOnly === true && opts.alpn === ALPN_LINK ? Promise.reject(new WireOffline("no link yet")) : dial(target, opts));
+        return endpoint;
+      },
       ...(d.hs ? { handshake: new HandshakeClient({ baseUrl: d.hs.url, clock }) } : {}),
+      onNewKeyDue: () => { d.asksToRestart = true; },
       openCard: brokerCardOpener(d.broker), mainComputer: false, driver: false, memory: false,
       transport: { redialBackoffMs: [50, 100, 200], fastRedialWindowMs: 0, failFastMs: 50 },
       ...(d.old || d.kind === "phone" ? { oneGroup: false as const } : {}),
@@ -81,6 +97,15 @@ async function daemon(net: MemoryNetwork, name: string, o: { hs?: FakeHandshake;
     await d.links.registry.setOwnAnswerKey(pub, "none", d.answer.sign(answerKeyStatement(d.links.key.id, pub, "none")));
   }
   return d;
+}
+
+/** A computer that heard it was removed starts again by itself; it has a new key then. */
+async function anew(d: Daemon): Promise<void> {
+  await waitFor(() => d.asksToRestart === true, `${d.name} to have heard that it was removed`);
+  const had = idOf(d);
+  await d.off();
+  await d.on();
+  expect(idOf(d)).not.toBe(had);
 }
 
 const idOf = (d: Daemon): string => d.links.key.id;
@@ -241,11 +266,119 @@ for (const service of [false, true]) {
       await waitFor(() => listOf(b).length === 0 && !listOf(c).includes("Laptop"), "Laptop out");
       await remove(a, c);
       await waitFor(() => listOf(c).length === 0, "Server out");
+      await anew(b);
+      await anew(c);
       await pair(a, b);
       await allList([a, b], ["Studio", "Laptop", "Phone"]);
       await pair(b, c);
       await allList([a, b, c], ["Studio", "Laptop", "Server", "Phone"]);
       expect([a, b, c].map((d) => mayAnswerCards(d.links.registry.get(idOf(phone))!))).toEqual([true, true, true]);
+    }, 40_000);
+
+    test("a removed computer is refused with the key it had, whichever side shows the code, and paired with the new one it makes itself", async () => {
+      const { ds: [a, b, c] } = await start("Studio", "Laptop", "Server");
+      await pair(a, b);
+      await pair(a, c);
+      await allList([a, b, c], ["Studio", "Laptop", "Server"]);
+      await b.links.registry.rename(idOf(b), "Kitchen");
+      const was = b.links.registry.self();
+      await b.off();
+      await remove(a, b);
+      // It comes to pair before it heard: every member turns the old key away, and by what they show it knows that it is out.
+      b.pairsOnly = true;
+      await b.on();
+      await waitFor(() => c.links.registry.get(was.id)?.revokedAt !== undefined, "Server to have heard");
+      const code = await c.links.pairing.begin();
+      await expect(b.links.pairing.join(code.qr!)).rejects.toThrow(PAIRING_NEW_KEY);
+      expect(c.links.pairing.get(code.pairingId)?.status).toBe("waiting");
+      expect(listOf(b)).toEqual([]);
+      // Until it has the new key it pairs with nobody, and says why.
+      await expect(b.links.pairing.begin()).rejects.toThrow(PAIRING_NEW_KEY);
+      await expect(b.links.pairing.join(code.qr!)).rejects.toThrow(PAIRING_NEW_KEY);
+      b.pairsOnly = false;
+      await anew(b);
+      // The same computer under a new id: its name, its place in the tree and when it was set up are what they were.
+      const now = b.links.registry.self();
+      expect([now.name, now.computer, now.addedAt, listOf(b)]).toEqual(["Kitchen", was.computer, was.addedAt, []]);
+      await pair(c, b);
+      await allList([a, c], ["Studio", "Server", "Kitchen"]);
+      await waitFor(() => linked(a, b) && linked(b, c), "all linked again");
+      // The old key stays out everywhere.
+      expect([a, c].map((d) => d.links.registry.get(was.id)?.revokedAt !== undefined)).toEqual([true, true]);
+    }, 40_000);
+
+    test("a removed computer that shows a code itself hears of its removal from the one that joins", async () => {
+      const { ds: [a, b] } = await start("Studio", "Laptop");
+      await pair(a, b);
+      await b.off();
+      await remove(a, b);
+      b.pairsOnly = true;
+      await b.on();
+      const code = await b.links.pairing.begin();
+      await expect(a.links.pairing.join(code.qr!)).rejects.toThrow(PAIRING_OTHER_REMOVED);
+      await waitFor(() => b.links.pairing.get(code.pairingId)?.status === "failed", "Laptop's pairing to end");
+      expect(b.links.pairing.get(code.pairingId)?.error).toBe(PAIRING_NEW_KEY);
+      expect([listOf(a), listOf(b)]).toEqual([[], []]);
+      b.pairsOnly = false;
+      await anew(b);
+      await pair(b, a);
+      expect([listOf(a), listOf(b)]).toEqual([["Laptop"], ["Studio"]]);
+    }, 40_000);
+
+    test("another's word that this computer was removed, with nothing to follow it by, drops none of the devices it has", async () => {
+      const { ds: [a, b, c] } = await start("Studio", "Laptop", "Server");
+      await pair(a, b);
+      // Server took it out by itself, before there was a group, and holds no signed word of it.
+      await c.links.registry.add({ id: idOf(b), name: "Laptop", kind: "desktop", runsCore: true, publicKey: b.links.key.publicKeyBase64 }, { via: "terminal" });
+      await c.links.registry.revoke(idOf(b));
+      const code = await c.links.pairing.begin();
+      await expect(b.links.pairing.join(code.qr!)).rejects.toThrow(PAIRING_REMOVED_THERE);
+      expect([listOf(a), listOf(b), newKeyDue(b.home)]).toEqual([["Laptop"], ["Studio"], undefined]);
+      // Once the person took it out of its others, there is nothing to lose: it makes itself a new key and is paired.
+      await b.links.oneGroup!.leave();
+      await expect(b.links.pairing.join(code.qr!)).rejects.toThrow(PAIRING_NEW_KEY);
+      await anew(b);
+      await pair(c, b);
+      expect([listOf(b), listOf(c)]).toEqual([["Server"], ["Laptop"]]);
+    }, 40_000);
+
+    test("a computer that left under an older MOSS takes the ones it left for left, and is paired with them as it is; one its person removed is still removed", async () => {
+      const { net, hs, ds: [a, b, c] } = await start("Studio", "Laptop", "Server");
+      const phone = await daemon(net, "Phone", { kind: "phone", ...(hs ? { hs } : {}) });
+      await pair(a, b);
+      await b.links.oneGroup!.leave();
+      await pair(c, b);
+      await pair(b, phone);
+      await remove(b, phone);
+      // What an older MOSS wrote down: not whom it left.
+      const { leftBehind: _, ...older } = b.links.registry.belong();
+      b.links.registry.setBelong(older);
+      expect([a, phone, c].map((d) => b.links.oneGroup!.wasRemoved(idOf(d)))).toEqual([false, true, false]);
+      const was = idOf(b);
+      await pair(a, b);
+      await allList([a, b, c], ["Studio", "Laptop", "Server"]);
+      expect([idOf(b), newKeyDue(b.home)]).toEqual([was, undefined]);
+    }, 40_000);
+
+    test("a device that was removed stays out for a computer that was removed itself since, and is paired with a new key there too", async () => {
+      const { net, hs, ds: [a, b] } = await start("Studio", "Laptop");
+      const phone = await daemon(net, "Phone", { kind: "phone", ...(hs ? { hs } : {}) });
+      await pair(a, b);
+      await pair(a, phone);
+      await allList([a, b], ["Studio", "Laptop", "Phone"]);
+      await remove(b, phone);
+      await allList([a, b], ["Studio", "Laptop"]);
+      await remove(a, b);
+      await anew(b);
+      for (const d of [a, b]) {
+        const code = await d.links.pairing.begin();
+        await expect(phone.links.pairing.join(code.qr!)).rejects.toThrow();
+        expect(d.links.pairing.get(code.pairingId)?.status).toBe("waiting");
+        const other = await daemon(net, `New for ${d.name}`, { kind: "phone", ...(hs ? { hs } : {}) });
+        await other.links.pairing.join(code.qr!);
+        await waitFor(() => d.links.pairing.get(code.pairingId)?.status === "words", "a phone with a new key to get to the words");
+        await d.links.pairing.cancel(code.pairingId);
+      }
     }, 40_000);
 
     test("with a slow drive, a computer paired again is linked as soon as both have it for good, and hears no word that it was removed", async () => {
@@ -257,6 +390,8 @@ for (const service of [false, true]) {
       await remove(a, b);
       await waitFor(() => listOf(b).length === 0 && said.length > 0, "Laptop out, and told so");
       expect(said.splice(0)).toEqual([idOf(a)]);
+      await anew(b);
+      stops.push(b.links.transport.onRevokedByPeer((peer) => said.push(peer)));
       stops.push(slowDrive(300));
       let up: number | undefined;
       for (const [x, y] of [[a, b], [b, a]] as const) {

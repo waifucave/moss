@@ -48,7 +48,7 @@ import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/c
 import { answersWith, BotQuestionCard, optionsIn } from "./BotQuestionCard";
 import { useCardHold } from "../../../../../plugins/moss/plugins/conversation/client/card-hold";
 import { Face, faceMotion, STEADY_FPS } from "../faces/Face";
-import { bridge, dividerTime, receiveFiles } from "../bridge";
+import { bridge, dividerTime, receiveFiles, workPort } from "../bridge";
 import { MAC } from "../keys";
 import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
@@ -542,7 +542,7 @@ export function Conversation(props: { /** Opens the bot's screen beside the chat
   const appearance = useMemo(() => makeBot(props.bot.name, (face ?? {}) as Parameters<typeof makeBot>[1]), [props.bot.name, face?.shape, face?.color, face?.eyes, face?.temper, face?.seed]);
   const accent = faceAccent(appearance);
   const shows = props.compact !== true && props.onScreen !== undefined, worker = useMemo(() => (shows ? { bot: bot.id } : undefined), [shows, bot.id]);
-  const work = useWork(bridge().work, worker), still = useWorkPicture(bridge().work, work);
+  const workDoor = shows ? workPort() : undefined, work = useWork(workDoor, worker), still = useWorkPicture(workDoor, work);
   // (It is as tall as its picture, which comes in over the bar.)
   useLayoutEffect(followEnd, [work === undefined, still === undefined, still && still.height / still.width, followEnd]);
   const pairing = props.compact ? undefined : props.pairing;

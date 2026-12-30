@@ -21,6 +21,7 @@ import { PeerOwner, processTree } from "./peer-owner";
 import { serveBrowserPeers, type BrowserPeers } from "./peers";
 import { BrowserService, type AppTabPort, type BrowserEvent, type PersonsBrowserGrants } from "./service";
 import type { StreamChunk } from "./contract";
+import type { SeenFrame } from "./tab-pictures";
 
 export interface StartBrowserOptions {
   computer: string;
@@ -38,6 +39,8 @@ export interface StartBrowserOptions {
   devices?: Pick<DeviceRegistry, "watch">;
   grants?: PersonsBrowserGrants;
   emit?: (event: BrowserEvent) => void;
+  /** The newest frame this environment has of a tab anyway (`tab-pictures.ts`). */
+  latestFrame?: (tab: string) => SeenFrame | undefined;
   /** The headless shell's stream chunks (by default the service's own stream sender takes them). */
   streamData?: (stream: string, chunk: StreamChunk) => void;
   log?: (line: string) => void;
@@ -112,6 +115,7 @@ export function startBrowser(o: StartBrowserOptions): DaemonBrowser {
     ...(o.grants !== undefined ? { grants: o.grants } : {}),
     ...(o.devices !== undefined ? { devices: o.devices } : {}),
     ...(o.emit !== undefined ? { emit: o.emit } : {}),
+    ...(o.latestFrame !== undefined ? { latestFrame: o.latestFrame } : {}),
     ...(o.log !== undefined ? { log: o.log } : {}),
   });
   const unserve = o.peers !== undefined ? serveBrowserPeers({ service, peers: o.peers }) : () => undefined;

@@ -797,6 +797,18 @@ describe("settings.choices", () => {
     expect((await refusal(w.list.choices({ computer: "Studio", list: "plugin:moss/voice.speakReplies" }))).code).toBe("not_found");
   });
 
+  test("a plugin can offer a reset without reserving any choice value", async () => {
+    const w = world();
+    const id = "plugin:moss/voice.listener";
+    w.sources.pluginChoices = async () => [{ reset: true }, { value: "default", title: "Recording" }];
+    expect(await w.list.peerChoices({ list: id })).toEqual({ reset: true, choices: [{ value: "default", title: "Recording" }] });
+    await w.list.set(phone, { computer: "Studio", id, value: "default" });
+    await w.list.set(phone, { computer: "Studio", id, value: null });
+    expect(w.calls.filter(c => c.method === "plugin.settings.set").map(c => (c.params as { value: unknown }).value)).toEqual(["default", null]);
+    const peer = world({ peerList: { reset: true, choices: [] } });
+    expect(await peer.list.choiceList({ computer: "Beta", list: id })).toEqual({ reset: true, choices: [] });
+  });
+
   test("a list that says it isn't complete: a value that isn't on it is taken too, one that can't be chosen now still isn't; the list and every reader of it say so", async () => {
     const w = world({ open: true });
     const id = "plugin:moss/voice.listener";

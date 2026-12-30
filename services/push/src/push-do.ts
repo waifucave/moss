@@ -2,9 +2,8 @@
 // fans a count out to each; a target the push service reports gone is removed, and one APNs calls a bad token
 // is removed only after several such answers in a row (a wrong topic at our end would answer the same).
 // Revoking a device (DELETE /v1/devices/:id) keeps it from registering, from being registered and from notifying, for 24 hours and 10
-// minutes: past that, every token issued before the revocation has expired. A computer's own call does this, and it is the one a removed
-// phone is told by. One on the account's list (a computer that signed in) is told by the account service itself as well, and its id stays
-// refused, as that service refuses it. Removing a target only stops pushes to it.
+// minutes: past that, every token issued before the revocation has expired. A computer's own call does this. The account service tells of every
+// device removed with the account itself as well, a phone too, and that id stays refused, as that service refuses it. Removing a target only stops pushes to it.
 
 import { DurableObject } from "cloudflare:workers";
 
@@ -165,8 +164,8 @@ export class PushDO extends DurableObject<Env> {
   /**
    * Revokes a device (spec §8.1), whether or not it has a target: it loses its target and cannot register or
    * notify again with a token it holds. Revocations older than every token they guard against are pruned
-   * here, so the list stays bounded by age. An id the account service itself tells of stays (`MAX_REMOVED`): that service names
-   * only devices on the account's list, which no phone is.
+   * here, so the list stays bounded by age. An id the account service itself tells of stays (`MAX_REMOVED`), a phone's as
+   * a computer's: a removed device comes back with a new key only, and so under another id.
    */
   async revokeDevice(caller: Revoker, id: string): Promise<{ ok: true } | Refusal> {
     const refused = this.refuse(caller);
@@ -251,7 +250,7 @@ export class PushDO extends DurableObject<Env> {
       rows.map(async ({ target, id }): Promise<SendOutcome> => {
         try {
           const sealed = input.sealed?.[id.slice(prefix.length)];
-          if (target.kind === "fcm") return await sendFcm(this.env, target, sealed, now);
+          if (target.kind === "fcm") return await sendFcm(this.env, target, sealed, now, () => this.isTarget(id, target));
           return target.kind === "apns"
             ? await sendApns(apnsConfig(this.env), target, input.badge, now, sealed)
             : await sendWebPush(vapidConfig(this.env), target, payload, {
@@ -269,7 +268,7 @@ export class PushDO extends DurableObject<Env> {
     outcomes.forEach((outcome, i) => {
       const row = rows[i]!;
       // A token may have rotated while the gateway was answering.
-      if (this.sql.exec<{ data: string }>("SELECT data FROM targets WHERE id = ?", row.id).toArray()[0]?.data !== JSON.stringify(row.target)) return;
+      if (!this.isTarget(row.id, row.target)) return;
       // Written only when something changes: a success after failures, a failure, a removal.
       if (outcome.ok) {
         result.sent += 1;
@@ -283,6 +282,11 @@ export class PushDO extends DurableObject<Env> {
       }
     });
     return { ok: true, ...result };
+  }
+
+  /** Whether `id`'s target is still this one: not removed, and its token not another since. */
+  private isTarget(id: string, target: Target): boolean {
+    return this.sql.exec<{ data: string }>("SELECT data FROM targets WHERE id = ?", id).toArray()[0]?.data === JSON.stringify(target);
   }
 
   private rows(): { id: string; target: Target; added: number; failures: number }[] {

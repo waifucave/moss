@@ -570,6 +570,7 @@
     "moss.kit.said.theSecretsFileSecretsencIsMissing2": "シークレットのファイル（secrets.enc）がなく、以前のコピーも読み取れません",
     "moss.kit.said.anotherMossProcessIsWritingThe": "MOSSの別のプロセスがシークレットのファイルに書き込み中で、完了しませんでした",
     "moss.kit.said.noArchivedSession": "アーカイブ済みのセッション{a}が見つかりません",
+    "moss.kit.said.archivedSessionRestore": "このセッションはアーカイブ済みです。先に「復元」を選んでください。",
     "moss.kit.said.sessionNeedsANewerMoss": "セッション{a}を開くには、新しいバージョンのMOSSが必要です",
     "moss.kit.said.sessionIsAlreadyOpen": "セッション{a}はすでに開いています",
     "moss.kit.said.sessionHasEnded": "セッション{a}は終了しています",

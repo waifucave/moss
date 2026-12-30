@@ -237,6 +237,7 @@
     "moss.core.browser.back": "戻る",
     "moss.core.browser.forward": "進む",
     "moss.core.browser.reload": "再読み込み",
+    "moss.core.browser.take-over": "操作を引き継ぐ",
     "moss.core.browser.cut": "カット",
     "moss.core.browser.copy": "コピー",
     "moss.core.browser.paste": "ペースト",

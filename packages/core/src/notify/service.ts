@@ -288,10 +288,14 @@ export class NotifyService {
     const known = this.#unseen.get(key);
     if (known === undefined) return;
     this.#unseen.delete(key);
-    this.#eachLane((lane, pluginId, handler) => {
+    // A notifier can disappear while its last delivery is still running: every lane, not only the active ones'.
+    for (const lane of this.#lanes.values()) {
       for (const [about, u] of lane.waiting) if (u.kind !== "notification" && (u.bot ?? u.session) === key) lane.waiting.delete(about);
       if (lane.handoffs !== undefined) lane.handoffs = lane.handoffs.filter((u) => (u.bot ?? u.session) !== key);
       if (lane.current !== undefined && (lane.current.bot ?? lane.current.session) === key) lane.answered = true;
+    }
+    // A slow notifier can still be putting up the card: the clear comes after that call, before any newer update.
+    this.#eachLane((lane, pluginId, handler) => {
       lane.clears.set(key, known.who);
       if (!lane.running) void this.#drain(lane, pluginId, handler);
     });

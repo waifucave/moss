@@ -1457,8 +1457,8 @@ async function answers(frame: { processId: number; routingId: number }): Promise
 }
 
 /** The census: which frames lost their page, every few seconds while windows exist and at once when a process Electron does tell of goes. S9: it raises
- *  nothing when a subframe's renderer is gone, and says no reason, so the processes are counted. In the same look, each page that was just loaded is
- *  asked whether it answers. */
+ *  nothing when a subframe's renderer is gone, and says no reason, so the processes are counted. In each look of the clock's, each page that was
+ *  just loaded is asked whether it answers. */
 export function startCensus(runtime: UiRuntime, watch: PageWatch, log: (line: string) => void): () => void {
   const intervalMs = watch.intervalMs ?? 5_000;
   const silentLooks = Math.ceil((watch.silentMs ?? SILENT_START_MS) / intervalMs);
@@ -1476,7 +1476,8 @@ export function startCensus(runtime: UiRuntime, watch: PageWatch, log: (line: st
   const again = new Set<ReturnType<typeof setTimeout>>();
   const later = (fn: () => void, ms: number) => { const t = setTimeout(() => { again.delete(t); fn(); }, ms); again.add(t); };
 
-  const run = () => {
+  /** `timed`: a look of the clock's. How long a page answers nothing is counted in those alone: processes that go bring a look each, a dozen in a moment. */
+  const run = (timed: boolean) => {
     if (BrowserWindow.getAllWindows().length === 0) return;
     const now = processes();
     const key = (f: { processId: number; routingId: number }) => `${f.processId}:${f.routingId}`;
@@ -1486,7 +1487,7 @@ export function startCensus(runtime: UiRuntime, watch: PageWatch, log: (line: st
     if (missing.size > 0) later(() => { const then = processes(), still = gone(then); runtime.census((f) => !missing.has(key(f)) || !still.has(key(f)) || look(f, then)); }, LOOK_AGAIN_MS);
     // One that is missing keeps what it had: its line says it.
     memory = new Map([...[...memory].filter(([pid]) => !now.has(pid) && runtime.documents().some((d) => d.frame.osPid === pid)), ...now]);
-    for (const p of runtime.starting()) void ask(p).catch(() => undefined);
+    if (timed) for (const p of runtime.starting()) void ask(p).catch(() => undefined);
   };
   const ask = async (p: Starting) => {
     const win = BrowserWindow.fromId(p.windowId);
@@ -1507,8 +1508,8 @@ export function startCensus(runtime: UiRuntime, watch: PageWatch, log: (line: st
     if (ends && p.frame !== undefined) return;
     later(() => runtime.silent(p), ends ? 1_000 : 0);
   };
-  const timer = setInterval(run, intervalMs);
-  const soon = () => later(run, 50);
+  const timer = setInterval(() => run(true), intervalMs);
+  const soon = () => later(() => run(false), 50);
   app.on("render-process-gone", soon);
   app.on("child-process-gone", soon);
   return () => {

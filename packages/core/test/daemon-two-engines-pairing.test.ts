@@ -7,15 +7,19 @@ import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
+import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, PAIRING_NEW_KEY, programAnswerKeyStatement, type WritableSocket } from "@waifucave/moss-protocol";
 import { catalogPointDecl } from "../../plugin-sdk/src/catalogs/index";
 import { FileSecretStore } from "../src/auth/secret-store";
 import { notifyingSecretStore, type NotifyingSecretStore } from "../src/sync/keys";
 import { Drivers } from "../src/bots/tests/fixtures";
 import { FakePluginRegistry } from "../src/contracts/fakes/plugin-registry";
 import { startDaemon, type RunningDaemon } from "../src/daemon";
+import { copiesOwed } from "../src/devices/new-key";
 import { orderThere, placedOrders } from "../src/deletion/placed";
+import { toBase64 } from "../src/identity/bytes";
+import { generateEd25519 } from "../src/identity/keys";
 import { MemoryNetwork } from "../src/links/memory-wire";
+import { KeychainValues, memoryVault, MossSecretStore } from "../src/secrets/moss-secret-store";
 import { storeHomeFor } from "../src/agent/paths";
 
 setDefaultTimeout(90_000);
@@ -55,11 +59,11 @@ async function rpc(path: string) {
 
 type Engine = { daemon: RunningDaemon; home: string; app: Awaited<ReturnType<typeof rpc>>; keys: NotifyingSecretStore };
 
-async function engine(root: string, name: string, net: MemoryNetwork, agents: false | { defaultModel: () => string } = false): Promise<Engine> {
+async function engine(root: string, name: string, net: MemoryNetwork, agents: false | { defaultModel: () => string } = false, contractSecrets?: MossSecretStore): Promise<Engine> {
   const home = join(root, name);
   const keys = notifyingSecretStore(new FileSecretStore(join(home, "secrets.json")));
   const daemon = await startDaemon({
-    home, secrets: keys, agentProvider: null, appPeer: "none",
+    home, secrets: keys, agentProvider: null, appPeer: "none", ...(contractSecrets === undefined ? {} : { contractSecrets }),
     links: {
       wire: (k) => net.endpoint(k.publicKey), handshake: null, publicTime: null,
       mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name, os: "macos" },
@@ -153,6 +157,52 @@ test("two engines on two temp homes pair without an account, list each other, an
   await approve(a, removal.card!);
   await until("the laptop gone from A", async () => (await ok<Devices>(a, "device.list", {})).devices.length === 1);
   expect((await ok<Devices>(a, "device.list", {})).devices[0]!.name).toBe("Studio");
+});
+
+test("an engine that was removed asks to be started again, has a new key then, and is paired as a new device; its app registers its key anew, and the other's key it had is gone", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-dv-new-key-"))), net = new MemoryNetwork();
+  // Its secrets are its own, across the restart.
+  const secrets = new MossSecretStore({ home: join(root, "Laptop"), values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } });
+  const a = await engine(root, "Studio", net);
+  let b = await engine(root, "Laptop", net, false, secrets);
+  const pair = async () => {
+    const begun = await ok<{ pairingId: string; qr: string }>(a, "device.pair.begin", {});
+    await ok(b, "device.pair.join", { code: begun.qr });
+    const broker = a.daemon.mossParts.broker()!;
+    await until("the host's card", async () => broker.cards().length === 1);
+    await approve(a, broker.cards()[0]!.id);
+    await until("both lists holding both", async () => (await ok<Devices>(a, "device.list", {})).devices.length === 2 && (await ok<Devices>(b, "device.list", {})).devices.length === 2);
+  };
+  const idOf = async (e: Engine) => (await ok<Devices>(e, "device.list", {})).devices.find((d) => d.isThis)!.id;
+  await pair();
+  // Each has the other's key.
+  const key = (n: number) => JSON.stringify({ kind: "api-key", key: `sk-dummy-${n}` });
+  await a.keys.set("openai:default", key(1));
+  await b.keys.set("anthropic:default", key(2));
+  const has = async (e: Engine) => [await e.keys.get("openai:default") !== null, await e.keys.get("anthropic:default") !== null];
+  await until("both keys on both", async () => (await has(a)).every(Boolean) && (await has(b)).every(Boolean));
+  const old = await idOf(b);
+  await approve(a, (await ok<{ card?: string }>(a, "device.revoke", { id: old })).card!);
+  await until("the laptop alone", async () => (await ok<Devices>(b, "device.list", {})).devices.length === 1);
+  // Until it has its new key it says so to whoever pairs it.
+  await expect(ok(b, "device.pair.begin", {})).rejects.toThrow(PAIRING_NEW_KEY);
+  // The supervisor and the app start an engine that asks for it again at once.
+  expect(await Promise.race([b.daemon.releaseRestart.then(() => "asks"), Bun.sleep(30_000).then(() => "doesn't")])).toBe("asks");
+  // Before it starts again the copy is gone, and its own is there.
+  expect([await has(a), await has(b)]).toEqual([[true, true], [false, true]]);
+  b.app.close();
+  running.splice(running.indexOf(b.daemon), 1);
+  await b.daemon.stop();
+  b = await engine(root, "Laptop", net, false, secrets);
+  const now = await idOf(b);
+  expect(now).not.toBe(old);
+  expect([await has(b), copiesOwed(b.home, "keys"), copiesOwed(b.home, "signIns")]).toEqual([[false, true], undefined, undefined]);
+  const appKey = generateEd25519(), publicKey = toBase64(appKey.publicKey);
+  const signature = toBase64(appKey.sign(new TextEncoder().encode(programAnswerKeyStatement({ device: now, program: "code", publicKey, held: "none" }))));
+  expect(await ok<{ applied: boolean }>(b, "device.programKey.set", { publicKey, held: "none", signature })).toMatchObject({ applied: true });
+  await pair();
+  expect((await ok<Devices>(a, "device.list", {})).devices.map((d) => d.id).sort()).toEqual([await idOf(a), now].sort());
+  b.app.close();
 });
 
 test("what a deleted session's agent left on the other environment goes there once the two engines are linked", async () => {

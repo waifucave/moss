@@ -406,6 +406,17 @@ describe("a talk that is over is over at its provider", () => {
     expect(t.opened).toHaveLength(1);
   });
 
+  test("the provider ends the original stream while a replacement is opening: both are released", async () => {
+    const t = talk({ renewMs: 20 });
+    const first = t.out;
+    await until(() => t.opened.length === 2);
+    first.enqueue(frame(0, new TextEncoder().encode(JSON.stringify({ type: "end", why: "done" }))));
+    await t.done;
+    await Bun.sleep(0);
+    expect(t.left).toBe(2);
+    expect(t.opened).toHaveLength(2);
+  });
+
   test("one that is taken up anew as it ends is let go too", async () => {
     const t = talk({ lastWordMs: 5, renewMs: 5 });
     await t.ready();

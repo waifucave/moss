@@ -138,7 +138,7 @@ struct CodeSessionHeader: View {
             .accessibilityIdentifier("session-title")
             .accessibilityShowsLargeContentViewer { Text(verbatim: name) }
             if let onBrowser {
-                Button(action: onBrowser) { SiteMark(icon: siteIcon).frame(width: 44, height: 44) }
+                Button(action: onBrowser) { SiteMark(icon: siteIcon).frame(width: 44, height: 44).contentShape(.circle) }
                     .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
                     .accessibilityLabel("Browser").accessibilityIdentifier("browser-button")
             }

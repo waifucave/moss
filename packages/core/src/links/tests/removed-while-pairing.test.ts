@@ -5,11 +5,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PAIRING_NEW_KEY } from "@waifucave/moss-protocol";
 import { SystemClock } from "../../clock/system-clock";
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { revokeDevice } from "../../devices/account-devices";
+import { takeNewKey } from "../../devices/new-key";
 import { JOIN_LASTS_MS } from "../../devices/registry";
 import { brokerCardOpener } from "../../devices/rpc";
 import { HandshakeClient } from "../handshake";
@@ -44,11 +46,15 @@ class Daemon {
   links!: DeviceLinks;
   broker!: FakeApprovalBroker;
   running = false;
+  /** It was removed, and asks to be started again. */
+  asksToRestart = false;
   /** What a request to the service waits for; one that throws never gets there. */
   before: (req: { method: string; path: string }) => Promise<void> | void = () => undefined;
   constructor(readonly net: MemoryNetwork, readonly hs: FakeHandshake, readonly name: string, readonly oneGroup: boolean) {}
   get id(): string { return this.links.key.id; }
   async on(): Promise<void> {
+    await takeNewKey({ home: this.home, store: this.store });
+    this.asksToRestart = false;
     this.broker = new FakeApprovalBroker({ clock: new FakeClock() });
     this.links = await startDeviceLinks({
       home: this.home, store: this.store, clock: this.clock, self: { name: this.name }, wire: (k) => this.net.endpoint(k.publicKey),
@@ -56,6 +62,7 @@ class Daemon {
         baseUrl: this.hs.url, clock: new SystemClock(),
         fetch: async (req) => { await this.before({ method: req.method, path: new URL(req.url).pathname }); return fetch(req); },
       }),
+      onNewKeyDue: () => { this.asksToRestart = true; },
       openCard: brokerCardOpener(this.broker), mainComputer: false, driver: false, memory: false,
       transport: { redialBackoffMs: [50, 100, 200], fastRedialWindowMs: 0, failFastMs: 50 },
       ...(this.oneGroup ? {} : { oneGroup: false as const }),
@@ -179,8 +186,16 @@ for (const oneGroup of [true, false]) {
       held.open();
       await done;
       await d.links.pairing.settled();
-      // In one group the Mini hears that it is out, and leaves first; in the older rules it goes on with the key it had.
-      if (oneGroup) await waitFor(() => !d.has(a) && d.links.registry.group() === undefined, "the Mini to have left");
+      // With the key it had it is turned away. In one group the Mini hears that it is out, and starts again with a new one.
+      if (!oneGroup) {
+        await expect(pairing(a, d)).rejects.toThrow();
+        return;
+      }
+      await waitFor(() => d.asksToRestart && !d.has(a) && d.links.registry.group() === undefined, "the Mini to have left");
+      await expect(pairing(a, d)).rejects.toThrow(PAIRING_NEW_KEY);
+      await d.off();
+      await d.on();
+      expect(d.id).not.toBe(id);
       await pair(a, d);
       await waitFor(() => a.member(d) === d.links.registry.group()?.ownKey, "both to hold the key it came with now");
       const own = d.links.registry.group()!;

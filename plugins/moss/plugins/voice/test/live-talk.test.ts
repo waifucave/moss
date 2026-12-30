@@ -117,3 +117,35 @@ test("a talk taken up by a host half started anew: a microphone he switched off 
     w.live.close();
   }
 });
+
+test("a microphone stream that opens after mute and unmute sends only new sound", async () => {
+  const sinks: PcmSink[] = [], sent: number[] = [];
+  let release!: () => void;
+  const opening = new Promise<void>(resolve => { release = resolve; });
+  const api = {
+    turns: { take: async () => ({ done() {}, lost: new Promise(() => {}) }) },
+    streams: {
+      accept: () => () => undefined,
+      open: async () => { await opening; return { getWriter: () => ({
+        write: async (bytes: Uint8Array) => { sent.push(bytes[0]!); }, close: async () => undefined,
+      }) }; },
+    },
+  } as unknown as PluginApi;
+  const live = liveTalk({
+    api, audio: () => { throw new Error("no playback"); },
+    source: () => async sink => { sinks.push(sink); return { stop() {} }; },
+    cues: { frames() {}, cut() {} } as never, on() {}, changed() {},
+  });
+  try {
+    live.tell(ON);
+    await until(() => sinks.length === 1);
+    sinks[0]!.chunk(new Uint8Array([5, 0]));
+    live.tell({ ...ON, muted: true });
+    live.tell(ON);
+    await until(() => sinks.length === 2);
+    sinks[1]!.chunk(new Uint8Array([9, 0]));
+    release();
+    await until(() => sent.length > 0);
+    expect(sent).toEqual([9]);
+  } finally { release(); live.close(); }
+});

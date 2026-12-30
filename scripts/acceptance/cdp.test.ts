@@ -62,10 +62,17 @@ test("the window's picture is taken of the page that says it is the window, what
   const cdp = await Cdp.connect(server.port!);
   for (const [sessionId, targetId] of [["S1", "T1"], ["S2", "T2"]]) socket!.send(JSON.stringify({ method: "Target.attachedToTarget", params: { sessionId, targetInfo: { targetId, type: "page", url: "about:blank" } } }));
   await Bun.sleep(50);
+  // The Notices check runs before any screenshot and may have missed the first navigation.
+  expect(cdp.mainPage()).toBeUndefined();
+  expect(await cdp.mainPageNow()).toBe("S2");
+  expect(cdp.mainPage()).toBe("S2");
+  expect(taken).toEqual([]);
+  cdp.frames.get("S2")!.url = "about:blank";
   expect(String(await cdp.screenshot())).toBe("png");
   expect(new Set(taken)).toEqual(new Set(["S2"]));
   expect(cdp.mainPage()).toBe("S2");
   cdp.frames.get("S2")!.url = "about:blank"; here.S2 = "moss-core://app/?surface=other";
+  expect(await cdp.mainPageNow()).toBeUndefined();
   await expect(cdp.screenshot()).rejects.toThrow("no main window target; attached: page");
   cdp.close();
 });

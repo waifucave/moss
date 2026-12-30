@@ -32,6 +32,17 @@ data class ViewableTab(
     val name: String get() = title.ifEmpty { host ?: phoneText("Browser tab") }
 }
 
+/** One picture of a tab, a JPEG; [number] only grows. */
+class TabStill(val number: Long, val jpeg: ByteArray)
+/** The page the tab is on has no picture yet: one had before is of another page. */
+class TabPageLoading : Exception("the page has no picture yet")
+/** The page isn't the one that was read any more. */
+class PageChanged : Exception("the page has changed")
+/** The tab isn't there any more. */
+class TabGone : Exception("the tab is gone")
+/** An older engine, which gives a phone no single pictures of a tab. */
+class TabPicturesNotOffered : Exception("the environment gives no pictures of a tab")
+
 /** How the computer encoded a watched tab (`TabCodec`). */
 enum class TabVideoCodec {
     /** Annex B, the SPS and PPS in band before each keyframe. */

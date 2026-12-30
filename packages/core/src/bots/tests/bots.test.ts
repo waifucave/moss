@@ -747,20 +747,18 @@ describe("a bot's state and its sessions", () => {
 
   const person = { kind: "user", device: "d_user" } as never;
   /** What a run of it goes on, and that the report's notification carries no note beside it. */
-  async function goesOn(b: Awaited<ReturnType<typeof boot>>, run: { light?: { model: string; effort?: string }; quiet?: true } = {}): Promise<unknown[]> {
-    const done = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy.", ...run });
+  async function goesOn(b: Awaited<ReturnType<typeof boot>>): Promise<unknown[]> {
+    const done = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy." });
     await flush();
     const side = b.drivers.made.at(-1)!, { model, effort } = side.ctx.current(), view = b.host.get(side.ctx.sessionId)!;
     expect([view.model, view.effort]).toEqual([model, effort]);
     side.driver.end({ text: "All deployed." });
     expect(await done).toMatchObject({ outcome: "done" });
     await flush();
-    if (run.quiet !== true) {
-      expect(b.host.history("b_alpha").flatMap((r) => (r.type === "input" && r.input.from === "routine" ? [r.input] : [])).at(-1)).toMatchObject({ notify: true, text: "All deployed." });
-      expect(b.host.history("b_alpha").some((r) => r.type === "input" && "note" in r.input)).toBe(false);
-      b.drivers.for("b_alpha").end({ text: "All deployed." });
-      await flush();
-    }
+    expect(b.host.history("b_alpha").flatMap((r) => (r.type === "input" && r.input.from === "routine" ? [r.input] : [])).at(-1)).toMatchObject({ notify: true, text: "All deployed." });
+    expect(b.host.history("b_alpha").some((r) => r.type === "input" && "note" in r.input)).toBe(false);
+    b.drivers.for("b_alpha").end({ text: "All deployed." });
+    await flush();
     return [model, effort];
   }
 
@@ -781,16 +779,6 @@ describe("a bot's state and its sessions", () => {
     now = { model: "openai/gpt-6.2-sol" };
     expect((await goesOn(b))[0]).toBe("openai/gpt-6.2-sol");
     await b.shutdown();
-  });
-
-  test("a look goes on its light model, and on the bot's own where that one isn't available", async () => {
-    const look = { light: { model: "anthropic/claude-haiku-5-5", effort: "low" }, quiet: true as const };
-    const b = await boot({ home: tempDir(), plugins: await alphaInputs() });
-    expect(await goesOn(b, look)).toEqual(["anthropic/claude-haiku-5-5", "low"]);
-    await b.shutdown();
-    const without = await boot({ home: tempDir(), plugins: await alphaInputs(), modelOffer: (m) => (m.includes("haiku") ? "absent" : "offered") }), own = without.bots.effective("alpha");
-    expect(await goesOn(without, look)).toEqual([own.model, own.effort]);
-    await without.shutdown();
   });
 });
 

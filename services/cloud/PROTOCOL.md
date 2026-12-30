@@ -57,6 +57,7 @@ A request longer than 100,000 tokens, all of it counted, costs five times as muc
 | 429 | `rate_limited` | too many at once or in a minute; `retry-after` says how long | yes, by the runtime itself |
 | 429 | `usage_limit_reached` | the person's day is used up | at `resets_at` |
 | 429 | `usage_limit_exceeded` | everybody's day or month is used up, or the upstream's own amount for this service | at `resets_at` |
+| 503 | `auth_unavailable` | the account service's keys can't be had now, so the token couldn't be checked; `retry-after` says how long | yes |
 | 502, 503 | `upstream_error`, `model_unavailable`, `not_configured` | | 5xx: yes |
 
 `resets_at` (seconds since 1970) and `resets_in_seconds` come with both `usage_limit_` codes.

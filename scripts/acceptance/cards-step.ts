@@ -328,7 +328,7 @@ interface PillRead { pill: boolean; x?: number; y?: number; onPill?: boolean; hi
 async function noticesPillPress(ctx: ExampleCtx): Promise<string> {
   const { cdp } = ctx;
   const read = async (): Promise<PillRead> => {
-    const page = cdp.mainPage();
+    const page = await cdp.mainPageNow();
     if (page === undefined) return { pill: false, page: false, panel: false, why: "no main window page is attached" };
     return JSON.parse(String(await cdp.evaluate(page, PILL_READ).catch(() => "{\"pill\":false,\"page\":false,\"panel\":false,\"why\":\"the page did not answer\"}"))) as PillRead;
   };

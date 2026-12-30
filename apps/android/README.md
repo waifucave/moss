@@ -18,8 +18,9 @@ The core and the binding are built, and the real build proven against a real eng
 answer a card, survive the engine restarting and unpair), by `.github/workflows/android-engine.yml`. Nothing here asks for a
 fingerprint, a face or the device credential.
 
-A conversation whose bot or coding session has a browser tab open on the computer shows a Browser button: the live view of that
-tab (`TabWatchScreen`, `TabWatchModel`), as on the iPhone. H.264 goes through `MediaCodec` (low-latency mode on Android 11 and
+A conversation whose bot or coding session has a browser tab open on the computer shows a Browser button: that tab
+(`TabWatchScreen`, `TabWatchModel`), as on the iPhone, in its newest picture (`browser.picture`), asked for once a second and only in front. "Take over" starts
+its stream (`browser.stream`), and giving it back ends it. H.264 goes through `MediaCodec` (low-latency mode on Android 11 and
 newer) onto a `SurfaceView`, whole JPEG pictures through `BitmapFactory`; VP8 is said to be unsupported. "Take over" holds the tab
 (the bot waits): taps, a one-finger drag, a two-finger pan and the keyboard then go to the tab, and "Give back" or leaving the
 screen lets the bot go on. Over a slow relay the computer sends pictures only, and the screen says so.
@@ -69,7 +70,7 @@ judged there: a refusal is said in that environment's words, and a save that wai
 
 In the browser tab a phone watches, the person can point at a part of the page (`PagePointer`; `browser.point`): they choose in a picture of
 it, so the page gets no press, and the part goes into the message as a picture with the page's own words as a file, each line marked as the page's.
-**Device** shows the page as a phone's or a tablet's, turned or at a size of their own (`browser.device`), while this phone watches it.
+**Device** shows the page as a phone's or a tablet's, turned or at a size of their own (`browser.device`), while the person has it taken over.
 
 A **private chat** is in no list and not kept on the phone (`SessionsListModel.privates`). When the phone was away for a moment it goes on as it was, and
 the start page offers it again; the environment deletes it after a minute without the phone, and the start page says so.

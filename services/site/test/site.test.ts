@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildSite, type BuildResult } from "../src/build";
 import { checkSite, pairingProblems, placeholderProblems } from "../src/check";
+import { keptOnceHad } from "../src/client/once";
 import { configProblem, readConfig, REPO_ROOT, SITE_DIR, withSwitches } from "../src/config";
 import { docFile, readOutline, sourcePath } from "../src/docs";
 import { appleAppSiteAssociation, AASA_PATH, ASSETLINKS_PATH, assetLinks, PAIR_HOST, PHONE_APPS, placeholdersIn } from "../src/pairing";
@@ -549,6 +550,28 @@ describe("site.json", () => {
   });
 });
 
+describe("the docs' search index in the page", () => {
+  test("is fetched once and kept; a fetch that failed is made again at the next search", async () => {
+    let asked = 0;
+    const answers: (() => Promise<string[]>)[] = [async () => { throw new Error("offline"); }, async () => ["install"], async () => ["never asked"]];
+    const index = keptOnceHad(() => answers[asked++]!());
+    expect(await index()).toBeUndefined();
+    expect(await index()).toEqual(["install"]);
+    expect(await index()).toEqual(["install"]);
+    expect(asked).toBe(2);
+    // Two searches typed at once share one request.
+    let both = 0;
+    const shared = keptOnceHad(async () => ++both);
+    expect(await Promise.all([shared(), shared()])).toEqual([1, 1]);
+  });
+
+  test("the page's script uses it, and takes an answer that isn't the index for a failure", () => {
+    const script = readFileSync(join(SITE_DIR, "src", "client", "main.ts"), "utf8");
+    expect(script).toContain("keptOnceHad(async () => {");
+    expect(script).not.toContain(".catch(() => { index = []; })");
+  });
+});
+
 describe("removing MOSS, as the page says", () => {
   const appWords: Record<string, string> = JSON.parse(readFileSync(join(REPO_ROOT, "apps", "moss", "src", "window", "locales", "en.json"), "utf8")).strings;
   const page = readFileSync(join(SITE_DIR, "content", "docs", "uninstall.md"), "utf8");
@@ -626,11 +649,32 @@ describe("removing MOSS, as the page says", () => {
     expect(archiving).toContain("after you type DELETE");
   });
 
+  test("what the pages say of bots, routines and agents is what the engine and the plugins do", () => {
+    const doc = (name: string) => readFileSync(join(SITE_DIR, "content", "docs", `${name}.md`), "utf8");
+    const repo = (...parts: string[]) => readFileSync(join(REPO_ROOT, ...parts), "utf8");
+    // Among bots only MOSS changes settings: no page offers that choice for another bot.
+    expect(repo("packages", "core", "src", "settings-list", "bot-tools.ts")).toContain("No other bot can be given that access.");
+    expect(doc("first-bot")).not.toContain("choose whether it can");
+    expect(doc("first-bot")).toContain("no other bot can be given that");
+    // A routine's level is never above the environment's: a higher one in its file is ignored, as the routines page says.
+    expect(repo("packages", "core", "src", "routines", "engine.ts")).toContain("return want === undefined || levelAbove(want, computer) ? computer : want;");
+    expect(doc("first-bot")).not.toContain("A higher level needs your approval");
+    expect(doc("first-bot")).toContain("a higher one is ignored");
+    // The manifest printed as OpenCode's is the one that ships, and each agent's program is started as its plugin starts it.
+    const shipped = (agent: string) => JSON.parse(repo("plugins", "moss", "plugins", `agent-${agent}`, "moss.json")) as { description: string; contributes: { agentBackends: { command: string; args: string[] }[] } };
+    expect(doc("moss-code")).toContain(`"description": ${JSON.stringify(shipped("opencode").description)},`);
+    const agy = shipped("antigravity").contributes.agentBackends[0]!;
+    expect(doc("moss-code")).toContain(`| Antigravity CLI | \`${[agy.command, ...agy.args].join(" ")}\` |`);
+    // The button that adds a folder, by the name MOSS Code gives it.
+    const label = (JSON.parse(repo("plugins", "moss", "plugins", "plugin-index", "locales", "en.json")) as { strings: Record<string, string> }).strings["moss.plugin-index.addFrom.folder"];
+    expect(doc("wrapping")).toContain(`**Add**, **${label}**, as`);
+  });
+
   test("a bot's settings by tab, as the first-bot page says them", () => {
     const panel = readFileSync(join(REPO_ROOT, "apps", "moss", "src", "window", "bots", "BotPanel.tsx"), "utf8");
     const page = readFileSync(join(SITE_DIR, "content", "docs", "first-bot.md"), "utf8");
-    expect(panel).toContain('export const BOT_TABS = ["model", "visual-answers", "own-work", "instructions", "memory", "archive"] as const;');
-    const titles = { model: "Model", "visual-answers": "Visual answers", "own-work": "On its own", instructions: "Instructions", memory: "Memory", archive: "Archive and delete" };
+    expect(panel).toContain('export const BOT_TABS = ["model", "visual-answers", "routines", "local-network", "instructions", "memory", "archive"] as const;');
+    const titles = { model: "Model", "visual-answers": "Visual answers", routines: "Routines", "local-network": "Local network", instructions: "Instructions", memory: "Memory", archive: "Archive and delete" };
     for (const [tab, title] of Object.entries(titles)) {
       const key = `moss.bots.bot_tab_titles.${tab}`;
       expect(panel).toContain(`get ${tab.includes("-") ? JSON.stringify(tab) : tab}() { return windowText("${key}"); }`);
@@ -639,7 +683,7 @@ describe("removing MOSS, as the page says", () => {
     // The look and the name are a page of their own since the design of 2026-12-24.
     expect(page).toContain("Press the bot's name at the top of its conversation to change its [look](/docs/faces/) and its name.");
     expect(page).toContain("Each open starts on **Model**");
-    expect(page).toContain("**Model**, **Visual answers**, **On its own**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own");
+    expect(page).toContain("**Model**, **Visual answers**, **Routines**, **Local network**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own");
     expect(readFileSync(join(SITE_DIR, "content", "docs", "archiving.md"), "utf8")).toContain("the **Archive and delete** tab");
   });
 

@@ -9,7 +9,7 @@ import en from "../locales/en.json" with { type: "json" };
 // screen, on this environment or another one, the Screen page is the one both apps have (`AgentScreen`), with the pictures the bot took itself.
 import { clockOf, dayName, onceAt, scheduleSent, scheduleShown, scheduleWords, specOf, tomorrow, WEEK, whenOf, zoneName, type When } from "./when";
 import { Face } from "../faces/Face";
-import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
+import { UltraThinMaterial, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { PanelTabRow } from "../../../../../plugins/moss/plugins/shell/client/PanelTabRow";
@@ -21,7 +21,7 @@ import { IconGlobe, IconScreen, IconClock, IconMemory } from "../../../../../plu
 import { fileSign } from "../fileSign";
 import { Memory } from "../bots/BotPanel";
 import type { Attachment } from "../../shared/view";
-import { bridge, shortTime } from "../bridge";
+import { bridge, shortTime, workPort } from "../bridge";
 import { type BotRow, type PictureRow, type RoutineEdit, type RoutineRow, type RoutineStart, type RoutineThread, type RoutineTrigger } from "../../shared/view";
 import { TakeOverScreen } from "./TakeOverScreen";
 import { HostSlot, screenSources } from "./EnvironmentScreen";
@@ -139,7 +139,7 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
   const name = props.bot.name;
   // The bot at a computer, by its own pictures; a page of the built-in browser it uses here can be taken over in this window itself.
   const screenShown = model.front === "screen", worker = useMemo(() => (screenShown ? { bot: id } : undefined), [screenShown, id]);
-  const workDoor = bridge().work, work = useWork(workDoor, worker), still = useWorkPicture(workDoor, work);
+  const workDoor = screenShown ? workPort() : undefined, work = useWork(workDoor, worker), still = useWorkPicture(workDoor, work);
   const sources = useMemo(() => screenSources(remoteScreenPort(bridge())), []);
   const doing = props.bot.step ?? picture?.publisherName ?? "";
   const live = picture === undefined ? null : port !== undefined && tab !== undefined ? <TakeOverScreen port={port} picture={picture} tab={tab} frame={frame} name={name} doing={work?.doing ?? doing} /> : (
@@ -249,6 +249,12 @@ const STATE_WORDS: Record<RoutineRow["state"], string> = {
   get "bot-removed"() { return windowText("moss.bots.state_words.bot-removed"); },
 };
 
+/** Who made it, and when: what its bot made on its own time, and what it made while the person talked with it. */
+const madeWords = (r: RoutineRow): string | undefined => {
+  if (r.made === undefined) return undefined;
+  const date = r.made.at === undefined ? undefined : new Date(r.made.at).toLocaleDateString(windowLanguage(), { month: "short", day: "numeric" });
+  return date === undefined ? r.made.by === "itself" ? windowText("moss.bots.madeItself") : undefined : windowText(r.made.by === "itself" ? "moss.bots.named.madeItself" : "moss.bots.named.madeTalking", { date });
+};
 /** One that runs once and whose time passed without a run: nobody paused it, and it has nothing to resume. */
 const didntRun = (r: RoutineRow): boolean => r.once === true && r.pausedWhy !== undefined;
 /** Its schedule in words, and where it runs when that is another environment. */
@@ -328,6 +334,7 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
           <button type="button" className="agents__open" disabled={gone} aria-expanded={open} {...(r.once !== true && r.state === "active" && r.nextRunAt !== undefined ? { title: windowText("moss.bots.pages.next", { time: shortTime(r.nextRunAt) }) } : {})} onClick={edit}>
             <span className="agents__mark"><MossIcon name={r.state === "paused" && !didntRun(r) ? "pause" : "clock"} size={20} /></span>
             <span className="side__words"><span className="routine__name">{r.name}</span><small className="routine__when">{whenWords(r)}</small>
+              {madeWords(r) !== undefined ? <small data-routine-made>{madeWords(r)}</small> : null}
               {r.lately !== undefined ? <small data-routine-lately>{windowText("moss.bots.named.runsBrought", { brought: r.lately.brought, runs: r.lately.runs })}</small> : null}
               {said?.id === r.id ? <small role="status" data-routine-said>{said.words}</small> : null}</span>
           </button>

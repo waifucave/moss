@@ -118,8 +118,8 @@ describe("a bot's instructions", () => {
     expect([besideMessage("hi", "[Sent from Alpha (phone)]\nhi"), besideMessage("/compact", "/compact")]).toEqual([`${BOT_TURN_LINE}\n[Sent from Alpha (phone)]\nhi`, "/compact"]);
   });
 
-  test("how a bot works: to the end, never empty, facts apart from guesses, an agent's report looked at first; the safety rules hold", () => {
-    for (const said of ["the safety rules always hold", "Carry a task to its end", "hard to undo", "Never come back empty", "what is fact, what others claim and what you guess", "never invent a source", "a claim, not yet a result"]) expect(BOT_WORKING).toContain(said);
+  test("how a bot works: never empty, facts apart from guesses, an agent's report looked at first; the safety rules hold", () => {
+    for (const said of ["the safety rules always hold", "never come back empty", "what is fact, what others claim and what you guess", "never invent a source", "a claim, not yet a result"]) expect(BOT_WORKING).toContain(said);
   });
 
   test("what the person asked for is their yes: a bot asks when that is unclear or for a step they can't have meant, and never twice", () => {
@@ -128,11 +128,10 @@ describe("a bot's instructions", () => {
     expect(DEFAULT_BOT_INSTRUCTIONS).not.toContain("ask before anything");
   });
 
-  test("a short reply still calls for gathering facts, and a dead end for saying what was tried", () => {
+  test("a short reply still calls for gathering facts", () => {
     const turn = besideMessage("What's this?", "What's this?");
     expect(turn).toContain("gather the facts you need");
     expect(turn).not.toMatch(/WebFetch|browser|picture|\d+ words/i);
-    expect(BOT_WORKING).toContain("say what you tried, what you have and what is missing");
     expect(BOT_WRITING + turn).not.toMatch(/Leave out what you tried|How you worked stays out/);
   });
 

@@ -466,6 +466,9 @@ export const RoutineView = z.object({
   chat: z.literal(true).optional(),
   /** Its runs of the last 30 days that ended well, and how many of them brought something. */
   lately: z.object({ runs: z.number().int().nonnegative(), brought: z.number().int().nonnegative() }).optional(),
+  /** Who made it, as far as that is known: its bot on its own time (`itself`: no message of the person's was in the turn) or in its conversation while they
+   *  talked (`conversation`), and when. Absent for one the person made in a window. */
+  made: z.object({ by: z.enum(["itself", "conversation"]), at: Timestamp.optional() }).optional(),
   /** Why MOSS paused it, while it stays paused (a plugin's trigger started it too often, §7); the user's resume (the
    *  file's `paused` taken out) clears it. */
   pausedWhy: utf16(300).optional(),

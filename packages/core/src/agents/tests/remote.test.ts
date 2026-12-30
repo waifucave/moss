@@ -182,7 +182,7 @@ describe("an agent on another environment", () => {
     const p = make({ b: { quirks: S5_CURSOR_QUIRKS, level: "ask", script: [[{ mcp: { server: "$bridge", tool: "SendMessage", input: { message: "Halfway: 6 of 12 fixed." } } }, { say: "Done." }]] } });
     const r = await delegate(p);
     expect((await waitFor(() => notification(p.a), "the task notification")).text).toBe("Done.");
-    expect(p.a.parentInputs("agent").map((x) => x.input)).toEqual([{ from: "agent", agent: r.sessionId, text: "Halfway: 6 of 12 fixed.", depth: 1 }]);
+    expect(p.a.parentInputs("agent").map((x) => x.input)).toEqual([{ from: "agent", agent: r.sessionId, text: "Halfway: 6 of 12 fixed." }]);
     // A session a bot created reaches any other session (the owner's rule of 2026-11-22): another bot's agent, a session another
     // session started; another bot's CONVERSATION only once that bot has messaged it; a name nobody has: refused through Studio's own
     // check (the protocol's `reachRefusal`).
@@ -202,7 +202,7 @@ describe("an agent on another environment", () => {
     expect(await p.a.manager.remoteMessage(r.sessionId, "the answer", "s_beta").then(() => "sent")).toBe("sent");
     // The person's own code session (the owner's ruling of 2026-11-22) takes it, as that session's message and never the person's.
     await p.a.manager.remoteMessage(r.sessionId, "hi from the agent", "s_mine");
-    expect(p.a.host.history("s_mine").find((x) => x.type === "input" && x.input.from === "session")).toMatchObject({ input: { from: "session", session: r.sessionId, text: "hi from the agent", depth: 1 } });
+    expect(p.a.host.history("s_mine").find((x) => x.type === "input" && x.input.from === "session")).toMatchObject({ input: { from: "session", session: r.sessionId, text: "hi from the agent" } });
   });
 
   test("its SendMessage is answered in the words of the bot's environment, the notice it asks for too; an older MOSS there sends the message and the answer says that no notice comes", async () => {
@@ -232,7 +232,7 @@ describe("an agent on another environment", () => {
     try {
       const r = await delegate(p);
       await waitFor(() => (p.a.host.get(r.sessionId)?.status === "idle" ? true : undefined), "the agent to be idle");
-      await p.a.host.deliver(r.sessionId, { from: "session", session: "s_alpha", text: `Look at ${given}.`, depth: 1 });
+      await p.a.host.deliver(r.sessionId, { from: "session", session: "s_alpha", text: `Look at ${given}.` });
       const h = p.b.manager.bridgeHandlers(), get = async (id: string) => { const x = await h.call(r.sessionId, { callId: "c1", tool: GET_FILE_TOOL, input: { id } }); return [x.isError, (x.content[0] as { text: string }).text] as const; };
       expect((await h.tools(r.sessionId)).tools.map((t) => t.name)).toContain(GET_FILE_TOOL);
       const [failed, said] = await get(given);

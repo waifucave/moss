@@ -88,7 +88,7 @@ export const SWITCHES: ReadonlySet<string> = new Set([
   "Local model", "Memory", "Session status labels", "Talk with your agents", "Small window while an agent uses your screen", "Show a pointer in attached apps", "See apps while this Mac is locked",
 ]);
 /** The same for a bot's own ("Fern: local network"). */
-export const BOT_SWITCHES = /: (?:visual answers|starts things by itself|local network)$/;
+export const BOT_SWITCHES = /: (?:visual answers|sets routines by itself|local network)$/;
 const ON_OFF: ReadonlySet<string> = new Set(["On", "Off", "None"]), LEVEL = "computer.level", LEVELS: ReadonlySet<string> = new Set(["read-only", "ask", "ask-risky", "accept-edits", "automatic"]);
 
 /** One row of a card among its rows. The heading is the engine's word. The value is what will be saved, and is drawn as it came: only On, Off and

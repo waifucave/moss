@@ -16,7 +16,7 @@
 import { codexGroupConfig, mergeCodexConfig } from "./bridge/attached";
 import { spawn } from "node:child_process";
 import { noteSpawned } from "../auth/moss-caller";
-import { realpathSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import type { Level, Os } from "@waifucave/moss-protocol";
 import type { AgentPauseGate } from "./manager";
@@ -26,6 +26,7 @@ import type { Clock } from "../contracts/clock";
 import { ContractError } from "../contracts/common";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { findOnPath } from "../platform/find-program";
 import { afterLastWords } from "../platform/program-answer";
 import { UserSelections } from "./acp/selections";
 import { AcpAgentSession, type SavedOpening, type WireTap } from "./acp/session";
@@ -35,8 +36,8 @@ import type { PluginParts } from "./placement";
 import type { StdioMcpServer } from "@waifucave/clover-agent-sdk/acp";
 import { AgentJob } from "../platform/win-job";
 import { programHash } from "./sandbox/oks";
-import { programPlan, startablePath } from "./program-path";
-import { buildAgentEnv, launchContained, type AgentJobLike } from "./process/launch";
+import { programStart, startablePath } from "./program-path";
+import { buildAgentEnv, spawnPlan, startContained, type AgentJobLike } from "./process/launch";
 import { versionSatisfies } from "./version";
 import { levelStartKey, type LevelModes } from "./level-modes";
 import { runBounded, type ModelListDecl } from "./model-list";
@@ -350,7 +351,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     for (const u of uses) {
       const given = env[u.env];
       if (given !== undefined && given !== "") continue; // the person's own choice, passed through
-      const path = resolveProgram(u.program, env["PATH"] ?? env["Path"]);
+      const path = await resolveProgram(u.program, env["PATH"] ?? env["Path"]);
       if (!path) return { ok: false, found: false, reason: `${u.program} isn't installed on this environment, and ${label}'s adapter drives it` };
       if (u.identity !== undefined) {
         const out = await runCapture(path, [...u.identity.versionArgs], env, this.#opts.versionTimeoutMs ?? 10_000).catch(() => undefined);
@@ -359,7 +360,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
         }
       }
       // The adapter spawns this itself on MOSS's Bun, which refuses an npm `.cmd` shim: hand it what the shim runs.
-      const start = startablePath(u.program, u.env, path);
+      const start = await startablePath(u.program, u.env, path);
       if (!start.ok) return { ok: false, found: true, reason: start.reason };
       set[u.env] = start.path;
     }
@@ -421,7 +422,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     const none = { installed: false, identityOk: false, versionOk: false, sandboxed: false };
     if (!cmd) return { ...none, reason: `${this.id} has no command for this OS` };
     const env = this.#env();
-    const path = resolveProgram(cmd.program, env["PATH"] ?? env["Path"]);
+    const path = await resolveProgram(cmd.program, env["PATH"] ?? env["Path"]);
     if (!path) return { ...none, reason: `${cmd.program} isn't installed on this environment` };
     const id = this.quirks.launch.identity;
     const out = await runCapture(path, [...(cmd.prefixArgs ?? []), ...id.versionArgs], env, this.#opts.versionTimeoutMs ?? 10_000).catch(() => undefined);
@@ -555,7 +556,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     if (spec.over?.aborted === true) throw new ContractError("closed", `${this.id}'s start was given up`);
     // What only its start can say of the level (a flag, a variable): MOSS's own table, for this process alone.
     const atLevel = spec.listing || spec.level === undefined ? undefined : this.#opts.levelModes?.start?.[spec.level];
-    const proc = launchContained({
+    const proc = await startContained({
       command,
       args: [...prefix, ...(atLevel?.args ?? cmd.acpArgs), ...(setup.args ?? [])],
       cwd: spec.root,
@@ -629,26 +630,16 @@ export function stdioServerOf(b: BridgeServer): StdioMcpServer {
 }
 
 /** A program's real path: as given when it has a separator, else the first match on PATH. */
-export function resolveProgram(program: string, pathVar: string | undefined): string | undefined {
-  const found = /[\\/]/.test(program) ? program : Bun.which(program, { PATH: pathVar ?? "" });
-  if (!found) return undefined;
-  try {
-    return realpathSync(found);
-  } catch {
-    return undefined;
-  }
+export async function resolveProgram(program: string, pathVar: string | undefined): Promise<string | undefined> {
+  const found = /[\\/]/.test(program) ? program : await findOnPath(program, pathVar, { windows: process.platform === "win32", extensions: [".exe", ".cmd", ".bat"] });
+  return found === undefined ? undefined : realpath(found).catch(() => undefined);
 }
 
 /** Runs `cmd` and gives its stdout (64 KiB at most): an agent's version probe. Exported for the spawn-note test. */
-export function runCapture(cmd: string, args: string[], env: Record<string, string>, timeoutMs: number): Promise<string> {
+export async function runCapture(cmd: string, args: string[], env: Record<string, string>, timeoutMs: number): Promise<string> {
+  const [program, ...before] = await programStart(cmd, env);
+  const plan = spawnPlan(program, [...before, ...args]);
   return new Promise((resolve, reject) => {
-    let plan: ReturnType<typeof programPlan>;
-    try {
-      plan = programPlan(cmd, args, env);
-    } catch (e) {
-      reject(e);
-      return;
-    }
     const child = spawn(plan.file, plan.args, { env, stdio: ["ignore", "pipe", "ignore"], windowsHide: true, windowsVerbatimArguments: plan.verbatim });
     noteSpawned(child.pid, child); // C-M1: an agent's version probe is never the user
     let out = "";

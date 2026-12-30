@@ -79,9 +79,6 @@ public final class SettingsModel {
         icons = AppIcons(client: client)
     }
 
-    /// The bot's last looks for something to do by itself; nil where its environment doesn't offer them, or can't be asked now.
-    func looks(of bot: Bot) async -> OwnWorkListing? { try? await client.looks(session: bot.mainSession) }
-
     /// What one bot should do, for the Instructions tab of its settings.
     func instructions(of bot: String) -> BotInstructionsModel { BotInstructionsModel(bot: bot, client: client) }
 
@@ -367,11 +364,16 @@ public final class SettingsModel {
         return choicesErrors[choicesKey(computer: env, list: list)]
     }
 
+    public func isCurrent(_ choice: SettingChoice, for entry: SettingsEntry) -> Bool {
+        if choice.value == .null { return (entry.value?.editableText ?? "").isEmpty }
+        return choice.value == entry.value
+    }
+
     public func displayTitle(forChoice entry: SettingsEntry) -> String {
-        guard let current = entry.value, current != .null else { return "None" }
-        if let match = choices(for: entry).first(where: { $0.value == current }) {
-            return match.title
+        if let match = choices(for: entry).first(where: { isCurrent($0, for: entry) }) {
+            return match.value == .null ? phoneText("Default") : match.title
         }
+        guard let current = entry.value, current != .null else { return "None" }
         return current.displayText
     }
 

@@ -120,7 +120,7 @@ const engine = strip ? await startFakeEngine({ home, world: "strip", noCards: tr
   ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("warnings") ? { notices: ([
     ["waiting_for_internet", "No internet", "What you write is sent when the connection is back.", 60000],
     ["waiting_for_allowance", "MOSS Cloud is used up for today", "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings.", 200000],
-    ["plan", "95 % of your Claude plan is used", "Your bots start nothing on their own until it is new (18:00). They answer you as always.", 400000],
+    ["plan", "95 % of your Claude plan is used", "The routines your bots made by themselves wait until it is new (18:00). Everything else goes on.", 400000],
     ["local_model", "The local model answers", "No internet: Gemma answers on this environment. Your own model is back when the connection is.", 580000],
     ["model_ended", "Claude Opus 5 has ended", "Claude Opus 5.6 answers from now on.", 590000],
   ] as const).map(([warning, text, said, ago]) => ({ id: `n-${warning}`, kind: `warning.${warning}`, warning, text, said, first: Date.now() - ago, at: Date.now() - ago, count: 1, seen: false })) } : {}),
@@ -199,7 +199,7 @@ const cardSetWatch = setInterval(() => {
       engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", clientMessageId: "warnings-1" });
       warn("model_ended", "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on.");
       warn("local_model", "No internet: answered by Gemma on this environment. Your own model is back when the connection is.");
-      engine.say("juniper", { type: "note", from: { kind: "core" }, label: "Paused by itself", text: "95 % of your Claude plan is used, so your bots start nothing on their own until it is new (18:00). They answer you as always." });
+      engine.say("juniper", { type: "note", from: { kind: "core" }, label: "Paused by itself", text: "95 % of your Claude plan is used, so the routines your bots made by themselves wait until it is new (18:00). Everything else goes on." });
       warn("waiting_for_allowance", usedUpText({ name: "MOSS Cloud", now: Date.now(), until: Math.ceil(Date.now() / 86_400_000) * 86_400_000, local: true }));
       warn("waiting_for_internet", WAITING_TEXT);
     }

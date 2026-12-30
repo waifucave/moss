@@ -3339,6 +3339,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 120
+                  },
+                  "unasked": {
+                    "type": "boolean",
+                    "const": true
                   }
                 },
                 "required": [
@@ -3374,6 +3378,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 120
+                  },
+                  "unasked": {
+                    "type": "boolean",
+                    "const": true
                   }
                 },
                 "required": [
@@ -3409,6 +3417,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 120
+                  },
+                  "unasked": {
+                    "type": "boolean",
+                    "const": true
                   }
                 },
                 "required": [
@@ -3641,6 +3653,10 @@
                   "transcript": {
                     "type": "string",
                     "maxLength": 4096
+                  },
+                  "unasked": {
+                    "type": "boolean",
+                    "const": true
                   },
                   "usage": {
                     "type": "object",

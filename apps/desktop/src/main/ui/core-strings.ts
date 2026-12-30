@@ -257,6 +257,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.browser.back": "Back",
   "moss.core.browser.forward": "Forward",
   "moss.core.browser.reload": "Reload",
+  "moss.core.browser.take-over": "Take over",
   "moss.core.browser.cut": "Cut",
   "moss.core.browser.copy": "Copy",
   "moss.core.browser.paste": "Paste",
