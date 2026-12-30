@@ -514,6 +514,24 @@ enum AuditRunner {
                 }
                 return element
             }
+            // The words of a button in the system's bar are measured the same way: its glass has a shadow and an edge of its own, and the check failed black
+            // letters on white there (run 52746996329, Cancel, Save and Done of every new panel).
+            @MainActor func barReads(_ button: XCUIElementSnapshot?, picture: UIImage?) -> Bool {
+                guard let button, inBar(button), !button.label.isEmpty else { return false }
+                let image = picture ?? XCUIScreen.main.screenshot().image, tag = "\(name) \(size ?? "default") \(button.label)"
+                let reading = NameContrast.readInBar(button.label, in: button.frame, size: size, of: image)
+                print("IW AUDIT BAR MEASURED \(tag): \(reading?.words ?? "the letters weren't found")")
+                NameContrast.keep(reading, tag, of: image, in: test)
+                return (reading?.worst ?? 0) >= NameContrast.needed
+            }
+            func inBar(_ e: XCUIElementSnapshot) -> Bool {
+                e.elementType == .button && elements.contains { bar in bar.elementType == .navigationBar && descendants(bar).contains { same($0, e) && $0.frame == e.frame } }
+            }
+            // A part of the page a person points in: its words, their size and colours are that page's own. The app's button over it has no look.
+            func ofThePage(_ e: XCUIElementSnapshot?) -> Bool {
+                guard let e, e.elementType == .button, let page = elements.first(where: { $0.identifier == "page-pointer" }) else { return false }
+                return page.frame.insetBy(dx: -1, dy: -1).contains(e.frame)
+            }
             // The bot's name in the bar over the conversation, and nothing else. Several pale tones lie behind its glass, and the system's check loses its way
             // among them: it failed black letters whose worst ground has 14.6 to 1 (run 52109232223). When it fails that name the letters are measured, against
             // every spot around them, in the picture kept with the run. Below 4.5 to 1, or where they can't be found, it stays failed.
@@ -546,6 +564,11 @@ enum AuditRunner {
                             print("IW AUDIT TEXT DETAIL \(issue.detailedDescription)")
                             if let reason = knownTextReason(app: bundleID, screen: name, size: size, check: issue.auditType, element: e) {
                                 print("IW AUDIT TEXT KNOWN \(page) \(kind) \(firstLine(e?.label)): \(reason)")
+                            } else if ofThePage(e) {
+                                print("IW AUDIT OF THE PAGE \(page) \(kind): \(firstLine(e?.label))")
+                            } else if issue.auditType == .dynamicType, let e, inBar(e) {
+                                // The system's bar holds its buttons to a size of its own, and shows their words large while one is held.
+                                print("IW AUDIT TEXT KNOWN \(page) \(kind) \(firstLine(e.label)): a button of the system's bar")
                             } else {
                                 XCTFail("\(page) \(kind): \(firstLine(e?.label)) \(e?.identifier ?? "") — \(issue.detailedDescription)")
                             }
@@ -564,6 +587,8 @@ enum AuditRunner {
                         return true
                     }
                     if issue.auditType == .sufficientElementDescription, issue.element?.label.contains("/") == true { return true }
+                    // The file that is open is called by its name.
+                    if issue.auditType == .sufficientElementDescription, issue.element?.label.range(of: #"^[\w-]+(\.[\w-]+)+$"#, options: .regularExpression) != nil { return true }
                     if issue.auditType == .dynamicType || issue.auditType == .textClipped {
                         // Resolve and fail each finding in defer, after the audit releases the accessibility server.
                         textIssues.append(issue)
@@ -590,7 +615,8 @@ enum AuditRunner {
                     let snapshot = try issue.element?.snapshot()
                     if let shot { keepPicture(of: issue, element: snapshot, image: shot.image, screen: name, size: size, in: test) }
                     guard let element = unknownFailedContrast(issue, snapshot) else { continue }
-                    if nameReads(snapshot, picture: shot?.image) { continue }
+                    if ofThePage(snapshot) { print("IW AUDIT OF THE PAGE \(name) \(size ?? "default") contrast: \(element)"); continue }
+                    if nameReads(snapshot, picture: shot?.image) || barReads(snapshot, picture: shot?.image) { continue }
                     failures.append(Failed(name: element, snapshot: snapshot))
                 }
                 return failures

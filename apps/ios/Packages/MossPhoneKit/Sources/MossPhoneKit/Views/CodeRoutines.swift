@@ -231,11 +231,14 @@ private struct ScheduleEditor: View {
                 }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-environment")
             } else { LabeledContent("Environment", value: Sealed.visible(form.draft.computer)) }
             if !form.folders.isEmpty {
-                Menu("Used before") {
+                Menu {
                     ForEach(form.folders, id: \.self) { root in
                         Button(Sealed.visible(String(root.dropFirst("home/\(form.draft.computer)/".count)))) { form.draft.root = root }
                     }
-                }.accessibilityIdentifier("code-routine-used")
+                } label: {
+                    // As wide as its row: pressed anywhere on it, and read as one button.
+                    Text("Used before").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }.accessibilityLabel("Used before").accessibilityIdentifier("code-routine-used")
             }
             Button("Browse folders and repositories") { place = NewSessionModel(client: client, computer: form.draft.computer, creatingProject: true) }
                 .disabled(form.draft.computer.isEmpty)
