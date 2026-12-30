@@ -946,7 +946,19 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       }
       // An "always" on the card says how far it reaches: the thing, who it holds for and the environments, each as the rule the core would store has it.
       const rule = Object.fromEntries((got?.card.fields?.rule?.rows ?? []).map((r) => [r.label, r.value]));
-      const always = alwaysLineProblem(words, { thing: rule.target ?? "", bot: rule.bot ?? "", where: (rule.computers ?? "").split("\n").filter((c) => c !== "") });
+      // It stands in the menu under the answer, which a person opens for it.
+      const arrow = async (open: boolean) => { const at = await cdp.centerOf(part.session, `.cl-answer-split__arrow[aria-expanded=${!open}]`).catch(() => undefined); if (at !== undefined) await cdp.click(part.session, at.x, at.y); };
+      await arrow(true);
+      const reach = await until("the card's Always allow, with what it would store", 15_000, async () => {
+        for (const d of await cdp.documents()) {
+          if (!d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`)) continue;
+          const v = await cdp.evaluate(d.session, "document.querySelector('.seal-button.row-look .says')?.textContent ?? ''").catch(() => "");
+          if (typeof v === "string" && / may /.test(v)) return `Always: ${v}`;
+        }
+        return undefined;
+      }, () => dumpFrames(cdp));
+      await arrow(false);
+      const always = alwaysLineProblem(reach, { thing: rule.target ?? "", bot: rule.bot ?? "", where: (rule.computers ?? "").split("\n").filter((c) => c !== "") });
       if (always !== undefined) fail(`the card doesn't say what "Always allow" would store: ${always}`);
       const raw = /"(?:old_string|new_string|file_path|content)"\s*:|\\n/.exec(words);
       if (raw !== null) fail(`the card shows raw JSON: "${words.slice(Math.max(0, raw.index - 20), raw.index + 40).replace(/\n/g, " ")}"`);

@@ -2053,6 +2053,21 @@ let pressCdp: Cdp | undefined;
  *  proof, the broker's #verify); the app's log says how it went, and a refusal fails the step with its line. */
 /** The plain Approve: never the "Always allow" button (the window's quiet one, the app's own card's `data-remember`), unless a step asks for it by name. */
 const PLAIN_APPROVE = ".seal-button[data-kind=approve]:not(.quiet):not([data-remember])";
+/** The card's "Always allow" (its own option's button): on the app's card page, and in the conversation in view or in the menu under the answer. */
+const alwaysButton = (card: Card): string => {
+  const id = card.options.find((o) => o.kind === "approve" && o.remember === "always")?.id;
+  return `.seal-button[data-kind=approve].quiet, .seal-button[data-kind=approve][data-remember]${id === undefined ? "" : `, .seal-button[data-option="${id}"]`}`;
+};
+/** Opens the menu under a card's answer in the conversation, as a person does who looks for "Always allow"; nothing when it is open or there is none. */
+async function openAnswerMenu(cdp: Cdp): Promise<void> {
+  for (const d of await cdp.documents()) {
+    const at = await cdp.centerOf(d.session, ".cl-conv-approval .cl-answer-split__arrow[aria-expanded=false]").catch(() => undefined);
+    if (at === undefined) continue;
+    await cdp.click(d.session, at.x, at.y).catch(() => undefined);
+    await sleep(600);
+    return;
+  }
+}
 type PressPlace = "conversation" | "window" | "fallback";
 async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), which: "approve" | "always" = "approve"): Promise<PressPlace> {
   const back = await inFrontFor(card, appLog);
@@ -2068,7 +2083,7 @@ async function conversationFrames(cdp: Cdp): Promise<Set<string>> {
   return out;
 }
 async function pressApproveThere(cdp: Cdp, card: Card, appLog: string, which: "approve" | "always" = "approve"): Promise<PressPlace> {
-  const BUTTON = which === "always" ? ".seal-button[data-kind=approve].quiet, .seal-button[data-kind=approve][data-remember]" : PLAIN_APPROVE;
+  const BUTTON = which === "always" ? alwaysButton(card) : PLAIN_APPROVE;
   await appGotCard(card, appLog);
   const from = readLog(appLog).length;
   const cardSeenAt = Date.now();
@@ -2090,10 +2105,11 @@ async function pressApproveThere(cdp: Cdp, card: Card, appLog: string, which: "a
       // itself draws it, over itself (`.cl-settings__cards`), a session's card in its conversation.
       let first: (typeof docs)[number] | undefined;
       for (const d of docs.filter((x) => decodeURIComponent(x.url).startsWith(`${cardUrl}button:`))) {
-        if ((await cdp.evaluate(d.session, which === "always" ? "!!document.querySelector('.seal-button[data-kind=approve].quiet, .seal-button[data-kind=approve][data-remember]')" : "!!document.querySelector('.seal-button[data-kind=approve]:not(.quiet):not([data-remember]):not([data-review])')").catch(() => false)) !== true) continue;
+        if ((await cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(which === "always" ? BUTTON : `${PLAIN_APPROVE}:not([data-review])`)})`).catch(() => false)) !== true) continue;
         if ((await cdp.evaluate(d.session, "document.body.dataset.ready ?? 'none'").catch(() => "gone")) === "yes") return d;
         first ??= d;
       }
+      if (first === undefined && which === "always") await openAnswerMenu(cdp);
       return first;
     }, 300).catch(async (err: unknown) => {
       // Where the card's pages were when none could be pressed:
@@ -2233,7 +2249,7 @@ async function pressDiagnosis(cdp: Cdp, card: Card, appLog: string): Promise<str
  *  app's fallback card must never have been drawn for it. Nothing here falls back to another surface. */
 interface FrameNode { frame: { url: string }; childFrames?: FrameNode[] }
 async function pressInConversation(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), findMs = 30_000, lenient = false, which: "approve" | "always" = "approve"): Promise<string | undefined> {
-  const BUTTON = which === "always" ? ".seal-button[data-kind=approve].quiet, .seal-button[data-kind=approve][data-remember]" : PLAIN_APPROVE;
+  const BUTTON = which === "always" ? alwaysButton(card) : PLAIN_APPROVE;
   await appGotCard(card, appLog);
   const from = readLog(appLog).length;
   const cardUrl = `moss-sealed://card/${encodeURIComponent(card.id)}/`;
@@ -2258,6 +2274,7 @@ async function pressInConversation(cdp: Cdp, card: Card, appLog = join(logs, "ap
         if (!srcs.has(decodeURIComponent(d.url))) continue;
         if ((await cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(BUTTON)})`).catch(() => false)) === true) return d;
       }
+      if (which === "always") await openAnswerMenu(cdp);
       return undefined;
     }, 300);
   } catch (err) {
@@ -8030,7 +8047,7 @@ async function hostIdleRun(app: { exe: string; args: string[] }): Promise<void> 
     // focus between its root, its frame and the window for ever (Browser ~60%, two renderers ~55%; the root's focus stop ends it,
     // apps/desktop/src/core/root.ts syncFocusStop). A real key event into the pill's own page.
     hostCdp = await until("the host's DevTools port", 60_000, async () => { try { return await Cdp.connect(hostPort); } catch { return undefined; } }, 250);
-    const pill = await until("the pill's page in the host", 60_000, () => pillTarget(hostCdp!), 300);
+    const pill = await until("the pill's page in the host", 60_000, () => [...hostCdp!.frames.values()].find((f) => f.type === "page" && f.url.startsWith("moss-core://app/?surface=pill")), 300);
     for (const type of ["rawKeyDown", "keyUp"]) await hostCdp.send("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 48 }, pill.session);
     await sleep(1_000);
     const landed = await hostCdp.evaluate(pill.session, "document.activeElement ? (document.activeElement.id || document.activeElement.tagName) : ''").catch((err: unknown) => `unread (${String(err).slice(0, 80)})`);
