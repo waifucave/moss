@@ -208,6 +208,8 @@ const KEPT: string[] = [
   "card: 2 card(s) resolved while the connection was down, dropped",
   "layers: 7 plugin(s) with UI",
   "layers: stopping a hung layer's process (4242)",
+  "layers: MOSS's parts answered nothing after a page ended: their process is ended and they are loaded again",
+  "layers: could not look at MOSS's parts",
   "layers: m5 (moss/shell) in window 1 stopped (its process ended; 212 MB a moment before): it is loaded again, 1 of 3",
   "layers: m18 (creative) in window 1 stopped (it never answered after its start): it is loaded again, 2 of 3",
   "layers: m1 (core) in window 1 stopped (its process ended; crashed, exit code -1073741819): it is loaded again, 1 of 3",
@@ -554,8 +556,8 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 235, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
-      "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 8, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 236, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 8, "tray.ts": 1, "ui/electron.ts": 19, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 18, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
     // Built elsewhere, each shaped by code that is in the lists above or reduced to its source word: the ternaries of answer-key.ts and the

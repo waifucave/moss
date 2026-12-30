@@ -1471,6 +1471,35 @@ async function answers(frame: { processId: number; routingId: number }): Promise
   return Promise.race([f.executeJavaScript("0").then(() => true, () => true), quiet]).finally(() => clearTimeout(timer));
 }
 
+/** After a window's page has ended, how long until the process MOSS's own parts run in is asked whether it answers. */
+const WEDGE_LOOK_MS = 1_000;
+
+/** A page that ends while a part of it is still loading can leave the process MOSS's own parts share, in every window, answering nothing (seen on Windows,
+ *  the pill's page ending while its part loaded): every window then stands still, the window whose page ended has only answering documents (its part never
+ *  got there), and the census looks only at parts that are starting, after a minute. So once a window's page has ended, those processes are asked, and one
+ *  that answers neither of two asks is ended at once: its parts load again, and so does a part that was waiting to get into it. Only MOSS's own: another
+ *  plugin's process may be busy with work that isn't saved. */
+export async function endWedgedParts(runtime: UiRuntime, watch: Pick<PageWatch, "stop" | "stopped">, log: (line: string) => void): Promise<void> {
+  const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  const silent = async (): Promise<number[]> => {
+    const documents = runtime.documents();
+    const others = new Set(documents.filter((d) => d.layer !== "moss").map((d) => d.frame.osPid));
+    const pids = [...new Set(documents.map((d) => d.frame.osPid))].filter((pid): pid is number => pid !== undefined && pid !== process.pid && !others.has(pid));
+    const said = await Promise.all(pids.map((pid) => Promise.all(documents.filter((d) => d.frame.osPid === pid).map((d) => answers(d.frame)))));
+    return pids.filter((_, i) => said[i]!.includes(false) && !said[i]!.includes(true));
+  };
+  await wait(WEDGE_LOOK_MS);
+  const first = await silent();
+  if (first.length === 0) return;
+  const second = new Set(await silent());
+  const ended = first.filter((pid) => second.has(pid) && !watch.stopped.has(pid));
+  if (ended.length === 0) return;
+  log("layers: MOSS's parts answered nothing after a page ended: their process is ended and they are loaded again");
+  for (const pid of ended) watch.stop(pid);
+  await wait(WEDGE_LOOK_MS);
+  for (const p of runtime.starting()) if (p.frame === undefined && p.before !== undefined && ended.includes(p.before)) runtime.silent(p);
+}
+
 /** The census: which frames lost their page, every few seconds while windows exist and at once when a process Electron does tell of goes. S9: it raises
  *  nothing when a subframe's renderer is gone, and says no reason, so the processes are counted. In each look of the clock's, each page that was
  *  just loaded is asked whether it answers. */
