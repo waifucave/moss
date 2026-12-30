@@ -490,7 +490,7 @@ export class MossCodeBackend implements AgentBackend {
         ? endedRefusalText(this.#deps.ended.catalog(), model ?? this.#deps.defaultModel(), undefined, "session") : undefined;
       if (idle && unavailable) return { stopReason: "error", text: unavailable, said: unavailable };
       let away = false;
-      if (idle && own !== undefined && !isLocal() && own.now() !== undefined) {
+      if (idle && own !== undefined && !isLocal()) {
         const without = await own.withoutInternet(model ?? this.#deps.defaultModel(), { session: spec.sessionId, asks: input.byUser === true });
         if (without === "wait") {
           for (const fn of listeners) fn({ type: "notice", warning: WAITING_NOTE, text: WAITING_TEXT });
@@ -543,9 +543,8 @@ export class MossCodeBackend implements AgentBackend {
           const asked = to?.model ?? model ?? this.#deps.defaultModel();
           const why = endedRefusalText(ended.catalog(), asked, to?.from ?? saidEnded(ended, spec.sessionId, asked), "session");
           if (why !== undefined) {
-            // This sentence belongs to none of the codes.
-            const { failureCode: _code, failureDetail: _detail, ...rest } = end;
-            return { ...rest, text: why, said: why };
+            const { failureDetail: _detail, ...rest } = end;
+            return { ...rest, text: why, said: why, failureCode: "model_not_found" };
           }
         }
         if (end.stopReason !== "error" || !isDataRetentionRefusal(end.text)) return end;

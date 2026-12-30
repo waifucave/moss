@@ -40,7 +40,7 @@ const COVERED: Record<string, Cover> = {
   "fence/runtime-sockets.ts:linux-sandbox-shim.ts": { kind: "dispatch", main: '"__linux-sandbox-shim"', note: "the agent runtime's inner socket shim: `<moss-core> __linux-sandbox-shim --inner`, routed by main.ts" },
   "fence/win-profile.ts:win-profile-worker.ts": { kind: "entry", compile: "src/win-profile-worker.ts", note: "COMPILED_PROFILE_WORKER_ENTRY" },
   "fence/linux-sandbox-shim.ts:linux-supervisor-worker.ts": { kind: "entry", compile: "src/linux-supervisor-worker.ts", note: "the supervisor thread, by its plain name inside the binary" },
-  "runtime-sdk/project-keys.ts:project-keys-worker.ts": { kind: "entry", compile: "src/project-keys-worker.ts", note: "COMPILED_PROJECT_KEYS_WORKER_ENTRY" },
+  "runtime-sdk/project-thread.ts:project-keys-worker.ts": { kind: "entry", compile: "src/project-keys-worker.ts", note: "COMPILED_PROJECT_KEYS_WORKER_ENTRY" },
 };
 
 function sources(dir: string, out: string[] = []): string[] {

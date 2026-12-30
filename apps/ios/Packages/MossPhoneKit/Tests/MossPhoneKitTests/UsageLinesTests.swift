@@ -64,6 +64,20 @@ final class UsageLinesTests: XCTestCase {
         XCTAssertEqual([paid.headline(.tokens).large, paid.headline(.tokens).beside], ["400 tokens", "400 in · 0 out · $4.00"])
     }
 
+    /// One source's own sum holds only what has a price: the models say that some of it has none.
+    func testTheSumSaysWhatIsNotPricedHoweverItIsGrouped() {
+        let sources = UsageTotals(groups: [of("moss", 1000, 100, 3)]), models = UsageTotals(groups: [of("a", 600, 60, 3), of("b", 400, 40, nil)])
+        XCTAssertNil(sources.headline(.cost).note)
+        XCTAssertEqual(sources.headline(.cost, models: models).large, "$3.00")
+        XCTAssertEqual(sources.headline(.cost, models: models).beside, "1k in · 100 out")
+        XCTAssertEqual(sources.headline(.cost, models: models).note, "Some of it is not priced: the cost is at least this")
+        XCTAssertEqual(sources.headline(.tokens, models: models).note, "Some of it is not priced: the cost is at least this")
+        // A day of free use and use without a price is not told as free.
+        let day = UsageTotals(groups: [of("2026-11-05", 1000, 100, nil)]), mixed = UsageTotals(groups: [of("a", 600, 60, 0), of("b", 400, 40, nil)])
+        XCTAssertEqual(day.headline(.cost, models: mixed).large, "Not priced")
+        XCTAssertEqual(day.drawn(.cost, models: mixed), .cost)
+    }
+
     func testEveryDayHasItsPlaceAlsoOneWithoutUse() throws {
         func at(_ time: String) throws -> Int64 { Int64(try XCTUnwrap(ISO8601DateFormatter().date(from: time)).timeIntervalSince1970 * 1000) }
         let day: Int64 = 86_400_000, to = try at("2026-11-05T12:00:00Z"), utc = try XCTUnwrap(TimeZone(identifier: "UTC"))

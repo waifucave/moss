@@ -29,9 +29,12 @@ export const CLIPPED_AWAY_JS = `const clippedAway = (el, x, y) => {
   if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) return true;
   for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
     const cs = getComputedStyle(a);
-    if (!/(auto|scroll|hidden|clip)/.test(cs.overflowX + cs.overflowY)) continue;
-    const ar = a.getBoundingClientRect();
-    if (x < ar.left || x > ar.right || y < ar.top || y > ar.bottom) return true;
+    if (/(auto|scroll|hidden|clip)/.test(cs.overflowX + cs.overflowY)) {
+      const ar = a.getBoundingClientRect();
+      if (x < ar.left || x > ar.right || y < ar.top || y > ar.bottom) return true;
+    }
+    // A shown popover is above its containing panes. Use the actual hit, including any overlay.
+    if (a.matches(':popover-open')) return !el.contains(document.elementFromPoint(x, y));
   }
   return false;
 };`;

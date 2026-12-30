@@ -681,7 +681,34 @@ async function messageRow(s: UnitState): Promise<string> {
   if (page.session !== a.mainSession) s.x.fail(`bot.conversation is session ${page.session}, not her record's main session ${a.mainSession}`);
   if (!page.events.some((e) => e.type === "user_message" && (e.text ?? "").includes(t))) s.x.fail("the message isn't in her conversation's events");
   if (!page.events.some((e) => e.type === "assistant_message" && (e.text ?? "").includes(t))) s.x.fail("her reply isn't in her conversation's events");
-  return `sent from MOSS's composer (a click on Send), in her main session ${a.mainSession}; her reply "${said.slice(0, 60)}" drawn; the message's <b> drawn as text`;
+  const copied = await copyFromMenu(s, t);
+  return `sent from MOSS's composer (a click on Send), in her main session ${a.mainSession}; her reply "${said.slice(0, 60)}" drawn; the message's <b> drawn as text; ${copied}`;
+}
+
+/** Her reply's Copy, in the menu a right click on it opens. Whether the text was written is asked of the write itself
+ *  (reading the clipboard stays refused, to this walk too). */
+async function copyFromMenu(s: UnitState, holds: string): Promise<string> {
+  await s.w.eval("(() => { window.__walkWrote = []; const real = navigator.clipboard.writeText.bind(navigator.clipboard); navigator.clipboard.writeText = (t) => { const p = real(t); p.then(() => window.__walkWrote.push('written: ' + t), (e) => window.__walkWrote.push('refused: ' + String(e))); return p; }; return true; })()");
+  // data-live marks an arriving message even after it has finished. Use the actual hit on the
+  // visible reply after layout has settled, including when a second conversation is mounted.
+  const at = await s.w.waitFor<{ x: number; y: number }>("her reply's place", `(() => {
+    const b = [...document.querySelectorAll('main.conversation:not([hidden]) .messages:not([inert]) [data-message] .bubble--bot')].find((x) => x.getClientRects().length && x.textContent.includes(${JSON.stringify(holds)}));
+    if (!b) return null;
+    b.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const r = b.getBoundingClientRect(), y = r.top + r.height / 2;
+    const x = [0.5, 0.25, 0.75].map(f => r.left + r.width * f).find(x => b.contains(document.elementFromPoint(x, y)));
+    if (x === undefined) return null;
+    const was = window.__walkBubble;
+    window.__walkBubble = { x, y };
+    return was && Math.abs(was.x - x) < 1 && Math.abs(was.y - y) < 1 ? { x, y } : null;
+  })()`);
+  const main = await s.w.main();
+  await s.w.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y }, main);
+  for (const type of ["mousePressed", "mouseReleased"]) await s.w.cdp.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "right", buttons: type === "mousePressed" ? 2 : 0, clickCount: 1 }, main);
+  await s.w.click(".held:popover-open .held__menu [role=menuitem]", "Copy");
+  const wrote = await s.w.waitFor<string>("what her reply's Copy wrote", "window.__walkWrote[0] ?? null", 15_000);
+  if (!wrote.startsWith("written") || !wrote.includes(holds)) s.x.fail(`her reply's Copy wrote nothing: ${wrote.slice(0, 200)}`);
+  return "her reply's Copy, from its menu, wrote its words";
 }
 
 /** The card's Approve option. */

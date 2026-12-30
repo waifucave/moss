@@ -662,7 +662,8 @@ private fun PendingConfirmationDialog(model: SettingsModel) {
         title = { Text(phoneText(pending.entry.title)) },
         text = {
             val bytes = pending.entry.downloadBytes
-            Text(if (bytes != null) phoneText("Download the local model ({0}) on {1}?", byteCount(bytes), pending.computer)
+            Text(if (bytes != null && pending.choice.confirm) phoneText("There is no room for both. MOSS removes the local model on {1}, then downloads it again ({0}).", byteCount(bytes), pending.computer)
+                else if (bytes != null) phoneText("Download the local model ({0}) on {1}?", byteCount(bytes), pending.computer)
                 else phoneText("Change {0} to {1}?", phoneText(pending.entry.title), choiceWords(pending.entry.id, pending.choice.title)))
         },
         confirmButton = {

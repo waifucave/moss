@@ -59,14 +59,16 @@ internal fun List<TokenAmount>.sum(): Pair<TokenAmount, Boolean> {
     return TokenAmount("", sumOf { it.input }, sumOf { it.output }, cost) to (cost != null && unpriced)
 }
 
-/** Where all of it was free the cost draws no bars and shares of 0: how much was used says something. */
-internal fun List<TokenAmount>.drawn(by: UsageMeasure) = if (by == UsageMeasure.Cost && sum().first.usd == 0.0) UsageMeasure.Tokens else by
+/** Where all of it was free the cost draws no bars and shares of 0: how much was used says something. [models]: the same use by model. */
+internal fun List<TokenAmount>.drawn(by: UsageMeasure, models: List<TokenAmount> = this) = if (by == UsageMeasure.Cost && models.sum().first.usd == 0.0) UsageMeasure.Tokens else by
 
-/** All together in the words of what is asked for: large, beside it, and what the cost leaves out. */
-internal fun List<TokenAmount>.headline(by: UsageMeasure): Triple<String, String, String?> {
-    val (all, partly) = sum()
-    if (by == UsageMeasure.Tokens) return Triple(all.amount(by), if (all.usd == null) all.tokenWords else all.words, null)
-    return Triple(all.costWords, all.tokenWords, phoneText("Some of it is not priced: the cost is at least this").takeIf { partly })
+/** All together in the words of what is asked for: large, beside it, and what the cost leaves out. Told from [models], the same use by model, whatever
+ *  the lines are by: a model has a price or none, so only these say whether the sum is all of it. */
+internal fun List<TokenAmount>.headline(by: UsageMeasure, models: List<TokenAmount> = this): Triple<String, String, String?> {
+    val (all, partly) = models.sum()
+    val note = phoneText("Some of it is not priced: the cost is at least this").takeIf { partly }
+    if (by == UsageMeasure.Tokens) return Triple(all.amount(by), if (all.usd == null) all.tokenWords else all.words, note)
+    return Triple(all.costWords, all.tokenWords, note)
 }
 
 /** Of totals by day: every day of the person's own ([zone], the one they were asked for) from [from] to [to], one without use at 0, oldest first; the

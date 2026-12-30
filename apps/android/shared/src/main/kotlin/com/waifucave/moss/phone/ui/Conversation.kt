@@ -753,7 +753,7 @@ fun ConversationScreen(
                             } else if (bot == null && item.m.quiet != null) {
                                 QuietLineRow(item.m, model, Modifier.padding(top = item.gapAbove).testTag("transcript-" + item.m.id), work)
                             } else if (item.m.warning != null) {
-                                WarningCard(item.m.warning, item.m.text, Modifier.padding(top = item.gapAbove))
+                                WarningCard(item.m.warning, PhoneWords.notice(item.m.warning.code, item.m.text), Modifier.padding(top = item.gapAbove))
                             } else if (bot != null && item.m.question != null) Box(Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove).moves(room, after)) {
                                 val open = drawn.question?.takeIf { it.callId == item.m.question.callId && !model.gone }
                                 if (open != null) { val run = model.runOf(open); BotQuestion(run, botAccent) { a -> scope.launch { model.answer(run, a) } } }
@@ -1435,7 +1435,7 @@ internal fun MessageRow(
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
                 }
-            } else Text(if (message.text == "This agent doesn't offer an effort setting for this model. MOSS cleared your choice.") phoneText(message.text) else message.text, style = MossType.footnote, color = c.secondary,
+            } else Text(if (message.text == "This agent doesn't offer an effort setting for this model. MOSS cleared your choice.") phoneText(message.text) else PhoneWords.notice(message.lineWarning?.code, message.text), style = MossType.footnote, color = c.secondary,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))
         }
         MessageRole.question -> message.question?.let { if (it.given != null) AnsweredQuestionRow(it, speaker, modifier) else AskedQuestionRow(it, speaker, modifier) }

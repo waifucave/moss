@@ -2,7 +2,21 @@
 // first address (about:blank), and `Target.targetInfoChanged` gives it its own address, as a surface window (the island)
 // gets once it loads. The 14e gate's row 42 found no island target without it.
 import { afterEach, expect, test } from "bun:test";
-import { Cdp, FRAME_GONE, hostOf } from "./cdp";
+import { Cdp, CLIPPED_AWAY_JS, FRAME_GONE, hostOf } from "./cdp";
+
+test("a menu in the top layer can receive the press outside its pane only when it is on top", () => {
+  const clipped = new Function("window", "document", "getComputedStyle", "el", CLIPPED_AWAY_JS + " return clippedAway(el, 80, 80);");
+  const pane = { parentElement: null, matches: () => false, getBoundingClientRect: () => ({ left: 0, top: 0, right: 50, bottom: 50 }) };
+  let shown = false, onTop = true;
+  const layer = { parentElement: pane, matches: (s: string) => shown && s === ":popover-open", getBoundingClientRect: () => ({ left: 0, top: 0, right: 100, bottom: 100 }) };
+  const button = { parentElement: layer, contains: (el: unknown): boolean => el === button };
+  const check = () => clipped({ innerWidth: 100, innerHeight: 100 }, { elementFromPoint: () => onTop ? button : pane }, () => ({ overflowX: "hidden", overflowY: "hidden" }), button);
+  expect(check()).toBe(true);
+  shown = true;
+  expect(check()).toBe(false);
+  onTop = false;
+  expect(check()).toBe(true);
+});
 
 let server: ReturnType<typeof Bun.serve> | undefined;
 afterEach(() => { server?.stop(true); server = undefined; });

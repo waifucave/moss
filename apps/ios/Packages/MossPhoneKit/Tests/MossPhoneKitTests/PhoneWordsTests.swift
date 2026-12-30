@@ -31,6 +31,16 @@ final class PhoneWordsTests: XCTestCase {
         XCTAssertEqual(words.failure("network", "North stopped answering. Try again."), "Northからの応答が途絶えました。もう一度お試しください。")
         XCTAssertTrue(words.failure("history_still_invalid", "This chat is still too long. Send just the details you need in a new chat.").hasPrefix("このチャットはまだ長すぎます。"))
         XCTAssertEqual(words.failure("future", body), body)
+        XCTAssertEqual(words.failure("model_not_found", "North Old has ended. Pick another model for this session."), "North Oldの提供が終了しました。このセッションで使う別のモデルを選んでください。")
+        XCTAssertEqual(words.notice("waiting_for_internet", "No internet. This is sent when the connection is back."), "インターネットに接続されていません。接続が戻ったら送信します。")
+        XCTAssertEqual(words.notice("model_ended", "North Old has ended. North New answers from now on."), "North Oldの提供が終了しました。今後はNorth Newが答えます。")
+        let used = "MOSS Cloud is used up for today. This waits until {until}, or goes on now with another model: the local model, an API key or a sign-in, in Settings."
+        for (until, said) in [("13:00", "13:00"), ("tomorrow at 01:00", "明日01:00"), ("1 January", "1月1日")] {
+            XCTAssertEqual(words.notice("waiting_for_allowance", used.replacingOccurrences(of: "{until}", with: until)),
+                           "MOSS Cloudの今日の利用枠を使い切りました。このメッセージは\(said)まで待ちます。別のモデル（ローカルモデル、または設定のAPIキーかサインイン）なら、今すぐ続けられます。")
+        }
+        XCTAssertEqual(words.notice("waiting_for_internet", "A later engine's sentence."), "A later engine's sentence.")
+        XCTAssertEqual(words.notice(nil, "No internet"), "No internet")
         XCTAssertEqual(words.failure(nil, body), body)
         words.choose("en")
         XCTAssertEqual(words.failure("billing", body), body)

@@ -199,6 +199,7 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
       ...(detail ? { failureDetail: detail } : {}), ...(shorten ? { recovery: "shorten" } : retry ? {} : { recovery: "none" }) };
   }
   // No internet: the model MOSS runs itself answered, or the message waits.
+  if (e.type === "continuity_warning" && e.warning === "project_rules_unfinished" && typeof e.text === "string") return { id, from: "note", text: e.text, at };
   if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: saidWords(e.text.slice(0, 500)), at, warning: e.warning };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: windowText("moss.bots.engine.errorTurn"), at, failed: true };
@@ -1920,8 +1921,8 @@ export class MossEngine {
     } catch (err) {
       // What is missing before a plugin can go on is for the person ("Fill in App id first …").
       if (method === "plugin.setEnabled" && err instanceof Error && err.message.startsWith("Fill in ")) return { ok: false, why: saidWords(err.message.slice(0, 300)) };
-      // Why a proxy's address isn't taken: the engine's own sentence, which never repeats what was typed.
-      if (method === "settings.set" && params.id === "browser.proxyAddress" && err instanceof Error) return { ok: false, why: saidWords(err.message.slice(0, 300)) };
+      // Why a proxy's address isn't taken, or the model can't be fetched again: the engine's own sentence, which never repeats what was typed.
+      if (method === "settings.set" && (params.id === "browser.proxyAddress" || params.id === "model.localFiles") && err instanceof Error) return { ok: false, why: saidWords(err.message.slice(0, 300)) };
       return { ok: false };
     }
   }

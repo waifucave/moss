@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { displayText, MARKS_MAX } from "../src/plain-text";
+import { displayText, MARKS_MAX, placeInText, plainWords, searchWords } from "../src/plain-text";
 
 const REPO = join(import.meta.dir, "..", "..", "..");
 
@@ -39,5 +39,35 @@ describe("its call sites share it", () => {
       expect([site, /from "@waifucave\/moss-plugin-sdk\/plain"/.test(text)]).toEqual([site, true]);
       expect([site, /\\u200b-\\u200f|\\u202a-\\u202e|\\ufff9/.test(text)]).toEqual([site, false]);
     }
+  });
+});
+
+describe("the words typed to find something", () => {
+  test("what stands between quotes is one word, spaces and all; the closing one may still be missing", () => {
+    expect(searchWords('drawn "harbour map" 27"')).toEqual(["drawn", "harbour map", '27"']);
+    expect(searchWords("“harbour map” drawn")).toEqual(["harbour map", "drawn"]);
+    expect(searchWords('"harbour ma')).toEqual(["harbour ma"]);
+  });
+  test("Japanese quotes too, also with no space around them", () => {
+    expect(searchWords("「港 地図」 描いた")).toEqual(["港 地図", "描いた"]);
+    expect(searchWords("昨日「港 地図」描いた『青い 船』")).toEqual(["昨日", "港 地図", "描いた", "青い 船"]);
+    expect(searchWords("｢港 地図｣")).toEqual(["港 地図"]);
+    expect(searchWords("『「港」の 地図』")).toEqual(["「港」の 地図"]);
+    expect(searchWords("「港 地")).toEqual(["港 地"]);
+    expect(searchWords('「港」"青い 船"')).toEqual(["港", "青い 船"]);
+    expect(searchWords("「」 『 』 船")).toEqual(["船"]);
+  });
+});
+
+describe("where a found word stands in the text as written", () => {
+  const at = (text: string, word: string) => text.slice(placeInText(text, plainWords(text).indexOf(plainWords(word))));
+  test("behind half-width letters with their voiced marks", () => {
+    expect(at("ｶﾞｷﾞ 港の地図", "港")).toBe("港の地図");
+    expect(at("ﾊﾟﾝ屋と港", "港")).toBe("港");
+    expect(at("港ﾞ ﾞ船", "船")).toBe("船");
+    expect(at("ｶﾞ港", "ガ")).toBe("ｶﾞ港");
+  });
+  test("behind accents of their own, wide letters and a run of spaces", () => {
+    expect(at("Cafe\u0301  ２０２６ 港", "港")).toBe("港");
   });
 });

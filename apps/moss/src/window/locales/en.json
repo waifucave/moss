@@ -154,6 +154,7 @@
     "moss.bots.anotherReaction": "Another reaction",
     "moss.bots.openInBrowser": "Open in browser",
     "moss.bots.copyLink": "Copy link",
+    "moss.bots.notCopied": "Nothing was copied: the clipboard refused it.",
     "moss.bots.copy": "Copy",
     "moss.bots.takeItAway": "Take it away",
     "moss.bots.replace": "Replace",

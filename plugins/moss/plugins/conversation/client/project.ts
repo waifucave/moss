@@ -575,7 +575,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         }
         // No internet: the model MOSS runs itself answered, or the message waits. The runtime's other notices aren't shown here.
         const text = str(e.text)?.trim();
-        if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text: saidWords(text), tone: "info" });
+        if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended" || e.warning === "project_rules_unfinished") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, notice: e.warning, tone: "info" });
         break;
       }
       case "agent_error": {
@@ -710,6 +710,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   // The failed turn's note offers Try again only while it is the last thing in the transcript and no turn runs.
   if (failedNote !== undefined && latestFailure(failedNote) && !turn.running) {
     if (failureCode === "malformed_request" || failureCode === "context_overflow") failedNote.shorten = true;
+    // A coding session's own: the same message can only fail again on these (`Send fewer`, `in a new chat`, `before sending another`).
+    else if (options.coding) { if (failureCode !== "image_limit" && failureCode !== "history_still_invalid" && failureCode !== "retry_still_failed") failedNote.retry = true; }
     else if (failureCode === undefined || ["server", "network", "request_conflict", "process_death", "connection_closed", "protocol_decode"].includes(failureCode)) failedNote.retry = true;
   }
   const waits = (item: ConversationItem) => options.waitingAbove === true && item.kind === "user" && item.delivery?.state === "queued";

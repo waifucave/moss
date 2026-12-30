@@ -462,8 +462,28 @@ describe("settings.set on this environment", () => {
       files = now;
       expect(await line()).toEqual({ now: says, can: [...can] });
     }
+    // A new copy on its way beside the one that is here: the way out keeps that one. No room for two: the choice says so, and needs his yes.
+    files = { at: "coming", bytes, total, beside: true };
+    expect(await line()).toEqual({ now: "Downloading, 42% of 1.2 GB", can: ["Pause", "Keep the one here"] });
+    files = { at: "here", total, tight: true };
+    expect(await line()).toEqual({ now: "On this environment, 1.2 GB", can: ["Download again", "Remove"] });
+    const onComputer = (await w.list.list(app, "Studio"))[0]!.entries.find((e) => e.id === "model.localFiles");
+    expect(onComputer?.choices?.find((c) => c.value === "again")).toMatchObject({ title: "No room for both: remove it and download again", confirm: true });
+    const yes: unknown[] = [];
+    w.sources.setLocalFiles = async (what, first) => { yes.push([what, first]); };
+    await w.list.refresh();
+    for (const confirmed of [false, true]) await w.list.set(phone, { computer: "Studio", id: "model.localFiles", value: "again", confirmed });
+    // Older phones say yes to the download size even when they have never asked about removal.
+    expect(yes).toEqual([["again", false], ["again", false]]);
+    for (const caller of [{ kind: "peer", device: GAMMA } as const, cli, app]) {
+      await w.list.set(caller, { computer: "Studio", id: "model.localFiles", value: "again", confirmed: true });
+    }
+    expect(yes.slice(2)).toEqual([["again", false], ["again", false], ["again", true]]);
+    w.sources.setLocalFiles = async (what) => { did.push(what); };
     state = "off";
     // Off: nothing is fetched, so nothing is said to go on, and only what works then is offered.
+    expect(await line()).toEqual({ now: "On this environment, 1.2 GB", can: ["Remove"] });
+    files = { at: "paused", bytes, total, beside: true };
     expect(await line()).toEqual({ now: "On this environment, 1.2 GB", can: ["Remove"] });
     files = { at: "waiting", bytes, total };
     expect(await line()).toEqual({ now: "Off, with 42% of 1.2 GB downloaded", can: ["Remove"] });

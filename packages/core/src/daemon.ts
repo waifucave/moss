@@ -2399,7 +2399,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // for its OWN cold-resume path. Absent (router 0.0.11) — the router is created as before.
       ...(runHomeDeps === undefined ? {} : {
         // Round 4, minor 3: the cwd canonicalized and the lazy transcript re-key run, as at every `resume()`.
-        runHomeFor: coldResumeRunHomeFor({ home: mossHome, store, records: runtime?.records, runHome: runHomeDeps, log: (line) => console.error(`runtime-sdk: ${line}`) }),
+        runHomeFor: coldResumeRunHomeFor({ home: mossHome, store, records: runtime?.records, runHome: runHomeDeps, log: (line) => console.error(`runtime-sdk: ${line}`), say: (sessionId, text) => { hub.append(sessionId, { type: "continuity_warning", sessionId, threadId: "main", warning: "project_rules_unfinished", text }); } }),
       }),
       secrets,
       directoryStore: runtime?.directory,
@@ -4667,10 +4667,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     localModel: () => localModels.state(),
     setLocalModel: async (on) => { writeSettings((s) => ({ ...s, localModel: { ...s.localModel, enabled: on } })); await followLocalModel(); },
     localFiles: () => localModels.files(),
-    setLocalFiles: async (what) => {
+    setLocalFiles: async (what, first) => {
       const files = what === "paused" || what === "removed" ? what : undefined;
       writeSettings((s) => { const { files: _was, ...rest } = s.localModel ?? {}; return { ...s, localModel: { ...rest, ...(files === undefined ? {} : { files }) } }; });
-      await localModels.filesAre(what);
+      await localModels.filesAre(what, first);
       setup.settle();
       localModelMoved?.();
     },
@@ -7956,7 +7956,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         ...(p.approvals ? { approvals: p.approvals } : {}),
         // The bots' running turns keep an update's restart waiting.
         updateGate,
-        offline: { mayStart: (id) => offline.mayStart(id) && retention.mayStart(id) && allowance.mayStart(id), waits: (id) => offline.waits(id) ?? allowance.waits(id), routines: internetForRoutines },
+        offline: { mayStart: (id) => offline.mayStart(id) && retention.mayStart(id) && allowance.mayStart(id), waits: (id) => offline.waits(id) ?? allowance.waits(id), tryNow: (id) => offline.tryNow(id), routines: internetForRoutines },
         // A new bot's own beginning (bots/own-work.ts). In an engine a test or an acceptance run started none begins by itself
         // unless it is asked to (`MOSS_OWN_WORK=on`, or the parts' own); a release is never one of those.
         ...((process.env["MOSS_OWN_WORK"] ?? (underTest() ? "off" : "on")) === "off" && p.ownWork === undefined ? {} : { ownWork: {

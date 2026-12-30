@@ -22,6 +22,8 @@ internal fun PhoneWords.failure(code: String?, message: String): String {
         }
     }
     if (code == null) return if (message == "Something went wrong.") phoneText(message) else message
+    // Refused because it has ended: the engine's sentence names it, and where to pick another.
+    if (code == "model_not_found") notice("model_ended", message).let { if (it != message) return it }
     val patterns = FailureCatalog.patterns[code] ?: return message
     val again = "This happened again. "
     val prefix = if (message.startsWith(again)) phoneText(again) else ""

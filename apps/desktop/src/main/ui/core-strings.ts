@@ -210,6 +210,12 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.key.saved": "Saved.",
   "moss.core.key.removed": "Removed.",
   "moss.core.key.failed": "That didn't work: {error}",
+  "moss.core.key.refused.none-open": "no key is being entered",
+  "moss.core.key.refused.stale": "this key dialog is out of date: close it and open it again",
+  "moss.core.key.refused.empty": "type or paste the key first",
+  "moss.core.key.refused.too-long": "that key is too long",
+  "moss.core.key.refused.sign-in-takes-none": "that sign-in doesn't take a key",
+  "moss.core.key.refused.not-the-plugins": "that isn't one of the plugin's keys",
 
   // Native dialogs, notifications and menus
   "moss.core.page.ask-title": "Let {connector} ask your model?",

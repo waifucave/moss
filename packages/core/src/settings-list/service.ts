@@ -96,6 +96,10 @@ export function recordEntries(text: string): SettingsRecordEntry[] {
 export function entryFor(e: SettingsRecordEntry, caller: SettingsCaller, asOf: number): SettingsEntry {
   const { rule, ...rest } = e;
   const change: SettingChange = changeFor(toRule(rule), caller);
+  if (e.id === "model.localFiles" && caller.kind !== "app" && rest.choices) {
+    // The local app alone offers to remove the working copy before the download.
+    rest.choices = rest.choices.map((c) => c.value === "again" && c.confirm ? { value: "again", title: "Download again" } : c);
+  }
   return { ...rest, change, asOf };
 }
 
@@ -346,7 +350,7 @@ export class SettingsList {
       if (picked?.off !== undefined) throw new ContractError("refused", `${picked.title}: ${picked.off}`);
     }
     try {
-      await found.set(p.value, { terminal: caller.kind === "cli", confirmed: p.confirmed === true });
+      await found.set(p.value, { terminal: caller.kind === "cli", localApp: caller.kind === "app" && !p.byBot, confirmed: p.confirmed === true });
     } finally {
       this.invalidate();
     }

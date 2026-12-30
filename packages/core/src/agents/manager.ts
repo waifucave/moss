@@ -149,6 +149,7 @@ import { UNCLASSIFIED_TOOL_KIND, stallLimitFor } from "../contracts/agent-backen
 import { nameInLine, titleWithName } from "../approvals/title-name";
 import { AGENT_TITLES } from "../approvals/card-words";
 import { spokenLine } from "../talks/spoken-line";
+import { cutRulesText, cutSaveNotes, finishCutRulesFirst } from "../sessions/atomic-file";
 import { verbs } from "../approvals/verbs";
 
 const realOf = (read: () => string): string | undefined => { try { return read(); } catch { return undefined; } };
@@ -505,6 +506,9 @@ interface Entry extends ReadState, Waits {
   /** What the person is told at the next turn of the agent's memory: it goes on without its own, or has it back (`#owe`). */
   tell?: string | undefined;
   effortCleared?: true;
+  /** The file of the project's rules already said to be unfinished (`finishCutRulesFirst`). */
+  saidRules?: string;
+  pendingRules?: string;
   /** For an agent run for another computer: what of the conversation that one keeps the agent is to be given before its next prompt. */
   owed?: { after?: string } | undefined;
   /** The older saved session it goes back to, as the computer that keeps the session says. */
@@ -2148,7 +2152,17 @@ export class AgentManager {
         }
         await this.#applyLevel(entry, opened ?? session);
         await this.#handOver(entry);
+        // A project whose settings were cut as they were saved: finished before its rules are read, and said once where it can't be.
+        const rules = await finishCutRulesFirst(cutSaveNotes(this.#o.home), entry.rootPath);
+        if (rules === undefined) { delete entry.saidRules; delete entry.pendingRules; }
+        else if (rules !== entry.saidRules) entry.pendingRules = rules;
         return opened;
+      },
+      rulesBeforeTurn: () => {
+        if (!entry.pendingRules) return undefined;
+        entry.saidRules = entry.pendingRules;
+        delete entry.pendingRules;
+        return cutRulesText(entry.saidRules);
       },
       // An agent that keeps its tool list for its next session says so to the person, once per change.
       noticeBeforeTurn: () => {

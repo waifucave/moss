@@ -384,6 +384,37 @@ describe("where the window starts, with no bots in it", () => {
     }
   });
 
+  test("with a window up over the page no key of the window's leaves the page, closes it or opens the search; hidden, they act again", async () => {
+    const was = COMPONENTS.Shell!;
+    COMPONENTS.Shell = WindowShell as EntryComponent;
+    try {
+      await mount();
+      fireEvent.click(screen.getByRole("button", { name: "go older" }));
+      await act(() => settle(20));
+      const over = document.querySelector(".cl-window")!.appendChild(document.createElement("div"));
+      over.innerHTML = '<div class="cl-over" role="dialog"></div>';
+      const primary = onMac() ? { metaKey: true } : { ctrlKey: true };
+      const down = (init: KeyboardEventInit) => async () => { fireEvent.keyDown(document.body, init); await act(() => settle(20)); };
+      const asked = (name: string, args: Record<string, string> = {}) => async () => { await act(async () => { emitLayerMessage({ type: "command", name, args }); await settle(20); }); };
+      const keys: [string, () => Promise<void>][] = [
+        ["Ctrl+Tab", down({ key: "Tab", ctrlKey: true })], ["Back", down({ key: "[", ...primary })], ["Search", down({ key: "k", ...primary })],
+        ["New tab", asked("tab-key", { chord: "new" })], ["Next tab", asked("tab-key", { chord: "next" })], ["Close tab", asked("tab-key", { chord: "close" })], ["New session", asked("open-new-session")],
+      ];
+      const now = () => JSON.stringify([stubText("conversation"), stubText("sidebar"), document.querySelector(".cl-window__bar .cl-tab[data-selected]")?.getAttribute("data-tab") ?? "none",
+        document.querySelectorAll(".cl-window__bar .cl-tab[data-tab]").length, document.querySelectorAll('[role="dialog"]').length]);
+      const moved: string[] = [];
+      for (const [name, press] of keys) { const before = now(); await press(); if (now() !== before) moved.push(name); }
+      expect(moved).toEqual([]);
+      // (A window set aside for a card, or kept hidden in Settings, holds nothing back.)
+      over.hidden = true;
+      const before = now();
+      await keys[1]![1]();
+      expect(now()).not.toBe(before);
+    } finally {
+      COMPONENTS.Shell = was;
+    }
+  });
+
   test("a route the window kept from before (a bot's tab, its editor) is dropped: the window starts as on a first start, and doesn't break", async () => {
     expect(keptRouteOf({ route: "bot", params: { bot: "alpha" } })).toBeUndefined();
     expect(keptRouteOf({ route: "bot-editor", params: { bot: "alpha" } })).toBeUndefined();

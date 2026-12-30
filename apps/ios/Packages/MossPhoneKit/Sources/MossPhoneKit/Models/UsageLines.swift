@@ -65,14 +65,16 @@ extension UsageTotals {
     /// All together. `partly`: some of it has no known price, so the cost is at least this.
     var sum: (total: Total, partly: Bool) { Self.together(groups, key: "") }
 
-    /// Where all of it was free the cost draws no bars and shares of 0: how much was used says something.
-    func drawn(_ by: UsageMeasure) -> UsageMeasure { by == .cost && sum.total.costUsd == 0 ? .tokens : by }
+    /// Where all of it was free the cost draws no bars and shares of 0: how much was used says something. `models`: the same use by model.
+    func drawn(_ by: UsageMeasure, models: UsageTotals? = nil) -> UsageMeasure { by == .cost && (models ?? self).sum.total.costUsd == 0 ? .tokens : by }
 
-    /// All together in the words of what is asked for: large, beside it, and what the cost leaves out.
-    func headline(_ by: UsageMeasure) -> (large: String, beside: String, note: String?) {
-        let (total, partly) = sum
-        guard by == .tokens else { return (total.costWords, total.tokenWords, partly ? phoneText("Some of it is not priced: the cost is at least this") : nil) }
-        return (total.amount(.tokens), total.costUsd == nil ? total.tokenWords : total.words, nil)
+    /// All together in the words of what is asked for: large, beside it, and what the cost leaves out. Told from `models`, the same use by model,
+    /// whatever the lines are by: a model has a price or none, so only these say whether the sum is all of it.
+    func headline(_ by: UsageMeasure, models: UsageTotals? = nil) -> (large: String, beside: String, note: String?) {
+        let (total, partly) = (models ?? self).sum
+        let note = partly ? phoneText("Some of it is not priced: the cost is at least this") : nil
+        guard by == .tokens else { return (total.costWords, total.tokenWords, note) }
+        return (total.amount(.tokens), total.costUsd == nil ? total.tokenWords : total.words, note)
     }
 
     /// Of totals by day: every day of the person's own (`zone`, the one they were asked for) from `from` to `to`, one without use at 0, oldest first; the

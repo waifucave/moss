@@ -231,6 +231,16 @@ describe("the app's own key dialog (the Plugins page's ui.secret)", () => {
     await expect(pageCall("key.save", { value: "  ", session: "s1" }, d)).rejects.toThrow("type or paste");
   });
 
+  test("in a Japanese window the dialog's refusals are Japanese", async () => {
+    const { c } = keyed();
+    const at = { target: { id: "tarot", key: "token" } as never, session: "s" };
+    const d = deps(c, { lang: () => "ja", page: () => "key", keyTarget: () => at });
+    await expect(pageCall("key.save", { value: "  ", session: "s" }, d)).rejects.toThrow("先にキーを入力するか貼り付けてください");
+    await expect(pageCall("key.save", { value: "x".repeat(8193), session: "s" }, d)).rejects.toThrow("このキーは長すぎます");
+    await expect(pageCall("key.remove", { session: "old" }, d)).rejects.toThrow("このキー入力画面は古くなっています。閉じてもう一度開いてください");
+    await expect(pageCall("key.save", { value: "x", session: "s" }, deps(c, { lang: () => "ja", page: () => "key" }))).rejects.toThrow("入力中のキーはありません");
+  });
+
   test("an api-key sign-in the same way; a browser sign-in, a plain setting, no target or another page: refused", async () => {
     const { c, stored } = keyed();
     const at = (target: unknown) => ({ target: target as never, session: "s" });

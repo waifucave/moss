@@ -252,10 +252,12 @@ describe("who answers a bot's turn", () => {
     }
   });
 
-  test("turned off or not possible here: a bot with its own model fails as before, and one on the local model says why", async () => {
+  test("turned off or not possible here: with no internet a message to a bot with its own model waits, and one to the local model says why it can't", async () => {
     const mine = own(async () => ({ reason: "failed", failure: "error", text: "Unable to connect" }));
     const off = aware({ own: mine, home: temp(), ctx: context(temp(), "anthropic/claude"), reach: () => false, local: false });
-    expect(await off.driver.turn(user("hello"), control())).toMatchObject({ reason: "failed", text: "Unable to connect" });
+    const waits = control();
+    expect(await off.driver.turn(user("hello"), waits)).toMatchObject({ reason: "interrupted", held: true });
+    expect(waits.records.map((r) => r["warning"] ?? r.type)).toEqual(["waiting_for_internet"]);
     const ctl = control();
     const on = aware({ own: mine, home: temp(), ctx: context(temp(), "local/small"), local: false });
     expect((await on.driver.turn(user("hello"), ctl)).reason).toBe("failed");
@@ -402,6 +404,24 @@ describe("the local model on this computer", () => {
     await f.service.filesAre("on");
     await until(() => f.service.state().state === "ready" && localModel() !== undefined);
     expect((await ask()).status).toBe(200);
+  }, 60_000);
+
+  test("Download again while the model answers: it goes on answering until the new copy is whole, and then the new one answers", async () => {
+    const home = temp(), model = madeUpModel(), dir = modelFolder(home, model);
+    const s = await fileServer({ "small.gguf": madeUp("small.gguf"), "eyes.gguf": madeUp("eyes.gguf") });
+    const f = fakeLocalModel({ home, files: { fetch: s.fetch, conditions: async () => undefined, free: async () => 100 * 1024 ** 3, waits: { firstMs: 1, lookMs: 1, brokeMs: 60_000 } } });
+    await f.service.apply();
+    const ask = async () => (await fetch(`${localModel()!.baseUrl}/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages: [{ role: "user", content: "hello" }] }) })).status;
+    await until(() => existsSync(join(dir, "model.json")) && localModel() !== undefined);
+    const first = statSync(join(dir, "small.gguf")).ino;
+    s.status = 503;
+    await f.service.filesAre("again");
+    await until(() => (f.service.files() as { why?: string }).why !== undefined);
+    expect([await ask(), f.service.state().state, f.service.files()]).toMatchObject([200, "ready", { at: "waiting", beside: true }]);
+    s.status = undefined;
+    await f.service.filesAre("on");
+    await until(() => existsSync(join(dir, "small.gguf")) && statSync(join(dir, "small.gguf")).ino !== first && localModel() !== undefined && f.service.files()?.at === "here");
+    expect(await ask()).toBe(200);
   }, 60_000);
 
   test("an app that is moved or being replaced when a turn comes: its engine is found again by itself, and the next turn is answered", async () => {
@@ -620,6 +640,29 @@ describeWithEmbeddedRuntime("a bot on the local model, through the real runtime"
       await d.stop();
       await f.service.close();
     }
+  }, 60_000);
+
+  test("two chats ask when the engine has ended: that is one start that ended, not two", async () => {
+    const f = fakeLocalModel({ crashes: true });
+    await f.service.apply();
+    // An answer that breaks off is asked again by the runtime; a 422 is the last word on it.
+    const ask = async (): Promise<number | undefined> => {
+      const res = await fetch(`${localModel()!.baseUrl}/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "small", messages: [{ role: "user", content: "hello" }] }) }).catch(() => undefined);
+      await res?.text().catch(() => "");
+      return res?.status;
+    };
+    const stopped = (answers: (number | undefined)[]) => answers.includes(422);
+    // A broken HTTP connection can be observed before the host receives the child's exit.
+    // Ask both chats together on each ended start, never while it is still running.
+    for (const n of [1, 2, 3]) {
+      const answers = n === 1 ? [await ask()] : await Promise.all([ask(), ask()]);
+      expect(stopped(answers)).toBe(false);
+      await until(() => f.exits() >= n);
+      expect([f.starts(), f.exits()]).toEqual([n, n]);
+    }
+    expect(f.starts()).toBe(3);
+    expect(stopped([await ask()])).toBe(true);
+    expect(f.starts()).toBe(3);
   }, 60_000);
 
   test("a picture in the first message of a conversation begun anew: it comes with the person's words alone, what was said before is in the prompt", async () => {
