@@ -24,26 +24,37 @@ const NAMES = new Set(["MOSS", "OK", "ID", "Id"]);
 /** The headings of a saved rule's rows, which no card draws: `alwaysLine` says the rule as one sentence. */
 const RULE_ROWS = new Set(["kind", "target", "bot", "computers"]);
 
-/** Whether a file can have any of them: what `fixedWords` looks for has one of these in its text. The rest of the engine isn't parsed. */
-const MAY_ASK = /\bverbs\b|\btext\s*\(|\b(?:title|labels?|rows)["']?\s*:/;
+/** Whether a file can have any of them: each shape `fixedWords` looks for has all of these in its text. The rest of the engine isn't parsed. */
+const key = (names: string): RegExp => new RegExp(`\\b(?:${names})["']?\\s*:`);
+const SHAPES: RegExp[][] = [
+  [/\bverbs\b/], [key("labels")], [key("rows"), key("label"), key("value")],
+  [key("label"), key("kind"), /["'`](?:approve|deny)["'`]/],
+  [key("title"), key("yes|does|says|line|acts|folded|described|said")], [key("title"), key("type"), /"text"/, key("text")],
+];
+/** The cards of a call from another environment, which make their fields with `text(…)`. */
+const ASKS_AWAY = /computers[\\/](?:call-cards|node-parts)\.ts$/;
+const mayAsk = (path: string, raw: string): boolean => ASKS_AWAY.test(path) || SHAPES.some((all) => all.every((one) => one.test(raw)));
 
 /** Every fixed word of a card in one file, with its place. */
 function fixedWords(path: string, raw: string): [word: string, at: string][] {
-  const source = ts.createSourceFile(path, raw, ts.ScriptTarget.Latest, true);
+  // (Without each node's parent: nothing here goes upward, and every file of the engine that can ask is parsed.)
+  const source = ts.createSourceFile(path, raw, ts.ScriptTarget.Latest, false);
   const out: [string, string][] = [];
   const read = (n: ts.Node): void => {
-    if (ts.isStringLiteralLike(n)) { if (/[A-Za-z]{2}/.test(n.text)) out.push([n.text, `${path}:${source.getLineAndCharacterOfPosition(n.getStart()).line + 1}`]); return; }
+    if (ts.isStringLiteralLike(n)) { if (/[A-Za-z]{2}/.test(n.text)) out.push([n.text, `${path}:${source.getLineAndCharacterOfPosition(n.getStart(source)).line + 1}`]); return; }
     if (ts.isConditionalExpression(n)) { read(n.whenTrue); read(n.whenFalse); return; }
     if (ts.isBinaryExpression(n) && [ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken].includes(n.operatorToken.kind)) { read(n.left); read(n.right); return; }
     if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isSatisfiesExpression(n)) read(n.expression);
   };
   const props = (o: ts.ObjectLiteralExpression): Map<string, ts.Expression> =>
-    new Map(o.properties.flatMap((p) => (ts.isPropertyAssignment(p) ? [[p.name.getText(source).replace(/["']/g, ""), p.initializer] as const] : [])));
+    new Map(o.properties.flatMap((p) => (ts.isPropertyAssignment(p) ? [[ts.isIdentifier(p.name) ? p.name.text : p.name.getText(source).replace(/["']/g, ""), p.initializer] as const] : [])));
+  const calls = (n: ts.Node, name: string): n is ts.CallExpression => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === name;
+  const asksAway = ASKS_AWAY.test(path);
   const visit = (n: ts.Node): void => {
     // `verbs("Change", "Not now")`: a card's two answers.
-    if (ts.isCallExpression(n) && n.expression.getText(source) === "verbs") n.arguments.forEach(read);
+    if (calls(n, "verbs")) n.arguments.forEach(read);
     // The cards of a call from another environment make their fields with `text(…)`.
-    if (ts.isCallExpression(n) && n.expression.getText(source) === "text" && /computers[\\/](?:call-cards|node-parts)\.ts$/.test(path)) n.arguments.forEach(read);
+    if (asksAway && calls(n, "text")) n.arguments.forEach(read);
     if (ts.isObjectLiteralExpression(n)) {
       const p = props(n), kind = p.get("kind"), label = p.get("label"), title = p.get("title"), labels = p.get("labels"), rows = p.get("rows");
       if (label && kind && ts.isStringLiteral(kind) && (kind.text === "approve" || kind.text === "deny")) read(label);
@@ -70,7 +81,7 @@ test("every fixed word of the engine's cards has its Japanese", () => {
   for (const path of new Bun.Glob("**/*.ts").scanSync({ cwd })) {
     if (/\.test\.ts$|(?:^|[\\/])(?:tests?|fakes|conformance|testing|cowork)[\\/]/.test(path)) continue;
     const raw = readFileSync(join(cwd, path), "utf8");
-    if (MAY_ASK.test(raw)) found.push(...fixedWords(path, raw));
+    if (mayAsk(path, raw)) found.push(...fixedWords(path, raw));
   }
   expect(found.length).toBeGreaterThan(150);
   // The cards of a change MOSS makes itself, by their question: what is asked, the short form of it and the yes.
