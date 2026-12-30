@@ -47,6 +47,7 @@ struct UsageLine: Identifiable, Equatable, Sendable {
     var share: Int
     /// What a bot did by itself, under the bot's own line.
     var own = false
+    var service = false
 }
 
 extension UsageTotals.Total {
@@ -57,7 +58,7 @@ extension UsageTotals.Total {
     var costWords: String { costUsd == 0 && tokens > 0 ? phoneText("Free of charge") : costUsd.map(UsageWords.money) ?? phoneText("Not priced") }
     var words: String { tokenWords + " · " + costWords }
     fileprivate func value(_ by: UsageMeasure) -> Double { by == .cost ? costUsd ?? 0 : Double(tokens) }
-    fileprivate func amount(_ by: UsageMeasure) -> String { by == .tokens ? phoneText("{0} tokens", UsageWords.compact(tokens)) : tokens == 0 ? UsageWords.money(costUsd ?? 0) : costWords }
+    fileprivate func amount(_ by: UsageMeasure) -> String { by == .tokens ? phoneText("{0} tokens", UsageWords.compact(tokens)) : costWords }
 }
 
 extension UsageTotals {
@@ -85,7 +86,7 @@ extension UsageTotals {
         while day >= first, found.count < most {
             let part = calendar.dateComponents([.year, .month, .day], from: day)
             let key = String(format: "%04d-%02d-%02d", part.year ?? 0, part.month ?? 0, part.day ?? 0)
-            let total = used[key] ?? Total(key: key, inputTokens: 0, outputTokens: 0, costUsd: nil)
+            let total = used[key] ?? Total(key: key, inputTokens: 0, outputTokens: 0, costUsd: 0)
             found.append(UsageDay(key: key, date: day.formatted(words), value: total.value(measure), amount: total.amount(measure)))
             guard let before = calendar.date(byAdding: .day, value: -1, to: day) else { break }
             day = calendar.startOfDay(for: before)
@@ -103,7 +104,7 @@ extension UsageTotals {
 
     /// The largest first by `drawn`, a day's latest first; the rest past the limit as one line. `names`: the bots' or the
     /// sessions' names by their ids. `own`: what each bot did by itself.
-    func lines(by split: UsageSplit, drawn: UsageMeasure = .cost, names: [String: String] = [:], own: [String: Total] = [:]) -> [UsageLine] {
+    func lines(by split: UsageSplit, drawn: UsageMeasure = .cost, names: [String: String] = [:], own: [String: Total] = [:], services: [String: [Total]] = [:]) -> [UsageLine] {
         let limit = split == .day ? 60 : 8
         let sorted = groups.sorted { a, b in
             split == .day ? a.key > b.key : (b.value(drawn), b.tokens, a.key) < (a.value(drawn), a.tokens, b.key)
@@ -113,8 +114,19 @@ extension UsageTotals {
         let shown = sorted.count > limit ? Array(sorted[..<(limit - 1)]) : sorted
         var lines = shown.flatMap { total -> [UsageLine] in
             let line = UsageLine(id: total.key, title: Self.title(total.key, split, names), words: total.words, share: share(total.value(drawn)))
-            guard split == .bot, let mine = own[total.key] else { return [line] }
-            return [line, UsageLine(id: total.key + "\u{0}own", title: phoneText("On its own"), words: mine.words, share: share(mine.value(drawn)), own: true)]
+            var rows = [line]
+            if split == .bot, let mine = own[total.key] {
+                rows.append(UsageLine(id: total.key + "\u{0}own", title: phoneText("On its own"), words: mine.words, share: share(mine.value(drawn)), own: true))
+            }
+            if split == .bot || split == .session {
+                let parts = (services[total.key] ?? []).filter { $0.key.hasPrefix("service:") || $0.key.hasPrefix("unpriced:") }
+                let charges = Dictionary(grouping: parts) { String($0.key.drop(while: { $0 != ":" })) }
+                for key in charges.keys.sorted() {
+                    let part = Self.together(charges[key] ?? [], key: key)
+                    rows.append(UsageLine(id: total.key + "\u{0}" + key, title: Self.title("service" + key, .model, names), words: part.total.costWords + (part.partly ? " + ?" : ""), share: share(part.total.value(drawn)), service: true))
+                }
+            }
+            return rows
         }
         if sorted.count > limit {
             let rest = Array(sorted[(limit - 1)...])
@@ -126,6 +138,9 @@ extension UsageTotals {
     private static func title(_ key: String, _ split: UsageSplit, _ names: [String: String]) -> String {
         switch split {
         case .source: return PlanWords.source(key)
+        case .model where key.hasPrefix("service:") || key.hasPrefix("unpriced:"):
+            let label = String(key.drop(while: { $0 != ":" }).dropFirst())
+            return label == "Voice" ? phoneText("Voice") : Sealed.visible(label)
         case .bot: return key == "-" ? phoneText("No bot") : Sealed.visible(names[key] ?? key)
         case .session: return key == "-" ? phoneText("No session") : key == "private-chats" ? phoneText("Private chats") : Sealed.visible(names[key] ?? key)
         default: return key == "-" || key == "unknown" ? phoneText("Unknown") : Sealed.visible(key)

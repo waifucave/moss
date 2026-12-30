@@ -144,27 +144,35 @@ internal fun UsagePanel(sessions: SessionsListModel) {
         }
         CodeRead(group, {
             val totals = code.usage(host, from, to, group.key)
-            // Whose lines they are, and how much of each was the bot's own doing, for the first twenty as on the desktop. Neither coming leaves the lines as they are.
+            // Fetch details for the rows that can appear under either measure.
             val names = when (group) {
                 UsageSplit.Bot -> workReply { sessions.client.bots() }.orEmpty().associate { it.id to it.name }
                 UsageSplit.Session -> sessions.rows.associate { it.id to (it.title ?: phoneText(it.untitled)) }
                 else -> emptyMap()
             }
-            val own = if (group != UsageSplit.Bot) emptyMap() else coroutineScope {
-                totals.map { it.title }.filter { it != "-" }.take(20).map { id ->
-                    async { id to workReply { code.usage(host, from, to, "kind", id) }?.firstOrNull { it.title == "own" } }
-                }.awaitAll().mapNotNull { (id, part) -> part?.let { id to it } }.toMap()
+            val parts = if (group != UsageSplit.Bot && group != UsageSplit.Session) emptyMap() else coroutineScope {
+                val shown = UsageMeasure.entries.flatMap { by ->
+                    totals.sortedWith(compareByDescending<TokenAmount> { if (by == UsageMeasure.Cost) it.usd ?: 0.0 else (it.input + it.output).toDouble() }
+                        .thenByDescending { it.input + it.output }.thenBy { it.title }).take(8)
+                }
+                shown.map { it.title }.distinct().filter { it != "-" }.map { id ->
+                    async { id to workReply {
+                        if (group == UsageSplit.Bot) code.usage(host, from, to, "kind", bot = id)
+                        else code.usage(host, from, to, "kind", session = id)
+                    }.orEmpty() }
+                }.awaitAll().toMap()
             }
-            Triple(totals, names, own)
-        }) { (totals, names, own) ->
+            Triple(totals, names, parts)
+        }) { (totals, names, parts) ->
+            val own = parts.mapNotNull { (id, kinds) -> kinds.firstOrNull { it.title == "own" }?.let { id to it } }.toMap()
             WorkHeading(phoneText("Totals"))
             if (totals.isEmpty()) CodeNote(phoneText("No usage in this period."))
             else {
                 val (large, beside, note) = totals.headline(measure)
                 AmountLine(large, beside, note = note)
             }
-            totals.lines(group, totals.drawn(measure), names, own).forEachIndexed { i, line ->
-                AmountLine(line.title, line.words, line.own, share = line.share, tag = if (i == 0) "usage-line-first" else null)
+            totals.lines(group, totals.drawn(measure), names, own, parts).forEachIndexed { i, line ->
+                AmountLine(line.title, line.words, line.own || line.service, share = line.share.takeUnless { line.service }, tag = if (i == 0) "usage-line-first" else if (line.service) "usage-service" else null)
             }
         }
         var show by remember { mutableStateOf(false) }

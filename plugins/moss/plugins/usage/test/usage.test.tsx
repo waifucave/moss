@@ -272,6 +272,22 @@ describe("the Usage section of Settings", () => {
     own.unmount();
   });
 
+  for (const by of ["bot", "session"] as const) test("service costs under each " + by + ", including a voice without a price", async () => {
+    const voice = { ...use("voice1", "Voice"), provider: "plugin:sample", bot: "alpha", session: "b_alpha", inputTokens: 0, outputTokens: 0 };
+    const { container } = render(<UsageView api={memoryUsage([voice, { ...voice, id: "voice2", bot: "beta", session: "b_beta", costUsd: 0.12 }])} now={() => NOW} by={by} />);
+    await settle();
+    const rows = [...container.querySelectorAll("tbody tr")].map((r) => [r.children[0]?.textContent, r.children[3]?.textContent]);
+    expect(rows).toEqual([[by === "bot" ? "beta" : "b_beta", "$0.12"], ["Voice", "$0.12"], [by === "bot" ? "alpha" : "b_alpha", "not priced"], ["Voice", "not priced"]]);
+    expect(container.querySelector(".cl-usage__day:last-child")?.getAttribute("aria-label")).toContain("$0.12");
+  });
+
+  test("a priced call and an unpriced reply make one partial service row", async () => {
+    const voice = { ...use("voice1", "Voice"), provider: "plugin:sample", session: "s_alpha", inputTokens: 0, outputTokens: 0 };
+    const { container } = render(<UsageView api={memoryUsage([voice, { ...voice, id: "voice2", costUsd: 0.12 }])} now={() => NOW} by="session" />);
+    await settle();
+    expect([...container.querySelectorAll("tr[data-own]")].map((r) => r.children[3]?.textContent)).toEqual(["$0.12 + ?"]);
+  });
+
   test("a local server beside a paid provider: the paid sum alone, the server's own row Free", async () => {
     const both = await page([use("l:1", "ollama-local/qwen3:8b", 0), use("p:1", "anthropic/claude-sonnet-5-5", 0.5)]);
     expect([both.hero, both.costs]).toEqual(["$0.50", ["$0.50", "Free"]]);

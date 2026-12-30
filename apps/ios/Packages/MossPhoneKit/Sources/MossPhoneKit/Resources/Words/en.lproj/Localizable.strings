@@ -97,6 +97,7 @@
 "A small model that answers when no provider is set up or there is no internet." = "A small model that answers when no provider is set up or there is no internet.";
 "A tool stopped with an error. Check what it finished before continuing." = "A tool stopped with an error. Check what it finished before continuing.";
 "A wave beside the microphone opens a talk with the session: you speak, its answer is said aloud, and one press ends it." = "A wave beside the microphone opens a talk with the session: you speak, its answer is said aloud, and one press ends it.";
+"API version" = "API version";
 "AWS Region" = "AWS Region";
 "About" = "About";
 "About " = "About ";
@@ -342,6 +343,7 @@
 "Auto" = "Auto";
 "Auto-compact at" = "Auto-compact at";
 "Automatic" = "Automatic";
+"Automatic follows the last device you used. Choose a city to keep its time when you travel." = "Automatic follows the last device you used. Choose a city to keep its time when you travel.";
 "Automatic summary" = "Automatic summary";
 "Available" = "Available";
 "Available on demand" = "Available on demand";
@@ -349,6 +351,7 @@
 "Avatar" = "Avatar";
 "Average" = "Average";
 "Awake" = "Awake";
+"Azure resource name" = "Azure resource name";
 "Back" = "Back";
 "Back beside the chat" = "Back beside the chat";
 "Back from Plugins" = "Back from Plugins";
@@ -510,9 +513,12 @@
 "Choose a different AWS Region or change where Claude runs." = "Choose a different AWS Region or change where Claude runs.";
 "Choose a folder" = "Choose a folder";
 "Choose a folder instead" = "Choose a folder instead";
+"Choose a model." = "Choose a model.";
 "Choose a part of the page, or drag over an area. It goes into your message." = "Choose a part of the page, or drag over an area. It goes into your message.";
 "Choose a recent folder or enter a path relative to your home folder." = "Choose a recent folder or enter a path relative to your home folder.";
 "Choose a session" = "Choose a session";
+"Choose a time zone." = "Choose a time zone.";
+"Choose an available model." = "Choose an available model.";
 "Choose another" = "Choose another";
 "Choose another bot" = "Choose another bot";
 "Choose another session" = "Choose another session";
@@ -578,6 +584,8 @@
 "Comfortable" = "Comfortable";
 "Command" = "Command";
 "Command failed" = "Command failed";
+"Command safety check" = "Command safety check";
+"Command safety check effort" = "Command safety check effort";
 "Commands" = "Commands";
 "Compact" = "Compact";
 "Compact session" = "Compact session";
@@ -640,6 +648,8 @@
 "Controls when MOSS asks for your approval before running commands." = "Controls when MOSS asks for your approval before running commands.";
 "Conversation" = "Conversation";
 "Conversation header" = "Conversation header";
+"Conversation title effort" = "Conversation title effort";
+"Conversation titles" = "Conversation titles";
 "Conversation unavailable in MOSS Code." = "Conversation unavailable in MOSS Code.";
 "Conversations" = "Conversations";
 "Cool" = "Cool";
@@ -825,6 +835,7 @@
 "Days" = "Days";
 "Declined" = "Declined";
 "Default" = "Default";
+"Default effort" = "Default effort";
 "Default model" = "Default model";
 "Delete" = "Delete";
 "Delete a file?" = "Delete a file?";
@@ -843,6 +854,7 @@
 "Deleted when you close it or stay disconnected for a minute." = "Deleted when you close it or stay disconnected for a minute.";
 "Denied" = "Denied";
 "Deny" = "Deny";
+"Deployment names" = "Deployment names";
 "Description" = "Description";
 "Description from commits" = "Description from commits";
 "Design · FigCraft" = "Design · FigCraft";
@@ -962,7 +974,10 @@
 "Enter a value up to 8,192 characters." = "Enter a value up to 8,192 characters.";
 "Enter owner/repository to find another one." = "Enter owner/repository to find another one.";
 "Enter privately" = "Enter privately";
+"Enter the model ID enabled in this workspace." = "Enter the model ID enabled in this workspace.";
 "Enter the pairing code" = "Enter the pairing code";
+"Enter the resource name, without the rest of the address." = "Enter the resource name, without the rest of the address.";
+"Enter the workspace ID from your Virginia endpoint." = "Enter the workspace ID from your Virginia endpoint.";
 "Enter {0}'s password first." = "Enter {0}'s password first.";
 "Enter %@'s password first." = "Enter %1$@'s password first.";
 "Enter %lld's password first." = "Enter %1$lld's password first.";
@@ -1248,6 +1263,7 @@
 "I need the desktop app" = "I need the desktop app";
 "Icon" = "Icon";
 "Idle" = "Idle";
+"If the deployment differs from the model ID, enter model=deployment. Separate pairs with commas." = "If the deployment differs from the model ID, enter model=deployment. Separate pairs with commas.";
 "If you answered No when the app asked to find devices on your local network, turn Local Network on for this app in Settings > Privacy & Security > Local Network." = "If you answered No when the app asked to find devices on your local network, turn Local Network on for this app in Settings > Privacy & Security > Local Network.";
 "If you stop, nothing is left there." = "If you stop, nothing is left there.";
 "Image" = "Image";
@@ -1398,6 +1414,7 @@
 "Last connected {0}." = "Last connected {0}.";
 "Last connected %@." = "Last connected %1$@.";
 "Last connected %lld." = "Last connected %1$lld.";
+"Last device time zone" = "Last device time zone";
 "Last five" = "Last five";
 "Last seen" = "Last seen";
 "Last seen " = "Last seen ";
@@ -1410,6 +1427,7 @@
 "Layout" = "Layout";
 "Learn more" = "Learn more";
 "Leave" = "Leave";
+"Leave blank for OpenAI v1. For a classic deployment, enter its API version." = "Leave blank for OpenAI v1. For a classic deployment, enter its API version.";
 "Leave it empty to use the project your key belongs to." = "Leave it empty to use the project your key belongs to.";
 "Leave off this environment" = "Leave off this environment";
 "Leave your devices" = "Leave your devices";
@@ -1552,6 +1570,8 @@
 "Measure" = "Measure";
 "Medium" = "Medium";
 "Memory" = "Memory";
+"Memory upkeep" = "Memory upkeep";
+"Memory upkeep effort" = "Memory upkeep effort";
 "Menu" = "Menu";
 "Merged" = "Merged";
 "Message" = "Message";
@@ -1587,6 +1607,7 @@
 "Mobile" = "Mobile";
 "Model" = "Model";
 "Model (optional)" = "Model (optional)";
+"Model ID" = "Model ID";
 "Model and effort" = "Model and effort";
 "Model providers" = "Model providers";
 "Model, {0}" = "Model, {0}";
@@ -2422,6 +2443,7 @@
 "Rotate" = "Rotate";
 "Round" = "Round";
 "Routine" = "Routine";
+"Routine time zone" = "Routine time zone";
 "Routines" = "Routines";
 "Routines with no internet" = "Routines with no internet";
 "Row" = "Row";
@@ -2555,6 +2577,8 @@
 "Session" = "Session";
 "Session ID" = "Session ID";
 "Session actions" = "Session actions";
+"Session cleanup" = "Session cleanup";
+"Session cleanup effort" = "Session cleanup effort";
 "Session controls" = "Session controls";
 "Session files" = "Session files";
 "Session is {0}" = "Session is {0}";
@@ -2912,6 +2936,7 @@
 "The camera is only used to read the code. Nothing is recorded." = "The camera is only used to read the code. Nothing is recorded.";
 "The change wasn’t confirmed. Check the environment before trying again." = "The change wasn’t confirmed. Check the environment before trying again.";
 "The change wasn’t confirmed. Check the linked environment." = "The change wasn’t confirmed. Check the linked environment.";
+"The command safety check needs your confirmation." = "The command safety check needs your confirmation.";
 "The command you allowed didn't run." = "The command you allowed didn't run.";
 "The command you allowed finished with exit {0}." = "The command you allowed finished with exit {0}.";
 "The command you allowed finished with exit %@." = "The command you allowed finished with exit %1$@.";
@@ -2955,6 +2980,7 @@
 "The library can't be read now" = "The library can't be read now";
 "The lines of this change weren’t kept." = "The lines of this change weren’t kept.";
 "The link ended. This tab will close when you leave." = "The link ended. This tab will close when you leave.";
+"The local model cannot fit the instructions. Choose a model with a longer context." = "The local model cannot fit the instructions. Choose a model with a longer context.";
 "The local model couldn't start on this environment. Try again, or choose another model." = "The local model couldn't start on this environment. Try again, or choose another model.";
 "The local model stopped while it was answering. Try again, or choose another model." = "The local model stopped while it was answering. Try again, or choose another model.";
 "The local model's files were moved or deleted. MOSS is looking for them: try again in a moment." = "The local model's files were moved or deleted. MOSS is looking for them: try again in a moment.";
@@ -3060,6 +3086,7 @@
 "This device can't write down that language yet." = "This device can't write down that language yet.";
 "This device was removed." = "This device was removed.";
 "This environment" = "This environment";
+"This environment could not load the local model. Choose a smaller model." = "This environment could not load the local model. Choose a smaller model.";
 "This environment uses ordinary helpers." = "This environment uses ordinary helpers.";
 "This file can’t be previewed here." = "This file can’t be previewed here.";
 "This file changed since you opened it" = "This file changed since you opened it";
@@ -3362,6 +3389,7 @@
 "Waiting for approval" = "Waiting for approval";
 "Waiting for microphone access" = "Waiting for microphone access";
 "Waiting for output" = "Waiting for output";
+"Waiting for the local model. Loading it can take a few minutes." = "Waiting for the local model. Loading it can take a few minutes.";
 "Waiting for you" = "Waiting for you";
 "Waiting for your answer" = "Waiting for your answer";
 "Waiting for your answer below" = "Waiting for your answer below";
@@ -3471,10 +3499,13 @@
 "Works without asking, as you would yourself." = "Works without asking, as you would yourself.";
 "Works without asking. Your secrets stay closed." = "Works without asking. Your secrets stay closed.";
 "Workspace" = "Workspace";
+"Workspace ID" = "Workspace ID";
 "Write the new name after /rename." = "Write the new name after /rename.";
 "Writing" = "Writing";
 "Written" = "Written";
 "Wrote" = "Wrote";
+"Wrote: " = "Wrote: ";
+"Xhigh" = "Xhigh";
 "Yellow" = "Yellow";
 "Yes" = "Yes";
 "Yesterday" = "Yesterday";
@@ -3583,6 +3614,7 @@
 "current commit" = "current commit";
 "day" = "day";
 "done" = "done";
+"effort" = "effort";
 "environment" = "environment";
 "failed" = "failed";
 "finished" = "finished";
@@ -3640,6 +3672,7 @@
 "said %@ times" = "said %1$@ times";
 "said %lld times" = "said %1$lld times";
 "session" = "session";
+"speed" = "speed";
 "start {0}{1}" = "start {0}{1}";
 "start %@%@" = "start %1$@%2$@";
 "start %@%lld" = "start %1$@%2$lld";
@@ -3846,6 +3879,16 @@
 "{0} is kept until you answer" = "{0} is kept until you answer";
 "%@ is kept until you answer" = "%1$@ is kept until you answer";
 "%lld is kept until you answer" = "%1$lld is kept until you answer";
+"{0} is no longer available. Choose {1} or another model for this session." = "{0} is no longer available. Choose {1} or another model for this session.";
+"%@ is no longer available. Choose %@ or another model for this session." = "%1$@ is no longer available. Choose %2$@ or another model for this session.";
+"%@ is no longer available. Choose %lld or another model for this session." = "%1$@ is no longer available. Choose %2$lld or another model for this session.";
+"%lld is no longer available. Choose %@ or another model for this session." = "%1$lld is no longer available. Choose %2$@ or another model for this session.";
+"%lld is no longer available. Choose %lld or another model for this session." = "%1$lld is no longer available. Choose %2$lld or another model for this session.";
+"{0} is no longer available. Choose {1} or another model in the bot's settings." = "{0} is no longer available. Choose {1} or another model in the bot's settings.";
+"%@ is no longer available. Choose %@ or another model in the bot's settings." = "%1$@ is no longer available. Choose %2$@ or another model in the bot's settings.";
+"%@ is no longer available. Choose %lld or another model in the bot's settings." = "%1$@ is no longer available. Choose %2$lld or another model in the bot's settings.";
+"%lld is no longer available. Choose %@ or another model in the bot's settings." = "%1$lld is no longer available. Choose %2$@ or another model in the bot's settings.";
+"%lld is no longer available. Choose %lld or another model in the bot's settings." = "%1$lld is no longer available. Choose %2$lld or another model in the bot's settings.";
 "{0} is off" = "{0} is off";
 "%@ is off" = "%1$@ is off";
 "%lld is off" = "%1$lld is off";
@@ -3866,6 +3909,12 @@
 "{0} is offline, so this session can’t be deleted now." = "{0} is offline, so this session can’t be deleted now.";
 "%@ is offline, so this session can’t be deleted now." = "%1$@ is offline, so this session can’t be deleted now.";
 "%lld is offline, so this session can’t be deleted now." = "%1$lld is offline, so this session can’t be deleted now.";
+"{0} is unavailable through this provider. Pick another model for this session." = "{0} is unavailable through this provider. Pick another model for this session.";
+"%@ is unavailable through this provider. Pick another model for this session." = "%1$@ is unavailable through this provider. Pick another model for this session.";
+"%lld is unavailable through this provider. Pick another model for this session." = "%1$lld is unavailable through this provider. Pick another model for this session.";
+"{0} is unavailable through this provider. Pick another model in the bot's settings." = "{0} is unavailable through this provider. Pick another model in the bot's settings.";
+"%@ is unavailable through this provider. Pick another model in the bot's settings." = "%1$@ is unavailable through this provider. Pick another model in the bot's settings.";
+"%lld is unavailable through this provider. Pick another model in the bot's settings." = "%1$lld is unavailable through this provider. Pick another model in the bot's settings.";
 "{0} is used up for now. Try again later, or choose another model." = "{0} is used up for now. Try again later, or choose another model.";
 "%@ is used up for now. Try again later, or choose another model." = "%1$@ is used up for now. Try again later, or choose another model.";
 "%lld is used up for now. Try again later, or choose another model." = "%1$lld is used up for now. Try again later, or choose another model.";

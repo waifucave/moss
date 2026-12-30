@@ -28,6 +28,8 @@ const full: SettingsSources = {
   appearance: () => [{ pluginId: "moss/base-theme", name: "Plain", themes: [{ id: "base" }], locales: [{ lang: "de" }] }],
   coding: { instructions: async () => "Be brief.", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {}, statusLabels: () => false, setStatusLabels: async () => {}, transcript: () => "standard", setTranscript: async () => {}, notices: () => "all", setNotices: async () => {} },
   defaultModel: () => "anthropic/claude-x",
+  zone: { read: () => ({ pin: "auto", device: "UTC" }), pin: () => {}, report: () => {} },
+  jobs: { get: () => ({ model: null, explicit: false, effort: null, efforts: ["low"], permitted: [] }), set: () => {} },
   localModel: () => ({ state: "ready", name: "Small" }), setLocalModel: async () => {}, localFiles: () => ({ at: "here", total: 1_252_647_520 }), setLocalFiles: async () => {}, offline: () => ({ when: "ask", routines: "skip" }), setOffline: async () => {},
   toolRows: () => [{ pluginId: "moss/web", name: "Web", server: "web", tools: [{ permission: "ask" }] }],
   apps: () => [{ row: "opensky:foreground", name: "Your mouse and keyboard", answer: "ask", at: 0 }, { row: "opensky:com.apple.TextEdit", name: "TextEdit", answer: "always", at: 1 }], setApp: () => {},

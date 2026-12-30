@@ -20,7 +20,7 @@ import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { APP_METHODS, BOT_FILES_MAX, IMAGE_ATTACH_MAX_LONG_EDGE, shortAccessCardOf, unlockGivenOf, BotFace as ProtocolBotFace, CORE_EVENT_NOTIFICATION, MessageReplyOn, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
-import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
+import { adoptHomeEngine, afterAdopt, cliLauncher, engineResetCommand, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
 import { BRING_ANSWER_MS, createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallAttempts, InstallGate, MOSS_APP_FEED_PREFIX, runsFromImage, startUpdater, updateNotice, WentBack, type Updater } from "@waifucave/moss-app-release/updater";
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
@@ -352,7 +352,7 @@ const { catchUp, event: releaseEvent, bringWatch } = createRelease({
   heldBack: (version) => wentBack.holds(version) ? wentBack.from : undefined,
   mayInstall: async () => !editors.dirty,
   // The way out for a MOSS that can never connect: its own engine takes the home's out (`engine reset`); the next start installs its own.
-  resetCommand: () => (bundledEngine === undefined ? undefined : `"${bundledEngine}" engine reset`),
+  resetCommand: () => engineResetCommand(bundledEngine, process.env),
   bring: async (p) => {
     const c = connection.client;
     if (c === undefined) throw new Error("not connected");
@@ -821,6 +821,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
   // The press record: what MOSS's main process saw come to its window (§5.5), never a page's word.
   win.webContents.on("before-mouse-event", (_event, mouse) => {
     if (mouse.type !== "mouseDown" || (panel && !menuPanel?.settled)) return;
+    presence.input();
     // A window point (press.ts windowPointOf): the screen point less the window's content origin.
     const point = windowPointOf(mouse, win.getContentBounds());
     record.mouseDown(id, point);
@@ -831,6 +832,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
     }
   });
   win.webContents.on("before-input-event", (event, input) => {
+    if (input.type === "keyDown" && !input.isAutoRepeat) presence.input();
     if (panel && closesMenuPanel(input)) { event.preventDefault(); menuPanel?.close(); return; }
     if (runAppShortcut(input, process.platform, { quit: () => app.quit(), closeWindow: () => { if (!panel && fileInFront) win.webContents.send("moss:close-file"); else win.close(); }, settings: showSettings })) { event.preventDefault(); return; }
     if (isTalkKey(input) || (talk.holding && input.type === "keyUp" && input.code === "Space")) {

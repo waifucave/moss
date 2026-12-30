@@ -26,7 +26,7 @@ import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, t
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { pluginIconFile } from "./ui/plugin-icon";
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
-import { APP_METHODS, AtWorkChangedEvent, COMPUTERS_METHODS, ScreenUseChangedEvent, type ScreenUse, type AtWork, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
+import { deviceZoneReporter, APP_METHODS, AtWorkChangedEvent, COMPUTERS_METHODS, ScreenUseChangedEvent, type ScreenUse, type AtWork, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
 import { systemAccentFromOs } from "@waifucave/moss-plugin-sdk";
 import { testBrowserNames } from "./browser/test-names";
 import { BROWSER_ASSETS, createBrowserHost, isBrowserContents, type BrowserHost } from "./browser/index";
@@ -37,7 +37,7 @@ import { buttonAt, inWindow, MISS_BOUND_MS, MissWatch, type Box } from "./sealed
 import { coverAdvice, coverName, isOurProgram, loadWindowList, pressCoverRead, windowIdOfMediaSource, type WindowList } from "./overlap";
 import { HANG_COMPOSITOR_MS, HANG_PING_MS, HangWatch, hangVerdict, type PingResult } from "./hang";
 import { appIdentity, daemonHome, parseLaunchArgs, resolveAppProfile, SMOKE_PREFIX, UI_PARTITION } from "./identity";
-import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, engineAnswered, prepareHomeEngine, preparedNoLoginUnit, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
+import { adoptHomeEngine, afterAdopt, cliLauncher, engineResetCommand, installEngineCopy, locateDaemonBinary, engineAnswered, prepareHomeEngine, preparedNoLoginUnit, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
 import { appRelease, BRING_ANSWER_MS, bundlePathOf, createRelease, writeOwnRecord } from "./release";
 import { EngineAway } from "./engine-away";
 import { Pair, type PairState } from "./pair/pair";
@@ -385,7 +385,7 @@ const { catchUp, event: releaseEvent, bringWatch, notice: releaseNotice } = crea
   // An install that did not start: the panels are held again for the engine.
   installFailed: () => { updateConsent.reset(); unsavedReport.resume(); },
   // The way out for an app that can never connect: the engine of its own bundle takes the home's engine out (`engine reset`), and the next start installs its own.
-  resetCommand: () => { const b = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath }); return b === undefined ? undefined : `"${b}" engine reset`; },
+  resetCommand: () => engineResetCommand(locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath, placement: true }), env),
   bring: async (p) => await pair.client!.request<{ state: "waiting" | "switching" }>("release.bring", p, BRING_ANSWER_MS),
   // A switch whose new engine hasn't answered: start it through the OS (the login item runs it under `supervise`; with none registered, register it first).
   // A test-marked build never registers a login item or starts the daemon through the OS.
@@ -4090,6 +4090,7 @@ function mainState(): MainWindowState {
  *  `PRESENCE_REFRESH_MS`; an engine that doesn't serve it yet is asked again on the next connection. */
 let lastSaid = "";
 let presenceClient: DaemonClient | undefined;
+const reportDeviceZone = deviceZoneReporter();
 const presence = new PresenceReporter({
   read: () => {
     const st = mainState();
@@ -5215,6 +5216,7 @@ function watchWindow(win: BrowserWindow): void {
       sends.release(id, { kind: "key", key: input.key, ...(f !== null && !f.detached ? { frame: `${f.processId}:${f.routingId}` } : {}) });
     }
     if (input.type === "keyDown" || input.type === "rawKeyDown") {
+      if (!input.isAutoRepeat && !isBackgroundWindow(id)) void reportDeviceZone(pair?.client, "input");
       menus.input(id);
       // The frames the key went down in (the focused frame and the frames it sits in): a key held down repeats, which is no new press.
       if (isBackgroundWindow(id)) sends.input(id);
@@ -5232,6 +5234,7 @@ function watchWindow(win: BrowserWindow): void {
     }
   });
   win.webContents.on("before-mouse-event", (_event, mouse) => {
+    if (mouse.type === "mouseDown" && !isBackgroundWindow(id)) void reportDeviceZone(pair?.client, "input");
     const at = { x: mouse.globalX ?? 0, y: mouse.globalY ?? 0 };
     if (mouse.type === "mouseUp") {
       // A click sends on its release: the release the main process saw counts as the input too, so a person who holds the

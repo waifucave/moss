@@ -345,7 +345,8 @@ class CodeToolsTest {
             Decode.parse("""{"groups":[{"key":"own","inputTokens":5,"outputTokens":2}]}""")
         }) { it }
         assertEquals(listOf(TokenAmount("own", 5, 2, null)), calls.usage(null, 0, 9, "kind", "alpha"))
+        calls.usage(null, 0, 9, "kind", session = "b_alpha")
         calls.usage(null, 0, 9, "computer")
-        assertEquals(listOf("""{"from":0,"to":9,"groupBy":"kind","bot":"alpha"}""", """{"from":0,"to":9,"groupBy":"computer"}"""), asked)
+        assertEquals(listOf("""{"from":0,"to":9,"groupBy":"kind","bot":"alpha"}""", """{"from":0,"to":9,"groupBy":"kind","session":"b_alpha"}""", """{"from":0,"to":9,"groupBy":"computer"}"""), asked)
     }
 }

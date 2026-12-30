@@ -49,6 +49,7 @@
     },
     "moss.usage.tokens": "{count}トークン",
     "moss.usage.unpriced": "料金不明",
+    "moss.usage.voice": "音声",
     "moss.usage.free": "無料",
     "moss.usage.partlyPriced": "一部の料金が不明なため、実際の費用はこの金額以上です",
     "moss.usage.noBot": "ボットなし",

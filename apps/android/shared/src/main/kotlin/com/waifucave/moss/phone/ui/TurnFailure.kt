@@ -36,11 +36,12 @@ internal fun Warning.tint(): CardTint = MossTheme.colors.let { if (this == Warni
 internal fun WarningCard(warning: Warning, words: String, modifier: Modifier) {
     val tint = warning.tint()
     val red = warning == Warning.modelEnded
-    val said = phoneText("Warning. ") + words
+    val shown = phoneText(words)
+    val said = phoneText("Warning. ") + shown
     Row(modifier.fillMaxWidth().alertCard(tint.ground, tint.rim).testTag(if (red) "warning-red" else "warning-orange"),
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(MossIcon.Alert.vector, null, tint = tint.ink, modifier = Modifier.size(20.dp))
-        Text(words, style = MossType.chat, color = tint.ink, modifier = Modifier.weight(1f).semantics { contentDescription = said; liveRegion = LiveRegionMode.Polite })
+        Text(shown, style = MossType.chat, color = tint.ink, modifier = Modifier.weight(1f).semantics { contentDescription = said; liveRegion = LiveRegionMode.Polite })
     }
 }
 

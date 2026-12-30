@@ -26,6 +26,7 @@ import { permittedProviders, providerBaseUrlFor, type Settings } from "../../set
 import { sessionCredentialAllowlist, type HostCredentialBroker } from "../host-credentials";
 import { credentialPresenceFrom } from "../keychain";
 import { runtimeModelId } from "../model-tag";
+import { tenantRoute } from "../model-plugins/tenant";
 import { installedModelPlugins } from "../model-plugins";
 import type { ModelPlugins } from "../model-plugins/service";
 import { providerFor } from "../provider-selection";
@@ -67,8 +68,13 @@ export function botProviderFill(deps: BotProviderFillDeps): (model: string, opti
     // authoritative).
     // A local server's own model names likewise (2026-11-24: its live models are the ones listed, `local-servers.ts`).
     const local = isLocalServerProvider(activeCatalog(), selection.providerId);
-    options.provider = baseUrl === undefined
-      ? (local ? { ...selection, allowUnlisted: true } : selection)
+    const plugins = (deps.modelPlugins ?? installedModelPlugins)();
+    const tenant = tenantRoute(selection.providerId, options.model, plugins?.snapshot?.tenants?.[selection.providerId]);
+    if (tenant && baseUrl === undefined) {
+      options.model = tenant.model;
+      options.provider = { ...selection, connection: tenant.connection, allowUnlisted: tenant.allowUnlisted };
+    } else options.provider = baseUrl === undefined
+      ? (local || selection.providerId === "siliconflow-cn" ? { ...selection, allowUnlisted: true } : selection)
       : { ...selection, connection: { baseUrl, endpointOrigin: "user", local: true }, allowUnlisted: true };
     // The catalog slots a subagent may resolve: the bot's own model's provider and the ones approved for this bot, each
     // permitted and credentialed now (review r1 (h)).
@@ -84,7 +90,7 @@ export function botProviderFill(deps: BotProviderFillDeps): (model: string, opti
     // The model plugins' code adapters too: only those of the providers the bot is allowed.
     // A provider the user pointed at an endpoint of their own is served by its plugin too, whose fetch reaches that
     // origin alone (model-plugins/user-endpoint.ts).
-    const modelProviders = (deps.modelPlugins ?? installedModelPlugins)()?.sessionOption({ caller: { kind: "core" }, ...(ctx === undefined ? {} : { session: ctx.sessionId }), providers: allowed });
+    const modelProviders = plugins?.sessionOption({ caller: { kind: "core" }, ...(ctx === undefined ? {} : { session: ctx.sessionId }), providers: allowed });
     // The local model's session has a catalog of that one model: the SDK's own names none.
     if (own !== undefined) options.modelProviders = { catalog: own.file };
     else if (modelProviders !== undefined) options.modelProviders = modelProviders;

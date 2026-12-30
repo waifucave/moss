@@ -175,11 +175,14 @@ class RoutineTest {
     @Test fun aTimeInAnotherZoneSaysWhichUntilAnotherIsChosen() = runTest {
         val m = RoutinesModel(SampleData.bots.first { it.id == "juniper" }, FakeEngineClient(Scenario.quiet)).also { it.load() }
         val fares = m.routines!!.first { it.id == "fares" }
-        assertEquals("New York time", fares.zoneWords)
+        val expected = if (java.util.TimeZone.getDefault().id == "America/New_York") null else "New York time"
+        assertEquals(expected, fares.zoneWords)
         assertNull("every so often is the same everywhere", fares.copy(schedule = "every 6h").zoneWords)
-        assertNull("one moment is one moment", fares.copy(once = true).zoneWords)
+        assertEquals(fares.zoneWords, fares.copy(once = true).zoneWords)
+        assertNull(fares.copy(zone = java.util.TimeZone.getDefault().id).zoneWords)
+        assertNull(fares.copy(once = true, zone = java.util.TimeZone.getDefault().id).zoneWords)
         val e = RoutineEditModel(fares, m).also { it.load() }
-        assertEquals("New York time", e.zoneWords)
+        assertEquals(expected, e.zoneWords)
         e.hour = 10
         assertNull(e.zoneWords)
     }

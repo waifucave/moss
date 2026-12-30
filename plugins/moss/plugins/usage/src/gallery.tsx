@@ -83,6 +83,19 @@ export const USAGE_STORIES: UsageStory[] = [
   },
   ...(["light", "dark"] as const).flatMap((look): UsageStory[] => [
     {
+      id: `usage/settings-voice-${look}`,
+      title: "Usage by bot and session, with priced and unpriced speech",
+      width: 720, height: 610, theme: "base-" + look, ready: loaded,
+      render: () => (
+        <SettingsPage>
+          <UsageView api={memoryUsage([
+            { ...CLOUD_ROWS[0]!, source: "moss", model: "Voice", provider: "plugin:example", at: NOW - 60_000, session: "b_alpha", bot: "alpha", inputTokens: 0, outputTokens: 0, costUsd: 0.12 },
+            { id: "voice2", source: "moss", computer: "Studio", model: "Voice", provider: "plugin:example", at: NOW - 120_000, session: "b_beta", bot: "beta", inputTokens: 0, outputTokens: 0 },
+          ])} now={now} by={look === "light" ? "bot" : "session"} />
+        </SettingsPage>
+      ),
+    },
+    {
       id: `usage/settings-moss-cloud-${look}`,
       title: `Settings → Usage: MOSS Cloud alone, ${look}: what the person has today, then everybody's month for whoever runs it`,
       width: 720,

@@ -52,11 +52,11 @@
         "observedAt": "2026-09-25T11:00:00Z"
       },
       "maxOutputTokens": {
-        "value": 5000,
+        "value": 10000,
         "source": "official-doc",
-        "sourceRef": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-lite.html — Amazon Nova Lite per-model card maximum output 5000 tokens",
+        "sourceRef": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-lite.html — Amazon Nova Lite per-model card \"Max output tokens: 10K\" (read 2026-12-29)",
         "confidence": "declared",
-        "observedAt": "2026-09-25T11:00:00Z"
+        "observedAt": "2026-12-29T00:00:00Z"
       },
       "inputModalities": {
         "value": [
@@ -152,11 +152,11 @@
         "observedAt": "2026-09-25T11:00:00Z"
       },
       "maxOutputTokens": {
-        "value": 5000,
+        "value": 10000,
         "source": "official-doc",
-        "sourceRef": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-micro.html — Amazon Nova Micro per-model card maximum output 5000 tokens",
+        "sourceRef": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-micro.html — Amazon Nova Micro per-model card \"Max output tokens: 10K\" (read 2026-12-29)",
         "confidence": "declared",
-        "observedAt": "2026-09-25T11:00:00Z"
+        "observedAt": "2026-12-29T00:00:00Z"
       },
       "inputModalities": {
         "value": [
@@ -349,11 +349,11 @@
         "observedAt": "2026-09-25T11:00:00Z"
       },
       "maxOutputTokens": {
-        "value": 5000,
+        "value": 10000,
         "source": "official-doc",
-        "sourceRef": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-pro.html — Amazon Nova Pro per-model card maximum output 5000 tokens",
+        "sourceRef": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-pro.html — Amazon Nova Pro per-model card \"Max output tokens: 10K\" (read 2026-12-29)",
         "confidence": "declared",
-        "observedAt": "2026-09-25T11:00:00Z"
+        "observedAt": "2026-12-29T00:00:00Z"
       },
       "inputModalities": {
         "value": [
@@ -526,7 +526,9 @@
         "confidence": "declared",
         "observedAt": "2026-12-26T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "thinking.type.adaptive"
+      ],
       "status": "candidate",
       "maxOutputTokens": {
         "value": 64000,
@@ -964,7 +966,9 @@
         "confidence": "declared",
         "observedAt": "2026-12-26T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "thinking.type.adaptive"
+      ],
       "status": "candidate",
       "maxOutputTokens": {
         "value": 64000,
@@ -2217,7 +2221,9 @@
         "confidence": "declared",
         "observedAt": "2026-12-26T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "thinking.type.adaptive"
+      ],
       "status": "candidate",
       "maxOutputTokens": {
         "value": 64000,
@@ -2538,7 +2544,9 @@
         "temperature",
         "top_p",
         "top_k",
-        "thinking.type.enabled"
+        "thinking.type.enabled",
+        "thinking.type.disabled+output_config.effort.xhigh",
+        "thinking.type.disabled+output_config.effort.max"
       ],
       "status": "candidate",
       "maxOutputTokens": {
@@ -3577,7 +3585,11 @@
           "confidence": "declared",
           "observedAt": "2026-09-25T11:00:00Z"
         },
-        "efforts": [],
+        "efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
         "continuation": "none"
       },
       "unsupportedParameters": [],
@@ -3647,7 +3659,9 @@
         "confidence": "declared",
         "observedAt": "2026-12-26T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "thinking.type.adaptive"
+      ],
       "status": "candidate",
       "maxOutputTokens": {
         "value": 32000,

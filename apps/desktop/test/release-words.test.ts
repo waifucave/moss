@@ -26,3 +26,9 @@ test("going back offers Install, a newer one waiting offers Switch now", () => {
   expect([releaseWords(back, t).action?.call, releaseTitle(back, t)]).toEqual(["release.install", "release.title-needed"]);
   expect(releaseWords({ kind: "waiting", incoming, turns: 0, agents: 0 }, t).action?.call).toBe("release.switchNow");
 });
+
+test("waiting shows both counts, including a single agent", () => {
+  const t = (key: string, p?: Record<string, string | number>) => translate({ lang: "en", strings: CORE_STRINGS.en! }, `moss.core.${key}`, p);
+  const { text } = releaseWords({ kind: "waiting", incoming, turns: 2, agents: 1 }, t);
+  expect(text).toContain("Replies in progress (2) · Agents running (1)");
+});

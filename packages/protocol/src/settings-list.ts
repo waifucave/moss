@@ -16,6 +16,7 @@
 // * Text is the engine's, in English; a client with its own translation for an id may use it. Wire names keep
 //   `computer` (the `computer` parameter, the `computers` area).
 import { z } from "zod";
+import { ownTimeZone } from "./own-day";
 import { utf16 } from "./strings";
 import { AnyPluginId, BotId, CardId, ComputerName, DeviceId, Timestamp } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
@@ -348,3 +349,24 @@ export const SETTINGS_LIST_EVENTS = {
     doc: "Settings of one environment changed (a change made here, or its new record arrived): a client reads `settings.list` again.",
   }),
 } as const;
+
+/** Only a press can make this device the person's clock. Coalesce bursts of typing. */
+export function deviceZoneReporter(zone = ownTimeZone, now = Date.now) {
+  type Client = { request<T>(method: string, params: unknown): Promise<T> };
+  let last: { client: Client; zone: string; at: number } | undefined;
+  return async (client: Client | undefined, event: "input" | "focus" | "connected"): Promise<void> => {
+    if (!client || event !== "input") return;
+    const at = now();
+    if (client === last?.client && at >= last.at && at - last.at < 5_000) return;
+    const here = zone();
+    const turn = last = { client, zone: here, at };
+    try {
+      const result = await client.request<{ computers: SettingsComputerList[] }>("settings.list", {});
+      const self = result.computers.find(c => c.self);
+      const entry = self?.entries.find(e => e.id === "ui.deviceTimeZone");
+      if (turn === last && self && entry && entry.value !== here) {
+        await client.request("settings.set", { computer: self.computer, id: entry.id, value: here });
+      }
+    } catch { if (turn === last) last = undefined; }
+  };
+}

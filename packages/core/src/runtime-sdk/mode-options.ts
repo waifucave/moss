@@ -36,6 +36,8 @@ import type { Mode as SessionMode } from "../agent/tools/registry";
 import { CONTROL_PLANE_FILENAMES } from "./control-plane";
 import { hostStorageReadPatterns, hostStorageWriteRoots, type HostStorageFenceOptions } from "./host-storage-fence";
 import { providerFor, testProviderNameFor } from "./provider-selection";
+import { installedModelPlugins } from "./model-plugins";
+import { tenantRoute } from "./model-plugins/tenant";
 import { isLocalServerProvider } from "./model-plugins/local-servers";
 import { activeCatalog } from "./model-plugins/catalog-source";
 import { runtimeModelId, splitTag, MOSS_TEST_PREFIX, type ModelTag } from "./model-tag";
@@ -1766,8 +1768,12 @@ export function buildMossOptions(input: MossOptionsInput): Options {
   if (provider) {
     // A local server's own model names reach its runtime (2026-11-24: its live models are the ones listed,
     // `local-servers.ts`); the runtime takes an unlisted id only where the provider's catalog isn't authoritative.
-    const local = isLocalServerProvider(activeCatalog(), provider.providerId) ? { allowUnlisted: true } : {};
-    options.provider = input.connection === undefined ? { ...provider, ...local } : { ...provider, ...local, connection: input.connection };
+    const local = isLocalServerProvider(activeCatalog(), provider.providerId) || provider.providerId === "siliconflow-cn" ? { allowUnlisted: true } : {};
+    const route = tenantRoute(provider.providerId, options.model ?? "", installedModelPlugins()?.snapshot?.tenants?.[provider.providerId]);
+    if (route && input.connection === undefined) {
+      options.model = route.model;
+      options.provider = { ...provider, connection: route.connection, allowUnlisted: route.allowUnlisted };
+    } else options.provider = input.connection === undefined ? { ...provider, ...local } : { ...provider, ...local, connection: input.connection };
   }
   // P8b-36: the session's own servers, spread under their own names (see `capabilities` above).
   if (input.capabilities !== undefined) options.mcpServers = { ...input.capabilities };

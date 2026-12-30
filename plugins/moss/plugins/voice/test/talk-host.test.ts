@@ -11,7 +11,7 @@ const OPENAI = { pluginId: "moss/model-openai", entryId: "openai", value: { name
 
 function world(o: { chosen?: string; notReady?: Record<string, string>; bot?: true; noSound?: true; silent?: true; phone?: true } = {}) {
   const w = {
-    calls: [] as [string, string, Record<string, unknown>][], played: [] as number[], closed: [] as string[], sent: [] as Record<string, unknown>[], said: [] as unknown[], followed: [] as string[], log: [] as string[],
+    charges: [] as unknown[], calls: [] as [string, string, Record<string, unknown>][], played: [] as number[], closed: [] as string[], sent: [] as Record<string, unknown>[], said: [] as unknown[], followed: [] as string[], log: [] as string[],
     talks: (_: OpenTalk[]): void => {}, out: undefined as unknown as ReadableStreamDefaultController<Uint8Array>, mic: undefined as unknown as (s: ReadableStream<Uint8Array>, m: Record<string, unknown>) => void,
   };
   const reads = (name: string) => ({
@@ -19,6 +19,7 @@ function world(o: { chosen?: string; notReady?: Record<string, string>; bot?: tr
     history: async () => ({ events: [{ type: "user_message", text: "Hello" }, { type: "tool_call" }, { type: "assistant_message", text: "Look at `src/a.ts`." }], hasMore: false }),
   });
   const api = {
+    recordCost: async (row: unknown) => { w.charges.push(row); },
     talks: { watch: (l: (t: OpenTalk[]) => void) => { w.talks = l; l([]); return () => undefined; }, say: async (_: string, words: unknown) => { w.said.push(words); return { seq: 1 }; }, close: async (id: string) => { w.closed.push(id); } },
     streams: {
       accept: (name: string, l: typeof w.mic) => { if ((name === PHONE_MIC) === (o.phone === true)) w.mic = l; return Object.assign(() => undefined, { opened: Promise.resolve() }); },
@@ -132,6 +133,7 @@ describe("a talk's host half", () => {
     await until(() => w.sent.at(-1)?.costUsd === 0.12);
     w.host.away("talk_old");
     expect(w.host.state()).toMatchObject({ phase: "over", costUsd: 0.12 });
+    expect(w.charges).toEqual([{ id: expect.any(String), session: TALK.session, label: "Voice", costUsd: 0.12 }]);
     w.host.away("talk_1");
     expect([w.host.state(), w.sent.at(-1)]).toEqual([undefined, { talk: "talk_1", session: "s_1", phase: "over", gone: true }]);
 

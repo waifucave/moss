@@ -416,6 +416,20 @@ public actor CoreEngineClient: EngineClient {
         if let conn { conn.tryAgain() } else { await start() }
     }
 
+    private var lastZoneCheck: Date?
+    public func userInput() async {
+        guard inView, let link = conn, link.state() == .up, link.features().contains("settings.list") else { return }
+        let at = Date()
+        if let lastZoneCheck, (0..<5).contains(at.timeIntervalSince(lastZoneCheck)) { return }
+        lastZoneCheck = at
+        let zone = TimeZone.autoupdatingCurrent.identifier
+        guard let rows = try? await link.settingsList(computer: nil),
+              inView, conn === link, let own = rows.first(where: { $0.isSelf }),
+              let entry = own.entries.first(where: { $0.id == "ui.deviceTimeZone" }),
+              entry.value != .text(zone) else { return }
+        _ = try? await link.settingsSet(computer: own.computer, id: entry.id, value: .text(zone), confirmed: false)
+    }
+
     public func inFront(_ front: Bool) async {
         inView = front
         conn?.inFront(front)
@@ -1790,6 +1804,11 @@ public actor CoreEngineClient: EngineClient {
         var params: [String: Any] = ["from": from, "to": to, "groupBy": group, "timeZone": TimeZone.current.identifier]
         if let computer { params["computer"] = computer }
         if let bot { params["bot"] = bot }
+        return try JSONDecoder().decode(UsageTotals.self, from: try await boxCall("usage.summary", params, link()))
+    }
+    public func usageForSession(on computer: String?, from: Int64, to: Int64, session: String) async throws -> UsageTotals {
+        var params: [String: Any] = ["from": from, "to": to, "groupBy": "kind", "session": session]
+        if let computer { params["computer"] = computer }
         return try JSONDecoder().decode(UsageTotals.self, from: try await boxCall("usage.summary", params, link()))
     }
     public func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows {

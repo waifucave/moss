@@ -5,6 +5,15 @@ import XCTest
 final class UsageLinesTests: XCTestCase {
     private func of(_ key: String, _ input: Int64, _ output: Int64, _ cost: Double?) -> UsageTotals.Total { .init(key: key, inputTokens: input, outputTokens: output, costUsd: cost) }
 
+    func testVoiceUnderASessionAndBot() {
+        let totals = UsageTotals(groups: [of("alpha", 1, 0, 0.12)])
+        for split in [UsageSplit.bot, .session] {
+            let lines = totals.lines(by: split, services: ["alpha": [of("service:Voice", 0, 0, 0.12), of("unpriced:Voice", 0, 0, nil)]])
+            XCTAssertEqual(lines.dropFirst().map(\.title), ["Voice"])
+            XCTAssertEqual(lines.dropFirst().map(\.words), ["$0.12 + ?"])
+        }
+    }
+
     func testPeriodsAndSplits() {
         XCTAssertEqual(UsagePeriod.all.map(UsagePeriod.title), ["24 hours", "7 days", "30 days", "All time"])
         XCTAssertEqual(UsagePeriod.all.map { UsagePeriod.from($0, until: 100 * 86_400_000) / 86_400_000 }, [99, 93, 70, 0])
@@ -59,6 +68,8 @@ final class UsageLinesTests: XCTestCase {
         func at(_ time: String) throws -> Int64 { Int64(try XCTUnwrap(ISO8601DateFormatter().date(from: time)).timeIntervalSince1970 * 1000) }
         let day: Int64 = 86_400_000, to = try at("2026-11-05T12:00:00Z"), utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
         let used = UsageTotals(groups: [of("2026-11-05", 1000, 500, 1.2), of("2026-11-03", 10, 0, nil), of("2026-11-02", 10, 0, 0)])
+        let voice = UsageTotals(groups: [of("2026-11-05", 0, 0, nil)])
+        XCTAssertEqual(voice.days(from: to, to: to, by: .cost, zone: utc).first?.amount, "Not priced")
         XCTAssertEqual(used.days(from: to - 3 * day, to: to, by: .cost, zone: utc).map(\.words), ["Nov 2: Free of charge", "Nov 3: Not priced", "Nov 4: $0", "Nov 5: $1.20"])
         XCTAssertEqual(used.days(from: to - 3 * day, to: to, by: .tokens, zone: utc).map(\.value), [10, 10, 0, 1500])
         XCTAssertEqual(used.days(from: to, to: to, by: .tokens, zone: utc).map(\.words), ["Nov 5: 1.5k tokens"])

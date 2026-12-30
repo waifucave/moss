@@ -152,6 +152,7 @@ describe("no-daemon path (the adapter directly)", () => {
     writeMarketplace(mktDir, [{ name: "p", source: "." }]);
     await runPluginMarketplaceAddRoute(deps(mossHome), mktDir);
     expect((await runPluginMarketplaceListRoute(deps(mossHome))).ok).toBe(true);
+    expect(await runPluginMarketplaceUpdateRoute(deps(mossHome))).toEqual({ ok: true });
     const removeOutcome = await runPluginMarketplaceRemoveRoute(deps(mossHome), "m");
     expect(removeOutcome).toEqual({ ok: true, name: "m" });
   });
@@ -161,7 +162,8 @@ test("remove and update with no marketplace added say so, with and without an en
   const mossHome = mkdtempSync(join(tmpdir(), "moss-plugin-cli-none-"));
   const raw = async () => { throw new Error("ENOENT: no such file or directory, mkdir '/x/plugins/known_marketplaces.json.lock' (code -32603)"); };
   const door = { pluginMarketplaceRemove: raw, pluginMarketplaceUpdate: raw, pluginMarketplaceList: async () => ({ ok: true, marketplaces: [] }) } as unknown as PluginDoor;
-  for (const d of [{ cwd: mossHome, mossHome }, { cwd: mossHome, mossHome, door }]) {
+  const current = { ...door, pluginMarketplaceUpdate: async () => ({ ok: true as const }) };
+  for (const d of [{ cwd: mossHome, mossHome }, { cwd: mossHome, mossHome, door }, { cwd: mossHome, mossHome, door: current }]) {
     expect(await runPluginMarketplaceRemoveRoute(d, "m")).toEqual({ ok: false, message: 'no marketplace is named "m": none is added yet (moss plugin claude marketplace add <source>)' });
     expect(await runPluginMarketplaceUpdateRoute(d)).toEqual({ ok: false, message: "no marketplace is added yet (moss plugin claude marketplace add <source>)" });
   }
@@ -179,7 +181,7 @@ describe("daemon path (a fake door)", () => {
       async pluginUpdate(spec) { calls.push(`update:${spec}`); return { ok: true, plugin: { id: spec.split("@")[0]!, installPath: "/tmp/x", scope: "user" } }; },
       async pluginMarketplaceAdd(source) { calls.push(`marketplaceAdd:${source}`); return { ok: true, marketplace: { name: "m", source, kind: "directory", path: source } }; },
       async pluginMarketplaceRemove(name) { calls.push(`marketplaceRemove:${name}`); return { ok: true, name }; },
-      async pluginMarketplaceList() { calls.push("marketplaceList"); return { ok: true, marketplaces: [] }; },
+      async pluginMarketplaceList() { calls.push("marketplaceList"); return { ok: true, marketplaces: [{ name: "another", source: "/sample", kind: "directory", path: "/sample" }] }; },
       async pluginMarketplaceUpdate(name) { calls.push(`marketplaceUpdate:${name ?? ""}`); return { ok: true }; },
     };
   }
@@ -214,6 +216,7 @@ describe("daemon path (a fake door)", () => {
       "setEnabled:p@m:user:false",
       "uninstall:p@m:user",
       "marketplaceRemove:m",
+      "marketplaceList",
       "marketplaceList",
       "marketplaceUpdate:",
     ]);

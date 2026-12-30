@@ -457,6 +457,17 @@
         "tool_choice.tool"
       ],
       "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.894,
+          "outputPerMTokUsd": 2.682,
+          "cacheReadPerMTokUsd": 0.0447
+        },
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130055 (read 2026-12-29), online inference, CNY per 1M tokens, list price (Hy4 is billed at half until 2026-12-31); USD = CNY x 0.149",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
       "canonicalModelId": "hy4",
       "modelFamily": "hunyuan",
       "strength": "medium"
@@ -566,6 +577,17 @@
       ],
       "status": "candidate",
       "canonicalModelId": "hy4-flash",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.0745,
+          "outputPerMTokUsd": 0.298,
+          "cacheReadPerMTokUsd": 0.00298
+        },
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130055 (read 2026-12-29), online inference, CNY per 1M tokens, list price (Hy4 is billed at half until 2026-12-31); USD = CNY x 0.149",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
       "modelFamily": "hunyuan",
       "strength": "medium"
     },

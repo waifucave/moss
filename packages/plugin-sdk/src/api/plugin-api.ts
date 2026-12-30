@@ -1350,6 +1350,10 @@ export interface TurnsApi {
 export type NotYet<T, K extends keyof T = keyof T> = Omit<T, K> & { readonly [P in K]?: never };
 
 export interface PluginApi {
+  /** Host only. One service charge, counted once by this plugin's id for the operation. Omit costUsd when unknown. */
+  recordCost?(charge: { id: string; label: string; session?: string; bot?: string; costUsd?: number }): Promise<void>;
+  /** Host only. One current problem in the app's bell per key. Omit text to settle it. Never a system notification. */
+  bell?(matter: { key: string; text?: string }): Promise<void>;
   readonly plugin: PluginSelf;
   readonly points: PointsApi;
   /** Its own tree's commands, and another plugin's with `call:<its top-level id>` (§5.4). */

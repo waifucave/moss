@@ -189,7 +189,7 @@ describeWithEmbeddedRuntime("the in-process subagents, as the core registers the
     if (process.env["LANE_K_DUMP"]) await Bun.write(process.env["LANE_K_DUMP"], results);
     expect(results.match(/"type":"tool_result"/g)?.length).toBe(files.length * 3 + 2);
     // Each Read, direct or through a link from the root, is refused by the home's rule; a search finds nothing there.
-    expect(results.match(/Denied by permission rule: Read\(/g)?.length).toBeGreaterThanOrEqual(files.length * 2);
+    expect(results.match(/Denied by permission rule for this Read call\./g)?.length).toBeGreaterThanOrEqual(files.length * 2);
     expect(results).not.toContain(MARK);
     expect(JSON.stringify(notification(w))).not.toContain(MARK);
   });

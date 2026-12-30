@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { noRoomText } from "../../../../packages/core/src/local-model/files";
 import { LOCAL_MODEL_LIMIT, MOSS_LOCAL_MODEL } from "../../../../packages/core/src/local-model/model";
 import { BATTERY_TEXT } from "../../../../packages/core/src/local-model/moment";
-import { localFilesChoices } from "../../../../packages/core/src/settings-list/entries";
+import { JOB_MODELS, localFilesChoices } from "../../../../packages/core/src/settings-list/entries";
 import type { LocalFiles } from "../../src/main/render-marker";
 type Value = string | number | boolean | null;
 export interface FakeEntry {
@@ -58,6 +58,12 @@ export class FakeSettings {
   constructor(private readonly o: { bots(): { id: string; name: string }[]; mode(): string; model: string; tools(): { pluginId: string; name: string; server: string; tools: { permission: string }[] }[] }) {
     this.here = [
       { id: "model.default", section: "models", title: "Default model", help: "What a bot or a session with no model of its own runs on.", apps: BOTH, kind: "choice", choicesFrom: "models", value: o.model, belongs: "person", change: "yes" },
+      ...JOB_MODELS.flatMap(([id, role, title, effort]): FakeEntry[] => [
+        { id, section: "models", title, apps: BOTH, kind: "choice", choicesFrom: id, value: role === "reviewer.model" ? o.model : "auto", belongs: "person", change: "yes" },
+        { id: id + ".effort", section: "models", title: effort, apps: BOTH, kind: "choice", choices: [{ value: "default", title: "Default effort" }, { value: "low", title: "low" }, { value: "high", title: "high" }], value: "default", belongs: "person", change: "yes" },
+      ]),
+      { id: "ui.timeZone", section: "appearance", title: "Routine time zone", apps: BOTH, kind: "choice", choicesFrom: "timeZones", value: "auto", belongs: "person", change: "yes" },
+      { id: "ui.deviceTimeZone", section: "appearance", title: "Last device time zone", apps: BOTH, kind: "state", value: Intl.DateTimeFormat().resolvedOptions().timeZone, belongs: "person", change: "no" },
       toggle("model.local", "models", "Local model", true, { help: `${MOSS_LOCAL_MODEL.displayName} runs on this environment. It answers when no provider is set up, and with no internet as you choose below. It is small: good for questions, notes and files, not for big jobs. What you write to it stays here. ${LOCAL_MODEL_LIMIT}` }),
       localFilesRow("coming"),
       { id: "model.offline", section: "models", title: "When there is no internet", help: "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back.", apps: BOTH, kind: "choice", choices: [{ value: "ask", title: "Ask" }, { value: "always", title: "Always use the local model" }, { value: "never", title: "Never" }], value: "ask", belongs: "computer", change: "yes" },

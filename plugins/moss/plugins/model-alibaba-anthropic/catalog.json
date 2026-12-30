@@ -129,10 +129,22 @@
       "pricing": {
         "value": {
           "inputPerMTokUsd": 0.3,
-          "outputPerMTokUsd": 1.5
+          "outputPerMTokUsd": 1.5,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 32769,
+              "inputPerMTokUsd": 0.5,
+              "outputPerMTokUsd": 2.5
+            },
+            {
+              "minPromptTokens": 131073,
+              "inputPerMTokUsd": 0.8,
+              "outputPerMTokUsd": 4
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen3-coder-next — Singapore qwen3-coder-next: input $0.3, output $1.5 per million tokens; ≤32K input; >32K–128K $0.5/$2.5; >128K–256K $0.8/$4",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen3-coder-next (read 2026-09-27), Singapore, USD per 1M tokens, tiered by input length",
         "confidence": "declared",
         "observedAt": "2026-09-25T09:40:00Z"
       },
@@ -238,10 +250,27 @@
       "pricing": {
         "value": {
           "inputPerMTokUsd": 1,
-          "outputPerMTokUsd": 5
+          "outputPerMTokUsd": 5,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 32769,
+              "inputPerMTokUsd": 1.8,
+              "outputPerMTokUsd": 9
+            },
+            {
+              "minPromptTokens": 131073,
+              "inputPerMTokUsd": 3,
+              "outputPerMTokUsd": 15
+            },
+            {
+              "minPromptTokens": 262145,
+              "inputPerMTokUsd": 6,
+              "outputPerMTokUsd": 60
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen3-coder-plus — Singapore qwen3-coder-plus: input $1, output $5 per million tokens; ≤32K input; >32K–128K $1.8/$9; >128K–256K $3/$15; >256K–1M $6/$60",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen3-coder-plus (read 2026-09-27), Singapore, USD per 1M tokens, tiered by input length",
         "confidence": "declared",
         "observedAt": "2026-09-25T09:40:00Z"
       },
@@ -557,12 +586,19 @@
       "pricing": {
         "value": {
           "inputPerMTokUsd": 0.4,
-          "outputPerMTokUsd": 2.4
+          "outputPerMTokUsd": 2.4,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 262145,
+              "inputPerMTokUsd": 0.5,
+              "outputPerMTokUsd": 3
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/model-pricing — Singapore qwen3.5-plus: input $0.4, output $2.4 per million tokens; ≤256K input; >256K–1M $0.5/$3",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/model-pricing (read 2026-12-29), International (Singapore), USD per 1M tokens, tiered by input length",
         "confidence": "declared",
-        "observedAt": "2026-09-25T09:40:00Z"
+        "observedAt": "2026-12-29T18:00:00Z"
       },
       "unsupportedParameters": [],
       "status": "candidate",
@@ -772,12 +808,19 @@
       "pricing": {
         "value": {
           "inputPerMTokUsd": 0.25,
-          "outputPerMTokUsd": 1.5
+          "outputPerMTokUsd": 1.5,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 262145,
+              "inputPerMTokUsd": 1,
+              "outputPerMTokUsd": 4
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/model-pricing — Singapore qwen3.6-flash: input $0.25, output $1.5 per million tokens; ≤256K input; >256K–1M $1/$4",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/model-pricing (read 2026-12-29), International (Singapore), USD per 1M tokens, tiered by input length",
         "confidence": "declared",
-        "observedAt": "2026-09-25T09:40:00Z"
+        "observedAt": "2026-12-29T18:00:00Z"
       },
       "unsupportedParameters": [],
       "status": "candidate",
@@ -884,12 +927,19 @@
       "pricing": {
         "value": {
           "inputPerMTokUsd": 0.5,
-          "outputPerMTokUsd": 3
+          "outputPerMTokUsd": 3,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 262145,
+              "inputPerMTokUsd": 2,
+              "outputPerMTokUsd": 6
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/model-pricing — Singapore qwen3.6-plus: input $0.5, output $3 per million tokens; ≤256K input; >256K–1M $2/$6",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/model-pricing (read 2026-12-29), International (Singapore), USD per 1M tokens, tiered by input length",
         "confidence": "declared",
-        "observedAt": "2026-09-25T09:40:00Z"
+        "observedAt": "2026-12-29T18:00:00Z"
       },
       "unsupportedParameters": [],
       "status": "candidate",

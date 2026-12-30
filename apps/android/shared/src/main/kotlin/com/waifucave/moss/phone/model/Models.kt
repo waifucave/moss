@@ -58,11 +58,11 @@ data class PhoneRoutine(val id: String, val bot: String, val name: String, val s
         }
     }
     /** What starts it, in words where it is a schedule of a plain form ("Weekdays at 9:00"), else as the engine says it. */
-    val whens: List<String> get() = schedules.map { if (it == schedule) RoutineSchedule.of(it).words() else it }
+    val whens: List<String> get() = schedules.map { if (it == schedule) RoutineSchedule.of(it).words(zone = zone) else it }
     /** Its only time passed without a run: [pausedWhy] says why. Nobody paused it, and it has nothing to resume. */
     val didntRun: Boolean get() = once && pausedWhy != null
     /** "New York time", where its hours are another zone's; every so often is the same everywhere. */
-    val zoneWords: String? get() = zone?.takeIf { !once && schedule?.startsWith("every ") != true }?.let { com.waifucave.moss.phone.ui.phoneText("{0} time", it.substringAfterLast('/').replace('_', ' ')) }
+    val zoneWords: String? get() = zone?.takeIf { it != java.util.TimeZone.getDefault().id && schedule?.startsWith("every ") != true }?.let { com.waifucave.moss.phone.ui.phoneText("{0} time", it.substringAfterLast('/').replace('_', ' ')) }
     /** It can be changed: not a copy with another's id, nor one whose bot is gone. */
     val editable: Boolean get() = state != "duplicate" && state != "bot-removed"
 }
