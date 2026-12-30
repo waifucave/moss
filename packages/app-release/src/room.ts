@@ -24,13 +24,14 @@ export function freeOn(dir: string): number | undefined {
 export interface UpdateInfoLike { version?: string; files?: readonly { url?: string; size?: number }[] }
 
 /** How many bytes more an update needs than the disk has, or undefined when it has them (or nobody can say). The download, and on macOS and
- *  Windows the new app unpacked while the old one still stands (some three times the download); an AppImage is the app as it is downloaded. */
+ *  Windows the new app unpacked while the old one still stands (the installed app is some 2.5 times a Mac's zip and 3 times a Windows installer); an
+ *  AppImage is the app as it is downloaded. */
 export function updateRoomMissing(info: UpdateInfoLike | undefined, platform: NodeJS.Platform = process.platform, dir: string = homedir(), free: (dir: string) => number | undefined = freeOn): number | undefined {
   const files = info?.files ?? [];
   const end = platform === "darwin" ? ".zip" : platform === "win32" ? ".exe" : ".AppImage";
   const size = (files.find((f) => f.url?.endsWith(end) === true) ?? files[0])?.size;
   if (size === undefined || !(size > 0)) return undefined;
-  const need = size * (platform === "linux" ? 1 : 4) + 200 * MB;
+  const need = size * (platform === "darwin" ? 3.5 : platform === "win32" ? 4 : 1) + 200 * MB;
   const room = free(dir);
   return room === undefined || room >= need ? undefined : need - room;
 }

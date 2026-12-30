@@ -13,7 +13,8 @@ const info = { version: "1.1.0", files: [{ url: "MOSS-1.1.0.dmg", size: 950_000_
 
 describe("an update's room", () => {
   test("a Mac or Windows needs the download and the app unpacked beside the old one; an AppImage only itself", () => {
-    expect(updateRoomMissing(info, "darwin", root, () => 1_000_000_000)).toBe(2_800_000_000);
+    expect(updateRoomMissing(info, "darwin", root, () => 1_000_000_000)).toBe(2_350_000_000);
+    expect(updateRoomMissing(info, "win32", root, () => 1_000_000_000)).toBe(3_000_000_000);
     expect(updateRoomMissing(info, "darwin", root, () => 4_000_000_000)).toBeUndefined();
     expect(updateRoomMissing({ files: [{ url: "MOSS.AppImage", size: 900_000_000 }] }, "linux", root, () => 1_000_000_000)).toBe(100_000_000);
     expect([updateRoomMissing(info, "darwin", root, () => undefined), updateRoomMissing({ files: [] }, "linux", root, () => 0)]).toEqual([undefined, undefined]);
