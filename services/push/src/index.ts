@@ -9,6 +9,7 @@
 //   DELETE /v1/targets/:id                             -> 204                     stops pushes to that target
 //   GET    /v1/targets                                 -> { targets }
 //   DELETE /v1/devices/:id                             -> 204                     revokes a device (any id, 24 h 10 min)
+//   POST   /v1/quiet         { badge, sealed } -> the same   an engine's paired phones: the new number, nothing shown
 //   POST   /v1/notify        { badge, urgent?, phones? } -> { sent, removed, failed }   phones: device ids of the phones to wake first
 //   DELETE /v1/account                                 -> 204                     the account's deletion: everything here goes
 //
@@ -109,11 +110,22 @@ async function authenticated(request: Request, env: Env, path: string[]): Promis
       const sealed = body?.sealed === undefined ? undefined : parseSealed(body.sealed);
       if (sealed === null) return errorResponse(400, "bad_sealed");
       if (sealed && !environment) return errorResponse(403, "environment_required");
-      const badge = body?.badge;
-      if (typeof badge !== "number" || !Number.isInteger(badge) || badge < 0 || badge > 99_999) return errorResponse(400, "bad_request");
+      const badge = parseBadge(body?.badge);
+      if (badge === null) return errorResponse(400, "bad_request");
       const phones = parsePhones(body?.phones);
       if (phones === null) return errorResponse(400, "bad_request");
       const result = await stub.notify(caller, { badge, ...(sealed ? { sealed } : {}), urgent: body?.urgent === true, ...(phones ? { phones } : {}) });
+      if (!result.ok) return errorResponse(result.status, result.error);
+      return json({ sent: result.sent, removed: result.removed, failed: result.failed });
+    }
+    // What an engine's paired phones still have waiting changed: their number and, sealed, what a notification may still be about. Nothing is shown.
+    case "POST quiet": {
+      if (!(await env.API_RATE.limit({ key: identity.account })).success) return errorResponse(429, "rate_limited", {}, { "retry-after": "60" });
+      const body = await readJsonObject(request, 208_000), sealed = parseSealed(body?.sealed), badge = parseBadge(body?.badge);
+      if (sealed === null) return errorResponse(400, "bad_sealed");
+      if (!environment) return errorResponse(403, "environment_required");
+      if (badge === null) return errorResponse(400, "bad_request");
+      const result = await stub.notify(caller, { badge, sealed, urgent: false, quiet: true });
       if (!result.ok) return errorResponse(result.status, result.error);
       return json({ sent: result.sent, removed: result.removed, failed: result.failed });
     }
@@ -173,6 +185,8 @@ async function toldOfRevoke(token: string, env: Env, id: string): Promise<Respon
   const result = await stub.revokeDevice({ owner: b64u(await sha256(utf8(`owner|${identity.account}`))) }, id);
   return result.ok ? new Response(null, { status: 204 }) : errorResponse(result.status, result.error);
 }
+
+const parseBadge = (n: unknown): number | null => (typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 99_999 ? n : null);
 
 /** `phones` on a notify: absent (no preference), or a short list of device ids; null when it is anything else. */
 function parsePhones(value: unknown): string[] | undefined | null {

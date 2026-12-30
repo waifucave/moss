@@ -10,10 +10,26 @@ final class AlertEnvelopeTests: XCTestCase {
         let box = try AES.GCM.seal(text, using: key)
         let nonce = box.nonce.withUnsafeBytes { Data($0) }
         let sealed = box.ciphertext + box.tag
-        let opened = try XCTUnwrap(AlertEnvelope.open(pair, nonce: nonce, sealed: sealed))
+        let opened: (String, AlertText) = try XCTUnwrap(AlertEnvelope.open(pair, nonce: nonce, sealed: sealed))
         XCTAssertEqual(opened.0, "one")
         XCTAssertEqual(opened.1.bot, "demo")
         let other = AlertKey(host: "two", key: SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) })
-        XCTAssertNil(AlertEnvelope.open(other, nonce: nonce, sealed: sealed))
+        let none: (String, AlertText)? = AlertEnvelope.open(other, nonce: nonce, sealed: sealed)
+        XCTAssertNil(none)
+    }
+
+    func testAQuietPushNamesWhatStillWaitsAndEveryOtherNotificationOfThatEnvironmentIsOver() throws {
+        let key = SymmetricKey(size: .bits256)
+        let pair = AlertKey(host: "one", key: key.withUnsafeBytes { Data($0) })
+        let box = try AES.GCM.seal(Data(#"{"waits":["luna"]}"#.utf8), using: key)
+        let said: (String, AlertWaits) = try XCTUnwrap(AlertEnvelope.open(pair, nonce: box.nonce.withUnsafeBytes { Data($0) }, sealed: box.ciphertext + box.tag))
+        let shown = [
+            (id: "a", host: "one", text: AlertText(title: "MOSS", body: "Ready", bot: "luna", session: "b_luna")),
+            (id: "b", host: "one", text: AlertText(title: "MOSS", body: "Your answer is needed", bot: "alpha", session: "b_alpha")),
+            (id: "c", host: "one", text: AlertText(title: "MOSS Code", body: "Agent finished", bot: nil, session: "s_1")),
+            (id: "d", host: "two", text: AlertText(title: "MOSS", body: "Ready", bot: "alpha", session: nil)),
+        ]
+        XCTAssertEqual(AlertEnvelope.over(shown, host: said.0, waits: try XCTUnwrap(said.1.waits)), ["b", "c"])
+        XCTAssertEqual(AlertEnvelope.over(shown, host: "one", waits: []), ["a", "b", "c"])
     }
 }
