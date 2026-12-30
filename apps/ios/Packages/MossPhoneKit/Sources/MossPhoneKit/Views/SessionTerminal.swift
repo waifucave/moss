@@ -63,8 +63,8 @@ struct SessionTerminal: View {
                     } label: {
                         // Not a label of the system's: that one ends a long name in dots.
                         HStack(spacing: 8) {
-                            MossGlyph(.chevronsVertical, size: 18)
-                            Text(verbatim: Sealed.visible(board.selectedTab?.title ?? phoneText("Choose terminal"))).fadesWhenLong(wrapLines: 1, alwaysFade: true)
+                            MossGlyph(.chevronsVertical, size: 18).dynamicTypeSize(...ComposerMetrics.iconCap)
+                            Text(verbatim: Sealed.visible(board.selectedTab?.title ?? phoneText("Choose terminal"))).fadesWhenLong(wrapLines: 2)
                         }.frame(minHeight: 44).contentShape(.rect)
                     }
                 }

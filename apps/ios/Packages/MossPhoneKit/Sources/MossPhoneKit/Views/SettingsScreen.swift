@@ -744,7 +744,9 @@ struct SettingEntryRow: View {
                 let dirty = currentDraft != storedText
                 rowLayout(under: ownLine) {
                     if editable {
-                        HStack(spacing: 8) {
+                        // At the largest letters the value has the row's whole width, so that its end stays over the keyboard.
+                        let beside = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 8))
+                        beside {
                             TextField(
                                 phoneText(entry.title),
                                 text: Binding(get: { model.draft(for: entry) }, set: { model.setDraft($0, for: entry) }),

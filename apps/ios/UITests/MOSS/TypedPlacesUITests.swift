@@ -156,6 +156,8 @@ final class TypedPlacesUITests: XCTestCase {
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: (field.value as? String ?? "").count) + whole)
         XCTAssertEqual(field.value as? String, whole)
         XCTAssertGreaterThan(field.frame.height, before + 10, "it goes on under itself")
+        let keys = app.keyboards.firstMatch.frame
+        XCTAssertLessThanOrEqual(field.frame.maxY, keys.minY + 1, "its end, where it is typed, stands over the keys")
         let save = app.buttons["Save"].firstMatch
         XCTAssertTrue(save.exists, "not saved yet")
         picture("address-\(look)")
